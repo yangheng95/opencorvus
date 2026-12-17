@@ -269,6 +269,61 @@ describe("tool-result attachment provider projection", () => {
     } })
   }, 30_000)
 
+  test("history verifies a repeated tool image once per projection and binds each result to its own name", async () => {
+    await using project = await memoryProject("image-history")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const bytes = await sharp({ create: { width: 24, height: 16, channels: 3, background: "#316194" } }).png().toBuffer()
+      const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "source.png")
+      const sessionID = Identifier.ascending("session")
+      const parentID = Identifier.ascending("message")
+      const names = ["原稿.png", "copy.png"]
+      const history = names.map((filename, index) => {
+        const messageID = Identifier.ascending("message")
+        return Message.WithParts.parse({
+          info: {
+            id: messageID, sessionID, parentID, role: "assistant", author: "chat", agent: "chat", time: { created: 1 },
+            modelID: openAIModel.id, providerID: openAIModel.providerID,
+            path: { cwd: Instance.directory, root: Instance.worktree }, cost: 0,
+            tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+          },
+          parts: [{
+            id: Identifier.ascending("part"), messageID, sessionID, type: "tool", callID: "read-" + index, tool: "read",
+            state: {
+              status: "completed", input: { filePath: filename }, output: "read", title: filename, metadata: {},
+              time: { start: 1, end: 2 },
+              attachments: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "file", ...ref, filename }],
+            },
+          }],
+        })
+      })
+      const name = AttachmentStore.nameFromUrl(ref.url)!.name
+      const checks: string[] = []
+      const previous = AttachmentStore.TestHooks.afterVerifiedBlobStat
+      AttachmentStore.TestHooks.afterVerifiedBlobStat = ({ name }) => { checks.push(name) }
+      try {
+        for (const messages of [history, history.toReversed()]) {
+          const projection = await Message.toModelProjection(messages, openAIModel)
+          for (const [index, message] of history.entries()) {
+            expect(projection.toolResults.get(message.parts[0]!.id)?.result.output).toMatchObject({
+              type: "content",
+              value: [
+                { type: "text", text: expect.stringContaining(`Tool attachment 1 "${names[index]}" -> image 1; ref=${ref.url}`) },
+                { type: "image-data", mediaType: ref.mime, data: bytes.toString("base64") },
+              ],
+            })
+          }
+        }
+        expect(checks).toEqual([name, name])
+        const damaged = Buffer.from(bytes)
+        damaged[0] = 0
+        await fs.writeFile(AttachmentStore.resolveAbsolute(Instance.project.id, name)!, damaged)
+        await expect(Message.toModelProjection(history, openAIModel)).rejects.toThrow("attachment blob digest does not match canonical metadata")
+      } finally {
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
+      }
+    } })
+  }, 30_000)
+
   test("binds shared decode failures to each current attachment name", async () => {
     await using tmp = await tmpdir({ git: true })
     await Instance.provide({ directory: tmp.path, fn: async () => {
@@ -278,7 +333,8 @@ describe("tool-result attachment provider projection", () => {
         attachments: names.map((filename) => ({ ...ref, filename })),
       }, openAIModel)
       if (result.type !== "text") throw new Error("Expected text-only diagnostics for all-invalid images")
-      expect(result.value.match(/Image unavailable: "[^"]+"/g)).toEqual(names.map((name) => `Image unavailable: "${name}"`))
+      const diagnostics: string[] | null = result.value.match(/Image unavailable: "[^"]+"/g)
+      expect(diagnostics).toEqual(names.map((name) => `Image unavailable: "${name}"`))
     } })
   })
 
@@ -563,7 +619,7 @@ describe("tool-result attachment provider projection", () => {
       attachments: [{ mime, filename, url: `data:${mime};base64,${data}` }],
     }, openAIModel)
     if (output.type !== "content") throw new Error("Expected typed document content")
-    const file = { type: "file-data", mediaType: mime, filename, data }
+    const file = { type: "file-data", mediaType: mime, filename, data } as const
     expect(output.value[1]).toEqual(file)
     const budget = RequestBudget.estimate({ messages: [{
       role: "tool", content: [{ type: "tool-result", toolCallId: "delivered", toolName: "work_artifact_deliver", output }],
@@ -639,7 +695,7 @@ test("generic TSV originals project as full tool text and an admitted text artif
     expect(output.type).toBe("text")
     if (output.type !== "text") throw new Error(`Expected full text output, received ${output.type}`)
     expect(output.value.slice(output.value.indexOf("\n") + 1)).toBe(text)
-    const artifact = { schemaVersion: "1", title: "TSV原件", renderer: "file-preview@1", kind: "text", source }
+    const artifact = { schemaVersion: "1", title: "TSV原件", renderer: "file-preview@1", kind: "text", source } as const
     expect(InteractiveArtifactFilePreview.parse(artifact)).toEqual(artifact)
     expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: source.url, mime })).toEqual({ reference: source, bytes })
   } })

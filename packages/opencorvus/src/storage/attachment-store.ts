@@ -646,7 +646,7 @@ export namespace AttachmentStore {
     return (await readVerifiedReference(input)).reference
   }
 
-  const preparedRendition = createPreparedImageCache<Blob>((image) => image.size)
+  const preparedRendition = createPreparedImageCache<Blob>("preview", (image) => image.size)
 
   /** All representations start with a fresh verified original, including cache hits. */
   export async function readRepresentation(

@@ -1028,9 +1028,27 @@ export namespace Message {
 
   type VerifiedOriginal = Awaited<ReturnType<typeof AttachmentStore.readVerifiedReference>>
 
+  // One snapshot per history projection. Track references while assembling
+  // the tool calls so a one-off original never has to live past its result.
+  function projectionImages() {
+    const repeated = new Map<string, boolean>()
+    const load = createPreparedImageCache<VerifiedOriginal>("tool", (original) => original.bytes.length)
+    return {
+      observe(attachments: readonly ToolResultAttachment[]) {
+        for (const { url, mime } of attachments) {
+          if (mediaInputModality(mime) !== "image" || !attachmentNameFromUrl(url)) continue
+          repeated.set(url, repeated.has(url))
+        }
+      },
+      forAttachment({ url, mime }: ToolResultAttachment) {
+        return repeated.get(url) && mediaInputModality(mime) === "image" ? load : undefined
+      },
+    }
+  }
+
   const resolveToolResultAttachment = async (
     attachment: ToolResultAttachment,
-    originals?: AsyncLruCache<string, VerifiedOriginal>,
+    load?: AsyncLruCache<string, VerifiedOriginal>["load"],
   ): Promise<ResolvedToolResultAttachment> => {
     if (!attachment.mime.trim()) {
       throw new Error(`Tool-result attachment ${attachment.filename ?? "unnamed"} has an empty MIME type`)
@@ -1070,7 +1088,7 @@ export namespace Message {
       const projectID = ProjectInstanceContext.use().project.id
       const { url, mime } = attachment
       const verify = () => AttachmentStore.readVerifiedReference({ projectID, url, mime })
-      const { reference, bytes } = await (originals ? originals.load(JSON.stringify([projectID, url, mime]), verify) : verify())
+      const { reference, bytes } = await (load ? load(JSON.stringify([projectID, url, mime]), verify) : verify())
       return {
         mime: reference.mime,
         bytes,
@@ -1091,6 +1109,7 @@ export namespace Message {
 
   type PreparedImages = Awaited<ReturnType<typeof prepareModelToolImage>>
   const preparedToolImages = createPreparedImageCache<PreparedImages>(
+    "tool",
     (images) => images.reduce((sum, image) => sum + image.bytes.length, 0),
   )
 
@@ -1120,6 +1139,10 @@ export namespace Message {
    * through the same provider-aware multimodal path.
    */
   export async function toolResultToModelOutput(args: unknown, model: Provider.Model) {
+    return projectToolResult(args, model)
+  }
+
+  async function projectToolResult(args: unknown, model: Provider.Model, replay?: ReturnType<typeof projectionImages>) {
     const output = unwrapToolModelOutputArgs(args)
     if (typeof output === "string") return { type: "text" as const, value: output }
     if (!output || typeof output !== "object" || Array.isArray(output)) {
@@ -1139,11 +1162,12 @@ export namespace Message {
       ? { providerOptions: { [MCP_TOOL_RESULT_METADATA_FIELD]: mcpResult } }
       : {}
     const rawAttachments = outputObject.attachments ?? []
-    // Verify each original and declared media type before choosing a transport.
-    // A replay gets a fresh scope even if the prepared pixels are cached.
+    // Live calls share reads within this batch. History can also share
+    // repeated image reads across the results of this single projection.
     const originals = rawAttachments.length > 1 ? new AsyncLruCache<string, VerifiedOriginal>(rawAttachments.length) : undefined
+    const batchLoad = originals?.load.bind(originals)
     const verified = await Promise.all(rawAttachments.map(async (value, index) => ({
-      ...await resolveToolResultAttachment(value, originals),
+      ...await resolveToolResultAttachment(value, replay?.forAttachment(value) ?? batchLoad),
       ordinal: index + 1,
       indexText: attachmentIndexText({ ...value, type: "file" }),
     })))
@@ -1336,7 +1360,8 @@ export namespace Message {
     // toModelOutput is awaited by the AI SDK (see
     // node_modules/ai/dist/index.js: `await tool2.toModelOutput(...)`),
     // so reading attachment bytes from disk on demand is safe.
-    const toModelOutput = (args: unknown) => toolResultToModelOutput(args, model)
+    const replay = projectionImages()
+    const toModelOutput = (args: unknown) => projectToolResult(args, model, replay)
 
     for (const msg of input) {
       const diagnostics = msg.info.role === "assistant" && !coveredDiagnostics.has(msg.info.id)
@@ -1493,6 +1518,7 @@ export namespace Message {
             if (part.state.status === "completed") {
               const outputText = part.state.output
               const attachments = options.stripMedia ? [] : (part.state.attachments ?? [])
+              replay.observe(attachments)
               const mcpResult = mcpToolResultMetadata(part.state.metadata)
 
               const output =

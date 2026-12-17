@@ -801,11 +801,17 @@ to that input or tool result. Its peers keep their original order. Replaying a
 damaged image must leave the rest of the conversation usable. Attachment store
 verification, data URL validation and model input limits keep their own errors.
 
-Tool-result replay reads the verified canonical bytes and metadata together on
-each projection. Only after verification can a prepared tool image be reused.
-The process-local least-recently-used cache keys by project-scoped content
-address and declared media type. Filenames and decode diagnostics are
-bound to each caller after shared preparation. At most 16 entries can be
+Each history projection reads and verifies the canonical bytes and metadata
+together. Repeated tool images within that projection can share one verified
+read per project, canonical address and declared media type. Only repeated
+images enter this request-local cache, capped at 64 entries and 32 MiB.
+Each new projection verifies the originals again. Live tool calls share
+reads only within their own result.
+
+Only after verification can a prepared tool image be reused. The process-local
+least-recently-used cache keys by project-scoped content address and declared
+media type. Filenames and decode diagnostics are bound to each caller after
+shared preparation. At most 64 entries can be
 resident, sharing a 32 MiB budget for prepared image bytes. Oldest unused
 results are evicted first when the budget is exceeded. Concurrent callers
 share preparation while a key is resident. A failed preparation or a single

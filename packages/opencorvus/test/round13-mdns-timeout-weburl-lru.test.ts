@@ -239,7 +239,7 @@ describe("Round 13: util/web-url strict HTTP(S) validation contract", () => {
 })
 
 test("image preparation stays shared while other images fill the completed cache", async () => {
-  const cache = createPreparedImageCache<Blob>(image => image.size)
+  const cache = createPreparedImageCache<Blob>("preview", image => image.size)
   const work = Promise.withResolvers<Blob>()
   const first = cache("active", () => work.promise)
   for (let i = 0; i < 16; i++) await cache(String(i), async () => new Blob(["ready"]))
@@ -250,8 +250,19 @@ test("image preparation stays shared while other images fill the completed cache
   expect(await joined).toBe(image)
 })
 
+test.each([["tool", 64], ["preview", 16]] as const)("%s keeps a full window of small images and promotes reused keys", async (scope, limit) => {
+  const cache = createPreparedImageCache<Blob>(scope, image => image.size)
+  const images = Array.from({ length: limit }, (_, index) => new Blob([String(index)]))
+  for (const [index, image] of images.entries()) await cache(String(index), async () => image)
+  const fresh = new Blob(["new"])
+  expect(await cache("0", async () => fresh)).toBe(images[0]!)
+  await cache("next", async () => fresh)
+  expect(await cache("0", async () => fresh)).toBe(images[0]!)
+  expect(await cache("1", async () => fresh)).toBe(fresh)
+})
+
 test("prepared images share active work, evict by byte cost and retry a failed preparation", async () => {
-  const cache = createPreparedImageCache<{ bytes: number }>((image) => image.bytes)
+  const cache = createPreparedImageCache<{ bytes: number }>("tool", (image) => image.bytes)
   const pending = Promise.withResolvers<{ bytes: number }>()
   const first = cache("image", () => pending.promise)
   const shared = cache("image", async () => ({ bytes: 20 }))
