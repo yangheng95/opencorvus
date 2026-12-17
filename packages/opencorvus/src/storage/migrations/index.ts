@@ -3,6 +3,7 @@ import {
   INBOX_CLOSING_DDL,
   INBOX_VARIANT_DDL,
   INBOX_WAKE_DDL,
+  INPUT_REFERENCE_INDEX_DDL,
   MESSAGE_ACTIVATION_INDEX_DDL,
   OCV2_BASELINE_DDL,
   PENDING_DELIVERY_INDEX_DDL,
@@ -75,4 +76,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
               (e.type IN ('continuous_goal.created','continuous_goal.updated') AND e.seq>r.seq)));
     `,
   },
+  { version: 13, name: "Index message references for input protection", sql: INPUT_REFERENCE_INDEX_DDL },
 ]

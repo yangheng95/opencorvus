@@ -4,6 +4,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
 import { Identifier } from "@/id/id"
+import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { Database } from "@/storage/db"
 import { SCHEMA_DDL } from "@/storage/ddl"
@@ -118,7 +119,17 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
         INSERT INTO session(id, project_id, slug, directory, title, version, kind, metadata, time_created, time_updated)
           VALUES('s', 'p', 'slug', '/p', 'Activation lookup', '1', 'assistant', '{}', 2, 2);
         INSERT INTO message(id, session_id, time_created, time_updated, data)
-          VALUES('source', 's', 2, 2, '{"role":"user","author":"user"}');
+          VALUES('source', 's', 2, 2, '{"role":"user","author":"user"}'),
+                ('msg_running', 's', 3, 3, '{"role":"user","author":"user"}');
+        INSERT INTO engine_task(id,project_id,source,product_pillar,title,request,system_artifacts,priority,time_created)
+          VALUES('task','p','test','code','Migration','Read input','[]','normal',1);
+        INSERT INTO engine_task_root_ingress_policy(id,semantic_turn_limit,activation_limit,time_created)
+          VALUES('policy',1,1,1);
+        INSERT INTO engine_task_root_ingress(id,task_id,project_id,execution_epoch,sequence,source,source_id,policy_id,time_accepted)
+          VALUES('ingress','task','p',1,1,'message','source','policy',2);
+        INSERT INTO protocol_event(id,kind,type,aggregate_type,aggregate_id,source,seq,emitted_at,payload)
+          VALUES('execution','event','agent.execution.lifecycle','session','s','session',1,3,
+            '{"inputMessageID":"msg_running","status":{"type":"streaming"}}');
         INSERT INTO session_prompt_owner(session_id,project_id,directory,generation,owner_pid,owner_process_instance_id,owner_occurrence_id,time_acquired)
           VALUES('s','p','/p','generation-1',12,'instance','occurrence',2);
         INSERT INTO session_inbox_item(id,session_id,source_kind,author,agent,parts,time_created)
@@ -160,6 +171,22 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
     const original = new SQLite(path.join(directory, name), { readonly: true })
     try {
       expect(schemaVersion(original)).toBe(from)
+      for (const [messageID, query, id, index] of [
+        ["source", "SELECT id FROM engine_task_root_ingress WHERE source='message' AND source_id='source'",
+          "ingress", "engine_task_root_ingress_source_id_idx"],
+        ["msg_running", "SELECT id FROM protocol_event WHERE json_extract(payload, '$.inputMessageID')='msg_running'",
+          "execution", "protocol_event_input_message_idx"],
+      ] as const) {
+        expect(queryAllFinalized(original, query)).toEqual([{ id }])
+        expect(Database.allFinalized(query)).toEqual([{ id }])
+        expect(Session.isTaskRootCausalMessage(messageID)).toBe(true)
+        expect(() => Database.allFinalized(`INSERT INTO part(id,message_id,time_created,time_updated,data)
+          VALUES('late','${messageID}',6,6,'{"type":"text","text":"late"}') RETURNING id`))
+          .toThrow("part: accepted Task-root input bundle is immutable")
+        expect(Database.allFinalized(`EXPLAIN QUERY PLAN ${query}`)).toMatchObject([
+          { detail: expect.stringMatching(new RegExp(`^SEARCH .+ USING INDEX ${index} `)) },
+        ])
+      }
       const marked = "SELECT rowid, id, data FROM message WHERE session_id = 's' AND json_extract(data, '$.pendingDelivery') = 1"
       expect(queryAllFinalized(original, marked + " ORDER BY rowid")).toEqual(deliveries)
       expect(Database.allFinalized(marked + " ORDER BY rowid")).toEqual(deliveries)

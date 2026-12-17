@@ -235,21 +235,15 @@ describe("scheduling occurrence DDL lineage", () => {
         )
         .all()
         .map((row) => row.detail)
-      expect(rawRecoveryPlan.some((detail) => detail.includes("worker_turn_descriptor_task_frontier_idx"))).toBe(true)
-      expect(rawRecoveryPlan.some((detail) => detail.startsWith("SCAN worker_turn_descriptor"))).toBe(false)
-      expect(recoveryPlan.some((detail) => detail.includes("worker_turn_descriptor_dispatch_idx"))).toBe(true)
-      expect(
-        recoveryPlan.some((detail) => detail.includes("engine_dispatch_delivery_disposition_dispatch_id_idx")),
-      ).toBe(true)
-      expect(recoveryPlan.some((detail) => detail.includes("engine_dispatch_settlement_dispatch_id_idx"))).toBe(true)
-      expect(recoveryPlan.some((detail) => detail.includes("engine_task_root_ingress_source_idx"))).toBe(true)
-      expect(recoveryPlan.some((detail) => detail.includes("worker_turn_descriptor_dispatch_idx"))).toBe(true)
-      expect(recoveryPlan.some((detail) => detail.includes("protocol_event"))).toBe(true)
-      expect(
-        recoveryPlan.some((detail) =>
-          /SCAN (lineage|descriptor|disposition|settlement|lifecycle|ingress)/.test(detail),
-        ),
-      ).toBe(false)
+      expect(rawRecoveryPlan).toContainEqual(expect.stringContaining("SEARCH worker_turn_descriptor USING INDEX worker_turn_descriptor_task_frontier_idx"))
+      expect(recoveryPlan).toEqual(expect.arrayContaining([
+        expect.stringContaining("SEARCH lineage USING INDEX engine_artifact_partition_authority_idx"),
+        expect.stringContaining("SEARCH disposition USING INDEX engine_dispatch_delivery_disposition_dispatch_id_idx"),
+        expect.stringContaining("SEARCH settlement USING INDEX engine_dispatch_settlement_dispatch_id_idx"),
+        expect.stringContaining("SEARCH ingress USING COVERING INDEX engine_task_root_ingress_source_idx"),
+        expect.stringContaining("SEARCH descriptor USING INDEX worker_turn_descriptor_dispatch_idx"),
+        expect.stringContaining("SEARCH lifecycle USING INDEX protocol_event_input_message_idx"),
+      ]))
 
       db.exec(`
         INSERT INTO engine_task_root_ingress(
@@ -276,17 +270,10 @@ describe("scheduling occurrence DDL lineage", () => {
         )
         .all()
         .map((row) => row.detail)
-      expect(
-        frontierPlan.some(
-          (detail) =>
-            detail.includes("engine_task_root_ingress_epoch_idx") ||
-            detail.includes("engine_task_root_ingress_sequence_idx"),
-        ),
-      ).toBe(true)
-      expect(frontierPlan.some((detail) => detail.startsWith("SCAN ingress"))).toBe(false)
-      expect(frontierPlan.some((detail) => detail.includes("engine_task_root_ingress_disposition_ingress_idx"))).toBe(
-        true,
-      )
+      expect(frontierPlan).toEqual(expect.arrayContaining([
+        expect.stringContaining("SEARCH ingress USING INDEX engine_task_root_ingress_sequence_idx"),
+        expect.stringContaining("engine_task_root_ingress_disposition_ingress_idx"),
+      ]))
     } finally {
       db.close(true)
     }

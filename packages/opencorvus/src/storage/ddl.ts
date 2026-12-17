@@ -4888,9 +4888,18 @@ const TASK_WAIT_RECEIPT_TRIGGER = taskRootDispositionTrigger((request, outcome) 
 export const TASK_WAIT_RECEIPT_DDL = `DROP TRIGGER engine_task_root_ingress_disposition_insert;
 ${TASK_WAIT_RECEIPT_TRIGGER}`
 
+// The unique sequence index already covers (task_id, execution_epoch, sequence).
+// Input protection also runs inside part triggers, before a task is known.
+export const INPUT_REFERENCE_INDEX_DDL = `DROP INDEX engine_task_root_ingress_epoch_idx;
+CREATE INDEX IF NOT EXISTS engine_task_root_ingress_source_id_idx
+  ON engine_task_root_ingress (source_id);
+CREATE INDEX IF NOT EXISTS protocol_event_input_message_idx
+  ON protocol_event (json_extract(payload, '$.inputMessageID'))
+  WHERE json_extract(payload, '$.inputMessageID') IS NOT NULL;`
+
 export const SCHEMA_DDL = [
   SCHEMA_PREFIX + STORAGE_EXTENSION_SUFFIX,
   MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL, PROMPT_ACTIVE_INPUT_DDL,
   PERMISSION_AUTO_REPLY_INDEX_DDL, INBOX_VARIANT_DDL, CROSS_SESSION_MEMORY_DDL, PENDING_DELIVERY_INDEX_DDL,
-  TASK_WAIT_RECEIPT_TRIGGER,
+  TASK_WAIT_RECEIPT_TRIGGER, INPUT_REFERENCE_INDEX_DDL,
 ].join("\n\n")
