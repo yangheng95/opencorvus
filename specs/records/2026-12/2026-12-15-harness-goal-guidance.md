@@ -1516,3 +1516,16 @@
 
 - 修后确认原派发未独立结算但受已完成停止覆盖时，重开数据库后的下一次写入选择当前项目。再接纳同轮更高序号的输入并登记新写入工作者，恢复并发隔离。正式判断从全量派发链加逐条查结算改为一次存储层存在查询，注册表定义写能力。没有实际创建用户工作树，验证对象为生产目录决策与落库依据。
 - 进程监督器下 bun test --timeout 180000 ./test/dispatch-occurrence-recovery-authority.test.ts ./test/dispatch-concurrent-worktree-guard.test.ts 4 项 14 断言通过；四文件类型零诊断，文档、路由、架构、租约和范围检查通过。另跑 `bun test --timeout 180000 ./test/task-control-abandoned-dispatch.test.ts ./test/task-execution-activity.test.ts ./test/stateless-squad-task.test.ts ./test/goal-workload-coverage-contract.test.ts -t "settles a committed dispatch whose delivery owner vanished|keeps an epoch-one settlement|parallel Task and Project trees|repeated wave Stop|production dispatch and adapter chain"`，重开、跨项目、重复停止、实际派发 5 项通过。abandoned dispatch 首项在 68.93 秒触发 60 秒超时，随后重启阶段读到结算和处置均为 0，独立重跑在 63.36 秒超时。该项尚未通过，不能由其他测试代替。发现该测试重启阶段 unresolved 固定为零，查询循环永远不执行。下一轮直接修复并重跑原验收。
+
+## 第一百四十一轮 Recall 与方案，失主派发的恢复验收
+
+- 继续原排错与减法要求，先处理 140 轮重复超时，未委托。复读 task-control-plane、03-control、02-data、上两轮记录。全仓查 unresolvedDispatchRecoveryPageInTransaction、dispatchRecoveryCandidatesInTransaction、reconcileTaskControlPlane、taskControlDriverSnapshot、firstProcessCheckpoint、productionSweep、frontierDispatchIDs、let unresolved = 0、commitAcceptedDispatchDescriptor、resetMemoryDatabase，查本文件历史及 33 条派发分两页的竞争验收。覆盖失主进程、进程身份保活、初次失败后交付、并发终态、描述符跨页、预算耗尽、项目实例重启、会话删除及其他任务隔离。正式派发入口、任务状态与重启均取已接受描述符和现有派发、结算、处置、生命周期事实。
+- 旧验收同一项内做准备、失主、重试、33 份额外派发、争用、重开及级联。在超时后继续执行可能与 afterEach 的实例退役和测试数据库重置交叠。首次重开后读值为 0 的具体因果未证实。独立重跑也超时。第二次检查先写死零再按大于零进循环，重开后实际查询不到达；首轮和重开复写两份相同结算、预算计数代码。另一路物理所有者复查从 31 开始，需保持其真实唤醒语义。
+- 保留原超时、真实进程、33 个独立身份、分页、两个并发顺序和持久化检查，分段计时定位。若准备时反复查询相同任务或反复提交可合并的相关事实，按同一任务和真实原子写入修正；若恢复驱动后退，追查共享生产机制。重启前后复用真实数据库结果与明确身份，去掉死循环或常量替代。重跑原失败组合及受影响用例，保留真实结果断言，不以耗时阈值替代行为。
+
+- 透传计时单跑：准备项目与任务 5.57 秒，进程退出点 5.95 秒，失主重试和重放完成 36.43 秒，33 个新子会话和描述符 39.93 秒就绪，并发回收开始 40.25 秒，第一次收齐 50.80 秒，退役至重开 52.51 至 54.21 秒，校验完成 55.36 秒。该次 26 断言通过，未重现数据库丢失。主要固定开销对应 dispatchDeliveryOwnerRecheckAt 的生产 30 秒心跳，叠加建库、33 项准备与生产扫描，负载上升时总时限不足。未发现需要修改生产重检周期的证据。
+- 第四项独立用例已明确覆盖真实生产驱动从定时唤醒接管 31 个已退出进程的描述符。第一项保留子进程、观察仍活跃的精确派发与已安排唤醒，退出后调用正常 reconcileTaskControlPlane 启动第一次交付，注入的首次交付失败仍靠驱动自身重试，不再重复等待前一次心跳。保留 60 秒上限，另跑第四项证明实际定时重检。重开前后校验相同的结算身份集合、34 个描述符和 28 个预算处置；使用一次查询得到实际未解决页，保留级联后其余 33 个描述符的准确身份。
+
+- 复测首项 28.90 秒、原组合 6 项 61 断言全部通过。第四项独立运行 28.50 秒 8 断言通过，真实生产驱动仍从已安排唤醒检查其他进程的退出。类型检查暴露四处历史漂移，已查 WorkerTurnDescriptor.persistPrepared、Message.InfoData、激活租约清理与 DispatchOutcome.infrastructureFailure。故意变更任务归属的测试使用正式持久化返回的类型化描述符，先识别助手再取激活号，用删除回执验证精确任务和租约，预算测试将结果收窄至真实基础设施失败类型。复测全文件。
+
+- 最终用进程监督器运行 `bun test --timeout 180000 ./test/task-control-abandoned-dispatch.test.ts` 全 5 项 101 断言通过，整组 129.07 秒；首项 41.48 秒、独立定时唤醒项 50.49 秒，均在原时限内。补充收窄助手数据中的激活字段后重跑重开用例 1 项 13 断言。恢复验收净减 68 行，文件类型零诊断，文档、路由、架构、租约和范围差异通过。第 140 轮失败组合已原样重跑通过，已核对上游 f330ea003 包含 c086aea8d，重新同步其后两轮。

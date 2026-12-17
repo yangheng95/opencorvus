@@ -165,8 +165,31 @@ function persistedDispatchCollectionInput(target: string, names: readonly string
 describe("abandoned dispatch recovery", () => {
   test("settles a committed dispatch whose delivery owner vanished and wakes the Task", async () => {
     await using project = await memoryProject()
-    let restartTaskID = ""
-    let frontierDispatchIDs = new Set<string>()
+    const taskID = Identifier.ascending("task")
+    const frontierDispatchIDs = new Set<string>()
+    const recoveryPage = () => Database.use(db => unresolvedDispatchRecoveryPageInTransaction(db, { taskID, limit: 64 }))
+    const checkpoint = () => Database.transaction(db => {
+      const page = recoveryPage()
+      const artifacts = db.select({ kind: EngineArtifactTable.kind, payload: EngineArtifactTable.payload })
+        .from(EngineArtifactTable)
+        .where(and(
+          eq(EngineArtifactTable.task_id, taskID),
+          inArray(EngineArtifactTable.kind, ["dispatch_settlement", "dispatch_delivery_disposition"]),
+        )).all()
+      const settled = artifacts.flatMap(row => {
+        const id = (row.payload as { dispatch_id?: string }).dispatch_id
+        return row.kind === "dispatch_settlement" && id && frontierDispatchIDs.has(id) ? [id] : []
+      })
+      return {
+        descriptors: page.scannedCount,
+        unresolved: page.lineages.length,
+        settled: settled.sort(),
+        budgetDispositions: artifacts.filter(row => row.kind === "dispatch_delivery_disposition").length,
+      }
+    })
+    const recovered = () => ({
+      descriptors: 34, unresolved: 0, settled: [...frontierDispatchIDs].sort(), budgetDispositions: 28,
+    })
 
     await Instance.provide({
       directory: project.path,
@@ -185,8 +208,6 @@ describe("abandoned dispatch recovery", () => {
           packageRevision: scheduler.packageRevision,
           agentID: "base-developer",
         })
-        const taskID = Identifier.ascending("task")
-        restartTaskID = taskID
         const root = Session.prepareRootNext({
           kind: "root",
           directory: Instance.directory,
@@ -255,7 +276,7 @@ describe("abandoned dispatch recovery", () => {
           wait: { state: "exhausted" },
           cancellation: { state: "exhausted" },
         })
-        expect(beforeDescriptor.taskIDs).toEqual([])
+        expect(beforeDescriptor.checkpoint.dispatch).toMatchObject({ state: "exhausted" })
         const descriptor = await commitAcceptedDispatchDescriptor({
           taskID,
           childSessionID: child.id,
@@ -320,8 +341,8 @@ describe("abandoned dispatch recovery", () => {
                 id: Identifier.ascending("worker_turn_descriptor"),
                 task_id: sameProjectOtherTaskID,
                 payload: {
-                  ...descriptorRow.payload,
-                  lifecycle: { ...descriptorRow.payload.lifecycle, taskID: sameProjectOtherTaskID },
+                  ...descriptor.payload,
+                  lifecycle: { ...descriptor.payload.lifecycle, taskID: sameProjectOtherTaskID },
                 },
               })
               .run(),
@@ -344,8 +365,6 @@ describe("abandoned dispatch recovery", () => {
         ).toEqual({ id: descriptor.id })
 
         await using remoteProcess = childProcessIdentity(remoteOwnerID)
-
-        expect(findDispatchSettlementByDispatchID({ taskID, dispatchID })).toBeUndefined()
 
         const activatedIngressSources: string[] = []
         using _owner = TaskControlTestHooks.replaceTerminalIngressDeliveryRuntime("runtime:test-abandoned-dispatch")
@@ -370,11 +389,14 @@ describe("abandoned dispatch recovery", () => {
         })
 
         await reconcileTaskControlPlane(taskID)
-        expect(findDispatchSettlementByDispatchID({ taskID, dispatchID })).toBeUndefined()
+        expect(recoveryPage().lineages.map(row => row.dispatchID)).toEqual([dispatchID])
         expect(taskControlDriverSnapshot()).toContainEqual(
           expect.objectContaining({ taskID, wakeAt: expect.any(Number) }),
         )
         await remoteProcess.exit()
+        // Trigger the first failed delivery now. The driver must retry it on its own.
+        // The multi-page owner test separately exercises the full heartbeat delay.
+        await reconcileTaskControlPlane(taskID)
         const recoveryDeadline = Date.now() + 40_000
         while (!findDispatchSettlementByDispatchID({ taskID, dispatchID }) && Date.now() < recoveryDeadline) {
           await Bun.sleep(25)
@@ -533,9 +555,7 @@ describe("abandoned dispatch recovery", () => {
           candidatePageSizes: [firstPage.lineages.length, secondPage.lineages.length],
           uniqueDispatches: new Set([...firstPage.lineages, ...secondPage.lineages].map((row) => row.dispatchID)).size,
         }).toEqual({ scannedPageSizes: [32, 2], candidatePageSizes: [31, 2], uniqueDispatches: 33 })
-        frontierDispatchIDs = new Set(
-          [...firstPage.lineages, ...secondPage.lineages].map((lineage) => lineage.dispatchID),
-        )
+        for (const item of [...firstPage.lineages, ...secondPage.lineages]) frontierDispatchIDs.add(item.dispatchID)
 
         const probe = lifecycleProbe!
         const lifecycleEvidence = (id: string, sequence: number, time = 10) => ({
@@ -719,52 +739,17 @@ describe("abandoned dispatch recovery", () => {
             .filter((ingress) => probeDeliverySourceIDs.has(ingress.sourceID)),
         )
         expect(terminalDeliverySources).toEqual([{ source: "protocol_event", sourceID: terminal.id }])
-        expect(
-          Database.use((db) =>
-            unresolvedDispatchRecoveryPageInTransaction(db, { taskID, limit: 64 }).lineages.some(
-              (row) => row.dispatchID === probe.dispatchID,
-            ),
-          ),
-        ).toBe(false)
 
         // Every driver revision owns one fixed descriptor page. Effects from
         // the first page coalesce a fresh revision, so this request may finish
         // the second page without waiting for the periodic heartbeat.
         await reconcileTaskControlPlane(taskID)
         const frontierRecoveryDeadline = Date.now() + 10_000
-        while (
-          Database.use((db) => unresolvedDispatchRecoveryPageInTransaction(db, { taskID, limit: 64 }).lineages.length) >
-            0 &&
-          Date.now() < frontierRecoveryDeadline
-        ) {
+        while (recoveryPage().lineages.length > 0 && Date.now() < frontierRecoveryDeadline) {
           await Bun.sleep(25)
         }
-        const firstProcessCheckpoint = Database.use((db) => ({
-          unresolved: unresolvedDispatchRecoveryPageInTransaction(db, { taskID, limit: 64 }).lineages.length,
-          frontierSettlements: db
-            .select({ payload: EngineArtifactTable.payload })
-            .from(EngineArtifactTable)
-            .where(and(eq(EngineArtifactTable.task_id, taskID), eq(EngineArtifactTable.kind, "dispatch_settlement")))
-            .all()
-            .filter((artifact) => {
-              const dispatch = (artifact.payload as { dispatch_id?: string }).dispatch_id
-              return typeof dispatch === "string" && frontierDispatchIDs.has(dispatch)
-            }).length,
-          budgetDispositions: db
-            .select({ id: EngineArtifactTable.id })
-            .from(EngineArtifactTable)
-            .where(
-              and(
-                eq(EngineArtifactTable.task_id, taskID),
-                eq(EngineArtifactTable.kind, "dispatch_delivery_disposition"),
-              ),
-            )
-            .all().length,
-        }))
-        expect({
-          ...firstProcessCheckpoint,
-          wakeArmed: taskControlDriverSnapshot().some((entry) => entry.taskID === taskID && entry.wakeAt !== undefined),
-        }).toEqual({ unresolved: 0, frontierSettlements: 33, budgetDispositions: 28, wakeArmed: true })
+        expect(checkpoint()).toEqual(recovered())
+        expect(taskControlDriverSnapshot()).toContainEqual(expect.objectContaining({ taskID, wakeAt: expect.any(Number) }))
       },
     })
     await Instance.disposeAll()
@@ -775,66 +760,21 @@ describe("abandoned dispatch recovery", () => {
           "runtime:test-abandoned-dispatch-restart",
         )
         using _runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
-        expect(
-          Database.use(
-            (db) =>
-              unresolvedDispatchRecoveryPageInTransaction(db, { taskID: restartTaskID, limit: 64 }).lineages.length,
-          ),
-        ).toBe(0)
-        await reconcileTaskControlPlane(restartTaskID)
-        const deadline = Date.now() + 5_000
-        let unresolved = 0
-        while (unresolved > 0 && Date.now() < deadline) {
-          await Bun.sleep(25)
-          unresolved = Database.use(
-            (db) =>
-              unresolvedDispatchRecoveryPageInTransaction(db, { taskID: restartTaskID, limit: 64 }).lineages.length,
-          )
-        }
-        const productionSweep = Database.use((db) => ({
-          unresolved,
-          frontierSettlements: db
-            .select({ payload: EngineArtifactTable.payload })
-            .from(EngineArtifactTable)
-            .where(
-              and(eq(EngineArtifactTable.task_id, restartTaskID), eq(EngineArtifactTable.kind, "dispatch_settlement")),
-            )
-            .all()
-            .filter((artifact) => {
-              const dispatch = (artifact.payload as { dispatch_id?: string }).dispatch_id
-              return typeof dispatch === "string" && frontierDispatchIDs.has(dispatch)
-            }).length,
-          budgetDispositions: db
-            .select({ id: EngineArtifactTable.id })
-            .from(EngineArtifactTable)
-            .where(
-              and(
-                eq(EngineArtifactTable.task_id, restartTaskID),
-                eq(EngineArtifactTable.kind, "dispatch_delivery_disposition"),
-              ),
-            )
-            .all().length,
-        }))
-        expect(productionSweep).toEqual({ unresolved: 0, frontierSettlements: 33, budgetDispositions: 28 })
-        const retainedDescriptor = Database.use((db) =>
-          db
-            .select({ id: WorkerTurnDescriptorTable.id, sessionID: WorkerTurnDescriptorTable.session_id })
-            .from(WorkerTurnDescriptorTable)
-            .where(eq(WorkerTurnDescriptorTable.task_id, restartTaskID))
-            .get(),
-        )!
-        Database.immediateTransaction((db) => {
-          db.delete(SessionTable).where(eq(SessionTable.id, retainedDescriptor.sessionID)).run()
+        expect(checkpoint()).toEqual(recovered())
+        await reconcileTaskControlPlane(taskID)
+        expect(checkpoint()).toEqual(recovered())
+        const descriptors = () => Database.use(db => db
+          .select({ id: WorkerTurnDescriptorTable.id, sessionID: WorkerTurnDescriptorTable.session_id })
+          .from(WorkerTurnDescriptorTable)
+          .where(eq(WorkerTurnDescriptorTable.task_id, taskID))
+          .orderBy(WorkerTurnDescriptorTable.id)
+          .all())
+        const [retired, ...retained] = descriptors()
+        expect(retained).toHaveLength(33)
+        Database.immediateTransaction(db => {
+          db.delete(SessionTable).where(eq(SessionTable.id, retired!.sessionID)).run()
         })
-        expect(
-          Database.use((db) =>
-            db
-              .select({ id: WorkerTurnDescriptorTable.id })
-              .from(WorkerTurnDescriptorTable)
-              .where(eq(WorkerTurnDescriptorTable.id, retainedDescriptor.id))
-              .get(),
-          ),
-        ).toBeUndefined()
+        expect(descriptors()).toEqual(retained)
       },
     })
   }, 60_000)
@@ -1349,7 +1289,9 @@ describe("abandoned dispatch recovery", () => {
             .from(MessageTable)
             .where(eq(MessageTable.id, lineage.payload.orchestrator_message_id))
             .get()
-          const activationID = message?.data.activationID
+          const activationID = message?.data.role === "assistant" && "activationID" in message.data
+            ? message.data.activationID
+            : undefined
           if (typeof activationID !== "string") throw new Error("Expected the exact lineage creator activation")
           return activationID
         })
@@ -1640,25 +1582,16 @@ describe("abandoned dispatch recovery", () => {
           inputMessageID: WorkerTurnDescriptor.latestForSession(child.id)!.payload.messageAuthority.user_message_id,
           status: { type: "terminal", reason: "error" },
         })
-        Database.immediateTransaction((db) => db.delete(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).run())
-        expect(
-          Database.use((db) =>
-            db
-              .select({ id: EngineArtifactTable.id })
-              .from(EngineArtifactTable)
-              .where(eq(EngineArtifactTable.id, lineage.artifactID))
-              .get(),
-          ),
-        ).toBeUndefined()
-        expect(
-          Database.immediateTransaction(
-            (db) =>
-              db
-                .delete(EngineControlActivationLeaseTable)
-                .where(eq(EngineControlActivationLeaseTable.id, creatorActivationID))
-                .run().changes,
-          ),
-        ).toBe(1)
+        const retired = Database.immediateTransaction(db => {
+          const task = db.delete(EngineTaskTable).where(eq(EngineTaskTable.id, taskID))
+            .returning({ taskID: EngineTaskTable.id }).get()
+          // The creator lease stays immutable until its exact lineage is removed.
+          const lease = db.delete(EngineControlActivationLeaseTable)
+            .where(eq(EngineControlActivationLeaseTable.id, creatorActivationID))
+            .returning({ activationID: EngineControlActivationLeaseTable.id }).get()
+          return { task, lease }
+        })
+        expect(retired).toEqual({ task: { taskID }, lease: { activationID: creatorActivationID } })
       },
     })
   }, 30_000)
@@ -2130,19 +2063,18 @@ describe("abandoned dispatch recovery", () => {
             context: { target: "base-developer", dispatchID: `filler-${attempt}` },
             now: Date.now(),
           })
+          const outcome = DispatchOutcome.infrastructureFailure({
+            operation: "recover-abandoned-dispatch",
+            message: `Filler worker ${attempt} failed`,
+            errorName: "AbandonedDispatchError",
+            sessionID: filler.id,
+            recoveryAuthority: resolveDispatchOccurrenceAuthority({ taskID, dispatchID: `filler-${attempt}` }),
+            infrastructureError: exactEngineArtifactLocator({ taskID, artifactID }),
+          })
+          if (outcome.kind !== "infrastructure_failure") throw new Error("Expected a failed worker receipt")
           lastFillerEvent = {
-            note: `Filler worker ${attempt} failed`,
-            dispatchInfrastructureFailure: {
-              infrastructureFactID: artifactID,
-              outcome: DispatchOutcome.infrastructureFailure({
-                operation: "recover-abandoned-dispatch",
-                message: `Filler worker ${attempt} failed`,
-                errorName: "AbandonedDispatchError",
-                sessionID: filler.id,
-                recoveryAuthority: resolveDispatchOccurrenceAuthority({ taskID, dispatchID: `filler-${attempt}` }),
-                infrastructureError: exactEngineArtifactLocator({ taskID, artifactID }),
-              }),
-            },
+            note: outcome.message,
+            dispatchInfrastructureFailure: { infrastructureFactID: artifactID, outcome },
           }
           await dispatchTaskLoop({ taskID, event: lastFillerEvent })
         }
