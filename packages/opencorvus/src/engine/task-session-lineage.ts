@@ -100,10 +100,12 @@ export function taskIDForLineage(lineage: SessionLineageIdentity | undefined): s
       .all(),
   )
   if (matches.length < 2) return matches[0]?.id
-  const bySession = new Map(matches.map((row) => [row.sessionID, row.id]))
+  const bySession = Map.groupBy(matches, (row) => row.sessionID)
   for (const id of lineage.sessionIDs) {
-    const taskID = bySession.get(id)
-    if (taskID) return taskID
+    const owners = bySession.get(id)
+    if (!owners) continue
+    if (owners.length > 1) throw new Error(`Session ${lineage.sessionID} has multiple Task owners at ancestor ${id}`)
+    return owners[0]!.id
   }
 }
 

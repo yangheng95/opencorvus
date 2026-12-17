@@ -6,6 +6,13 @@ Worker continuation retains one visible incremental user text Part. In the centr
 
 ## Authority rule
 
+Looking up a Task from a Session follows its persisted ancestry in the same
+Project. The nearest Session with a Task identifies the owner. Multiple Tasks
+at that same level make the lookup ambiguous and raise an error. A model
+execution additionally requires a single owner across the full ancestry that
+matches its explicit Task. Recovery of a known dispatch checks its recorded
+Task and root against that ancestry directly.
+
 The control plane persists only facts that cannot be reconstructed after process loss:
 
 - immutable accepted inputs and their causal identities;

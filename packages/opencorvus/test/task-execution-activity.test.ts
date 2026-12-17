@@ -17,7 +17,8 @@ import { persistTaskRootMessageIngressInTransaction } from "@/engine/task-root-i
 import { drizzle } from "drizzle-orm/bun-sqlite"
 import { ApplicationSchema } from "@/storage/schema"
 import { commitBeforeQuery } from "./fixture/peer-commit"
-import { sessionParentID, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
+import { resolveSessionExecutionAuthority, sessionParentID, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
+import { EngineTaskTable } from "@/engine/engine.sql"
 import { SessionTable } from "@/session/session.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { ProtocolStore } from "@/protocol/store"
@@ -231,6 +232,39 @@ test("a retried worker uses its committed role, parent and Task after a creation
       Database.close()
       Database.Client()
       expect(identity()).toEqual(committed)
+    },
+  })
+}, 60_000)
+
+test("reverse Task lookup distinguishes a nearest owner from a conflict on the same ancestor", async () => {
+  await using project = await memoryProject("worker-ambiguous-owner")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { root, taskID } = await createTask()
+      const worker = await Session.create({ kind: "explore", parentID: root.id, title: "Nested worker" })
+      const child = await Session.create({ kind: "assistant", parentID: worker.id, title: "Child" })
+      await Database.awaitEffectIdle(30_000)
+      const attach = (sessionID: string) => {
+        const id = Identifier.ascending("task")
+        Database.immediateTransaction(db => db.insert(EngineTaskTable).values({
+          id, project_id: Instance.project.id, session_id: sessionID, title: "Additional owner",
+          source: "test", product_pillar: "work", request: "Identify the nearest Task", time_created: Date.now(),
+        }).run())
+        return id
+      }
+      expect(taskIDForSession(child.id)).toBe(taskID)
+      attach(root.id)
+      const conflict = `Session ${child.id} has multiple Task owners at ancestor ${root.id}`
+      expect(() => taskIDForSession(child.id)).toThrow(conflict)
+      Database.close()
+      Database.Client()
+      expect(() => taskIDForSession(child.id)).toThrow(conflict)
+      const nearest = attach(worker.id)
+      expect(taskIDForSession(child.id)).toBe(nearest)
+      await expect(resolveSessionExecutionAuthority({
+        sessionID: child.id, projectID: Instance.project.id, expected: { kind: "task", taskID: nearest },
+      })).rejects.toThrow(`Session ${child.id} Task ownership does not equal explicit runtime Task ${nearest}`)
     },
   })
 }, 60_000)
