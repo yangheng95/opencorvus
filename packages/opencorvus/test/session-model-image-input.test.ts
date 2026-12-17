@@ -24,6 +24,23 @@ describe("model image input preparation", () => {
       .rejects.toMatchObject({ name: "ModelImagePreparationError", message: expect.stringContaining("pair.png") })
   })
 
+  test("preserves an original touched by thin marks between four white corners", async () => {
+    const drawing = '<svg xmlns="http://www.w3.org/2000/svg" width="91" height="73"><rect width="91" height="73" fill="white"/><path fill="#142d44" d="M0 29h91v1H0zM46 0h1v73h-1z"/></svg>'
+    const bytes = await sharp(Buffer.from(drawing)).png().toBuffer()
+    const [prepared] = await prepareModelToolImage({ mime: "image/png", bytes, source: "lines.png" })
+    expect(prepared!.bytes).toBe(bytes)
+    expect(prepared!.dimensions).toEqual({ format: "png", width: 91, height: 73 })
+  })
+
+  test.each(["left", "right", "top", "bottom"] as const)("trims a single %s margin while preserving density", async edge => {
+    const border = { left: 0, right: 0, top: 0, bottom: 0, [edge]: 7 }
+    const bytes = await sharp({ create: { width: 47, height: 31, channels: 3, background: "#28476b" } })
+      .extend({ ...border, background: "white" }).withDensity(144).png().toBuffer()
+    const image = await prepareModelImageInput({ mime: "image/png", bytes, source: "margin.png" })
+    expect(await sharp(image.bytes).metadata()).toMatchObject({ format: "png", width: 47, height: 31, density: 144 })
+    expect(image.crop).toMatchObject({ originalWidth: 47 + border.left + border.right, originalHeight: 31 + border.top + border.bottom })
+  })
+
   test.each([
     [1, [40, 90, 140, 190]],
     [2, [90, 40, 190, 140]],
@@ -49,7 +66,7 @@ describe("model image input preparation", () => {
     const { data, info } = await sharp(image.bytes).raw().toBuffer({ resolveWithObject: true })
     expect([info.width, info.height]).toEqual(orientation >= 5 ? [64, width] : [width, 64])
     const sample = (x: number, y: number) => data[(y * info.width + x) * info.channels]
-    expect([sample(8, 8), sample(info.width - 8, 8), sample(8, info.height - 8), sample(info.width - 8, info.height - 8)]).toEqual(expected)
+    expect([sample(8, 8), sample(info.width - 8, 8), sample(8, info.height - 8), sample(info.width - 8, info.height - 8)]).toEqual([...expected])
   })
 
   test("retains a one-pixel rule at the edge of a white page", async () => {

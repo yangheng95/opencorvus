@@ -788,6 +788,13 @@ dimensions and pixel limits refer to the upright image. Orientation alone is
 not a crop. Margin trimming treats only pure white as blank and preserves
 thin rules and colored edge bands. Originals retain their exact bytes and metadata.
 
+For upright, unprofiled 8-bit sRGB inputs in a supported format within the
+single-image pixel budget, preparation can establish the full bounds from
+a complete decode. An opaque non-white pixel on each outer edge rules out a
+pure-white margin. Such images can reuse their original bytes before any
+required resizing or panel extraction. Only the image codec performs crops.
+Temporary decoded pixels stay outside the prepared-image cache.
+
 Model-bound images use the decoded pixel format even when a filename or declared
 media type differs. An undecodable image contributes a file-specific diagnostic
 to that input or tool result. Its peers keep their original order. Replaying a

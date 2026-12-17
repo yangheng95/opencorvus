@@ -235,6 +235,23 @@ export class ModelImagePreparationError extends Error {
   }
 }
 
+// With exact white, line-art trimming, a single opaque non-white pixel on
+// each edge proves the original bounds. Sharp owns every actual crop.
+function contentTouchesAllEdges(data: Buffer, info: { width: number; height: number; channels: number }): boolean {
+  const { width, height, channels } = info
+  if (channels !== 3 && channels !== 4) return false
+  const stride = width * channels
+  function occupied(start: number, count: number, step: number) {
+    for (let index = 0, offset = start; index < count; index++, offset += step) {
+      if (channels === 4 && data[offset + 3] !== 255) continue
+      if (data[offset] !== 255 || data[offset + 1] !== 255 || data[offset + 2] !== 255) return true
+    }
+    return false
+  }
+  return occupied(0, width, channels) && occupied((height - 1) * stride, width, channels) &&
+    occupied(0, height, stride) && occupied(stride - channels, height, stride)
+}
+
 async function decodeModelImage(input: ModelImageInput): Promise<PreparedModelImageInput & { dimensions: ImageDimensions }> {
   const pipeline = sharp(input.bytes, { failOn: "error", pages: 1 })
   const metadata = await pipeline.metadata()
@@ -244,10 +261,18 @@ async function decodeModelImage(input: ModelImageInput): Promise<PreparedModelIm
   const mime = `image/${format}`
   const orient = metadata.orientation !== undefined && metadata.orientation > 1 && metadata.orientation <= 8
   const { width, height } = metadata.autoOrient
+  // Fully decode before reuse. Bound the temporary RGB(A) buffer by the
+  // single-image budget and compare only in the original colour space.
+  if (supported && !orient && width * height <= MODEL_IMAGE_INPUT_PIXEL_BUDGET &&
+      metadata.space === "srgb" && metadata.depth === "uchar" && !metadata.hasProfile) {
+    const { data, info } = await pipeline.clone().raw().toBuffer({ resolveWithObject: true })
+    if (width < 3 || height < 3 || contentTouchesAllEdges(data, info)) {
+      return { mime, bytes: input.bytes, dimensions: { format, width, height } }
+    }
+  }
   if (orient) pipeline.autoOrient()
   // A solid first row or column can be data. Keep thin marks and trim only pure white.
   if (width >= 3 && height >= 3) pipeline.trim({ background: "white", threshold: 0, lineArt: true })
-  // Header parsing alone cannot validate the pixel stream, even for a 1x1 file.
   const { data, info } = await pipeline.toFormat(format).toBuffer({ resolveWithObject: true })
   const cropped = info.width !== width || info.height !== height
   const result: PreparedModelImageInput & { dimensions: ImageDimensions } = {
