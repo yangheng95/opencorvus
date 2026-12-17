@@ -385,6 +385,40 @@ describe("tool-result attachment provider projection", () => {
     })
   }
 
+  test("identical pixels retain both crop and original positions after a text read", async () => {
+    await using project = await memoryProject("image-regions")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const original = sharp({ create: { width: 48, height: 16, channels: 3, background: "#316194" } })
+      const bytes = await original.clone().extract({ left: 0, top: 0, width: 24, height: 16 }).png().toBuffer()
+      const source = await AttachmentStore.write(Instance.project.id, await original.png().toBuffer(), "image/png", "strip.png")
+      const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "left.png")
+      const history = imageHistory([{ filename: "left.png", ref }])
+      const part = history[0]!.parts[0]!
+      if (part.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed read")
+      const attachments = part.state.attachments!
+      attachments.push({ ...attachments[0]!, id: Identifier.ascending("part"), filename: "right.png" })
+      part.state.metadata.snapshots = [0, 1].map(i => ({
+        index: i + 1, attachmentIndex: i, source,
+        imageRegion: {
+          sourceWidth: 48, sourceHeight: 16, left: i * 24, top: 0, width: 24, height: 16,
+          outputWidth: 24, outputHeight: 16, detail: { ...ref, filename: attachments[i]!.filename },
+        },
+      }))
+      const projection = await Message.toModelProjection(history, openAIModel)
+      const output = projection.toolResults.get(part.id)!.result.output
+      if (output.type !== "content") throw new Error("Expected image content")
+      const [note] = output.value
+      if (note?.type !== "text") throw new Error("Expected image positions")
+      expect(output.value.map(item => item.type)).toEqual(["text", "image-data"])
+      for (const [i, name] of ["left.png", "right.png"].entries()) {
+        const line = note.text.split("\n").find(row => row.includes(name))
+        expect(line).toContain(`Tool attachment ${i + 1} "${name}" -> image 1`)
+        expect(line).toContain(`read/write: attachment:${part.id}/region/${i + 1}`)
+        expect(line).toContain(`original: attachment:${part.id}/original/${i + 1}`)
+      }
+    } })
+  }, 30_000)
+
   test("history verifies a repeated tool image once per projection and binds each result to its own name", async () => {
     await using project = await memoryProject("image-history")
     await Instance.provide({ directory: project.path, fn: async () => {
@@ -400,12 +434,14 @@ describe("tool-result attachment provider projection", () => {
         for (const messages of [history, history.toReversed()]) {
           const projection = await Message.toModelProjection(messages, openAIModel)
           for (const [index, message] of history.entries()) {
-            expect(projection.toolResults.get(message.parts[0]!.id)?.result.output).toMatchObject({
-              type: "content",
-              value: [
-                { type: "text", text: expect.stringContaining(`Tool attachment 1 "${names[index]}" -> image 1; ref=${ref.url}`) },
-                { type: "image-data", mediaType: ref.mime, data: bytes.toString("base64") },
-              ],
+            const id = message.parts[0]!.id
+            const output = projection.toolResults.get(id)?.result.output
+            if (output?.type !== "content" || output.value[0]?.type !== "text") throw new Error("Expected image receipt")
+            expect(output.value).toHaveLength(2)
+            expect(output.value[0].text).toContain(`Tool attachment 1 "${names[index]}" -> image 1; ref=${ref.url}`)
+            expect(output.value[0].text).toContain(`read/write: attachment:${id}/result/0`)
+            expect(output.value[1]).toMatchObject({
+              type: "image-data", mediaType: ref.mime, data: bytes.toString("base64"),
             })
           }
         }

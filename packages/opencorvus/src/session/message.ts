@@ -38,7 +38,7 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
-import { attachmentIndexText, indexedUserParts, typedImageNote } from "./attachment-index"
+import { attachmentIndexText, indexedUserParts, toolImageLocators, typedImageNote } from "./attachment-index"
 import { sideChatIdentity } from "@/chat/side-chat-identity"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
@@ -1169,7 +1169,12 @@ export namespace Message {
 
   const toolText = (value: string) => ({ type: "text" as const, value })
 
-  async function projectToolResult(args: unknown, model: Provider.Model, replay?: ReturnType<typeof projectionImages>) {
+  async function projectToolResult(
+    args: unknown,
+    model: Provider.Model,
+    replay?: ReturnType<typeof projectionImages>,
+    locations?: ReturnType<typeof toolImageLocators>,
+  ) {
     const output = unwrapToolModelOutputArgs(args)
     if (typeof output === "string") return toolText(output)
     if (!output || typeof output !== "object" || Array.isArray(output)) {
@@ -1305,7 +1310,10 @@ export namespace Message {
       if (rawAttachments.length > 1 || ref || image.geometry) {
         const name = attachment.filename ? ` ${JSON.stringify(attachment.filename)}` : ""
         const geometry = image.geometry ? `; ${image.geometry}` : ""
-        imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${ranges[first]}${ref}${geometry}`)
+        const location = locations?.[attachment.ordinal - 1]
+        const occurrence = location ? `; read/write: ${location.locator}` : ""
+        const original = location?.originalLocator ? `; original: ${location.originalLocator}` : ""
+        imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${ranges[first]}${ref}${geometry}${occurrence}${original}`)
       }
       if (image.failure) {
         const source = attachment.filename ?? attachment.safeReference
@@ -1578,6 +1586,7 @@ export namespace Message {
                 ...(differentModel ? {} : { callProviderMetadata: part.metadata }),
               }
               if (attachments.length || mcpResult) {
+                const locations = attachments.length ? toolImageLocators(part.id, part.tool, part.state) : undefined
                 pending.push({
                   width: Math.max(1, attachments.length),
                   async prepare() {
@@ -1585,7 +1594,7 @@ export namespace Message {
                       text: outputText,
                       attachments,
                       ...(mcpResult ? { metadata: { [MCP_TOOL_RESULT_METADATA_FIELD]: mcpResult } } : {}),
-                    }, model, replay)
+                    }, model, replay, locations)
                   },
                 })
               }

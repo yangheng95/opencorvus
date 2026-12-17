@@ -887,6 +887,14 @@ advance the image counter. Canonical source references distinguish same-name
 files and let later tools reuse a single original. The mapping is derived for each result after preparation, outside the
 reusable pixel cache.
 
+For a persisted tool image, replay and the compaction attachment list also
+identify the exact occurrence by its history read/write locator. A returned
+crop pairs its region locator with the original's locator. They use the
+current tool Part and the recorded input position, even when earlier text
+inputs delivered no media or multiple crops share one transmitted image.
+Unmatched outputs use their recorded result position. Inline images and
+live results without a committed Part retain their existing references.
+
 Tool-result text attachments pass the verified complete MIME declaration to the
 common util text decoder used by attachment preview and ACP replay. A Unicode BOM
 selects encoding first, then the declared charset, then the UTF-8 default. Inline

@@ -62,6 +62,54 @@ export function recordedReadEvidence(tool: string, snapshot: {
   return { source, detail, region, inspectedMime }
 }
 
+/** A read's input position, returned attachment and transmitted image can
+ * all have different indexes. Bind attachments before any media deduplication. */
+export function* recordedReadBindings(
+  tool: string,
+  snapshots: unknown,
+  files: readonly { url?: unknown }[],
+  projectID?: string,
+) {
+  if (tool !== "read" && tool !== "run_script" && tool !== "vision_inspect") return
+  const single = tool === "read" && !Array.isArray(snapshots)
+  const rows = Array.isArray(snapshots) ? snapshots :
+    single && snapshots && typeof snapshots === "object" ? [{ ...snapshots, index: 0 }] : []
+  const matched = new Set<number>()
+  for (const snapshot of rows) {
+    const fileIndex: number = snapshot?.index
+    const evidence = recordedReadEvidence(tool, snapshot)
+    if (!Number.isSafeInteger(fileIndex) || fileIndex < 0 || !evidence) continue
+    if (projectID !== undefined && evidence.source.projectID !== projectID) continue
+    const returned = evidence.detail ?? evidence.source
+    // Scripts and visualizations have independent slots even for identical bytes.
+    const at: number = tool === "read"
+      ? files.findIndex((file, i) => !matched.has(i) && file.url === returned.url)
+      : snapshot.attachmentIndex
+    const delivered = Number.isSafeInteger(at) && at >= 0 && !matched.has(at) && files[at]?.url === returned.url
+    if (delivered) matched.add(at)
+    const role = evidence.detail ? "region" as const : single ? "result" as const : "original" as const
+    yield { fileIndex, filePath: snapshot.filePath as unknown, evidence, role, attachmentIndex: delivered ? at : undefined }
+  }
+}
+
+/** Only committed Tool Parts can supply a read/write occurrence. */
+export function toolImageLocators(partID: string, tool: string, state: Message.ToolStateCompleted) {
+  const files = state.attachments ?? []
+  const refs = files.map((file, index): { locator: string; originalLocator?: string } | undefined => {
+    if (mediaInputModality(file.mime) !== "image") return
+    const locator = attachmentLocator(partID, file.url, "result", index)
+    if (locator) return { locator }
+  })
+  const snapshots = state.metadata?.snapshots ?? (tool === "read" ? state.metadata : undefined)
+  for (const { attachmentIndex, fileIndex, role, evidence } of recordedReadBindings(tool, snapshots, files)) {
+    if (attachmentIndex === undefined || !refs[attachmentIndex]) continue
+    const locator = attachmentLocator(partID, files[attachmentIndex]!.url, role, fileIndex)
+    const originalLocator = evidence.detail && attachmentLocator(partID, evidence.source.url, "original", fileIndex)
+    if (locator) refs[attachmentIndex] = { locator, originalLocator }
+  }
+  return refs
+}
+
 /** Ordinary image locators are already sufficient. An inspected generic
  * binary needs explicit whole-image coordinates to read its pixels. */
 export function explicitSnapshotRead(

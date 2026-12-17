@@ -111,8 +111,13 @@ test.each(["read", "copy", "binary"] as const)("compaction keeps original input 
         { fileIndex: 36, filePath: "icon.png", original: originals.find(r => r.fileIndex === 36)!.locator },
       ])
       const media = JSON.parse("[" + text.split("<attachments>")[1]!.split("</attachments>")[0]! + "]")
-      expect(media[16].url).toBe(originals.find(r => r.fileIndex === 33)!.url)
-      expect(media[17].url).toBe(refs.find(r => r.role === "region" && r.fileIndex === 35)!.url)
+      const full = originals.find(r => r.fileIndex === 33)!
+      const crop = refs.find(r => r.role === "region" && r.fileIndex === 35)!
+      expect(media[16]).toMatchObject({ url: full.url, locator: full.locator })
+      expect(media[17]).toMatchObject({
+        url: crop.url, locator: crop.locator, originalLocator: originals.find(r => r.fileIndex === 35)!.locator,
+      })
+      expect(ConversationHistory.resolveAttachmentLocator(media[17].locator, Instance.project.id).url).toBe(crop.url)
       if (mode === "binary") {
         const input = reads.files.at(-2).read
         expect(input).toEqual({

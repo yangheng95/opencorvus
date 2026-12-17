@@ -1,7 +1,7 @@
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import path from "node:path"
 import { attachmentNameFromUrl, conversationAttachmentWriteChange, recordedAttachmentEndpoint } from "@opencorvus-ai/transport-protocol"
-import { attachmentLocator, attachmentLocatorPattern, recordedReadEvidence, type RecordedRegion } from "@/session/attachment-index"
+import { attachmentLocator, attachmentLocatorPattern, recordedReadBindings, type RecordedRegion } from "@/session/attachment-index"
 import { recordedAttachmentWrites } from "@/session/tool-attachment-facts"
 import { readInputPaths } from "@/session/tool-input-norm"
 import { inspectedImageRead } from "@/util/image-region"
@@ -325,10 +325,10 @@ export namespace ConversationHistory {
         WHEN 'run_script' THEN json_extract(${data}, '$.metadata.snapshots')
         WHEN 'vision_inspect' THEN json_extract(${data}, '$.metadata.snapshots')
         WHEN 'read' THEN coalesce(json_extract(${data}, '$.metadata.snapshots'),
-          CASE WHEN json_type(${data}, '$.metadata.source') = 'object' THEN json_array(json_object(
-            'index', 0, 'single', 1, 'source', json_extract(${data}, '$.metadata.source'),
+          CASE WHEN json_type(${data}, '$.metadata.source') = 'object' THEN json_object(
+            'source', json_extract(${data}, '$.metadata.source'),
             'imageRegion', json_extract(${data}, '$.metadata.imageRegion')
-          )) END)
+          ) END)
       END END`
   }
 
@@ -454,26 +454,18 @@ export namespace ConversationHistory {
           ? historicalProjectPath(cwd, file, readSources) : undefined
         const matched = new Map<number, Observation>()
         const extra: { file: PartDataLike; observation: Observation }[] = []
-        if (Array.isArray(snapshots)) for (const snapshot of snapshots) {
-          const fileIndex = snapshot?.index
-          const evidence = recordedReadEvidence(request.tool, snapshot)
-          if (!Number.isSafeInteger(fileIndex) || fileIndex < 0 || evidence?.source.projectID !== scope.projectID) continue
+        for (const binding of recordedReadBindings(request.tool, snapshots, files, scope.projectID)) {
+          const { fileIndex, evidence, attachmentIndex, role } = binding
           const { source, detail, region, inspectedMime } = evidence
-          const returned = detail ?? source
-          // Only a standalone read can match a source by URL. Script siblings
-          // and generated visualizations have independent media slots.
-          const standaloneRead = request.tool === "read"
-          const at = !standaloneRead ? snapshot.attachmentIndex
-            : files.findIndex((file, i) => !matched.has(i) && file.url === returned.url)
-          const filePath = readLabel(standaloneRead ? paths[fileIndex] : snapshot.filePath)
-          const delivered = Number.isSafeInteger(at) && at >= 0 && !matched.has(at) && files[at]?.url === returned.url
-          if (delivered) {
-            const role = detail ? "region" : snapshot.single ? undefined : "original"
-            const observation: Observation = { role, fileIndex, filePath, bytes: returned.bytes }
+          const filePath = readLabel(request.tool === "read" ? paths[fileIndex] : binding.filePath)
+          if (attachmentIndex !== undefined) {
+            const observation: Observation = {
+              role: role === "result" ? undefined : role, fileIndex, filePath, bytes: (detail ?? source).bytes,
+            }
             if (region && !scope.toolPartID) observation.imageRegion = region
-            matched.set(at, observation)
+            matched.set(attachmentIndex, observation)
           }
-          if (detail || !delivered) {
+          if (detail || attachmentIndex === undefined) {
             extra.push({ file: source, observation: { role: "original", fileIndex, filePath, bytes: source.bytes, inspectedMime } })
           }
         }
