@@ -6,7 +6,7 @@ import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-ti
 import { MessageTable, SessionInboxEventTable, SessionTable } from "@/session/session.sql"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
-import { taskActivityStatusInTransaction } from "@/engine/task-observation"
+import { taskActivityInTransaction } from "@/engine/task-observation"
 import { lazy } from "@/util/lazy"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { projectSessionTreeSql } from "@/session/tree-sql"
@@ -114,7 +114,7 @@ export function goalScope(owner: GoalOwner) {
     ? listMissionTaskRoots({ projectID: owner.projectID, missionID: owner.missionID!, sessionID: owner.sessionID })
     : [])
   const hasRunningTasks = lazy(() => Database.use(db =>
-    tasks().some(task => taskActivityStatusInTransaction(db, task.id) === "running")))
+    tasks().some(task => taskActivityInTransaction(db, task.id).activity_status === "running")))
   return { owner, tasks, hasRunningTasks }
 }
 

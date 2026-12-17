@@ -8,7 +8,7 @@ import {
   EngineTaskWaitSettlementTable,
 } from "./engine.sql"
 import {
-  isTaskStoppingInTransaction,
+  taskStopBoundaryInTransaction,
   latestTaskIngressInTransaction,
   listTaskStopWavesInTransaction,
   taskIngressWithoutDisposition,
@@ -22,8 +22,9 @@ import {
   type TaskObservationAnchor,
 } from "./task-observation-schema"
 
-export function taskHasUnsettledWorkInTransaction(db: Database.TxOrDb, taskID: string): boolean {
-  if (isTaskStoppingInTransaction(db, taskID)) return true
+export function taskWorkInTransaction(db: Database.TxOrDb, taskID: string): "stopping" | "unsettled" | "settled" {
+  const stop = taskStopBoundaryInTransaction(db, taskID)
+  if (!stop) return "stopping"
 
   const unsettledIngress = db
     .select({ id: EngineTaskRootIngressTable.id })
@@ -31,7 +32,7 @@ export function taskHasUnsettledWorkInTransaction(db: Database.TxOrDb, taskID: s
     .where(and(eq(EngineTaskRootIngressTable.task_id, taskID), taskIngressWithoutDisposition()))
     .limit(1)
     .get()
-  if (unsettledIngress) return true
+  if (unsettledIngress) return "unsettled"
 
   const unsettledDispatch = db
     .select({ id: EngineArtifactTable.id })
@@ -71,38 +72,26 @@ export function taskHasUnsettledWorkInTransaction(db: Database.TxOrDb, taskID: s
     )
     .limit(1)
     .get()
-  if (unsettledDispatch) return true
+  if (unsettledDispatch) return "unsettled"
 
-  const unsettledWaits = db
-    .select({
-      epoch: EngineTaskRootIngressTable.execution_epoch,
-      sequence: EngineTaskRootIngressTable.sequence,
-    })
-    .from(EngineTaskWaitRegistrationTable)
-    .innerJoin(
-      EngineTaskRootIngressTable,
-      eq(EngineTaskRootIngressTable.id, EngineTaskWaitRegistrationTable.creator_ingress_id),
-    )
-    .leftJoin(
-      EngineTaskWaitSettlementTable,
-      eq(EngineTaskWaitSettlementTable.wait_id, EngineTaskWaitRegistrationTable.id),
-    )
+  const wait = EngineTaskWaitRegistrationTable
+  const creator = EngineTaskRootIngressTable
+  const settlement = EngineTaskWaitSettlementTable
+  const openWait = db
+    .select({ id: wait.id })
+    .from(wait)
+    .innerJoin(creator, eq(creator.id, wait.creator_ingress_id))
+    .leftJoin(settlement, eq(settlement.wait_id, wait.id))
     .where(
       and(
-        eq(EngineTaskWaitRegistrationTable.task_id, taskID),
-        isNull(EngineTaskWaitSettlementTable.wait_id),
+        eq(wait.task_id, taskID),
+        isNull(settlement.wait_id),
+        sql`(${creator.execution_epoch}, ${creator.sequence}) > (${stop.stoppedThroughEpoch}, ${stop.stoppedThroughSequence})`,
       ),
     )
-    .all()
-  if (unsettledWaits.length > 0) {
-    const stops = listTaskStopWavesInTransaction(db, taskID)
-    const activeWait = unsettledWaits.some(
-      (wait) => !stops.some((stop) => taskStopCoversIngress(stop, { executionEpoch: wait.epoch, sequence: wait.sequence })),
-    )
-    if (activeWait) return true
-  }
-
-  return false
+    .limit(1)
+    .get()
+  return openWait ? "unsettled" : "settled"
 }
 
 export function taskHasIncompleteAssistantMessageInTransaction(db: Database.TxOrDb, taskID: string): boolean {
@@ -119,17 +108,19 @@ export function taskHasIncompleteAssistantMessageInTransaction(db: Database.TxOr
 }
 
 export function taskHasRecoverableWorkInTransaction(db: Database.TxOrDb, taskID: string): boolean {
-  return taskHasUnsettledWorkInTransaction(db, taskID) || taskHasIncompleteAssistantMessageInTransaction(db, taskID)
+  return taskWorkInTransaction(db, taskID) !== "settled" || taskHasIncompleteAssistantMessageInTransaction(db, taskID)
 }
 
 export function taskHasActiveSessionInTransaction(db: Database.TxOrDb, taskID: string): boolean {
   return listTaskSessionIDsInTransaction(db, taskID).some(SessionStatus.isActive)
 }
 
-export function taskActivityStatusInTransaction(db: Database.TxOrDb, taskID: string): "running" | "inactive" {
-  return taskHasUnsettledWorkInTransaction(db, taskID) || taskHasActiveSessionInTransaction(db, taskID)
-    ? "running"
-    : "inactive"
+export function taskActivityInTransaction(db: Database.TxOrDb, taskID: string) {
+  const work = taskWorkInTransaction(db, taskID)
+  return {
+    activity_status: work !== "settled" || taskHasActiveSessionInTransaction(db, taskID) ? "running" : "inactive",
+    stopping: work === "stopping",
+  } as const
 }
 
 export function currentTaskObservationAnchorInTransaction(db: Database.TxOrDb, taskID: string): TaskObservationAnchor {
@@ -154,7 +145,7 @@ export function currentTaskObservationAnchorInTransaction(db: Database.TxOrDb, t
     ORDER BY m.time_created DESC, m.id DESC LIMIT 1
   `)
   const executing = taskHasActiveSessionInTransaction(db, taskID)
-  const settled = !executing && !taskHasUnsettledWorkInTransaction(db, taskID)
+  const settled = !executing && taskWorkInTransaction(db, taskID) === "settled"
 
   return TaskObservationAnchorSchema.parse({
     taskID,

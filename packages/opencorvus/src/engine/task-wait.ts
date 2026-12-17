@@ -16,7 +16,7 @@ import {
 import {
   currentTaskIngressEpochInTransaction,
   latestTaskIngressInTransaction,
-  listTaskStopWavesInTransaction,
+  taskStopBoundaryInTransaction,
   taskStopCoversIngress,
 } from "./task-stop-fence"
 import { currentControlLeaseInTransaction } from "./control-lease"
@@ -53,20 +53,8 @@ function assertDuration(durationMs: number): void {
   }
 }
 
-// Settled stops cover a prefix ordered by epoch and input sequence, regardless
-// of receipt order. A pending stop or deletion closes every epoch.
 function waitStopBoundary(db: Database.TxOrDb, taskID: string) {
-  if (taskDeletedInTransaction(db, taskID)) return
-  let stoppedThroughEpoch = 0
-  let stoppedThroughSequence = 0
-  for (const stop of listTaskStopWavesInTransaction(db, taskID)) {
-    if (!stop.settledEventID) return
-    if (taskStopCoversIngress(stop, { executionEpoch: stoppedThroughEpoch, sequence: stoppedThroughSequence })) {
-      stoppedThroughEpoch = stop.stoppedThroughEpoch
-      stoppedThroughSequence = stop.stoppedThroughSequence
-    }
-  }
-  return { stoppedThroughEpoch, stoppedThroughSequence }
+  if (!taskDeletedInTransaction(db, taskID)) return taskStopBoundaryInTransaction(db, taskID)
 }
 
 function waitFacts(db: Database.TxOrDb) {

@@ -15,7 +15,7 @@ import {
   assertCurrentTaskObservationAnchor,
   currentTaskObservationAnchor,
   currentTaskObservationAnchorInTransaction,
-  taskHasUnsettledWorkInTransaction,
+  taskWorkInTransaction,
 } from "@/engine/task-observation"
 import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
@@ -121,7 +121,6 @@ import {
 } from "@/engine/engine.sql"
 import {
   findPendingTaskStopWaveInTransaction,
-  isTaskStoppingInTransaction,
   latestTaskIngressFrontierInTransaction,
   listTaskStopWavesInTransaction,
   taskIngressWithoutDisposition,
@@ -3808,9 +3807,7 @@ export namespace EngineService {
         throw new Error("Mission extension replay identity changed")
       const outcome = Database.use((db) => readMissionAcceptanceExtensionOutcome(db, task.id, r.ingress_artifact_id))
       const activeRepair = currentTaskAcceptanceRepair(task.id)
-      const running = Database.use(
-        (db) => taskHasUnsettledWorkInTransaction(db, task.id) && !isTaskStoppingInTransaction(db, task.id),
-      )
+      const running = Database.use((db) => taskWorkInTransaction(db, task.id) === "unsettled")
       return {
         kind: "accepted" as const,
         request_artifact_id: recorded.artifactID,

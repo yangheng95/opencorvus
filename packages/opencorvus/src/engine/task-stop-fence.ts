@@ -146,6 +146,21 @@ export function listTaskStopWavesInTransaction(db: Database.TxOrDb, taskID: stri
   return waves
 }
 
+// Settled stops cover an ordered prefix, regardless of receipt order.
+// A pending stop fences every epoch until its settlement arrives.
+export function taskStopBoundaryInTransaction(db: Database.TxOrDb, taskID: string) {
+  let stoppedThroughEpoch = 0
+  let stoppedThroughSequence = 0
+  for (const stop of listTaskStopWavesInTransaction(db, taskID)) {
+    if (!stop.settledEventID) return
+    if (taskStopCoversIngress(stop, { executionEpoch: stoppedThroughEpoch, sequence: stoppedThroughSequence })) {
+      stoppedThroughEpoch = stop.stoppedThroughEpoch
+      stoppedThroughSequence = stop.stoppedThroughSequence
+    }
+  }
+  return { stoppedThroughEpoch, stoppedThroughSequence }
+}
+
 export function findPendingTaskStopWaveInTransaction(db: Database.TxOrDb, taskID: string): TaskStopWaveFact | undefined {
   return listTaskStopWavesInTransaction(db, taskID).find((wave) => !wave.settledEventID)
 }

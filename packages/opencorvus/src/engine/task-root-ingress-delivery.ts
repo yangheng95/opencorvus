@@ -72,7 +72,7 @@ import {
   taskIngressWithoutDisposition,
   taskStopCoversIngress,
 } from "./task-stop-fence"
-import { taskHasUnsettledWorkInTransaction } from "./task-observation"
+import { taskWorkInTransaction } from "./task-observation"
 import { EngineProtocol } from "./protocol"
 import { Event } from "./model"
 import { Bus } from "@/bus"
@@ -1301,7 +1301,7 @@ function notifyMissionOnTaskIdleSettlementInTransaction(
   },
 ): void {
   if (taskDeletedInTransaction(db, input.taskID)) return
-  if (taskHasUnsettledWorkInTransaction(db, input.taskID)) return
+  if (taskWorkInTransaction(db, input.taskID) !== "settled") return
   if (taskHasPendingInteractionsInTransaction(db, input.taskID)) return
   const taskRow = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.taskID)).get()
   if (!taskRow) return

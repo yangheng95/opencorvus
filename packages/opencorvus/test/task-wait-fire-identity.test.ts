@@ -24,6 +24,8 @@ import {
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
 import { createTaskWait, listTaskWaits, TaskWaitIngressLineageError } from "../src/engine/task-wait"
 import { Event } from "../src/engine/model"
+import { listRecoverableTaskIDs, requireTask } from "../src/engine/store"
+import { currentTaskObservationAnchor } from "../src/engine/task-observation"
 import { EngineProtocol } from "../src/engine/protocol"
 import { acquireControlLease, releaseControlLease } from "../src/engine/control-lease"
 import {
@@ -266,6 +268,25 @@ async function establishedTask(title: string) {
   })
   const scheduler = await Session.create({ kind: "orchestrator", parentID: root.id, title: `${title} scheduler` })
   return { taskID, root, scheduler }
+}
+
+function requestFirstIngressStop(taskID: string) {
+  const frontier = { taskID, stopped_through_epoch: 1, stopped_through_sequence: 1, reason: "stop wave one" }
+  const source = { source: "task.cancel", correlationID: "wait-stop-1" }
+  const request = Database.immediateTransaction(() =>
+    EngineProtocol.emitInTransaction(
+      Event.TaskStopRequested,
+      { ...frontier, actor: "user", surface: "api", summary: "Stop requested: stop wave one" },
+      { ...source, emittedAt: Date.now() },
+    ),
+  )
+  return () => Database.immediateTransaction(() =>
+    EngineProtocol.emitInTransaction(
+      Event.TaskStopSettled,
+      { ...frontier, summary: "Task stopped" },
+      { ...source, causationID: request.id, emittedAt: Date.now() + 1 },
+    ),
+  )
 }
 
 describe("native Task wait occurrence", () => {
@@ -627,21 +648,7 @@ describe("native Task wait occurrence", () => {
           reason: "epoch one only",
           occurrence,
         })
-        const stopReq = Database.immediateTransaction(() =>
-          EngineProtocol.emitInTransaction(
-            Event.TaskStopRequested,
-            {
-              taskID: task.taskID,
-              stopped_through_epoch: 1,
-              stopped_through_sequence: 1,
-              actor: "user",
-              surface: "api",
-              reason: "stop wave one",
-              summary: "Stop requested: stop wave one",
-            },
-            { source: "task.cancel", correlationID: "wait-stop-1", emittedAt: Date.now() },
-          ),
-        )
+        const settleStop = requestFirstIngressStop(task.taskID)
         await Bun.sleep(Math.max(0, wait.dueAt - Date.now() + 1))
         const dispatch = () => dispatchTaskLoop({
           taskID: task.taskID,
@@ -650,24 +657,7 @@ describe("native Task wait occurrence", () => {
         })
         const stopped = { name: "TaskWaitIngressLineageError", code: "stopped_wait", waitID: wait.id }
         await expect(dispatch()).rejects.toMatchObject(stopped)
-        Database.immediateTransaction(() => {
-          EngineProtocol.emitInTransaction(
-            Event.TaskStopSettled,
-            {
-              taskID: task.taskID,
-              stopped_through_epoch: 1,
-              stopped_through_sequence: 1,
-              reason: "stop wave one",
-              summary: "Task stopped",
-            },
-            {
-              source: "task.cancel",
-              causationID: stopReq.id,
-              correlationID: "wait-stop-1",
-              emittedAt: Date.now() + 1,
-            },
-          )
-        })
+        settleStop()
         await expect(dispatch()).rejects.toMatchObject(stopped)
         expect(listTaskWaits(task.taskID)).toMatchObject([
           { id: wait.id, executionEpoch: 1, status: "terminal_inapplicable" },
@@ -749,6 +739,20 @@ describe("native Task wait occurrence", () => {
               now: end + 1,
               expiresAt: end + 120_000,
             })).toThrow(TaskRootActivationSupersededError)
+            const observe = () => {
+              const row = requireTask(task.taskID)
+              return {
+                activity: row.activity_status, stopping: row.stopping,
+                settled: currentTaskObservationAnchor(task.taskID).settled,
+                recoverable: listRecoverableTaskIDs({ projectID: Instance.project.id }),
+              }
+            }
+            const waiting: ReturnType<typeof observe> = { activity: "running", stopping: false, settled: false, recoverable: [task.taskID] }
+            expect(observe()).toEqual(waiting)
+            const settleStop = requestFirstIngressStop(task.taskID)
+            expect(observe()).toEqual({ ...waiting, stopping: true })
+            settleStop()
+            expect(observe()).toEqual({ activity: "inactive", stopping: false, settled: true, recoverable: [] })
           } else {
             expect({ title, disposition, commits, projection }).toMatchObject({
               title: "Wait Not Scheduled", disposition: "continue", commits: false,

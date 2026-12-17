@@ -38,8 +38,7 @@ import {
   type EngineMetadata,
 } from "./engine.sql"
 import { pendingTaskCancellationProjection } from "./cancellation-projection"
-import { isTaskStoppingInTransaction } from "./task-stop-fence"
-import { taskActivityStatusInTransaction, taskHasRecoverableWorkInTransaction } from "./task-observation"
+import { taskActivityInTransaction, taskHasRecoverableWorkInTransaction } from "./task-observation"
 import { listTaskSessionIDsInTransaction } from "./task-session-tree"
 import { GoalWorkloadArtifactSchema, type GoalWorkloadArtifact } from "./goal-workload-types"
 import { validateGoalWorkloadArtifactRelationalIntegrity } from "./goal-workload-relational-integrity"
@@ -269,8 +268,7 @@ export function projectTaskRowInTransaction(db: Database.TxOrDb, row: PersistedT
     ...row,
     time_started: row.time_created,
     time_updated: activity.updated,
-    activity_status: taskActivityStatusInTransaction(db, row.id),
-    stopping: isTaskStoppingInTransaction(db, row.id),
+    ...taskActivityInTransaction(db, row.id),
   }
 }
 
@@ -335,7 +333,7 @@ export function listActiveMissionTaskIDsPageInTransaction(
   const active: string[] = []
   for (const row of rows) {
     if (taskDeletedInTransaction(db, row.id)) continue
-    if (taskActivityStatusInTransaction(db, row.id) !== "running") continue
+    if (taskActivityInTransaction(db, row.id).activity_status !== "running") continue
     active.push(row.id)
     if (active.length >= input.limit) break
   }

@@ -5,8 +5,7 @@ import { insertEngineArtifact } from "@/engine/artifact"
 import { currentControlLeaseInTransaction } from "@/engine/control-lease"
 import { Identifier } from "@/id/id"
 import { TaskObservationAnchorSchema } from "@/engine/task-observation-schema"
-import { taskHasUnsettledWorkInTransaction } from "@/engine/task-observation"
-import { isTaskStoppingInTransaction } from "@/engine/task-stop-fence"
+import { taskWorkInTransaction } from "@/engine/task-observation"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import { MissionAcceptanceGapSchema, type MissionAcceptanceGap } from "./acceptance-gap"
 import {
@@ -166,7 +165,7 @@ export function applyMissionAcceptanceExtensionAtLease(
   const request = recorded.request
   const current = readLatestTaskAcceptanceLedgerInTransaction(db, ingress.task_id)
   const activeRepair = currentTaskAcceptanceRepairInTransaction(db, ingress.task_id)
-  const running = taskHasUnsettledWorkInTransaction(db, ingress.task_id) && !isTaskStoppingInTransaction(db, ingress.task_id)
+  const running = taskWorkInTransaction(db, ingress.task_id) === "unsettled"
   let result: z.infer<typeof MissionAcceptanceExtensionOutcomeSchema>["result"]
   if (!running || !activeRepair) {
     result = {
