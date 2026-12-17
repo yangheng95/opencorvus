@@ -209,21 +209,6 @@ export function currentUnacceptedInputBatch(
   return ids.length > 0 ? ids : [lastUser.id]
 }
 
-export type PromptFinalMessageSelection =
-  | { type: "message"; message: Message.WithParts }
-  | { type: "maintenance-summary"; message: Message.WithParts }
-  | { type: "none" }
-
-export function selectPromptFinalMessageFromNewest(messages: Iterable<Message.WithParts>): PromptFinalMessageSelection {
-  for (const item of messages) {
-    if (item.info.role === "user") return { type: "none" }
-    if (item.info.role !== "assistant") continue
-    if (item.info.summary === true) return { type: "maintenance-summary", message: item }
-    return { type: "message", message: item }
-  }
-  return { type: "none" }
-}
-
 export function maintenanceSummaryFailureMessage(message: Message.WithParts) {
   const agent = message.info.role === "assistant" ? message.info.agent : "unknown"
   const error = message.info.role === "assistant" ? message.info.error : undefined

@@ -126,20 +126,18 @@ import {
   failedAcceptedInputBatch,
   formatStructuredOutputEnforcementPrompt,
   lastRequestTokenUsage as lastRequestTokenUsageImpl,
-  maintenanceSummaryFailureMessage as maintenanceSummaryFailureMessageImpl,
+  maintenanceSummaryFailureMessage,
   missingStructuredOutputError,
   parseToolSchemaBudgetRatio,
   partitionPendingDelivery,
   pendingToolInputs,
   predictiveCompactionDecision as predictiveCompactionDecisionImpl,
   providerToolResultToModelOutput as providerToolResultToModelOutputImpl,
-  selectPromptFinalMessageFromNewest as selectPromptFinalMessageFromNewestImpl,
   structuredOutputReservation,
   structuredOutputToolChoice as structuredOutputToolChoiceImpl,
   summarizeModelMessagePayloads as summarizeModelMessagePayloadsImpl,
   validateStructuredOutputPayload as validateStructuredOutputPayloadImpl,
   type PredictiveCompactionDecision as AgentLoopPredictiveCompactionDecision,
-  type PromptFinalMessageSelection as AgentLoopPromptFinalMessageSelection,
   type TurnCycleAdapter,
   type TurnStepAdapter,
   type TurnStepOutcome,
@@ -458,9 +456,6 @@ export namespace SessionLoop {
   export const compactionMaterial = compactionMaterialImpl
   export const resolveOccurrenceHarnessGrants = resolveOccurrenceHarnessGrantsImpl
   export const structuredOutputToolChoice = structuredOutputToolChoiceImpl
-  export type PromptFinalMessageSelection = AgentLoopPromptFinalMessageSelection
-  export const selectPromptFinalMessageFromNewest = selectPromptFinalMessageFromNewestImpl
-  export const maintenanceSummaryFailureMessage = maintenanceSummaryFailureMessageImpl
   export const terminalizeRecoveredIncompleteAssistant = terminalizeRecoveredIncompleteAssistantImpl
   export const createStructuredOutputTool = createStructuredOutputToolImpl
 
@@ -1223,7 +1218,7 @@ export namespace SessionLoop {
                 system: initialSystem,
                 systemLabels: initialSystemLabels,
                 capabilitySurface,
-                modelMessages: await Message.toModelMessages(projectedMessages, input.model),
+                modelMessages: await Message.toModelMessages(projectedMessages, input.model, { signal: stepInput.abort }),
               }
             },
             async executeProviderStep({
@@ -1345,24 +1340,13 @@ export namespace SessionLoop {
     abort: AbortSignal
     resultMode: "reply" | "summary"
   }) {
-    const candidates: Message.WithParts[] = []
-    for await (const item of MessageStore.stream(input.sessionID)) {
-      candidates.push(item)
-      if (item.info.role === "user" || item.info.role === "assistant") break
-    }
-
-    const selected = selectPromptFinalMessageFromNewest(candidates)
-    if (selected.type === "message") {
-      return { message: selected.message, resultMode: "reply" as const }
-    }
-
-    if (selected.type === "maintenance-summary" && input.resultMode === "summary") {
-      return { message: selected.message, resultMode: "summary" as const }
-    }
-
-    if (selected.type === "maintenance-summary" && !input.abort.aborted) {
-      throw new Error(maintenanceSummaryFailureMessage(selected.message))
-    }
+    const { messages: [message] } = await MessageStore.pageAcrossSessions({
+      sessionIDs: [input.sessionID], limit: 1,
+    })
+    if (message?.info.role !== "assistant") return
+    if (message.info.summary !== true) return { message, resultMode: "reply" as const }
+    if (input.resultMode === "summary") return { message, resultMode: "summary" as const }
+    if (!input.abort.aborted) throw new Error(maintenanceSummaryFailureMessage(message))
   }
 
   async function terminalizeIncompleteAssistant(input: {

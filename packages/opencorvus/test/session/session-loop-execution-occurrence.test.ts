@@ -440,6 +440,45 @@ test("SessionLoop binds each accepted user message to its streaming execution oc
   }
 }, 90_000)
 
+for (const summary of [false, true]) {
+  test(`untargeted loop settlement reads the latest partial-history reply once (summary=${summary})`, async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Partial history" })
+      const now = Date.now()
+      const rows = ["msg_window_z", "msg_window_a", "msg_window_b"]
+      const latest = rows.at(-1)!
+      for (const id of rows) {
+        await Session.persistMessage({
+          info: {
+            id, sessionID, role: "assistant", author: "chat", parentID: Identifier.ascending("message"),
+            time: { created: now, completed: now + 1 }, agent: "chat", summary: summary && id === latest,
+            ...model, path: { cwd: project.path, root: project.path }, cost: 0,
+            tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } }, finish: "stop",
+          },
+          parts: [{ id: Identifier.ascending("part"), sessionID, messageID: id, type: "text", text: id }],
+        })
+      }
+      await Database.awaitEffectIdle(30_000)
+      const compact = Message.compactedHistory
+      using projection = spyOn(Message.VisiblePart, "safeParse")
+      using history = spyOn(Message, "compactedHistory").mockImplementation(async stream => {
+        const result = await compact(stream)
+        projection.mockClear()
+        return result
+      })
+      const reply = SessionLoop.loop({ sessionID, result_mode: "reply" })
+      if (summary) {
+        await expect(reply).rejects.toThrow("Session prompt loop ended after internal chat summary checkpoint before continuation")
+      } else {
+        expect(await reply).toMatchObject({ info: { id: latest }, parts: [{ type: "text", text: latest }] })
+      }
+      await SessionPrompt.waitForFinish(sessionID, project.path)
+      expect(projection.mock.calls.map(([part]) => (part as { messageID: string }).messageID)).toEqual([latest])
+    } })
+  })
+}
+
 test("Session standby wakes from a later durable Message whose deterministic ID sorts below the prior assistant", async () => {
   await using project = await tmpdir({ git: true })
   await Instance.provide({
