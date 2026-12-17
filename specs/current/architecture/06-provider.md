@@ -742,6 +742,14 @@ CUSTOM_LOADERS["new-provider"] = {
 
 ## 与 Agent 架构的集成原则
 
+Composer prediction is an opt-in, tool-free, single-response helper. Its
+source is a settled Chat or Work reply and the current thread's bounded,
+redacted evidence. The helper streams through the normal provider and records
+usage under `prediction`. Its request has its own cancellation and deadline.
+It cannot publish a Session execution error, replace the active conversation
+prefix, charge a continuous goal or execute a tool. Only a complete validated
+response may supply the optional draft preview.
+
 1. **所有生产调用使用 `llm/api.ts` 的 `streamText`** — 不直接 import AI SDK 原始实现，统计和 tool-call repair 都由共享 wrapper 拥有
 2. **session/llm.ts 复用 `ProviderLLM.wrapModel()` + `baseHeaders()`** — session 特有逻辑留在 session 层
 3. **每个 Agent 通过 config 独立选模型** — Orchestrator 可用 Claude，Eval 可用 GPT

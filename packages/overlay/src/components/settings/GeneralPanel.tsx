@@ -5,6 +5,9 @@ import { settingsStore, setSettingsStore, saveSettings } from "../../store/setti
 import { ensureDesktopNotificationPermission } from "../../services/desktop-notifications"
 import { logExportOutcome, startLogSupportBundleExport } from "../../services/log-export"
 import { appStore } from "../../store/app"
+import { currentProjectConfigRequestOptions, patchConfig, patchGlobalConfig } from "../../services/config"
+import { activeProjectDirectory } from "../../services/project-directory"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { Button } from "../ui/Button"
 import { SegmentedControl } from "../ui/SegmentedControl"
 import { Switch } from "../ui/Switch"
@@ -27,6 +30,24 @@ const desktopNotificationErrorSubscribers = new Set<(value: string) => void>()
 export default function GeneralPanel() {
   const [desktopNotificationError, setDesktopNotificationError] = createSignal(persistedDesktopNotificationError)
   const [gitPreferenceError, setGitPreferenceError] = createSignal("")
+  const [savingPrediction, setSavingPrediction] = createSignal(false)
+  const [predictionError, setPredictionError] = createSignal("")
+  async function changePredictions(enabled: boolean) {
+    const directory = activeProjectDirectory()
+    const authority = captureApiAuthority()
+    const patch = { composer_predictions: { enabled } }
+    setPredictionError("")
+    setSavingPrediction(true)
+    try {
+      if (directory) await patchConfig(patch, currentProjectConfigRequestOptions())
+      else await patchGlobalConfig(patch, { authority })
+    } catch (error) {
+      if (directory === activeProjectDirectory() && isApiAuthorityCurrent(authority))
+        setPredictionError(t("settings.save_failed", { error: describeError(error) }))
+    } finally {
+      setSavingPrediction(false)
+    }
+  }
   const logExporting = () => logExportOutcome()?.status === "pending"
   const logExportFeedback = createMemo(() => {
     const notice = logExportOutcome()
@@ -155,6 +176,23 @@ export default function GeneralPanel() {
         />
         <Show when={gitPreferenceError()}>
           <Feedback tone="error">{gitPreferenceError()}</Feedback>
+        </Show>
+        <SettingsRow
+          title={<label for="settings-predictions">{t("settings.predictions")}</label>}
+          desc={activeProjectDirectory() ? t("settings.predictions_project") : t("settings.predictions_global")}
+          align="center"
+          interactive
+          actions={
+            <Switch
+              inputID="settings-predictions"
+              disabled={!appStore.connected || !appStore.config || savingPrediction()}
+              checked={appStore.config?.composer_predictions?.enabled === true}
+              onChange={changePredictions}
+            />
+          }
+        />
+        <Show when={predictionError()}>
+          <Feedback tone="error">{predictionError()}</Feedback>
         </Show>
         <SettingsRow
           title={t("settings.busy_enter_behavior")}

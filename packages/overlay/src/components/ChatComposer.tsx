@@ -4,6 +4,7 @@
 import type { ComposerExpertSquadPackage, ComposerExpertSquadSearch } from "../services/composer-expert-squad-catalog"
 
 import {
+  batch,
   createSignal,
   createMemo,
   createEffect,
@@ -29,6 +30,7 @@ import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { messageStore, setChatAttachments, type AcceptedSessionInput } from "../store/messages"
 import { publishedCardTreeVersion } from "../store/card-tree"
 import { hasSettledSessionReply } from "../services/tree-writer"
+import { createComposerPrediction } from "../services/composer-prediction"
 import { boardStore } from "../store/board"
 import { createComposerUploadLifetime, type ComposerUploadToken } from "../services/composer-upload-lifetime"
 import { ownsWorkspaceSelection, type ComposerProjectOperation } from "../services/workspace"
@@ -65,6 +67,7 @@ import {
   nextComposerTextareaKeyboardHeight,
 } from "./composer-resizer"
 import {
+  acceptComposerPrediction,
   captureComposerDraftRevision,
   clearComposerDraftRevision,
   type ComposerDraftRevision,
@@ -902,6 +905,30 @@ export function ChatComposer(props: ChatComposerProps) {
   })
   const mentionPresentation = createMemo(() => composerMentionPresentationSegments(text()))
   const hasMentionPresentation = createMemo(() => mentionPresentation().some((segment) => segment.kind !== undefined))
+  const [composing, setComposing] = createSignal(false)
+  const prediction = createComposerPrediction({
+    target: () => props.activeComposerContext?.kind === "chat" ? props.sessionInbox : undefined,
+    draftKey: () => props.draftKey ?? "",
+    busy,
+    available: () => composerEnabled() && !submitting() && !stopping() && !fileEditorReserved() &&
+      !submissionError() && !composing() && !mentionMenuOpen() && !text() && !attachments().length &&
+      !uploadingCount() && !composerQuotation(props.draftKey),
+  })
+
+  function takePrediction() {
+    const value = prediction.text()
+    const owner = prediction.current()
+    const key = props.draftKey
+    if (!owner || !value || !key || textareaRef.value || !focused()) return false
+    prediction.dismiss()
+    void acceptComposerPrediction(key, value, () => owner === prediction.current() && !textareaRef.value)
+      .then((accepted) => {
+        if (!accepted || props.draftKey !== key || text() !== value || !textareaRef?.isConnected) return
+        textareaRef.setSelectionRange(value.length, value.length)
+        updateCaretFromTextarea()
+      })
+    return true
+  }
 
   async function saveRunControl(owner: "parallelism" | "unattended", diff: Record<string, unknown>) {
     if (savingRunControl()) return
@@ -1406,6 +1433,18 @@ export function ChatComposer(props: ChatComposerProps) {
       if (e.key === "Escape") {
         e.preventDefault()
         if (query) setDismissedMentionQueryKey(composerMentionQueryKey(query))
+        return
+      }
+    }
+    if (!mentionMenuOpen() && !e.defaultPrevented && !e.repeat && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (e.key === "Tab" && takePrediction()) {
+        e.preventDefault()
+        return
+      }
+      if (e.key === "Escape" && prediction.text()) {
+        e.preventDefault()
+        e.stopPropagation()
+        prediction.dismiss()
         return
       }
     }
@@ -1925,6 +1964,7 @@ export function ChatComposer(props: ChatComposerProps) {
         <div class="chat-compose-row">
           <div
             class="chat-textarea-wrap"
+            data-prediction={prediction.text() ? "true" : undefined}
             data-has-mention={hasMentionPresentation() ? "true" : undefined}
             title={t("chat.tip")}
           >
@@ -1948,6 +1988,14 @@ export function ChatComposer(props: ChatComposerProps) {
                 </For>
               </div>
             </Show>
+            <Show when={prediction.text()}>
+              {(value) => (
+                <div class="chat-prediction" id="composer-prediction" aria-live="polite">
+                  {value()} <kbd aria-hidden="true">Tab</kbd>
+                  <span class="chat-prediction-hint">{t("chat.prediction_hint")}</span>
+                </div>
+              )}
+            </Show>
             <AutoGrowTextarea
               surface="composer"
               ref={(el) => {
@@ -1958,7 +2006,7 @@ export function ChatComposer(props: ChatComposerProps) {
               rows={1}
               disabled={!composerEnabled() || fileEditorReserved()}
               placeholder={
-                props.availability === "submitting"
+                prediction.text() ? "" : props.availability === "submitting"
                   ? t("chat.placeholder_submitting")
                   : composerEnabled()
                     ? busyQueueModeActive()
@@ -1973,13 +2021,25 @@ export function ChatComposer(props: ChatComposerProps) {
               title={t("chat.tip")}
               value={text()}
               data-ui={props.textareaDataUI}
-              aria-autocomplete="list"
+              aria-autocomplete={prediction.text() ? "inline" : "list"}
+              aria-describedby={prediction.text() ? "composer-prediction" : undefined}
               aria-controls={mentionMenuOpen() ? "composerMentionListbox" : undefined}
               aria-expanded={mentionMenuOpen() ? "true" : "false"}
+              onCompositionStart={() => {
+                prediction.dismiss()
+                setComposing(true)
+              }}
+              onCompositionEnd={() => setComposing(false)}
               onInput={(e) => {
-                writeDraftText(e.currentTarget.value)
-                setCaretPosition(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
-                resetMentionInteraction()
+                // Removing the preview changes the placeholder. AutoGrowTextarea must
+                // see the new draft in that same update or it restores the old value.
+                const { value, selectionStart } = e.currentTarget
+                batch(() => {
+                  prediction.dismiss()
+                  writeDraftText(value)
+                  setCaretPosition(selectionStart ?? value.length)
+                  resetMentionInteraction()
+                })
               }}
               onScroll={syncMentionPresentationScroll}
               onFocus={() => {

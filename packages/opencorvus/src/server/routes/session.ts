@@ -8,6 +8,7 @@ import { validator } from "@/server/validator"
 import z from "zod"
 import { Session } from "../../session"
 import { SessionStatus } from "@/session"
+import { PredictionRequest, PredictionResponse, predictNextMessage } from "@/session/composer-prediction"
 import { SessionInitializer } from "@/session/initialize"
 import {
   conversationMessageHasDisplay,
@@ -2520,6 +2521,41 @@ export const SessionRoutes = lazy(() =>
           converge: () => convergeShellExecution(sessionID, body.messageID),
         })
         return c.json(msg)
+      },
+    )
+    .post(
+      "/:sessionID/composer-prediction",
+      describeRoute({
+        operationId: "session.composerPrediction",
+        summary: "Predict an optional next message for a settled conversation",
+        responses: {
+          200: {
+            description: "Editable suggestion or intentional abstention",
+            content: { "application/json": { schema: resolver(PredictionResponse) } },
+          },
+          ...errors(400, 404),
+          409: {
+            description: "The selected reply is no longer eligible",
+            content: { "application/json": { schema: resolver(z.object({ code: z.literal("PredictionSourceChanged") })) } },
+          },
+          503: {
+            description: "The prediction could not be completed",
+            content: { "application/json": { schema: resolver(z.object({ code: z.literal("PredictionUnavailable") })) } },
+          },
+        },
+      }),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("json", PredictionRequest),
+      async (c) => {
+        const session = await getActiveProjectSession(c.req.valid("param").sessionID)
+        c.header("Cache-Control", "no-store")
+        try {
+          const result = await predictNextMessage(session, c.req.valid("json"), c.req.raw.signal)
+          if (!result) return c.json({ code: "PredictionSourceChanged" } as const, 409)
+          return c.json(result)
+        } catch {
+          return c.json({ code: "PredictionUnavailable" } as const, 503)
+        }
       },
     )
     .get(

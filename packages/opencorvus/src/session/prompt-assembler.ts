@@ -53,8 +53,8 @@ export type ComposeSystemPromptInput = {
 export async function composeSystemPrompt(input: ComposeSystemPromptInput): Promise<string[]> {
   const agent = input.agent
   const completeSystemMode = input.runtimeSystemMode === "complete"
-  // Project memory may cover several sessions. Its model owner supplies accounting and configuration only.
-  const executionSessionID = input.agentID === "memory" ? undefined : input.sessionID
+  // Evidence-only helpers use the session for accounting, not for execution instructions.
+  const executionSessionID = input.agentID === "memory" || input.agentID === "prediction" ? undefined : input.sessionID
   const goalContext = continuousGoalPromptContext(executionSessionID, input.capabilitySurface?.permanentToolIDs)
   let providerPrompt: string[]
   if (completeSystemMode) {

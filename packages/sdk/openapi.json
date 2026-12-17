@@ -2055,6 +2055,43 @@
         ],
         "type": "object"
       },
+      "ComposerPrediction": {
+        "additionalProperties": false,
+        "properties": {
+          "assistantMessageID": {
+            "format": "starts_with",
+            "pattern": "^msg.*",
+            "type": "string"
+          },
+          "inputMessageID": {
+            "format": "starts_with",
+            "pattern": "^msg.*",
+            "type": "string"
+          },
+          "promptVersion": {
+            "type": "string"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "inputMessageID",
+          "assistantMessageID",
+          "suggestion",
+          "promptVersion"
+        ],
+        "type": "object"
+      },
       "Config": {
         "additionalProperties": false,
         "properties": {
@@ -2285,6 +2322,19 @@
                 "type": "number"
               }
             },
+            "type": "object"
+          },
+          "composer_predictions": {
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "description": "Suggest an editable next message using the current conversation model after a reply. Off by default.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "enabled"
+            ],
             "type": "object"
           },
           "computer": {
@@ -108846,6 +108896,184 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.session.command({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session/{sessionID}/composer-prediction": {
+      "post": {
+        "operationId": "session.composerPrediction",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "assistantMessageID": {
+                    "format": "starts_with",
+                    "pattern": "^msg.*",
+                    "type": "string"
+                  },
+                  "inputMessageID": {
+                    "format": "starts_with",
+                    "pattern": "^msg.*",
+                    "type": "string"
+                  },
+                  "trigger": {
+                    "enum": [
+                      "live",
+                      "catch_up"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "inputMessageID",
+                  "assistantMessageID",
+                  "trigger"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComposerPrediction"
+                }
+              }
+            },
+            "description": "Editable suggestion or intentional abstention"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "LogFileNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "const": "PredictionSourceChanged",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The selected reply is no longer eligible"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "const": "PredictionUnavailable",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The prediction could not be completed"
+          }
+        },
+        "summary": "Predict an optional next message for a settled conversation",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.session.composerPrediction({\n  ...\n})"
           }
         ]
       }

@@ -1588,6 +1588,9 @@ export namespace Config {
         .optional()
         .describe("When set, ONLY these providers will be enabled. All other providers will be ignored"),
       model: ModelId.describe(`Model to use in the format of provider/model, eg ${DEFAULT_MODEL}`).optional(),
+      composer_predictions: z.object({
+        enabled: z.boolean().describe("Suggest an editable next message using the current conversation model after a reply. Off by default."),
+      }).strict().optional(),
       small_model: ModelId.describe(
         "Small model to use for tasks like title generation in the format of provider/model",
       ).optional(),

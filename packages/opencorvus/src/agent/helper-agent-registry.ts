@@ -1,5 +1,6 @@
 import PROMPT_COMPACTION from "@/agent/prompt/compaction.txt"
 import PROMPT_TITLE from "@/agent/prompt/title.txt"
+import PROMPT_PREDICTION from "@/agent/prompt/prediction.txt"
 import PROMPT_MEMORY from "@/agent/prompt/memory.txt"
 import { Config } from "@/config/config"
 import { AgentRoleContract, type AgentRoleID } from "@/agent/role-contract"
@@ -8,7 +9,7 @@ import { materializeNativeAgentDefinitions } from "@/agent/native-agent-material
 import type { NativeAgentInfo } from "@/agent/native-agent-info"
 import { NativeAgentRegistryCache } from "@/agent/native-agent-registry-cache"
 
-type HelperAgentID = Extract<AgentRoleID, "title" | "summary" | "compaction" | "memory">
+type HelperAgentID = Extract<AgentRoleID, "title" | "summary" | "compaction" | "memory" | "prediction">
 
 const definitions = {
   compaction: {
@@ -28,6 +29,13 @@ const definitions = {
   summary: {
     name: "summary",
     hidden: true,
+    options: {},
+  },
+  prediction: {
+    name: "prediction",
+    hidden: true,
+    steps: 1,
+    prompt: PROMPT_PREDICTION,
     options: {},
   },
   memory: {

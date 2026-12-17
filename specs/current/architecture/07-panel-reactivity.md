@@ -233,6 +233,15 @@ item before looking up a member grid or an enclosing transcript turn.
 
 ## Single Writer
 
+Composer prediction derives the latest completed reply and accepted input
+from the existing message owner. Live and restored views request the same
+`POST /session/{sessionID}/composer-prediction` resource. The server checks
+the current project, conversation, evidence, model and quiescence before
+and after inference. The client retires the request with its connection,
+selection, model, draft or source reply. A reply that ceased to be eligible
+returns `PredictionSourceChanged` (409). A valid empty result is a successful
+response with `suggestion: null`.
+
 ### Applied connection ownership
 
 Canonical Session configuration GETs use the actual transport outcome and

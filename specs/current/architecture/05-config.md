@@ -147,6 +147,10 @@ and stop instructions. Cancellation and an expired lease join the original
 physical disposal before a terminal snapshot returns. This result text does not
 create process ownership or drive Task, Mission or restart lifecycle state.
 
+### Composer 下一句预测
+
+`composer_predictions.enabled` 是可选布尔配置，省略时关闭。通用设置使用已选目录的项目配置，未选择目录时设置全局默认。请求时以服务端有效配置为准。预测使用刚刚完成回复的同一服务商和模型，当前配置切换后旧回复不再生成建议。开关不进入独立客户端偏好表。
+
 ### Layer 2: Overlay Preferences — 客户端 UI 偏好
 
 Overlay 的配置投影按当前实际目录选择读取范围：项目读取 `/config?directory=…` 与项目 channel，

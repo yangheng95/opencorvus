@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { parseQuotation, quotedPrompt, type Quotation } from "./quotation"
 import { randomUUID } from "../utils/random-id"
@@ -220,6 +221,9 @@ export const [composerDraftStore, setComposerDraftStore] = createStore<{ drafts:
   drafts: {},
 })
 
+const [composerDraftsReady, setComposerDraftsReady] = createSignal(false)
+export { composerDraftsReady }
+
 interface DraftStorageOwner {
   database: Promise<BrowserRecord<ComposerDraftRecords>>
   channel: BroadcastChannel
@@ -241,6 +245,7 @@ function publishCommittedDrafts(records: ComposerDraftRecords): void {
 function retireDraftStorage(owner: DraftStorageOwner): void {
   if (draftStorage !== owner) return
   draftStorage = undefined
+  setComposerDraftsReady(false)
   pendingDraftPreviews.clear()
   owner.channel.close()
   void owner.database.then((database) => database.close(), () => {})
@@ -269,7 +274,10 @@ export function startComposerDraftStorage(): () => void {
     void owner.database
       .then((database) => database.read())
       .then((records) => {
-        if (draftStorage === owner) publishCommittedDrafts(records)
+        if (draftStorage === owner) {
+          publishCommittedDrafts(records)
+          setComposerDraftsReady(true)
+        }
       }, (error) => reportDraftStorageError(owner, error))
   }
   owner.channel.onmessage = refresh
@@ -315,6 +323,16 @@ function mutateComposerDrafts<T>(
 export function composerDraftText(key: string | null | undefined): string {
   const normalized = normalizeComposerDraftKey(key)
   return normalized ? (composerDraftStore.drafts[normalized]?.text ?? "") : ""
+}
+
+/** Accept into a still-empty draft under the same transaction that observes other tabs' writes. */
+export function acceptComposerPrediction(key: string, text: string, current: () => boolean): Promise<boolean> {
+  const normalized = normalizeComposerDraftKey(key)
+  const updated = Date.now()
+  return mutateComposerDrafts((records) => {
+    if (!normalized || records[normalized] || !current()) return { records, value: false }
+    return { records: nextComposerDraftRecords({ records, key: normalized, text, updated }), value: true }
+  })
 }
 
 export function setComposerDraft(key: string | null | undefined, text: string): void {

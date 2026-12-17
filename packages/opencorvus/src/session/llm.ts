@@ -432,6 +432,8 @@ export namespace LLM {
           },
           onError(event) {
             void input.stream?.onError?.(event)
+            // Prediction failures belong to the requesting composer, never to the settled turn.
+            if (input.agentID === "prediction") return
             const error = Message.fromError(event.error, { providerID: input.model.providerID })
             Bus.publishOwned(SessionEvents.Error, {
               sessionID: input.sessionID,
@@ -460,7 +462,7 @@ export namespace LLM {
           usagePurpose: "session",
           usageAttribution: { sessionID: input.sessionID, agentID: input.agentID },
           // Admission and retries can outlive the goal seen during preparation.
-          onUsageRecorded: captureSessionUsageHook(input.sessionID),
+          onUsageRecorded: input.agentID === "prediction" ? undefined : captureSessionUsageHook(input.sessionID),
           headers: requestHeaders,
           stopWhen: input.stopWhen,
           messages: requestMessages,

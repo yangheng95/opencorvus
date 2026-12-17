@@ -559,6 +559,13 @@ export type CompactionSummaryInvalidError = {
   name: "CompactionSummaryInvalidError"
 }
 
+export type ComposerPrediction = {
+  assistantMessageID: string
+  inputMessageID: string
+  promptVersion: string
+  suggestion: string | null
+}
+
 export type Config = {
   /**
    * JSON schema reference for configuration validation
@@ -664,6 +671,12 @@ export type Config = {
      * Fraction of usable context (after reserved buffer) that must be consumed before auto-compaction triggers. Defaults to 0.9 — compact late enough to use more of the available prompt window while still preserving reserved reply headroom.
      */
     threshold?: number
+  }
+  composer_predictions?: {
+    /**
+     * Suggest an editable next message using the current conversation model after a reply. Off by default.
+     */
+    enabled: boolean
   }
   /**
    * Built-in native Computer Use configuration
@@ -31601,6 +31614,71 @@ export type SessionCommandResponses = {
 }
 
 export type SessionCommandResponse = SessionCommandResponses[keyof SessionCommandResponses]
+
+export type SessionComposerPredictionData = {
+  body: {
+    assistantMessageID: string
+    inputMessageID: string
+    trigger: "live" | "catch_up"
+  }
+  path: {
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/{sessionID}/composer-prediction"
+}
+
+export type SessionComposerPredictionErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+  /**
+   * The selected reply is no longer eligible
+   */
+  409: {
+    code: "PredictionSourceChanged"
+  }
+  /**
+   * The prediction could not be completed
+   */
+  503: {
+    code: "PredictionUnavailable"
+  }
+}
+
+export type SessionComposerPredictionError = SessionComposerPredictionErrors[keyof SessionComposerPredictionErrors]
+
+export type SessionComposerPredictionResponses = {
+  /**
+   * Editable suggestion or intentional abstention
+   */
+  200: ComposerPrediction
+}
+
+export type SessionComposerPredictionResponse =
+  SessionComposerPredictionResponses[keyof SessionComposerPredictionResponses]
 
 export type SessionConfigGetData = {
   body?: never

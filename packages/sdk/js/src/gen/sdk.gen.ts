@@ -535,6 +535,8 @@ import type {
   SessionChildrenResponses,
   SessionCommandErrors,
   SessionCommandResponses,
+  SessionComposerPredictionErrors,
+  SessionComposerPredictionResponses,
   SessionConfigGetErrors,
   SessionConfigGetResponses,
   SessionConfigUpdateErrors,
@@ -13958,6 +13960,49 @@ export class Session4 extends HeyApiClient {
     )
     return (options?.client ?? this.client).post<SessionCommandResponses, SessionCommandErrors, ThrowOnError>({
       url: "/session/{sessionID}/command",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Predict an optional next message for a settled conversation
+   */
+  public composerPrediction<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      assistantMessageID: string
+      inputMessageID: string
+      trigger: "live" | "catch_up"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "assistantMessageID" },
+            { in: "body", key: "inputMessageID" },
+            { in: "body", key: "trigger" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionComposerPredictionResponses,
+      SessionComposerPredictionErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/composer-prediction",
       ...options,
       ...params,
       headers: {

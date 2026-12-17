@@ -332,6 +332,7 @@ export const roleAssignments = Object.freeze({
   compaction: createToolPool({}),
   title: createToolPool({}),
   summary: createToolPool({}),
+  prediction: createToolPool({}),
   memory: createToolPool({}),
   control: createToolPool({ global: [...PLATFORM_CAPABILITY_DISCOVERY_TOOL_IDS, ...PANEL_LEAF_TOOL_IDS] }),
   orchestrator: createToolPool({

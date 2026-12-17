@@ -734,6 +734,23 @@ export function hasProjectedPart(sessionID: string, partID: string): boolean {
 
 /** A dropped HTTP response can race the actual turn result or its reconnect
  * snapshot. Only facts for this accepted input settle that uncertainty. */
+/** Read the canonical root tail without copying the transcript or projecting tool data. */
+export function composerReplySource(sessionID: string) {
+  const session = sessions.get(sessionID)
+  if (!session) return
+  let last: MessageInfo | undefined
+  for (const id of session.messageIDs) {
+    const row = messages.get(id)
+    if (row?.sessionID !== sessionID || !row.serverTimeConfirmed) continue
+    if (!last || compareTimelineOrderKeys(row.orderKey, last.orderKey, "composer reply") > 0) last = row
+  }
+  if (last?.role !== "assistant" || last.finish !== "stop" || !last.completed || last.hasError ||
+      last.summary || last.contextKind === "compaction") return
+  const input = messages.get(last.parentMessageID)
+  if (input?.sessionID !== sessionID || input.role !== "user" || input.author !== "user" || input.pendingDelivery) return
+  return { inputMessageID: input.id, assistantMessageID: last.id }
+}
+
 export function hasSettledSessionReply({ sessionID, messageID }: AcceptedSessionInput): boolean {
   const session = sessions.get(sessionID)
   if (!session) return false

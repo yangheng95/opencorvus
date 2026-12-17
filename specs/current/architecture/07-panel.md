@@ -191,6 +191,13 @@ or runnable model availability.
 
 ## Composer availability
 
+For an opted-in Chat or Work conversation, an empty composer may preview one
+next message. The preview stays outside the draft and the transcript. An
+unmodified Tab accepts it through the existing draft transaction only while
+the destination is still empty. Escape dismisses it. Input method composition,
+mentions, attachments, quotations and the inbox retain priority. Sending an
+accepted draft uses the regular submission path.
+
 Composer model groups retain each connected catalog option's canonical label
 beside its fully-qualified ID. The visible list and literal search consume that
 same option; search covers model label, model ID, provider ID and provider label.
