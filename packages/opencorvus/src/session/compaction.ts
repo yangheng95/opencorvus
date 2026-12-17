@@ -726,6 +726,16 @@ export namespace SessionCompaction {
     return complete ?? largestFit(true) ?? project(0, true)
   }
 
+  function missingSummary(sessionID: string, assistantMessageID: string, stage: "fold" | "final") {
+    return new Message.CompactionContinuationMissingError({
+      sessionID,
+      assistantMessageID,
+      message: stage === "fold"
+        ? "Compaction chunk fold stream completed without summary text"
+        : "Compaction provider completed without a final visible continuation summary.",
+    })
+  }
+
   function summaryError(input: {
     sessionID: string
     assistantMessageID: string
@@ -783,9 +793,7 @@ export namespace SessionCompaction {
         }),
     })
     const trimmed = summary.trim()
-    if (!trimmed) {
-      throw new Error("Compaction chunk fold stream completed without summary text")
-    }
+    if (!trimmed) throw missingSummary(input.sessionID, input.assistantMessageID, "fold")
     return trimmed
   }
 
@@ -1465,20 +1473,12 @@ export namespace SessionCompaction {
       abort,
       promptGenerationOwner: input.abort,
       beforeAssistantCompletion: async (assistant) => {
-        if (assistant.error) {
-          assistant.summary = false
-          return
-        }
+        assistant.summary = false
+        if (assistant.error) return
         const parts = await MessageStore.parts(assistant.id)
         if (assistant.finish === "tool-calls" || !Message.compactionContinuationTextParts(parts).some(part => part.text.trim())) {
-          const error = new Message.CompactionContinuationMissingError({
-            message: "Compaction provider completed without a final visible continuation summary.",
-            sessionID: input.sessionID,
-            assistantMessageID: assistant.id,
-          })
-          assistant.summary = false
           assistant.finish = "error"
-          assistant.error = error.toObject()
+          assistant.error = missingSummary(input.sessionID, assistant.id, "final").toObject()
           return
         }
         const replacement = await Message.toModelMessages(
@@ -1495,7 +1495,6 @@ export namespace SessionCompaction {
           sessionID: input.sessionID, assistantMessageID: assistant.id, finish: assistant.finish, sourceTokens, summaryTokens,
         })
         if (error) {
-          assistant.summary = false
           assistant.finish = "error"
           assistant.error = error.toObject()
           return

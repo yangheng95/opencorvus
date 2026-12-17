@@ -26,6 +26,7 @@ import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SystemPrompt } from "@/session/system"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { Database } from "@/storage/db"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 
 afterEach(async () => {
@@ -703,8 +704,9 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         const chunks = SessionCompaction.TestHooks.createCompactionTranscript(history)
           .partition({ system: [], promptText: "Summarize segment", maxTokens: 1 })
         const agent = await HelperAgentRegistry.get("compaction", { config: await Config.get() })
+        const assistantMessageID = Identifier.ascending("message")
         const pending = SessionCompaction.TestHooks.foldCompactionChunksBounded({
-          assistantMessageID: Identifier.ascending("message"),
+          assistantMessageID,
           chunks, system: ["Summarize evidence."], chunkFoldPrompt: "Summarize segment",
           maxTokens, user: history[0]!.info as Message.User,
           agentID: agent.name, agent: sessionRuntimeFromNativeAgent(agent),
@@ -717,7 +719,10 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           return
         }
         if (mode === "empty") {
-          await expect(pending).rejects.toThrow("Compaction chunk fold stream completed without summary text")
+          await expect(pending).rejects.toMatchObject({
+            name: "CompactionContinuationMissingError",
+            data: { sessionID: session.id, assistantMessageID, message: "Compaction chunk fold stream completed without summary text" },
+          })
           await drained.promise
           expect(disconnected.toSorted()).toEqual([1, 3])
           return
@@ -771,10 +776,10 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     }
   }, 60_000)
 
-  test.each(["plain", "files", "hook evidence", "long anchor", "corrections", "full tail", "long segments", "repeat", "length", "content_filter"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
+  test.each(["plain", "files", "hook evidence", "long anchor", "corrections", "full tail", "long segments", "repeat", "length", "content_filter", "empty"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
     type WireMessage = { role: "user" | "assistant"; content: string }
     const requests: { messages: [{ role: "system"; content: string }, ...WireMessage[]]; stream: boolean }[] = []
-    let segmentFinish = "stop"
+    let segmentFailure: "length" | "content_filter" | "empty" | undefined
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -789,7 +794,8 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         const text = isFinalPass
           ? "Final folded checkpoint: preserved CHUNK_ALPHA and CHUNK_OMEGA milestones."
           : `Folded chunk digest #${segment![1]}: ${mode === "long segments" ? "x".repeat(4_000) : "retained CHUNK_ALPHA facts."} End ${segment![1]}`
-        return foldResponse(requests.length, text, isFinalPass ? "stop" : segmentFinish)
+        if (!isFinalPass && segmentFailure === "empty") return foldResponse(requests.length, "  ")
+        return foldResponse(requests.length, text, isFinalPass ? "stop" : segmentFailure ?? "stop")
       },
     })
     try {
@@ -940,20 +946,22 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             expect(finalRequestSerialized).toContain(rules.at(-1)!)
             expect(finalRequestSerialized).toContain("instruction file references omitted")
           }
-          if (mode === "length" || mode === "content_filter") {
+          if (mode === "length" || mode === "content_filter" || mode === "empty") {
             await addHistory(latest.info.id)
-            segmentFinish = mode
-            const expected = { reason: "incomplete", finish: mode === "length" ? "length" : "content-filter" }
-            await expect(fold()).rejects.toMatchObject({ name: "CompactionSummaryInvalidError", data: expected })
+            segmentFailure = mode
+            const expected = mode === "empty"
+              ? { name: "CompactionContinuationMissingError", data: { sessionID: session.id } }
+              : { name: "CompactionSummaryInvalidError", data: { reason: "incomplete", finish: mode === "length" ? "length" : "content-filter" } }
+            const rejection = await fold().catch((error: unknown) => error)
+            Database.close()
             expect(SessionControl.get(lastControlID)?.status).toBe("failed")
             const history = await Session.messages({ sessionID: session.id })
             const failed = history.findLast(({ info }) => info.role === "assistant" && info.agent === "compaction")!.info
-            expect(failed).toMatchObject({
-              finish: "error", summary: false,
-              error: { name: "CompactionSummaryInvalidError", data: { ...expected, assistantMessageID: failed.id } },
-            })
+            const error = { name: expected.name, data: { ...expected.data, assistantMessageID: failed.id } }
+            expect(failed).toMatchObject({ finish: "error", summary: false, error })
+            expect(rejection).toMatchObject(error)
             expect((await SessionMemory.read(session.id))?.sourceMessageID).toBe(originalSummary)
-            segmentFinish = "stop"
+            segmentFailure = undefined
             const retry = await fold()
             expect(await MessageStore.parts(retry)).toContainEqual(expect.objectContaining({ type: "compaction", anchor_id: anchor.info.id }))
           }
