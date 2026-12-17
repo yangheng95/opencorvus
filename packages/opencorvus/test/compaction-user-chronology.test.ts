@@ -210,6 +210,14 @@ test("a full checkpoint retains pending originals in order through their subsequ
     expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
     expect(admitted.map((m) => m.info.id)).toEqual([...ids, id])
     expect(admitted[1]?.parts).toEqual(before[1]?.parts)
+    const fork = await Session.fork({ sessionID })
+    Database.close()
+    const copied = await Message.filterCompacted(MessageStore.stream(fork.id))
+    const inputs = (messages: Message.WithParts[]) => messages
+      .filter(message => message.info.role === "user")
+      .map(message => message.parts.find(part => part.type === "text")?.text)
+    expect(inputs(copied)).toEqual(inputs(admitted))
+    expect(MessageStore.pendingInputCount(fork.id)).toBe(0)
   } })
 }, 60_000)
 
@@ -218,6 +226,7 @@ test.each(["settled", "unanswered"] as const)("a reopened checkpoint delivers it
   await using project = await memoryDirectory()
   const directory = project.path
   const receipt = path.join(directory, "receipt.txt")
+  const request = "Read receipt.txt. " + "item ".repeat(280) + "Keep reference R204." + " note".repeat(300)
   const provider = startControlledStreamingProvider({
     autoRelease: true,
     promptToolCalls: [{ name: "read", id: "review_receipt", arguments: { filePath: receipt } }],
@@ -230,7 +239,7 @@ test.each(["settled", "unanswered"] as const)("a reopened checkpoint delivers it
       const history = await CompactionPolicyCase.history({ target, project: directory })
       const anchor = await history.user(sessionID, "Reconcile the latest receipts.")
       const prior = await history.assistant(sessionID, anchor.id, "The prior receipts are reconciled.")
-      const earlier = await history.user(sessionID, "Read receipt.txt.")
+      const earlier = await history.user(sessionID, request)
       await Session.updateMessage({ ...earlier, pendingDelivery: true })
       const later = await history.user(sessionID, "Confirm the review date.")
       const answer = settled ? await history.assistant(sessionID, later.id, "Date confirmed.") : undefined
@@ -260,6 +269,25 @@ test.each(["settled", "unanswered"] as const)("a reopened checkpoint delivers it
         expect(provider.promptRequests().map(r => (r.body as { stream: boolean }).stream)).toEqual([true, true])
       } finally {
         await SessionPromptState.release(sessionID, directory)
+      }
+
+      const copy = await Session.fork({ sessionID, purpose: settled ? "side-chat" : "fork" })
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const copied = await Session.messages({ sessionID: copy.id })
+      const input = copied.find(row => row.parts.some(part => part.type === "text" && part.text === request))!
+      expect(copied.at(-1)!.info).toMatchObject({ acceptedInputMessageIDs: expect.arrayContaining([input.info.id]) })
+      expect(MessageStore.pendingInputCount(copy.id)).toBe(0)
+      try {
+        const reply = await SessionPrompt.prompt({
+          sessionID: copy.id, agent: "chat", author: "user", model: target,
+          parts: [{ type: "text", text: "Which reference did we keep?" }],
+        })
+        const latest = (await Session.messages({ sessionID: copy.id })).at(-2)!
+        expect(reply.info).toMatchObject({ finish: "stop", acceptedInputMessageIDs: [latest.info.id] })
+        expect(provider.promptRequests().map(r => JSON.stringify(r.body).split(request).length - 1)).toEqual([1, 1, 1])
+      } finally {
+        await SessionPromptState.release(copy.id, directory)
       }
     } })
   } finally {

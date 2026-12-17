@@ -1715,8 +1715,8 @@ export namespace Message {
     )
   }
 
-  // A checkpoint cannot replace input delivered after it. Local replies consume
-  // pendingDelivery atomically, so both states need the original message.
+  // A checkpoint cannot replace an input accepted later, including in copied
+  // history. Only isPendingInput decides whether it still needs delivery.
   export function retainedUserInputs(input: {
     before: readonly WithParts[]
     after: readonly WithParts[]
@@ -1727,7 +1727,7 @@ export namespace Message {
     const existing = new Set(input.included)
     const deliveredAfter = new Set<string>()
     for (const { info } of input.after) {
-      if (info.role !== "assistant" || info.summary || info.copySources) continue
+      if (info.role !== "assistant" || info.summary) continue
       for (const id of acceptedInputMessageIDs(info)) deliveredAfter.add(id)
     }
     const originals = input.before.filter(source => {
