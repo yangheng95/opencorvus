@@ -1477,3 +1477,17 @@
 
 - 改后同一持久化用例接口逐页返回 a、Z、A。第一页准备 6 条语句，只有一个任务查停止历史。普通分页在数据库层排序、比较游标和限制行数，按精确身份读取沿用现有归档策略。有标题或实时状态筛选时仍读取候选行，先查标题再投影，收齐结果就停止投影。去掉探针后再把首项结为空闲，验证限定一条运行任务时能选中后一项。修正原用例误传已废弃的 lifecycle_status 导致无筛选的问题。项目列表与全局共享读取路径，取消恢复调用和分析统计继续请求全部任务。生产净减 27 行。
 - 进程监督器下 bun test --timeout 180000 ./test/session-directory-filter.test.ts 全 6 项 79 断言通过，含目录别名、归档恢复、精确检索、跨项目过滤和真实接口。另跑 `bun test --timeout 180000 ./test/server/stop-control-identity.test.ts ./test/continuous-goal.test.ts ./test/global-task-request-replay.test.ts -t "cold host recovery settles|scoped cold Stop recovery|Mission includes its exact child Tasks|accepted Task tombstone replays"` 5 项 18 断言通过，覆盖冷态任务和使命取消、多项目、使命精确子集和已删除任务重放。四文件类型、文档、路由、架构、租约与范围差异通过。上轮推送检查时并行改动的 read-context-tool.ts 未通过类型检查，当前版本已显式声明输入类型，单文件复查零诊断，保留并行改动，重新走完整推送。
+
+## 第一百三十八轮 Recall 与方案，编排器任务分析的搜索与当前交付切片
+
+- 继续用户要求，从模型实际接收的工具与返回事实出发，不做演示，无委托。已读 02-data 交付切片、continuous-goal、04-extensions、工具池、工具定义与执行包装、任务和交付图的写入与投影、工作量分析回执和第 137 轮。检索 AnalyticsTool、analytics、goal_stats、EngineGoalTable、listCurrentGoals、resolveCurrentGoalMembershipContext、resolveGoalGraphProjectionTip、persistArchitectGoalProjection、listProjectTasks 及项目和全局筛选。原生编排角色具备此观察工具，脚本并非另一个入口。未发现架构另定其正文或历史计数规则。
+- 工具描述和参数都允许查请求正文，实际只匹配标题；同一查询在编排器和看板共用读取。当前交付切片统计直接连接项目任务与历史行，移除和替换前的旧版本可能重复计入，且已删除任务仍有物理记录。汇总借无限页读入和排序每个完整任务，最终仅使用活动字段。交付切片是不可变修订，归属由成功投影链唯一末端决定，空投影候选、历史行、持续目标与当前切片不能混用。保留任务活动口径、项目隔离、原有汇总和检索的未归档范围、切片统计跨归档范围。公开返回名称不变，删除事实对三者均生效。
+- 通过工具参数校验和实际 execute 读取两次架构师发布前后的任务状态，比较仅正文命中、历史及当前修订、不同项目、撤销和空候选。若成立，共享查询匹配标题或正文，保持原有大小写与输出字段，统计按任务范围和当前权威投影读取，汇总仅按标识读取活动。用现有事务和项目边界，保留投影完整性错误，不加新缓存或另一条重建链。检查权限和结果截取、目录和真实接口、类型、文档与架构。
+
+- 修前在两个独立项目真实发布交付切片，在目标项目读取两个阻塞切片后，把首个替换为建议项，删除另一个任务。analytics 实际汇总为运行中 1 条正确，正文 “VERIFY RELEASE” 搜索命中 0 条，goal_stats 仍报 3 条（旧阻塞项、已删除任务的阻塞项、当前建议项）。这两条多算的来源均能在持久化修订中找到。复用正式投影入口验证成员，并仅为有交付图的任务读取切片。
+
+- 聚焦类型检查暴露被复用的工作量回执测试中 16 个旧诊断。复查 Session.updatePart、DispatchOutcome、dispatch-settlement、dispatch-agent-tool、dispatch-adapter-execution-context、prompt-profile-resolver、tools、工作量适配器、已有派发测试与工作流事实。测试直接读取未区分类型的消息分片、将可缺省的初次适配器输入视作已存在、缺少工具描述与准备结算方法、将可含流的工具类型视作最终回执、将可含 accepted 的结果当作已结算事实，另有联合用例的可选字段。全仓查 bindDispatchAdapterExecutors、DispatchAgentExecute 与派发注册表，只在编排工具和派发工具调用，生产手列 13 名再重复校验冻结两次，测试另拼一份却遗漏了正式的回执校验。
+- 在本轮复用的同一真实派发验收里修正类型与数据，去掉手列清单和外层重复校验。用同一注册表生成执行器，保留 createDispatchAgentTool 的全量绑定校验、原授权工具范围、构建时机和各次调用的上下文。测试读取真实已保存文本并校验分片种类，当前接纳与结算用明确结果形状，保留严格相等。覆盖工作者、取消、生产工作量工具、重开、同轮结算和接续。原先 4 项 11 断言、目录正文及同毫秒查询 1 项 11 断言已通过，重跑受影响范围。
+
+- 修后跨项目真实工具执行命中目标请求正文，目标项目仅统计一个当前建议项。再加入已归档任务并关闭、重开数据库，当前切片为阻塞 1、建议 1，未归档汇总为运行 1。全局接口用正文和空闲条件选中同毫秒页的精确记录。分析动作依靠正式输入解析区分，移除不可达的未知动作成功响应。复核正式派发执行器构造只由编排工具和这份工作量测试使用，按注册表绑定，createDispatchAgentTool 保留校验。生产净减 32 行。
+- 用进程监督器执行 bun test --timeout 180000 ./test/goal-workload-coverage-contract.test.ts 全 35 项 108 断言，包括独立进程竞争、准备取消、成功和不完整结算、重启动及五类接续。最后一处类型检查发现初次派发轮次标识被推断为可省，交给正式 DispatchTurnSchema 验证。复跑同文件与 orchestrator-tool-surface-contract 的生产派发、准备取消、精确装载和决策 7 项 19 断言通过。session-directory-filter 同毫秒页与正文 1 项 11 断言通过。五文件类型零诊断，文档、路由、租约、架构及范围检查通过。上一轮完整推送检查通过后上游并发更新到 16f7ca526（含 26aae5379），再获取合并复查。后续核验精确派发工具是否每次仍构造未投影的内部适配器。

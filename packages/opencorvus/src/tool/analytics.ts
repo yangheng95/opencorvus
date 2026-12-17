@@ -1,16 +1,10 @@
 import { Instance } from "@/project/instance"
-import { Database, eq } from "@/storage/db"
-import { EngineTaskTable, EngineGoalTable } from "@/engine"
-import { listProjectTasks } from "@/engine/store"
+import { listProjectTasks, projectGoalCounts, projectTaskActivityCounts } from "@/engine/store"
 import { Tool } from "./tool"
 import z from "zod"
 
-const DESCRIPTION = `Query orchestrator analytics for task history, activity summary, and goal statistics.
-
-Actions:
-- **summary**: Get aggregate statistics for the current project (total tasks, running tasks, inactive tasks).
-- **search**: Search tasks by title/request text or activity status.
-- **goal_stats**: Get current Delivery Slice contract statistics across all tasks.`
+const DESCRIPTION = `Analyze the current project. Use summary for activity counts or search for tasks by title, request, or activity.
+Both use unarchived tasks. Use goal_stats for current Delivery Slice priorities across tasks, including archived tasks.`
 
 export const AnalyticsTool = Tool.define("analytics", {
   description: DESCRIPTION,
@@ -37,32 +31,15 @@ export const AnalyticsTool = Tool.define("analytics", {
     const projectID = Instance.project.id
 
     if (args.action === "summary") {
-      const tasks = listProjectTasks(projectID, { limit: Number.MAX_SAFE_INTEGER })
-      const total = tasks.length
-      const running = tasks.filter((t) => t.activity_status === "running").length
-      const inactive = total - running
-
       return {
         title: "Project Analytics Summary",
         metadata: {},
-        output: JSON.stringify(
-          {
-            total_tasks: total,
-            running,
-            inactive,
-          },
-          null,
-          2,
-        ),
+        output: JSON.stringify(projectTaskActivityCounts(projectID), null, 2),
       }
     }
 
     if (args.action === "search") {
-      const tasks = listProjectTasks(projectID, {
-        query: args.query,
-        status: args.status,
-        limit: args.limit,
-      })
+      const tasks = listProjectTasks(projectID, args)
 
       const results = tasks.map((t) => ({
         id: t.id,
@@ -80,34 +57,10 @@ export const AnalyticsTool = Tool.define("analytics", {
       }
     }
 
-    if (args.action === "goal_stats") {
-      const goals = Database.use((db) =>
-        db
-          .select()
-          .from(EngineGoalTable)
-          .innerJoin(EngineTaskTable, eq(EngineGoalTable.task_id, EngineTaskTable.id))
-          .where(eq(EngineTaskTable.project_id, projectID))
-          .all(),
-      )
-      const total = goals.length
-      const blocking = goals.filter((g) => g.engine_goal.priority === "blocking").length
-      const advisory = goals.filter((g) => g.engine_goal.priority === "advisory").length
-
-      return {
-        title: "Goal Statistics",
-        metadata: {},
-        output: JSON.stringify(
-          {
-            total_goals: total,
-            blocking,
-            advisory,
-          },
-          null,
-          2,
-        ),
-      }
+    return {
+      title: "Goal Statistics",
+      metadata: {},
+      output: JSON.stringify(projectGoalCounts(projectID), null, 2),
     }
-
-    return { title: "Unknown action", metadata: {}, output: "Unknown analytics action" }
   },
 })

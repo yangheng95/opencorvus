@@ -134,10 +134,10 @@ import {
   type DispatchAdapterExecutionContext,
 } from "./dispatch-adapter-execution-context"
 import {
-  bindDispatchAdapterExecutors,
   createDispatchAgentTool,
   DispatchAgentToolTestHooks,
   type DispatchAgentExecute,
+  type DispatchAdapterExecutors,
   type OpenDispatchAgentLineage,
 } from "./dispatch-agent-tool"
 import { createDispatchAgentsTool } from "./dispatch-agents-tool"
@@ -972,6 +972,17 @@ function stageDispatchBinding(execution: DispatchAdapterExecutionContext) {
     onDispatchAuthorityCommit: ((sessionID, descriptor) =>
       execution.dispatch.commitSession(sessionID, descriptor)) as AgentDispatchAuthorityCommit,
   }
+}
+
+export function createDispatchAdapterExecutors(
+  definition: (id: AgentDispatchAdapterID) => { execute?: (...args: any[]) => unknown },
+): DispatchAdapterExecutors {
+  const entries = DispatchAdapterContractRegistry.ids.map((id): [AgentDispatchAdapterID, DispatchAgentExecute] => {
+    const execute = definition(id).execute
+    if (typeof execute !== "function") throw new Error(`Dispatch adapter ${id} has no internal executor`)
+    return [id, async (args, context) => DispatchOutcomeSchema.parse(await execute(args, context))]
+  })
+  return Object.fromEntries(entries) as DispatchAdapterExecutors
 }
 
 export function createOrchestratorTools(input: {
@@ -2040,34 +2051,10 @@ export function createOrchestratorTools(input: {
     },
   })
 
-  const dispatchAdapterExecutor = (
-    adapterID: AgentDispatchAdapterID,
-    definition: { execute?: (...args: any[]) => unknown },
-  ): DispatchAgentExecute => {
-    const execute = definition.execute
-    if (typeof execute !== "function") {
-      throw new Error(`Dispatch adapter ${adapterID} has no internal executor`)
-    }
-    return async (args, context) => DispatchOutcomeSchema.parse(await execute(args, context))
-  }
   let dispatchAgentToolCache: ReturnType<typeof createDispatchAgentTool> | undefined
   const materializeDispatchAgentTool = () => {
     if (dispatchAgentToolCache) return dispatchAgentToolCache
-    const dispatchAdapterExecutors = bindDispatchAdapterExecutors({
-      delegated_worker: dispatchAdapterExecutor("delegated_worker", tools.delegated_worker),
-      requirements: dispatchAdapterExecutor("requirements", tools.requirements),
-      architect: dispatchAdapterExecutor("architect", tools.architect),
-      frontend_design: dispatchAdapterExecutor("frontend_design", tools.frontend_design),
-      frontend_research: dispatchAdapterExecutor("frontend_research", tools.frontend_research),
-      deep_research: dispatchAdapterExecutor("deep_research", tools.deep_research),
-      visual_qa: dispatchAdapterExecutor("visual_qa", tools.visual_qa),
-      workload_analysis: dispatchAdapterExecutor("workload_analysis", tools.workload_analysis),
-      analyze_intent: dispatchAdapterExecutor("analyze_intent", tools.analyze_intent),
-      fact_check: dispatchAdapterExecutor("fact_check", tools.fact_check),
-      build: dispatchAdapterExecutor("build", tools.build),
-      explore: dispatchAdapterExecutor("explore", tools.explore),
-      integrity: dispatchAdapterExecutor("integrity", tools.integrity),
-    })
+    const dispatchAdapterExecutors = createDispatchAdapterExecutors(id => tools[id])
     const dispatchAgentTool = createDispatchAgentTool({
     taskID,
     projectedAgents: input.dispatchAgents,

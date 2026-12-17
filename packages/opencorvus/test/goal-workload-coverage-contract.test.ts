@@ -4,7 +4,7 @@ import { describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
-import { DispatchAdapterContractRegistry, type AgentDispatchAdapterID } from "@/agent/dispatch-adapter-contract"
+import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { Identifier } from "@/id/id"
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
@@ -49,9 +49,8 @@ import {
   createDispatchAgentTool,
   DispatchAgentToolTestHooks,
   dispatchAgentExecutionInputSchema,
-  type DispatchAdapterExecutors,
 } from "@/orchestrator/dispatch-agent-tool"
-import { createOrchestratorTools } from "@/orchestrator/tools"
+import { createDispatchAdapterExecutors, createOrchestratorTools } from "@/orchestrator/tools"
 import {
   createOperatorSteerCoordinationRequest,
   createAgentCoordinationResponse,
@@ -61,10 +60,13 @@ import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { PersistedDispatchAgentsInputSchema } from "@/engine/dispatch-collection-contract"
 import { findDispatchLineageByDispatchID } from "@/engine/dispatch-lineage"
 import { projectWorkloadInput } from "@/goal-workload-analyst/input-projection"
-import { renderDispatchContinuationTurn } from "@/orchestrator/dispatch-turn-projection"
+import { DispatchTurnSchema, renderDispatchContinuationTurn } from "@/orchestrator/dispatch-turn-projection"
 import { createWorkloadAnalysisTool } from "@/orchestrator/workload-analysis-tool"
 import { createExecutionCancellationOrigin, ExecutionCancellationError } from "@/session/prompt/cancellation"
 import { Session } from "@/session"
+import { setEngineTaskArchived } from "@/engine/task"
+import { AnalyticsTool } from "@/tool/analytics"
+import { Tool } from "@/tool/tool"
 import { executionLifecycleOrderKey } from "@/session/status"
 import { ProtocolStore } from "@/protocol/store"
 import { Bus } from "@/bus"
@@ -188,7 +190,14 @@ async function createTaskFixture(title: string) {
   return { taskID, request, now, root }
 }
 
-function persistGoalGraph(input: { taskID: string; goalIDs: string[]; prior?: EngineArtifactLocator; now: number }) {
+function persistGoalGraph(input: {
+  taskID: string
+  goalIDs: string[]
+  prior?: EngineArtifactLocator
+  remove?: string
+  priority?: "blocking" | "advisory"
+  now: number
+}) {
   return Database.transaction((db) =>
     persistArchitectGoalProjection(db, {
       taskID: input.taskID,
@@ -207,15 +216,32 @@ function persistGoalGraph(input: { taskID: string; goalIDs: string[]; prior?: En
         objective: `Deliver Goal ${index + 1}`,
         acceptance_specs: [],
         owned_paths: [],
-        priority: "blocking" as const,
+        priority: input.priority ?? "blocking",
         kind: "feature",
       })),
-      removals: [],
+      removals: input.remove ? [{ goal_id: input.remove, reason: "Superseded by a new revision" }] : [],
       graph: { contracts: [] },
       fidelity: { sourceCoverage: [], referenceCoverage: [], assemblyOwners: [] },
       now: input.now,
     }),
   )
+}
+
+async function workloadControl(sessionID: string, messageID: string, text = "Analyze the selected Workload subjects") {
+  const part = await Session.updatePart({ id: Identifier.ascending("part"), sessionID, messageID, type: "text", text })
+  if (part.type !== "text") throw new Error("Expected persisted Workload control text")
+  return [{ part_id: part.id, text_sha256: taskRequestSHA256(part.text) }]
+}
+
+function recoveryPartial(sessionID: string, messageID: string) {
+  return {
+    kind: "partial", session_id: sessionID, final_message_id: messageID,
+    failed_operation: "recover_dispatch_domain_settlement",
+  } as const
+}
+
+function terminalSuccess(sessionID: string, messageID: string) {
+  return { kind: "terminal_success", session_id: sessionID, final_message_id: messageID } as const
 }
 
 async function createWorkloadTurn(input: {
@@ -245,13 +271,7 @@ async function createWorkloadTurn(input: {
     agent: workloadIdentity.agentID,
     model: { providerID: "test", modelID: "test-model" },
   })
-  const control = await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID: child.id,
-    messageID: parent.id,
-    type: "text",
-    text: "Analyze the selected Workload subjects",
-  })
+  const control = await workloadControl(child.id, parent.id)
   const workflowBinding = input.workflowBinding ?? {
     kind: "virtual_workflow" as const,
     workflow_id: "goal-workload-coverage",
@@ -298,7 +318,7 @@ async function createWorkloadTurn(input: {
       lifecycle: { taskID: input.task.taskID, workScope: { kind: "task" } },
       messageAuthority: {
         user_message_id: parent.id,
-        control_text_parts: [{ part_id: control.id, text_sha256: taskRequestSHA256(control.text) }],
+        control_text_parts: control,
       },
       dispatchTurn: input.continuationOfDispatchID
         ? {
@@ -317,7 +337,7 @@ async function createWorkloadTurn(input: {
               request_sha256: taskRequestSHA256(input.task.request),
               ...(input.completeInitialAuthority ? { initial_user_message_id: parent.id } : {}),
               initial_control_text_parts: input.completeInitialAuthority
-                ? [{ part_id: control.id, text_sha256: taskRequestSHA256(control.text) }]
+                ? control
                 : [],
             },
           }
@@ -335,7 +355,7 @@ async function createWorkloadTurn(input: {
               request_sha256: taskRequestSHA256(input.task.request),
               ...(input.completeInitialAuthority ? { initial_user_message_id: parent.id } : {}),
               initial_control_text_parts: input.completeInitialAuthority
-                ? [{ part_id: control.id, text_sha256: taskRequestSHA256(control.text) }]
+                ? control
                 : [],
             },
           },
@@ -389,6 +409,7 @@ const projectedWorkloadAgent = {
   label: "Workload reviewer",
   builtInToolIDs: [],
   projectedToolIDs: [],
+  packageToolDescriptions: {},
 }
 
 const projectedIntegrityAgent = {
@@ -407,6 +428,7 @@ const projectedIntegrityAgent = {
   label: "System integrity reviewer",
   builtInToolIDs: [],
   projectedToolIDs: [],
+  packageToolDescriptions: {},
 }
 
 async function createCompletedWorkloadAgentTurn(input: {
@@ -437,13 +459,7 @@ async function createCompletedWorkloadAgentTurn(input: {
     agent: workloadIdentity.agentID,
     model: { providerID: "test", modelID: "test-model" },
   })
-  const control = await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID: child.id,
-    messageID: parent.id,
-    type: "text",
-    text: "Analyze exact Workload subjects through the production adapter",
-  })
+  const control = await workloadControl(child.id, parent.id, "Analyze exact Workload subjects through the production adapter")
   const descriptor = WorkerTurnDescriptor.create({
     sessionID: child.id,
     payload: {
@@ -457,7 +473,7 @@ async function createCompletedWorkloadAgentTurn(input: {
       lifecycle: { taskID: input.task.taskID, workScope: { kind: "task" } },
       messageAuthority: {
         user_message_id: parent.id,
-        control_text_parts: [{ part_id: control.id, text_sha256: taskRequestSHA256(control.text) }],
+        control_text_parts: control,
       },
       dispatchTurn: input.dispatchTurn,
     },
@@ -504,17 +520,9 @@ async function executeProductionWorkloadDispatch(input: {
       taskID: input.task.taskID,
       agentSessionID: input.task.root.id,
     }).workload_analysis
-    const executors = Object.fromEntries(
-      DispatchAdapterContractRegistry.ids.map((id) => [
-        id,
-        id === "workload_analysis"
-          ? async (args: unknown, context: Parameters<NonNullable<typeof workloadTool.execute>>[1]) =>
-              workloadTool.execute!(args as never, context)
-          : async () => {
-              throw new Error(`unexpected ${id} adapter execution`)
-            },
-      ]),
-    ) as Record<AgentDispatchAdapterID, DispatchAdapterExecutors[AgentDispatchAdapterID]>
+    const executors = createDispatchAdapterExecutors(id => id === "workload_analysis" ? workloadTool : {
+      execute: async () => { throw new Error(`unexpected ${id} adapter execution`) },
+    })
     const dispatchTool = createDispatchAgentTool({
       taskID: input.task.taskID,
       signal: input.signal,
@@ -534,6 +542,7 @@ async function executeProductionWorkloadDispatch(input: {
         adapterInput,
       }) {
         if (!workflowBinding || !workflowNodeID) throw new Error("production-chain dispatch lost workflow authority")
+        if (!adapterInput) throw new Error("Expected initial Workload adapter input")
         const dispatchID = Identifier.ascending("artifact")
         const origin = createDispatchLineageOrigin({
           dispatchID,
@@ -550,8 +559,8 @@ async function executeProductionWorkloadDispatch(input: {
           workflowNodeID,
           adapterInput,
         })
-        const turn = {
-          kind: "initial" as const,
+        const turn = DispatchTurnSchema.parse({
+          kind: "initial",
           current_dispatch_id: dispatchID,
           workflow_binding: workflowBinding,
           workflow_node_id: workflowNodeID,
@@ -564,7 +573,7 @@ async function executeProductionWorkloadDispatch(input: {
             request_sha256: taskRequestSHA256(input.task.request),
             initial_control_text_parts: [],
           },
-        }
+        })
         const childSessionID = Identifier.deterministic("session", `goal-workload-dispatch\0${origin.dispatchID}`)
         materializeTestDispatchCreatorOccurrence({
           origin,
@@ -593,13 +602,16 @@ async function executeProductionWorkloadDispatch(input: {
           releaseAdmission() {
             releaseDispatchAdmissionOnError(admission)
           },
+          settlePreparationFailure(outcome) {
+            return settleDispatchOrReturnExisting({ taskID, dispatchID, outcome }).payload.outcome
+          },
         }
       },
     })
     if (!dispatchTool.execute) throw new Error("dispatch_agent has no production executor")
     const processLiveness = joinProcessLiveness(currentRuntimeOccurrenceID())
     try {
-      const firstOutcome = await dispatchTool.execute(
+      const firstOutcome = DispatchOutcome.parse(await dispatchTool.execute(
         {
           dispatch: {
             target: workloadIdentity.agentID,
@@ -617,7 +629,7 @@ async function executeProductionWorkloadDispatch(input: {
           },
         },
         {} as never,
-      )
+      ))
       const dispatchID = listGoalWorkloadArtifacts(input.task.taskID)[0]?.payload.dispatch.dispatch_id
       if (!dispatchID) {
         throw new Error(`production-chain dispatch did not publish Workload evidence: ${JSON.stringify(firstOutcome)}`)
@@ -1105,13 +1117,7 @@ describe("Goal Workload coverage contract", () => {
           agent: "goal-workload-analyst",
           model: { providerID: "test", modelID: "test-model" },
         })
-        const control = await Session.updatePart({
-          id: Identifier.ascending("part"),
-          sessionID: child.id,
-          messageID: parent.id,
-          type: "text",
-          text: "Analyze the selected Workload subjects",
-        })
+        const control = await workloadControl(child.id, parent.id)
         const identity = {
           agentID: "goal-workload-analyst",
           baseRole: "goal-workload-analyst" as const,
@@ -1156,7 +1162,7 @@ describe("Goal Workload coverage contract", () => {
             lifecycle: { taskID, workScope: { kind: "task" } },
             messageAuthority: {
               user_message_id: parent.id,
-              control_text_parts: [{ part_id: control.id, text_sha256: taskRequestSHA256(control.text) }],
+              control_text_parts: control,
             },
             dispatchTurn: {
               kind: "initial",
@@ -1299,7 +1305,7 @@ describe("Goal Workload coverage contract", () => {
           },
         ] as const
         for (const [index, candidate] of cases.entries()) {
-          const selected = [...(candidate.selected ?? goalIDs)]
+          const selected = [...("selected" in candidate ? candidate.selected : goalIDs)]
           const turn = await createWorkloadTurn({
             task,
             selectedGoalIDs: selected,
@@ -1331,6 +1337,56 @@ describe("Goal Workload coverage contract", () => {
     })
   }, 45_000)
 
+  test("orchestrator analytics finds request text and counts only the current project contracts", async () => {
+    await using project = await memoryProject("analytics-current")
+    await using other = await memoryProject("analytics-peer")
+    const create = async () => {
+      const task = await createTaskFixture("Release review")
+      const goal = Identifier.ascending("goal")
+      const graph = persistGoalGraph({ taskID: task.taskID, goalIDs: [goal], now: task.now + 1 })
+      return { ...task, goal, graph }
+    }
+    await Instance.provide({ directory: other.path, fn: create })
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const target = await create()
+      const removed = await create()
+      const tool = await AnalyticsTool.init({ agentID: "orchestrator" })
+      const context: Tool.Context = {
+        sessionID: target.root.id, messageID: Identifier.ascending("message"), agent: "orchestrator",
+        abort: new AbortController().signal, messages: [], metadata() {},
+        executionSurface: Tool.executionSurface(["analytics"], []),
+      }
+      const run = async (args: Parameters<typeof tool.execute>[0]) => JSON.parse((await tool.execute(args, context)).output)
+      expect(await run({ action: "goal_stats" })).toEqual({ total_goals: 2, blocking: 2, advisory: 0 })
+      persistGoalGraph({
+        taskID: target.taskID, prior: target.graph.goalGraphProjectionArtifactLocator, remove: target.goal,
+        goalIDs: [Identifier.ascending("goal")], priority: "advisory", now: target.now + 2,
+      })
+      Database.immediateTransaction(() => ProtocolStore.appendEventInTransaction({
+        kind: "event", type: "task.deleted", aggregate: "task", aggregate_id: removed.taskID,
+        task_id: null, session_id: removed.root.id, source: "test.analytics", payload: {},
+      }))
+      expect({
+        hits: (await run({ action: "search", query: "VERIFY RELEASE", limit: 1 })).map((row: { id: string }) => row.id),
+        summary: await run({ action: "summary" }),
+        goals: await run({ action: "goal_stats" }),
+      }).toEqual({
+        hits: [target.taskID],
+        summary: { total_tasks: 1, running: 1, inactive: 0 },
+        goals: { total_goals: 1, blocking: 0, advisory: 1 },
+      })
+      const archived = await create()
+      Database.immediateTransaction(db => setEngineTaskArchived(db, {
+        taskID: archived.taskID, timeArchived: archived.now + 2, timeUpdated: archived.now + 2,
+      }))
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      Database.Client()
+      expect(await run({ action: "goal_stats" })).toEqual({ total_goals: 2, blocking: 1, advisory: 1 })
+      expect(await run({ action: "summary" })).toEqual({ total_tasks: 1, running: 1, inactive: 0 })
+    } })
+  }, 60_000)
+
   test("records stale selected revisions while binding the newer successful GoalGraph tip", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -1341,35 +1397,10 @@ describe("Goal Workload coverage contract", () => {
         const first = persistGoalGraph({ taskID: task.taskID, goalIDs: [oldGoal], now: task.now + 1 })
         const turn = await createWorkloadTurn({ task, selectedGoalIDs: [oldGoal] })
         const newGoal = Identifier.ascending("goal")
-        const second = Database.transaction((db) =>
-          persistArchitectGoalProjection(db, {
-            taskID: task.taskID,
-            producer: {
-              kind: "architect_turn",
-              session_id: Identifier.ascending("session"),
-              final_message_id: Identifier.ascending("message"),
-            },
-            priorGoalGraphProjectionArtifactLocator: first.goalGraphProjectionArtifactLocator,
-            observedArtifactLocators: [],
-            sourceArtifactLocators: [],
-            architectGoals: [
-              {
-                goalID: newGoal,
-                llmID: newGoal,
-                title: "Replacement Goal",
-                objective: "Replace the prior revision",
-                acceptance_specs: [],
-                owned_paths: [],
-                priority: "blocking",
-                kind: "feature",
-              },
-            ],
-            removals: [{ goal_id: oldGoal, reason: "Superseded by a new revision" }],
-            graph: { contracts: [] },
-            fidelity: { sourceCoverage: [], referenceCoverage: [], assemblyOwners: [] },
-            now: task.now + 2,
-          }),
-        )
+        const second = persistGoalGraph({
+          taskID: task.taskID, goalIDs: [newGoal], prior: first.goalGraphProjectionArtifactLocator,
+          remove: oldGoal, now: task.now + 2,
+        })
         const published = publishGoalWorkload({
           taskID: task.taskID,
           dispatchID: turn.dispatchID,
@@ -1643,11 +1674,7 @@ describe("Goal Workload coverage contract", () => {
           briefs: [brief(goalID)],
           now: task.now + 20,
         })
-        const recoveredPartial = DispatchOutcome.partial({
-          sessionID: initial.child.id,
-          finalMessageID: initial.final.id,
-          failedOperation: "recover_dispatch_domain_settlement",
-        })
+        const recoveredPartial = recoveryPartial(initial.child.id, initial.final.id)
         settleDispatchOrReturnExisting({
           taskID: task.taskID,
           dispatchID: initial.dispatchID,
@@ -1669,10 +1696,7 @@ describe("Goal Workload coverage contract", () => {
           briefs: [brief(goalID)],
           now: task.now + 30,
         })
-        const continuationSuccess = DispatchOutcome.terminal({
-          sessionID: continuation.child.id,
-          finalMessageID: continuation.final.id,
-        })
+        const continuationSuccess = terminalSuccess(continuation.child.id, continuation.final.id)
         settleDispatchOrReturnExisting({
           taskID: task.taskID,
           dispatchID: continuation.dispatchID,
@@ -1784,10 +1808,7 @@ describe("Goal Workload coverage contract", () => {
           briefs: [brief(goalID)],
           now: task.now + 30,
         })
-        const continuationOutcome = DispatchOutcome.terminal({
-          sessionID: continuation.child.id,
-          finalMessageID: continuation.final.id,
-        })
+        const continuationOutcome = terminalSuccess(continuation.child.id, continuation.final.id)
         settleDispatchOrReturnExisting({
           taskID: task.taskID,
           dispatchID: continuation.dispatchID,
@@ -1813,11 +1834,7 @@ describe("Goal Workload coverage contract", () => {
         }).toEqual({
           recovered: "delivered",
           initialArtifact: "complete",
-          initialSettlement: DispatchOutcome.partial({
-            sessionID: initial.child.id,
-            finalMessageID: initial.final.id,
-            failedOperation: "recover_dispatch_domain_settlement",
-          }),
+          initialSettlement: recoveryPartial(initial.child.id, initial.final.id),
           continuationArtifact: "complete",
           continuationSettlement: continuationOutcome,
         })
@@ -1890,15 +1907,8 @@ describe("Goal Workload coverage contract", () => {
           childSessionID: child.id,
           now: now + 1,
         })
-        const partial = DispatchOutcome.partial({
-          sessionID: child.id,
-          finalMessageID: Identifier.ascending("message"),
-          failedOperation: "recover_dispatch_domain_settlement",
-        })
-        const success = DispatchOutcome.terminal({
-          sessionID: child.id,
-          finalMessageID: Identifier.ascending("message"),
-        })
+        const partial = recoveryPartial(child.id, Identifier.ascending("message"))
+        const success = terminalSuccess(child.id, Identifier.ascending("message"))
         const winner = settleDispatchOrReturnExisting({ taskID, dispatchID, outcome: partial, now: now + 2 })
         const loserView = settleDispatchOrReturnExisting({ taskID, dispatchID, outcome: success, now: now + 3 })
         expect({
@@ -1926,15 +1936,8 @@ describe("Goal Workload coverage contract", () => {
       fn: async () => {
         const task = await createTaskFixture("Mapped settlement winner")
         const turn = await createWorkloadTurn({ task, selectedGoalIDs: [] })
-        const success = DispatchOutcome.terminal({
-          sessionID: turn.child.id,
-          finalMessageID: turn.final.id,
-        })
-        const partial = DispatchOutcome.partial({
-          sessionID: turn.child.id,
-          finalMessageID: turn.final.id,
-          failedOperation: "recover_dispatch_domain_settlement",
-        })
+        const success = terminalSuccess(turn.child.id, turn.final.id)
+        const partial = recoveryPartial(turn.child.id, turn.final.id)
         const winner = settleDispatchOrReturnExisting({
           taskID: task.taskID,
           dispatchID: turn.dispatchID,
@@ -2047,7 +2050,7 @@ describe("production continuation workload selection", () => {
             taskID: task.taskID,
             agentSessionID: task.root.id,
             sendSchedulerMessage,
-            dispatchAgents: [projectedWorkloadAgent as never],
+            dispatchAgents: [projectedWorkloadAgent],
           })
           const tool = surface.tools.dispatch_agent!
           const parsed = dispatchAgentExecutionInputSchema(tool).parse({ dispatch }) as { dispatch: typeof dispatch }
@@ -2095,7 +2098,7 @@ describe("production continuation workload selection", () => {
           const options = {
             taskID: task.taskID,
             targetAgentID: workloadIdentity.agentID,
-            projectedAgent: projectedWorkloadAgent as never,
+            projectedAgent: projectedWorkloadAgent,
             workScope: { kind: "task" as const },
             deliverySliceRevisionIDs: mode === "inherit" ? [] : [goalID],
             ...(coordinationActionID ? { coordinationActionID } : { continuationDispatchID: previous.dispatchID }),

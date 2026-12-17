@@ -1056,7 +1056,7 @@ function readTaskPage(input: GlobalTaskListFilter, limit: number, projectID?: st
     const result: TaskRow[] = []
     for (const { task, updated } of rows.all()) {
       if (result.length === limit) break
-      if (query && !task.title.toLocaleLowerCase().includes(query)) continue
+      if (query && !task.title.toLocaleLowerCase().includes(query) && !task.request.toLocaleLowerCase().includes(query)) continue
       const row = taskWithActivity(db, task, updated)
       if (!input.status || row.activity_status === input.status) result.push(row)
     }
@@ -1070,6 +1070,34 @@ export function listProjectTasks(projectID: string, filter: TaskListFilter = {})
 
 export function listGlobalTasks(filter: GlobalTaskListFilter = {}) {
   return listTaskRows(readTaskPage(filter, filter.limit ?? 100))
+}
+
+export function projectTaskActivityCounts(projectID: string) {
+  return Database.transaction(db => {
+    const tasks = db.select({ id: EngineTaskTable.id }).from(EngineTaskTable)
+      .where(and(eq(EngineTaskTable.project_id, projectID), isNull(EngineTaskTable.time_archived), taskNotDeleted))
+      .all()
+    let running = 0
+    for (const task of tasks) if (taskActivityInTransaction(db, task.id).activity_status === "running") running++
+    return { total_tasks: tasks.length, running, inactive: tasks.length - running }
+  })
+}
+
+export function projectGoalCounts(projectID: string) {
+  return Database.transaction(db => {
+    const tasks = db.selectDistinct({ id: EngineTaskTable.id }).from(EngineTaskTable)
+      .innerJoin(EngineArtifactTable, eq(EngineArtifactTable.task_id, EngineTaskTable.id))
+      .where(and(eq(EngineTaskTable.project_id, projectID), taskNotDeleted, eq(EngineArtifactTable.kind, "goal_graph_projection")))
+      .all()
+    const counts = { total_goals: 0, blocking: 0, advisory: 0 }
+    for (const task of tasks) {
+      for (const { goal } of resolveCurrentGoalMembershipContext(task.id).goals) {
+        counts[goal.priority]++
+        counts.total_goals++
+      }
+    }
+    return counts
+  })
 }
 
 export function listRecoverableTaskIDs(input?: { projectID?: string }): string[] {

@@ -179,6 +179,8 @@ test("Task pages use the same order as their cursor for mixed-case IDs updated t
   expect(listProjectTasks(group.projectID, { status: "running", limit: 1 }).map(row => row.id)).toEqual(["tsk_PageZ"])
   const match = await get("/global/tasks", group.directory, { q: "PAGE-1", status: "running", limit: "1" })
   expect(match.body.tasks.map((item: any) => item.task.id)).toEqual(["tsk_PageZ"])
+  const request = await get("/global/tasks", group.directory, { q: "owned directory", status: "inactive", limit: "1" })
+  expect(request.body.tasks.map((item: any) => item.task.id)).toEqual(["tsk_Pagea"])
 }, 60_000)
 
 test("exact global Task identity resolves its owning directory before pagination limits", async () => {
