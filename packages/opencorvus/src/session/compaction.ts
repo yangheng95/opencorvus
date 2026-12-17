@@ -1400,11 +1400,9 @@ export namespace SessionCompaction {
     prefixContext?: SystemPrompt.ActivePrefixSnapshot
   }) {
     const session = await Session.getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
-    // Keep durable chronology for retained users. Checkpoint projection and
-    // the latest memory document both consume the same rows newest first.
+    // Retained users need durable chronology, including covered inputs.
     const sourceHistory = await Session.messages({ sessionID: input.sessionID })
-    const newestFirst = sourceHistory.toReversed()
-    const history = await Message.filterCompacted(newestFirst)
+    const history = await Message.filterCompacted(sourceHistory.toReversed())
     const parent = history.findLast((m) => m.info.id === input.parentID)
     if (!parent || parent.info.role !== "user") {
       throw new Error(`Compaction parent must be a user message: ${input.parentID}`)
@@ -1564,7 +1562,9 @@ export namespace SessionCompaction {
       )
       const runtime = await runtimeContext({
         sessionID: input.sessionID,
-        sessionMemory: await SessionMemory.fromMessages(newestFirst),
+        // The summary and its memory excerpt must use the same local tool
+        // identities when a copied checkpoint is compacted again.
+        sessionMemory: await SessionMemory.fromMessages(history.toReversed()),
         config,
         selectedHead: selected.head,
         focus: input.focus ?? compactionPart?.focus,

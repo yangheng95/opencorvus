@@ -1255,19 +1255,27 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
         sessionID = session.id
         const tool = await MemoryTool.init()
         const toolSchema = z.toJSONSchema(tool.parameters) as unknown as {
-          oneOf: Array<{ properties: { action: { const: string } } }>
+          oneOf: Array<{ properties: { action: { const: string } | { enum: string[] } } }>
         }
-        expect(toolSchema.oneOf.map((entry) => entry.properties.action.const)).toEqual([
-          "session_read",
-          "project_read",
-          "project_organize",
-          "search",
-          "get",
-          "write",
-          "list",
+        const actions = toolSchema.oneOf.flatMap(({ properties: { action } }) =>
+          "enum" in action ? action.enum : [action.const],
+        )
+        expect(actions.sort()).toEqual([
           "delete",
-          "history_search",
+          "get",
+          "global_note",
+          "global_read",
           "history_context",
+          "history_search",
+          "list",
+          "project_organize",
+          "project_read",
+          "rollout_list",
+          "rollout_read",
+          "rollout_search",
+          "search",
+          "session_read",
+          "write",
         ])
         const result = await tool.execute({ action: "session_read" }, memoryToolContext(session.id))
         expect({ title: result.title, payload: JSON.parse(result.output) }).toEqual({

@@ -3,12 +3,14 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Config } from "@/config/config"
 import { ConversationHistory } from "@/memory/conversation-history"
+import { SessionMemory } from "@/memory/session-memory"
 import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { Message } from "@/session/message"
+import { MessageStore } from "@/session/message-store"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -147,6 +149,65 @@ function handleNotices(messages: Message.WithParts[]) {
     return snapshot ? [{ text: part.text, snapshot: JSON.parse(snapshot) }] : []
   }))
 }
+
+test("a twice-copied checkpoint projects crop and source locators onto its local read", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const model = { providerID: "local-crop-copy", modelID: "session-prompt-owner-model" }
+  const deltas = [{ content: "Inspected the cropped icon." }]
+  const provider = startControlledStreamingProvider({
+    autoRelease: true, promptDeltas: deltas,
+    promptToolCalls: [{
+      id: "icon-detail", name: "read", arguments: {
+        filePath: "icon.png", imageRegion: { x1: 0, y1: 0, x2: 500, y2: 500 },
+      },
+    }],
+  })
+  try {
+    await configurePermissionProject(directory, model, provider.apiURL)
+    await Instance.provide({ directory, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      await fs.copyFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"), path.join(directory, "icon.png"))
+      const source = await Session.create({ kind: "assistant", title: "Review the cropped icon" })
+      await SessionHarnessDriver.open(source.id).submit({ type: "user_turn", text: "Inspect the icon.", agent: "coding", model, wait: true })
+      const history = await Session.messages({ sessionID: source.id })
+      const readID = (messages: Message.WithParts[]) =>
+        messages.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "icon-detail")!.id
+      const original = readID(history)
+      const note = (id: string) =>
+        `Use [crop](attachment:${id}/region/0) and attachment:${id}/original/0. Example: attachment:${original}/region/0-extra`
+      deltas[0]!.content = note(original)
+      const summary = await SessionCompaction.process({
+        sessionID: source.id, parentID: history.find(m => m.info.role === "user")!.info.id,
+        model, auto: false, overflow: true, abort: AbortSignal.timeout(90_000), leaseSignal: new AbortController().signal,
+      })
+      expect(summary.status).toBe("completed")
+      const first = await Session.fork({ sessionID: source.id })
+      const second = await Session.fork({ sessionID: first.id })
+      const stored = await Session.messages({ sessionID: second.id })
+      const continuation = (messages: Message.WithParts[]) => Message.compactionContinuationTextParts(
+        messages.find(m => m.info.role === "assistant" && m.info.summary)!.parts,
+      ).map(p => p.text).join("")
+      const local = readID(stored)
+      const active = await Message.filterCompacted(MessageStore.stream(second.id))
+      expect(continuation(active)).toBe(note(local))
+      expect(continuation(stored)).toBe(note(original))
+      expect(ConversationHistory.resolveAttachmentLocator(`attachment:${local}/region/0`, Instance.project.id).filename)
+        .toBe("icon.region-0-0-64x64.png")
+      expect((await SessionMemory.read(second.id))?.content).toBe(note(original))
+      deltas[0]!.content = "Keep the verified local crop."
+      const repeated = await SessionCompaction.process({
+        sessionID: second.id, parentID: stored.find(m => m.info.role === "user")!.info.id,
+        model, auto: false, overflow: true, abort: AbortSignal.timeout(90_000), leaseSignal: new AbortController().signal,
+      })
+      expect(repeated.status).toBe("completed")
+      const prompt = JSON.stringify(provider.promptRequests().at(-1)!.body)
+      expect(prompt).toContain(`Current Session MEMORY.MD:\\n${note(local)}`)
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 180_000)
 
 test("a fork reads the source transcript and reports its own shell closure on reopen", async () => {
   await using project = await memoryDirectory()

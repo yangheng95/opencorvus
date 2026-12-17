@@ -15,6 +15,49 @@ export const attachmentLocatorPattern = new RegExp(
   "^attachment:(" + Identifier.canonicalPattern("part").source.slice(1, -1) + ")/(file|result|before|after|original|region)/(?:0|[1-9][0-9]*)$",
 )
 
+// Accept punctuation and Markdown delimiters around a complete locator.
+const embeddedLocator = new RegExp(
+  String.raw`(?<![\w/-])${attachmentLocatorPattern.source.slice(1, -1)}(?![\w/?#%-]|\.\w)`, "g",
+)
+
+/** A copied checkpoint can still name tools from an earlier generation.
+ * Only rebind references to a unique Tool Part in its own preceding history.
+ * The resolver still checks the exact endpoint and project at read time. */
+export function rebindCopiedToolLocators(
+  summary: Message.WithParts,
+  continuation: readonly Message.TextPart[],
+  history: readonly Message.WithParts[],
+) {
+  const targets = new Map<string, Set<string>>()
+  for (const part of continuation) {
+    for (const [, id, role] of part.text.matchAll(embeddedLocator)) {
+      if (id && role !== "file" && !targets.has(id)) targets.set(id, new Set())
+    }
+  }
+  if (!targets.size) return summary
+  for (const { info, parts } of history) {
+    if (info.sessionID !== summary.info.sessionID || info.role !== "assistant" || !info.copySources) continue
+    for (const entry of info.copySources) {
+      if (!("partID" in entry)) continue
+      for (const source of entry.sources) {
+        const ids = targets.get(source.partID)
+        if (ids && parts.some(p => p.type === "tool" && p.id === entry.partID)) ids.add(entry.partID)
+      }
+    }
+  }
+  const body = new Set(continuation)
+  const parts = summary.parts.map(part => {
+    if (part.type !== "text" || !body.has(part)) return part
+    const text = part.text.replace(embeddedLocator, (locator, id: string, role: string) => {
+      const ids = targets.get(id)
+      if (role === "file" || ids?.size !== 1) return locator
+      return locator.replace(id, ids.values().next().value!)
+    })
+    return text === part.text ? part : { ...part, text }
+  })
+  return { ...summary, parts }
+}
+
 /** Bind an occurrence, independently of the visible list order or shared bytes. */
 export function attachmentLocator(partID: string, url: string, role: string, position: number) {
   const locator = `attachment:${partID}/${role}/${position}`

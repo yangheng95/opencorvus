@@ -895,6 +895,15 @@ inputs delivered no media or multiple crops share one transmitted image.
 Unmatched outputs use their recorded result position. Inline images and
 live results without a committed Part retain their existing references.
 
+When continuing from a copied compaction checkpoint, complete tool attachment
+locators in its continuation text use the unique local Tool Part identified
+by the preceding copied history. The role and position stay fixed. The stored
+summary, user messages, and original tool records retain their original text.
+Projection uses the current session snapshot without reading an ancestor.
+Subsequent compaction reads its memory excerpt from that same projection.
+Explicit session memory reads still return the literal stored summary.
+Attachment resolution still requires a visible occurrence in the active project.
+
 Tool-result text attachments pass the verified complete MIME declaration to the
 common util text decoder used by attachment preview and ACP replay. A Unicode BOM
 selects encoding first, then the declared charset, then the UTF-8 default. Inline
