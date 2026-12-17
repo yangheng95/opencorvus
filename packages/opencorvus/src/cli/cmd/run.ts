@@ -7,7 +7,7 @@ import { Flag } from "../../flag/flag"
 import { bootstrap } from "../bootstrap"
 import { EOL } from "os"
 import { Filesystem } from "../../util/filesystem"
-import { createOpenCorvusClient, type OpenCorvusClient, type ToolPart } from "@opencorvus-ai/sdk"
+import { createOpenCorvusClient, type OpenCorvusClient, type PermissionRequest, type ToolPart } from "@opencorvus-ai/sdk"
 import { Identifier } from "../../id/id"
 import { Command } from "../../command"
 import { deriveTitle } from "../../title/derive"
@@ -467,22 +467,15 @@ export const RunCommand = cmd({
           const toggles = new Map<string, boolean>()
           const projectedPermissions = new Set<string>()
           const pendingAtAttach = new Map<string, { messageID: string; toolCallID: string }>()
-          const permissionRequested = async (permission: {
-            id: string
-            sessionID: string
-            toolName: string
-            summary: string
-          }, attaching = false) => {
-            if (permission.sessionID !== sessionID || projectedPermissions.has(permission.id)) return
-            const current = (await durablePendingPermissionsForSession({ sdk, sessionID: sessionID!, directory,
-              signal: eventAbort.signal })).find(request => request.id === permission.id)
-            if (!current) return
-            projectedPermissions.add(permission.id)
+          const pendingPermissions = () =>
+            durablePendingPermissionsForSession({ sdk, sessionID: sessionID!, directory, signal: eventAbort.signal })
+          const projectPermission = (current: PermissionRequest, attaching = false) => {
+            projectedPermissions.add(current.id)
             if (attaching) pendingAtAttach.set(current.id, current)
             if (
               emit("permission_requested", {
                 permission: {
-                  requestID: permission.id,
+                  requestID: current.id,
                   toolName: current.toolName,
                   summary: current.summary,
                 },
@@ -496,21 +489,13 @@ export const RunCommand = cmd({
                 `permission requested: ${current.toolName} — ${current.summary}; waiting for operator reply`,
             )
           }
-          for (const permission of await durablePendingPermissionsForSession({
-            sdk,
-            sessionID: sessionID!,
-            directory,
-            signal: eventAbort.signal,
-          })) {
-            await permissionRequested(permission, true)
-          }
           // Track reasoning part IDs so their deltas are not emitted as text_delta.
           const reasoningPartIDs = new Set<string>()
 
-          let subscribed = false
           for await (const event of events.stream) {
             if (event.type === "server.connected") {
-              subscribed = true
+              // The SDK connects on iteration. Decisions made during this read are now queued on the stream.
+              for (const permission of await pendingPermissions()) projectPermission(permission, true)
               if (!pendingAtAttach.size) connected.resolve()
               continue
             }
@@ -544,7 +529,7 @@ export const RunCommand = cmd({
                   }
                 }
               }
-              if (subscribed && !pendingAtAttach.size) connected.resolve()
+              if (!pendingAtAttach.size) connected.resolve()
             }
             if (
               event.type === "message.updated" &&
@@ -644,7 +629,10 @@ export const RunCommand = cmd({
             }
 
             if (event.type === "permission.asked") {
-              await permissionRequested(event.properties)
+              const { id, sessionID: owner } = event.properties
+              if (owner !== sessionID || projectedPermissions.has(id)) continue
+              const current = (await pendingPermissions()).find((request) => request.id === id)
+              if (current) projectPermission(current)
             }
           }
           if (!eventAbort.signal.aborted) throw new Error("Event stream ended before the run settled")

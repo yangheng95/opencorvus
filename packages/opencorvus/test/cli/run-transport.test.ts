@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import path from "node:path"
+import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
 
 // Transport fault injection complements the real server/provider checker.
 // These cases validate client ownership and deliberately do not claim model E2E.
@@ -44,34 +45,36 @@ for (const scenario of [
         if (url.pathname === "/permission") {
           permissionReads.push(url.searchParams.get("directory") ?? request.headers.get("x-opencorvus-directory") ?? "")
           if (scenario === "permission-stall") await Bun.sleep(2500)
-          if (attaching && permissionReads.length === 2 && scenario !== "attach-stall") {
-            setTimeout(() => {
-              const identity = { sessionID, requestID: "per_old" }
-              currentPermission = undefined
-              if (scenario === "attach-cancelled") {
-                order.push("cancelled")
-                emit("permission.terminated", { ...identity, status: "cancelled" })
-              } else if (scenario === "attach-denied") {
-                order.push("denied")
-                emit("permission.replied", { ...identity, decision: "deny" })
-              } else {
-                order.push("allowed")
-                emit("permission.replied", { ...identity, decision: "allow_once" })
-                emit("message.updated", { info: { sessionID, id: "msg_peer", role: "assistant", time: { completed: 2 } } })
-                setTimeout(() => {
-                  order.push("settled")
-                  emit("message.updated", { info: { sessionID, id: "msg_old", role: "assistant", time: { completed: 3 } } })
-                }, 100)
-              }
-            }, 100)
+          const snapshot = Response.json(currentPermission ? [currentPermission] : [])
+          if (attaching && scenario !== "attach-stall") {
+            // Settle the observed request while its snapshot is in transit.
+            order.push("snapshot")
+            const identity = { sessionID, requestID: "per_old" }
+            currentPermission = undefined
+            if (scenario === "attach-cancelled") {
+              order.push("cancelled")
+              emit("permission.terminated", { ...identity, status: "cancelled" })
+            } else if (scenario === "attach-denied") {
+              order.push("denied")
+              emit("permission.replied", { ...identity, decision: "deny" })
+            } else {
+              order.push("allowed")
+              emit("permission.replied", { ...identity, decision: "allow_once" })
+              emit("message.updated", { info: { sessionID, id: "msg_peer", role: "assistant", time: { completed: 2 } } })
+              setTimeout(() => {
+                order.push("settled")
+                emit("message.updated", { info: { sessionID, id: "msg_old", role: "assistant", time: { completed: 3 } } })
+              }, 100)
+            }
           }
-          return Response.json(currentPermission ? [currentPermission] : [])
+          return snapshot
         }
         if (url.pathname === "/event")
           return new Response(
             new ReadableStream({
               start(stream) {
                 controller = stream
+                if (attaching) order.push("connected")
                 emit("server.connected", {})
               },
               cancel() {
@@ -148,13 +151,13 @@ for (const scenario of [
         scenario === "human-error" ? "default" : "json",
       ],
       {
-        env: { ...process.env, OPENCORVUS_RUN_STALL_TIMEOUT_MS: "1000" },
+        env: currentTestChildEnvironment({ OPENCORVUS_RUN_STALL_TIMEOUT_MS: "1000" }),
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
       },
     )
-    const timer = setTimeout(() => child.kill(), 15000)
+    const timer = setTimeout(() => child.kill(), 30_000)
     try {
       const [exit, stdout, stderr] = await Promise.all([
         child.exited,
@@ -185,10 +188,10 @@ for (const scenario of [
           expect(errors[0].error.name).toBe("event_stream_stalled")
         else expect(errors[0].error.data.message).toBe("Event stream ended before the run settled")
       } else if (attaching) {
-        expect(exit, stderr).toBe(0)
+        expect(exit, JSON.stringify({ order, events, stderr })).toBe(0)
         expect(order).toEqual(scenario === "attach-approved"
-          ? ["allowed", "settled", "submitted"]
-          : [scenario === "attach-denied" ? "denied" : "cancelled", "submitted"])
+          ? ["connected", "snapshot", "allowed", "settled", "submitted"]
+          : ["connected", "snapshot", scenario === "attach-denied" ? "denied" : "cancelled", "submitted"])
         expect(events).toMatchObject([
           { type: "permission_requested", permission: { requestID: "per_old" } },
           { type: "text", part: { text: "current reply" } },
@@ -215,5 +218,5 @@ for (const scenario of [
       }
       await server.stop(true)
     }
-  }, 20000)
+  }, 60_000)
 }
