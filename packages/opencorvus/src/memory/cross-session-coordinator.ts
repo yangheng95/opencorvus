@@ -11,7 +11,6 @@ import { Database, and, eq, isNull } from "@/storage/db"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { GlobalUserMemory } from "./global-user-memory"
-import { ProjectMemory } from "./project-memory"
 import { ProjectMemoryOrganizer } from "./project-memory-organizer"
 import { SessionRolloutMemory } from "./rollout-summary"
 
@@ -111,19 +110,7 @@ export namespace CrossSessionMemoryCoordinator {
         })
         input?.abort?.throwIfAborted()
 
-        const orgState = ProjectMemory.readForOrganization(projectID)
-        let projectMemory: { status: string; revision: number } = {
-          status: orgState.snapshot.status,
-          revision: orgState.snapshot.revision,
-        }
-        if (orgState.pending.length > 0 || orgState.rolloutDiff.hasChanges) {
-          const organized = await ProjectMemoryOrganizer.run({
-            projectID,
-            abort: input?.abort,
-          })
-          projectMemory = { status: organized.status, revision: organized.revision }
-        }
-
+        const organized = await ProjectMemoryOrganizer.run({ projectID, abort: input?.abort })
         input?.abort?.throwIfAborted()
         const globalOrganized = await GlobalUserMemory.organize({
           sessionID: input?.sessionID,
@@ -133,7 +120,7 @@ export namespace CrossSessionMemoryCoordinator {
         return {
           projectID,
           extraction,
-          projectMemory,
+          projectMemory: { status: organized.status, revision: organized.revision },
           globalMemory: {
             status: globalOrganized.status,
             revision: globalOrganized.revision,

@@ -1100,7 +1100,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
         }
       },
     })
-  }, 15_000)
+  })
 
   test("the first admitted Task owns the model even when another Task reports an earlier source time", async () => {
     await using project = await memoryProject()

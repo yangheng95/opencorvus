@@ -18,12 +18,11 @@ import { Database, and, desc, eq, isNull } from "@/storage/db"
 import { Log } from "@/util/log"
 import {
   ProjectMemory,
-  computeRolloutDiff,
   type ConsolidatedRolloutRef,
   type Entry,
   type RolloutConsolidationDiff,
 } from "./project-memory"
-import { SessionRolloutMemory } from "./rollout-summary"
+import type { SessionRolloutMemory } from "./rollout-summary"
 import { sanitizeMemoryText } from "./sanitize-text"
 import { decodeUtf8Prefix } from "@/util/utf8"
 import { Bus } from "@/bus"
@@ -503,12 +502,16 @@ export namespace ProjectMemoryOrganizer {
     const checkpoint = () => input.abort?.throwIfAborted()
     checkpoint()
     const projectID = input.projectID
-    const initial = ProjectMemory.readForOrganization(projectID)
-    const { snapshot, pending } = initial
-    let activeRollouts = initial.activeRollouts
-    let rolloutDiff = initial.rolloutDiff
+    // Ranking belongs to the Project. Resolve it before choosing a model
+    // owner, including when only the configured limit or retention changed.
+    const memory = (await Config.get()).experimental?.memory
+    checkpoint()
+    const { snapshot, pending, activeRollouts, rolloutDiff } = ProjectMemory.readForOrganization(projectID, {
+      maxRollouts: memory?.max_rollouts_for_consolidation,
+      maxUnusedDays: memory?.max_unused_days,
+    })
     if (pending.length === 0 && !rolloutDiff.hasChanges) {
-      return { status: "idle" as const, revision: snapshot.revision }
+      return { status: snapshot.status, revision: snapshot.revision }
     }
 
     const leaseID = randomUUID()
@@ -607,31 +610,6 @@ export namespace ProjectMemoryOrganizer {
       }
 
       const memoryConfig = config.experimental?.memory
-      if (
-        (activeRollouts.length > 0 || rolloutDiff.hasChanges) &&
-        (memoryConfig?.max_rollouts_for_consolidation !== undefined || memoryConfig?.max_unused_days !== undefined)
-      ) {
-        activeRollouts = Database.use((db) =>
-          SessionRolloutMemory.selectForConsolidationInTransaction(db, {
-            projectID,
-            maxRollouts: memoryConfig?.max_rollouts_for_consolidation,
-            maxUnusedDays: memoryConfig?.max_unused_days,
-          }),
-        )
-        rolloutDiff = computeRolloutDiff(snapshot.consolidatedRollouts, activeRollouts)
-        if (pending.length === 0 && !rolloutDiff.hasChanges) {
-          Database.immediateTransaction((db) =>
-            ProjectMemory.setStatusInTransaction(db, {
-              projectID,
-              leaseID,
-              status: "idle",
-              generation: `idle:${projectID}:${snapshot.revision}`,
-              expectedRevision: snapshot.revision,
-            }),
-          )
-          return { status: "idle" as const, revision: snapshot.revision }
-        }
-      }
 
       // Fast-path when all rollouts were removed, no pending user inputs exist, and MEMORY.MD is already empty.
       if (

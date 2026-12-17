@@ -7,7 +7,6 @@ import { Database, and, asc, desc, eq, gt, inArray, lt, lte, notInArray, or, sql
 import { MemoryChunkTable, MemoryFileTable, MemoryRolloutSummaryTable } from "./memory.sql"
 import { SessionRolloutMemory } from "./rollout-summary"
 import { GlobalUserMemory } from "./global-user-memory"
-import { sessionNotDeletedSql } from "@/session/retention-read"
 import { projectDocumentExcerpt } from "./search-text"
 import { UserInputProvenance } from "./user-input-provenance"
 import { MessageTable, PartTable, SessionTable } from "@/session/session.sql"
@@ -706,13 +705,7 @@ export namespace ProjectMemory {
           sourceUpdated: MemoryRolloutSummaryTable.source_updated_at,
         })
         .from(MemoryRolloutSummaryTable)
-        .where(
-          and(
-            eq(MemoryRolloutSummaryTable.project_id, projectID),
-            eq(MemoryRolloutSummaryTable.extraction_status, "ready"),
-            sessionNotDeletedSql(MemoryRolloutSummaryTable.session_id),
-          ),
-        )
+        .where(SessionRolloutMemory.visibleInProject(projectID))
         .orderBy(asc(MemoryRolloutSummaryTable.session_id))
         .all()
       const globalDoc = GlobalUserMemory.readForPrompt()
@@ -759,13 +752,7 @@ export namespace ProjectMemory {
     const rolloutCount = db
       .select({ count: sql<number>`count(*)` })
       .from(MemoryRolloutSummaryTable)
-      .where(
-        and(
-          eq(MemoryRolloutSummaryTable.project_id, projectID),
-          eq(MemoryRolloutSummaryTable.extraction_status, "ready"),
-          sessionNotDeletedSql(MemoryRolloutSummaryTable.session_id),
-        ),
-      )
+      .where(SessionRolloutMemory.visibleInProject(projectID))
       .get()?.count ?? 0
     return {
       filename,
@@ -855,12 +842,12 @@ export namespace ProjectMemory {
 
   export function requestOrganizationInTransaction(db: Database.TxOrDb, input: { projectID: string }) {
     if (pendingRows(db, input.projectID).length === 0) {
-      const stored = storedEnvelope(db, input.projectID)
-      const activeRollouts = SessionRolloutMemory.selectForConsolidationInTransaction(db, {
-        projectID: input.projectID,
-      })
-      const diff = computeRolloutDiff(stored?.consolidatedRollouts ?? [], activeRollouts)
-      if (!diff.hasChanges) return false
+      // A synchronous wake cannot decide a configuration-dependent diff.
+      // The Organizer compares the active ranking once under its project lock.
+      const { projectID } = input
+      if (!storedEnvelope(db, projectID)?.consolidatedRollouts.length &&
+        !db.select({ id: MemoryRolloutSummaryTable.session_id }).from(MemoryRolloutSummaryTable)
+          .where(SessionRolloutMemory.visibleInProject(projectID)).limit(1).get()) return false
     }
     Bus.publishOwnedInTransaction(OrganizationRequested, input)
     return true

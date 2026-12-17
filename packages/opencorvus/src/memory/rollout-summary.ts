@@ -511,6 +511,11 @@ export namespace SessionRolloutMemory {
     return stale.map(row => row.session_id)
   }
 
+  export function visibleInProject(projectID: string) {
+    const table = MemoryRolloutSummaryTable
+    return and(eq(table.project_id, projectID), eq(table.extraction_status, "ready"), sessionNotDeletedSql(table.session_id))
+  }
+
   export function selectForConsolidationInTransaction(
     db: Database.TxOrDb,
     input: { projectID: string; maxRollouts?: number; maxUnusedDays?: number; now?: number },
@@ -525,9 +530,7 @@ export namespace SessionRolloutMemory {
       .from(MemoryRolloutSummaryTable)
       .where(
         and(
-          eq(MemoryRolloutSummaryTable.project_id, input.projectID),
-          eq(MemoryRolloutSummaryTable.extraction_status, "ready"),
-          sessionNotDeletedSql(MemoryRolloutSummaryTable.session_id),
+          visibleInProject(input.projectID),
           sql`COALESCE(${MemoryRolloutSummaryTable.last_used_at}, ${MemoryRolloutSummaryTable.time_updated}) >= ${cutoff}`,
         ),
       )
@@ -578,13 +581,7 @@ export namespace SessionRolloutMemory {
       db
         .select()
         .from(MemoryRolloutSummaryTable)
-        .where(
-          and(
-            eq(MemoryRolloutSummaryTable.project_id, projectID),
-            eq(MemoryRolloutSummaryTable.extraction_status, "ready"),
-            sessionNotDeletedSql(MemoryRolloutSummaryTable.session_id),
-          ),
-        )
+        .where(visibleInProject(projectID))
         .orderBy(desc(MemoryRolloutSummaryTable.time_updated), desc(MemoryRolloutSummaryTable.usage_count))
         .limit(limit)
         .all()
@@ -622,9 +619,7 @@ export namespace SessionRolloutMemory {
           .innerJoin(sql`memory_rollout_fts AS fts`, sql`fts.session_id = ${summary.session_id} AND fts.project_id = ${summary.project_id}`)
           .where(and(
             sql`memory_rollout_fts MATCH ${matchExpr}`,
-            eq(summary.project_id, projectID),
-            eq(summary.extraction_status, "ready"),
-            sessionNotDeletedSql(summary.session_id),
+            visibleInProject(projectID),
           ))
           .orderBy(({ rank }) => [rank, desc(summary.usage_count), desc(summary.time_updated)])
           .limit(limit)
@@ -696,13 +691,11 @@ export namespace SessionRolloutMemory {
         .from(MemoryRolloutSummaryTable)
         .where(
           and(
-            eq(MemoryRolloutSummaryTable.project_id, projectID),
-            eq(MemoryRolloutSummaryTable.extraction_status, "ready"),
+            visibleInProject(projectID),
             or(
               eq(MemoryRolloutSummaryTable.session_id, rawTarget),
               eq(MemoryRolloutSummaryTable.slug, rawTarget),
             ),
-            sessionNotDeletedSql(MemoryRolloutSummaryTable.session_id),
           ),
         )
         .orderBy(desc(MemoryRolloutSummaryTable.time_updated))
@@ -796,10 +789,8 @@ export namespace SessionRolloutMemory {
       const updated = db.update(summary)
         .set({ usage_count: sql`${summary.usage_count} + 1`, last_used_at: Date.now() })
         .where(and(
-          eq(summary.project_id, input.projectID),
-          eq(summary.extraction_status, "ready"),
+          visibleInProject(input.projectID),
           sql`${summary.session_id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
-          sessionNotDeletedSql(summary.session_id),
         ))
         .returning({ id: summary.session_id })
         .all()

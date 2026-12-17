@@ -606,6 +606,46 @@ describe("Codex V2 progressive cross-session memory", () => {
     })
   })
 
+  test("changing the consolidation limit alone wakes and persists the new active ranking", async () => {
+    await using project = await memoryProject()
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, { providerID: "rollout-ranking", modelID: "session-prompt-owner-model" }, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const projectID = Instance.project.id
+          const configure = (limit: number) => Config.updateProjectPatch({
+            experimental: { memory: { max_rollouts_for_consolidation: limit } },
+          })
+          await configure(2)
+          const first = await Session.create({ kind: "assistant", title: "Earlier review" })
+          const second = await Session.create({ kind: "assistant", title: "Current review" })
+          persistReview(first, 1)
+          persistReview(second, 5)
+          const baseline = () => ProjectMemory.readForOrganization(projectID).snapshot.consolidatedRollouts.map(r => r.sessionID)
+          await CrossSessionMemoryCoordinator.syncProject({ projectID })
+          expect(baseline()).toEqual([second.id, first.id])
+          await configure(1)
+          expect((await Config.get()).experimental?.memory?.max_rollouts_for_consolidation).toBe(1)
+          const wake = Database.immediateTransaction(db => ProjectMemory.requestOrganizationInTransaction(db, { projectID }))
+          await CrossSessionMemoryCoordinator.syncProject({ projectID })
+          await Database.awaitEffectIdle(10_000)
+          Database.close()
+          expect({ wake, active: baseline() }).toEqual({ wake: true, active: [second.id] })
+          const request = JSON.stringify(provider.requests.at(-1)?.body)
+          expect(request).toContain(`- rollout:${first.id} (prior-review)`)
+          expect(request).toContain("ACTIVE SESSION ROLLOUT RANKING (1 active")
+          expect(request).toContain(`rollout:${second.id} (prior-review) | outcome=completed | uses=5`)
+          await CrossSessionMemoryCoordinator.syncProject({ projectID })
+          expect(provider.requests.map(r => r.kind)).toEqual(["memory", "memory"])
+        },
+      })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
   test("reads a full page of ranked handoffs and indexed evidence in one statement", async () => {
     await using project = await memoryProject()
     await Instance.provide({
