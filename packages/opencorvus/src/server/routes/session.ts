@@ -113,11 +113,10 @@ import { SessionRewindApplyError } from "@/session/fork-errors"
 import { withSkillCatalogReferenceRead } from "@/skill/reference-lock"
 import { bridgePeerMessage, bridgePeerPart, projectPersistedSessionMessage } from "@/orchestrator/protocol/message-bridge"
 import {
-  CONVERSATION_HISTORY_PAGE_LIMIT,
   CONVERSATION_TAIL_MESSAGE_LIMIT,
-  ConversationHistoryQuery,
   ConversationHydrationQuery,
-  conversationHistoryWindow,
+  SessionConversationHistoryQuery,
+  conversationHistoryBoundary,
 } from "@/conversation/history-window"
 import { sessionLineageIdentity } from "@/engine/task-session-lineage"
 import {
@@ -197,15 +196,17 @@ function sessionConversationExecutionEvents(view: ReturnType<typeof projectConve
     )
 }
 
+async function sessionConversationPage(sessionIDs: string[], limit: number, before?: { timeCreated: number; id: string }) {
+  const messages = await MessageStore.latestAcrossSessions({ sessionIDs, limit: limit + 1, before })
+  const hasMore = messages.length > limit
+  const transcript = enrichStandaloneSessionTranscript(hasMore ? messages.slice(1) : messages)
+  return { transcript, history: conversationHistoryBoundary(transcript[0], hasMore, limit) }
+}
+
 async function sessionConversationTailProjection(session: ActiveProjectSession, tailLimit: number) {
   const sessionID = session.id
   const sessionIDs = await Session.treeInProject({ sessionID, projectID: session.projectID })
-  const latestMessages = await MessageStore.latestAcrossSessions({ sessionIDs, limit: tailLimit + 1 })
-  const truncated = latestMessages.length > tailLimit
-  const visibleMessages = truncated ? latestMessages.slice(latestMessages.length - tailLimit) : latestMessages
-  const transcript = enrichStandaloneSessionTranscript(visibleMessages).sort(conversationTranscriptMessageOrder)
-  const historyWindow = conversationHistoryWindow(transcript, { tailLimit })
-  const history = { ...historyWindow.history, hasMore: truncated || historyWindow.history.hasMore }
+  const { transcript, history } = await sessionConversationPage(sessionIDs, tailLimit)
   const agentSessions = listConversationAgentSessionsForSessionTree({
     sessionID,
     projectID: session.projectID,
@@ -232,7 +233,7 @@ async function sessionConversationTailProjection(session: ActiveProjectSession, 
     }
   })
   const view = projectConversationView({
-    transcript: historyWindow.transcript,
+    transcript,
     ledgerSessions: hydratedAgentSessions,
   })
   const executionEvents = sessionConversationExecutionEvents(view)
@@ -242,7 +243,7 @@ async function sessionConversationTailProjection(session: ActiveProjectSession, 
   const executionProjection = selectedTaskID ? taskExecutionProjectionForTask(selectedTaskID) : undefined
   const occurrenceEventIDs = new Set(executionEvents.map((event) => event.id))
   const agentView = projectConversationAgentView(
-    historyWindow.transcript,
+    transcript,
     [
       ...(executionProjection
         ? executionProjectionLifecycleEvents(executionProjection).filter(
@@ -258,7 +259,7 @@ async function sessionConversationTailProjection(session: ActiveProjectSession, 
   )
   return {
     sessionIDs,
-    transcript: historyWindow.transcript,
+    transcript,
     history,
     view,
     selectedTaskID,
@@ -1158,34 +1159,24 @@ export const SessionRoutes = lazy(() =>
             description: "Session conversation history page",
             content: { "application/json": { schema: resolver(SessionConversationHistoryPage) } },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ sessionID: z.string().min(1) })),
-      validator("query", ConversationHistoryQuery),
+      validator("query", SessionConversationHistoryQuery),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const query = c.req.valid("query")
         await getActiveProjectSession(sessionID)
         const sessionIDs = await Session.treeInProject({ sessionID, projectID: Instance.project.id })
-        const messages = await MessageStore.latestAcrossSessionsBefore({
-          sessionIDs,
-          before: query.before,
-          beforeID: query.before_id,
-          limit: query.limit + 1,
-        })
-        const truncated = messages.length > query.limit
-        const visibleMessages = truncated ? messages.slice(messages.length - query.limit) : messages
-        const transcript = enrichStandaloneSessionTranscript(visibleMessages).sort(conversationTranscriptMessageOrder)
-        const historyWindow = conversationHistoryWindow(transcript, { tailLimit: query.limit })
-        const history = { ...historyWindow.history, hasMore: truncated || historyWindow.history.hasMore }
+        const { transcript, history } = await sessionConversationPage(sessionIDs, query.limit, query.before)
         const agentSessions = listConversationAgentSessionsForSessionTree({
           sessionID,
           projectID: Instance.project.id,
         })
-        const view = projectConversationView({ transcript: historyWindow.transcript, ledgerSessions: agentSessions })
+        const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
         return c.json({
-          transcript: projectConversationTransportTranscript(historyWindow.transcript),
+          transcript: projectConversationTransportTranscript(transcript),
           events: sessionConversationExecutionEvents(view).map(protocolSessionEvent),
           view,
           history,

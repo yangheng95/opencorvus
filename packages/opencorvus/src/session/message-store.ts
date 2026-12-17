@@ -1,6 +1,6 @@
 import z from "zod"
 import { Identifier } from "../id/id"
-import { Database, NotFoundError, and, desc, eq, getColumns, inArray, isNull, lt, lte, or, sql } from "@/storage/db"
+import { Database, NotFoundError, and, desc, eq, getColumns, inArray, isNull, sql } from "@/storage/db"
 import { MessageTable, PartTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { fn } from "@/util/fn"
 import { Bus } from "@/bus"
@@ -15,7 +15,7 @@ import {
   type ConversationAgentActivityItem,
 } from "@opencorvus-ai/transport-protocol"
 
-function persistedPartCorruption(row: typeof PartTable.$inferSelect, sessionID: string, error: z.ZodError): Message.PartErrorPart {
+function persistedPartCorruption(row: typeof PartTable.$inferSelect, sessionID: string, error: z.ZodError): Message.VisiblePart {
   const issues = error.issues.map((issue) => ({
     path: issue.path.join(".") || "<root>",
     message: issue.message,
@@ -45,7 +45,7 @@ function persistedPart(
   db: Database.TxOrDb,
   row: typeof PartTable.$inferSelect,
   knownSessionID?: string,
-): Message.Part {
+): Message.VisiblePart {
   const sessionID = knownSessionID || db.select({ sessionID: MessageTable.session_id }).from(MessageTable)
     .where(eq(MessageTable.id, row.message_id)).get()?.sessionID
   if (!sessionID) throw new Error(`Part ${row.id} has no parent Message`)
@@ -134,7 +134,7 @@ function loadPartRows(db: Database.TxOrDb, messageIDs: readonly string[], partID
 function orderedToolPart(
   row: typeof ToolPartRequestTable.$inferSelect,
   part: Message.ToolPart | undefined,
-): Message.ToolPart {
+): Message.ToolPart & { orderKey: string } {
   if (!part) throw new Error(`Tool request Part ${row.id} could not be projected`)
   return { ...part, orderKey: timelineOrderKey({ domain: "part", time: row.time_created, id: row.id }) }
 }
@@ -172,8 +172,8 @@ function partsByMessageIDsInTransaction(
   messageIDs: readonly string[],
   knownSessionIDByMessageID?: ReadonlyMap<string, string>,
   options?: { copies?: Map<string, CopiedToolFacts>; partIDs?: string[] },
-): Map<string, Message.Part[]> {
-  const result = new Map<string, Message.Part[]>()
+): Map<string, Message.VisiblePart[]> {
+  const result = new Map<string, Message.VisiblePart[]>()
   if (messageIDs.length === 0) return result
   const loadedRows = loadPartRows(db, messageIDs, options?.partIDs)
   if (loadedRows.length === 0) return result
@@ -189,7 +189,7 @@ function partsByMessageIDsInTransaction(
   const { parts: projectedTools } = projectToolPartsInTransaction(db, toolRows, sessionIDByMessageID, options?.copies)
 
   for (const loaded of loadedRows) {
-    const part: Message.Part =
+    const part =
       loaded.kind === "part"
         ? persistedPart(db, loaded.row, sessionIDByMessageID.get(loaded.row.message_id))
         : orderedToolPart(loaded.row, projectedTools.get(loaded.row.id))
@@ -200,12 +200,17 @@ function partsByMessageIDsInTransaction(
   return result
 }
 
-function partsByMessageIDs(
-  messageIDs: readonly string[],
-  knownSessionIDByMessageID?: ReadonlyMap<string, string>,
-): Map<string, Message.Part[]> {
-  if (messageIDs.length === 0) return new Map()
-  return Database.use((db) => partsByMessageIDsInTransaction(db, messageIDs, knownSessionIDByMessageID))
+function hydrateMessages(
+  db: Database.TxOrDb,
+  rows: (typeof MessageTable.$inferSelect)[],
+  options?: { copies?: Map<string, CopiedToolFacts>; partIDs?: string[] },
+) {
+  const sessions = new Map(rows.map(row => [row.id, row.session_id]))
+  const parts = partsByMessageIDsInTransaction(db, [...sessions.keys()], sessions, options)
+  return rows.map(row => ({
+    info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
+    parts: parts.get(row.id) ?? [],
+  }))
 }
 
 function conversationActivityMessageScopes(
@@ -493,13 +498,7 @@ export namespace MessageStore {
         .where(and(eq(MessageTable.id, sql`requested.value`), eq(MessageTable.session_id, input.sessionID)))
         .orderBy(MessageTable.time_created, MessageTable.id)
         .all()
-      const parts = partsByMessageIDsInTransaction(
-        db, rows.map(row => row.id), new Map(rows.map(row => [row.id, row.session_id])), { partIDs: input.partIDs },
-      )
-      return rows.map(row => ({
-        info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
-        parts: parts.get(row.id) ?? [],
-      }))
+      return hydrateMessages(db, rows, { partIDs: input.partIDs })
     })
   }
 
@@ -507,118 +506,50 @@ export namespace MessageStore {
     const rows = db.select().from(MessageTable).where(eq(MessageTable.session_id, sessionID))
       .orderBy(MessageTable.time_created, MessageTable.id).all()
     const tools = new Map<string, CopiedToolFacts>()
-    const parts = partsByMessageIDsInTransaction(
-      db, rows.map((row) => row.id), new Map(rows.map((row) => [row.id, sessionID])), { copies: tools },
-    )
-    const messages = rows.map((row) => ({
-      info: { ...row.data, id: row.id, sessionID } as Message.Info,
-      parts: parts.get(row.id) ?? [],
-    }))
-    return { messages, tools }
+    return { messages: hydrateMessages(db, rows, { copies: tools }), tools }
   }
 
-  export const stream = fn(Identifier.schema("session"), async function* (sessionID) {
+  type MessagePosition = { timeCreated: number; id: string }
+
+  /** A page and its parts share a read snapshot. Release it before yielding to callers. */
+  function readPage(sessionIDs: string[], limit: number, before?: MessagePosition) {
+    return Database.transaction(db => {
+      const rows = db.select().from(MessageTable)
+        .where(and(
+          inArray(MessageTable.session_id, sessionIDs),
+          before && sql`(${MessageTable.time_created}, ${MessageTable.id}) < (${before.timeCreated}, ${before.id})`,
+        ))
+        .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+        .limit(limit)
+        .all()
+      const last = rows.at(-1)
+      return {
+        messages: hydrateMessages(db, rows),
+        cursor: last && { timeCreated: last.time_created, id: last.id },
+      }
+    })
+  }
+
+  export const stream = fn(Identifier.schema("session"), async function* (sessionID): AsyncGenerator<Message.WithParts> {
     const size = 50
-    let cursor: { timeCreated: number; id: string } | undefined
-    while (true) {
-      const conditions = [eq(MessageTable.session_id, sessionID)]
-      if (cursor) {
-        conditions.push(
-          or(
-            lt(MessageTable.time_created, cursor.timeCreated),
-            and(eq(MessageTable.time_created, cursor.timeCreated), lt(MessageTable.id, cursor.id)),
-          )!,
-        )
-      }
-      const rows = Database.use((db) =>
-        db
-          .select()
-          .from(MessageTable)
-          .where(and(...conditions))
-          .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-          .limit(size)
-          .all(),
-      )
-      if (rows.length === 0) break
-
-      const ids = rows.map((row) => row.id)
-      const partsByMessage = partsByMessageIDs(ids, new Map(rows.map((row) => [row.id, row.session_id])))
-
-      for (const row of rows) {
-        const info = { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info
-        yield {
-          info,
-          parts: partsByMessage.get(row.id) ?? [],
-        }
-      }
-
-      const last = rows.at(-1)!
-      cursor = { timeCreated: last.time_created, id: last.id }
-      if (rows.length < size) break
-    }
+    let cursor: MessagePosition | undefined
+    do {
+      const page = readPage([sessionID], size, cursor)
+      yield* page.messages
+      cursor = page.messages.length === size ? page.cursor : undefined
+    } while (cursor)
   })
 
   export const latestAcrossSessions = fn(
     z.object({
       sessionIDs: z.array(Identifier.schema("session")),
+      before: z.object({ timeCreated: z.number().int().positive(), id: z.string().min(1) }).optional(),
       limit: z.number().int().positive(),
     }),
     async (input) => {
       const sessionIDs = [...new Set(input.sessionIDs)]
-      if (sessionIDs.length === 0) return [] as Message.WithParts[]
-      const rows = Database.use((db) =>
-        db
-          .select()
-          .from(MessageTable)
-          .where(inArray(MessageTable.session_id, sessionIDs))
-          .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-          .limit(input.limit)
-          .all(),
-      )
-      const ids = rows.map((row) => row.id)
-      const partsByMessage = partsByMessageIDs(ids, new Map(rows.map((row) => [row.id, row.session_id])))
-      return rows
-        .map((row) => ({
-          info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
-          parts: partsByMessage.get(row.id) ?? [],
-        }))
-        .reverse()
-    },
-  )
-
-  export const latestAcrossSessionsBefore = fn(
-    z.object({
-      sessionIDs: z.array(Identifier.schema("session")),
-      before: z.number().positive(),
-      beforeID: Identifier.schema("message").optional(),
-      limit: z.number().int().positive(),
-    }),
-    async (input) => {
-      const sessionIDs = [...new Set(input.sessionIDs)]
-      if (sessionIDs.length === 0) return [] as Message.WithParts[]
-      const before = input.beforeID
-        ? or(
-            lt(MessageTable.time_created, input.before),
-            and(eq(MessageTable.time_created, input.before), lt(MessageTable.id, input.beforeID)),
-          )
-        : lt(MessageTable.time_created, input.before)
-      const rows = Database.use((db) =>
-        db
-          .select()
-          .from(MessageTable)
-          .where(and(inArray(MessageTable.session_id, sessionIDs), before))
-          .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-          .limit(input.limit)
-          .all(),
-      )
-      const ids = rows.map((row) => row.id)
-      const partsByMessage = partsByMessageIDs(ids, new Map(rows.map((row) => [row.id, row.session_id])))
-      return rows
-        .map((row) => ({
-          info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
-          parts: partsByMessage.get(row.id) ?? [],
-        }))
-        .reverse()
+      if (!sessionIDs.length) return []
+      return readPage(sessionIDs, input.limit, input.before).messages.reverse()
     },
   )
 
@@ -719,8 +650,8 @@ export namespace MessageStore {
     return result
   }
 
-  export const parts = fn(Identifier.schema("message"), async (messageID) => {
-    return partsByMessageIDs([messageID]).get(messageID) ?? []
+  export const parts = fn(Identifier.schema("message"), async (messageID): Promise<Message.Part[]> => {
+    return Database.use(db => partsByMessageIDsInTransaction(db, [messageID]).get(messageID) ?? [])
   })
 
   /** Read canonical Sources without hydrating unrelated Tool result bodies. */

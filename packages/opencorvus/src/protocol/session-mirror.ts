@@ -215,7 +215,9 @@ function stampSessionEventPayload(
   })
 }
 
-export function enrichStandaloneSessionTranscript(messages: Message.WithParts[]): Message.WithParts[] {
+export function enrichStandaloneSessionTranscript<Parts extends Message.Part[]>(
+  messages: { info: Message.Info; parts: Parts }[],
+) {
   return messages.map((message) => {
     const meta = overlayMeta(message.info.sessionID, "", message.info)
     const source = originSourceFromMessageExtra((message.info as { extra?: unknown }).extra)

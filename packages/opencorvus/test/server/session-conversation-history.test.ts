@@ -6,8 +6,11 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
+import { MessageStore } from "../../src/session/message-store"
+import { MessageTable } from "../../src/session/session.sql"
+import { Database } from "../../src/storage/db"
 import { projectPersistedSessionMessage } from "../../src/orchestrator/protocol/message-bridge"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
   Server.resetProjectRoutesAppForTest()
@@ -15,6 +18,63 @@ afterEach(async () => {
 })
 
 describe("session conversation history", () => {
+  test("the session history key alone resolves same-time inputs after reopening", async () => {
+    await using project = await memoryDirectory()
+    const stamp = Date.now()
+    const ids = Array.from({ length: 106 }, (_, i) => `msg_history${String(i).padStart(3, "0")}`)
+    const sessionID = await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id } = await Session.create({ kind: "assistant", title: "Restored messages" })
+        // The last 57 inputs share a timestamp and cross the 50-row stream boundary.
+        const rows = ids.map((messageID, index) => {
+          const created = Math.min(stamp, stamp - 49 + index)
+          const data = {
+            role: "user" as const,
+            author: "user" as const,
+            agent: "chat",
+            time: { created },
+            model: { providerID: "historical", modelID: "historical" },
+          }
+          return { id: messageID, session_id: id, time_created: created, time_updated: created, data }
+        })
+        Database.immediateTransaction(db => {
+          db.insert(MessageTable).values(rows).run()
+        })
+        const stream = await Array.fromAsync(MessageStore.stream(id))
+        expect(stream.map(row => row.info.id)).toEqual(ids.toReversed())
+        return id
+      },
+    })
+    await Instance.disposeAll()
+    Database.close()
+    const headers = { "x-opencorvus-directory": project.path }
+    const url = `/session/${sessionID}/conversation`
+    const tail = await Server.App().request(`${url}?tail_limit=1`, { headers })
+    expect(tail.status).toBe(200)
+    const { history } = await tail.json()
+    expect(history).toMatchObject({ oldestTimestamp: stamp, oldestMessageID: ids[105], hasMore: true })
+    const page = (orderKey: string, fields: Record<string, string> = {}) => Server.App().request(
+      `${url}/history?${new URLSearchParams({ before: String(stamp), before_order_key: orderKey, limit: "1", ...fields })}`,
+      { headers },
+    )
+    const older = await page(history.oldestOrderKey)
+    expect(older.status).toBe(200)
+    const previous = await older.json()
+    const next = await (await page(previous.history.oldestOrderKey, { before: String(previous.history.oldestTimestamp) })).json()
+    expect([previous.history.oldestMessageID, next.history.oldestMessageID]).toEqual([ids[104], ids[103]])
+    const conflicts: Record<string, string>[] = [
+      { before_id: ids[100]! },
+      { before: String(stamp - 1) },
+      { before_order_key: "invalid" },
+    ]
+    for (const fields of conflicts) {
+      const error = await page(history.oldestOrderKey, fields)
+      expect(error.status).toBe(400)
+      expect(await error.json()).toMatchObject({ success: false, error: [{ path: [Object.keys(fields)[0]] }] })
+    }
+  }, 120_000)
+
   test("child messages retain their parent and actor on cold tail and history pages", async () => {
     await using project = await memoryProject("child-history-parent")
     const saved = await Instance.provide({

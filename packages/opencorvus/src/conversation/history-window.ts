@@ -1,5 +1,5 @@
 import z from "zod"
-import { compareTimelineOrderKeys } from "@/timeline/order"
+import { compareTimelineOrderKeys, requireTimelineEntityOrderKey } from "@/timeline/order"
 
 export const CONVERSATION_TAIL_MESSAGE_LIMIT = 80
 export const CONVERSATION_HISTORY_PAGE_LIMIT = 160
@@ -13,6 +13,23 @@ export const ConversationHistoryQuery = z.object({
   before_order_key: z.string().min(1),
   before_id: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(1000).default(CONVERSATION_HISTORY_PAGE_LIMIT),
+})
+
+export const SessionConversationHistoryQuery = ConversationHistoryQuery.transform((query, ctx) => {
+  let before
+  try {
+    before = requireTimelineEntityOrderKey(query.before_order_key, "message", null)
+  } catch {
+    ctx.addIssue({ code: "custom", path: ["before_order_key"], message: "Expected a canonical message order key" })
+    return z.NEVER
+  }
+  if (query.before !== before.timeCreated) {
+    ctx.addIssue({ code: "custom", path: ["before"], message: "Timestamp must match before_order_key" })
+  }
+  if (query.before_id !== undefined && query.before_id !== before.id) {
+    ctx.addIssue({ code: "custom", path: ["before_id"], message: "Message ID must match before_order_key" })
+  }
+  return { before, limit: query.limit }
 })
 
 export function conversationItemTimestamp(item: any): number {
@@ -57,11 +74,15 @@ export function conversationHistoryState(allTranscript: any[], visibleTranscript
   while (start > 0 && visibleKeys.has(conversationItemOrderKey(allTranscript[start - 1]))) {
     oldestItem = allTranscript[--start]
   }
+  return conversationHistoryBoundary(oldestItem, oldestItem != null && start > 0, limit)
+}
+
+export function conversationHistoryBoundary(oldestItem: any, hasMore: boolean, limit: number) {
   return {
     oldestTimestamp: oldestItem ? conversationItemTimestamp(oldestItem) : null,
     oldestOrderKey: oldestItem ? conversationItemOrderKey(oldestItem) : null,
     oldestMessageID: oldestItem ? conversationItemID(oldestItem) || null : null,
-    hasMore: oldestItem != null && start > 0,
+    hasMore,
     limit,
   }
 }
