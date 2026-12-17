@@ -1002,4 +1002,207 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
       },
     })
   })
+
+  test("calibrates active context composition only from post-compaction assistant steps across a pre-compaction retained tail", () => {
+    const anchorUser: Message.WithParts = {
+      info: {
+        id: "msg_0001_anchor",
+        sessionID: "ses_retained_tail",
+        role: "user",
+        author: "user",
+        agent: "coding",
+        model: { providerID: "openai", modelID: "gpt-6.2" },
+        time: { created: 1_000 },
+      },
+      parts: [
+        {
+          id: "prt_0001_anchor",
+          sessionID: "ses_retained_tail",
+          messageID: "msg_0001_anchor",
+          type: "text",
+          text: "Run Track A PINN optimization study.",
+        },
+      ],
+    }
+
+    const preCompactionRetainedTail: Message.WithParts = {
+      info: {
+        id: "msg_0002_tail",
+        sessionID: "ses_retained_tail",
+        role: "assistant",
+        author: "coding",
+        parentID: "msg_0001_anchor",
+        agent: "coding",
+        modelID: "gpt-6.2",
+        providerID: "openai",
+        path: { cwd: "/repo", root: "/repo" },
+        cost: 0,
+        tokens: {
+          total: 335_007,
+          input: 1_583,
+          output: 378,
+          reasoning: 0,
+          cache: { read: 333_046, write: 0 },
+        },
+        finish: "tool-calls",
+        time: { created: 2_000, completed: 2_500 },
+      },
+      parts: [
+        {
+          id: "prt_0002_start",
+          sessionID: "ses_retained_tail",
+          messageID: "msg_0002_tail",
+          type: "step-start",
+        },
+        {
+          id: "prt_0002_text",
+          sessionID: "ses_retained_tail",
+          messageID: "msg_0002_tail",
+          type: "text",
+          text: "Retained recent step output.",
+        },
+        {
+          id: "prt_0002_fin",
+          sessionID: "ses_retained_tail",
+          messageID: "msg_0002_tail",
+          type: "step-finish",
+          reason: "tool-calls",
+          cost: 0,
+          tokens: {
+            total: 335_007,
+            input: 1_583,
+            output: 378,
+            reasoning: 0,
+            cache: { read: 333_046, write: 0 },
+          },
+        },
+      ],
+    }
+
+    const compactionSummary: Message.WithParts = {
+      info: {
+        id: "msg_0003_summary",
+        sessionID: "ses_retained_tail",
+        role: "assistant",
+        author: "compaction",
+        parentID: "msg_0001_anchor",
+        agent: "compaction",
+        summary: true,
+        modelID: "gpt-6.2",
+        providerID: "openai",
+        path: { cwd: "/repo", root: "/repo" },
+        cost: 0,
+        tokens: {
+          total: 342_000,
+          input: 5_320,
+          output: 3_706,
+          reasoning: 0,
+          cache: { read: 332_974, write: 0 },
+        },
+        finish: "stop",
+        time: { created: 3_000, completed: 3_800 },
+      },
+      parts: [
+        {
+          id: "prt_0003_summary_text",
+          sessionID: "ses_retained_tail",
+          messageID: "msg_0003_summary",
+          type: "text",
+          text: "Continuation summary of completed Track A runs 1 through 10.",
+        },
+        {
+          id: "prt_0003_marker",
+          sessionID: "ses_retained_tail",
+          messageID: "msg_0003_summary",
+          type: "compaction",
+          auto: true,
+          overflow: false,
+          anchor_id: "msg_0001_anchor",
+          tail_start_id: "msg_0002_tail",
+        },
+      ],
+    }
+
+    // Mirrors `Message.filterCompacted`: summary is spliced right after anchorUser, ahead of retained tail.
+    const projectedImmediatelyAfterCompaction = [anchorUser, compactionSummary, preCompactionRetainedTail]
+    const chronologicalImmediatelyAfterCompaction = [anchorUser, preCompactionRetainedTail, compactionSummary]
+
+    const immediateReport = SessionContextDiagnostics.analyzeMessages(
+      "ses_retained_tail",
+      chronologicalImmediatelyAfterCompaction,
+      {
+        activeMessages: projectedImmediatelyAfterCompaction,
+        modelLimits: { contextLimitTokens: 500_000, usableLimitTokens: 468_000 },
+      },
+    )
+    expect(immediateReport.compactionCount).toBe(1)
+    expect(immediateReport.composition.totalTokens).toBeGreaterThan(0)
+    expect(immediateReport.composition.totalTokens).toBeLessThan(5_000)
+
+    const postCompactionStep: Message.WithParts = {
+      info: {
+        id: "msg_0004_post",
+        sessionID: "ses_retained_tail",
+        role: "assistant",
+        author: "coding",
+        parentID: "msg_0001_anchor",
+        agent: "coding",
+        modelID: "gpt-6.2",
+        providerID: "openai",
+        path: { cwd: "/repo", root: "/repo" },
+        cost: 0,
+        tokens: {
+          total: 50_574,
+          input: 50_354,
+          output: 220,
+          reasoning: 0,
+          cache: { read: 0, write: 0 },
+        },
+        finish: "tool-calls",
+        time: { created: 4_000, completed: 4_300 },
+      },
+      parts: [
+        {
+          id: "prt_0004_start",
+          sessionID: "ses_retained_tail",
+          messageID: "msg_0004_post",
+          type: "step-start",
+        },
+        {
+          id: "prt_0004_text",
+          sessionID: "ses_retained_tail",
+          messageID: "msg_0004_post",
+          type: "text",
+          text: "Resumed post-compaction supervision slice.",
+        },
+        {
+          id: "prt_0004_fin",
+          sessionID: "ses_retained_tail",
+          messageID: "msg_0004_post",
+          type: "step-finish",
+          reason: "tool-calls",
+          cost: 0,
+          tokens: {
+            total: 50_574,
+            input: 50_354,
+            output: 220,
+            reasoning: 0,
+            cache: { read: 0, write: 0 },
+          },
+        },
+      ],
+    }
+
+    const calibratedReport = SessionContextDiagnostics.analyzeMessages(
+      "ses_retained_tail",
+      [...chronologicalImmediatelyAfterCompaction, postCompactionStep],
+      {
+        activeMessages: [...projectedImmediatelyAfterCompaction, postCompactionStep],
+        modelLimits: { contextLimitTokens: 500_000, usableLimitTokens: 468_000 },
+      },
+    )
+    // Calibrates pre-step prompt to 50,354 and adds postCompactionStep's own 11-token reply text (50,365),
+    // rather than anchoring on preCompactionRetainedTail's stale 334,629 prompt tokens.
+    expect(calibratedReport.composition.totalTokens).toBe(50_365)
+  })
 })

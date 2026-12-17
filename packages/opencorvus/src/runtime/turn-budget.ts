@@ -329,6 +329,68 @@ export function lastRequestTokenUsage(message: Message.WithParts): Message.Assis
   return undefined
 }
 
+function compareMessageChronology(left: Message.WithParts, right: Message.WithParts): number {
+  const leftTime = left.info.time.created
+  const rightTime = right.info.time.created
+  if (
+    Number.isInteger(leftTime) &&
+    leftTime > 0 &&
+    Number.isInteger(rightTime) &&
+    rightTime > 0 &&
+    left.info.id.trim().length > 0 &&
+    !left.info.id.includes(":") &&
+    right.info.id.trim().length > 0 &&
+    !right.info.id.includes(":")
+  ) {
+    return compareTimelineOrderKeys(timelineMessageOrderKey(left), timelineMessageOrderKey(right))
+  }
+  if (leftTime !== rightTime) return leftTime < rightTime ? -1 : 1
+  return left.info.id === right.info.id ? 0 : left.info.id < right.info.id ? -1 : 1
+}
+
+/**
+ * Locate the chronologically latest valid compaction summary checkpoint in an
+ * active projected window (`Message.filterCompacted` moves the checkpoint right
+ * after the preserved anchor, ahead of any pre-compaction retained tail).
+ */
+export function latestActiveCompactionCheckpoint(
+  messages: readonly Message.WithParts[],
+): Message.WithParts | undefined {
+  let latest: Message.WithParts | undefined
+  for (const msg of messages) {
+    if (msg.info.role !== "assistant" || !CompactionHandoff.isValidSummaryMessage(msg.info)) continue
+    if (!latest || compareMessageChronology(msg, latest) > 0) {
+      latest = msg
+    }
+  }
+  return latest
+}
+
+/**
+ * True when `message` is the active compaction checkpoint itself or was created
+ * chronologically after it (excluding pre-compaction retained tail messages
+ * whose single-request token receipts measured the already-replaced prefix).
+ */
+export function isAtOrAfterCompactionCheckpoint(
+  message: Message.WithParts,
+  checkpoint: Message.WithParts | undefined,
+): boolean {
+  return !checkpoint || compareMessageChronology(message, checkpoint) >= 0
+}
+
+/**
+ * True when `message` is an ordinary non-summary assistant step executed
+ * chronologically after the active compaction checkpoint.
+ */
+export function isPostCompactionAssistantStep(
+  message: Message.WithParts,
+  checkpoint: Message.WithParts | undefined,
+): message is Message.WithParts & { info: Message.Assistant } {
+  if (message.info.role !== "assistant") return false
+  if (message.info.summary === true || CompactionHandoff.isValidSummaryMessage(message.info)) return false
+  return !checkpoint || compareMessageChronology(message, checkpoint) > 0
+}
+
 /** A summary can replace only history after the first user message. */
 export function compactionAnchorIndex(messages: readonly Message.WithParts[]) {
   const first = messages.findIndex((message) => message.info.role === "user")

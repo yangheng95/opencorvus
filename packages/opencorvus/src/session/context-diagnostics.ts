@@ -18,7 +18,11 @@ import {
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Provider } from "@/provider/provider"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
-import { lastRequestTokenUsage } from "@/runtime/turn-budget"
+import {
+  isPostCompactionAssistantStep,
+  lastRequestTokenUsage,
+  latestActiveCompactionCheckpoint,
+} from "@/runtime/turn-budget"
 import { Database, and, asc, inArray, sql } from "@/storage/db"
 import { Token } from "@/util/token"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -675,13 +679,13 @@ function buildContextComposition(input: {
   const coveredDiagnostics = CompactionCoverage.coveredDiagnostics([...activeMessages])
 
   // Locate the latest post-compaction non-summary assistant step with positive single-request prompt tokens.
+  const activeCheckpoint = latestActiveCompactionCheckpoint(activeMessages)
   let anchorAssistantIndex = -1
   let anchorStepStartPartIndex = 0
   let anchorPromptTokens: number | undefined
   for (let i = activeMessages.length - 1; i >= 0; i -= 1) {
     const msg = activeMessages[i]!
-    if (msg.info.role !== "assistant") continue
-    if (msg.info.summary === true || CompactionHandoff.isValidSummaryMessage(msg.info)) continue
+    if (!isPostCompactionAssistantStep(msg, activeCheckpoint)) continue
     const reqTokens = lastRequestTokenUsage(msg) ?? msg.info.tokens
     const promptTok = reqTokens.input + reqTokens.cache.read + reqTokens.cache.write
     if (promptTok > 0) {

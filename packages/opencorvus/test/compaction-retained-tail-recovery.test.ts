@@ -6,7 +6,7 @@ import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import type { Provider } from "@/provider/provider"
-import { AgentLoop, type TurnStepAdapter } from "@/runtime/agent-loop"
+import { AgentLoop, collectLoopState, type TurnStepAdapter } from "@/runtime/agent-loop"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionControl } from "@/session/control"
@@ -58,7 +58,14 @@ async function user(sessionID: string, text: string) {
   return info
 }
 
-async function assistant(sessionID: string, parentID: string, text: string, summary = false, output?: string) {
+async function assistant(
+  sessionID: string,
+  parentID: string,
+  text: string,
+  summary = false,
+  output?: string,
+  stepFinishTokens?: Message.Assistant["tokens"],
+) {
   const info = Message.Assistant.parse(
     await Session.updateMessage({
       id: Identifier.ascending("message"),
@@ -73,12 +80,14 @@ async function assistant(sessionID: string, parentID: string, text: string, summ
       providerID: route.providerID,
       modelID: route.modelID,
       cost: 0,
-      tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      tokens: stepFinishTokens ?? { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       time: { created: Date.now() },
     }),
   )
-  if (output !== undefined) {
+  if (output !== undefined || stepFinishTokens !== undefined) {
     await Session.updatePart({ id: Identifier.ascending("part"), sessionID, messageID: info.id, type: "step-start" })
+  }
+  if (output !== undefined) {
     await Session.updatePart({
       id: Identifier.ascending("part"),
       sessionID,
@@ -97,16 +106,34 @@ async function assistant(sessionID: string, parentID: string, text: string, summ
     })
   }
   await Session.updatePart({ id: Identifier.ascending("part"), sessionID, messageID: info.id, type: "text", text })
+  if (stepFinishTokens !== undefined) {
+    await Session.updatePart({
+      id: Identifier.ascending("part"),
+      sessionID,
+      messageID: info.id,
+      type: "step-finish",
+      reason: "tool-calls",
+      cost: 0,
+      tokens: stepFinishTokens,
+    })
+  }
   return Message.Assistant.parse(
     await Session.updateMessage({ ...info, time: { ...info.time, completed: Date.now() } }),
   )
 }
 
-async function setup(output = "stock-row🙂 ".repeat(7_000)) {
+async function setup(output = "stock-row🙂 ".repeat(7_000), tailTokens?: Message.Assistant["tokens"]) {
   const session = await Session.create({ kind: "assistant", title: "Retained inventory output" })
   const source = await user(session.id, "Reconcile the complete inventory export and deliver the report.")
   await assistant(session.id, source.id, "Earlier inspection complete.")
-  const tail = await assistant(session.id, source.id, "Export returned; reconciliation remains.", false, output)
+  const tail = await assistant(
+    session.id,
+    source.id,
+    "Export returned; reconciliation remains.",
+    false,
+    output,
+    tailTokens,
+  )
   const originalControl = await SessionCompaction.create({ sessionID: session.id, source, auto: true })
   const summary = await assistant(session.id, source.id, "Earlier inspection checkpoint.", true)
   await Session.publishCompactionCheckpoint({
@@ -385,6 +412,135 @@ test("two projects retain independent control dispositions when one tail is full
     directory: south.path,
     fn: async () => {
       expect((await history(b)).map((m) => m.info.id)).toEqual([b.source.id, b.summary.id, b.tail.id])
+    },
+  })
+})
+
+test("collectLoopState binds lastFinished to the newer compaction checkpoint across a high-usage retained tail and advances on post-compaction steps", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const seed = await setup("Concise retained output.", {
+        total: 95_000,
+        input: 3_000,
+        output: 500,
+        reasoning: 0,
+        cache: { read: 91_500, write: 0 },
+      })
+
+      const initialWindow = await history(seed)
+      expect(initialWindow.map((m) => m.info.id)).toEqual([seed.source.id, seed.summary.id, seed.tail.id])
+
+      const initialState = collectLoopState(initialWindow)
+      expect({
+        lastUserID: initialState.lastUser.id,
+        lastAssistantID: initialState.lastAssistant?.info.id,
+        lastFinishedID: initialState.lastFinished?.id,
+        lastFinishedIsSummary: initialState.lastFinished?.summary,
+      }).toEqual({
+        lastUserID: seed.source.id,
+        lastAssistantID: seed.tail.id,
+        lastFinishedID: seed.summary.id,
+        lastFinishedIsSummary: true,
+      })
+
+      let executedProviderSteps = 0
+      const controls: SessionControl.Record[] = []
+      const makeAdapter = (windowMessages: Message.WithParts[]): TurnStepAdapter => ({
+        async resolveTurnConfig() {
+          return {
+            agentID: "chat",
+            maxSteps: 10,
+            model,
+            config: Config.Info.parse({ compaction: { max_context_tokens: 20_000 } }),
+          }
+        },
+        async beforeTurn() {
+          return {
+            assistantMessageID: Identifier.ascending("message"),
+            tools: {
+              read: tool({ description: "Read original evidence.", inputSchema: z.object({ filePath: z.string() }) }),
+            },
+            async buildPrompt() {
+              return {
+                system: ["Reconcile the original inventory."],
+                systemLabels: ["static"],
+                modelMessages: await Message.toModelMessages(windowMessages, model),
+              }
+            },
+            async executeProviderStep() {
+              executedProviderSteps += 1
+              return { disposition: "stop" }
+            },
+            readPostStepMessages: () => history(seed),
+            async onTermination(event) {
+              if (event.kind === "predictive_compaction") {
+                controls.push(await SessionCompaction.create({ sessionID: seed.session.id, source: seed.source, auto: true }))
+              }
+            },
+          }
+        },
+      })
+
+      const firstStepOutcome = await AgentLoop.executeStep(
+        {
+          step: 1,
+          sessionID: seed.session.id,
+          msgs: initialWindow,
+          lastUser: initialState.lastUser,
+          lastFinished: initialState.lastFinished,
+          lastFinishedRequestTokens: initialState.lastFinishedRequestTokens,
+          acceptedInputMessageIDs: [seed.source.id],
+          abort: new AbortController().signal,
+        },
+        withPreparedRequest(makeAdapter(initialWindow)),
+      )
+      expect({ firstStepOutcome, executedProviderSteps, controlCount: controls.length }).toEqual({
+        firstStepOutcome: "stop",
+        executedProviderSteps: 1,
+        controlCount: 0,
+      })
+
+      const postStep = await assistant(
+        seed.session.id,
+        seed.source.id,
+        "Post-compaction verification step.",
+        false,
+        undefined,
+        { total: 19_200, input: 1_200, output: 300, reasoning: 0, cache: { read: 17_700, write: 0 } },
+      )
+
+      const grownWindow = await history(seed)
+      const grownState = collectLoopState(grownWindow)
+      expect(grownState.lastFinished?.id).toBe(postStep.id)
+
+      const secondStepOutcome = await AgentLoop.executeStep(
+        {
+          step: 2,
+          sessionID: seed.session.id,
+          msgs: grownWindow,
+          lastUser: grownState.lastUser,
+          lastFinished: grownState.lastFinished,
+          lastFinishedRequestTokens: grownState.lastFinishedRequestTokens,
+          acceptedInputMessageIDs: [seed.source.id],
+          abort: new AbortController().signal,
+        },
+        withPreparedRequest(makeAdapter(grownWindow)),
+      )
+      expect({
+        secondStepOutcome,
+        executedProviderSteps,
+        controls: controls.map((c) => ({
+          kind: c.kind,
+          source: c.payload.source_user_message_id,
+          overflow: c.payload.overflow,
+        })),
+      }).toEqual({
+        secondStepOutcome: "continue",
+        executedProviderSteps: 1,
+        controls: [{ kind: "compaction_request", source: seed.source.id, overflow: false }],
+      })
     },
   })
 })

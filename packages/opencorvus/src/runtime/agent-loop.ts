@@ -13,7 +13,9 @@ import {
   compactionMaterial,
   completedCompactionForSource,
   estimateTurnRequestBudget,
+  isAtOrAfterCompactionCheckpoint,
   lastRequestTokenUsage,
+  latestActiveCompactionCheckpoint,
   parseToolSchemaBudgetRatio,
   predictiveCompactionDecision,
   promptBudgetOverflowError,
@@ -28,7 +30,10 @@ export {
   createStructuredOutputTool,
   estimateTurnRequestBudget,
   formatStructuredOutputEnforcementPrompt,
+  isAtOrAfterCompactionCheckpoint,
+  isPostCompactionAssistantStep,
   lastRequestTokenUsage,
+  latestActiveCompactionCheckpoint,
   missingStructuredOutputError,
   parseToolSchemaBudgetRatio,
   predictiveCompactionDecision,
@@ -66,6 +71,7 @@ export function collectLoopState(
   deliver: readonly Message.WithParts[] = [],
   settledBeforeCompaction?: (messageID: string) => boolean,
 ) {
+  const activeCheckpoint = latestActiveCompactionCheckpoint(msgs)
   let lastUser: Message.User | undefined
   let lastUserIndex = -1
   let lastAssistant: Message.WithParts | undefined
@@ -78,7 +84,12 @@ export function collectLoopState(
       lastUserIndex = i
     }
     if (!lastAssistant && msg.info.role === "assistant") lastAssistant = msg
-    if (!lastFinished && msg.info.role === "assistant" && msg.info.finish) {
+    if (
+      !lastFinished &&
+      msg.info.role === "assistant" &&
+      msg.info.finish &&
+      isAtOrAfterCompactionCheckpoint(msg, activeCheckpoint)
+    ) {
       lastFinished = msg.info
       lastFinishedRequestTokens = lastRequestTokenUsage(msg)
     }
