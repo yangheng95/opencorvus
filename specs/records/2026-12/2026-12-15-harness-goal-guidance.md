@@ -1817,3 +1817,11 @@
 - 生产目录中多个专家团和直接工具都可指向 panel_create_task。若最早请求的专家团后来下架，当前目录会拒绝该记录；直接工具即使仍有独立的有效激活也可能消失。当前输入按请求逐项复核，跨输入用持久回执恢复时才会出现。用正式搜索所有者将两项写入同一回执，重开后按变化的目录、当前授权与原调用事实检查。若复现，先按真正相同的绑定去重，再由现有工具装配确定唯一可挂载定义。保留激活顺序、同一命名的不同归属、预算、权限与缓存的实时核对，不加兼容名、持久字段或路由。验证相同会话多轮、真实工具开关、压缩、分叉与回执重放。
 - 修前首次调用 active_refs 正确包含 base 专家团和直接工具。关闭数据库后按同一授权、只移除专家团的当前目录重放，得到空数组。当前能力候选仅有 requestedRef、executableRef、providerName 三个身份字段，改用既有 canonicalJSONValue 按完整绑定去重，Map 保留第一次出现的位置。
 - 回验。相同专家团和直接工具共用一个定义，重开后下架前者，仍得到唯一 panel_create_task，三项身份均为直接工具。监督器下 `bun test --timeout 180000 ./test/capability/reveal-owner.test.ts ./test/capability/live-surface-and-monotonic-reveal.test.ts` 12 项 68 断言通过，包括真实流式激活顺序、热更新和跨进程争用。P0-3、P0-4 及分叉连续性对应 `./test/harness-p0-p1-p2-deep-convergence.test.ts ./test/harness-intuitiveness-subtraction.test.ts ./test/session/sota-session-fork.test.ts -t "P0-3: persisted searches|P0-4: list is a core tool|KV cache continuity preserves"` 3 项 16 断言通过。两文件类型、路由、文档、架构、租约与范围差异通过。第 170、171 轮确认在上游 1695a4f28，远端并发后已重拉、合并与复核重推。
+
+## 第一百七十五轮 Recall 与方案，工具与流式来源写入
+
+- 继续用户效率与可靠性要求，未委托。核对 02-data 的 Tool 完整结果与 Source 提交、10 月 25 日公共提交观测、SessionProcessor、tool-result-recovery、source-persistence、MessageStore 与写事务。全仓查 persistMessageSources、persistCompletedToolResult、sourcePartsInTransaction、writeMessageSourcesInTransaction、SourcePayload、sourceId 与同语义调用及测试。保留并行的用户分片写入时间和架构段落。
+- 普通工具和中断恢复即使来源为空仍查父消息与全部 Source。流式引文每条单独到达时，写一条先把前面每条完整反序列化、验证、排序后再取身份；以往仅排除了 Tool 正文，单消息追加 n 条不同来源累计恢复 n(n−1)/2 条，含无关片段和文档内容。主循环、子代理、Task 与 Mission 共用写入，无需改变队列或终态策略。之前合法来源按 (type, sourceId) 判重，同编号的不同类型必须保留。缺失或错会话仍必须报原错误。
+- 先用已有恢复和重叠批次观察实际返回的旧来源。若复现，已通过工具及父消息校验且没有来源的结果直接结束来源步骤。独立来源接口保留归属校验，批量和单条都只读取可能重叠的编号，继续使用规范分片校验和唯一的类型、编号判重。保持事务、回滚、读者全量路径、通知、重放和跨项目隔离。明确测量应用层实际还原量，尚不推断数据库扫描复杂度。无格式、界面、权限和发布变更。
+- 修前真实恢复两次 Web 读取、一项无来源工具和含两个同编号文件的独立批次。全部结果和来源已按约交付，但去重读取四次，完整返回旧来源 1、2、2、2 条，共 7 条。目标为新来源先查得空、重叠读取和文件批次各查到一条 shared。保留独立空批次的所属会话校验。
+- 修后候选读取为 0、1、1 条，旧来源完整还原由 7 降至 2；这一结果仅指跨数据库返回、解码与校验的行，未为此引入新索引。最终三个工具全部完成，同一网址只保留一份，同编号文件独立可读。监督器下 `bun test --timeout 180000 ./test/session/source-persistence-concurrency.test.ts ./test/session/source-persistence.test.ts ./test/session/tool-result-recovery.test.ts` 20 项 75 断言通过。原测试直接读泛型总线属性引起类型错误，改用 PartUpdated 正式属性契约解析后原发布与恢复用例 2 项 4 断言及三文件类型检查通过。路由、文档、架构、租约、差异通过。并行提交 2c74630e8 的分片排序与架构内容保留。复审另发现处理器、权限继续和流式入口重复拆装同一返回值，转下轮。

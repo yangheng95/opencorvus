@@ -3143,8 +3143,8 @@ export namespace Session {
     input: { sessionID: string; messageID: string; sources: readonly Message.SourcePayload[] },
     settledToolPartID?: string,
   ): Message.SourcePart[] {
-    const existing = new Set(MessageStore.sourcePartsInTransaction(db, input)
-      .map((part) => `${part.type}\0${part.sourceId}`))
+    const matching = MessageStore.sourcePartsInTransaction(db, input, input.sources.map(source => source.sourceId))
+    const existing = new Set(matching.map(part => `${part.type}\0${part.sourceId}`))
     const created: Message.SourcePart[] = []
     for (const source of input.sources) {
       const key = `${source.type}\0${source.sourceId}`
@@ -3205,9 +3205,11 @@ export namespace Session {
         const written = updatePartRow({ ...part, toolPartID: tool.id }, { publish: true, settledToolPartID: tool.id }, db)
         if (written.wrotePart) parts.push(written.outputPart)
       }
-      parts.push(...writeMessageSourcesInTransaction(db, {
-        sessionID: tool.sessionID, messageID: tool.messageID, sources,
-      }, tool.id))
+      if (sources.length) {
+        parts.push(...writeMessageSourcesInTransaction(db, {
+          sessionID: tool.sessionID, messageID: tool.messageID, sources,
+        }, tool.id))
+      }
       return { tool: completed, parts }
     })
   }

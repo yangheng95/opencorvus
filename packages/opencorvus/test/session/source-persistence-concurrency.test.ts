@@ -71,6 +71,8 @@ describe("source commit identity", () => {
       const processor = SessionProcessor.create({
         assistantMessage: scope.message, sessionID: scope.sessionID, model, abort: new AbortController().signal,
       })
+      await persistMessageSources({ ...scope, sources: [source("earlier")] })
+      using reads = spyOn(MessageStore, "sourcePartsInTransaction")
       await processor.ensureToolPart("source_a", "webfetch", { url: "https://example.com/shared" })
       await processor.ensureToolPart("source_b", "webfetch", { url: "https://example.com/shared" })
       await Promise.all(["source_a", "source_b"].map((call) => processor.completeRecoveredToolPart({
@@ -78,15 +80,31 @@ describe("source commit identity", () => {
         toolInput: { url: "https://example.com/shared" },
         output: { output: "actual local result", title: call, metadata: {}, sources: [source("shared")] },
       })))
+      await processor.ensureToolPart("source_c", "read", { filePath: "notes.txt" })
+      await processor.completeRecoveredToolPart({
+        toolCallID: "source_c", toolInput: { filePath: "notes.txt" },
+        output: { output: "Read notes", title: "Notes", metadata: {} },
+      })
+      const file = {
+        type: "source-file", sourceId: source("shared").sourceId, path: "notes.txt", title: "Notes",
+      }
+      await persistMessageSources({ ...scope, sources: [file, file] })
       const reloaded = await MessageStore.get({ sessionID: scope.sessionID, messageID: scope.messageID })
       expect(reloaded.parts.map((part) => part.type === "tool"
         ? { type: part.type, callID: part.callID, status: part.state.status }
         : { type: part.type, title: "title" in part ? part.title : undefined }))
         .toEqual([
+          { type: "source-url", title: "earlier" },
           { type: "tool", callID: "source_a", status: "completed" },
           { type: "tool", callID: "source_b", status: "completed" },
           { type: "source-url", title: "shared" },
+          { type: "tool", callID: "source_c", status: "completed" },
+          { type: "source-file", title: "Notes" },
         ])
+      expect(reads.mock.results.map(result => {
+        if (result.type !== "return") throw result.value
+        return result.value.map(part => part.title)
+      })).toEqual([[], ["shared"], ["shared"]])
     } })
   })
 
@@ -111,8 +129,9 @@ describe("source commit identity", () => {
       const publish = Bus.publishOwnedInTransaction
       using publicationObserver = spyOn(Bus, "publishOwnedInTransaction").mockImplementation((definition, properties) => {
         const publication = publish(definition, properties)
-        if (definition.type === Message.Event.PartUpdated.type && properties.part.messageID === scope.messageID) {
-          publications.push(publication)
+        if (definition.type === Message.Event.PartUpdated.type) {
+          const { part } = Message.Event.PartUpdated.properties.parse(properties)
+          if (part.messageID === scope.messageID) publications.push(publication)
         }
         return publication
       })

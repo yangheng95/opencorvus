@@ -555,6 +555,7 @@ export namespace MessageStore {
   export function sourcePartsInTransaction(
     db: Database.TxOrDb,
     input: { sessionID: string; messageID: string },
+    sourceIDs?: readonly string[],
   ): Message.SourcePart[] {
     Database.requireActiveTransaction("MessageStore.sourcePartsInTransaction")
     const parent = db.select({ id: MessageTable.id }).from(MessageTable).where(and(
@@ -562,8 +563,10 @@ export namespace MessageStore {
       eq(MessageTable.session_id, input.sessionID),
     )).get()
     if (!parent) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
+    if (sourceIDs?.length === 0) return []
     return db.select().from(PartTable).where(and(
       eq(PartTable.message_id, input.messageID),
+      sourceIDs && sql`json_extract(${PartTable.data}, '$.sourceId') IN (SELECT value FROM json_each(${JSON.stringify(sourceIDs)}))`,
       inArray(sql<string>`json_extract(${PartTable.data}, '$.type')`, [
         VISIBLE_PART_TYPE.sourceUrl, VISIBLE_PART_TYPE.sourceDocument, VISIBLE_PART_TYPE.sourceFile,
       ]),

@@ -18,8 +18,9 @@
 历史 v16 压力剪枝表 `tool_context_pruning` 已随 `OCV2` 基线重建物理退场；上下文压力直接进入可见流式摘要，不再维护重写决策表或在读取每个 `ToolPart` 时查询空表。
 
 `persistMessageSources` 在同一 SQLite immediate transaction 内验证真实 Session/Message
-归属、读取该消息的规范 Source Parts，并按 `(type, sourceId)` 去重写入整批来源。
-`MessageStore.sourcePartsInTransaction` 复用规范 Part 校验，仅读取 Source 行；
+归属，按本批来源编号读取候选 Source Parts，并按 `(type, sourceId)` 去重写入整批来源。
+`MessageStore.sourcePartsInTransaction` 复用规范 Part 校验，未指定编号时读取该消息全部来源。
+工具结算已校验所属消息，来源为空时直接提交其余结果。
 来源身份算法只有 Session canonical writer 一份；`source-persistence` 公开 helper 委托它。
 `Session.persistCompletedToolResult` 在同一事务提交 Tool outcome、行内产物 display、
 去重 Source 与事件 outbox，完整提交后处理器才退休本地调用。事件消费者可读取完整结果。
