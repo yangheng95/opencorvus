@@ -1120,12 +1120,7 @@ export namespace Message {
     const input = { mime: attachment.mime, bytes: attachment.bytes, source: attachment.filename ?? attachment.safeReference }
     if (!attachmentNameFromUrl(attachment.safeReference)) return prepareModelToolImage(input)
     const key = JSON.stringify([attachment.safeReference, attachment.mime])
-    try {
-      return await preparedToolImages(key, () => prepareModelToolImage({ ...input, source: attachment.safeReference }))
-    } catch (error) {
-      if (!(error instanceof ModelImagePreparationError)) throw error
-      throw new ModelImagePreparationError(input.source, input.mime, error.cause)
-    }
+    return preparedToolImages(key, () => prepareModelToolImage({ ...input, source: attachment.safeReference }))
   }
 
   function unwrapToolModelOutputArgs(args: unknown): unknown {
@@ -1207,9 +1202,17 @@ export namespace Message {
           ].join("\n")
         : ""
 
+    // Every occurrence has passed verification. Within this result only,
+    // address identical original image bytes by their first transport slot.
+    const firstImage = new Map<string, number>()
     const encodedAttachments = await Promise.all(
       transports.map(
-        async ({ attachment, transport }): Promise<{ parts: ToolResultAttachmentContentPart[]; geometry?: string; note?: string }> => {
+        async ({ attachment, transport }, index): Promise<{
+          parts: ToolResultAttachmentContentPart[]
+          geometry?: string
+          aliasOf?: number
+          failure?: ModelImagePreparationError
+        }> => {
           if (transport.contentType === "unsupported") return { parts: [] }
           if (transport.contentType === "file-data") {
             return {
@@ -1221,12 +1224,16 @@ export namespace Message {
               }],
             }
           }
+          const key = JSON.stringify([attachment.mime, attachment.sha256])
+          const aliasOf = firstImage.get(key)
+          if (aliasOf !== undefined) return { parts: [], aliasOf }
+          firstImage.set(key, index)
           let images: PreparedImages
           try {
             images = await prepareToolImage(attachment)
           } catch (error) {
             if (!(error instanceof ModelImagePreparationError)) throw error
-            return { parts: [], note: error.message }
+            return { parts: [], failure: error }
           }
           return {
             parts: images.map((image) => ({
@@ -1244,22 +1251,30 @@ export namespace Message {
     // several panels, and image-data carries no filename. Bind positions
     // after encoding, outside the cache shared by reordered replays.
     const imageNotes: string[] = []
+    const ranges: string[] = []
     let nextImage = 1
     for (const [index, entry] of encodedAttachments.entries()) {
       const { attachment, transport } = transports[index]!
       if (transport.contentType !== "image-data") continue
+      const first = entry.aliasOf ?? index
+      const image = encodedAttachments[first]!
+      if (first === index) {
+        const count = image.parts.length
+        ranges[first] = count === 0 ? "unavailable" : count === 1 ? `image ${nextImage}` : `images ${nextImage}-${nextImage + count - 1}`
+        nextImage += count
+      }
       // A single image in a mixed file read still needs its verified
       // locator when a subsequent tool embeds the original.
       const ref = attachmentNameFromUrl(attachment.safeReference) ? `; ref=${attachment.safeReference}` : ""
-      if (rawAttachments.length > 1 || ref || entry.geometry) {
-        const count = entry.parts.length
-        const range = count === 0 ? "unavailable" : count === 1 ? `image ${nextImage}` : `images ${nextImage}-${nextImage + count - 1}`
+      if (rawAttachments.length > 1 || ref || image.geometry) {
         const name = attachment.filename ? ` ${JSON.stringify(attachment.filename)}` : ""
-        const geometry = entry.geometry ? `; ${entry.geometry}` : ""
-        imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${range}${ref}${geometry}`)
-        nextImage += count
+        const geometry = image.geometry ? `; ${image.geometry}` : ""
+        imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${ranges[first]}${ref}${geometry}`)
       }
-      if (entry.note) imageNotes.push(entry.note)
+      if (image.failure) {
+        const source = attachment.filename ?? attachment.safeReference
+        imageNotes.push(new ModelImagePreparationError(source, attachment.mime, image.failure.cause).message)
+      }
     }
     const baseText =
       typeof outputObject.text === "string"

@@ -168,13 +168,20 @@ describe("tool-result attachment provider projection", () => {
     const broken = { ...blue, url: "data:image/png;base64,YnJva2Vu" }
     const note = { mime: "text/plain", filename: "memo.txt", url: "data:text/plain;base64,bWVtbw==" }
     for (const [first, second] of [[blue, orange], [orange, blue]] as const) {
-      const result = await Message.toolResultToModelOutput({ attachments: [first, broken, note, second] }, openAIModel)
+      const result = await Message.toolResultToModelOutput({ attachments: [
+        first, broken, note, second, { ...broken, filename: "failed.png" }, first, second,
+      ] }, openAIModel)
       if (result.type !== "content") throw new Error("Expected the original tool images")
       const [text, ...images] = result.value
       if (text?.type !== "text") throw new Error("Expected an image order map")
       expect(text.text).toContain('Tool attachment 1 "ticket.png" -> image 1')
       expect(text.text).toContain('Tool attachment 2 "ticket.png" -> unavailable')
       expect(text.text).toContain('Tool attachment 4 "ticket.png" -> image 2')
+      expect(text.text).toContain('Tool attachment 5 "failed.png" -> unavailable')
+      expect(text.text).toContain('Image unavailable: "ticket.png" (image/png)')
+      expect(text.text).toContain('Image unavailable: "failed.png" (image/png)')
+      expect(text.text).toContain('Tool attachment 6 "ticket.png" -> image 1')
+      expect(text.text).toContain('Tool attachment 7 "ticket.png" -> image 2')
       expect(images.map((part) => part.type === "image-data" && part.data))
         .toEqual([first, second].map((item) => item.url.split(",")[1]))
     }
@@ -190,7 +197,7 @@ describe("tool-result attachment provider projection", () => {
     const bytes = await sharp(Buffer.from(svg)).png().toBuffer()
     const marker = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#101010" } }).png().toBuffer()
     const output = await Message.toolResultToModelOutput({
-      attachments: [bytes, marker].map((image) => ({
+      attachments: [bytes, bytes, marker, bytes].map((image) => ({
         mime: "image/png", filename: "report.png", url: `data:image/png;base64,${image.toString("base64")}`,
       })),
     }, openAIModel)
@@ -203,7 +210,9 @@ describe("tool-result attachment provider projection", () => {
     if (note?.type !== "text") throw new Error("Expected presentation note")
     expect(note.text).toContain(vertical ? "top to bottom" : "left to right")
     expect(note.text).toContain('Tool attachment 1 "report.png" -> images 1-4')
-    expect(note.text).toContain('Tool attachment 2 "report.png" -> image 5')
+    expect(note.text).toContain('Tool attachment 2 "report.png" -> images 1-4')
+    expect(note.text).toContain('Tool attachment 3 "report.png" -> image 5')
+    expect(note.text).toContain('Tool attachment 4 "report.png" -> images 1-4')
     const colors = await Promise.all(images.map(async (image) => {
       if (image.type !== "image-data") throw new Error("Expected image data")
       const { data, info } = await sharp(Buffer.from(image.data, "base64")).raw().toBuffer({ resolveWithObject: true })
@@ -237,7 +246,7 @@ describe("tool-result attachment provider projection", () => {
     } })
   })
 
-  test("each projection verifies a shared original once and retains both upload names and pixels", async () => {
+  test("each projection verifies a shared original and maps every name to the same transmitted pixels", async () => {
     await using project = await memoryProject("verified-alias-batch")
     await Instance.provide({ directory: project.path, fn: async () => {
       const bytes = await sharp({ create: { width: 24, height: 16, channels: 3, background: "#316194" } }).png().toBuffer()
@@ -249,14 +258,16 @@ describe("tool-result attachment provider projection", () => {
         const names = ["第一稿.png", "第二稿.png"]
         for (const order of [names, names.toReversed()]) {
           const attachments = order.map(filename => ({ ...ref, filename }))
-          const result = await Message.toolResultToModelOutput({ attachments }, openAIModel)
-          if (result.type !== "content") throw new Error("Expected two projected images")
+          const inline = { filename: "inline.png", mime: ref.mime, url: `data:image/png;base64,${bytes.toString("base64")}` }
+          const result = await Message.toolResultToModelOutput({ attachments: [...attachments, inline] }, openAIModel)
+          if (result.type !== "content") throw new Error("Expected a projected image")
           const [note, ...images] = result.value
           if (note?.type !== "text") throw new Error("Expected image positions")
           for (const [index, name] of order.entries()) {
-            expect(note.text).toContain(`Tool attachment ${index + 1} "${name}" -> image ${index + 1}; ref=${ref.url}`)
+            expect(note.text).toContain(`Tool attachment ${index + 1} "${name}" -> image 1; ref=${ref.url}`)
           }
-          expect(images).toEqual(order.map(() => ({ type: "image-data", mediaType: ref.mime, data: bytes.toString("base64") })))
+          expect(note.text).toContain('Tool attachment 3 "inline.png" -> image 1; upright 24x16 px')
+          expect(images).toEqual([{ type: "image-data", mediaType: ref.mime, data: bytes.toString("base64") }])
         }
         const name = AttachmentStore.nameFromUrl(ref.url)!.name
         expect(checked).toEqual([name, name])
@@ -357,11 +368,15 @@ describe("tool-result attachment provider projection", () => {
         const [note, ...images] = output.value
         if (note?.type !== "text") throw new Error("Expected image resize notes")
         expect(note.text).toContain(`Tool attachment 1 "${filename}" -> image 1; ref=${first.ref.url}; upright 1800x900 px; sent 1448x724`)
-        return Promise.all(images.map(async (image) => {
+        expect(note.text).toContain(`Tool attachment 2 "ticket.png" -> image 2; ref=${second.ref.url}; upright 1800x900 px; sent 1448x724`)
+        expect(note.text).toContain(`Tool attachment 3 "${filename}" -> image 1; ref=${first.ref.url}; upright 1800x900 px; sent 1448x724`)
+        const pixels = await Promise.all(images.map(async (image) => {
           if (image.type !== "image-data") throw new Error("Expected image-data")
           const pixel = await sharp(Buffer.from(image.data, "base64")).resize(1, 1).removeAlpha().raw().toBuffer()
           return [...pixel]
         }))
+        expect(pixels).toHaveLength(2)
+        return Array.from(note.text.matchAll(/-> image (\d+);/g), match => pixels[Number(match[1]) - 1])
       }
       const expected = [[25, 80, 171], [196, 16, 84], [25, 80, 171]]
       expect(await Promise.all([projectImages("ticket.png"), projectImages("ticket.png")])).toEqual([expected, expected])
