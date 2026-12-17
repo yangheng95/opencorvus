@@ -15,6 +15,7 @@ import { Filesystem } from "../util/filesystem"
 import { AttachmentStore } from "../storage/attachment-store"
 import { requireRuntimePackage } from "../runtime/package-require"
 import { MAX_MODEL_IMAGE_INPUT_DIMENSION, modelImageInputTargetDimensions } from "../session/model-image-pixel-summary"
+import { IMAGE_REGION_SCALE, regionEndPixel, regionStartPixel } from "../util/image-region"
 import { redactInlinePayloads } from "../util/inline-base64"
 import { AsyncLruCache } from "../util/lru-cache"
 import {
@@ -206,7 +207,7 @@ export async function taskFileStatOrMissing<T>(read: () => Promise<T>): Promise<
 }
 
 const READ_TOOL_DESCRIPTION = DESCRIPTION
-const imageEdge = z.number().int().min(0).max(1000)
+const imageEdge = z.number().int().min(0).max(IMAGE_REGION_SCALE)
 const imageRegion = z.object({
   x1: imageEdge, y1: imageEdge, x2: imageEdge, y2: imageEdge,
   zoom: z.number().int().positive().max(MAX_MODEL_IMAGE_INPUT_DIMENSION).optional(),
@@ -372,10 +373,10 @@ async function readImageRegion(ctx: Tool.Context, source: AttachmentStore.Refere
   const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
   const image = sharp(bytes, { failOn: "error", pages: 1 })
   const { width: sourceWidth, height: sourceHeight } = (await image.metadata()).autoOrient
-  const left = Math.floor(sourceWidth * region.x1 / 1000)
-  const top = Math.floor(sourceHeight * region.y1 / 1000)
-  const width = Math.ceil(sourceWidth * region.x2 / 1000) - left
-  const height = Math.ceil(sourceHeight * region.y2 / 1000) - top
+  const left = regionStartPixel(sourceWidth, region.x1)
+  const top = regionStartPixel(sourceHeight, region.y1)
+  const width = regionEndPixel(sourceWidth, region.x2) - left
+  const height = regionEndPixel(sourceHeight, region.y2) - top
   const zoom = region.zoom ?? 1
   const target = modelImageInputTargetDimensions({ width: width * zoom, height: height * zoom })
   const view = image.autoOrient().extract({ left, top, width, height })

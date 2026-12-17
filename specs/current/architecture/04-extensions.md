@@ -848,6 +848,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   整数放大使用最近邻，输出受模型图像尺寸与像素上限约束。按原顺序返回独立的
   PNG 局部图，source 保留原件身份，imageRegion 记录原始尺寸、像素选区、输出尺寸
   及 detail 引用。局部图与 asAttachment、文本分页互斥。普通读图仍返回原件。
+  vision_inspect 的 contentBounds 和 diffRegions 保留精确的像素矩形。
+  对应的 normalized1000 供 read.imageRegion 使用，按读取端的向外取整规则
+  选取覆盖原矩形的最小非空像素范围。千分精度不足时允许多覆盖邻接像素。
   Office 文件
   按同一 profile.inputBytes 在 stat 和实际读取后检查大小，再经唯一 AttachmentStore 保存精确字节，
   返回 profile/规范 source 引用及既有 binary 读取事实；来源仍绑定真实本地路径。

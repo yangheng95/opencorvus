@@ -12,6 +12,7 @@ import { assertExternalDirectory, isSessionOwnedToolOutputTarget } from "@/tool/
 import { fileSource } from "@/tool/source"
 import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
+import { normalizedImageInterval } from "@/util/image-region"
 import { contentPixelRatio, decodePNGBuffer, uniqueColorBucketCount, type DecodedPNG } from "@/util/pixel-stats"
 import {
   MAX_VISION_IMAGE_DIMENSION,
@@ -185,10 +186,8 @@ function rgbToHex(r: number, g: number, b: number): string {
 }
 
 export function pixelBoxToNormalized1000(box: PixelBox, imageWidth: number, imageHeight: number): NormalizedBox1000 {
-  const x1 = Math.max(0, Math.min(999, Math.floor((box.x / imageWidth) * 1000)))
-  const y1 = Math.max(0, Math.min(999, Math.floor((box.y / imageHeight) * 1000)))
-  const x2 = Math.max(x1 + 1, Math.min(1000, Math.ceil(((box.x + box.width) / imageWidth) * 1000)))
-  const y2 = Math.max(y1 + 1, Math.min(1000, Math.ceil(((box.y + box.height) / imageHeight) * 1000)))
+  const [x1, x2] = normalizedImageInterval(imageWidth, box.x, box.x + box.width)
+  const [y1, y2] = normalizedImageInterval(imageHeight, box.y, box.y + box.height)
   return { x1, y1, x2, y2 }
 }
 

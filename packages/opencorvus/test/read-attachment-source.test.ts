@@ -11,6 +11,8 @@ import { AttachmentStore } from "../src/storage/attachment-store"
 import { acquireProcessLock } from "../src/util/process-lock"
 import { ReadTool } from "../src/tool/read"
 import { Tool } from "../src/tool/tool"
+import { normalizedImageInterval } from "../src/util/image-region"
+import { VisionInspectTool } from "../src/vision-toolkit/tools"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { createReadAttachmentTool } from "../src/frontend-design/read-attachment-tool"
 
@@ -24,7 +26,7 @@ test("design attachment reads resolve stored names and URLs in the executing pro
   await Instance.provide({ directory: owner.path, fn: async () => {
     const file = await publish("owner")
     const reader = createReadAttachmentTool(Instance.project.id).read_attachment
-    const read = (reference: string) => reader.execute!({ reference }, { toolCallId: "design", messages: [] })
+    const read = (reference: string) => reader.execute!({ reference }, { toolCallId: "design", messages: [], context: {} })
     expect(await read(file.url)).toBe("owner")
     expect(await read(path.basename(file.url))).toBe("owner")
     const peer = AttachmentStore.nameFromUrl(foreign.url)!
@@ -36,7 +38,7 @@ test("BOM UTF-16 attachment prefixes retain complete characters and count origin
   await using project = await memoryProject("attachment-unicode-source-budget")
   await Instance.provide({ directory: project.path, fn: async () => {
     const reader = createReadAttachmentTool(Instance.project.id).read_attachment
-    const options = { toolCallId: "unicode-source-budget", messages: [] }
+    const options = { toolCallId: "unicode-source-budget", messages: [], context: {} }
     for (const endian of ["LE", "BE"] as const) {
       for (const count of [99997, 99998, 99999]) {
         const text = "\ufeff" + "a".repeat(count) + "😀尾"
@@ -71,7 +73,7 @@ test("stage attachment reads preserve complete UTF-8 characters at every prefix 
   await using project = await memoryProject("attachment-character-budget")
   await Instance.provide({ directory: project.path, fn: async () => {
     const reader = createReadAttachmentTool(Instance.project.id).read_attachment
-    const options = { toolCallId: "attachment-character-budget", messages: [] }
+    const options = { toolCallId: "attachment-character-budget", messages: [], context: {} }
     for (const bom of ["", "\ufeff"]) {
       for (const char of ["é", "中", "🙂"]) {
         const width = Buffer.byteLength(char, "utf8")
@@ -94,7 +96,7 @@ test("stage attachment reads return the strict encoding error for actual malform
   await using project = await memoryProject("attachment-strict-encoding")
   await Instance.provide({ directory: project.path, fn: async () => {
     const reader = createReadAttachmentTool(Instance.project.id).read_attachment
-    const options = { toolCallId: "attachment-strict-encoding", messages: [] }
+    const options = { toolCallId: "attachment-strict-encoding", messages: [], context: {} }
     for (const invalid of [[0xff], [0x80], [0xe2, 0x82], [0xc0, 0xaf], [0xed, 0xa0, 0x80], [0xf4, 0x90, 0x80, 0x80]]) {
       for (const prefix of ["A", "a".repeat(200_007)]) {
         const bytes = Buffer.concat([Buffer.from(prefix), Buffer.from(invalid)])
@@ -114,7 +116,7 @@ test("stage attachment reads retain empty text, original replacement characters,
   await using project = await memoryProject("attachment-original-characters")
   await Instance.provide({ directory: project.path, fn: async () => {
     const reader = createReadAttachmentTool(Instance.project.id).read_attachment
-    const options = { toolCallId: "attachment-original-characters", messages: [] }
+    const options = { toolCallId: "attachment-original-characters", messages: [], context: {} }
     for (const text of ["", "\ufeff", "A�B", "\ufeffA�🙂B\r\n", "状态\\0\\u0000 NUL 0 null", "a".repeat(199_996) + "🙂"]) {
       const bytes = Buffer.from(text, "utf8")
       const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", "literal.txt")
@@ -129,7 +131,7 @@ test("attachment text admission checks actual NUL beyond the display budget and 
   await using project = await memoryProject("attachment-nul-boundary")
   await Instance.provide({ directory: project.path, fn: async () => {
     const reader = createReadAttachmentTool(Instance.project.id).read_attachment
-    const options = { toolCallId: "attachment-nul", messages: [] }
+    const options = { toolCallId: "attachment-nul", messages: [], context: {} }
     const bytes = Buffer.from("a".repeat(200_007) + "\0tail")
     const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", "late-nul.txt")
     const located = AttachmentStore.nameFromUrl(reference.url)!
@@ -171,7 +173,7 @@ test("attachment URL, shorthand and physical-path reads retain original names, e
     const absolute = AttachmentStore.resolveAbsolute(located.projectID, located.name)!
     const reader = await ReadTool.init()
     const ctx = await context()
-    const results = []
+    const results: string[] = []
     const paths = [reference.url, `attachment:${located.name}`, `attachment://${located.name}`, absolute, path.relative(project.path, absolute)]
     if (process.platform === "win32") paths.push(absolute.toUpperCase())
     for (const filePath of paths) {
@@ -212,9 +214,8 @@ test("text read sources retain the original bounded preview across file edits an
     expect(window.output).toContain("21: line 21\n22: line 22\n23: line 23")
     await fs.writeFile(filePath, "  confirmed content\n")
     const current = await reader.execute({ filePath }, ctx)
-    expect({ original: original.sources![0].snippet, current: current.sources![0].snippet }).toEqual({
-      original: expected, current: "  confirmed content",
-    })
+    expect(original.sources![0]).toMatchObject({ type: "source-file", snippet: expected })
+    expect(current.sources![0]).toMatchObject({ type: "source-file", snippet: "  confirmed content" })
     expect(current.sources![0].sourceId).toBe(original.sources![0].sourceId)
     expect(await fs.readFile(filePath, "utf8")).toBe("  confirmed content\n")
   } })
@@ -233,6 +234,41 @@ test("text read source excerpts carry the existing redacted preview and exact em
     const empty = await reader.execute({ filePath: "empty.md" }, ctx)
     expect(empty.sources![0]).toMatchObject({ snippet: "" })
     expect(empty.metadata).toMatchObject({ preview: "", readType: "text", lines: 0, totalLines: 0 })
+  } })
+}, 30_000)
+
+test("thin intervals straddling a single tick expand toward the smaller excess", () => {
+  expect(normalizedImageInterval(1024, 41, 42)).toEqual([40, 41])
+  expect(normalizedImageInterval(1024, 43, 44)).toEqual([42, 43])
+  expect(normalizedImageInterval(16384, 0, 1)).toEqual([0, 1])
+  expect(normalizedImageInterval(16384, 16383, 16384)).toEqual([999, 1000])
+  expect(normalizedImageInterval(1000, 0, 1000)).toEqual([0, 1000])
+})
+
+test("inspection coordinates recover a single oriented sample and a strip reaching the right edge", async () => {
+  await using project = await memoryProject("inspect-read-region")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const inspector = await VisionInspectTool.init()
+    const reader = await ReadTool.init()
+    const ctx = { ...await context(), executionSurface: Tool.executionSurface(["read", "vision_inspect"], []) }
+    for (const { width, height, border, orientation, expected } of [
+      { width: 1, height: 1, border: { left: 31, top: 67, right: 32, bottom: 60 }, orientation: 6,
+        expected: { left: 60, top: 31, width: 1, height: 1 } },
+      { width: 194, height: 12, border: { left: 277, top: 9, right: 0, bottom: 11 }, orientation: 1,
+        expected: { left: 277, top: 9, width: 194, height: 12 } },
+    ]) {
+      const bytes = await sharp({ create: { width, height, channels: 3, background: "#2050aa" } })
+        .extend({ ...border, background: "#f3dfbe" }).withMetadata({ orientation }).png().toBuffer()
+      const file = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "trace.png")
+      const report = await inspector.execute({ action: "inspect", filePath: file.url }, ctx)
+      const { contentBounds } = JSON.parse(report.output)
+      expect(contentBounds.pixels).toEqual({ x: expected.left, y: expected.top, width, height })
+      const detail = await reader.execute({ filePath: file.url, imageRegion: { ...contentBounds.normalized1000, zoom: 3 } }, ctx)
+      expect(detail.metadata).toMatchObject({
+        imageRegion: { ...expected, outputWidth: 3 * width, outputHeight: 3 * height },
+      })
+    }
   } })
 }, 30_000)
 
@@ -353,7 +389,8 @@ test("mixed workspace reads keep Office snapshots, ordered image bytes, text and
         { index: 4, source: { url: mixed.attachments![1]!.url } },
       ],
     })
-    const { source } = (mixed.metadata as { snapshots: { source: AttachmentStore.Reference }[] }).snapshots[0]!
+    if (!("snapshots" in mixed.metadata) || !Array.isArray(mixed.metadata.snapshots)) throw new Error("Expected read snapshots")
+    const { source } = mixed.metadata.snapshots[0]
     expect(await AttachmentStore.readVerifiedReference({
       projectID: Instance.project.id, url: source.url, mime: source.mime,
     })).toEqual({ reference: source, bytes: workbook })
@@ -374,6 +411,16 @@ test("mixed workspace reads keep Office snapshots, ordered image bytes, text and
   } })
 })
 
+function savedAttachment(result: { output: string; metadata: object }) {
+  const { metadata } = result
+  if (!("source" in metadata) || !("downloadUrl" in metadata) || typeof metadata.downloadUrl !== "string") {
+    throw new Error("Expected the saved file and its download address")
+  }
+  const receipt = JSON.parse(result.output.slice(result.output.indexOf("\n") + 1))
+  expect(receipt).toEqual({ source: metadata.source, downloadUrl: metadata.downloadUrl })
+  return { source: metadata.source as AttachmentStore.Reference, downloadUrl: metadata.downloadUrl }
+}
+
 test("read preserves the upload name for each source while identical bytes retain one published identity", async () => {
   await using project = await memoryProject("attachment-upload-source")
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -381,7 +428,8 @@ test("read preserves the upload name for each source while identical bytes retai
     const bytes = await fs.readFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons/128x128.png"))
     const image = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "capture.png")
     const sheet = await AttachmentStore.write(Instance.project.id, Buffer.from("first,second"), "text/csv", "source.csv")
-    const renamed = await AttachmentStore.write(Instance.project.id, bytes, image.mime, "本次（东区）.png")
+    const renamedFilename = "本次（东区）.png"
+    const renamed = await AttachmentStore.write(Instance.project.id, bytes, image.mime, renamedFilename)
     const csv = await AttachmentStore.write(Instance.project.id, Buffer.from("first,second"), sheet.mime, "数据.csv")
     const upload = (...refs: AttachmentStore.Reference[]): Message.WithParts => {
       const id = "msg_upload_" + ctx.messages.length, sessionID = ctx.sessionID
@@ -404,15 +452,15 @@ test("read preserves the upload name for each source while identical bytes retai
     })
     const batch = await reader.execute({ files: [sheet.url, image.url] }, ctx)
     expect(batch.title).toBe(`2 files (${csv.filename}, ...)`)
-    expect((await reader.execute({ files: [image.url] }, ctx)).title).toBe(renamed.filename)
+    expect((await reader.execute({ files: [image.url] }, ctx)).title).toBe(renamedFilename)
     expect(batch.sources?.map(source => source.title)).toEqual([csv.filename, renamed.filename])
     expect(batch.sources?.[1]?.sourceId).toBe(single.sources![0].sourceId)
     expect(batch.attachments).toEqual(single.attachments)
     expect(batch.metadata).toMatchObject({ snapshots: [{ index: 1, source: renamed }] })
     const download = await reader.execute({ filePath: image.url, asAttachment: true }, ctx)
-    expect(download.metadata).toMatchObject({ source: renamed })
-    const { downloadUrl } = JSON.parse(download.output.slice(download.output.indexOf("{")))
-    expect(new URL(downloadUrl, "http://localhost").searchParams.get("download")).toBe(renamed.filename)
+    const { source, downloadUrl } = savedAttachment(download)
+    expect(source).toEqual(renamed)
+    expect(new URL(downloadUrl, "http://localhost").searchParams.get("download")).toBe(renamedFilename)
     expect(await AttachmentStore.readVerifiedReference({
       projectID: Instance.project.id, url: image.url, mime: image.mime,
     })).toEqual({ reference: image, bytes })
@@ -420,8 +468,9 @@ test("read preserves the upload name for each source while identical bytes retai
     const costs = { ...sheet, filename: "成本.txt" }
     ctx.messages.push(upload(relabeled, costs))
     const alias = await reader.execute({ filePath: relabeled.url, asAttachment: true }, ctx)
-    expect(alias.metadata.source).toEqual(relabeled)
-    const link = new URL(alias.metadata.downloadUrl as string, "http://localhost")
+    const aliasReceipt = savedAttachment(alias)
+    expect(aliasReceipt.source).toEqual(relabeled)
+    const link = new URL(aliasReceipt.downloadUrl, "http://localhost")
     expect([link.pathname, link.searchParams.get("download")]).toEqual([image.url, relabeled.filename])
     const mixed = await reader.execute({ files: [costs.url, relabeled.url] }, ctx)
     expect(mixed.sources?.map(item => item.title)).toEqual([costs.filename, relabeled.filename])
@@ -743,7 +792,7 @@ test("same-name attachment bytes keep distinct source identities and ordinary fi
   await using project = await memoryProject("attachment-source-identity")
   await Instance.provide({ directory: project.path, fn: async () => {
     const reader = await ReadTool.init(), ctx = await context()
-    const sources = []
+    const sources: Message.SourcePayload[] = []
     for (const body of ["first original", "second original"]) {
       const reference = await AttachmentStore.write(Instance.project.id, Buffer.from(body), "text/plain", "same.txt")
       const result = await reader.execute({ filePath: reference.url }, ctx)
@@ -793,8 +842,9 @@ test.each([
     for (const filePath of [reference.url, `attachment:${located.name}`, `attachment://${located.name}`, absolute, path.relative(project.path, absolute)]) {
       const result = await reader.execute({ filePath, asAttachment: true }, ctx)
       expect(result.metadata).toMatchObject({ source: reference, readType: "binary", lines: 0, totalLines: 0 })
-      expect(JSON.parse(result.output.slice(result.output.indexOf("\n") + 1))).toEqual({ source: reference, downloadUrl: result.metadata.downloadUrl })
-      const download = new URL(result.metadata.downloadUrl as string, "http://localhost")
+      const receipt = savedAttachment(result)
+      expect(receipt.source).toEqual(reference)
+      const download = new URL(receipt.downloadUrl, "http://localhost")
       expect(download.pathname).toBe(reference.url)
       expect(download.searchParams.get("download")).toBe(filename)
       expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: reference.url, mime })).toEqual({ reference, bytes })
@@ -822,8 +872,8 @@ test("ordinary local snapshots retain the file name, inferred media and complete
     const bytes = Buffer.from("ordinary local file\r\n中文\r\n")
     await fs.writeFile(path.join(project.path, "本地.txt"), bytes)
     const result = await (await ReadTool.init()).execute({ filePath: "本地.txt", asAttachment: true }, await context())
-    expect(result.metadata.source).toMatchObject({ filename: "本地.txt", mime: "text/plain", size: bytes.length })
-    const source = result.metadata.source as AttachmentStore.Reference
+    const { source } = savedAttachment(result)
+    expect(source).toMatchObject({ filename: "本地.txt", mime: "text/plain", size: bytes.length })
     expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: source.url, mime: source.mime })).toEqual({ reference: source, bytes })
   } })
 }, 30_000)
@@ -847,7 +897,7 @@ for (const { mime, bytes, content } of [
         expect(result.sources![0]).toMatchObject({ origin: "attachment", title: source.filename, snippet: content })
       }
       const snapshot = await reader.execute({ filePath: source.url, asAttachment: true }, ctx)
-      expect(snapshot.metadata.source).toEqual(source)
+      expect(savedAttachment(snapshot).source).toEqual(source)
       expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: source.url, mime })).toEqual({ reference: source, bytes })
       expect(await fs.readFile(absolute + ".metadata.json")).toEqual(metadata)
     } })
