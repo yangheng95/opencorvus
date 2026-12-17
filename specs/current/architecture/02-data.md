@@ -120,6 +120,8 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 - **OCV2 第 7 版**为 `session_inbox_item` 追加可空文本列 `variant`，保存用户指定的模型变体。原有记录保留空值，按准入时的默认规则处理。模型标识和变体可以分别省略，队列事件及历史消息保持原样。
 - **OCV2 第 8 版**新增跨会话渐进式记忆事实表 `memory_rollout_summary`（按 `session_id` 主键与 `project_id` 级联归属保存单会话蒸馏摘要、租约水位与 `usage_count` 引用计数，附带删除后清理 `memory_rollout_fts` 触发器）、全局用户偏好表 `global_user_memory` 与显式全局偏好笔记表 `global_user_memory_note`。新表在 `ddl.ts` 通过 `incrementalTables` 与版本 1 基线隔离，新建与存量 `OCV2` 数据库升级共用同一增量 DDL。
 
+- **OCV2 第 9 版**增加部分索引 `message_pending_delivery_idx`，仅按会话索引 `pendingDelivery` 标记为真的消息。待机判断和快照计数继续核对用户角色与原件归属，历史副本即使携带标记也不计入。输入完成交付或撤销时由原消息更新自动维护索引。新库和原地升级共用建索引语句，升级在备份后扫描已有消息一次，保留原行号和正文。
+
 ### Append-Only `session_event` 事件日志与事件驱动待机唤醒
 
 同一会话的一批停止回执按输入顺序逐条保留。单条写入、批次写入和历史导入共用事务内的连续序号分配与分批写入。每批提交后通知该会话一次，订阅者从已交付的序号继续读取全部已提交事件。

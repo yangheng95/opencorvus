@@ -1,4 +1,6 @@
+import type { Tool as AITool } from "ai"
 import { Database as BunSQLite } from "bun:sqlite"
+import z from "zod"
 import path from "node:path"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { createAgentContextToolFactory, prefetchContext } from "../../src/agent/context-tools"
@@ -27,6 +29,7 @@ import { reconcileDerivedIndexesInTransaction } from "../../src/storage/derived-
 import { DATABASE_MIGRATIONS } from "../../src/storage/migrations"
 import { DATABASE_APPLICATION_ID, migrateSchema } from "../../src/storage/schema-migration"
 import { MemoryTool } from "../../src/tool/memory"
+import { Tool } from "../../src/tool/tool"
 import { BUILTIN_TOOL_MANIFEST } from "../../src/tool/tool-manifest"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { mockPreparedStream } from "../fixture/mock-prepared-stream"
@@ -113,7 +116,6 @@ function makeCompletedAssistantMessage(
     role: "assistant",
     author: "assistant",
     agent: "assistant",
-    mode: "assistant",
     modelID: testModelRef.modelID,
     providerID: testModelRef.providerID,
     path: { cwd: directory, root: directory },
@@ -435,6 +437,7 @@ describe("Codex V2 progressive cross-session memory", () => {
               sessionID: consumerSession.id,
               messageID: Identifier.ascending("message"),
               agent: "assistant",
+              executionSurface: Tool.executionSurface(["memory"], []),
               abort: new AbortController().signal,
               messages: [],
               metadata: () => undefined,
@@ -448,11 +451,11 @@ describe("Codex V2 progressive cross-session memory", () => {
           })
 
           // Stage-agent context tools and prefetchContext expose rollout handoffs.
-          const stageMemory = createAgentContextToolFactory().materializeExact("memory")!
-          const stageSearch = await stageMemory.execute!(
-            { action: "rollout_search", query: "OCV2", maxResults: 5 },
-            { toolCallId: "tc_1", messages: [] },
-          )
+          const stageMemory: AITool = createAgentContextToolFactory().materializeExact("memory")!
+          if (!(stageMemory.inputSchema instanceof z.ZodType)) throw new Error("Expected the memory input schema")
+          const query = stageMemory.inputSchema.parse({ action: "rollout_search", query: "OCV2" })
+          expect(query).toEqual({ action: "rollout_search", query: "OCV2", maxResults: 5 })
+          const stageSearch = await stageMemory.execute!(query, { toolCallId: "tc_1", messages: [], context: {} })
           expect(String(stageSearch)).toContain(`rollout:${sessionB.id}`)
           expect(prefetchContext("OCV2 schema", "Check memory_rollout_fts")).toContain("Auto-Recalled Session Handoffs")
 
@@ -754,7 +757,7 @@ describe("Codex V2 progressive cross-session memory", () => {
     })
   })
 
-  test("migrates an OCV2 v7 database to v8 in-place while preserving existing project, session, and memory rows", async () => {
+  test("upgrades an OCV2 v7 database in place while preserving project, session, and memory rows", async () => {
     await using tempDir = await memoryDirectory()
     const dbPath = path.join(tempDir.path, "ocv2-v7-upgrade.db")
 
@@ -811,14 +814,15 @@ describe("Codex V2 progressive cross-session memory", () => {
         reconcileDerivedIndexes: reconcileDerivedIndexesInTransaction,
         validate: () => undefined,
       })
+      const currentVersion = DATABASE_MIGRATIONS.at(-1)!.version
       expect(receipt).toMatchObject({
         action: "migrated",
         from: 7,
-        to: 8,
+        to: currentVersion,
       })
 
       const userVersion = upgraded.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version
-      expect(userVersion).toBe(8)
+      expect(userVersion).toBe(currentVersion)
 
       const preservedNote = upgraded
         .query<{ id: string; title: string }, [string]>("SELECT id, title FROM memory_file WHERE id = ?")

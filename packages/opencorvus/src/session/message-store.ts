@@ -320,10 +320,9 @@ export namespace MessageStore {
     )
   }
 
-  /** Search from the tail, including arrivals older than the last assistant. */
   export function hasPendingInput(sessionID: string): boolean {
-    return Database.use(db => db.select({ id: MessageTable.id }).from(MessageTable)
-      .where(pendingInput(sessionID)).orderBy(desc(MessageTable.time_created)).limit(1).get() !== undefined)
+    return Database.use(db => db.select({ present: sql`1` }).from(MessageTable)
+      .where(pendingInput(sessionID)).limit(1).get() !== undefined)
   }
 
   export function pendingInputCount(sessionID: string): number {

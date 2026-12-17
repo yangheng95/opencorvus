@@ -5,6 +5,7 @@ import {
   INBOX_WAKE_DDL,
   MESSAGE_ACTIVATION_INDEX_DDL,
   OCV2_BASELINE_DDL,
+  PENDING_DELIVERY_INDEX_DDL,
   PERMISSION_AUTO_REPLY_INDEX_DDL,
   PROMPT_ACTIVE_INPUT_DDL,
 } from "../ddl"
@@ -29,4 +30,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     name: "Add progressive cross-session rollout summaries and global user memory",
     sql: CROSS_SESSION_MEMORY_DDL,
   },
+  { version: 9, name: "Index pending message deliveries by session", sql: PENDING_DELIVERY_INDEX_DDL },
 ]

@@ -4,6 +4,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
 import { Identifier } from "@/id/id"
+import { MessageStore } from "@/session/message-store"
 import { Database } from "@/storage/db"
 import { SCHEMA_DDL } from "@/storage/ddl"
 import {
@@ -90,13 +91,19 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
     expect(Database.Identity()).toBe(newIdentity)
   })
 
-  test.each([1, 2, 3, 4, 5, 6])("the production opener upgrades v%i and preserves owner, inbox, messages and identity", async (from) => {
+  const historicalVersions = DATABASE_MIGRATIONS.slice(0, -1).map(step => step.version)
+  test.each(historicalVersions)("the production opener upgrades v%i and preserves owner, inbox, messages and identity", async (from) => {
     await resetDatabase()
     const dbPath = Database.Path()
     fs.mkdirSync(path.dirname(dbPath), { recursive: true })
     const identity = randomUUID()
     const baseline = new SQLite(dbPath)
     const content = JSON.stringify({ role: "assistant", activationID: "lease-a", time: { created: 3, completed: 4 } })
+    const pending = { role: "user", author: "user", pendingDelivery: true, time: { created: 5 } }
+    const deliveries = [
+      { rowid: 48, id: "msg_queue", data: JSON.stringify(pending) },
+      { rowid: 49, id: "msg_copy", data: JSON.stringify({ ...pending, copySources: [] }) },
+    ]
     try {
       baseline.exec("PRAGMA journal_mode=WAL")
       baseline.exec(DATABASE_MIGRATIONS[0]!.ddl!)
@@ -125,6 +132,10 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
         "INSERT INTO message(rowid, id, session_id, time_created, time_updated, data) VALUES(47, 'reply', 's', 3, 4, ?)",
         [content],
       )
+      for (const row of deliveries) {
+        baseline.run("INSERT INTO message(rowid, id, session_id, time_created, time_updated, data) VALUES(?, ?, 's', 5, 5, ?)",
+          [row.rowid, row.id, row.data])
+      }
     } finally {
       baseline.close(true)
     }
@@ -149,6 +160,13 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
     const original = new SQLite(path.join(directory, name), { readonly: true })
     try {
       expect(schemaVersion(original)).toBe(from)
+      const marked = "SELECT rowid, id, data FROM message WHERE session_id = 's' AND json_extract(data, '$.pendingDelivery') = 1"
+      expect(queryAllFinalized(original, marked + " ORDER BY rowid")).toEqual(deliveries)
+      expect(Database.allFinalized(marked + " ORDER BY rowid")).toEqual(deliveries)
+      expect(Database.allFinalized(`EXPLAIN QUERY PLAN ${marked}`)).toMatchObject([
+        { detail: expect.stringContaining("message_pending_delivery_idx") },
+      ])
+      expect([MessageStore.hasPendingInput("s"), MessageStore.pendingInputCount("s")]).toEqual([true, 1])
       const queue = "SELECT generation, seq, json_extract(parts, '$[0].text') AS text FROM session_prompt_owner " +
         "JOIN session_inbox_event USING(session_id) JOIN session_inbox_item USING(session_id)"
       const retained = [{ generation: "generation-1", seq: 1, text: "still parked" }]
