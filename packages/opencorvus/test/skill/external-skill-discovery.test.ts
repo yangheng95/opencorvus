@@ -298,6 +298,59 @@ describe.serial("External cross-ecosystem Skill, instruction, and command discov
     25_000,
   )
 
+  test("same-name skills compare effective requirements, exact instructions and all supporting content", async () => {
+    await using home = await tmpdir()
+    await using project = await tmpdir({ git: true })
+    const global = path.join(home.path, "codex")
+    setEnv("CODEX_HOME", global)
+    setEnv("DSH_HOME", path.join(home.path, "dsh"))
+    setEnv("DSH_AGENTS_HOME", path.join(home.path, "agents"))
+    const first = path.join(project.path, ".codex")
+    const second = path.join(project.path, ".dsh")
+    const source = (name: string, tool = "read", indent = "") =>
+      ["---", `name: ${name}`, "description: Compare sources", `required_tools: [${tool}]`, "---", indent + "Read details."].join("\n")
+
+    const conflicts: string[] = []
+    for (const [name, variant] of [
+      ["tool-identity", source("tool-identity", "write")],
+      ["body-identity", source("body-identity", "read", "    ")],
+    ] as const) {
+      await writeSkillFile(first, name, source(name))
+      conflicts.push((await writeSkillFile(second, name, variant)).filepath)
+    }
+    for (const [name, count] of [["asset-identity", 1], ["late-identity", 65]] as const) {
+      const a = await writeSkillFile(first, name, source(name))
+      const b = await writeSkillFile(second, name, source(name))
+      for (let i = 1; i <= count; i++) {
+        const file = `reference-${String(i).padStart(2, "0")}.txt`
+        await writeFile(path.join(a.dir, file), "left")
+        await writeFile(path.join(b.dir, file), i === count ? "west" : "left")
+      }
+      conflicts.push(b.filepath)
+    }
+    const local = await writeSkillFile(first, "scoped-method", source("scoped-method"))
+    const remote = await writeSkillFile(global, "scoped-method", source("scoped-method", "write"))
+    const copy = await writeSkillFile(first, "matching-copy", source("matching-copy"))
+    const mirror = await writeSkillFile(second, "matching-copy", source("matching-copy").replaceAll("\n", "\r\n"))
+    const shared = await writeSkillFile(global, "matching-copy", source("matching-copy"))
+    for (const dir of [copy.dir, mirror.dir, shared.dir]) {
+      await writeFile(path.join(dir, "ref.bin"), new Uint8Array([2, 0, 3]))
+    }
+
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const skills = new Map((await Skill.all()).map(skill => [skill.name, skill]))
+      const warnings = await Skill.warnings()
+      expect(warnings.filter(w => w.kind === "duplicate_external_skill").map(w => w.path).sort()).toEqual(conflicts.sort())
+      expect(warnings.filter(w => w.kind === "external_skill_shadowed")).toMatchObject([
+        { path: remote.filepath, message: expect.stringContaining(local.filepath) },
+      ])
+      expect(skills.get("scoped-method")).toMatchObject({ location: local.filepath, required_tools: ["read"] })
+      expect(skills.get("matching-copy")).toMatchObject({
+        location: copy.filepath, merged_locations: [mirror.filepath, shared.filepath],
+      })
+    } })
+  }, 30_000)
+
   test(
     "projects global Codex AGENTS.md, external slash commands, bounded catalog summaries, and Expert Squad batch mounting",
     async () => {

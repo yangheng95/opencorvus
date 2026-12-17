@@ -1267,7 +1267,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   （推断缺省目录名 `name` 与正文单行摘要 `description`、修复已知标量单行未转义冒号、融合 DSH `whenToUse`、Claude
   `argument-hint`/`allowed-tools` 与 Codex `agents/openai.yaml` 元数据，并将外部基础工具名映射为标准核心工具 ID，
   未映射提示记入 `compatibility`），内置与 `.opencorvus` 显式目录保持严格 Schema 与最高权威；
-- 外部 Skill 执行三级同源去重：同作用域内 `realpath` 相同（软链接/目录联接）或规范化内容与附属文件列表 SHA-256 相同的条目自动合并为单一条目并记录 `merged_locations` 与 `external_ecosystem`（`writable: false`，严禁向外部工具目录回写），异构同名冲突才触发 `duplicate_external_skill` 隔离；跨作用域由项目级外部定义覆盖全局级外部定义并记录 `external_skill_shadowed`；
+- 外部技能只在同名时比较来源。先核对含工具依赖、平台和正文的规范定义，正文统一换行格式，保留缩进与行尾空格。定义相同且物理目录相同或完整附属目录树的 SHA-256（Secure Hash Algorithm 256-bit，256 位安全散列算法）一致时，合并副本并记录 `merged_locations` 和 `external_ecosystem`。无法确认同源时，同一作用域按 `duplicate_external_skill` 隔离，跨作用域由项目覆盖全局并记录 `external_skill_shadowed`。外部目录始终只读（`writable: false`）。
 - 全局指令（`InstructionPrompt`）在 `~/.claude/CLAUDE.md` 之后按序兼容 `$CODEX_HOME/AGENTS.md` 与 `$DSH_HOME/AGENTS.md`；命令注册表（`Command.definitions`）在最低优先级只读投影 `$CODEX_HOME/prompts/**/*.md`、`~/.claude/commands/**/*.md` 与项目 `.claude/commands/**/*.md`，不污染 `Config.Info.command`；`<available_skills>` 目录快照对单条描述执行单行 240 字符有界截断；
 - `POST /skill/mount/batch`（`SkillMount.mountDefaultSkillToSquad`）在保持 `PromptProfileResolver` 默认静态 `projectionHash` 不变的前提下，支持将任意已安装默认/外部 Skill 一次性原子写入当前（或指定）专家团全部 `skill_mountable` 且工具兼容角色的 `skill_mounts` 覆盖。
 

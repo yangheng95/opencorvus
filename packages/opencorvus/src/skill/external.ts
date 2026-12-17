@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { digestFilesystemTree } from "@opencorvus-ai/util/durable-publication"
 import { readdir, stat } from "node:fs/promises"
 import path from "node:path"
 import { reservedCoreToolIDs } from "@/agent/tool-pool-data"
@@ -18,7 +18,8 @@ import {
   resolveExternalEnvHome,
 } from "@/util/external-homes"
 import { Filesystem } from "@/util/filesystem"
-import { Glob } from "@/util/glob"
+import { canonicalWireSha256 } from "@/util/canonical-digest"
+import { lazy } from "@/util/lazy"
 import { parseSafeCordisYaml } from "@/util/safe-cordis-yaml"
 import { sliceUtf16 } from "@/util/utf8"
 import { SkillNameSchema } from "./name"
@@ -42,7 +43,6 @@ export const MAX_EXTERNAL_SKILL_FILE_BYTES = 256 * 1024
 const MAX_EXTERNAL_COMPANION_YAML_BYTES = 64 * 1024
 export const MAX_EXTERNAL_SKILL_DESCRIPTION_CHARS = 240
 const MAX_COMPATIBILITY_CHARS = 500
-const MAX_DIGEST_SUPPORTING_FILES = 64
 
 const ECOSYSTEM_PRIORITY: Readonly<Record<ExternalSkillEcosystem, number>> = {
   agents: 0,
@@ -575,118 +575,94 @@ export async function parseExternalSkillFile(filePath: string): Promise<Normaliz
   }
 }
 
-export async function computeExternalSkillFingerprints(
-  location: string,
-  parsed: Pick<NormalizedExternalSkillData, "name" | "description" | "content">,
-): Promise<{ realKey: string; contentDigest: string }> {
-  const resolvedReal = await Filesystem.realpath(location).catch(() => path.resolve(location))
-  const realKey = Filesystem.normalizeForCompare(resolvedReal)
+export function externalSkillCandidate(location: string, ecosystem: ExternalSkillEcosystem, parsed: NormalizedExternalSkillData) {
   const dir = path.dirname(location)
-  let supportingEntries: string[] = []
-  try {
-    const files = await Glob.scan("**/*", {
-      cwd: dir,
-      absolute: false,
-      include: "file",
-      dot: false,
-      symlink: true,
-    })
-    const sorted = files
-      .map((item) => item.replaceAll("\\", "/"))
-      .filter((item) => item.toLowerCase() !== "skill.md")
-      .sort()
-      .slice(0, MAX_DIGEST_SUPPORTING_FILES)
-    supportingEntries = await Promise.all(
-      sorted.map(async (rel) => {
-        const size = await stat(path.join(dir, rel))
-          .then((s) => s.size)
-          .catch(() => -1)
-        return `${rel}:${size}`
-      }),
-    )
-  } catch {
-    supportingEntries = []
+  return {
+    skill: { ...parsed, location, builtin: false, external_ecosystem: ecosystem },
+    definition: lazy(() => canonicalWireSha256("external-skill", {
+      ...parsed, content: parsed.content.replaceAll("\r\n", "\n"),
+    })),
+    directory: lazy(async () => Filesystem.normalizeForCompare(await Filesystem.realpath(dir))),
+    supporting: lazy(async () => {
+      const entries: [string, string][] = []
+      for (const name of (await readdir(dir)).sort()) {
+        if (name === path.basename(location)) continue
+        entries.push([name, await digestFilesystemTree(path.join(dir, name))])
+      }
+      return canonicalWireSha256("external-skill-supporting", entries)
+    }),
   }
-
-  const contentDigest = createHash("sha256")
-    .update("opencorvus-external-skill-v1\0", "utf8")
-    .update(
-      JSON.stringify({
-        name: parsed.name,
-        description: parsed.description.trim(),
-        content: parsed.content.replace(/\r\n/g, "\n").trim(),
-        supporting: supportingEntries,
-      }),
-      "utf8",
-    )
-    .digest("hex")
-
-  return { realKey, contentDigest }
 }
 
-export interface ExternalSkillCandidate<TSkill> {
-  readonly name: string
-  readonly location: string
-  readonly ecosystem: ExternalSkillEcosystem
-  readonly scope: "project" | "global"
-  readonly realKey: string
-  readonly contentDigest: string
-  readonly skill: TSkill
+export type ExternalSkillCandidate = ReturnType<typeof externalSkillCandidate>
+
+// Only compare files for competing definitions. A shared SKILL.md symlink
+// alone does not imply that relative supporting files have the same owner.
+export async function sameExternalSkillOrigin(left: ExternalSkillCandidate, right: ExternalSkillCandidate) {
+  if (left.definition() !== right.definition()) return false
+  try {
+    if (await left.directory() === await right.directory()) return true
+    return await left.supporting() === await right.supporting()
+  } catch {
+    // An unreadable tree cannot prove equivalence. Report the name conflict.
+    return false
+  }
 }
 
-export interface ResolvedExternalSkillEntry<TSkill> {
-  readonly candidate: ExternalSkillCandidate<TSkill>
+export interface ResolvedExternalSkillEntry {
+  readonly candidate: ExternalSkillCandidate
   readonly mergedLocations: string[]
 }
 
-export function deduplicateExternalScopeCandidates<TSkill>(
-  candidates: readonly ExternalSkillCandidate<TSkill>[],
+export async function deduplicateExternalScopeCandidates(
+  candidates: readonly ExternalSkillCandidate[],
   onDuplicateConflict: (input: { name: string; location: string; locations: string[] }) => void,
-): Map<string, ResolvedExternalSkillEntry<TSkill>> {
+): Promise<Map<string, ResolvedExternalSkillEntry>> {
   const sorted = [...candidates].sort((left, right) => {
-    const ecoDiff = ECOSYSTEM_PRIORITY[left.ecosystem] - ECOSYSTEM_PRIORITY[right.ecosystem]
+    const ecoDiff = ECOSYSTEM_PRIORITY[left.skill.external_ecosystem] - ECOSYSTEM_PRIORITY[right.skill.external_ecosystem]
     if (ecoDiff !== 0) return ecoDiff
-    return left.location.localeCompare(right.location)
+    return left.skill.location.localeCompare(right.skill.location)
   })
 
-  const accepted = new Map<string, { candidate: ExternalSkillCandidate<TSkill>; merged: Map<string, string> }>()
+  const accepted = new Map<string, { candidate: ExternalSkillCandidate; merged: Map<string, string> }>()
   const quarantined = new Map<string, string[]>()
 
   for (const item of sorted) {
-    const itemNormLoc = Filesystem.normalizeForCompare(item.location)
-    const existingQuarantine = quarantined.get(item.name)
+    const { name, location } = item.skill
+    const itemNormLoc = Filesystem.normalizeForCompare(location)
+    const existingQuarantine = quarantined.get(name)
     if (existingQuarantine) {
       if (!existingQuarantine.some((loc) => Filesystem.normalizeForCompare(loc) === itemNormLoc)) {
-        existingQuarantine.push(item.location)
-        onDuplicateConflict({ name: item.name, location: item.location, locations: [...existingQuarantine] })
+        existingQuarantine.push(location)
+        onDuplicateConflict({ name, location, locations: [...existingQuarantine] })
       }
       continue
     }
 
-    const current = accepted.get(item.name)
+    const current = accepted.get(name)
     if (!current) {
-      accepted.set(item.name, { candidate: item, merged: new Map() })
+      accepted.set(name, { candidate: item, merged: new Map() })
       continue
     }
 
-    const currentNormLoc = Filesystem.normalizeForCompare(current.candidate.location)
+    const currentNormLoc = Filesystem.normalizeForCompare(current.candidate.skill.location)
     if (itemNormLoc === currentNormLoc) continue
 
-    if (item.realKey === current.candidate.realKey || item.contentDigest === current.candidate.contentDigest) {
+    if (await sameExternalSkillOrigin(item, current.candidate)) {
       if (!current.merged.has(itemNormLoc)) {
-        current.merged.set(itemNormLoc, item.location)
+        current.merged.set(itemNormLoc, location)
       }
       continue
     }
 
     // Divergent same-scope definitions: quarantine all divergent variants of this name in this scope.
-    accepted.delete(item.name)
-    const conflictLocations = [current.candidate.location, ...current.merged.values(), item.location]
-    quarantined.set(item.name, conflictLocations)
-    onDuplicateConflict({ name: item.name, location: item.location, locations: [...conflictLocations] })
+    accepted.delete(name)
+    const conflictLocations = [current.candidate.skill.location, ...current.merged.values(), location]
+    quarantined.set(name, conflictLocations)
+    onDuplicateConflict({ name, location, locations: [...conflictLocations] })
   }
 
-  const out = new Map<string, ResolvedExternalSkillEntry<TSkill>>()
+  const out = new Map<string, ResolvedExternalSkillEntry>()
   for (const [name, value] of accepted) {
     out.set(name, {
       candidate: value.candidate,

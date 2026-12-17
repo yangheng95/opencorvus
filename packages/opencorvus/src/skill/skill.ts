@@ -29,8 +29,10 @@ import {
   ExternalSkillEcosystem,
   claudeHome,
   codexHome,
-  computeExternalSkillFingerprints,
   deduplicateExternalScopeCandidates,
+  externalSkillCandidate,
+  sameExternalSkillOrigin,
+  type ResolvedExternalSkillEntry,
   dshAgentsHome,
   dshHome,
   ecosystemForDirectoryName,
@@ -608,38 +610,12 @@ export namespace Skill {
     const readExternalCandidate = async (
       match: string,
       ecosystem: ExternalSkillEcosystem,
-      scope: "project" | "global",
-    ): Promise<ExternalSkillCandidate<Info> | undefined> => {
+    ): Promise<ExternalSkillCandidate | undefined> => {
       if (isMissionSkillLocation(match, projectScope?.directory)) return undefined
       try {
         const parsed = await SkillReadDiagnostics.aggregate("skill.parse", () => parseExternalSkillFile(match))
         if (isExpired(parsed)) return undefined
-        const { realKey, contentDigest } = await computeExternalSkillFingerprints(match, parsed)
-        const info: Info = {
-          name: parsed.name,
-          description: parsed.description,
-          aliases: [...parsed.aliases],
-          license: parsed.license,
-          compatibility: parsed.compatibility,
-          metadata: parsed.metadata,
-          platforms: parsed.platforms,
-          builtin: false,
-          external_ecosystem: ecosystem,
-          location: match,
-          content: parsed.content,
-          priority: parsed.priority,
-          required_tools: parsed.required_tools,
-          expires_at: parsed.expires_at,
-        }
-        return {
-          name: info.name,
-          location: match,
-          ecosystem,
-          scope,
-          realKey,
-          contentDigest,
-          skill: info,
-        }
+        return externalSkillCandidate(match, ecosystem, parsed)
       } catch (error) {
         const invalidPath = Skill.InvalidError.isInstance(error) ? error.data.path : match
         const detail =
@@ -662,7 +638,7 @@ export namespace Skill {
       pattern: string,
       ecosystem: ExternalSkillEcosystem,
       scope: "global" | "project",
-      out: ExternalSkillCandidate<Info>[],
+      out: ExternalSkillCandidate[],
     ) => {
       let matches: string[]
       try {
@@ -683,7 +659,7 @@ export namespace Skill {
         return
       }
       for (const match of matches.sort()) {
-        const candidate = await readExternalCandidate(match, ecosystem, scope)
+        const candidate = await readExternalCandidate(match, ecosystem)
         if (candidate) out.push(candidate)
       }
     }
@@ -806,7 +782,7 @@ export namespace Skill {
     // Built-in and explicit OpenCorvus sources remain authoritative; identical symlinked or mirrored
     // external copies are merged cleanly, and project-scoped external definitions take precedence over global ones.
     if (config.external) {
-      const projectCandidates: ExternalSkillCandidate<Info>[] = []
+      const projectCandidates: ExternalSkillCandidate[] = []
       if (projectScope) {
         for await (const root of Filesystem.up({
           targets: [...EXTERNAL_PROJECT_DIRS],
@@ -820,7 +796,7 @@ export namespace Skill {
         }
       }
 
-      const globalCandidates: ExternalSkillCandidate<Info>[] = []
+      const globalCandidates: ExternalSkillCandidate[] = []
       const globalTargets = await globalExternalSkillScanTargets()
       for (const target of globalTargets) {
         if (!(await Filesystem.isDir(target.root))) continue
@@ -837,78 +813,45 @@ export namespace Skill {
         })
       }
 
-      const resolvedProject = deduplicateExternalScopeCandidates(projectCandidates, emitDuplicateWarning)
-      const resolvedGlobal = deduplicateExternalScopeCandidates(globalCandidates, emitDuplicateWarning)
+      const resolvedProject = await deduplicateExternalScopeCandidates(projectCandidates, emitDuplicateWarning)
+      const resolvedGlobal = await deduplicateExternalScopeCandidates(globalCandidates, emitDuplicateWarning)
 
-      const canonicalAuthoritativeLocation = (name: string): string | undefined => {
-        return skills[name]?.location ?? quarantinedExplicitLocations.get(name)?.[0]
+      const shadow = (entry: ResolvedExternalSkillEntry, source: "canonical" | "project", owner: string) => {
+        const { name, location } = entry.candidate.skill
+        if (Filesystem.normalizeForCompare(owner) === Filesystem.normalizeForCompare(location)) return
+        warn({
+          kind: "external_skill_shadowed",
+          path: location,
+          message: `Automatically discovered Skill ${JSON.stringify(name)} at ${location} was ignored because ${source} Skill ${owner} is authoritative.`,
+        })
       }
-
-      const admittedProject = new Map<string, (typeof resolvedProject extends Map<string, infer V> ? V : never)>()
-      for (const [name, entry] of resolvedProject) {
-        const canonicalLocation = canonicalAuthoritativeLocation(name)
-        if (canonicalLocation) {
-          if (Filesystem.normalizeForCompare(canonicalLocation) !== Filesystem.normalizeForCompare(entry.candidate.location)) {
-            warn({
-              kind: "external_skill_shadowed",
-              path: entry.candidate.location,
-              message: `Automatically discovered Skill ${JSON.stringify(name)} at ${entry.candidate.location} was ignored because canonical Skill ${canonicalLocation} is authoritative.`,
-            })
-          }
+      for (const name of new Set([...resolvedProject.keys(), ...resolvedGlobal.keys()])) {
+        const project = resolvedProject.get(name)
+        const global = resolvedGlobal.get(name)
+        const canonical = skills[name]?.location ?? quarantinedExplicitLocations.get(name)?.[0]
+        if (canonical) {
+          if (project) shadow(project, "canonical", canonical)
+          if (global) shadow(global, "canonical", canonical)
           continue
         }
-        skills[name] = {
-          ...entry.candidate.skill,
-          ...(entry.mergedLocations.length > 0 ? { merged_locations: entry.mergedLocations } : {}),
-        }
-        admittedProject.set(name, entry)
-      }
 
-      for (const [name, entry] of resolvedGlobal) {
-        const projectEntry = admittedProject.get(name)
-        if (projectEntry) {
-          const sameOrigin =
-            entry.candidate.realKey === projectEntry.candidate.realKey ||
-            entry.candidate.contentDigest === projectEntry.candidate.contentDigest
-          if (sameOrigin) {
-            const existingSkill = skills[name]!
-            const primaryNorm = Filesystem.normalizeForCompare(existingSkill.location)
-            const merged = new Map<string, string>(
-              (existingSkill.merged_locations ?? []).map((loc) => [Filesystem.normalizeForCompare(loc), loc]),
-            )
-            for (const loc of [entry.candidate.location, ...entry.mergedLocations]) {
-              const norm = Filesystem.normalizeForCompare(loc)
-              if (norm !== primaryNorm && !merged.has(norm)) merged.set(norm, loc)
+        const chosen = project ?? global!
+        const skill = chosen.candidate.skill
+        let locations = chosen.mergedLocations
+        if (project && global) {
+          if (await sameExternalSkillOrigin(project.candidate, global.candidate)) {
+            const primary = Filesystem.normalizeForCompare(skill.location)
+            const merged = new Map<string, string>()
+            for (const loc of [...locations, global.candidate.skill.location, ...global.mergedLocations]) {
+              const key = Filesystem.normalizeForCompare(loc)
+              if (key !== primary && !merged.has(key)) merged.set(key, loc)
             }
-            if (merged.size > 0) {
-              skills[name] = { ...existingSkill, merged_locations: [...merged.values()] }
-            }
+            locations = [...merged.values()]
           } else {
-            warn({
-              kind: "external_skill_shadowed",
-              path: entry.candidate.location,
-              message: `Automatically discovered Skill ${JSON.stringify(name)} at ${entry.candidate.location} was ignored because project Skill ${projectEntry.candidate.location} is authoritative.`,
-            })
+            shadow(global, "project", skill.location)
           }
-          continue
         }
-
-        const canonicalLocation = canonicalAuthoritativeLocation(name)
-        if (canonicalLocation) {
-          if (Filesystem.normalizeForCompare(canonicalLocation) !== Filesystem.normalizeForCompare(entry.candidate.location)) {
-            warn({
-              kind: "external_skill_shadowed",
-              path: entry.candidate.location,
-              message: `Automatically discovered Skill ${JSON.stringify(name)} at ${entry.candidate.location} was ignored because canonical Skill ${canonicalLocation} is authoritative.`,
-            })
-          }
-          continue
-        }
-
-        skills[name] = {
-          ...entry.candidate.skill,
-          ...(entry.mergedLocations.length > 0 ? { merged_locations: entry.mergedLocations } : {}),
-        }
+        skills[name] = locations.length ? { ...skill, merged_locations: locations } : skill
       }
     }
 
