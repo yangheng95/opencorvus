@@ -1090,3 +1090,13 @@
 
 - 正式检查曾因并行工作中的 evaluateVisual 导出和调用尚未对齐而在 3HFUha 的种子进程失败。核对相关调用完成更新后重跑原三项并通过。elB8iN 的归档事件等待超时，经提前核对响应，toWPf1 三次均为 400。XSuxvm 在用例内核对同一字段，草稿编号原为合法的 draft-76551eaee9e1d52d84a68d8c236ac1c4，新加的对象非对称匹配断言后原字段身份已变。改用 requireMissionSession 从库中取回实际编号逐项核对，不改生产编号规则。检查器保留归档原始响应错误，避免再把请求错误误判成事件丢失。
 - 复验 mission-durable-activity、mission-execution-wake-occurrence、server/mission-first-wake-replay、server/mission-dispatch-replay 四文件 16 项 94 断言，session-inbox-routes 的停止、移交和重开 8 项 63 断言，mission-execution-cross-process-reconciliation 的同请求和提交前后关闭 3 项 3 断言，共 27 项 160 断言。交错关闭返回原轮次类型化错误，已接收的两条用户消息保持原身份，后续明确新输入成功重开。三个文件类型、文档、架构、路由、租约与范围差异通过。下一轮继续核对同一请求的迟到写入在并发方已关闭和再次重开后是否也按原轮次报告。
+
+## 第一百零四轮 Recall 与计划，2026-12-17 同请求迟到提交的原始终态
+
+- 沿用总 Recall，继续修用户实际收到的错误与状态，独立工作，无委托、界面、外部模型、凭据或演示。核对 4260a368c、068e64fd4、f80a55de6、945e6096a 和当前任务控制第 620 行。全仓搜索 exactOperatorRequestClosure、assertExactOperatorRequestOpen、winningRequest、MissionExecutionWakeClosedError、MissionExecutionWakeInputConflictError 及并发冲突文案。检查路由错误处理、执行预检、真实用户消息和持久化事实、服务首唤醒、跨进程与收件箱重放。与总 Recall 的 Codex 和 DeepSeek Harness 执行事实对照，用户相同输入的结果应能由同一组已提交事实解释。
+- 现有精确重放与准备阶段会核实原始内容和原始终态，但在首次打开的写事务竞争中，发现已经提交的相同请求时只对比输入，随后使用最新关闭，遇到再次打开则报普通错误。两处路由、面板和收件箱的首次重开共用该写入，其他任务、调度、目标、子代理准入只核对已打开轮次，非本入口。复用已有正式提交前钩子，暂停同项目同请求的一份写入，由另一份完成提交，再关闭和重开，核对迟到写入与重试返回的 409 类型、操作和关闭事件、会话的实际消息数。兼顾输入漂移、首次并发、跨项目隔离与恢复。
+- 若复现，合并精确请求校验并删除重复的输入冲突构造；保留独立请求的写入竞争与终态、配置、消息归属和执行权复验。不改持久化格式、路由结构或外部交付，风险是把另一份未被接收的请求视为已接收，或混用关闭轮次。
+
+- dLyg8g 的正式首唤醒用例中，第一份准备好后被暂停，第二份同请求被接收。关闭事件 pev_g0Ve4lrqF00s1XLVfKar 后以新输入重开，放行第一份。重试返回带原操作与关闭编号的 409，迟到提交则为 500 UnknownError。该用例 dev.log 同时含 already belongs to closed 和 execution occurrence changed before operator wake commit。确认写事务已经取得 winningRequest 却仅按指纹判定，随后在新打开上报普通异常。复用 assertExactOperatorRequestOpen 处理原始终态和内容冲突。
+
+- 2026-12-18 复验同一迟到请求与再次重试返回完整相同的 409，操作编号和关闭编号均对应原轮次，持久化的用户文本只有首次和重开两项。mission-execution-wake-occurrence、server/mission-first-wake-replay、server/mission-dispatch-replay 6 项 56 断言加两个后端并发加入及输入漂移 1 项 1 断言。两个文件类型、范围差异、文档、架构、路由及租约通过。生产净减 15 行。继续沿第 94 轮从真实委派工具到调用方检查取消身份传递。

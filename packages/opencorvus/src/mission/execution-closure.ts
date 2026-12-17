@@ -813,23 +813,8 @@ function prepareOperatorWakeAdmission(input: MissionOperatorWakeIdentity & {
         const before = currentMissionExecutionClosureInTransaction(db, input.sessionID)
         if (before?.eventID === planned.eventID) return admission.preflightBundle(message, parts)
         if (before?.eventID !== baselineEventID || (before && before.state !== "closed")) {
-          const winningRequest = exactOperatorRequestClosure({
-            sessionID: input.sessionID,
-            source: input.source,
-            requestID: input.requestID,
-            messageID: plannedMessageID,
-          })
-          if (winningRequest && winningRequest.requestFingerprint !== input.requestFingerprint) {
-            throw new MissionExecutionWakeInputConflictError({
-              message: `Mission ${input.missionID} operator request ${input.requestID} was concurrently accepted with different input.`,
-              missionID: input.missionID,
-              sessionID: input.sessionID,
-              requestID: input.requestID,
-              acceptedFingerprint: winningRequest.requestFingerprint,
-              receivedFingerprint: input.requestFingerprint,
-              closureEventID: winningRequest.opened.eventID,
-            })
-          }
+          const winningRequest = exactOperatorRequestClosure({ ...input, messageID: plannedMessageID })
+          if (winningRequest) assertExactOperatorRequestOpen(input, winningRequest, before)
           if (before?.state === "closing" || before?.state === "closed") {
             throw closedWakeError(before,
               `Mission ${input.missionID} closure changed before operator wake commit.`)

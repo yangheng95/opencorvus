@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import { Hono } from "hono"
 import { Config } from "@/config/config"
-import { currentMissionExecutionClosure } from "@/mission/execution-closure"
+import { currentMissionExecutionClosure, MissionExecutionClosureTestHooks } from "@/mission/execution-closure"
 import { Instance } from "@/project/instance"
 import { provideInitializedProjectExecution } from "@/project/independent-project-owner"
 import { serverErrorResponse } from "@/server/error-handler"
@@ -12,11 +12,10 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterAll(resetMemoryDatabase)
 
-test("first Mission wakes join the same authored occurrence across concurrent requests and honor its closed boundary", async () => {
-  await using project = await memoryProject("first-mission-wake-replay")
-  await using other = await memoryProject("first-mission-wake-sibling")
-  const model = "first-mission-replay/offline"
-  for (const directory of [project.path, other.path]) {
+const model = "first-mission-replay/offline"
+
+async function missionRoutes(...directories: string[]) {
+  for (const directory of directories) {
     await Instance.provide({
       directory,
       fn: () => Config.updateProjectPatch({
@@ -40,11 +39,8 @@ test("first Mission wakes join the same authored occurrence across concurrent re
     })
     await provideInitializedProjectExecution({ directory, fn: async () => undefined })
   }
-  // This focused contract exercises the actual route and durable acceptance.
-  // Provider execution is outside the scope of the assertion.
-  using _loop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
   const app = new Hono().onError(serverErrorResponse).route("/mission", MissionRoutes())
-  const call = async (directory: string, route: string, input: object) => {
+  return async (directory: string, route: string, input: object) => {
     const response = await Instance.provide({
       directory,
       fn: () => app.request(route, {
@@ -55,6 +51,13 @@ test("first Mission wakes join the same authored occurrence across concurrent re
     })
     return { status: response.status, body: await response.json() }
   }
+}
+
+test("first Mission wakes join the same authored occurrence across concurrent requests and honor its closed boundary", async () => {
+  await using project = await memoryProject("first-mission-wake-replay")
+  await using other = await memoryProject("first-mission-wake-sibling")
+  const call = await missionRoutes(project.path, other.path)
+  using _loop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
   const input = {
     requestID: "same-first-launch",
     text: "Accept this Mission once.",
@@ -107,4 +110,49 @@ test("first Mission wakes join the same authored occurrence across concurrent re
   expect(await wake(project.path)).toMatchObject({
     status: 409, body: { name: "MissionExecutionWakeClosedError", data: { sessionID: first.body.sessionID, state: "closed" } },
   })
+}, 60_000)
+
+test("a delayed first wake reports its winning request's closure after another wake reopens the Mission", async () => {
+  await using project = await memoryProject("mission-delayed-wake")
+  const call = await missionRoutes(project.path)
+  using _loop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
+  const input = { requestID: "first", text: "First input", productPillar: "work", expertSquadIDs: ["base"], model }
+  const wake = () => call(project.path, "/mission/wake", input)
+  const ready = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  let late: ReturnType<typeof wake>
+  try {
+    {
+      using _hold = MissionExecutionClosureTestHooks.installBeforeOperatorWakeBundleCommit(() => {
+        ready.resolve()
+        return release.promise
+      })
+      late = wake()
+      await Promise.race([ready.promise, late.then(({ status }) => { throw new Error(`Wake returned early: ${status}`) })])
+    }
+    const first = await wake()
+    expect(first.status).toBe(200)
+    const { missionID, sessionID } = first.body
+    expect(await call(project.path, `/mission/${missionID}/abort`, {
+      surface: "api", reason: "Stop the admitted request before its delayed peer commits.",
+    })).toEqual({ status: 200, body: true })
+    const closed = currentMissionExecutionClosure(sessionID)!
+    expect(closed.state).toBe("closed")
+    expect((await call(project.path, "/mission/wake", {
+      ...input, missionID, requestID: "second", text: "Next input",
+    })).status).toBe(200)
+    release.resolve()
+    const retry = await wake()
+    expect(retry).toMatchObject({
+      status: 409, body: { name: "MissionExecutionWakeClosedError", data: {
+        missionID, sessionID, operationID: closed.operationID, closureEventID: closed.eventID,
+      } },
+    })
+    expect(await late).toEqual(retry)
+    const messages = await Session.messages({ sessionID })
+    expect(messages.filter(({ info }) => info.role === "user").map(({ parts }) => parts[0]?.type === "text" && parts[0].text))
+      .toEqual([input.text, "Next input"])
+  } finally {
+    release.resolve()
+  }
 }, 60_000)
