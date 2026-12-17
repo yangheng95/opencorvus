@@ -8,11 +8,12 @@ import {
   ndJsonStream,
   PROTOCOL_VERSION,
   type Client,
+  type LoadSessionResponse,
   type SessionNotification,
 } from "@agentclientprotocol/sdk"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
-import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
+import { createOpenCorvusClient, type FilePartInput } from "@opencorvus-ai/sdk"
 import { ACP } from "@/acp/agent"
 import { ConfigPaths } from "@/config/paths"
 import { Identifier } from "@/id/id"
@@ -411,12 +412,12 @@ for (const entry of ["prompt", "command"] as const) {
     await env.cancelStarted
     await env.client.cancel({ sessionId })
     const result = await response
-    console.log(JSON.stringify({ entry, cancellationResult: result, messages: await env.messages(sessionId) }))
     expect(result).toMatchObject({ stopReason: "cancelled" })
     await env.cancelClosed
     const failed = (await env.messages(sessionId)).filter((m) => m.info.role === "assistant").at(-1)!
-    expect(failed.info).toMatchObject({ finish: "error", error: { name: "MessageAbortedError" } })
-    expect(typeof failed.info.time.completed).toBe("number")
+    expect(failed.info).toMatchObject({
+      role: "assistant", finish: "error", error: { name: "MessageAbortedError" }, time: { completed: expect.any(Number) },
+    })
     await env.client.setSessionConfigOption({ sessionId, configId: "model", value: "acp-terminal/normal" })
     const liveCursor = env.updates.length
     expect(
@@ -468,7 +469,6 @@ test("ACP preserves separate outcomes in parallel Sessions across Projects", asy
     { status: "fulfilled", value: { stopReason: "end_turn" } },
     { status: "fulfilled", value: { stopReason: "end_turn" } },
   ])
-  const all = []
   for (const [sessionID, directory, finish] of [
     [failedID, env.project.path, "error"],
     [localID, env.project.path, "stop"],
@@ -478,9 +478,7 @@ test("ACP preserves separate outcomes in parallel Sessions across Projects", asy
     const user = messages.find((m) => m.info.role === "user")!
     const final = messages.filter((m) => m.info.role === "assistant").at(-1)!
     expect(final.info).toMatchObject({ sessionID, parentID: user.info.id, finish, path: { cwd: directory } })
-    all.push({ sessionID, directory, messages })
   }
-  console.log(JSON.stringify({ parallelResults: results, projects: all }))
 }, 60_000)
 
 test("ACP exposes a real HTTP missing-session error and an invalid command", async () => {
@@ -569,6 +567,7 @@ test("ACP announces command input hints after attaching project connections and 
   for (const [argument, expected] of [
     ['2026-11-12 "field  guide"', "Read the 2026-11-12 report for field  guide."],
     ["2026-11-13", "Read the 2026-11-13 report for all topics."],
+    ["2026-11-14 O'Reilly 6\"", "Read the 2026-11-14 report for O'Reilly 6\"."],
   ]) {
     const response = await env.client.prompt({ sessionId, prompt: [{ type: "text", text: `/${promptName} ${argument}` }] })
     expect(response).toMatchObject({ stopReason: "end_turn" })
@@ -663,7 +662,8 @@ for (const entry of ["prompt", "command"] as const) {
     ] })).toMatchObject({ stopReason: "end_turn" })
     const [input, reply] = await env.messages(sessionId)
     expect(reply.info).toMatchObject({ role: "assistant", parentID: input.info.id, finish: "stop" })
-    const file = input.parts.find((part) => part.type === "file" && part.mime === "image/png")!
+    const file = input.parts.find((part) => part.type === "file" && part.mime === "image/png")
+    if (file?.type !== "file") throw new Error("Expected the declared image attachment")
     expect(file).toMatchObject({ type: "file", filename: "Inspection capture", mime: "image/png" })
     expect(input.parts).toContainEqual(expect.objectContaining({ type: "text", text: expect.stringContaining("The original inspection note.") }))
     const { data: session } = await env.sdk.session.get({ sessionID: sessionId, directory: cwd }, { throwOnError: true })
@@ -754,7 +754,7 @@ test("ACP loads, forks and resumes canonical empty originals with their real mes
   await using env = await environment()
   const cwd = env.project.path
   const sessionId = await env.create("normal")
-  const files = []
+  const files: FilePartInput[] = []
   for (const filename of ["empty packet.bin", "empty note.txt"]) {
     const mime = filename.endsWith(".txt") ? "text/plain" : "application/octet-stream"
     const { data: reference } = await env.sdk.attachment.create(
@@ -819,7 +819,7 @@ test("ACP session initialization uses the saved root model through actual stream
   expect(saved.config.model).toBe("acp-terminal/scoped")
   expect(saved.origin.model).toBe("session")
 
-  const verifyTurn = async (ownerID: string, state: { configOptions?: Array<{ id: string; currentValue: unknown }> }) => {
+  const verifyTurn = async (ownerID: string, state: Pick<LoadSessionResponse, "configOptions">) => {
     expect(state.configOptions?.find((option) => option.id === "model"))
       .toMatchObject({ currentValue: "acp-terminal/scoped" })
     expect(await env.client.prompt({ sessionId: ownerID, prompt: [{ type: "text", text: "Use the saved session model." }] }))
@@ -849,7 +849,7 @@ for (const experience of ["chat", "work"] as const) {
     const cwd = env.project.path
     const created = await env.sdk.coding[experience].session.create({ directory: cwd, model: "acp-terminal/normal" }, { throwOnError: true })
     const sessionId = created.data.session.id
-    const expectBoundMode = (state: { modes?: { currentModeId: string; availableModes: Array<{ id: string }> } }) => {
+    const expectBoundMode = (state: Pick<LoadSessionResponse, "modes">) => {
       expect({ current: state.modes?.currentModeId, choices: state.modes?.availableModes.map((mode) => mode.id) })
         .toEqual({ current: experience, choices: [experience] })
     }
@@ -862,33 +862,30 @@ for (const experience of ["chat", "work"] as const) {
     expect(input.info).toMatchObject({ role: "user", agent: experience })
     expect(reply.info).toMatchObject({ role: "assistant", agent: experience, parentID: input.info.id, finish: "stop" })
 
-    const modeFailure = await env.client.setSessionMode({ sessionId, modeId: "coding" }).catch((error: unknown) => error)
-    expect(modeFailure).toMatchObject({
-      code: -32602,
-      data: { sessionId, modeId: "coding", availableModeIds: [experience] },
-    })
+    const checkFixedMode = async (sessionId: string) => {
+      await expect(env.client.setSessionMode({ sessionId, modeId: "coding" })).rejects.toMatchObject({
+        code: -32602,
+        data: { sessionId, modeId: "coding", availableModeIds: [experience] },
+      })
+    }
+    await checkFixedMode(sessionId)
     const forked = await env.client.unstable_forkSession({ cwd, sessionId, mcpServers: [] })
-    expect({ current: forked.modes?.currentModeId, choices: forked.modes?.availableModes.map((mode) => mode.id) })
-      .toEqual({ current: experience, choices: ["coding", experience] })
+    expectBoundMode(forked)
     const forkInfo = await env.sdk.session.get({ directory: cwd, sessionID: forked.sessionId }, { throwOnError: true })
-    expect(forkInfo.data).toMatchObject({ parentID: sessionId, kind: "assistant" })
-    await env.client.setSessionMode({ sessionId: forked.sessionId, modeId: "coding" })
-    expect(await env.client.prompt({ sessionId: forked.sessionId, prompt: [{ type: "text", text: "Continue the independent fork as coding." }] }))
+    expect(forkInfo.data).toMatchObject({
+      kind: "assistant",
+      metadata: {
+        conversation: { experience, surface: "right-sidebar" },
+        fork: { sourceSessionID: sessionId, rootSessionID: sessionId },
+      },
+    })
+    await checkFixedMode(forked.sessionId)
+    expect(await env.client.prompt({ sessionId: forked.sessionId, prompt: [{ type: "text", text: "Continue the independent fork." }] }))
       .toMatchObject({ stopReason: "end_turn" })
     const [forkInput, forkReply] = (await env.messages(forked.sessionId)).slice(-2)
-    expect(forkInput.info).toMatchObject({ role: "user", agent: "coding" })
-    expect(forkReply.info).toMatchObject({ role: "assistant", agent: "coding", parentID: forkInput.info.id, finish: "stop" })
-    const resumedFork = await env.client.resumeSession({ cwd, sessionId: forked.sessionId, mcpServers: [] })
-    expect({ current: resumedFork.modes?.currentModeId, choices: resumedFork.modes?.availableModes.map((mode) => mode.id) })
-      .toEqual({ current: "coding", choices: ["coding", experience] })
-    await env.client.setSessionMode({ sessionId: forked.sessionId, modeId: experience })
-    expect(await env.client.prompt({ sessionId: forked.sessionId, prompt: [{ type: "text", text: "Return to the role retained in this fork's real history." }] }))
-      .toMatchObject({ stopReason: "end_turn" })
-    const [returnedInput, returnedReply] = (await env.messages(forked.sessionId)).slice(-2)
-    expect({ input: returnedInput.info, reply: returnedReply.info }).toMatchObject({
-      input: { role: "user", agent: experience },
-      reply: { role: "assistant", agent: experience, parentID: returnedInput.info.id, finish: "stop" },
-    })
+    expect(forkInput.info).toMatchObject({ sessionID: forked.sessionId, role: "user", agent: experience })
+    expect(forkReply.info).toMatchObject({ role: "assistant", agent: experience, parentID: forkInput.info.id, finish: "stop" })
+    expectBoundMode(await env.client.resumeSession({ cwd, sessionId: forked.sessionId, mcpServers: [] }))
     expectBoundMode(await env.client.loadSession({ cwd, sessionId, mcpServers: [] }))
     expect(await env.client.prompt({ sessionId, prompt: [{ type: "text", text: "Continue the unchanged original role." }] }))
       .toMatchObject({ stopReason: "end_turn" })
@@ -1097,6 +1094,7 @@ test("ACP binds live and replayed tool images to the owning session directory", 
         time: { start: now + 2, end: now + 3 },
       },
     })
+    if (assistant.role !== "assistant") throw new Error("Expected the tool's assistant message")
     await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: now + 4 } })
     return ref
   } })
@@ -1163,14 +1161,14 @@ test("ACP same-name snapshots retain their actual source bytes across projects a
   await using env = await environment()
   await fs.mkdir(path.join(peer.path, ".opencorvus"), { recursive: true })
   await fs.copyFile(ConfigPaths.projectFile(env.project.path), ConfigPaths.projectFile(peer.path))
-  const sessions = []
+  const sessions: { cwd: string; sessionId: string; files: FilePartInput[]; texts: readonly string[] }[] = []
   for (const [cwd, texts] of [
     [env.project.path, ["Original A1", "Original A2"]],
     [peer.path, ["Original B1"]],
   ] as const) {
     await fs.writeFile(path.join(cwd, "shared-note.txt"), "Current disk file")
     const sessionId = await env.create("normal", cwd)
-    const files = []
+    const files: FilePartInput[] = []
     for (const text of texts) {
       const { data } = await env.sdk.attachment.create({ directory: cwd, filename: "shared-note.txt", body: new Blob([text]) },
         { headers: { "Content-Type": "text/plain" }, throwOnError: true })
