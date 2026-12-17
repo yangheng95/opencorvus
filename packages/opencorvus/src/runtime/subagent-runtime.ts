@@ -218,7 +218,7 @@ async function defaultCancelSession(input: {
 }
 
 function handoffText(chunks: readonly string[]) {
-  return chunks.map((chunk) => chunk.trim()).filter(Boolean).join("\n\n")
+  return chunks.filter(chunk => chunk.trim().length > 0).join("\n\n")
 }
 
 function emptyHandoffError(kind: SessionKind, agent: string) {
@@ -304,7 +304,7 @@ export namespace SubagentRuntime {
     return owner
   }
 
-  /** Extracts visible trimmed text handoff parts from an assistant reply. */
+  /** Keep the exact text of each nonblank handoff part, including code indentation. */
   export function extractTextHandoff(message: Message.WithParts): string {
     return handoffText(message.parts.flatMap((part) => part.type === "text" ? [part.text] : []))
   }

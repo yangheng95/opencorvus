@@ -291,8 +291,9 @@ test("a model can correct conflicting wait targets in the same turn and collect 
   const target = { providerID: "local-p1", modelID: "coder" }
   let session_id: string
   const delivered: string[] = []
+  const handoff = "    ticket: checked\n    balance: 0  \n"
   const stream = startControlledStreamingServer((body, step) => {
-    if (step === 1) return { text: "Ticket checked." }
+    if (step === 1) return { text: handoff }
     if (step === 2) return { toolCalls: [{
       id: "ambiguous", name: "delegate_agent", args: { action: "wait", session_id, session_ids: [session_id] },
     }] }
@@ -314,6 +315,7 @@ test("a model can correct conflicting wait targets in the same turn and collect 
         sessionID, agent: "coding", author: "user", model: target, parts: [{ type: "text", text: "Collect the review." }],
       })
       expect(delivered[0]).toContain("Specify exactly one of session_id or session_ids for wait")
+      expect(child.handoff).toBe(handoff)
       expect(JSON.parse(delivered[1]!)).toEqual(child)
       const port = SessionHarnessDriver.open(sessionID)
       await expect(port.submit({ type: "subagent", action: "cancel", sessionID: session_id, sessionIDs: [session_id] }))
@@ -324,7 +326,7 @@ test("a model can correct conflicting wait targets in the same turn and collect 
       await expect(delegate.execute({ action: "resume", instruction: "Recheck." }, ctx())).rejects.toThrow("session_id is required")
       const observed = await port.submit({ type: "subagent", action: "wait", sessionIDs: [` ${session_id} `, session_id] })
       expect(observed.detail).toMatchObject({
-        allSettled: true, snapshots: [{ sessionID: session_id, finalMessageID: child.final_message_id, handoff: "Ticket checked." }],
+        allSettled: true, snapshots: [{ sessionID: session_id, finalMessageID: child.final_message_id, handoff }],
       })
     } })
   } finally {

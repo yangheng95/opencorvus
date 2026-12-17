@@ -208,7 +208,7 @@ describe("SubagentRuntime unified seam", () => {
   ] as const)("a streamed child ending with %s has the same outcome after restart", async (raw, finish, expected) => {
     await using project = await memoryDirectory()
     const directory = project.path
-    const text = "Reviewed the first receipt."
+    const text = "    Reviewed the first receipt.  \n\tKeep the original units.\n"
     const provider = startControlledStreamingProvider({
       autoRelease: true, finishReasons: [raw === "missing" ? null : raw], promptDeltas: [{ content: text }],
     })
