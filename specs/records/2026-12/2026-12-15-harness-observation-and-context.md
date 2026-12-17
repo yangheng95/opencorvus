@@ -1777,3 +1777,15 @@
 - 9Udg3h 同轮停止后的真实十三项历史读取 42 次，9WtHnU 确切重放已被后来输入替代的登记读取 3 次。状态与范围实测正确。把登记、创建顺序和可选结算聚合后，待验整段历史 3 次及已结清重放 2 次，普通提示按上限的 4 次检查不变。
 
 - 十三条历史 42 次降到 3 次，已结重放 3 次降到 2 次。原生 Task 等待 15 项 64 断言，同轮停止后的新建和增量提示 1 项 12 断言，独立进程生产接管与项目隔离 1 项 3 断言，合计 17 项 79 断言通过。实际竞争用时 77.53 秒。核对迟到停止、先后轮次和重复结果，以相同 taskStopCoversIngress 比较取最远覆盖点，常用提示仍限制条数并按原顺序读取，完整历史改为同一读事务。生产净减 27 行。三文件类型、架构、文档、路由及差异检查通过。
+
+## 第 143 轮　使命验收按工具实际正文检索权限回执中的读取引用
+
+### Recall
+
+- 回到模型的工具与权限体验。已读 02-data、04-extensions、07-panel、task-control-plane、12 月 2 日产物引用、12 月 11 日授权回收和第 123 至 125 轮记录。全仓检索 completedToolOutcomeOutput、completedToolOutcomeOutputs、readRowsForSession、resolveMissionArtifactReadAcceptancesBeforeCompletion、resolvePanelArtifactReadReferencesBeforeAction、normalizeToolResult、resultFromDurable、resultAttemptID 和各处权限输出读取，核对 session/index、tool-part-facts、tool-outcome-facts、artifact-provenance-facts、artifact-read-facts、task-review-facts、PermissionAuthority、结果索引、执行结果和产物测试。无委托。
+- Session 持久化授权结果时只写尝试编号，正文仍归权限执行结果。会话和面板同轮读取按实际结果归一化，Mission 跨轮验收先在库内按引用筛选，权限分支却只取 value.output。字符串或 text 形式的正文可能已经向模型展示，在最后验收时却被当作未读取。仅以实际工具名与回执格式合约为准，尚未知具体生产工具各自发出何种格式。普通行内输出、工具通知与原始正文分离规则不变。
+- 使用真实许可 ledger（流水记录）、会话和查询在相同 Task 观察下写入多种正式返回形式，重开后比较面板和 Mission 的有效引用及精确定位。保持原权限结果唯一性、项目和会话、步骤上界、跨轮范围、分块覆盖、歧义与部分读错误，保留库内限定和查询上限。只修改读取，既有数据无需升级。复审通用任务审查和材料选择的逐个回执查询，下一轮合并。
+
+- 788I80 通过 PermissionAuthority 写入四条实际允许且执行成功的结果。Session 归一化均为同一类读取正文，重开后面板按四次数据库查询正确对应混排引用；同一 Task tsk_g00Ve59uFv00gDRv6gQa 的 Mission 验收却在 text 分支 ar_deferredread0001 报 ARTIFACT_REFERENCE_UNRESOLVED。限定筛选依次按字符串 output、字符串 text、结构化 output、结果值本身取正文，保持行内原件及结果归一化后的完整覆盖检查。
+
+- 修复后同一面板的四次查询仍返回混排引用，四种权限返回形式在 Mission 完成时归并为原始定位。材料读取 1 项 24 断言、使命修复与丢失激活后恢复 2 项 57 断言、同助手目录及分页发布 2 项 14 断言，共 5 项 95 断言。明确映射期望为二元组后，读取用例另跑 1 项 24 断言通过。两文件类型、文档、路由、架构及差异检查通过。证据来自正式授权的本机可控返回，未声称远端每个提供方都产生过这些形式。复审发现通用读取与选择仍逐条查权限结果。第 139、140 轮已确认推至 66f826072。

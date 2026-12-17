@@ -12,6 +12,7 @@ import { Identifier } from "@/id/id"
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { normalizeToolResult } from "@/session/tool-result-normalization"
 import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -187,13 +188,13 @@ describe("Artifact read facts from provider Tool input", () => {
         })
         const deferredReadRef = "ar_deferredread0000"
         const deferredCallID = "call_provider_deferred_read_fact"
-        const deferredPartID = Identifier.ascending("part")
-        const deferredOutput = JSON.stringify({
+        const deferredRefs = [deferredReadRef, "ar_deferredread0001", "ar_deferredread0002", "ar_deferredread0003"]
+        const deferredValue = (reference: string) => ({
           taskID,
           task_observation: taskObservation,
           artifact_transport_version: 2,
           artifact_locator_ref: locatorRef,
-          artifact_read_ref: deferredReadRef,
+          artifact_read_ref: reference,
           locator,
           media_type: "application/json",
           byte_start: 0,
@@ -213,24 +214,6 @@ describe("Artifact read facts from provider Tool input", () => {
           max_bytes: 65_536,
           delivery: "inline",
         }
-        await Session.updatePart({
-          id: deferredPartID,
-          sessionID: session.id,
-          messageID: readMessage.id,
-          type: "tool",
-          callID: deferredCallID,
-          tool: "panel_read_task_artifact",
-          state: {
-            status: "running",
-            input: deferredInput,
-            time: { start: now + 2 },
-          },
-        })
-        const deferredResult = {
-          title: "Deferred Task Artifact",
-          output: deferredOutput,
-          metadata: { truncated: false },
-        }
         const unsubscribe = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) =>
           PermissionAuthority.reply({
             requestID: properties.id,
@@ -240,18 +223,51 @@ describe("Artifact read facts from provider Tool input", () => {
           }).then(() => undefined),
         )
         try {
-          expect(await PermissionAuthority.authorizeAndExecute({
-            projectID: Instance.project.id,
-            sessionID: session.id,
-            messageID: readMessage.id,
-            toolCallID: deferredCallID,
-            toolPartID: deferredPartID,
-            providerKind: "projected",
-            providerID: "provider-read-facts",
-            providerDigest: "provider-read-facts",
-            toolName: "panel_read_task_artifact",
-            args: deferredInput,
-          }, async () => deferredResult)).toEqual(deferredResult)
+          for (const [index, reference] of deferredRefs.entries()) {
+            const part = {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: readMessage.id,
+              type: "tool" as const,
+              callID: index === 0 ? deferredCallID : Identifier.ascending("call"),
+              tool: "panel_read_task_artifact",
+            }
+            await Session.updatePart({
+              ...part,
+              state: { status: "running", input: deferredInput, time: { start: now + 2 } },
+            })
+            const value = deferredValue(reference)
+            const output = JSON.stringify(value)
+            const receipt = [
+              { title: "Deferred Task Artifact", output, metadata: { truncated: false } },
+              { text: output },
+              output,
+              { output: value },
+            ][index]!
+            const result = await PermissionAuthority.authorizeAndExecute({
+              projectID: Instance.project.id,
+              sessionID: session.id,
+              messageID: readMessage.id,
+              toolCallID: part.callID,
+              toolPartID: part.id,
+              providerKind: "projected",
+              providerID: "provider-read-facts",
+              providerDigest: "provider-read-facts",
+              toolName: part.tool,
+              args: deferredInput,
+            }, async () => receipt)
+            expect(result).toEqual(receipt)
+            const normalized = normalizeToolResult(result)
+            expect(normalized.output).toBe(output)
+            await Session.updatePart({
+              ...part,
+              state: {
+                status: "completed", input: deferredInput,
+                title: normalized.title, metadata: normalized.metadata, output: normalized.output,
+                time: { start: now + 2, end: now + 3 },
+              },
+            })
+          }
         } finally {
           unsubscribe()
         }
@@ -265,20 +281,6 @@ describe("Artifact read facts from provider Tool input", () => {
           .map((event) => event.event_type)).toEqual([
           "execution_succeeded", "execution_started", "allowed_once", "requested",
         ])
-        await Session.updatePart({
-          id: deferredPartID,
-          sessionID: session.id,
-          messageID: readMessage.id,
-          type: "tool",
-          callID: deferredCallID,
-          tool: "panel_read_task_artifact",
-          state: {
-            status: "completed",
-            input: deferredInput,
-            ...deferredResult,
-            time: { start: now + 2, end: now + 3 },
-          },
-        })
         const deferredReferencePlan = Database.allFinalized<{ detail: string }>(
           `
           EXPLAIN QUERY PLAN
@@ -387,6 +389,7 @@ describe("Artifact read facts from provider Tool input", () => {
           state: { status: "running", input: {}, time: { start: now + 4 } },
         })
 
+        Database.close()
         expect(resolvePanelArtifactReadReferencesBeforeAction({
           sessionID: session.id, assistantMessageID: mutationMessage.id, toolPartID: mutationPart.id,
           taskID, observation: { task_observation: { ...taskObservation, settled: false } }, references: [activeReadRef],
@@ -417,12 +420,12 @@ describe("Artifact read facts from provider Tool input", () => {
           const selected = resolvePanelArtifactReadReferencesBeforeAction({
             sessionID: session.id, assistantMessageID: mutationMessage.id, toolPartID: mutationPart.id,
             taskID, observation: { task_observation: taskObservation },
-            references: [batchReferences[1]!, deferredReadRef, readRef, batchReferences[0]!],
+            references: [batchReferences[1]!, ...deferredRefs, readRef, batchReferences[0]!],
           })
           // Assistant, request, provider boundary and one joined read of all receipts.
           expect(queries.mock.calls).toHaveLength(4)
           expect([...selected.entries()]).toEqual([
-            [batchReferences[1], batchLocators[1]], [deferredReadRef, locator],
+            [batchReferences[1], batchLocators[1]], ...deferredRefs.map<[string, typeof locator]>(reference => [reference, locator]),
             [readRef, locator], [batchReferences[0], batchLocators[0]],
           ])
         }
@@ -451,7 +454,7 @@ describe("Artifact read facts from provider Tool input", () => {
               {
                 taskID,
                 taskObservation,
-                references: [deferredReadRef],
+                references: deferredRefs,
               },
             ],
           }),

@@ -317,9 +317,16 @@ function readRowsForSession(
   scope?: ArtifactFactScope & { afterTimeCreated?: number },
   references?: readonly string[],
 ) {
-  const output = sql<string>`CASE WHEN json_type(${ToolPartOutcomeTable.data}, '$.resultAttemptID') = 'text'
-    THEN json_extract(${PermissionExecutionResultTable.result}, '$.value.output')
-    ELSE json_extract(${ToolPartOutcomeTable.data}, '$.output') END`
+  // Match normalizeToolResult before filtering by reference. A Permission
+  // receipt stores the original return value, not the projected Tool state.
+  const result = PermissionExecutionResultTable.result
+  const output = sql<string>`CASE
+    WHEN json_type(${ToolPartOutcomeTable.data}, '$.resultAttemptID') IS NOT 'text'
+      THEN json_extract(${ToolPartOutcomeTable.data}, '$.output')
+    WHEN json_type(${result}, '$.value.output') = 'text' THEN json_extract(${result}, '$.value.output')
+    WHEN json_type(${result}, '$.value.text') = 'text' THEN json_extract(${result}, '$.value.text')
+    WHEN json_type(${result}, '$.value.output') IS NOT NULL THEN json_extract(${result}, '$.value.output')
+    ELSE json_extract(${result}, '$.value') END`
   return db
     .select({
       id: PartTable.id,
