@@ -77,7 +77,7 @@ test("long activity keeps the latest execution window and its inclusive rewind p
       if (info.role !== "assistant") throw new Error("Expected the persisted assistant")
       const { id, sessionID: owner, orderKey, ...assistant } = info
       const messages = Array.from({ length: 512 }, (_, index) => {
-        const created = info.time.created + index + 1
+        const created = info.time.created + Math.max(1, index)
         return {
           id: Identifier.ascending("message"),
           session_id: sessionID,
@@ -97,6 +97,12 @@ test("long activity keeps the latest execution window and its inclusive rewind p
         db.insert(MessageTable).values(messages).run()
         db.insert(PartTable).values(parts).run()
       })
+      const timeCreated = messages[0]!.time_created
+      const [first, second] = messages.slice(0, 2).map(row => row.id).sort()
+      const exact = await Array.fromAsync(MessageStore.stream(sessionID, { id: first!, timeCreated }))
+      const atTime = await Array.fromAsync(MessageStore.stream(sessionID, timeCreated))
+      expect(exact.map(row => row.info.id)).toEqual([first, assistantMessageID, inputMessageID])
+      expect(atTime.map(row => row.info.id)).toEqual([second, first, assistantMessageID, inputMessageID])
       const read = async (beforeOrAt?: number) => {
         const activity = await MessageStore.latestConversationAgentActivityByExecution({
           executions: [{ sessionID, inputMessageID }], beforeOrAt,

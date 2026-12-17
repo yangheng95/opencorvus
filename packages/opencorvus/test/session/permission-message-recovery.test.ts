@@ -13,6 +13,7 @@ import { createExecutionCancellationOrigin } from "../../src/session/prompt/canc
 import { SessionPromptState } from "../../src/session/prompt/state"
 import { SessionPromptOwner } from "../../src/session/prompt/owner"
 import { SessionLoop } from "../../src/session/loop"
+import * as ToolSurface from "../../src/tool/surface-resolver"
 import { MessageStore } from "../../src/session/message-store"
 import { Message } from "../../src/session/message"
 import { Identifier } from "../../src/id/id"
@@ -453,13 +454,16 @@ test("an approved command after process exit owns its deadline and reaches the n
       const request: PermissionAuthority.Request = state.request
       await Instance.provide({ directory: project.path, fn: async () => {
         expect(request.toolName).toBe("bash")
+        expect(MessageStore.info({ sessionID: request.sessionID, messageID: state.queuedID }))
+          .toMatchObject({ role: "user", pendingDelivery: true })
+        using surfaces = spyOn(ToolSurface, "resolveToolSurface")
         expect(SessionPromptOwner.observeCurrent(request.sessionID)).toMatchObject({
           observation: "dead_or_reused", authority: state.owner,
         })
         try {
           const reply = await PermissionAuthority.reply({ requestID: request.id, decision: "allow_once", actorID: "recovery-operator", autoReply: false })
           expect(reply.decision).toBe("allow_once")
-          const { toolPart } = MessageStore.toolInvocation({
+          const { info, toolPart } = MessageStore.toolInvocation({
             sessionID: request.sessionID, messageID: request.messageID, callID: request.toolCallID,
           })
           expect(toolPart?.state).toMatchObject({ status: "completed", output: expect.stringContaining("Recovery recorded") })
@@ -470,6 +474,8 @@ test("an approved command after process exit owns its deadline and reaches the n
           })
           const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
           expect(next.messages.findLast(msg => msg.role === "tool")?.content).toContain("Recovery recorded")
+          const recovered = surfaces.mock.calls.find(([input]) => input.processor.message.id === request.messageID)?.[0]
+          expect(recovered?.messages.map(message => message.info.id)).toEqual([Message.Assistant.parse(info).parentID, request.messageID])
           expect(await SessionLoop.resumePermissionContinuation(request)).toBe("resumed")
           expect(await fs.readFile(path.join(project.path, "approval.txt"), "utf8")).toBe("approved")
         } finally {

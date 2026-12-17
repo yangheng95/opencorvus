@@ -39,7 +39,11 @@ await Instance.provide({
         asked.promise,
         response.then(() => { throw new Error("The turn finished before requesting command approval") }),
       ])
-      await fs.writeFile(stateFile, JSON.stringify({ request, owner: SessionPromptOwner.current(session.id) }))
+      const queued = await SessionPrompt.prompt({
+        sessionID: session.id, author: "user", agent: "coding", model, noReply: true,
+        parts: [{ type: "text", text: 'Use @skill("later-review") in the next turn.' }],
+      })
+      await fs.writeFile(stateFile, JSON.stringify({ request, queuedID: queued.info.id, owner: SessionPromptOwner.current(session.id) }))
       process.exit(86)
     }
     if (mode === "decide") {

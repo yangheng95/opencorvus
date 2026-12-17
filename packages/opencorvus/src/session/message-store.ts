@@ -355,6 +355,7 @@ export namespace MessageStore {
   }
 
   type MessagePosition = { timeCreated: number; id: string }
+  type MessageBoundary = number | MessagePosition | null
 
   /** SQLite's binary tie-break matches stream(), including imported message IDs. */
   export function afterPosition(position: MessagePosition) {
@@ -440,12 +441,14 @@ export namespace MessageStore {
   }
 
   /** A page and its parts share a read snapshot. Release it before yielding to callers. */
-  function readPage(sessionIDs: string[], limit: number, before?: MessagePosition, beforeOrAt?: number | null) {
+  function readPage(sessionIDs: string[], limit: number, before?: MessagePosition, beforeOrAt?: MessageBoundary) {
     return Database.transaction(db => {
       const rows = db.select().from(MessageTable)
         .where(and(
           inArray(MessageTable.session_id, sessionIDs),
-          beforeOrAt == null ? undefined : sql`${MessageTable.time_created} <= ${beforeOrAt}`,
+          beforeOrAt == null ? undefined : typeof beforeOrAt === "number"
+            ? sql`${MessageTable.time_created} <= ${beforeOrAt}`
+            : sql`(${MessageTable.time_created}, ${MessageTable.id}) <= (${beforeOrAt.timeCreated}, ${beforeOrAt.id})`,
           before && sql`(${MessageTable.time_created}, ${MessageTable.id}) < (${before.timeCreated}, ${before.id})`,
         ))
         .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
@@ -462,7 +465,7 @@ export namespace MessageStore {
     })
   }
 
-  export async function* stream(sessionID: string, beforeOrAt?: number | null): AsyncGenerator<Message.WithParts> {
+  export async function* stream(sessionID: string, beforeOrAt?: MessageBoundary): AsyncGenerator<Message.WithParts> {
     const id = Identifier.schema("session").parse(sessionID)
     let cursor: MessagePosition | undefined
     do {
@@ -681,10 +684,14 @@ export namespace MessageStore {
   export const info = fn(messageIdentity, input => Database.use(db => infoFromRow(readRow(db, input))))
 
   export const toolInvocation = fn(messageIdentity.extend({ callID: z.string() }), input =>
-    Database.transaction(db => ({
-      info: infoFromRow(readRow(db, input)),
-      toolPart: toolPartByCall(input),
-    })),
+    Database.transaction(db => {
+      const row = readRow(db, input)
+      return {
+        info: infoFromRow(row),
+        position: { id: row.id, timeCreated: row.time_created },
+        toolPart: toolPartByCall(input),
+      }
+    }),
   )
 
   export function fromRowInTransaction(db: Database.TxOrDb, row: typeof MessageTable.$inferSelect): Message.WithParts {

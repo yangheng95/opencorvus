@@ -7,7 +7,8 @@ import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
-import type { Message } from "@/session/message"
+import { partitionPendingDelivery } from "@/runtime/agent-loop"
+import { Message } from "@/session/message"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
 import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
@@ -68,7 +69,7 @@ export type PermissionContinuationDependencies = {
 const log = Log.create({ service: "session.permission-continuation" })
 
 function permissionInvocation(request: PermissionAuthority.Request) {
-  const { info: assistant, toolPart } = MessageStore.toolInvocation({
+  const { info: assistant, position, toolPart } = MessageStore.toolInvocation({
     sessionID: request.sessionID,
     messageID: request.messageID,
     callID: request.toolCallID,
@@ -82,7 +83,7 @@ function permissionInvocation(request: PermissionAuthority.Request) {
   if (toolPart.tool !== request.toolName) {
     throw new Error(`Permission continuation ${request.id} Tool changed from ${request.toolName} to ${toolPart.tool}`)
   }
-  return { assistant, toolPart }
+  return { assistant, position, toolPart }
 }
 
 /**
@@ -97,7 +98,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
     session: Session.Info,
     abort: AbortSignal,
   ): Promise<PermissionContinuationOutcome> {
-    const { assistant, toolPart } = permissionInvocation(request)
+    const { assistant, position, toolPart } = permissionInvocation(request)
     if (toolPart.state.status === "error") return "unresumable"
     if (!assistant.parentID) {
       throw new Error(`Permission continuation ${request.id} assistant has no parent user message`)
@@ -127,7 +128,13 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       model,
       abort,
     })
-    const messages = await Session.messages({ sessionID: request.sessionID })
+    // Resume the accepted step, including its earlier tool decisions. Later
+    // messages and undelivered inputs belong to the loop that follows it.
+    const { visible: messages } = partitionPendingDelivery(
+      await Message.filterCompacted(MessageStore.stream(request.sessionID, position)),
+      new Set(),
+      Message.acceptedInputMessageIDs(assistant),
+    )
     const recoveredStructuredOutput = deps.structuredOutputReservation({
       format: persistedUser.format,
       model,
