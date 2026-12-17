@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { goalScopeCandidates, resolveGoalOwner } from "../../src/continuous-goal/store"
+import { goalScope, goalScopeCandidates, resolveGoalOwner } from "../../src/continuous-goal/store"
 import { acquireControlLease, currentControlLease } from "../../src/engine/control-lease"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
@@ -108,7 +108,7 @@ test("one prompt generation keeps its exact input across steps, standby, handoff
           observation: "exact_live",
           inputMessageID: first.id,
         })
-        expect(goalScopeCandidates(goal, new Set())).toEqual([{ id: sessionID, execution: 1, inbox: 0 }])
+        expect(goalScopeCandidates(goalScope(goal), new Set())).toEqual([{ id: sessionID, execution: 1, inbox: 0 }])
         const assistant = await Session.beginAssistantReply({
           id: Identifier.ascending("message"),
           sessionID,

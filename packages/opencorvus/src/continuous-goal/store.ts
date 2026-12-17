@@ -6,6 +6,8 @@ import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-ti
 import { MessageTable, SessionInboxEventTable, SessionTable } from "@/session/session.sql"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { taskActivityStatusInTransaction } from "@/engine/task-observation"
+import { lazy } from "@/util/lazy"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { projectSessionTreeSql } from "@/session/tree-sql"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -106,17 +108,21 @@ export function goalOwnerForAgent(sessionID: string): GoalOwner {
   return goalOwnerFromSession({ kind: session.kind === "mission" ? "mission" : "chat", id: sessionID }, session)
 }
 
-export function missionGoalTaskRoots(owner: GoalOwner) {
-  return listMissionTaskRoots({ projectID: owner.projectID, missionID: owner.missionID!, sessionID: owner.sessionID })
+/** One synchronous observation. Rebuild for delivery, admission and each new scan. */
+export function goalScope(owner: GoalOwner) {
+  const tasks = lazy(() => owner.kind === "mission"
+    ? listMissionTaskRoots({ projectID: owner.projectID, missionID: owner.missionID!, sessionID: owner.sessionID })
+    : [])
+  const hasRunningTasks = lazy(() => Database.use(db =>
+    tasks().some(task => taskActivityStatusInTransaction(db, task.id) === "running")))
+  return { owner, tasks, hasRunningTasks }
 }
 
-function goalSessionTree(owner: GoalOwner) {
+export type GoalScope = ReturnType<typeof goalScope>
+
+function goalSessionTree({ owner, tasks }: GoalScope) {
   const roots = [owner.sessionID]
-  if (owner.kind === "mission") {
-    for (const task of missionGoalTaskRoots(owner)) {
-      if (task.session_id) roots.push(task.session_id)
-    }
-  }
+  for (const task of tasks()) if (task.session_id) roots.push(task.session_id)
   return projectSessionTreeSql(sql`
     SELECT id, project_id FROM session WHERE project_id=${owner.projectID}
       AND id IN (${sql.join(roots.map(id => sql`${id}`), sql`,`)})
@@ -125,14 +131,14 @@ function goalSessionTree(owner: GoalOwner) {
 
 export function goalScopeSessionIDs(owner: GoalOwner) {
   return Database.use((db) => db.all<{ id: string }>(sql`
-    ${goalSessionTree(owner)} SELECT id FROM session_tree
+    ${goalSessionTree(goalScope(owner))} SELECT id FROM session_tree
   `).map(row => row.id))
 }
 
 // Filter after traversal. An idle ancestor can have an active or queued descendant.
-export function goalScopeCandidates(owner: GoalOwner, background: ReadonlySet<string>) {
+export function goalScopeCandidates(scope: GoalScope, background: ReadonlySet<string>) {
   return Database.use((db) => db.all<{ id: string; execution: number; inbox: number }>(sql`
-    ${goalSessionTree(owner)}
+    ${goalSessionTree(scope)}
     SELECT * FROM (
       SELECT id, ${SessionPromptOwner.executionCandidate(db, sql`scope.id`)} AS execution,
         EXISTS (SELECT 1 FROM ${SessionInboxEventTable} WHERE session_id = scope.id) AS inbox

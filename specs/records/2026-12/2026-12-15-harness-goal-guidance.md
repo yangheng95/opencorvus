@@ -1443,3 +1443,15 @@
 - 修后同库重开场景两次查询计划都明确使用 message_session_time_idx (session_id=? AND time_created>?)，同毫秒仍由消息编号比较。九次中位数分别为 2.89、3.46 毫秒，受同期负载影响，不推断其他规模的耗时。移除临时数据库探针，保留普通会话与使命的真实 waiting、接回助手编号。持续目标 12 项 91 断言，覆盖会话、任务、使命在预算边界恢复、本人和后代的认领、不同项目、停止重开和瞬时错误退避。四个文件类型零诊断、路由、文档、架构和差异通过。
 
 - session-pending-delivery、server/session-prompt-idempotency、compaction-recovery-boundary 的同毫秒两种顺序、准备中停止、接纳批次停止接管与重放、压缩期间新输入 6 项 36 断言通过。复审沿目标触发所依赖的输入和后台进程继续追查。
+
+## 第一百三十五轮 Recall 与方案，使命子任务的重复核验
+
+- 延续总 Recall、用户的持续修复与减法要求，不做演示，无委托。8e044a019 已提交，同步获取并合并上游 a129c2d36，已核对待推送范围。重读 continuous-goal、03-control、02-data、本记录 43、45、95、134 轮和 harness-observation-and-context 的 200 行附近削减投影记录。全仓查 missionGoalTaskRoots、goalSessionTree、goalScopeCandidates、missionTaskActivity、taskActivityStatusInTransaction、projectGoalExecutionScan、planGoalReconciliation、ownerRequiresActiveTaskControlRuntime、resolveGoalOwner 及真实执行与恢复测试。
+- 周期扫描在所有者项目先按任务根与会话树判断在途执行、队列、后台终端；主体空闲时使命再次查询全部所属任务，检查根输入、等待、派发、停止、会话与交互。运行时尚未启动且没有新接纳请求时还会再查一次，确定是否需要唤起项目。先前优化已保留轻量任务行，仍可能多次遍历相同集合。必须保留已归档任务、排除已删除和其他使命、持有者与子代理优先权、预算限制下已受理输入恢复、活跃任务冷启动和显式终态。普通会话与独立任务走各自入口。启动时、交付前和事务内应分别重读，不跨执行轮次、跨项目、异步等待或重新启动复用结果。
+- 在已有多个子任务、同项目另一使命、归档和删除的真实测试中测实际扫描次数和返回，比较未回复与已就绪、冷启动、停止和重开。如果证实，在一次同步计划复用同批任务与是否运行的结果；不把观察当作提交授权，不引入持久索引或全局缓存。聚焦真实使命和不同项目、模型阻塞及目标的并发、计量和恢复，检查类型、文档、路由。
+
+- 实测已有 14 个有效子任务（含归档）、1 个已删除和 1 个其他使命任务的用例，再加一个独立就绪会话。使命最新输入未回复，一次真实候选扫描只选对等的就绪会话，准备 164 条语句，任务根列表 3 次，等待登记 28 次，71.01 毫秒。生产每轮在同一同步判断中查看任务树、子任务是否运行和是否需启动运行时。以同一所有者范围延迟求值一次，保留先观察活拥有者和收件箱的顺序；重新对账、真正接纳都创建新的范围。公开给同包观察的候选接口调用方只有目标控制器与两个后端测试。
+
+- 改后复查同一隔离用例，任务列表变为 1 次、等待登记为 14 次，准备语句从 164 到 92，仍只选独立就绪会话。单次计时 78.73 毫秒，未观察到这一轮耗时降低，不将查询数收益当作延迟测量。去掉透传探针，保留真实使命和就绪对等会话的共同判断。
+
+- 回归在 packages/opencorvus 用进程监督器执行 `bun test --timeout 180000 ./test/continuous-goal.test.ts ./test/session/prompt-owner-capture.test.ts -t "Mission includes its exact child Tasks|an idle goal ancestor|a claimed .*input|execution candidates preserve accepted|different Projects retain|a settled assistant batch|goal waits for the newest input|one prompt generation keeps|concurrent goal delivery acknowledges"`，14 项 114 断言；另测 `bun test --timeout 180000 ./test/continuous-goal-model-block.test.ts -t "records unavailable Project|parallel Projects retain|Mission close and reopen"`，5 项 10 断言。覆盖多层后代、输入认领与执行代次、并发交付、长历史、预算受限的已接纳轮次、模型阻塞、多项目和使命停止重开。四个改动文件类型诊断为零，路由、文档、架构索引、租约与范围差异检查通过。复核模块拓扑默认读取已提交树，当前改动以推送检查为准。上一轮推送检查期间上游前进到 66f826072，包含 3790bb690，重新获取合并后与上一轮一起核对交付。

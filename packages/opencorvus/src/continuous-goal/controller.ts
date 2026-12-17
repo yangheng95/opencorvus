@@ -25,7 +25,6 @@ import {
 } from "@/project/independent-project-owner"
 import { isTaskStopping } from "@/engine/task-stop-fence"
 import { findTask, pendingInteractionCounts } from "@/engine/store"
-import { taskActivityStatusInTransaction } from "@/engine/task-observation"
 import {
   hasActiveTaskControlRuntime,
   taskRootIngressContinuationFrontier,
@@ -45,7 +44,8 @@ import {
   readContinuousGoal,
   resolveGoalOwner,
   goalScopeCandidates,
-  missionGoalTaskRoots,
+  goalScope,
+  type GoalScope,
   readGoalExecutionState,
   type GoalExecutionState,
   planGoalContinuation,
@@ -126,37 +126,32 @@ function latestGoalInput(sessionID: string) {
   return MessageStore.latestPosition(sessionID, "user", { localOnly: true })
 }
 
-function missionTaskActivity(owner: GoalOwner) {
-  const tasks = missionGoalTaskRoots(owner)
-  const running = Database.use((db) => tasks.some((task) => taskActivityStatusInTransaction(db, task.id) === "running"))
-  return { tasks, running }
-}
-
 /** Ready frontiers are facts, never process-local spinner state. */
 export function goalContinuationFrontier(
   owner: GoalOwner,
   goal?: ContinuousGoalView,
   options?: { now?: number },
 ): string | undefined {
-  return inspectGoalFrontier(owner, goal, options).frontier
+  return inspectGoalFrontier(goalScope(owner), goal, options).frontier
 }
 
-function inspectGoalFrontier(owner: GoalOwner, goal?: ContinuousGoalView, options?: { now?: number }) {
-  const background = new Set(owner.kind === "task" ? [] : [
+function inspectGoalFrontier(scope: GoalScope, goal?: ContinuousGoalView, options?: { now?: number }) {
+  const background = new Set(scope.owner.kind === "task" ? [] : [
     ...BackgroundProcessRegistry.runningSessionIDs(),
     ...PersistentShellRegistry.busySessionIDs(),
   ])
-  const candidates = goalScopeCandidates(owner, background)
+  const candidates = goalScopeCandidates(scope, background)
   // A queued input in one session must not hide an executing sibling during recovery.
   if (candidates.some(({ id, execution }) => execution && SessionPromptOwner.activeExecution(id))) return { running: true }
   // A claimed input still belongs to the user while its message is being prepared.
   const inboxes = candidates.filter(row => row.inbox).map(row => row.id)
   if (SessionInbox.hasPending(inboxes, { includeClaim: true })) return { running: false }
   const supervised = candidates.some(({ id }) => background.has(id))
-  return { frontier: idleGoalFrontier(owner, goal, supervised, options?.now) }
+  return { frontier: idleGoalFrontier(scope, goal, supervised, options?.now) }
 }
 
-function idleGoalFrontier(owner: GoalOwner, goal: ContinuousGoalView | undefined, supervised: boolean, now = Date.now()) {
+function idleGoalFrontier(scope: GoalScope, goal: ContinuousGoalView | undefined, supervised: boolean, now = Date.now()) {
+  const { owner } = scope
   if (owner.kind === "task") {
     if ((pendingInteractionCounts([owner.id]).get(owner.id) ?? 0) > 0) return undefined
     if (listCurrentTaskWaits({ taskID: owner.id, limit: 1 }).length) return undefined
@@ -170,9 +165,8 @@ function idleGoalFrontier(owner: GoalOwner, goal: ContinuousGoalView | undefined
     return taskRootIngressContinuationFrontier(owner.id)
   }
   if (owner.kind === "mission") {
-    const { tasks, running } = missionTaskActivity(owner)
-    if (running) return undefined
-    if ([...pendingInteractionCounts(tasks.map((task) => task.id)).values()].some((count) => count > 0))
+    if (scope.hasRunningTasks()) return undefined
+    if ([...pendingInteractionCounts(scope.tasks().map((task) => task.id)).values()].some((count) => count > 0))
       return undefined
   }
   const user = latestGoalInput(owner.sessionID)
@@ -357,7 +351,7 @@ export async function reconcileContinuousGoal(owner: GoalOwner, signal?: AbortSi
   if (!state) return "absent"
   const { goal } = state
   try {
-    const plan = planGoalReconciliation(owner, state)
+    const plan = planGoalReconciliation(goalScope(owner), state)
     if (!plan.request) return plan.outcome
     const request = plan.request
     if (owner.kind === "task") {
@@ -386,11 +380,12 @@ type GoalReconciliationPlan =
     }
 
 /** A read-only hint. Delivery always plans again under the initialized owner. */
-function planGoalReconciliation(owner: GoalOwner, { goal, previous }: GoalExecutionState): GoalReconciliationPlan {
+function planGoalReconciliation(scope: GoalScope, { goal, previous }: GoalExecutionState): GoalReconciliationPlan {
+  const { owner } = scope
   if (goal.status === "complete" || goal.status === "paused" || goal.status === "blocked")
     return { outcome: goal.status }
   if (goal.status === "budget_limited" && !previous) return { outcome: goal.status }
-  const { frontier, running } = inspectGoalFrontier(owner, goal)
+  const { frontier, running } = inspectGoalFrontier(scope, goal)
   if (!frontier && previous) {
     const identity = goalContinuationIdentity(previous)
     if (latestGoalInput(owner.sessionID)?.id === identity.messageID) {
@@ -434,7 +429,8 @@ function goalRecoveryHints(projectID?: string) {
 
 type GoalExecutionCandidate = { owner: GoalOwner; goal: ContinuousGoalView }
 
-function ownerRequiresActiveTaskControlRuntime(owner: GoalOwner, goal: ContinuousGoalView): boolean {
+function ownerRequiresActiveTaskControlRuntime(scope: GoalScope, goal: ContinuousGoalView): boolean {
+  const { owner } = scope
   if (goal.status !== "active" || owner.kind === "chat" || hasActiveTaskControlRuntime(owner.directory)) return false
   if (owner.kind === "task") {
     return (
@@ -442,7 +438,7 @@ function ownerRequiresActiveTaskControlRuntime(owner: GoalOwner, goal: Continuou
       listCurrentTaskWaits({ taskID: owner.id, limit: 1 }).length > 0
     )
   }
-  return missionTaskActivity(owner).running
+  return scope.hasRunningTasks()
 }
 
 function projectGoalExecutionScan(owners: readonly ContinuousGoalOwner[]): {
@@ -456,9 +452,10 @@ function projectGoalExecutionScan(owners: readonly ContinuousGoalOwner[]): {
       const owner = resolveGoalOwner(candidate)
       const state = readGoalExecutionState(owner)
       if (!state) continue
-      if (planGoalReconciliation(owner, state).request) {
+      const scope = goalScope(owner)
+      if (planGoalReconciliation(scope, state).request) {
         candidates.push({ owner, goal: state.goal })
-      } else if (ownerRequiresActiveTaskControlRuntime(owner, state.goal)) {
+      } else if (ownerRequiresActiveTaskControlRuntime(scope, state.goal)) {
         uninitializedTaskRuntimeOwners.push({ owner, goal: state.goal })
       }
     } catch (error) {
