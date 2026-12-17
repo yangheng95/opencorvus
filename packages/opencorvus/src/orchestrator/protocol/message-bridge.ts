@@ -407,6 +407,22 @@ export type ProjectedTaskMessage<TInfo extends Message.Info = Message.Info> = {
   parts: Message.VisiblePart[]
 }
 
+// The writer and MessageStore both stamp the key from the same row as the body.
+// Only live events need to resolve a transport draft against current storage.
+function assertPersistedParts(info: Message.Info, parts: Message.Part[]): asserts parts is Message.VisiblePart[] {
+  for (const part of parts) {
+    if (part.sessionID !== info.sessionID || part.messageID !== info.id) {
+      throw new Error(
+        `bridge: part ${part.id} belongs to ${part.sessionID}/${part.messageID}; expected ${info.sessionID}/${info.id}`,
+      )
+    }
+    if (part.type === "tool" && part.state.status === "pending") {
+      throw new Error(`bridge: pending Tool input ${part.id} has invalid transport ownership`)
+    }
+    requireTimelineEntityOrderKey(part.orderKey, "part", part.id)
+  }
+}
+
 function projectPersistedMessage<TInfo extends Message.Info>(
   message: { info: TInfo; parts: Message.Part[] },
   taskID?: string,
@@ -418,21 +434,10 @@ function projectPersistedMessage<TInfo extends Message.Info>(
     sessionID,
     taskID,
   )
-  const parts = message.parts.map((part) => {
-    if (part.sessionID !== sessionID || part.messageID !== message.info.id) {
-      throw new Error(
-        `bridge: part ${part.id} belongs to ${part.sessionID}/${part.messageID}; expected ${sessionID}/${message.info.id}`,
-      )
-    }
-    // The parent message already resolved the exact execution identity. Parts
-    // retain their own durable ownership and ordering without recomputing that
-    // same identity for metadata this projection does not return.
-    const { partOrderKey } = partOrderKeysForEvent({ part })
-    return { ...part, orderKey: partOrderKey }
-  })
+  assertPersistedParts(message.info, message.parts)
   return {
     info: messageProperties.info as ProjectedTaskMessage<TInfo>["info"],
-    parts,
+    parts: message.parts,
   }
 }
 

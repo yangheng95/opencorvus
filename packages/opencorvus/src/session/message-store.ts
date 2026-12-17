@@ -97,24 +97,26 @@ const MESSAGE_STORE_QUERY_CHUNK_SIZE = 200
 
 function loadPartRows(db: Database.TxOrDb, messageIDs: readonly string[], partIDs?: string[]): LoadedPartRow[] {
   if (messageIDs.length === 0 || partIDs?.length === 0) return []
-  const parts: LoadedPartRow[] = []
-  const tools: LoadedPartRow[] = []
+  const rows: LoadedPartRow[] = []
   for (let index = 0; index < messageIDs.length; index += MESSAGE_STORE_QUERY_CHUNK_SIZE) {
     const chunk = messageIDs.slice(index, index + MESSAGE_STORE_QUERY_CHUNK_SIZE)
-    for (const row of db.select().from(PartTable).where(and(
-      inArray(PartTable.message_id, chunk),
-      partIDs && inArray(PartTable.id, partIDs),
-    )).all()) {
-      parts.push({ kind: "part", row })
+    // IDs are shared across the two tables, including owners outside this page.
+    for (const { row, conflict } of db.select({ row: PartTable, conflict: ToolPartRequestTable.id })
+      .from(PartTable)
+      .leftJoin(ToolPartRequestTable, eq(ToolPartRequestTable.id, PartTable.id))
+      .where(and(inArray(PartTable.message_id, chunk), partIDs && inArray(PartTable.id, partIDs))).all()) {
+      if (conflict !== null) throw new Error(`Part ${row.id} has conflicting persisted owners`)
+      rows.push({ kind: "part", row })
     }
-    for (const row of db.select().from(ToolPartRequestTable).where(and(
-      inArray(ToolPartRequestTable.message_id, chunk),
-      partIDs && inArray(ToolPartRequestTable.id, partIDs),
-    )).all()) {
-      tools.push({ kind: "tool", row })
+    for (const { row, conflict } of db.select({ row: ToolPartRequestTable, conflict: PartTable.id })
+      .from(ToolPartRequestTable)
+      .leftJoin(PartTable, eq(PartTable.id, ToolPartRequestTable.id))
+      .where(and(inArray(ToolPartRequestTable.message_id, chunk), partIDs && inArray(ToolPartRequestTable.id, partIDs))).all()) {
+      if (conflict !== null) throw new Error(`Part ${row.id} has conflicting persisted owners`)
+      rows.push({ kind: "tool", row })
     }
   }
-  return [...parts, ...tools].sort((left, right) =>
+  return rows.sort((left, right) =>
     compareTimelineText(left.row.message_id, right.row.message_id) ||
     left.row.time_created - right.row.time_created ||
     compareTimelineText(left.row.id, right.row.id),

@@ -1317,3 +1317,16 @@
 - 44cd8198e 本次推送时钩子读到了在途的 400 路由改动，接口清单生成完成前报告差异。隔离生成类型、接口和双语文档，仅四处分别增加任务历史 BadRequestError。重新获取并合并上游后其头已是 44cd8198e，祖先检查通过。重新检查路由 37 文件、文档 390 操作、20 篇架构索引通过。已修正文件尾空行，8 个后端文件类型诊断为零。原始历史微压缩回执聚焦 1 项 5 断言通过。
 
 - 最终版本使用仓库进程管理器运行 bun test --timeout 180000 ./test/conversation-history-window.test.ts ./test/server/session-conversation-history.test.ts ./test/task-rewind-fact.test.ts ./test/session/message-store-conversation-activity.test.ts ./test/server/session-event-connection-snapshot.test.ts，36 项 232 断言通过，235.12 秒。真实 32 条跨会话补齐三页，五条同毫秒历史、恰好整页、空页、重开后游标、保护消息、使命与普通断线、跨项目归属、两类工具顺序都通过。差异检查通过，生产代码净减 25 行。
+
+## 第一百二十六轮 Recall 与方案，复用同一页的持久部件顺序
+
+- 续总 Recall，继续修真实用户和模型路径，不做演示，不委托。125 轮 4b3b5876f 已提交，已获取并合并 44cd8198e。待推送中 dafd3e952 的使命扩展回归出现停止期间重新打开，查同一主线 harness-read-delivery 第 102、103 轮，复核关闭协调、两个服务与面板入口、收件箱、调度、目标、恢复及会话自有协议事件。实际顺序 closing → closed → opened，准备后才绑定轮次。该处正在并行修复，保留其范围，复核结果再推送。此轮只读事实投影，不改轮次调度。
+- 重读 02-data、03-control、114、115、125 轮、工具事实和执行者身份测试。全仓搜 projectPersistedMessage、projectPersistedTaskMessage、projectPersistedSessionMessage、partOrderKeysForEvent、loadPartRows、orderedToolPart、requireTimelineEntityOrderKey、更新与实时桥。任务尾部、历史、增量、完整读取、任务输入回执和普通会话直接回复都调用持久消息投影。使命与普通会话历史通过同一存储层批读。每个部件已由所属消息、普通部件或工具请求时间及编号生成顺序键，历史投影却再独立查询普通、工具、消息三张表，重算消息位置后丢弃。跨事务再次读到的归属也可能不属于当前页。实时事件还需判断尚未落盘的工具草稿、外来键偏差，保留其实时校验。
+- 会话写入器双向排斥同编号的普通与工具事实。现持久桥额外检查跨表冲突，单表主键不能覆盖异表，批读必须在同一快照保留这一约束。先在隔离库测量真实混合部件投影的点查，构造损坏事实核查两种所有者的错误契约。将冲突检查前移到原批量读取中，历史桥只按已持久化的完整对象核对消息与会话归属、规范键，复用原部件。验证实时工具与历史键一致、直接会话输入及重放、任务尾页和回退、使命、跨项目、委派及活动投影，检查真实查询计划。风险为上游丢失键、错误授信实时草稿、跨消息冲突和额外索引扫描。无结构、迁移、界面或公开参数变化。
+
+- 真实工具请求已完成并与文本同属一条回复，单次持久桥投影执行 9 次查询，前 3 次解析执行者，后两组三次分别读取普通部件、工具和消息。另在隔离库的不同用户消息写入同编号普通部件，MessageStore.parts 单查用户侧仍成功，预期的冲突错误未出现。普通写入器在 session/index.ts 的两条分支都禁止这种写入，保留测试中的损坏数据构造用于验证两面读取。
+
+- 使用同一事实复测，持久投影为 3 次执行者查询。普通片段先用 part_message_time_idx，工具先用 tool_part_request_call_idx，两面都只按编号读取另一张表的覆盖主键索引。第一次诊断用临时查询计划语句未释放，在数据库重开处出现 SQLITE_LOCKED。改为显式释放语句，原查询计划、真实重开、实时键和两侧冲突共 47 断言通过，移除诊断。合并原普通与工具临时数组为一次排序。精确首次输入、停止、失败后重试和并发复用通过 4 项 13 断言。
+- 聚焦类型检查发现测试原有四处把写入返回的消息和部件联合类型直接当成助手、工具或文本，以及新增键断言未处理可选类型。用实际类型收窄后合并到原有输出断言，精确比对工具及文本的写入键，3 文件类型零诊断，单跑工具事实 47 断言再次通过。
+
+- 正式回归 bun test --timeout 180000 ./test/tool-part-fact-storage.test.ts ./test/session/execution-actor-identity.test.ts ./test/mission-caller-receipt-identity.test.ts ./test/mission-message-origin-projection.test.ts ./test/task-message-atomic-acceptance.test.ts ./test/task-rewind-fact.test.ts ./test/session/message-store-conversation-activity.test.ts ./test/server/session-conversation-history.test.ts，38 项 280 断言，312.72 秒通过。覆盖任务原子输入与附件、使命收件、两个项目、回退、关闭重开、委派身份、工具和空白混排。路由首跑命中并行改动中的 evaluateVisual 导出差异，等待其定义与引用一致后按原命令重跑，37 个路由文件、390 项操作文档、20 篇架构索引及范围差异通过。复核另见子会话初读、过期快照和实时增量对回退的处理分歧，下轮先追消息可见性，再核查历史事件加载量。

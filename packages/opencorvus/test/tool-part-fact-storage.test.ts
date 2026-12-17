@@ -6,7 +6,7 @@ import { Session } from "@/session"
 import { Server } from "@/server/server"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
-import { ToolPartOutcomeTable, ToolPartProgressTable, ToolPartRequestTable } from "@/session/session.sql"
+import { PartTable, ToolPartOutcomeTable, ToolPartProgressTable, ToolPartRequestTable } from "@/session/session.sql"
 import { Database, eq } from "@/storage/db"
 import { SessionEventLog } from "@/session/event-log"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -54,6 +54,7 @@ describe("Tool effect fact storage", () => {
           cost: 0,
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         })
+        if (assistant.role !== "assistant") throw new Error("Expected the stored assistant reply")
         const partID = Identifier.ascending("part")
         const running = await Session.updatePart({
           id: partID,
@@ -93,8 +94,10 @@ describe("Tool effect fact storage", () => {
           type: "text",
           text: "Reading",
         })
+        if (text.type !== "text" || running.type !== "tool") throw new Error("Expected text and a running tool")
         const streamedText = await Session.updatePart({ ...text, text: "Reading complete" })
-        expect(streamedText).toMatchObject({ text: "Reading complete" })
+        if (streamedText.type !== "text") throw new Error("Expected the updated text part")
+        expect(streamedText.text).toBe("Reading complete")
         const finishedAssistant = await Session.updateMessage({
           ...assistant,
           time: { ...assistant.time, completed: now + 4 },
@@ -230,8 +233,8 @@ describe("Tool effect fact storage", () => {
           }),
         ])
         expect(projectedAssistant.parts).toEqual([
-          expect.objectContaining({ id: partID, type: "tool", orderKey: expect.any(String) }),
-          expect.objectContaining({ id: streamedText.id, type: "text", orderKey: expect.any(String) }),
+          expect.objectContaining({ id: partID, type: "tool", orderKey: completed.orderKey }),
+          expect.objectContaining({ id: streamedText.id, type: "text", orderKey: streamedText.orderKey }),
         ])
 
         // The tool-calls step is intermediate. A side chat includes the turn after its final reply.
@@ -280,6 +283,17 @@ describe("Tool effect fact storage", () => {
         expect(() => projectPersistedSessionMessage({ info: finishedAssistant, parts: [userText] })).toThrow(
           `bridge: part ${userText.id} belongs to ${session.id}/${user.id}; expected ${session.id}/${finishedAssistant.id}`,
         )
+
+        // Simulate storage corruption across the independent Part and Tool request primary keys.
+        Database.immediateTransaction(db => {
+          db.insert(PartTable).values({
+            id: partID, message_id: user.id, time_created: now, time_updated: now,
+            data: { type: "text", text: "Conflicting part owner" },
+          }).run()
+        })
+        for (const id of [user.id, assistant.id]) {
+          await expect(MessageStore.parts(id)).rejects.toThrow(`Part ${partID} has conflicting persisted owners`)
+        }
       },
     })
   })
