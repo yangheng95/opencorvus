@@ -202,6 +202,13 @@ operational errors remain masked500. Candidate validation's existing broad
 catch can wrap nested reader failures before this boundary; this status policy
 does not establish or repair that separate cause-provenance contract.
 
+An invalid project capability assignment retains its named error and returns
+400 when the runtime loads it. Session configuration reads and updates publish
+the same validation and ownership errors, including unavailable models, invalid
+configuration candidates and child sessions that inherit their root's settings.
+Historical conversation reads use project identity independently of execution
+configuration validation.
+
 Schema validation failures instead return400 directly through the sole
 server-owned validator hook. The wrapper accepts target/schema and delegates to
 hono-openapi, preserving its resolver metadata, successful parsed values and

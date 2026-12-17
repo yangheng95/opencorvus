@@ -427,6 +427,15 @@ export type ChatCapabilitySettings = {
   }
 }
 
+export type ChildSessionConfigError = {
+  data: {
+    message: string
+    parentID: string
+    sessionID: string
+  }
+  name: "ChildSessionConfigError"
+}
+
 export type ClickClackChannelConfig = {
   /**
    * ClickClack server base URL
@@ -1055,12 +1064,26 @@ export type Config = {
   }
 }
 
+export type ConfigCandidateValidationError = {
+  data: {
+    message: string
+  }
+  name: "ConfigCandidateValidationError"
+}
+
 export type ContextOverflowError = {
   data: {
     message: string
     responseBody?: string
   }
   name: "ContextOverflowError"
+}
+
+export type ConversationCapabilityInvalidAssignmentError = {
+  data: {
+    message: string
+  }
+  name: "ConversationCapabilityInvalidAssignmentError"
 }
 
 export type ConversationCapabilityUpdate =
@@ -5288,6 +5311,15 @@ export type ProviderDiscoverySourceKind =
   | "local_runtime"
 
 export type ProviderDiscoveryStatus = "ready" | "activatable" | "auth_required" | "installed_inactive"
+
+export type ProviderModelNotFoundError = {
+  data: {
+    modelID: string
+    providerID: string
+    suggestions?: Array<string>
+  }
+  name: "ProviderModelNotFoundError"
+}
 
 export type ProviderMonetaryBalanceUsage = {
   currency: "USD"
@@ -31574,9 +31606,14 @@ export type SessionConfigGetData = {
 
 export type SessionConfigGetErrors = {
   /**
-   * Bad request
+   * Invalid session configuration or configuration owner
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | ChildSessionConfigError
+    | ProviderModelNotFoundError
+    | ConfigCandidateValidationError
+    | ConversationCapabilityInvalidAssignmentError
   /**
    * Not found
    */
@@ -31742,9 +31779,14 @@ export type SessionConfigUpdateData = {
 
 export type SessionConfigUpdateErrors = {
   /**
-   * Bad request
+   * Invalid session configuration or configuration owner
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | ChildSessionConfigError
+    | ProviderModelNotFoundError
+    | ConfigCandidateValidationError
+    | ConversationCapabilityInvalidAssignmentError
   /**
    * Not found
    */

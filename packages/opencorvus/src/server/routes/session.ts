@@ -16,6 +16,8 @@ import {
   projectConversationAgentView,
   projectConversationView,
 } from "@/conversation/view"
+import { ConfigCandidateValidationError } from "@/config/candidate-error"
+import { ConversationCapability } from "@/conversation/capability"
 import { withConversationCapabilityReferenceRead } from "@/conversation/capability-transaction"
 import { projectMissionTurnArtifacts } from "@/conversation/turn-artifacts"
 import { Config } from "@/config/config"
@@ -147,6 +149,21 @@ const SessionCopyBadRequest = {
   description: "Invalid copy request or archived/nested side conversation source",
   content: {
     "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, SideChatSourceError.Schema])) },
+  },
+}
+
+const SessionConfigBadRequest = {
+  description: "Invalid session configuration or configuration owner",
+  content: {
+    "application/json": {
+      schema: resolver(z.union([
+        BAD_REQUEST_SCHEMA,
+        Session.ChildSessionConfigError.Schema,
+        Provider.ModelNotFoundError.Schema,
+        ConfigCandidateValidationError.Schema,
+        ConversationCapability.InvalidAssignmentError.Schema,
+      ])),
+    },
   },
 }
 
@@ -954,7 +971,8 @@ export const SessionRoutes = lazy(() =>
             description: "Effective session configuration",
             content: { "application/json": { schema: resolver(SessionConfigResponse) } },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: SessionConfigBadRequest,
           503: AuthReadUnavailableResponse,
         },
       }),
@@ -989,7 +1007,8 @@ export const SessionRoutes = lazy(() =>
             description: "Effective session configuration after update",
             content: { "application/json": { schema: resolver(SessionConfigResponse) } },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: SessionConfigBadRequest,
           503: AuthReadUnavailableResponse,
           409: namedErrorResponse(
             "Task creation binding owns the root expert-squad profile",

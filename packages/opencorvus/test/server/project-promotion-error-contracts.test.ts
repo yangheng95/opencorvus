@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test"
-import Ajv2020 from "ajv/dist/2020.js"
+import { conforms, documentFor, request } from "../fixture/openapi"
 import { Hono } from "hono"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
+import { Instance } from "../../src/project/instance"
 import { Server } from "../../src/server/server"
 import { ProjectRoutes } from "../../src/server/routes/project"
 import { serverErrorResponse } from "../../src/server/error-handler"
@@ -16,38 +16,6 @@ afterEach(async () => {
   Server.resetProjectRoutesAppForTest()
   await resetMemoryDatabase()
 })
-
-type Document = Awaited<ReturnType<typeof Server.openapi>>
-
-async function request(directory: string, method: string, route: string, body?: unknown) {
-  const response = await runOutsideInstanceContext(() =>
-    Server.App().request(route, {
-      method,
-      headers: { "x-opencorvus-directory": directory, "content-type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    }),
-  )
-  return { status: response.status, body: await response.json() }
-}
-
-function conforms(document: Document, actual: { status: number; body: unknown }) {
-  const schema =
-    document.paths?.["/project/current/promote-anonymous"]?.post?.responses?.[String(actual.status)]?.content?.[
-      "application/json"
-    ]?.schema
-  if (!schema) throw new Error(`Promotion did not publish HTTP ${actual.status}`)
-  const validate = new Ajv2020({ strict: false, allErrors: true, validateFormats: false }).compile({
-    ...schema,
-    components: document.components,
-  })
-  expect({ valid: validate(actual.body), errors: validate.errors }).toEqual({ valid: true, errors: null })
-}
-
-async function documentFor(directory: string) {
-  const actual = await request(directory, "GET", "/doc")
-  expect(actual.status).toBe(200)
-  return actual.body as Document
-}
 
 async function anonymousProject(directory: string) {
   const actual = await request(directory, "POST", "/global/projects/anonymous")
@@ -89,7 +57,7 @@ test("real promotion input errors conform and preserve both original directories
       },
     })
     expect(typeof actual.body.data.message).toBe("string")
-    conforms(document, actual)
+    conforms(document, "project.current.promoteAnonymous", actual)
     expect(await fs.readFile(path.join(anonymous.directory, "identity-note.txt"), "utf8")).toBe(content)
     expect(await fs.readFile(path.join(parent.path, "existing", "kept.txt"), "utf8")).toBe("existing original\n")
     const current = await request(anonymous.directory, "GET", "/project/current")
@@ -99,7 +67,7 @@ test("real promotion input errors conform and preserve both original directories
   expect(malformed).toMatchObject({ status: 400, body: { success: false } })
   expect(typeof malformed.body.data.message).toBe("string")
   expect(Array.isArray(malformed.body.error)).toBe(true)
-  conforms(document, malformed)
+  conforms(document, "project.current.promoteAnonymous", malformed)
 }, 60_000)
 
 test("real promotion publishes the original project identity and source bytes", async () => {
@@ -122,7 +90,7 @@ test("real promotion publishes the original project identity and source bytes", 
     },
   })
   expect(typeof actual.body.cleanupPending).toBe("boolean")
-  conforms(document, actual)
+  conforms(document, "project.current.promoteAnonymous", actual)
   expect(await fs.readFile(path.join(directory, "identity-note.txt"), "utf8")).toBe(content)
   const current = await request(directory, "GET", "/project/current")
   expect(current).toMatchObject({ status: 200, body: { id: anonymous.project.id, worktree: directory } })
@@ -176,7 +144,7 @@ test.skipIf(process.platform !== "win32")(
         },
       })
       expect(typeof actual.body.data.message).toBe("string")
-      conforms(document, actual)
+      conforms(document, "project.current.promoteAnonymous", actual)
       expect(await request(anonymous.directory, "GET", "/project/current")).toEqual(original)
       expect(await fs.readFile(path.join(anonymous.directory, "identity-note.txt"), "utf8")).toBe(content)
     }
@@ -193,7 +161,7 @@ test.skipIf(process.platform !== "win32")(
         project: { id: anonymous.project.id, worktree: directory },
       },
     })
-    conforms(document, promoted)
+    conforms(document, "project.current.promoteAnonymous", promoted)
     expect(await fs.readFile(path.join(directory, "identity-note.txt"), "utf8")).toBe(content)
   },
   60_000,
@@ -236,7 +204,7 @@ for (const kind of ["assistant", "mission", "root"] as const) {
               },
             },
           })
-          conforms(document, actual)
+          conforms(document, "project.current.promoteAnonymous", actual)
           expect(SessionPromptState.hasOwnedPrompt(session.id, session.directory)).toBe(true)
           const current = await request(anonymous.directory, "GET", "/project/current")
           expect(current).toMatchObject({

@@ -1,8 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
-import Ajv2020 from "ajv/dist/2020.js"
+import { conforms, documentFor, operation, request } from "../fixture/openapi"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
+import { Instance } from "../../src/project/instance"
 import { Server } from "../../src/server/server"
 import { hostGit } from "../../src/util/git"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -12,47 +12,6 @@ afterEach(async () => {
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
-
-type Document = Awaited<ReturnType<typeof Server.openapi>>
-
-async function request(directory: string, method: string, route: string, body?: unknown) {
-  const response = await runOutsideInstanceContext(() =>
-    Server.App().request(route, {
-      method,
-      headers: { "x-opencorvus-directory": directory, "content-type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    }),
-  )
-  return { status: response.status, body: await response.json() }
-}
-
-function operation(document: Document, id: string) {
-  for (const [route, methods] of Object.entries(document.paths ?? {})) {
-    for (const [method, value] of Object.entries(methods)) {
-      if (value && typeof value === "object" && "operationId" in value && value.operationId === id) {
-        return { route, method: method.toUpperCase(), value }
-      }
-    }
-  }
-  throw new Error(`Runtime document did not publish operation ${id}`)
-}
-
-function conforms(document: Document, id: string, actual: { status: number; body: unknown }) {
-  const published = operation(document, id).value
-  const schema = published.responses?.[String(actual.status)]?.content?.["application/json"]?.schema
-  if (!schema) throw new Error(`${id} did not publish its HTTP ${actual.status} JSON response`)
-  const validate = new Ajv2020({ strict: false, allErrors: true, validateFormats: false }).compile({
-    ...schema,
-    components: document.components,
-  })
-  expect({ valid: validate(actual.body), errors: validate.errors }).toEqual({ valid: true, errors: null })
-}
-
-async function documentFor(directory: string) {
-  const actual = await request(directory, "GET", "/doc")
-  expect(actual.status).toBe(200)
-  return actual.body as Document
-}
 
 test.each([
   { kind: "lexical file", operation: "file.read", route: "/file/content", directory: false, lexical: true },

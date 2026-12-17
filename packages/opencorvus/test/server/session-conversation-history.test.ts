@@ -11,6 +11,7 @@ import { MessageTable } from "../../src/session/session.sql"
 import { Database } from "../../src/storage/db"
 import { projectPersistedSessionMessage } from "../../src/orchestrator/protocol/message-bridge"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { conforms, documentFor } from "../fixture/openapi"
 
 afterEach(async () => {
   Server.resetProjectRoutesAppForTest()
@@ -318,6 +319,75 @@ describe("session conversation history", () => {
     30_000,
   )
 
+  test("a cold capability assignment error is actionable while history remains readable", async () => {
+    await using project = await memoryProject("history-invalid-capability")
+    const { root, child, messageID } = await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const root = await Session.create({ kind: "assistant", title: "Config owner" })
+        const child = await Session.create({ kind: "assistant", parentID: root.id, title: "Inherited config" })
+        const messageID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: messageID, sessionID: root.id, role: "user", author: "user", agent: "chat",
+            time: { created: Date.now() }, model: { providerID: "historical", modelID: "historical" },
+          },
+          parts: [{ id: Identifier.ascending("part"), messageID, sessionID: root.id, type: "text", text: "Earlier input" }],
+        })
+        return { root, child, messageID }
+      },
+    })
+    const headers = { "x-opencorvus-directory": project.path, "content-type": "application/json" }
+    const file = path.join(project.path, ".opencorvus", "opencorvus.jsonc")
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    const reopen = async (config: object) => {
+      await Instance.disposeAll()
+      Server.resetProjectRoutesAppForTest()
+      await fs.writeFile(file, JSON.stringify(config))
+    }
+    const configRequest = (sessionID: string, method: string) => runOutsideInstanceContext(() =>
+      Server.App().request(`/session/${sessionID}/config`, {
+        headers, method, body: method === "PATCH" ? "{}" : undefined,
+      }),
+    )
+    await reopen({
+      primary_assistant_capabilities: {
+        chat: { mcp_servers: { policy: "explicit", enabled: ["missing-history-service"] } },
+      },
+    })
+    const history = await Server.App().request(`/session/${root.id}/conversation`, { headers })
+    expect(history.status).toBe(200)
+    expect((await history.json()).transcript).toMatchObject([
+      { info: { id: messageID }, parts: [{ text: "Earlier input" }] },
+    ])
+    const document = await documentFor(project.path)
+    const operations = { GET: "session.config.get", PATCH: "session.config.update" }
+    for (const [method, id] of Object.entries(operations)) {
+      const response = await configRequest(root.id, method)
+      const actual = { status: response.status, body: await response.json() }
+      conforms(document, id, actual)
+      expect(actual).toMatchObject({
+        status: 400,
+        body: {
+          name: "ConversationCapabilityInvalidAssignmentError",
+          data: { message: "chat mcp_servers references an unknown MCP server: missing-history-service" },
+        },
+      })
+      expect(response.headers.get("x-opencorvus-request-id")).toEqual(expect.any(String))
+    }
+    await reopen({})
+    expect((await configRequest(root.id, "GET")).status).toBe(200)
+    for (const [method, id] of Object.entries(operations)) {
+      const response = await configRequest(child.id, method)
+      const actual = { status: response.status, body: await response.json() }
+      conforms(document, id, actual)
+      expect(actual).toMatchObject({
+        status: 400,
+        body: { name: "ChildSessionConfigError", data: { sessionID: child.id, parentID: root.id } },
+      })
+    }
+  }, 120_000)
+
   test("cold persisted tail and preceding page retain real messages while current execution config has a missing model", async () => {
     await using project = await memoryProject("cold-history-missing-model")
     const saved = await Instance.provide({
@@ -358,7 +428,9 @@ describe("session conversation history", () => {
     const config = await runOutsideInstanceContext(() =>
       Server.App().request(`/session/${saved.sessionID}/config`, { headers }),
     )
-    expect({ status: config.status, body: await config.json() }).toMatchObject({
+    const actual = { status: config.status, body: await config.json() }
+    conforms(await documentFor(project.path), "session.config.get", actual)
+    expect(actual).toMatchObject({
       status: 400,
       body: {
         name: "ProviderModelNotFoundError",

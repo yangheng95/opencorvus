@@ -59,6 +59,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["LogFileNotFoundError", 404],
   ["ProviderModelNotFoundError", 400],
   ["ConfigCandidateValidationError", 400],
+  ["ConversationCapabilityInvalidAssignmentError", 400],
   ["ProviderAuthOAuthExchangeActiveError", 409],
   ["ProviderAuthOAuthExchangeUncertainError", 409],
   ["ProviderCredentialExchangeReplacedError", 409],

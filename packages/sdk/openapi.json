@@ -1609,6 +1609,38 @@
         ],
         "type": "object"
       },
+      "ChildSessionConfigError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "parentID": {
+                "type": "string"
+              },
+              "sessionID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sessionID",
+              "parentID",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ChildSessionConfigError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "ClickClackChannelConfig": {
         "additionalProperties": false,
         "properties": {
@@ -3279,6 +3311,30 @@
         },
         "type": "object"
       },
+      "ConfigCandidateValidationError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ConfigCandidateValidationError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "ContextOverflowError": {
         "properties": {
           "data": {
@@ -3297,6 +3353,30 @@
           },
           "name": {
             "const": "ContextOverflowError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ConversationCapabilityInvalidAssignmentError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ConversationCapabilityInvalidAssignmentError",
             "type": "string"
           }
         },
@@ -18618,6 +18698,40 @@
           "installed_inactive"
         ],
         "type": "string"
+      },
+      "ProviderModelNotFoundError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "modelID": {
+                "type": "string"
+              },
+              "providerID": {
+                "type": "string"
+              },
+              "suggestions": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "providerID",
+              "modelID"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ProviderModelNotFoundError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
       },
       "ProviderMonetaryBalanceUsage": {
         "properties": {
@@ -108760,11 +108874,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChildSessionConfigError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderModelNotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigCandidateValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConversationCapabilityInvalidAssignmentError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid session configuration or configuration owner"
           },
           "404": {
             "content": {
@@ -109677,11 +109807,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChildSessionConfigError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderModelNotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigCandidateValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConversationCapabilityInvalidAssignmentError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid session configuration or configuration owner"
           },
           "404": {
             "content": {
