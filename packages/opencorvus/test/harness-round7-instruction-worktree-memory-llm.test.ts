@@ -31,10 +31,7 @@ import { hostGit } from "@/util/git"
 import { withTimeout } from "@/util/await-with-timeout"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
-afterEach(async () => {
-  await Instance.disposeAll()
-  await resetMemoryDatabase()
-})
+afterEach(resetMemoryDatabase)
 
 describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Single-Flight, Worktree Streaming/Settlement, MemoryTool & LLM Bounds", () => {
   test("R7-1a: InstructionPrompt.sessionSystem enforces Sandbox egress policy, redirect hop validation, and remote byte limit", async () => {
@@ -387,23 +384,45 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
   test("parallel observations share physical rule reads and keep their own pages", async () => {
     await using project = await memoryDirectory()
     const dir = path.join(project.path, "orders")
+    const other = path.join(project.path, "unruled")
+    await fs.mkdir(other)
     const guide = path.join(dir, "AGENT.md")
     const shared = path.join(project.path, "shared.md")
     await fs.mkdir(dir)
     await fs.writeFile(guide, "Keep the original order.\n@../shared.md\n")
     await fs.writeFile(shared, "Count once.\n@./orders/AGENT.md\n")
     await Instance.provide({ directory: project.path, fn: async () => {
-      const sessionID = Identifier.ascending("session")
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Parallel scoped observations" })
+      const user = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID, role: "user", author: "user",
+        time: { created: Date.now() }, agent: "coding", model: { providerID: "local", modelID: "rules" },
+      })
+      await Session.updatePart({
+        id: Identifier.ascending("part"), sessionID, messageID: user.id,
+        type: "text", kind: "user_content", text: "Inspect the order pages.",
+      })
+      const history = await Session.messages({ sessionID })
+      expect(history[0]?.info.id).toBe(user.id)
+      let scans = 0
+      const messages = new Proxy(history, {
+        get(target, key, receiver) {
+          if (key === Symbol.iterator) scans++
+          return Reflect.get(target, key, receiver)
+        },
+      })
       const messageID = Identifier.ascending("message")
-      const context = { sessionID, messageID, messages: [] }
+      const context = { sessionID, messageID, messages }
       const pages = Array.from({ length: 8 }, (_, i) => `image ${i}`)
       const reads = spyOn(Filesystem, "readText")
       try {
+        const plain = await InstructionPrompt.deliver(context, [path.join(other, "first.png")], "first page")
+        expect(plain.output).toBe("first page")
         const results = await Promise.all(pages.map((page, i) =>
           InstructionPrompt.deliver(context, [path.join(dir, `${i}.png`)], page),
         ))
         expect(results.map(result => result.output.split("\n")[0])).toEqual(pages)
         expect(results.flatMap(result => result.metadata.loaded)).toEqual([guide, shared])
+        expect(scans).toBe(1)
         expect(results.find(result => result.metadata.loaded.length)?.output).toContain("Count once.")
         expect(reads.mock.calls.map(([file]) => file).filter(file => file === guide || file === shared))
           .toEqual([guide, shared])
@@ -412,6 +431,7 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
         const retry = await InstructionPrompt.deliver(context, [path.join(dir, "next.png")], "next")
         expect(retry.metadata.loaded).toEqual([guide, shared])
         expect(retry.output).toContain("Use the updated rate.")
+        expect(scans).toBe(2)
       } finally {
         reads.mockRestore()
       }

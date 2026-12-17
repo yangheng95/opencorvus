@@ -102,6 +102,7 @@ export namespace InstructionPrompt {
     return {
       claimed,
       readers: 0,
+      history: new WeakMap<Message.WithParts[], Set<string>>(),
       directories: new AsyncLruCache<string, string | undefined>(0),
       references: new AsyncLruCache<string, string | undefined>(0),
       sources: new AsyncLruCache<string, Awaited<ReturnType<typeof readInstructionSource>>>(0),
@@ -350,6 +351,7 @@ export namespace InstructionPrompt {
     }
   }
 
+  /** Compare delivered sources by the same path key used for imports and claims. */
   export function loaded(messages: Message.WithParts[]) {
     const paths = new Set<string>()
     for (const msg of messages) {
@@ -358,7 +360,7 @@ export namespace InstructionPrompt {
           const loaded = part.state.metadata?.loaded
           if (!Array.isArray(loaded) || typeof part.state.metadata?.instructionStart !== "number") continue
           for (const p of loaded) {
-            if (typeof p === "string") paths.add(p)
+            if (typeof p === "string") paths.add(Filesystem.normalizeForCompare(p))
           }
         }
       }
@@ -394,14 +396,27 @@ export namespace InstructionPrompt {
     // Input materialization can precede the first system request. Never start a
     // remote instruction load from a file read or infer what the model saw.
     const system = await sessions.get(ctx.sessionID)
-    // Reading a page of a rule file does not deliver its full instructions or imports.
-    const visited = new Set(system?.files)
-    for (const file of loaded(ctx.messages)) visited.add(Filesystem.normalizeForCompare(file))
-    for (const key of claimed) visited.add(key)
+    let visited: Set<string> | undefined
     const results: Instruction[] = []
     for (const dir of candidateDirs) {
       const found = await attempt.directories.load(dir, () => find(dir))
-      if (found) await renderInstructionFile(found, visited, results, attempt)
+      if (!found) continue
+      const key = Filesystem.normalizeForCompare(found)
+      if (claimed.has(key) || system?.files.has(key)) continue
+      if (!visited) {
+        // Share delivered paths only across overlapping readers of the same history.
+        // Each reader still owns its import traversal and its current system snapshot.
+        let prior = attempt.history.get(ctx.messages)
+        if (!prior) {
+          prior = loaded(ctx.messages)
+          attempt.history.set(ctx.messages, prior)
+        }
+        if (prior.has(key)) continue
+        visited = new Set(prior)
+        for (const file of system?.files ?? []) visited.add(file)
+        for (const file of claimed) visited.add(file)
+      }
+      await renderInstructionFile(found, visited, results, attempt)
     }
 
     // A competing read may have finished during rendering. Claim only after
