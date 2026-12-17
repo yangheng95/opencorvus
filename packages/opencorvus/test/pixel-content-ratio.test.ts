@@ -9,7 +9,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { PNG } from "pngjs"
-import { contentPixelRatio, uniqueColorBucketCount } from "../src/util/pixel-stats"
+import { pixelStatistics } from "../src/util/pixel-stats"
 
 type Rgba = [number, number, number, number]
 
@@ -40,21 +40,21 @@ function withBand(background: Rgba, foreground: Rgba) {
 
 describe("content pixel ratio", () => {
   test("reports zero for a solid crop on any background", () => {
-    expect(contentPixelRatio(image(20, 20, () => WHITE))).toBe(0)
-    expect(contentPixelRatio(image(20, 20, () => NEAR_BLACK))).toBe(0)
+    expect(pixelStatistics(image(20, 20, () => WHITE)).contentPixelRatio).toBe(0)
+    expect(pixelStatistics(image(20, 20, () => NEAR_BLACK)).contentPixelRatio).toBe(0)
   })
 
   test("reports the same content share for a light and a dark rendering of one layout", () => {
-    const light = contentPixelRatio(withBand(WHITE, INK))
-    const dark = contentPixelRatio(withBand(NEAR_BLACK, PALE_INK))
+    const light = pixelStatistics(withBand(WHITE, INK)).contentPixelRatio
+    const dark = pixelStatistics(withBand(NEAR_BLACK, PALE_INK)).contentPixelRatio
 
     expect(light).toBeCloseTo(1 / 3, 5)
     expect(dark).toBeCloseTo(1 / 3, 5)
   })
 
   test("separates a dark page that rendered from a dark page that came back blank", () => {
-    const rendered = contentPixelRatio(withBand(NEAR_BLACK, PALE_INK))
-    const blank = contentPixelRatio(image(40, 30, () => NEAR_BLACK))
+    const rendered = pixelStatistics(withBand(NEAR_BLACK, PALE_INK)).contentPixelRatio
+    const blank = pixelStatistics(image(40, 30, () => NEAR_BLACK)).contentPixelRatio
 
     // The blank-crop rule in acceptance compares source >= 0.002 against
     // implementation <= 0.0001; the old white-relative metric returned 1.0 for
@@ -68,32 +68,32 @@ describe("content pixel ratio", () => {
       const jitter = ((x + y) % 3) - 1 // -1, 0, +1 per channel
       return [250 + jitter, 250 + jitter, 250 + jitter, 255]
     })
-    expect(contentPixelRatio(dithered)).toBe(0)
+    expect(pixelStatistics(dithered).contentPixelRatio).toBe(0)
     // The colour-bucket count still sees the crop as effectively one colour.
-    expect(uniqueColorBucketCount(dithered)).toBeLessThanOrEqual(2)
+    expect(pixelStatistics(dithered).colors.length).toBeLessThanOrEqual(2)
   })
 
   test("treats fully transparent pixels as background and an empty crop as no content", () => {
-    expect(contentPixelRatio(image(10, 10, () => [0, 0, 0, 0]))).toBe(0)
-    expect(contentPixelRatio(image(10, 10, () => WHITE), { x: 0, y: 0, width: 0, height: 0 })).toBe(0)
+    expect(pixelStatistics(image(10, 10, () => [0, 0, 0, 0])).contentPixelRatio).toBe(0)
+    expect(pixelStatistics(image(10, 10, () => WHITE), { x: 0, y: 0, width: 0, height: 0 }).contentPixelRatio).toBe(0)
   })
 
   test("honours the region window", () => {
     const banded = withBand(WHITE, INK)
-    expect(contentPixelRatio(banded, { x: 0, y: 0, width: 40, height: 10 })).toBe(0)
-    expect(contentPixelRatio(banded, { x: 0, y: 10, width: 40, height: 10 })).toBe(0)
+    expect(pixelStatistics(banded, { x: 0, y: 0, width: 40, height: 10 }).contentPixelRatio).toBe(0)
+    expect(pixelStatistics(banded, { x: 0, y: 10, width: 40, height: 10 }).contentPixelRatio).toBe(0)
   })
 
   test("snaps fractional region coordinates to integer pixels and guards invalid regions and truncated buffers", () => {
     const banded = withBand(WHITE, INK)
-    const fractionalRatio = contentPixelRatio(banded, { x: 0.4, y: 0.4, width: 39.2, height: 29.2 })
+    const fractionalRatio = pixelStatistics(banded, { x: 0.4, y: 0.4, width: 39.2, height: 29.2 }).contentPixelRatio
     expect(fractionalRatio).toBeCloseTo(1 / 3, 5)
 
-    expect(contentPixelRatio(banded, { x: Number.NaN, y: 0, width: 40, height: 30 })).toBe(0)
-    expect(contentPixelRatio(banded, { x: 1.5, y: 1.5, width: 0, height: 10 })).toBe(0)
+    expect(pixelStatistics(banded, { x: Number.NaN, y: 0, width: 40, height: 30 }).contentPixelRatio).toBe(0)
+    expect(pixelStatistics(banded, { x: 1.5, y: 1.5, width: 0, height: 10 }).contentPixelRatio).toBe(0)
 
     const truncated = { width: 10, height: 10, data: Buffer.from([255, 0, 0, 255, 255, 0]) }
-    expect(contentPixelRatio(truncated)).toBe(0)
-    expect(uniqueColorBucketCount(truncated)).toBe(1)
+    expect(pixelStatistics(truncated).contentPixelRatio).toBe(0)
+    expect(pixelStatistics(truncated).colors.length).toBe(1)
   })
 })

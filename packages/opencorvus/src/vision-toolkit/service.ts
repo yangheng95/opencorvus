@@ -13,7 +13,7 @@ import { fileSource } from "@/tool/source"
 import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
 import { normalizedImageInterval } from "@/util/image-region"
-import { contentPixelRatio, decodePNGBuffer, uniqueColorBucketCount, type DecodedPNG } from "@/util/pixel-stats"
+import { decodePNGBuffer, pixelStatistics, type DecodedPNG } from "@/util/pixel-stats"
 import {
   MAX_VISION_IMAGE_DIMENSION,
   MAX_VISION_IMAGE_PIXELS,
@@ -33,7 +33,6 @@ function getSharp(): SharpFactory {
   return sharpInstance
 }
 
-const BACKGROUND_TOLERANCE = 24
 const DIFF_CLUSTER_CELL_PX = 32
 const MAX_REPORTED_DIFF_REGIONS = 12
 
@@ -178,7 +177,8 @@ export function computeRelativeLuminance(r: number, g: number, b: number): numbe
 export function computeContrastRatio(lumA: number, lumB: number): number {
   const lighter = Math.max(lumA, lumB)
   const darker = Math.min(lumA, lumB)
-  return Number(((lighter + 0.05) / (darker + 0.05)).toFixed(2))
+  // WCAG thresholds apply before any display rounding.
+  return (lighter + 0.05) / (darker + 0.05)
 }
 
 function rgbToHex(r: number, g: number, b: number): string {
@@ -191,111 +191,20 @@ export function pixelBoxToNormalized1000(box: PixelBox, imageWidth: number, imag
   return { x1, y1, x2, y2 }
 }
 
-export function analyzeDecodedImage(
-  decoded: DecodedPNG,
-  maxColors: number,
-): {
-  transparentPixels: number
-  opaqueRatio: number
-  background: { hex: string; rgb: readonly [number, number, number]; relativeLuminance: number } | null
-  contentBounds: { pixels: PixelBox; normalized1000: NormalizedBox1000 } | null
-  palette: DominantColorEntry[]
-} {
+export function analyzeDecodedImage(decoded: DecodedPNG, maxColors: number) {
+  const { colors, opaquePixels, contentPixelRatio, bounds } = pixelStatistics(decoded)
   const totalPixels = decoded.width * decoded.height
-  const buckets = new Map<number, { count: number; sumR: number; sumG: number; sumB: number }>()
-  let transparentPixels = 0
-
-  for (let i = 0; i + 3 < decoded.data.length; i += 4) {
-    const a = decoded.data[i + 3]!
-    if (a < 16) {
-      transparentPixels += 1
-      continue
-    }
-    const r = decoded.data[i]!
-    const g = decoded.data[i + 1]!
-    const b = decoded.data[i + 2]!
-    const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)
-    let bucket = buckets.get(key)
-    if (!bucket) {
-      bucket = { count: 0, sumR: 0, sumG: 0, sumB: 0 }
-      buckets.set(key, bucket)
-    }
-    bucket.count += 1
-    bucket.sumR += r
-    bucket.sumG += g
-    bucket.sumB += b
-  }
-
-  const opaquePixels = totalPixels - transparentPixels
-  const opaqueRatio = totalPixels > 0 ? Number((opaquePixels / totalPixels).toFixed(4)) : 0
-  if (buckets.size === 0 || opaquePixels <= 0) {
-    return {
-      transparentPixels,
-      opaqueRatio,
-      background: null,
-      contentBounds: null,
-      palette: [],
-    }
-  }
-
-  const sortedBuckets = [...buckets.values()].sort((a, b) => b.count - a.count)
-  const modal = sortedBuckets[0]!
-  const bgR = Math.round(modal.sumR / modal.count)
-  const bgG = Math.round(modal.sumG / modal.count)
-  const bgB = Math.round(modal.sumB / modal.count)
-  const bgLuminance = computeRelativeLuminance(bgR, bgG, bgB)
-
-  let minX = decoded.width
-  let minY = decoded.height
-  let maxX = -1
-  let maxY = -1
-
-  for (let y = 0; y < decoded.height; y++) {
-    for (let x = 0; x < decoded.width; x++) {
-      const idx = (y * decoded.width + x) * 4
-      if (decoded.data[idx + 3]! < 16) continue
-      const dist = Math.max(
-        Math.abs(decoded.data[idx]! - bgR),
-        Math.abs(decoded.data[idx + 1]! - bgG),
-        Math.abs(decoded.data[idx + 2]! - bgB),
-      )
-      if (dist > BACKGROUND_TOLERANCE) {
-        if (x < minX) minX = x
-        if (y < minY) minY = y
-        if (x > maxX) maxX = x
-        if (y > maxY) maxY = y
-      }
-    }
-  }
-
-  const contentBounds =
-    maxX >= minX && maxY >= minY
-      ? (() => {
-          const pixels: PixelBox = {
-            x: minX,
-            y: minY,
-            width: maxX - minX + 1,
-            height: maxY - minY + 1,
-          }
-          return {
-            pixels,
-            normalized1000: pixelBoxToNormalized1000(pixels, decoded.width, decoded.height),
-          }
-        })()
-      : null
-
-  const palette: DominantColorEntry[] = sortedBuckets.slice(0, maxColors).map((bucket) => {
-    const r = Math.round(bucket.sumR / bucket.count)
-    const g = Math.round(bucket.sumG / bucket.count)
-    const b = Math.round(bucket.sumB / bucket.count)
-    const lum = computeRelativeLuminance(r, g, b)
+  const bg = colors[0]?.rgb
+  const bgLuminance = bg && computeRelativeLuminance(...bg)
+  const palette: DominantColorEntry[] = colors.slice(0, maxColors).map(({ count, rgb }) => {
+    const lum = computeRelativeLuminance(...rgb)
     const contrastVsWhite = computeContrastRatio(lum, 1)
     const contrastVsBlack = computeContrastRatio(lum, 0)
-    const contrastVsBackground = computeContrastRatio(lum, bgLuminance)
+    const contrastVsBackground = computeContrastRatio(lum, bgLuminance!)
     return {
-      hex: rgbToHex(r, g, b),
-      rgb: [r, g, b] as const,
-      share: Number((bucket.count / opaquePixels).toFixed(4)),
+      hex: rgbToHex(...rgb),
+      rgb,
+      share: count / opaquePixels,
       relativeLuminance: Number(lum.toFixed(4)),
       contrastVsWhite,
       contrastVsBlack,
@@ -314,14 +223,19 @@ export function analyzeDecodedImage(
   })
 
   return {
-    transparentPixels,
-    opaqueRatio,
-    background: {
-      hex: rgbToHex(bgR, bgG, bgB),
-      rgb: [bgR, bgG, bgB] as const,
-      relativeLuminance: Number(bgLuminance.toFixed(4)),
-    },
-    contentBounds,
+    transparentPixels: totalPixels - opaquePixels,
+    opaqueRatio: totalPixels ? opaquePixels / totalPixels : 0,
+    contentPixelRatio,
+    uniqueColorBuckets: colors.length,
+    background: bg ? {
+      hex: rgbToHex(...bg),
+      rgb: bg,
+      relativeLuminance: Number(bgLuminance!.toFixed(4)),
+    } : null,
+    contentBounds: bounds ? {
+      pixels: bounds,
+      normalized1000: pixelBoxToNormalized1000(bounds, decoded.width, decoded.height),
+    } : null,
     palette,
   }
 }
@@ -491,8 +405,6 @@ export class VisionToolkitService {
     if (params.action === "inspect") {
       const maxColors = params.maxColors ?? 8
       const analysis = analyzeDecodedImage(primary.decoded, maxColors)
-      const ratio = Number(contentPixelRatio(primary.decoded).toFixed(4))
-      const colorBuckets = uniqueColorBucketCount(primary.decoded)
       const payload = {
         action: "inspect" as const,
         file: primary.displayName,
@@ -502,8 +414,8 @@ export class VisionToolkitService {
         format: primary.format,
         hasAlpha: primary.hasAlpha,
         opaqueRatio: analysis.opaqueRatio,
-        contentPixelRatio: ratio,
-        uniqueColorBuckets: colorBuckets,
+        contentPixelRatio: analysis.contentPixelRatio,
+        uniqueColorBuckets: analysis.uniqueColorBuckets,
         background: analysis.background,
         contentBounds: analysis.contentBounds,
         palette: analysis.palette,

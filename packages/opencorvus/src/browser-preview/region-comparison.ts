@@ -6,7 +6,7 @@ import { Identifier } from "@/id/id"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { readTaskArtifactRef } from "@/task-artifact/store"
-import { contentPixelRatio, decodePNGBuffer, uniqueColorBucketCount } from "@/util/pixel-stats"
+import { decodePNGBuffer, pixelStatistics } from "@/util/pixel-stats"
 import {
   evaluateVisual,
   isEvaluationReportPassing,
@@ -511,10 +511,10 @@ async function materializeRegionComparison(input: {
 }
 
 async function measureRegionContent(bytes: Buffer): Promise<RegionContentMetrics> {
-  const png = await decodePNGBuffer(bytes)
+  const stats = pixelStatistics(await decodePNGBuffer(bytes))
   return {
-    content_pixel_ratio: contentPixelRatio(png),
-    unique_color_count: uniqueColorBucketCount(png),
+    content_pixel_ratio: stats.contentPixelRatio,
+    unique_color_count: stats.colors.length,
   }
 }
 

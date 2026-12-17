@@ -851,6 +851,11 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   vision_inspect 的 contentBounds 和 diffRegions 保留精确的像素矩形。
   对应的 normalized1000 供 read.imageRegion 使用，按读取端的向外取整规则
   选取覆盖原矩形的最小非空像素范围。千分精度不足时允许多覆盖邻接像素。
+  视觉诊断和浏览器区域度量共用颜色统计。透明度通道低于 16 的像素不参与
+  颜色统计；按每通道高四位分组，最常见组的实际颜色均值作为背景。
+  任一通道与背景相差超过 24 才计入内容。内容范围与占比来自同一组像素，
+  占比分母包含透明像素。色板对比度保留计算值，普通及大号文字的阈值判断
+  在任何显示舍入前完成。色板代表色不能证明实际文字与其相邻背景的对比度。
   Office 文件
   按同一 profile.inputBytes 在 stat 和实际读取后检查大小，再经唯一 AttachmentStore 保存精确字节，
   返回 profile/规范 source 引用及既有 binary 读取事实；来源仍绑定真实本地路径。

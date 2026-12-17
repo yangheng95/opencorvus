@@ -1,7 +1,6 @@
 /**
- * Shared pixel statistics for current reference capture, region comparison,
- * and source-project materialization. White thresholds, bucket width, and
- * transparent-pixel handling have one implementation here.
+ * Raster diagnostics and region comparison use the same background and
+ * visibility rules.
  */
 import { PNG } from "pngjs"
 
@@ -22,107 +21,80 @@ export function decodePNGBuffer(buf: Buffer): Promise<DecodedPNG> {
   })
 }
 
-/**
- * 一个像素离本图自身背景色多远才算"有内容"，按 8bit 通道的切比雪夫距离。
- * 约等于 1.5 个 4bit 量化桶，用来吸收 PNG/JPEG 量化与抗锯齿噪声——与
- * `uniqueColorBucketCount` 用桶而非原始 RGB 的理由相同。
- */
 const BACKGROUND_TOLERANCE = 24
+const MIN_VISIBLE_ALPHA = 16
 
-/**
- * 内容像素密度：背景色取该区域自身的众数色（4bit/通道桶），偏离它超过
- * `BACKGROUND_TOLERANCE` 的像素记为"有内容"。α<16 视为背景（否则 dist/
- * 截图的边缘 alpha 会被错当作内容）。
- *
- * 旧实现把"背景"写死为白色（`max(r,g,b) < 250` 即算内容）。深色主题页面因此
- * 恒等于 1.0——一张全黑的失败截图与一张正常的深色页面得到同一个读数，指标
- * 对深色 UI 不携带任何信息，而本仓库自己的产物就是 theme-aware 的。取众数
- * 色让这个比值在任意背景下都表示同一件事：这块裁图相对它自己的底色有多少内容。
- */
-export function contentPixelRatio(
-  img: DecodedPNG,
-  region?: { x: number; y: number; width: number; height: number },
-): number {
+type PixelWindow = { x: number; y: number; width: number; height: number }
+
+function pixelWindow(img: DecodedPNG, region?: PixelWindow) {
   if (!Number.isSafeInteger(img.width) || !Number.isSafeInteger(img.height) || img.width <= 0 || img.height <= 0) {
-    return 0
+    return
   }
-  let x0 = 0
-  let y0 = 0
-  let x1 = img.width
-  let y1 = img.height
-  if (region) {
-    if (
-      !Number.isFinite(region.x) ||
-      !Number.isFinite(region.y) ||
-      !Number.isFinite(region.width) ||
-      !Number.isFinite(region.height) ||
-      region.width <= 0 ||
-      region.height <= 0
-    ) {
-      return 0
-    }
-    x0 = Math.max(0, Math.min(img.width, Math.floor(region.x)))
-    y0 = Math.max(0, Math.min(img.height, Math.floor(region.y)))
-    x1 = Math.max(0, Math.min(img.width, Math.ceil(region.x + region.width)))
-    y1 = Math.max(0, Math.min(img.height, Math.ceil(region.y + region.height)))
-  }
-  if (x1 <= x0 || y1 <= y0) return 0
-
-  const counts = new Map<number, number>()
-  for (let y = y0; y < y1; y++) {
-    for (let x = x0; x < x1; x++) {
-      const idx = (y * img.width + x) * 4
-      if (idx + 3 >= img.data.length) continue
-      if (img.data[idx + 3] < 16) continue
-      const key = ((img.data[idx] >> 4) << 8) | ((img.data[idx + 1] >> 4) << 4) | (img.data[idx + 2] >> 4)
-      counts.set(key, (counts.get(key) ?? 0) + 1)
-    }
-  }
-  // Fully transparent crops carry no background and therefore no content.
-  if (counts.size === 0) return 0
-  let modalKey = 0
-  let modalCount = -1
-  for (const [key, count] of counts) {
-    if (count > modalCount) {
-      modalCount = count
-      modalKey = key
-    }
-  }
-  const backgroundR = ((modalKey >> 8) & 0xf) * 16 + 8
-  const backgroundG = ((modalKey >> 4) & 0xf) * 16 + 8
-  const backgroundB = (modalKey & 0xf) * 16 + 8
-
-  let content = 0
-  let total = 0
-  for (let y = y0; y < y1; y++) {
-    for (let x = x0; x < x1; x++) {
-      const idx = (y * img.width + x) * 4
-      if (idx + 3 >= img.data.length) continue
-      total++
-      if (img.data[idx + 3] < 16) continue
-      const distance = Math.max(
-        Math.abs(img.data[idx] - backgroundR),
-        Math.abs(img.data[idx + 1] - backgroundG),
-        Math.abs(img.data[idx + 2] - backgroundB),
-      )
-      if (distance > BACKGROUND_TOLERANCE) content++
-    }
-  }
-  return total === 0 ? 0 : content / total
+  if (!region) return { x0: 0, y0: 0, x1: img.width, y1: img.height }
+  const { x, y, width, height } = region
+  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return
+  const x0 = Math.max(0, Math.floor(x))
+  const y0 = Math.max(0, Math.floor(y))
+  const x1 = Math.min(img.width, Math.ceil(x + width))
+  const y1 = Math.min(img.height, Math.ceil(y + height))
+  if (x1 > x0 && y1 > y0) return { x0, y0, x1, y1 }
 }
 
-/**
- * 4 bit/channel 桶装唯一色；总桶数上限 4096。
- * 用 bucket 而非原始 RGB 是为了抵抗 JPEG/PNG 量化噪声——否则截图普遍"过于独特"。
- */
-export function uniqueColorBucketCount(img: DecodedPNG): number {
-  const buckets = new Set<number>()
-  for (let i = 0; i + 3 < img.data.length; i += 4) {
-    if (img.data[i + 3] < 16) continue
-    const r = img.data[i] >> 4
-    const g = img.data[i + 1] >> 4
-    const b = img.data[i + 2] >> 4
-    buckets.add((r << 8) | (g << 4) | b)
+type ColorBucket = { count: number; r: number; g: number; b: number }
+
+/** Group visible samples by the top four bits of each channel. The modal
+ * group's measured mean is the background for both bounds and density. */
+export function pixelStatistics(img: DecodedPNG, region?: PixelWindow) {
+  const window = pixelWindow(img, region)
+  const empty = { contentPixelRatio: 0, bounds: null, opaquePixels: 0, colors: [] }
+  if (!window) return empty
+  const { x0, y0, x1, y1 } = window
+  const { data, width } = img
+  const buckets = new Map<number, ColorBucket>()
+  let total = 0
+  let opaquePixels = 0
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * width + x) * 4
+      if (i + 3 >= data.length) break
+      total++
+      if (data[i + 3] < MIN_VISIBLE_ALPHA) continue
+      opaquePixels++
+      const r = data[i], g = data[i + 1], b = data[i + 2]
+      const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)
+      const bucket = buckets.get(key)
+      if (bucket) {
+        bucket.count++
+        bucket.r += r
+        bucket.g += g
+        bucket.b += b
+      } else {
+        buckets.set(key, { count: 1, r, g, b })
+      }
+    }
   }
-  return buckets.size
+  if (opaquePixels === 0) return empty
+  const colors = [...buckets.values()].sort((a, b) => b.count - a.count).map(({ count, r, g, b }) => ({
+    count,
+    rgb: [Math.round(r / count), Math.round(g / count), Math.round(b / count)] as const,
+  }))
+  const [red, green, blue] = colors[0]!.rgb
+  let minX = x1, minY = y1, maxX = -1, maxY = -1
+  let content = 0
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * width + x) * 4
+      if (i + 3 >= data.length) break
+      if (data[i + 3] < MIN_VISIBLE_ALPHA) continue
+      const distance = Math.max(Math.abs(data[i] - red), Math.abs(data[i + 1] - green), Math.abs(data[i + 2] - blue))
+      if (distance <= BACKGROUND_TOLERANCE) continue
+      content++
+      if (x < minX) minX = x
+      if (y < minY) minY = y
+      if (x > maxX) maxX = x
+      if (y > maxY) maxY = y
+    }
+  }
+  const bounds = content ? { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 } : null
+  return { colors, opaquePixels, contentPixelRatio: content / total, bounds }
 }
