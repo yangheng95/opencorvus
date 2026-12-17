@@ -856,6 +856,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   任一通道与背景相差超过 24 才计入内容。内容范围与占比来自同一组像素，
   占比分母包含透明像素。色板对比度保留计算值，普通及大号文字的阈值判断
   在任何显示舍入前完成。色板代表色不能证明实际文字与其相邻背景的对比度。
+  vision_inspect 对原件执行方向校正后，inspect 直接读取四通道像素，
+  grid 和 diff 读取正向 PNG 及其实际宽高。头部或像素无法解码均返回带原件名的
+  VISION_DECODE_FAILED。原件校验、取消、格式与尺寸限制保留各自的错误。
   Office 文件
   按同一 profile.inputBytes 在 stat 和实际读取后检查大小，再经唯一 AttachmentStore 保存精确字节，
   返回 profile/规范 source 引用及既有 binary 读取事实；来源仍绑定真实本地路径。

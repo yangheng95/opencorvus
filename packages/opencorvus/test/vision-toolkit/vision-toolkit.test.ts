@@ -105,6 +105,31 @@ afterEach(async () => {
 })
 
 describe("builtin:vision-toolkit and flagship built-in skills", () => {
+  test("inspection identifies broken headers and pixel streams and still reads the next oriented grayscale image", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const ctx = await createSessionToolContext()
+      const tool = await VisionInspectTool.init()
+      const image = await getSharp()({ create: { width: 440, height: 330, channels: 3, background: "#787878" } })
+        .toColourspace("b-w").withMetadata({ orientation: 6 }).png().toBuffer()
+      const inspect = async (data: Buffer, name: string) => {
+        const file = await AttachmentStore.write(Instance.project.id, data, "image/png", name)
+        return tool.execute({ action: "inspect", filePath: file.url }, ctx)
+      }
+      const truncated = image.subarray(0, image.length - 64)
+      expect(await getSharp()(truncated).metadata()).toMatchObject({ width: 440, height: 330 })
+      for (const [bytes, filename] of [[image.subarray(0, 9), "header.png"], [truncated, "payload.png"]] as const) {
+        await expect(inspect(bytes, filename)).rejects.toMatchObject({
+          name: "VisionToolkitError", code: "VISION_DECODE_FAILED", message: expect.stringContaining(filename),
+        })
+      }
+      expect((await inspect(image, "original.png")).metadata).toMatchObject({
+        width: 330, height: 440, hasAlpha: false, opaqueRatio: 1,
+        background: { rgb: [120, 120, 120] }, uniqueColorBuckets: 1,
+      })
+    } })
+  }, 60_000)
+
   test("ExtensionHost mounts builtin:vision-toolkit reversibly and registers the vision platform capability set", async () => {
     const standalone = ExtensionHost.create({ profile: "cli-minimal" })
     const summary = await standalone.register(VisionToolkitExtension)
@@ -456,20 +481,31 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     })
   }, 60_000)
 
-  test.each(["coding", "work"] as const)(
+  async function visionRuntime(agentID: "coding" | "chat" | "work") {
+    const config = await Config.get()
+    const native = await PrimaryAssistantRegistry.get(agentID, { config })
+    const runtime = sessionRuntimeFromNativeAgent(native)
+    const permission = runtime.permission ?? []
+    const toolIDs = visibleExecutionToolIDs({ toolIDs: [...AgentToolPool.visibleToolIDs(runtime.tools)], permission })
+    return { config, runtime, permission, toolIDs }
+  }
+
+  test("native coding exposes both image inspection and source reading", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { toolIDs } = await visionRuntime("coding")
+      expect(toolIDs).toEqual(expect.arrayContaining(["vision_inspect", "read"]))
+    } })
+  }, 60_000)
+
+  test.each(["chat", "work"] as const)(
     "%s session discovers and progressively loads archify, open-design, nuwa, and vision-toolkit skills and references",
     async (agentID) => {
       await using project = await memoryProject()
       await Instance.provide({
         directory: project.path,
         fn: async () => {
-          const config = await Config.get()
-          const native = await PrimaryAssistantRegistry.get(agentID, { config })
-          const runtime = sessionRuntimeFromNativeAgent(native)
-          const toolIDs = visibleExecutionToolIDs({
-            toolIDs: [...AgentToolPool.visibleToolIDs(runtime.tools)],
-            permission: native.permission,
-          })
+          const { config, runtime, permission, toolIDs } = await visionRuntime(agentID)
           const surface = await ConversationCapability.resolveSkillSurface({
             agentID,
             config,
@@ -499,7 +535,7 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
             agent: agentID,
             abort: new AbortController().signal,
             messages: [],
-            executionSurface: Tool.executionSurface(toolIDs, native.permission),
+            executionSurface: Tool.executionSurface(toolIDs, permission),
             metadata() {},
           }
           const loader = await SkillTool.init({ agentID, config, skillSurface: surface })

@@ -44,14 +44,52 @@ export interface VisionToolExecutionResult {
   sources?: Message.SourcePayload[]
 }
 
-interface LoadedRasterImage {
-  filepath: string
-  displayName: string
-  format: string
-  hasAlpha: boolean
-  pngBuffer: Buffer
-  decoded: DecodedPNG
-  sourcePayload: Message.SourcePayload
+async function decodeRasterImage(bytes: Buffer, displayName: string, output: "rgba" | "png", signal: AbortSignal) {
+  const sharp = getSharp()
+  try {
+    const pipeline = sharp(bytes, { failOn: "error", pages: 1 })
+    const meta = await pipeline.metadata()
+    signal.throwIfAborted()
+    if (meta.format === "svg") {
+      throw new VisionToolkitError(
+        "VISION_UNSUPPORTED_MEDIA",
+        `vision_inspect requires a raster image; ${displayName} is an SVG vector document. Use read to inspect SVG markup.`,
+      )
+    }
+    const orientedWidth = meta.autoOrient?.width ?? meta.width ?? 0
+    const orientedHeight = meta.autoOrient?.height ?? meta.height ?? 0
+    if (orientedWidth <= 0 || orientedHeight <= 0) {
+      throw new VisionToolkitError("VISION_DECODE_FAILED", `Image ${displayName} reported invalid zero dimensions.`)
+    }
+    if (
+      orientedWidth > MAX_VISION_IMAGE_DIMENSION ||
+      orientedHeight > MAX_VISION_IMAGE_DIMENSION ||
+      orientedWidth * orientedHeight > MAX_VISION_IMAGE_PIXELS
+    ) {
+      throw new VisionToolkitError(
+        "VISION_IMAGE_TOO_LARGE",
+        `Image ${displayName} (${orientedWidth}x${orientedHeight}) exceeds vision_inspect safety budget (${MAX_VISION_IMAGE_DIMENSION}px max edge, ${MAX_VISION_IMAGE_PIXELS} max pixels).`,
+      )
+    }
+
+    pipeline.autoOrient()
+    // Inspection consumes pixels directly. Grid and comparison only need an
+    // upright PNG and its size, without retaining a second decoded canvas.
+    const image = output === "rgba"
+      ? pipeline.toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" })
+      : pipeline.png()
+    const { data, info } = await image.toBuffer({ resolveWithObject: true })
+    signal.throwIfAborted()
+    return { bytes: data, width: info.width, height: info.height, format: meta.format, hasAlpha: meta.hasAlpha }
+  } catch (cause) {
+    signal.throwIfAborted()
+    if (cause instanceof VisionToolkitError) throw cause
+    throw new VisionToolkitError(
+      "VISION_DECODE_FAILED",
+      `Failed to decode raster image ${displayName}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    )
+  }
 }
 
 function resolveAttachmentPath(raw: string): ReturnType<typeof AttachmentStore.resolveReadLocator> {
@@ -70,7 +108,7 @@ function isMissingFileError(error: unknown): boolean {
   return code === "ENOENT" || code === "ENOTDIR"
 }
 
-async function loadRasterImage(ctx: Tool.Context, rawPath: string): Promise<LoadedRasterImage> {
+async function loadRasterImage(ctx: Tool.Context, rawPath: string, output: "rgba" | "png") {
   ctx.abort.throwIfAborted()
   const location = resolveAttachmentPath(rawPath)
   const filepath = location?.path ?? (path.isAbsolute(rawPath) ? rawPath : path.resolve(Instance.directory, rawPath))
@@ -106,56 +144,16 @@ async function loadRasterImage(ctx: Tool.Context, rawPath: string): Promise<Load
     )
   }
 
-  const rawBytes = Buffer.from(await files.readFile(filepath))
+  const rawBytes = await files.readFile(filepath)
   ctx.abort.throwIfAborted()
   if (original) {
     AttachmentStore.createContentVerifier(original).finish(rawBytes)
   }
 
-  const sharp = getSharp()
-  let meta: Awaited<ReturnType<ReturnType<SharpFactory>["metadata"]>>
-  try {
-    meta = await sharp(rawBytes, { failOn: "error", pages: 1 }).metadata()
-  } catch (cause) {
-    throw new VisionToolkitError(
-      "VISION_DECODE_FAILED",
-      `Failed to decode raster image ${displayName}: ${cause instanceof Error ? cause.message : String(cause)}`,
-      { cause },
-    )
-  }
-  if (meta.format === "svg") {
-    throw new VisionToolkitError(
-      "VISION_UNSUPPORTED_MEDIA",
-      `vision_inspect requires a raster image; ${displayName} is an SVG vector document. Use read to inspect SVG markup.`,
-    )
-  }
-  const orientedWidth = meta.autoOrient?.width ?? meta.width ?? 0
-  const orientedHeight = meta.autoOrient?.height ?? meta.height ?? 0
-  if (orientedWidth <= 0 || orientedHeight <= 0) {
-    throw new VisionToolkitError("VISION_DECODE_FAILED", `Image ${displayName} reported invalid zero dimensions.`)
-  }
-  if (
-    orientedWidth > MAX_VISION_IMAGE_DIMENSION ||
-    orientedHeight > MAX_VISION_IMAGE_DIMENSION ||
-    orientedWidth * orientedHeight > MAX_VISION_IMAGE_PIXELS
-  ) {
-    throw new VisionToolkitError(
-      "VISION_IMAGE_TOO_LARGE",
-      `Image ${displayName} (${orientedWidth}x${orientedHeight}) exceeds vision_inspect safety budget (${MAX_VISION_IMAGE_DIMENSION}px max edge, ${MAX_VISION_IMAGE_PIXELS} max pixels).`,
-    )
-  }
-
-  const pngBuffer = await sharp(rawBytes, { failOn: "error", pages: 1 }).autoOrient().png().toBuffer()
-  ctx.abort.throwIfAborted()
-  const decoded = await decodePNGBuffer(pngBuffer)
-
+  const image = await decodeRasterImage(rawBytes, displayName, output, ctx.abort)
   return {
-    filepath,
+    ...image,
     displayName,
-    format: meta.format ?? "png",
-    hasAlpha: Boolean(meta.hasAlpha),
-    pngBuffer,
-    decoded,
     sourcePayload: fileSource({
       path: filepath,
       title: displayName,
@@ -399,18 +397,18 @@ export class VisionToolkitService {
       )
     }
 
-    const primary = await loadRasterImage(ctx, params.filePath)
+    const primary = await loadRasterImage(ctx, params.filePath, params.action === "inspect" ? "rgba" : "png")
     const projectID = Tool.requireExecutionAuthority(ctx).projectID
 
     if (params.action === "inspect") {
       const maxColors = params.maxColors ?? 8
-      const analysis = analyzeDecodedImage(primary.decoded, maxColors)
+      const analysis = analyzeDecodedImage({ width: primary.width, height: primary.height, data: primary.bytes }, maxColors)
       const payload = {
         action: "inspect" as const,
         file: primary.displayName,
-        width: primary.decoded.width,
-        height: primary.decoded.height,
-        aspectRatio: Number((primary.decoded.width / primary.decoded.height).toFixed(4)),
+        width: primary.width,
+        height: primary.height,
+        aspectRatio: Number((primary.width / primary.height).toFixed(4)),
         format: primary.format,
         hasAlpha: primary.hasAlpha,
         opaqueRatio: analysis.opaqueRatio,
@@ -421,7 +419,7 @@ export class VisionToolkitService {
         palette: analysis.palette,
       }
       return {
-        title: `Inspect image ${primary.displayName} (${primary.decoded.width}x${primary.decoded.height})`,
+        title: `Inspect image ${primary.displayName} (${primary.width}x${primary.height})`,
         output: JSON.stringify(payload, null, 2),
         metadata: payload,
         sources: [primary.sourcePayload],
@@ -430,8 +428,8 @@ export class VisionToolkitService {
 
     if (params.action === "grid") {
       const divisions = params.gridDivisions ?? 10
-      const svg = buildCoordinateGridSvg(primary.decoded.width, primary.decoded.height, divisions)
-      const griddedBuffer = await getSharp()(primary.pngBuffer, { failOn: "error" })
+      const svg = buildCoordinateGridSvg(primary.width, primary.height, divisions)
+      const griddedBuffer = await getSharp()(primary.bytes, { failOn: "error" })
         .composite([{ input: Buffer.from(svg), top: 0, left: 0 }])
         .png()
         .toBuffer()
@@ -442,12 +440,12 @@ export class VisionToolkitService {
       const payload = {
         action: "grid" as const,
         file: primary.displayName,
-        width: primary.decoded.width,
-        height: primary.decoded.height,
+        width: primary.width,
+        height: primary.height,
         gridDivisions: divisions,
         normalizedStep: Number((1000 / divisions).toFixed(2)),
-        pixelStepX: Number((primary.decoded.width / divisions).toFixed(2)),
-        pixelStepY: Number((primary.decoded.height / divisions).toFixed(2)),
+        pixelStepX: Number((primary.width / divisions).toFixed(2)),
+        pixelStepY: Number((primary.height / divisions).toFixed(2)),
         gridImageUrl: stored.url,
         usageHint:
           "Top/left labels are 0..1000 normalized coordinates directly usable in read({ filePath, imageRegion: { x1, y1, x2, y2, zoom } }); bottom/right labels are oriented pixels.",
@@ -461,11 +459,11 @@ export class VisionToolkitService {
       }
     }
 
-    const candidate = await loadRasterImage(ctx, params.comparePath!)
+    const candidate = await loadRasterImage(ctx, params.comparePath!, "png")
     const threshold = params.threshold ?? 0.1
     const report = await evaluateVisual({
-      originalImage: `data:image/png;base64,${primary.pngBuffer.toString("base64")}`,
-      renderedImage: `data:image/png;base64,${candidate.pngBuffer.toString("base64")}`,
+      originalImage: `data:image/png;base64,${primary.bytes.toString("base64")}`,
+      renderedImage: `data:image/png;base64,${candidate.bytes.toString("base64")}`,
       threshold,
     })
     ctx.abort.throwIfAborted()
@@ -484,13 +482,13 @@ export class VisionToolkitService {
       action: "diff" as const,
       baseline: {
         file: primary.displayName,
-        width: primary.decoded.width,
-        height: primary.decoded.height,
+        width: primary.width,
+        height: primary.height,
       },
       candidate: {
         file: candidate.displayName,
-        width: candidate.decoded.width,
-        height: candidate.decoded.height,
+        width: candidate.width,
+        height: candidate.height,
       },
       dimensionsMatch: report.dimensionsMatch,
       comparisonDimensions: report.comparisonDimensions,
