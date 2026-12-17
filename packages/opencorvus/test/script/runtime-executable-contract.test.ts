@@ -48,7 +48,7 @@ test("both standalone launchers embed the script, lookup and comparison workers"
   })
 })
 
-test.each(["cli", "overlay-server"] as const)("standalone %s resolves a system executable and runs a comparison", async flavor => {
+test.each(["cli", "overlay-server"] as const)("standalone %s runs lookup, comparison and isolated script workers", async flavor => {
   const root = path.resolve(import.meta.dir, "../..")
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-worker-"))
   const windows = process.platform === "win32"
@@ -67,12 +67,31 @@ test.each(["cli", "overlay-server"] as const)("standalone %s resolves a system e
           build.onLoad({ filter: /[\\/]src[\\/](overlay-)?launcher\.ts$/ }, () => ({
             loader: "ts",
             contents: `
+              import { Worker } from "node:worker_threads"
+              import { workerURL } from "./runtime/compiled-binary"
+              import { compiledScriptModule } from "./tool/run-script-module"
               import { whichAsync } from "./util/which"
               import { withVisualComparison } from "./browser-preview/visual/evaluate"
               const found = await whichAsync(${JSON.stringify(program)})
               const sample = { width: 2, height: 3, data: Buffer.alloc(24, 255) }
               const report = await withVisualComparison(undefined, compare => compare({ originalImage: sample, renderedImage: sample }))
-              console.log(JSON.stringify([found.toLowerCase(), report.ssimScore, report.diffImage.data.length]))
+              const wasmModule = await compiledScriptModule()
+              const scripts = await Promise.all(["read", "vision_inspect"].map(name => new Promise((resolve, reject) => {
+                const thread = new Worker(workerURL("script"), {
+                  workerData: {
+                    wasmModule, deadlineAt: Date.now() + 30_000, availableTools: [{ name, source: "builtin" }],
+                    code: "globalThis.round = (globalThis.round ?? 0) + 1; return [round, tools.available()[0].name]",
+                  },
+                })
+                let outcome
+                thread.on("message", m => { if (m.kind === "outcome") outcome = m.outcome })
+                thread.once("error", reject)
+                thread.once("exit", code => {
+                  if (code === 0 && outcome?.kind === "json") resolve(JSON.parse(outcome.raw))
+                  else reject(new Error(JSON.stringify({ code, outcome })))
+                })
+              })))
+              console.log(JSON.stringify([found.toLowerCase(), report.ssimScore, report.diffImage.data.length, scripts]))
             `,
           }))
         },
@@ -88,7 +107,7 @@ test.each(["cli", "overlay-server"] as const)("standalone %s resolves a system e
       probe.exited, new Response(probe.stdout).text(), new Response(probe.stderr).text(),
     ])
     expect(code, stderr).toBe(0)
-    expect(JSON.parse(stdout)).toEqual([path.join(system, program).toLowerCase(), 1, 24])
+    expect(JSON.parse(stdout)).toEqual([path.join(system, program).toLowerCase(), 1, 24, [[1, "read"], [1, "vision_inspect"]]])
   } finally {
     await fs.rm(directory, { recursive: true, force: true })
   }

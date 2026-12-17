@@ -84,10 +84,13 @@ Zod cause 返回。执行仍使用 schema 解析后的值，原 Tool request、�
 
 `run_script` 的 JavaScript/TypeScript 正文通过纯 JS TypeScript 擦除（`sucrase`）编译后，
 在每次调用独占的 `node:worker_threads` 线程内运行纯内存 QuickJS WebAssembly 沙箱（`quickjs-emscripten-core` +
-`@jitl/quickjs-singlefile-cjs-release-sync`）中执行，在 Windows、macOS 与 Linux 上保持
+`@jitl/quickjs-wasmfile-release-sync`）中执行，在 Windows、macOS 与 Linux 上保持
 一致的最小能力隔离：沙箱内不暴露文件系统、子进程、环境变量、网络或模块加载器，仅注入
 冻结的动态 `tools`、冻结的 `console`、有界 `setTimeout`/`clearTimeout` 以及零 I/O 纯内存标准工具类（`URL`、`URLSearchParams`、`TextEncoder`、`TextDecoder`、`atob`、`btoa`），并受 64 MiB 内存上限、1 MiB 栈上限与 `setInterruptHandler`
-CPU 中断保护。`run_script` 采用显式双模式契约：
+CPU 中断保护。两个独立启动器均在编译时嵌入同一份运行时二进制资源。宿主首次调用时
+并行准备工具声明和编译该资源，后续请求只共享无状态的 `WebAssembly.Module`。
+每次调用新建独立线程、线性内存、虚拟机和工具绑定，初始化计入原有绝对期限。
+`run_script` 采用显式双模式契约：
 - **默认纯观察模式（`allow_mutations` 省略或为 `false`）**。只读脚本保持 `isWorkspaceReadOnlyBuiltin === true`，免除前置 Git 快照和额外确认。仅桥接当前执行面允许的只读内置工具、双模式工具的只读动作、已激活且显式声明 `annotations.readOnlyHint === true` 的只读 MCP 工具与只读扩展工具。
 - 内置工具的脚本访问级别以 `tool-manifest.ts` 的 `ptcAccess` 为准。执行面提供 `run_script` 时，面向模型的内置工具定义标明仅可顶层调用和脚本内需要 `allow_mutations: true` 的例外，并按最终描述计入工具预算。加载技能以及产生顶层来源回执的 `artifact_search`、`artifact_read` 保持直接调用。
 - **显式受控变更模式（`allow_mutations: true`）**：对标完整 PTC（Programmatic Tool Calling，程序化工具调用）编排，`isWorkspaceReadOnlyBuiltin` 返回 `false` 并作为序列化本地写工具自动触发按需前置 Git `Snapshot.track()`，在当前 `ToolExecutionSurface` 已授权边界内额外解锁 `apply_patch`、`edit`、`write`、`todo` 写入、`memory` 写入、浏览器交互（`browser_session` 全动作、`browser_act`、`browser_eval`）、桌面交互（`computer_session` 全动作、`computer_act`）、工作产物构建与校验（`work_artifact_author`、`work_artifact_validate`）以及已激活的非只读 MCP 工具与 ExtensionHost 扩展工具（只读调用在脚本内可并发扇出，写操作按调用序 FIFO（First-In, First-Out，先进先出）串行提交，且每次桥接调用均逐一穿过 `executionSurface` 角色能力校验、`PermissionAuthority.authorizeAndExecute`、`Sandbox.assertFileWriteAllowed` 与前后置插件钩子，只读子代理无法借此越权）。

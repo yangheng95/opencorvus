@@ -1,10 +1,9 @@
-import releaseVariant from "@jitl/quickjs-singlefile-cjs-release-sync"
+import releaseVariant from "@jitl/quickjs-wasmfile-release-sync"
 import {
   newQuickJSWASMModuleFromVariant,
   newVariant,
   type QuickJSContext,
   type QuickJSHandle,
-  type QuickJSWASMModule,
 } from "quickjs-emscripten-core"
 import { transform as transformTypeScript } from "sucrase"
 import { parentPort, workerData } from "node:worker_threads"
@@ -38,25 +37,16 @@ function invokeHost(id: number, tool: string, argsJson: string): Promise<string>
   })
 }
 
-let quickJSModulePromise: Promise<QuickJSWASMModule> | undefined
-
-function getQuickJSModule(): Promise<QuickJSWASMModule> {
-  if (!quickJSModulePromise) {
-    // Fixed initial === maximum linear WebAssembly.Memory (64 MiB virtual pages, demand-paged by the OS):
-    // 1. Enforces a real hard ceiling against cumulative multi-chunk allocations (since Emscripten lacks malloc_usable_size);
-    // 2. Prevents mid-execution memory.grow(), avoiding QuickJS Emscripten GC teardown assertions on growth.
-    const boundedVariant = newVariant(releaseVariant, {
-      wasmMemory: new WebAssembly.Memory({
-        initial: SANDBOX_WASM_MEMORY_PAGES,
-        maximum: SANDBOX_WASM_MEMORY_PAGES,
-      }),
-    })
-    quickJSModulePromise = newQuickJSWASMModuleFromVariant(boundedVariant).catch((error) => {
-      quickJSModulePromise = undefined
-      throw error
-    })
-  }
-  return quickJSModulePromise
+function instantiateQuickJS(wasmModule: WebAssembly.Module) {
+  // Fixed, private memory enforces the cumulative ceiling and prevents
+  // memory growth during execution and garbage collection.
+  return newQuickJSWASMModuleFromVariant(newVariant(releaseVariant, {
+    wasmModule,
+    wasmMemory: new WebAssembly.Memory({
+      initial: SANDBOX_WASM_MEMORY_PAGES,
+      maximum: SANDBOX_WASM_MEMORY_PAGES,
+    }),
+  }))
 }
 
 function compileSandboxUserFunction(userCode: string): string {
@@ -1014,7 +1004,7 @@ function dumpQuickJSError(vm: QuickJSContext, errorHandle: QuickJSHandle): strin
 
 async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
   const compiledUserFn = compileSandboxUserFunction(input.code)
-  const QuickJS = await getQuickJSModule()
+  const QuickJS = await instantiateQuickJS(input.wasmModule)
 
   let timedOut = false
   let disposed = false

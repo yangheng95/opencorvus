@@ -19,6 +19,7 @@ export type SandboxOutcome =
   | { kind: "timeout" }
 
 export type ScriptInput = {
+  wasmModule: WebAssembly.Module
   code: string
   deadlineAt: number
   availableTools: readonly PtcToolDescriptor[]

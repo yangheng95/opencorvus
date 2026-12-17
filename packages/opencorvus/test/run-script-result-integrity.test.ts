@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import sharp from "sharp"
+import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
 import { Memory } from "@/memory"
 import { Instance } from "@/project/instance"
@@ -13,6 +14,7 @@ import { createToolExecutionSurface, visibleExecutionToolIDs } from "@/tool/exec
 import { platformToolRef } from "./fixture/capability-occurrence"
 import { ReadTool } from "@/tool/read"
 import { describeUnboundScriptTool, RunScriptTool } from "@/tool/run-script"
+import { compiledScriptModule } from "@/tool/run-script-module"
 import { TodoTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
 import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
@@ -26,9 +28,11 @@ async function inProject(check: (tool: Awaited<ReturnType<typeof RunScriptTool.i
     await check(await RunScriptTool.init(), {
       sessionID: session.id, messageID: Identifier.ascending("message"), callID: Identifier.ascending("call"),
       agent: "coding", abort: new AbortController().signal, messages: [], metadata: async () => {},
-      executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+      executionAuthority: await resolveSessionExecutionAuthority({
+        sessionID: session.id, projectID: Instance.project.id, expected: { kind: "conversation" },
+      }),
       executionSurface: Tool.executionSurface(["read", "run_script"], []),
-    } as Tool.Context)
+    })
   } })
 }
 
@@ -106,7 +110,7 @@ test("script tools consume the active provider's root union arguments before cla
 
 test("script completion delivers scoped rules in host call order after saving the script's original result", async () => {
   await inProject(async (tool, ctx) => {
-    const paths = []
+    const paths: string[] = []
     for (const dir of ["west", "east"]) {
       const folder = path.join(Instance.directory, dir)
       await fs.mkdir(folder)
@@ -320,6 +324,22 @@ test("returns the explicit successful empty-result contract", async () => {
     expect(result.metadata).toMatchObject({ rpcCalls: 0, hasResult: true, truncated: false })
   })
 })
+
+test("parallel and subsequent scripts share compiled instructions and own fresh runtime state", async () => {
+  await inProject(async (tool, ctx) => {
+    const [a, b] = await Promise.all([compiledScriptModule(), compiledScriptModule()])
+    expect(a).toBeInstanceOf(WebAssembly.Module)
+    expect(b).toBe(a)
+    const run = async (id: number) => {
+      const result = await tool.execute({
+        code: `globalThis.visits = (globalThis.visits ?? 0) + 1; return [${id}, globalThis.visits, Object.keys(tools)]`,
+      }, { ...ctx, callID: Identifier.ascending("call") })
+      return result.output
+    }
+    const results = [...await Promise.all([run(1), run(2)]), await run(3)]
+    expect(results).toEqual([1, 2, 3].map(id => `Result:\n${JSON.stringify([id, 1, ["read"]], null, 2)}`))
+  })
+}, 60_000)
 
 test("executes the declared TypeScript body through the QuickJS runtime", async () => {
   await inProject(async (tool, ctx) => {

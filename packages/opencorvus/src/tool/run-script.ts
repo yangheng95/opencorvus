@@ -24,6 +24,8 @@ import { getBuiltinToolManifest } from "./tool-manifest"
 import { LIVE_PROGRESS_MIN_INTERVAL_MS, liveOutputPreview } from "./live-metadata-sink"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { safeStringify } from "@/util/log-safety"
+import { joinAll } from "@/util/queue"
+import { compiledScriptModule } from "./run-script-module"
 
 import {
   MAX_RPC_CALLS,
@@ -314,7 +316,10 @@ export const RunScriptTool = Tool.define("run_script", {
       : "PTC script aborted"
     if (deadline.signal.aborted) throw new Error(failureText(interruption()))
     const allowMutations = params.allow_mutations === true
-    const { bindings, availableTools } = await scriptBindings(ctx, allowMutations)
+    const [{ bindings, availableTools }, wasmModule] = await joinAll([
+      scriptBindings(ctx, allowMutations),
+      compiledScriptModule(),
+    ])
     const logs = createBoundedLogBuffer()
     const stderrLogs = createBoundedLogBuffer()
     const pendingHostRpcs = new Set<Promise<void>>()
@@ -365,9 +370,10 @@ export const RunScriptTool = Tool.define("run_script", {
       if (wait <= 0) publishProgress()
       else pendingProgress = setTimeout(publishProgress, wait)
     }
-    if (deadline.signal.aborted) throw new Error(failureText(interruption()))
+    if (deadline.refresh().aborted) throw new Error(failureText(interruption()))
     const worker = new Worker(workerURL("script"), {
       workerData: {
+        wasmModule,
         code: params.code,
         deadlineAt: deadline.deadlineAt,
         availableTools,
