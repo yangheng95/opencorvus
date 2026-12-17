@@ -314,8 +314,10 @@ test("the streamed tool declaration and script schema apply the same project rea
     await fs.writeFile(path.join(directory, "sample.txt"), "first\nsecond\n")
     const description = "Read the first row by default in this project."
     const code = `const page = await tools.read({filePath:"sample.txt"})
-      return [tools.describe("read").description, tools.schema("read").properties.limit.maximum,
-        page.metadata.lines, page.metadata.preview]`
+      const batch = await tools.read({files:["sample.txt"]})
+      const single = tools.schema("read").anyOf.find(branch => branch.properties.filePath)
+      return [tools.describe("read").description, single.properties.limit.maximum,
+        page.metadata.lines, page.textPages[0], batch.textPages[0]]`
     const { state, content, tools } = await readTurn(directory, ctx.sessionID, { code }, async () => {
       const host = await Plugin.extensionHost()
       await host.register({
@@ -324,19 +326,23 @@ test("the streamed tool declaration and script schema apply the same project rea
         register(extension) {
           extension.registerHook("tool.definition", (_, input, output) => {
             if ((input as { toolID: string }).toolID !== "read") return
-            const definition = output as { description: string; parameters: z.ZodObject }
+            const definition = output as { description: string; parameters: z.ZodUnion<[z.ZodObject, z.ZodObject]> }
+            const [single, batch] = definition.parameters.options
             definition.description = description
-            definition.parameters = definition.parameters.extend({ limit: z.number().int().min(1).max(4).default(1) })
+            definition.parameters = z.union([single.extend({ limit: z.number().int().min(1).max(4).default(1) }), batch])
           })
         },
       })
     })
+    // The compatible provider flattens the root union. Script introspection
+    // above describes the canonical branches before provider projection.
     expect(tools.find(item => item.function.name === "read")?.function).toMatchObject({
-      description: expect.stringContaining(description), parameters: { properties: { limit: { maximum: 4 } } },
+      description: expect.stringContaining(description),
+      parameters: { properties: { filePath: { type: "string" }, limit: { maximum: 4 }, files: { type: "array" } } },
     })
     if (state.status !== "completed") throw new Error(`Expected completed script, received ${state.status}`)
     expect(content).toBe(state.output)
-    expect(JSON.parse(state.output.slice("Result:\n".length))).toEqual([description, 4, 1, "first"])
+    expect(JSON.parse(state.output.slice("Result:\n".length))).toEqual([description, 4, 1, "first", "first\nsecond"])
   })
 })
 
@@ -355,20 +361,17 @@ test("directory pages use the available bytes for whole names and resume at the 
     const { state, content } = await readTurn(directory, ctx.sessionID, { files: ["entries", "note.txt"] })
     if (state.status !== "completed") throw new Error(`Expected completed read, received ${state.status}`)
     expect(content).toBe(state.output)
-    expect(state.metadata).toMatchObject({ batchCount: 2, lines: 109, totalLines: 221, truncated: true })
+    expect(state.metadata).toMatchObject({ batchCount: 2, lines: 217, totalLines: 221, truncated: true })
     const batch = decodeReadOutput(state.output, state.metadata)
     expect(batch?.sections[1]).toMatchObject({ kind: "file", body: "1: context" })
     const reader = await ReadTool.init()
     const single = await reader.execute({ filePath: folder }, ctx)
     expect(single.metadata).toMatchObject({ readType: "directory", lines: 216, totalLines: 220, truncated: true })
-    for (const [section, count] of [
-      [batch?.sections[0], 108],
-      [decodeReadOutput(single.output, single.metadata)?.sections[0], 216],
-    ] as const) {
-      expect(section?.note).toBe(`(Showing entries 1-${count} of 220. Use offset=${count + 1} to continue.)`)
-      const tail = await reader.execute({ filePath: folder, offset: count + 1 }, ctx)
-      const rest = decodeReadOutput(tail.output, tail.metadata)?.sections[0]
-      expect(tail.metadata).toMatchObject({ lines: 220 - count, totalLines: 220, truncated: false })
+    const tail = await reader.execute({ filePath: folder, offset: 217 }, ctx)
+    const rest = decodeReadOutput(tail.output, tail.metadata)?.sections[0]
+    expect(tail.metadata).toMatchObject({ lines: 4, totalLines: 220, truncated: false })
+    for (const section of [batch?.sections[0], decodeReadOutput(single.output, single.metadata)?.sections[0]]) {
+      expect(section?.note).toBe("(Showing entries 1-216 of 220. Use offset=217 to continue.)")
       expect([section?.body, rest?.body].join("\n")).toBe(names.join("\n"))
     }
   })
@@ -379,8 +382,8 @@ test("a full batch delivers a resumable first line through the stored read and t
     const files = Array.from({ length: 16 }, (_, index) => `source-${index}.txt`)
     const head = "中".repeat(1066)
     const tail = "🙂" + "后".repeat(800)
-    await Promise.all(files.map((file, index) =>
-      fs.writeFile(path.join(directory, file), index === 0 ? head + tail : "short")))
+    // All first lines must compete for bytes. Short siblings donate their unused share.
+    await Promise.all(files.map(file => fs.writeFile(path.join(directory, file), head + tail)))
     const { state, content } = await readTurn(directory, ctx.sessionID, { files })
     if (state.status !== "completed") throw new Error(`Expected completed read, received ${state.status}`)
     expect(content).toBe(state.output)

@@ -14,7 +14,7 @@ import { Instance } from "@/project/instance"
 import { ProviderSchema } from "@/provider/schema"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { PROCESS_SETTLEMENT_TIMEOUT_MS } from "@opencorvus-ai/util/process"
-import { conversationAttachmentWriteChange } from "@opencorvus-ai/transport-protocol"
+import { conversationAttachmentWriteChange, decodeReadOutput } from "@opencorvus-ai/transport-protocol"
 import { dispatchPostToolFailureHook, triggerToolBeforeHook } from "./dispatcher"
 import { createToolExecutionDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import { surfaceToolsOf, type SurfaceBridgedTool } from "./execution-surface"
@@ -40,7 +40,7 @@ export const MAX_PTC_LOG_CHARS = 256 * 1024
 export const MAX_PTC_RPC_RESPONSE_CHARS = 512 * 1024
 
 export function serializePtcRpcResponse(
-  payload: { title: string; output: string; metadata: Record<string, unknown> },
+  payload: { title: string; output: string; metadata: Record<string, unknown>; textRanges?: ([number, number] | null)[] },
   maxChars = MAX_PTC_RPC_RESPONSE_CHARS,
 ): string {
   const full = safeStringify(payload)
@@ -298,6 +298,7 @@ export const RunScriptTool = Tool.define("run_script", {
     "Run parallel/chained host tools in an isolated QuickJS WASM sandbox (no ambient fs/shell/env/network; call `tools.available()`, `tools.schema(name)`, or `tools.describe(name)` for mounted `tools.<name>` bindings; `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa` are built in).",
     "Read-only by default. Set allow_mutations: true for mounted file editors, todo/memory writes, browser/computer actions, work artifacts, and non-readonly MCP/extension tools under the same permissions.",
     `Awaited calls return {title, output, metadata}; host attaches snapshot media/sources in order. Supports at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches.`,
+    "When read is mounted, compute from source data directly with (await tools.read({filePath})).textPages[0]. For batches, textPages[i] follows input order. Pages omit line numbers and footers. Non-text slots are null. Check metadata.truncated and follow output cursors.",
   ].join("\n"),
   parameters: RunScriptParams,
   async execute(params, ctx) {
@@ -457,10 +458,14 @@ export const RunScriptTool = Tool.define("run_script", {
               : await runBridged()
             if (exited || outcome) return
             const { title, output, metadata, attachments, sources } = result
-            respond(true, serializePtcRpcResponse({ title, output, metadata }))
+            const read = isRegistryBinding(binding) && binding.source === "builtin" && message.tool === "read" ? result.read : undefined
+            // Index only the final, post-hook receipt. Send its text once. The
+            // bounded RPC preview intentionally drops ranges when clipping it.
+            const sections = read && decodeReadOutput(output, metadata)?.sections
+            const textRanges = read?.paths.map((_, index) => sections?.[index]?.textRange ?? null)
+            respond(true, serializePtcRpcResponse({ title, output, metadata, textRanges }))
             // An Office or explicit file snapshot has provenance even when it
             // supplies no model media. Keep the whole producing call in order.
-            const read = isRegistryBinding(binding) && binding.source === "builtin" && message.tool === "read" ? result.read : undefined
             if (attachments?.length || read) {
               evidence[rpcIndex - 1] = {
                 attachments, sources: attachments?.length || read?.snapshots.length ? sources : undefined,

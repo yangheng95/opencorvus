@@ -137,6 +137,8 @@ export type ReadOutputSection = {
   kind: "file" | "directory" | "binary" | "missing"
   body: string
   note?: string
+  /** Half-open UTF-16 range of the numbered file body in the original receipt. */
+  textRange?: [number, number]
 }
 
 /** Decode a whole read receipt or leave it intact. File text is numbered, so
@@ -157,10 +159,13 @@ export function decodeReadOutput(output: string, metadata: Record<string, unknow
   const blocks = page.split(/\n\n(?=<path>)/)
   if (blocks.length !== (metadata.batchCount ?? 1)) return
   const sections: ReadOutputSection[] = []
+  let blockStart = 0
   for (const block of blocks) {
     const header = /^<path>(.+)<\/path>\n<type>(file|directory|binary|missing)<\/type>\n/.exec(block)
     if (!header) return
     const [, path, kind] = header
+    const contentStart = blockStart + header[0].length
+    blockStart += block.length + 2 // Two line feeds separate adjacent blocks.
     const content = block.slice(header[0].length)
     if (kind === "binary" || kind === "missing") {
       sections.push({ path, kind, body: content })
@@ -176,7 +181,12 @@ export function decodeReadOutput(output: string, metadata: Record<string, unknow
     if (boundary < 0) return
     const note = inner.slice(boundary + 2)
     if (!note.startsWith("(") || !note.endsWith(")") || note.includes("\n")) return
-    sections.push({ path, kind, body: inner.slice(0, boundary), note })
+    const section: ReadOutputSection = { path, kind, body: inner.slice(0, boundary), note }
+    if (kind === "file") {
+      const start = contentStart + open.length
+      section.textRange = [start, start + boundary]
+    }
+    sections.push(section)
   }
   return { sections, reminder }
 }

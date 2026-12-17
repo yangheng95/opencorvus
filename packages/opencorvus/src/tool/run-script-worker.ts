@@ -925,7 +925,21 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
     __pendingRpcs.delete(id);
     if (ok) {
       try {
-        entry.resolve(JSON.parse(payload));
+        const result = JSON.parse(payload);
+        if (Array.isArray(result.textRanges)) {
+          const { output, textRanges } = result;
+          delete result.textRanges;
+          // Keep the ordinary receipt small when a script returns it directly.
+          // Strip one producer prefix per LF, preserving user whitespace and digits.
+          let pages;
+          Object.defineProperty(result, "textPages", {
+            get() {
+              return pages ??= textRanges.map(range => range &&
+                output.slice(range[0], range[1]).replace(/(^|\\n)\\d+: /g, "$1"));
+            }
+          });
+        }
+        entry.resolve(result);
       } catch (err) {
         entry.reject(new Error("Failed to decode host tool response: " + __formatError(err)));
       }

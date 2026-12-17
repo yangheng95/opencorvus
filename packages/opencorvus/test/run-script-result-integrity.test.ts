@@ -147,6 +147,49 @@ test("a failed script leaves scoped instructions available for a same-message re
   })
 }, 30_000)
 
+test("script text pages keep file content and input positions across mixed reads", async () => {
+  await inProject(async (tool, ctx) => {
+    const dir = Instance.directory
+    const lines = ["起点 🛤️", "12:  保留行号样内容", "", "  </content>", "(End of file - total 1 lines)", "末行 "]
+    await fs.writeFile(path.join(dir, "rows.txt"), lines.join("\r\n"))
+    await fs.writeFile(path.join(dir, "prices.json"), '[\n  {"paid":7},\n  {"paid":8}\n]\n')
+    await fs.writeFile(path.join(dir, "empty.txt"), "")
+    await fs.mkdir(path.join(dir, "docs"))
+    await fs.copyFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons/128x128.png"), path.join(dir, "map.png"))
+    const result = await tool.execute({
+      code: `const [a, b] = await Promise.all([
+        tools.read({filePath:"prices.json"}),
+        tools.call("read", {files:["rows.txt", "map.png", "missing.txt", "docs",
+          {filePath:"rows.txt", offset:2, limit:3}, "empty.txt", {filePath:"rows.txt", offset:2, column:6, limit:1}]})
+      ])
+      const [base, detour] = JSON.parse(a.textPages[0])
+      return {delta:detour.paid-base.paid, fields:Object.keys(a).sort(), pages:b.textPages, partial:b.metadata.truncated}`,
+    }, ctx)
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual({
+      delta: 1, fields: ["metadata", "output", "title"], partial: true,
+      pages: [lines.join("\n"), null, null, null, lines.slice(1, 4).join("\n"), "", lines[1]!.slice(5)],
+    })
+    expect(result.metadata).toMatchObject({ rpcCalls: 2, snapshots: [{ index: 2, attachmentIndex: 0 }] })
+    expect(result.attachments?.map(file => file.filename)).toEqual(["map.png"])
+  })
+}, 30_000)
+
+test("script text pages join at the actual column boundary of a long JSON record", async () => {
+  await inProject(async (tool, ctx) => {
+    const filePath = "record.json"
+    // The first 2,000-unit window would split a surrogate pair.
+    const label = "格".repeat(1999 - '{"label":"'.length) + "🧭\u202812: 南"
+    await fs.writeFile(path.join(Instance.directory, filePath), JSON.stringify({ label, amounts: [24, 28] }))
+    const result = await tool.execute({
+      code: `const first = await tools.read({filePath:"record.json"})
+      const tail = await tools.read({filePath:"record.json", column:first.metadata.endColumn + 1})
+      const record = JSON.parse(first.textPages[0] + tail.textPages[0])
+      return [first.metadata.endColumn, tail.metadata.startColumn, record.label, record.amounts[1] - record.amounts[0]]`,
+    }, ctx)
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([1999, 2000, label, 4])
+  })
+}, 30_000)
+
 test("script snapshots keep original source order across Office, text and strict paged batch reads", async () => {
   await inProject(async (tool, ctx) => {
     const workbook = await fs.readFile(path.join(import.meta.dir, "fixture/work-artifact/source-dates-1904.xlsx"))
@@ -161,7 +204,8 @@ test("script snapshots keep original source order across Office, text and strict
         tools.read({operation: {files: ["汇总.xlsx", {filePath: "rows.txt", imageRegion: null, offset: 2, column: null, limit: 1}]}})
       ])
       const originals = [office.metadata.source, note.metadata.source, batch.metadata.snapshots[0].source]
-      return {files: originals.map(({filename, size}) => [filename, size]), page: batch.output}`,
+      return {files: originals.map(({filename, size}) => [filename, size]), page: batch.output,
+        pages: [office.textPages, note.textPages, batch.textPages]}`,
     }, {
       ...ctx,
       extra: { model: { id: "gpt-6.2-sol", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" } } },
@@ -174,6 +218,7 @@ test("script snapshots keep original source order across Office, text and strict
     ])
     expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual({
       files: [["原始.xlsx", workbook.length], ["note.txt", 6], ["汇总.xlsx", workbook.length]],
+      pages: [[null], [null], [null, "B"]],
       page: expect.stringContaining("<content>\n2: B\n\n(Showing lines 2-2 of 3. Use offset=3 to continue.)"),
     })
     expect(result.sources?.map((item) => item.type === "source-file" && item.path)).toEqual(paths)
