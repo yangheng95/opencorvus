@@ -34,51 +34,13 @@ export interface DecisionEntry {
   timeCreated: number
 }
 
-interface DecisionLogWriter {
+export interface DecisionLog {
   /** Append a decision entry. Safe to call concurrently. */
   append(entry: { goalID?: string; phase: string; key: string; value: string; reason: string }): void
-}
-
-interface DecisionLogReader {
   /** Read all decisions for this task, ordered by creation time. */
   read(): DecisionEntry[]
-  /** Read all decisions for a specific phase (e.g., "architect", "requirements"). */
-  readByPhase(phase: string): DecisionEntry[]
-  /**
-   * Read decisions for a specific phase that are either Task-wide
-   * (goalID null) or attached to the exact Delivery Slice revision ID.
-   * The ID narrows evidence subjects; it does not create a per-Goal worker.
-   */
-  readByPhaseAndGoal(phase: string, goalID: string): DecisionEntry[]
-  /** Read the latest decision for a specific key. */
-  readByKey(key: string): DecisionEntry | undefined
   /** Chronological decision summary for the architect. */
   toPromptSection(): string
-  /**
-   * Format all decisions for a specific phase as a text block for prompt
-   * injection. Includes both Task-wide entries and Delivery Slice entries
-   * under that phase so task-level reviewers can see the full contract
-   * surface without reimplementing decision-log formatting.
-   */
-  phasePromptSection(phase: string, heading: string, options?: { limit?: number; valueCap?: number }): string
-  /**
-   * Format decisions for a specific phase, scoped to entries that are
-   * either Task-wide (no goalID) or attached to an exact Slice revision ID.
-   * Subject-scoped workers use this so each prompt carries only decisions
-   * relevant to that contract revision.
-   * Returns "" when no entries match.
-   *
-   * `limit` caps entry count (latest-wins when exceeded); `valueCap`
-   * caps each entry's value body so a single long LLM-written decision
-   * cannot inflate the prompt. Both have conservative defaults so hot
-   * callers stay bounded even without explicit tuning.
-   */
-  phasePromptSectionForGoal(
-    phase: string,
-    goalID: string,
-    heading: string,
-    options?: { limit?: number; valueCap?: number },
-  ): string
   /**
    * Render the COMPLETE decision log as a phase-sectioned markdown document —
    * no value cap, no entry limit, every field (key/value/reason/goal/time).
@@ -90,8 +52,6 @@ interface DecisionLogReader {
    */
   toFullDocument(): string
 }
-
-export type DecisionLog = DecisionLogWriter & DecisionLogReader
 
 export function deleteDecisionLogsForTasks(taskIDs: string[], db?: Database.TxOrDb): void {
   if (taskIDs.length === 0) return
@@ -140,14 +100,6 @@ export function renderDecisionLine(entry: DecisionEntry, valueCap = Number.POSIT
   return `- **${entry.key}**: ${value}${reason ? ` (${reason})` : ""}${entry.goalID ? ` [goal:${entry.goalID.slice(-8)}]` : ""}`
 }
 
-/**
- * Default entry-count cap for `phasePromptSectionForGoal`. Architect
- * sometimes writes one contract per interface — a busy multi-goal task
- * can land 20+ architect entries for a single goal. We keep the latest
- * 15 by default so planner / runner prompts stay bounded.
- */
-const DEFAULT_PHASE_ENTRY_LIMIT = 15
-
 function capEntryValue(value: string, cap: number): string {
   const safeValue = redactInlinePayloads(value)
   const renderedIR = renderContractIRValue(safeValue)
@@ -168,26 +120,6 @@ function renderContractIRValue(value: string): string | undefined {
   } catch {
     return undefined
   }
-}
-
-function formatPromptSectionEntries(
-  entries: DecisionEntry[],
-  heading: string,
-  options?: { limit?: number; valueCap?: number },
-): string {
-  if (entries.length === 0) return ""
-  const limit = options?.limit ?? DEFAULT_PHASE_ENTRY_LIMIT
-  const shown = entries.length > limit ? entries.slice(entries.length - limit) : entries
-  const omitted = entries.length - shown.length
-  const valueCap = options?.valueCap ?? DEFAULT_ENTRY_VALUE_CAP
-  const lines = shown.map((e) => {
-    const value = capEntryValue(e.value, valueCap)
-    const reason = redactInlinePayloads(e.reason)
-    return `### ${e.key}\n${value}${reason ? `\n_Why: ${reason}_` : ""}${e.goalID ? ` [goal:${e.goalID.slice(-8)}]` : ""}`
-  })
-  const count =
-    omitted > 0 ? `latest ${shown.length} of ${entries.length}; ${omitted} older omitted` : `${shown.length} entries`
-  return `## ${heading} (${count})\n\n${lines.join("\n\n")}`
 }
 
 /**
@@ -230,64 +162,11 @@ export function createDecisionLog(taskID: string): DecisionLog {
       ).map(rowToEntry)
     },
 
-    readByPhase(phase: string): DecisionEntry[] {
-      return Database.use((db) =>
-        db
-          .select()
-          .from(DecisionLogTable)
-          .where(and(eq(DecisionLogTable.task_id, taskID), eq(DecisionLogTable.phase, phase)))
-          .orderBy(DecisionLogTable.time_created, DecisionLogTable.id)
-          .all(),
-      ).map(rowToEntry)
-    },
-
-    readByPhaseAndGoal(phase: string, goalID: string): DecisionEntry[] {
-      // SQL goal_id IS NULL covers Task-wide entries; equality covers entries
-      // attached to this exact Delivery Slice revision. Other Slice subjects
-      // are excluded to keep the evidence projection narrow, not to create a
-      // separate execution lifecycle.
-      return Database.use((db) =>
-        db
-          .select()
-          .from(DecisionLogTable)
-          .where(and(eq(DecisionLogTable.task_id, taskID), eq(DecisionLogTable.phase, phase)))
-          .orderBy(DecisionLogTable.time_created, DecisionLogTable.id)
-          .all(),
-      )
-        .filter((row) => row.goal_id === null || row.goal_id === goalID)
-        .map(rowToEntry)
-    },
-
-    readByKey(key: string): DecisionEntry | undefined {
-      const row = Database.use((db) =>
-        db
-          .select()
-          .from(DecisionLogTable)
-          .where(and(eq(DecisionLogTable.task_id, taskID), eq(DecisionLogTable.key, key)))
-          .orderBy(desc(DecisionLogTable.time_created), desc(DecisionLogTable.id))
-          .get(),
-      )
-      return row ? rowToEntry(row) : undefined
-    },
-
     toPromptSection() {
       const entries = this.read()
       if (!entries.length) return ""
       const lines = entries.map(entry => renderDecisionLine(entry, DEFAULT_ENTRY_VALUE_CAP))
       return `## Decision Log (${entries.length} entries)\n\n${lines.join("\n")}`
-    },
-
-    phasePromptSection(phase: string, heading: string, options?: { limit?: number; valueCap?: number }): string {
-      return formatPromptSectionEntries(this.readByPhase(phase), heading, options)
-    },
-
-    phasePromptSectionForGoal(
-      phase: string,
-      goalID: string,
-      heading: string,
-      options?: { limit?: number; valueCap?: number },
-    ): string {
-      return formatPromptSectionEntries(this.readByPhaseAndGoal(phase, goalID), heading, options)
     },
 
     toFullDocument(): string {

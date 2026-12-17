@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
+import { DecisionLogTable } from "@/decision-log"
 import { describeTask, renderTaskDescription } from "@/engine/describe"
 import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
@@ -162,6 +163,35 @@ async function createWaitBatch(input: {
   }
   return projections
 }
+
+test("Task context reads five recent agent errors in durable order across a restart", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const task = await establishedTask()
+      const rows = Array.from({ length: 32 }, (_, index) => ({
+        id: Identifier.ascending("decision_log"), task_id: task.taskID, phase: "agent_error",
+        key: `worker-${index}`, value: `agent failed at step ${index}`, reason: "session error",
+        goal_id: `subject-${index}`, time_created: task.now + Math.floor(index / 8),
+      }))
+      const newest = rows.slice(-8).sort((a, b) => a.id < b.id ? 1 : -1).slice(0, 5)
+      Database.immediateTransaction(db => db.insert(DecisionLogTable).values([
+        ...rows,
+        { ...rows[0]!, id: Identifier.ascending("decision_log"), time_created: task.now - 1 },
+        { ...rows[0]!, id: Identifier.ascending("decision_log"), phase: "plan", time_created: task.now + 10 },
+        { ...rows[0]!, id: Identifier.ascending("decision_log"), task_id: Identifier.ascending("task"), time_created: task.now + 20 },
+      ]).run())
+      Database.close()
+      using values = spyOn(DecisionLogTable.value, "mapFromDriverValue")
+      const projection = await describeTask(task.taskID)
+      expect(projection.recent_agent_failures).toEqual(newest.map(row => ({
+        decision_id: row.id, time_created: row.time_created, key: row.key, reason: row.value, goal_id: row.goal_id,
+      })))
+      expect(values.mock.calls).toHaveLength(5)
+    },
+  })
+}, 45_000)
 
 test("Task prompt renders the five earliest active waits after a stop and follow-up in the same epoch", async () => {
   await using project = await memoryProject()

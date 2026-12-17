@@ -15,11 +15,11 @@
 import { parseAcceptanceSpecs, renderSpecsAsText } from "@/acceptance/types"
 import type { EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import z from "zod"
-import { createDecisionLog, type DecisionEntry } from "@/decision-log"
+import { DecisionLogTable } from "@/decision-log"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import { ToolFailureCause, renderToolFailureCause } from "@/session/tool-failure-cause"
 import { SessionStatus } from "@/session/status"
-import { Database, and, asc, desc, eq, isNotNull, or, sql } from "@/storage/db"
+import { Database, and, asc, desc, eq, gte, isNotNull, or, sql } from "@/storage/db"
 import { countPendingAgentCoordinationRequests, listPendingAgentCoordinationRequests } from "./agent-coordination"
 import { listRecentTaskMailboxMessages, type MailboxSchedulerMessage } from "./mailbox"
 import { EngineArtifactTable } from "./engine.sql"
@@ -728,19 +728,25 @@ async function describeTaskFromRow(task: TaskRow): Promise<TaskDesc> {
     }
   })
 
-  const agentFailureFloor = task.time_started
-  const recentAgentFailures: AgentFailureDesc[] = createDecisionLog(task.id)
-    .readByPhase("agent_error")
-    .filter((entry) => entry.timeCreated >= agentFailureFloor)
-    .slice(-AGENT_FAILURE_PROMPT_CAP)
-    .reverse()
-    .map((entry) => ({
-      decision_id: entry.id,
-      time_created: entry.timeCreated,
-      key: entry.key,
-      reason: entry.value,
-      goal_id: entry.goalID ?? undefined,
-    }))
+  const recentAgentFailures: AgentFailureDesc[] = Database.use(db =>
+    db.select({
+      decision_id: DecisionLogTable.id,
+      time_created: DecisionLogTable.time_created,
+      key: DecisionLogTable.key,
+      reason: DecisionLogTable.value,
+      goal_id: DecisionLogTable.goal_id,
+    })
+      .from(DecisionLogTable)
+      .where(and(
+        eq(DecisionLogTable.task_id, task.id),
+        eq(DecisionLogTable.phase, "agent_error"),
+        gte(DecisionLogTable.time_created, task.time_started),
+      ))
+      .orderBy(desc(DecisionLogTable.time_created), desc(DecisionLogTable.id))
+      .limit(AGENT_FAILURE_PROMPT_CAP)
+      .all()
+      .map(row => ({ ...row, goal_id: row.goal_id ?? undefined })),
+  )
   const pendingAgentCoordinationTotal = countPendingAgentCoordinationRequests(task.id)
   const allPendingAgentCoordination = listPendingAgentCoordinationRequests(task.id, undefined, {
     limit: AGENT_COORDINATION_PROMPT_CAP,

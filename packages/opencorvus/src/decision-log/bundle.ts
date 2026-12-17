@@ -3,14 +3,9 @@
 // Materializes the COMPLETE decision log for a task as a stable, on-disk file
 // that downstream agents can reference by path.
 //
-// Why this exists:
-//
-// The decision log lives in the `decision_log` SQLite table and is injected
-// into agent prompts via `toPromptSection` / `phasePromptSection` — but those
-// renders are TRUNCATED (per-entry value cap, per-phase entry limit) to bound
-// prompt bytes. The full WHY behind a truncated decision was only reachable
-// via `readByKey()`, a TS function no LLM/shell agent can call. This writer
-// projects the full, untruncated log to disk so an agent can `read` it.
+// The architect's prompt summarizes long values, and read_context pages
+// recent decisions. The document retains the complete task history for
+// agents working from files.
 //
 // Single source of truth: the `decision_log` table. This file is a
 // regenerated, read-only PROJECTION — never authored by an agent, never read

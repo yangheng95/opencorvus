@@ -11,7 +11,11 @@ import {
   stageToolMaterializerInputSha256,
 } from "../src/agent/stage-tool-materializer"
 import { DispatchAdapterContractRegistry } from "../src/agent/dispatch-adapter-contract"
-import { createRequirementsOutputToolFactory } from "../src/requirements/output-tools"
+import { createRequirementsOutputToolFactory, type materializeRequirementsRegisterDecisionTool } from "../src/requirements/output-tools"
+import { createDecisionLog } from "../src/decision-log"
+import { Identifier } from "../src/id/id"
+import { Database } from "../src/storage/db"
+import { resetMemoryDatabase } from "./fixture/memory"
 import { materializeBuildMergeBackTool } from "../src/build/merge-back-tool"
 import { materializeIntegrityRunCommandTool } from "../src/integrity/acceptance-tools"
 import { createVisualQaOutputTools } from "../src/visual-qa/output-tools"
@@ -150,24 +154,32 @@ describe("effectful private stage Tool materializers", () => {
   })
 
   test("requirements rematerialization executes the real persisted Decision Log effect once per invocation", async () => {
-    const appended: Array<{ phase: string; key: string; value: string; reason: string }> = []
-    const original = createRequirementsOutputToolFactory({
-      taskID: "task-decision-effect",
-      decisionLog: { append: (entry) => appended.push(entry), read: () => [], readByPhase: () => [], renderForPrompt: () => "", renderScopedForPrompt: () => "", toDocument: () => "", toFullDocument: () => "" },
-    }).materializeExact("register_decision")!
-    const persisted = binding(original as object)
-    const recovered = await materializeBoundStageTool({
-      adapterID: "requirements",
-      toolName: "register_decision",
-      binding: persisted,
-    })
-    const result = await original.execute?.(
-      { key: "runtime", value: "Bun", reason: "repository fact" },
-      { toolCallId: "decision", messages: [] } as any,
-    )
-    expect(result).toBe('OK: decision "runtime=Bun" registered')
-    expect(appended).toEqual([{ phase: "requirements", key: "runtime", value: "Bun", reason: "repository fact" }])
-    expect(binding(recovered as object)).toEqual(persisted)
+    const taskID = Identifier.ascending("task")
+    type DecisionTool = ReturnType<typeof materializeRequirementsRegisterDecisionTool>
+    try {
+      const original = createRequirementsOutputToolFactory({ taskID }).materializeExact("register_decision") as DecisionTool
+      const persisted = binding(original)
+      const decision = { key: "runtime", value: "Bun", reason: "repository fact" }
+      expect(await original.execute!(decision, { toolCallId: "decision", messages: [], context: {} }))
+        .toBe('OK: decision "runtime=Bun" registered')
+      Database.close()
+      const recovered = await materializeBoundStageTool({
+        adapterID: "requirements",
+        toolName: "register_decision",
+        binding: JSON.parse(JSON.stringify(persisted)),
+      }) as DecisionTool
+      expect(binding(recovered)).toEqual(persisted)
+      const next = { key: "language", value: "TypeScript", reason: "existing sources" }
+      expect(await recovered.execute!(next, { toolCallId: "next", messages: [], context: {} }))
+        .toBe('OK: decision "language=TypeScript" registered')
+      Database.close()
+      expect(createDecisionLog(taskID).read()).toMatchObject([
+        { taskID, phase: "requirements", ...decision },
+        { taskID, phase: "requirements", ...next },
+      ])
+    } finally {
+      await resetMemoryDatabase()
+    }
   })
 
   test("materializer input hash drift fails closed", async () => {
