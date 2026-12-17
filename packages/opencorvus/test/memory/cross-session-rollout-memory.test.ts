@@ -7,6 +7,7 @@ import { createAgentContextToolFactory, prefetchContext } from "../../src/agent/
 import { Config } from "../../src/config/config"
 import { EffectiveConfig } from "../../src/config/effective"
 import { Identifier } from "../../src/id/id"
+import { LLMActivityAbortedError } from "../../src/llm/activity"
 import { CrossSessionMemoryCoordinator } from "../../src/memory/cross-session-coordinator"
 import { GLOBAL_CONSOLIDATION_PROMPT, GlobalUserMemory } from "../../src/memory/global-user-memory"
 import { MemoryInjection } from "../../src/memory/injection"
@@ -34,6 +35,7 @@ import { DATABASE_APPLICATION_ID, migrateSchema } from "../../src/storage/schema
 import { MemoryTool } from "../../src/tool/memory"
 import { Tool } from "../../src/tool/tool"
 import { BUILTIN_TOOL_MANIFEST } from "../../src/tool/tool-manifest"
+import { missionOwner, taskOwner } from "../fixture/continuous-goal-owner"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
@@ -81,7 +83,7 @@ function textOnlyLLMStream(...deltas: string[]) {
   } as never
 }
 
-function persistReview(session: Session.Info, usageCount = 0) {
+function persistReview(session: Session.Info, usageCount = 0, sourceUpdatedAt = Date.now()) {
   const now = Date.now()
   const review = {
     sessionID: session.id, projectID: session.projectID, title: session.title, slug: "prior-review",
@@ -94,10 +96,22 @@ function persistReview(session: Session.Info, usageCount = 0) {
       extraction_status: review.status, title: review.title, outcome: "completed", slug: review.slug,
       rollout_summary: review.rolloutSummary, handoff_summary: review.handoffSummary,
       keywords: review.keywords, pointers: review.pointers, global_preference_signals: [],
-      usage_count: usageCount, source_updated_at: now, time_created: now, time_updated: now,
+      usage_count: usageCount, source_updated_at: sourceUpdatedAt, time_created: now, time_updated: now,
     }).run()
     SessionRolloutMemory.syncFtsInTransaction(db, review)
   })
+}
+
+async function reviewSession(kind: "assistant" | "root" | "mission", ready = false) {
+  const session = kind === "mission" ? (await missionOwner()).session
+    : kind === "root" ? (await taskOwner()).root
+    : await Session.create({ kind, title: "Review handoff" })
+  if (ready) persistReview(session, 3, 1)
+  const now = Date.now()
+  const user = makeUserMessage(session.id, "Check the latest revision", now - 100)
+  await Session.persistMessage(user)
+  await Session.persistMessage(makeCompletedAssistantMessage(session.id, user.info.id, Instance.directory, "Checked.", now - 50))
+  return session.id
 }
 
 function makeUserMessage(sessionID: string, text: string, createdAt: number): Message.WithParts {
@@ -335,6 +349,78 @@ describe("Codex V2 progressive cross-session memory", () => {
       },
     })
   })
+
+  test("durable extraction backoff covers new and readable rollouts before the claim limit", async () => {
+    await using project = await memoryProject()
+    let response = "invalid extraction"
+    const provider = startControlledStreamingProvider({ memoryReply: () => response })
+    try {
+      await configurePermissionProject(project.path, { providerID: "rollout-backoff", modelID: "session-prompt-owner-model" }, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const projectID = Instance.project.id
+          const waiting = await reviewSession("assistant")
+          const first = await reviewSession("root")
+          const refresh = await reviewSession("mission", true)
+          const run = (maxClaimed: number, excludeSessionID?: string) =>
+            SessionRolloutMemory.extractEligibleForProject({ projectID, maxClaimed, excludeSessionID, minIdleMs: 0 })
+          const started = Date.now()
+          expect(await run(2, waiting)).toMatchObject({ claimed: 2, failed: 2 })
+          expect(provider.requests.map(r => r.kind)).toEqual(["memory", "memory"])
+          await Database.awaitEffectIdle(10_000)
+          Database.close()
+          const table = MemoryRolloutSummaryTable
+          const row = (id: string) => Database.use(db => db.select().from(table).where(eq(table.session_id, id)).get()!)
+          expect([row(first), row(refresh)].map(r => r.extraction_status)).toEqual(["failed", "ready"])
+          expect(Math.min(row(first).retry_after!, row(refresh).retry_after!)).toBeGreaterThanOrEqual(started + 300_000)
+          response = JSON.stringify({ noop: true })
+          expect(await run(1)).toMatchObject({ claimed: 1, noop: 1 })
+          expect([row(waiting)?.extraction_status, row(first).extraction_status, row(refresh).extraction_status])
+            .toEqual(["noop", "failed", "ready"])
+          expect(SessionRolloutMemory.read(projectID, { sessionID: refresh })).toMatchObject({ usageCount: 3, content: "已完成交接复核" })
+          Database.immediateTransaction(db => db.update(table).set({ retry_after: Date.now() }).where(eq(table.project_id, projectID)).run())
+          expect(await run(2)).toMatchObject({ claimed: 2, noop: 2 })
+          expect([row(first), row(refresh)].map(r => [r.extraction_status, r.retry_after])).toEqual([["noop", null], ["ready", null]])
+          expect(provider.requests).toHaveLength(5)
+        },
+      })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
+  test("cancelling active extraction releases the whole page for immediate recovery", async () => {
+    await using project = await memoryProject()
+    const reply = Promise.withResolvers<string>()
+    const provider = startControlledStreamingProvider({ memoryReply: () => reply.promise })
+    const owner = new AbortController()
+    try {
+      await configurePermissionProject(project.path, { providerID: "rollout-cancel", modelID: "session-prompt-owner-model" }, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          for (const kind of ["root", "mission", "assistant", "assistant"] as const) await reviewSession(kind)
+          const run = (abort?: AbortSignal) => SessionRolloutMemory.extractEligibleForProject({ minIdleMs: 0, abort })
+          const active = run(owner.signal)
+          try {
+            await waitFor(() => provider.requests.length === 2, "Expected two active extractions", 30_000)
+          } finally {
+            owner.abort(new Error("Stop review extraction"))
+            reply.resolve(JSON.stringify({ noop: true }))
+            await expect(active).rejects.toBeInstanceOf(LLMActivityAbortedError)
+          }
+          await Database.awaitEffectIdle(10_000)
+          Database.close()
+          expect(await run()).toMatchObject({ claimed: 4, noop: 4 })
+          expect(provider.requests).toHaveLength(6)
+        },
+      })
+    } finally {
+      reply.resolve(JSON.stringify({ noop: true }))
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test("reads a full page of ranked handoffs and indexed evidence in one statement", async () => {
     await using project = await memoryProject()

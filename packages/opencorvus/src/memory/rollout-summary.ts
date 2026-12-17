@@ -13,6 +13,7 @@ import { MessageTable, SessionPromptOwnerTable, SessionTable } from "@/session/s
 import { Database, and, asc, desc, eq, lt, or, sql } from "@/storage/db"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Log } from "@/util/log"
+import { mapBounded } from "@/util/queue"
 import { Token } from "@/util/token"
 import { decodeUtf8Prefix, sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 import {
@@ -808,17 +809,18 @@ export namespace SessionRolloutMemory {
     taskID: string | null
   }
 
-  function findEligibleSessions(input: {
+  interface ExtractionScope {
     projectID: string
     sessionID?: string
     excludeSessionID?: string
     minIdleMs: number
     maxRolloutAgeDays: number
     maxClaimed: number
-    now: number
-  }): CandidateSessionRow[] {
-    const minActivityCutoff = input.now - input.maxRolloutAgeDays * 86_400_000
-    const maxActivityCutoff = input.now - Math.max(0, input.minIdleMs)
+  }
+
+  function findEligibleSessions(input: ExtractionScope, now: number): CandidateSessionRow[] {
+    const minActivityCutoff = now - input.maxRolloutAgeDays * 86_400_000
+    const maxActivityCutoff = now - Math.max(0, input.minIdleMs)
     return Database.use((db) =>
       db.all<CandidateSessionRow>(sql`
         SELECT
@@ -869,85 +871,50 @@ export namespace SessionRolloutMemory {
               AND COALESCE(json_extract(done_m.data, '$.summary'), 0) != 1
               AND json_extract(done_m.data, '$.time.completed') IS NOT NULL
           )
-          AND (mrs.lease_expires_at IS NULL OR mrs.lease_expires_at <= ${input.now})
+          AND (mrs.lease_expires_at IS NULL OR mrs.lease_expires_at <= ${now})
+          AND (mrs.retry_after IS NULL OR mrs.retry_after <= ${now})
         GROUP BY s.id
         HAVING latestActivityAt IS NOT NULL
           AND latestActivityAt >= ${minActivityCutoff}
           AND latestActivityAt <= ${maxActivityCutoff}
-          AND (
-            mrs.session_id IS NULL
-            OR mrs.source_updated_at < latestActivityAt
-            OR (
-              mrs.extraction_status = 'failed'
-              AND (mrs.retry_after IS NULL OR mrs.retry_after <= ${input.now})
-            )
-          )
+          AND (mrs.session_id IS NULL OR mrs.source_updated_at < latestActivityAt)
         ORDER BY latestActivityAt DESC
         LIMIT ${input.maxClaimed}
       `),
     )
   }
 
-  function tryClaimSessionLease(candidate: CandidateSessionRow, now: number): string | null {
-    const leaseID = randomUUID()
-    const expiresAt = now + EXTRACTION_LEASE_TTL_MS
-    return Database.immediateTransaction((db) => {
-      const stillIdle = !db
-        .select({ sessionID: SessionPromptOwnerTable.session_id })
-        .from(SessionPromptOwnerTable)
-        .where(eq(SessionPromptOwnerTable.session_id, candidate.sessionID))
-        .get()
-      if (!stillIdle) return null
-
-      const existing = db
-        .select()
-        .from(MemoryRolloutSummaryTable)
-        .where(eq(MemoryRolloutSummaryTable.session_id, candidate.sessionID))
-        .get()
-      if (existing) {
-        if (existing.lease_expires_at && existing.lease_expires_at > now) return null
-        if (
-          (existing.extraction_status === "ready" || existing.extraction_status === "noop") &&
-          existing.source_updated_at >= candidate.latestActivityAt
-        ) {
-          return null
-        }
-        db.update(MemoryRolloutSummaryTable)
-          .set({
-            lease_id: leaseID,
-            lease_expires_at: expiresAt,
-            // Preserve existing "ready" projection while re-extracting so readers never flicker.
-            extraction_status: existing.extraction_status === "ready" ? "ready" : "extracting",
-          })
-          .where(eq(MemoryRolloutSummaryTable.session_id, candidate.sessionID))
-          .run()
-        return leaseID
-      }
-
-      db.insert(MemoryRolloutSummaryTable)
+  function tryClaimSessionLease(scope: ExtractionScope, sessionID: string) {
+    return Database.immediateTransaction(db => {
+      // A queued session may have resumed, been deleted or failed in another
+      // process since discovery. Recheck the same eligibility at admission.
+      const now = Date.now()
+      const [candidate] = findEligibleSessions({ ...scope, sessionID }, now)
+      if (!candidate) return
+      const leaseID = randomUUID()
+      const lease = { lease_id: leaseID, lease_expires_at: now + EXTRACTION_LEASE_TTL_MS }
+      const table = MemoryRolloutSummaryTable
+      db.insert(table)
         .values({
-          session_id: candidate.sessionID,
+          session_id: sessionID,
           project_id: candidate.projectID,
           directory: candidate.directory,
-          slug: "",
-          title: "",
-          outcome: "",
-          handoff_summary: "",
-          rollout_summary: "",
           keywords: [],
           pointers: [],
           global_preference_signals: [],
-          token_count: 0,
-          source_updated_at: 0,
           extraction_status: "extracting",
-          lease_id: leaseID,
-          lease_expires_at: expiresAt,
-          usage_count: 0,
-          time_created: now,
-          time_updated: now,
+          ...lease,
+        })
+        .onConflictDoUpdate({
+          target: table.session_id,
+          set: {
+            ...lease,
+            // The last successful handoff remains readable during a refresh.
+            extraction_status: sql`CASE WHEN ${table.extraction_status} = 'ready' THEN 'ready' ELSE 'extracting' END`,
+          },
         })
         .run()
-      return leaseID
+      return { candidate, leaseID }
     })
   }
 
@@ -1226,6 +1193,7 @@ export namespace SessionRolloutMemory {
   }> {
     const projectID = input?.projectID ?? Instance.project.id
     const config = await Config.get()
+    input?.abort?.throwIfAborted()
     const memCfg = config.experimental?.memory
     if (memCfg?.enabled === false || memCfg?.rollout_extraction === false) {
       return { claimed: 0, ready: 0, noop: 0, failed: 0, pruned: 0, hasGlobalSignals: false }
@@ -1239,48 +1207,27 @@ export namespace SessionRolloutMemory {
       }),
     )
 
-    const candidates = findEligibleSessions({
+    const scope = {
       projectID,
       sessionID: input?.sessionID,
       excludeSessionID: input?.excludeSessionID,
       minIdleMs: input?.minIdleMs ?? memCfg?.rollout_idle_ms ?? 15_000,
       maxRolloutAgeDays: memCfg?.max_rollout_age_days ?? DEFAULT_MAX_ROLLOUT_AGE_DAYS,
       maxClaimed: input?.maxClaimed ?? 4,
-      now,
-    })
-
-    const claimedJobs: Array<{ candidate: CandidateSessionRow; leaseID: string }> = []
-    for (const candidate of candidates) {
-      const leaseID = tryClaimSessionLease(candidate, Date.now())
-      if (leaseID) claimedJobs.push({ candidate, leaseID })
     }
-
-    let ready = 0
-    let noop = 0
-    let failed = 0
-    let hasGlobalSignals = false
-
-    for (let i = 0; i < claimedJobs.length; i += EXTRACTION_CONCURRENCY) {
+    const candidates = findEligibleSessions(scope, now)
+    const outcomes = await mapBounded(candidates, EXTRACTION_CONCURRENCY, async ({ sessionID }) => {
       input?.abort?.throwIfAborted()
-      const batch = claimedJobs.slice(i, i + EXTRACTION_CONCURRENCY)
-      const outcomes = await Promise.all(
-        batch.map(({ candidate, leaseID }) => extractSingleCandidate(candidate, leaseID, input?.abort)),
-      )
-      for (const item of outcomes) {
-        if (item.outcome === "ready") ready += 1
-        else if (item.outcome === "noop") noop += 1
-        else if (item.outcome === "failed") failed += 1
-        if (item.hasGlobalSignals) hasGlobalSignals = true
-      }
+      const job = tryClaimSessionLease(scope, sessionID)
+      if (job) return extractSingleCandidate(job.candidate, job.leaseID, input?.abort)
+    })
+    const result = { claimed: 0, ready: 0, noop: 0, failed: 0, pruned: prunedIDs.length, hasGlobalSignals: false }
+    for (const item of outcomes) {
+      if (!item) continue
+      result.claimed++
+      if (item.outcome !== "skipped") result[item.outcome]++
+      result.hasGlobalSignals ||= item.hasGlobalSignals
     }
-
-    return {
-      claimed: claimedJobs.length,
-      ready,
-      noop,
-      failed,
-      pruned: prunedIDs.length,
-      hasGlobalSignals,
-    }
+    return result
   }
 }

@@ -173,12 +173,12 @@ export type ControlledProviderRequest = {
 }
 
 /** The owning test can hold individual streaming replies or release them automatically.
- * Memory requests settle immediately so they cannot become a
- * scheduling barrier or pollute Prompt request assertions. */
+ * Memory requests settle immediately unless a test explicitly controls their reply. */
 export function startControlledStreamingProvider(options?: {
   autoRelease?: boolean
   failPromptFrom?: number
   memoryModelID?: string
+  memoryReply?: () => string | Promise<string>
   finishReasons?: readonly ("stop" | "length" | "content_filter" | "interrupted" | null)[]
   promptToolCalls?: readonly ({ id?: string; name: string; arguments: Record<string, unknown>; thoughtSignature?: string; preface?: string } | undefined)[]
   promptDeltas?: readonly ({ content: string } | { reasoning_content: string })[]
@@ -218,7 +218,7 @@ export function startControlledStreamingProvider(options?: {
       const created = Math.floor(Date.now() / 1000)
       const content =
         kind === "memory"
-          ? controlledMemoryReply(messages)
+          ? await (options?.memoryReply ?? controlledMemoryReply)(messages)
           : `provider reply ${requests.filter((candidate) => candidate.kind === "prompt").length}`
       const toolCall = kind === "prompt" ? options?.promptToolCalls?.[promptOrdinal - 1] : undefined
       const deltas = toolCall
