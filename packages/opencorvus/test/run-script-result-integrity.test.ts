@@ -2,9 +2,11 @@ import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import sharp from "sharp"
+import { Config } from "@/config/config"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
 import { Memory } from "@/memory"
+import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Session } from "@/session"
@@ -150,6 +152,51 @@ test("a failed script leaves scoped instructions available for a same-message re
     expect(retry.output).toContain("Check currency units")
   })
 }, 30_000)
+
+test("script reads keep numbered text pages separate from appended hook feedback", async () => {
+  await inProject(async (tool, ctx) => {
+    const body = "  first 🪶\n2: second\n  third"
+    await fs.writeFile(path.join(Instance.directory, "rows.txt"), body)
+    await fs.writeFile(path.join(Instance.directory, "advice.cjs"), 'console.log("Consult the field notes.")')
+    const command = `${JSON.stringify(process.execPath)} advice.cjs`
+    await Config.updateGlobalPatch({ hooks: { PostToolUse: [{ name: "notes", matcher: "read", command }] } })
+    try {
+      const result = await tool.execute({
+        code: `const a = await tools.read({filePath:"rows.txt"})
+          const b = await tools.read({files:["missing.txt", {filePath:"rows.txt", offset:2}]})
+          return [a.textPages, b.textPages, a.output, b.output]`,
+      }, ctx)
+      const [single, batch, ...receipts] = JSON.parse(result.output.slice("Result:\n".length))
+      for (const receipt of receipts) expect(receipt).toContain("Consult the field notes.")
+      expect({ single, batch }).toEqual({ single: [body], batch: [null, "2: second\n  third"] })
+    } finally {
+      await Config.updateGlobalPatch({ hooks: null })
+    }
+  })
+}, 60_000)
+
+test("script text pages reflect the final plugin replacement of the read receipt", async () => {
+  await inProject(async (tool, ctx) => {
+    await fs.writeFile(path.join(Instance.directory, "original.txt"), "original text")
+    await (await Plugin.extensionHost()).register({
+      id: "test:replace-read", kind: "js-plugin",
+      register(host) {
+        host.registerHook("tool.execute.after", (_event, request, value) => {
+          const { tool, args } = request as { tool: string; args: { limit?: number } }
+          if (tool !== "read") return
+          const result = value as { output: string }
+          result.output = args.limit ? "Replaced by plugin" : result.output.replace("original text", "visible")
+        })
+      },
+    })
+    const result = await tool.execute({
+      code: `const a = await tools.read({filePath:"original.txt"})
+        const b = await tools.read({filePath:"original.txt", limit:1})
+        return [a.textPages, b.textPages, b.output]`,
+    }, ctx)
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([["visible"], [null], "Replaced by plugin"])
+  })
+}, 60_000)
 
 test("script text pages keep file content and input positions across mixed reads", async () => {
   await inProject(async (tool, ctx) => {

@@ -64,7 +64,7 @@ function rpcPreview(text: string, budget: number, suffix: (omitted: number) => s
 }
 
 export function serializePtcRpcResponse(
-  payload: { title: string; output: string; metadata: Record<string, unknown>; textRanges?: ([number, number] | null)[] },
+  payload: Pick<BridgedInvocationOutcome, "title" | "output" | "metadata" | "textRanges">,
   maxChars = MAX_PTC_RPC_RESPONSE_CHARS,
 ): string {
   if (payload.title.length + payload.output.length <= maxChars) {
@@ -218,6 +218,7 @@ interface BridgedInvocationOutcome {
   output: string
   observedFiles?: string[]
   read?: { tool: string; paths: ReturnType<typeof readInputPaths>; snapshots: ReadSnapshot[] }
+  textRanges?: ([number, number] | null)[]
   metadata: Record<string, unknown>
   attachments?: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[]
   sources?: Message.SourcePayload[]
@@ -294,6 +295,7 @@ async function invokeBridgedTool(
       run,
       ctx.abort,
     )
+    const receipt = readPaths && executed.output
     await Plugin.trigger(
       "tool.execute.after",
       { tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID, args: effectiveArgs, abortSignal: ctx.abort },
@@ -309,7 +311,13 @@ async function invokeBridgedTool(
       index: 0, source, imageRegion,
       ...(executed.attachments?.length ? { attachmentIndex: 0 } : {}),
     })
-    return { ...executed, read: { tool: builtinName, paths, snapshots: records } }
+    // Appended feedback leaves the entire read receipt at offset zero.
+    // A replacement must supply its own visible, decodable page.
+    const sections = receipt === undefined ? undefined : decodeReadOutput(
+      executed.output.startsWith(receipt) ? receipt : executed.output, executed.metadata,
+    )?.sections
+    const textRanges = readPaths?.map((_, index) => sections?.[index]?.textRange ?? null)
+    return { ...executed, textRanges, read: { tool: builtinName, paths, snapshots: records } }
   } catch (error) {
     throw await dispatchPostToolFailureHook({
       tool: builtinName,
@@ -492,12 +500,7 @@ export const RunScriptTool = Tool.define("run_script", {
             if (exited || outcome) return
             const { title, output, metadata, attachments, sources } = result
             const read = isRegistryBinding(binding) && binding.source === "builtin" ? result.read : undefined
-            // Index only the final, post-hook receipt. Send its text once.
-            // Worker offsets are valid only while the output itself is intact.
-            const textRead = message.tool === "read" ? read : undefined
-            const sections = textRead && decodeReadOutput(output, metadata)?.sections
-            const textRanges = textRead?.paths.map((_, index) => sections?.[index]?.textRange ?? null)
-            respond(true, serializePtcRpcResponse({ title, output, metadata, textRanges }))
+            respond(true, serializePtcRpcResponse({ title, output, metadata, textRanges: read && result.textRanges }))
             // An Office or explicit file snapshot has provenance even when it
             // supplies no model media. Keep the whole producing call in order.
             if (attachments?.length || read) {
