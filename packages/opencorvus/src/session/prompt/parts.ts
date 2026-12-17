@@ -632,36 +632,19 @@ export async function materializeUserMessage(
                   ]
                 }
 
-                // Read tool binary content used to land in part.url as a
-                // raw `data:<mime>;base64,...` string, which trips the
-                // Session.updatePart inline-base64 guard
-                // (attachment-store single-source contract).
-                // Route through AttachmentStore so the persisted url is a
-                // canonical ref and the bytes round-trip via toModelOutput's
-                // ref → base64 reader at LLM call time.
                 const bytes = await AttachmentStore.readBoundedLocalFile(filepath, undefined, signal)
                 const fileRef = await AttachmentStore.write(
                   requireByteMaterializationProjectID(input, `binary file part ${part.filename ?? filepath}`),
                   bytes,
                   part.mime,
-                  part.filename!,
+                  part.filename,
                   signal,
                 )
                 signal.throwIfAborted()
                 FileTime.read(input.sessionID, filepath, bytes, info.id)
-                return [
-                  ...localFileContextParts(contextOwner, "file", { filePath: filepath }),
-                  {
-                    id: part.id,
-                    messageID: info.id,
-                    sessionID: input.sessionID,
-                    type: "file",
-                    url: fileRef.url,
-                    mime: fileRef.mime,
-                    filename: part.filename!,
-                    source: part.source,
-                  },
-                ]
+                const file = { ...part, ...contextOwner, url: fileRef.url, mime: fileRef.mime }
+                if (file.presentation === "attachment-index") return [file]
+                return [...localFileContextParts(contextOwner, "file", { filePath: filepath }), file]
               }
             }
           }

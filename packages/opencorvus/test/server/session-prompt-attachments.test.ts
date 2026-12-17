@@ -461,6 +461,7 @@ for (const representation of ["canonical", "data", "file"] as const) {
     await scope(async ({ session, directory, errors, provider, send, body }) => {
       const bytes = representation === "canonical" ? Buffer.alloc(0) : wav
       const mime = representation === "canonical" ? "text/csv" : "audio/wav"
+      const filename = representation === "canonical" ? "empty.csv" : "public.wav"
       let url: string
       if (representation === "canonical")
         url = (await AttachmentStore.write(session.projectID, bytes, mime, "empty.csv")).url
@@ -475,18 +476,27 @@ for (const representation of ["canonical", "data", "file"] as const) {
           type: "file",
           mime,
           url,
-          filename: representation === "canonical" ? "empty.csv" : "public.wav",
+          filename,
           presentation: "attachment-index",
         },
       ])
       await completed(await send(input), errors, provider)
-      await storedFile({
+      const { saved, file } = await storedFile({
         sessionID: session.id,
         messageID: String(input.messageID),
         projectID: session.projectID,
         bytes,
         mime,
       })
+      expect(saved.parts).toMatchObject([
+        { type: "text", text: "Read the attached public input." },
+        { type: "file", presentation: "attachment-index", filename, mime },
+      ])
+      const request = provider.promptRequests().at(-1)!.body as { messages: { role: string; content: unknown }[] }
+      expect(request.messages.findLast((item) => item.role === "user")?.content).toEqual([
+        { type: "text", text: "Read the attached public input." },
+        { type: "text", text: `[Attached file index 1: ${filename} — ${mime} — read/write: attachment:${file.id}/file/0 — link: ${file.url}]` },
+      ])
       if (representation === "file") {
         const target = path.join(directory, "public.wav"),
           before = await fs.stat(target)

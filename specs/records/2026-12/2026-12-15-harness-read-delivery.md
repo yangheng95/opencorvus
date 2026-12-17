@@ -1581,3 +1581,12 @@
 
 - ukNhTl 真实进程只提供文件，返回 You must provide a message or a command 和退出码 1。修后 vX8cYV 文件名、原件、事件和消息正确，只有单一文本块的实测流式输入为字符串。对照已装 openai-compatible 的单文本编码，修正测试按字符串精确比较。普通文件仍按原有本地上下文投影。复核未添加空白正文，文件标签使用同一字面量规则。
 - packages/opencorvus 经监督器运行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts test/session/opening-intent-title.test.ts test/title/derive.test.ts -t "run (file only|new title|--command|mixed)|names a new conversation with attachments|title length|title prefix|reference"，上述断言校正前另外 16 项通过。校正后运行 test/cli/run-transport.test.ts test/server/session-prompt-attachments.test.ts -t "empty-input|run file only" 两项 15 断言通过，合计去重 18 项。真实命令、附带文件、文字与管道混合、分支、自动标题、公开会话服务与本地受控流式回复。五文件类型零诊断，文档、架构、路由、租约及差异通过。
+
+## 第一百五十二轮 Recall 与计划，2026-12-18 显式索引上传的原件和模型定位
+
+- 续原要求。核对 02-data 手动上传与工具原件、274a35d4b、25a9ccdb9、65d0bfc98、公开文件回归与本地上下文、Message.FilePart、提交与重放、FileTime、AttachmentStore、ReadTool、输入变换和压缩。全仓查 presentation、attachment-index、indexedUserParts、typedImageLocator、readBoundedLocalFile、requireByteMaterializationProjectID、localFileContextParts、file: 与 data:，未委托。
+- 既有三类来源验收使用同一显式索引标记，却只核对项目和字节。数据网址与项目引用保留原部件，普通本地二进制分支重新拼接少数字段，丢掉 presentation 并额外回送路径。非图像、非文档的原件可能只剩本机路径说明；模型拿不到可读定位符。压缩、标题与重放都依赖显式标记。真实验收先对三种来源逐项比对保存字段、用户顺序和实际模型请求的序号、定位符、文件名、媒体类型及链接。
+- 若复现，沿用已有的受限本地读取、项目归属、写入、取消和文件观察。用原始部件与规范引用组成入库结果，显式索引只交付索引，普通二进制保留原上下文与类型化媒体。目录和文本走 ReadTool 的目录、范围与工作区校验，不能改为直接读取；下一轮按其实际契约单独复核。无数据迁移、调度、工具权限、模型选择、界面或发布变更。
+
+- 6CvmGr 在相同显式标记下，已有引用和内嵌数据通过，本地原件 prt_g0Ve6Pm4E02UWvTAlqoo 的规范地址和字节正确，记录却多出路径上下文且丢失索引字段。替换手工重建为保留原部件并应用规范引用，删除已过时的原始数据网址说明和文件名非空假设，生产净减 17 行。
+- 经监督器在 packages/opencorvus 运行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts -t "public Session (file|data|canonical) attachment|local file context groups|run file only|public Session replay|public command keeps|coexisting projects|a foreign attachment"，9 项 106 断言通过。三种来源的实际流式模型请求和持久用户部件顺序、序号、文件名、类型、定位符与链接相符。普通文件的路径上下文、原件字节、变化检测、重放和双项目隔离均通过。两文件类型零诊断，文档、架构、路由、租约及差异通过。
