@@ -105,6 +105,7 @@ import { Question } from "@/question"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { HttpQueryBoolean, HttpQueryLimit } from "../query-schema"
 import { visibleComposerReferences } from "@opencorvus-ai/transport-protocol"
+import { isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { createHash } from "node:crypto"
 import { Identifier } from "@/id/id"
@@ -287,16 +288,8 @@ async function sessionConversationTailProjection(session: ActiveProjectSession, 
 
 function conversationLaunchReferences(messages: readonly Message.WithParts[]) {
   const firstUserMessage = messages.find((message) => message.info.role === "user")
-  const text = firstUserMessage
-    ? firstUserMessage.parts
-        .flatMap((part) => {
-          if (part.type !== "text") return []
-          if (part.source !== undefined && part.source !== "user") return []
-          return [part.text]
-        })
-        .join("\n")
-    : ""
-  return visibleComposerReferences(text)
+  const text = firstUserMessage?.parts.flatMap(part => isUserTextPart(part) ? [part.text] : []).join("\n")
+  return visibleComposerReferences(text ?? "")
 }
 
 function errorMessage(error: unknown): string {

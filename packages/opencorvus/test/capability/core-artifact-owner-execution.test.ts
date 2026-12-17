@@ -145,7 +145,7 @@ for (const { projected, policy } of [true, false].flatMap((projected) =>
             sessionID: session.id,
             messageID: user.id,
             type: "text",
-            text: '@skill("base-delivery-method") Publish the exact sample file.',
+            text: '@skill(" base-delivery-method ") @skill(" ") Publish the exact sample file.',
             source: "user",
             kind: "user_content",
           })
@@ -207,9 +207,12 @@ for (const { projected, policy } of [true, false].flatMap((projected) =>
           expect(resolved.occurrence.ref("artifact_snapshot").owner_ref).toBe(
             projected ? "runtime-projection:orchestrator" : "tool-registry",
           )
+          const callOptions = (toolCallId: string) => ({
+            toolCallId, messages: [], context: {}, abortSignal: new AbortController().signal,
+          })
           const result = (await resolved.tools.artifact_snapshot!.execute!(
             { files: [{ path: "sample.txt", media_type: "text/plain" }] },
-            { toolCallId: `call_snapshot_${projected}`, messages: [], abortSignal: new AbortController().signal },
+            callOptions(`call_snapshot_${projected}`),
           )) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
           await processor.completeRecoveredToolPart({
             toolCallID: `call_snapshot_${projected}`,
@@ -226,11 +229,9 @@ for (const { projected, policy } of [true, false].flatMap((projected) =>
           ).toEqual(["artifact_snapshot"])
           expect(resolved.occurrence.ref("read").owner_ref).toBe("tool-registry")
           const sourceRead = { filePath: path.join(project.path, "sample.txt") }
-          const readResult = (await resolved.tools.read!.execute!(sourceRead, {
-            toolCallId: `call_root_read_${projected}`,
-            messages: [],
-            abortSignal: new AbortController().signal,
-          })) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
+          const readResult = (await resolved.tools.read!.execute!(
+            sourceRead, callOptions(`call_root_read_${projected}`),
+          )) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
           expect(readResult.output).toContain("verified snapshot")
           await processor.completeRecoveredToolPart({
             toolCallID: `call_root_read_${projected}`,
@@ -268,9 +269,9 @@ for (const { projected, policy } of [true, false].flatMap((projected) =>
             projected ? "runtime-projection:orchestrator" : "tool-registry",
           )
           const goalCall = `call_goal_${projected}`
-          const emptyGoal = (await resolved.tools[goalTool]!.execute!({}, {
-            toolCallId: goalCall, messages: [], abortSignal: new AbortController().signal,
-          })) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
+          const emptyGoal = (await resolved.tools[goalTool]!.execute!(
+            {}, callOptions(goalCall),
+          )) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
           expect(JSON.parse(emptyGoal.output)).toBeNull()
           await processor.completeRecoveredToolPart({ toolCallID: goalCall, toolInput: {}, output: emptyGoal })
           const goalPart = (await Session.messages({ sessionID: session.id })).flatMap((message) => message.parts)
@@ -297,11 +298,9 @@ for (const { projected, policy } of [true, false].flatMap((projected) =>
                   })
             const toolCallID = `call_scheduler_skill_${projected}_${phase}`
             expect(typeof current.tools.evolve_expert_squad_from_feedback?.execute).toBe("function")
-            const loaded = (await current.tools.skill!.execute!(toolInput, {
-              toolCallId: toolCallID,
-              messages: [],
-              abortSignal: new AbortController().signal,
-            })) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
+            const loaded = (await current.tools.skill!.execute!(
+              toolInput, callOptions(toolCallID),
+            )) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
             expect(loaded.metadata).toMatchObject({ name: "base-delivery-method", agent: "orchestrator" })
             expect(loaded.output).toContain("# Base delivery method")
             await processor.completeRecoveredToolPart({ toolCallID, toolInput, output: loaded })

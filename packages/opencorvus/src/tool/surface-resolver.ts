@@ -69,7 +69,8 @@ import {
   createMcpAppToolLifecycle,
   mcpAppAuthorityForRuntimeTool,
 } from "@/interactive-artifact/mcp-app-lifecycle"
-import { visibleMentionDirectiveRanges } from "@opencorvus-ai/transport-protocol"
+import { visibleComposerReferences } from "@opencorvus-ai/transport-protocol"
+import { isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import {
   bindHarnessProjection,
   harnessGrantedRefs,
@@ -168,10 +169,8 @@ export function visibleChatSkillNames(messages: readonly Message.WithParts[]): s
   for (const message of messages) {
     if (message.info.role !== "user") continue
     for (const part of message.parts) {
-      if (part.type !== "text" || (part.source !== undefined && part.source !== "user")) continue
-      for (const directive of visibleMentionDirectiveRanges(part.text)) {
-        if (directive.kind === "skill") names.add(directive.value)
-      }
+      if (!isUserTextPart(part)) continue
+      for (const name of visibleComposerReferences(part.text).skillNames) names.add(name)
     }
   }
   return [...names]

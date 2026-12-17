@@ -16,7 +16,7 @@ test.each(["assistant", "mission"] as const)(
   "public %s hydration retains raw edited references and projects valid identities",
   async (kind) => {
     await using project = await memoryProject(`reference-decoding-${kind}`)
-    const text = "原始输入 " + String.raw`@squad("\q") @skill("\u12") @skill("review") @squad("base")`
+    const text = "原始输入 " + String.raw`@squad("\q") @skill("\u12") @skill(" review ") @skill("  ") @skill("review") @squad("base")`
     const saved = await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -43,8 +43,12 @@ test.each(["assistant", "mission"] as const)(
           },
           parts: [{ id: partID, sessionID: session.id, messageID, type: "text", text }],
         })
+        const context = await Session.updatePart({
+          id: Identifier.ascending("part"), sessionID: session.id, messageID,
+          type: "text", kind: "context", text: 'Reference text: @skill("quoted-example")',
+        })
         const messages = await Session.messages({ sessionID: session.id })
-        return { sessionID: session.id, messageID, partID, messages }
+        return { sessionID: session.id, messageID, partID, context, messages }
       },
     })
     await Instance.disposeAll()
@@ -65,7 +69,10 @@ test.each(["assistant", "mission"] as const)(
     expect(body.transcript).toMatchObject([
       {
         info: { id: saved.messageID, sessionID: saved.sessionID, role: "user", author: "user" },
-        parts: [{ id: saved.partID, type: "text", text }],
+        parts: [
+          { id: saved.partID, type: "text", text },
+          { id: saved.context.id, type: "text", kind: "context", text: 'Reference text: @skill("quoted-example")' },
+        ],
       },
     ])
   },
