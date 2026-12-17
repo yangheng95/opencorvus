@@ -361,6 +361,51 @@ describe("native Task wait occurrence", () => {
     })
   }, 30_000)
 
+  for (const change of ["same millisecond", "later millisecond", "new activation", "settled stop"] as const) {
+    test(`a late wait reports its stale Task occurrence after a change of authority: ${change}`, async () => {
+      await using project = await memoryProject()
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const task = await establishedTask("Late wait")
+          const toolInput = { duration_ms: 60_000, reason: "external evidence" }
+          const occurrence = await persistedTaskWaitOccurrence({
+            taskID: task.taskID, sessionID: task.scheduler.id, toolInput,
+          })
+          const now = Date.now() + 10
+          if (change === "new activation") {
+            const current = acquireControlLease({
+              target: "task_root_ingress", targetID: occurrence.ingressID,
+              ownerOccurrenceID: "replacement", supersedeLeaseID: occurrence.activationID,
+              now, leaseMilliseconds: 60_000,
+            })
+            expect(current).toMatchObject({ acquired: true, lease: { owner_occurrence_id: "replacement" } })
+          } else if (change === "settled stop") {
+            Database.immediateTransaction(() => EngineProtocol.emitInTransaction(
+              Event.TaskStopSettled,
+              {
+                taskID: task.taskID, stopped_through_epoch: 1, stopped_through_sequence: 1,
+                reason: "stop the original execution", summary: "Task stopped",
+              },
+              { source: "task.cancel", correlationID: "late-wait", emittedAt: now },
+            ))
+          } else {
+            const newer = Database.immediateTransaction(db => acceptTaskRootIngressInTransaction(db, {
+              taskID: task.taskID, executionEpoch: "current", source: "inline", sourceID: "operator-follow-up",
+              inlinePayload: { note: "New evidence" }, semanticTurnLimit: 1, activationLimit: 1, now,
+            }))
+            expect(newer).toMatchObject({ sequence: 2, time_accepted: now })
+          }
+          expect(() => createTaskWait({
+            taskID: task.taskID, projectID: Instance.project.id, occurrence,
+            durationMs: toolInput.duration_ms, reason: toolInput.reason,
+            now: change === "later millisecond" ? now + 1 : now,
+          })).toThrow(ScheduledToolOccurrenceConflictError)
+        },
+      })
+    }, 30_000)
+  }
+
   test("a newer accepted Task ingress atomically supersedes the current wait", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -372,18 +417,23 @@ describe("native Task wait occurrence", () => {
           sessionID: task.scheduler.id,
           toolInput: { duration_ms: 60_000, reason: "wait for evidence" },
         })
-        const wait = createTaskWait({
+        const registration = {
           taskID: task.taskID,
           projectID: Instance.project.id,
           durationMs: 60_000,
           reason: "wait for evidence",
           occurrence,
-        })
+        }
+        const wait = createTaskWait(registration)
         using runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
         await dispatchTaskLoop({ taskID: task.taskID, event: { note: "New operator evidence arrived" } })
-        expect(listTaskWaits(task.taskID)).toMatchObject([
+        const history = listTaskWaits(task.taskID)
+        expect(history).toMatchObject([
           { id: wait.id, executionEpoch: 1, status: "superseded", ingressID: expect.any(String) },
         ])
+        expect(createTaskWait(registration)).toEqual(history[0]!)
+        expect(() => createTaskWait({ ...registration, projectID: Identifier.ascending("project") }))
+          .toThrow(ScheduledToolOccurrenceConflictError)
       },
     })
   }, 30_000)

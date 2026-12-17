@@ -1596,3 +1596,18 @@
 - scxX9N 正式运行中，七条同轮活动登记按期限和标识选对了第一项，但读了 25 次。四次固定读取之外，每项重读删除、停止和创建输入各一次。登记触发器保证创建输入和等待同任务同轮，故所有已完成停止在此轮的并集是一个序号前缀。
 
 - 暂停检查点。正式 task-wait-current-prompt 同一条最早等待从 25 次读取降至 4 次，整项 11 个断言通过，包含同轮停止后续输入、期限相同时的顺序、历史结算与提示重放。聚焦三文件类型、文档、架构索引、接口路由、差异检查通过，生产净减 58 行。已启动的任务等待、跨进程和持续目标组合检查与上轮推送仍在收尾，未计为通过。尚未调查完整历史逐条读取与旧激活在新输入后迟到登记的行为。
+
+- 12 月 17 日恢复工作后重新拉取确认 4dade4a52、4bace1630、db5aea249 都在 origin/main。旧运行句柄已失效，重跑 task-wait-cross-process-race 1 项 3 断言、continuous-goal 的 Task/Mission 预算恢复、取消和项目隔离 4 项 48 断言、task-wait-current-prompt 1 项 11 断言全部通过。另在暂停前已取得 task-wait-fire-identity 14 项 54 断言通过。
+
+## 第 130 轮　旧执行迟到登记等待
+
+### Recall
+
+- 用户要求持续修 OpenCorvus 本体，按真实输入、模型输出和持久事实追查问题。承接第 127 至 129 轮，已读 task-control-plane 第 394、406、598、683 行，02-data、ddl 的登记和结算触发器、task-wait、task-root-fact-store、task-stop-fence、control-lease、tool-occurrence、tool/wait、编排器工具、tool-recovery、interrupted-assistant-recovery 和真实等待测试。全仓搜 createTaskWait、executeWait、completedWaitToolResult、ScheduledToolOccurrenceConflictError、recoverScheduledToolPart、激活检查与停止覆盖。无委托。
+- Task 登记仅核对创建输入和当前轮次相同，并按激活编号读一行租约，未确认它仍是当前输入的生效激活。声明写入后若已有后续输入再写 superseded，然而结算触发器要求接收不早于登记。旧输入上已落盘的工具请求在新输入之后才执行，可能泄漏数据库错误，或同毫秒时返回已覆盖的登记，两个工具入口仍据此报告已安排并要求停等。此前修复只保护先登记后接收的顺序，未覆盖反向竞态。已完成停止也可能覆盖旧执行。
+- 横查普通接收、显式和自动到期、延迟工具执行、停止和同轮追加、已有登记重放、重启恢复、并发写与独立项目。Mission 子任务沿用 Task 登记，独立 Session 延迟仍由 Automation 在输入准入事务结算。恢复只恢复已提交副作用，没有提交时由原中断恢复处理。同一工具已有真实提交时保留原回执。新登记按项目、任务、最新输入、停止覆盖及当前激活判断，不能靠本地时间决定顺序。用真实工具请求、租约与新接收，在同毫秒和迟一毫秒验证精确调度冲突，并验同一输入上租约换主、停止和已提交后重放。若复现，移除先登记后反向结算，保留数据库触发器和唯一接收事务。无需改持久结构、界面、通用权限与发布。编排器中断时追加错误的暂停说明另轮处理。
+
+- DoMssi 四例均复现。同毫秒 atm_hQeXBTshkcxNtE3qJnId 在新接收之后才登记却已是 superseded，迟一毫秒报 engine_task_wait_settlement 的 lineage 错误。换主后旧激活仍创建 scheduled 的 atm_hfiXKwa9SLgIwJ5j4QAy，停止结算后仍写入 terminal_inapplicable 的 atm_hYMiErs51OwZRJ9YxXnP。共因是旧登记没有在写事务内核对最新输入的获胜租约与已停止前缀。复用 latestTaskIngressInTransaction、currentControlLeaseInTransaction 和现有调度冲突类型。
+
+- 正式 task-wait-fire-identity 18 项 63 断言，含四例精确调度冲突、已结算重放和不同项目身份。task-wait-current-prompt 1 项 11 断言、scheduler-tool-recovery 的 Session 等待 1 项 4 断言。两文件类型、架构、文档、路由和差异通过，生产净减 13 行。复核首次成功登记由写事务内最后一次校验决定，原接收事务仍负责后续覆盖。
+- task-wait-cross-process-race 在 5wdVFl 达到 120 秒。只读该次临时库，两个项目均已登记，项目 A 已精确接收并结算，激活 4 次授予，仍处于测试刻意阻塞的阶段，尚未写入操作员消息及项目 B 的到期接收。两个任务创建和首次到期接收之间已耗时 56.9 秒。单独重跑相同检查，实际观察同一父进程下阻塞者、操作员和独立项目的后端并发，杀掉测试所有者后重启，1 项 3 断言、99.31 秒通过。合计 21 项 81 断言。未放宽超时。主机变慢时并发进程启动和租约续期余量仍有限，超时样本不足以确定两者的影响，后续继续追踪。
