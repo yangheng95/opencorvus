@@ -10,7 +10,7 @@ import { ConfigPaths } from "@/config/paths"
 import { ConversationCapability } from "@/conversation/capability"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
-import { Database } from "@/storage/db"
+import { Database, sql } from "@/storage/db"
 import { Message } from "@/session/message"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionRuntimeContext } from "@/session/runtime-context"
@@ -527,7 +527,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
     }
   }, 90_000)
 
-  test.each(["together", "after first commit"] as const)("attaches <available_skills_update> once when reads settle %s", async timing => {
+  test.each(["together", "after first commit", "after rollback"] as const)("attaches <available_skills_update> once when reads settle %s", async timing => {
     await using project = await memoryProject("p0-4-mid-turn-skill-update")
     const noteFile = path.join(project.path, "note.txt")
     await fs.writeFile(noteFile, "hello mid-turn\n", "utf8")
@@ -577,8 +577,23 @@ describe("Phase 2: independent capability configuration & live replacement skill
 
           const first = Promise.withResolvers<void>()
           const stop = Bus.subscribe(Message.Event.PartUpdated, ({ properties: { part } }) => {
-            if (part.type === "tool" && part.callID === "call_read_note" && part.state.status === "completed") first.resolve()
+            if (part.type === "tool" && part.callID === "call_read_note" &&
+              (part.state.status === "completed" || part.state.status === "error")) first.resolve()
           })
+          const rollback = timing === "after rollback"
+          const calendar = SessionRuntimeContext.pendingCalendarUpdate
+          using dateAtSettlement = spyOn(SessionRuntimeContext, "pendingCalendarUpdate")
+          if (rollback) {
+            const tomorrow = new Date()
+            tomorrow.setDate(tomorrow.getDate() + 1)
+            dateAtSettlement.mockImplementation(id => calendar(id, tomorrow))
+            Database.use(db => db.run(sql`
+              CREATE TEMP TRIGGER reject_first_notice BEFORE INSERT ON tool_part_outcome
+              WHEN json_extract(NEW.data, '$.metadata.runtime_context.kind') = 'calendar'
+                AND (SELECT json_extract(data, '$.callID') FROM tool_part_request WHERE id = NEW.request_part_id) = 'call_read_note'
+              BEGIN SELECT RAISE(ABORT, 'first catalog result rejected'); END
+            `))
+          }
           let change: ReturnType<typeof ConversationCapability.update> | undefined
           using checks = spyOn(SessionRuntimeContext, "skillCatalogUpdate")
           const { ReadTool } = await import("@/tool/read")
@@ -590,9 +605,10 @@ describe("Phase 2: independent capability configuration & live replacement skill
               ...initialized,
               async execute(args, execCtx) {
                 const res = await origExecute(args, execCtx)
-                if (timing === "after first commit") {
-                  if ("filePath" in args && args.filePath === noteFile) return res
-                  await withTimeout(first.promise, 30_000, "first read settlement")
+                if (timing !== "together") {
+                  if ("filePath" in args && args.filePath === noteFile) {
+                    if (!rollback) return res
+                  } else await withTimeout(first.promise, 30_000, "first read settlement")
                 }
                 await (change ??= ConversationCapability.update("work", {
                   kind: "skill",
@@ -617,21 +633,34 @@ describe("Phase 2: independent capability configuration & live replacement skill
             expect(providerServer.requests).toHaveLength(2)
             expect(providerServer.requests[1]!.system).toBe(providerServer.requests[0]!.system)
 
+            if (rollback) {
+              await Database.awaitEffectIdle(30_000)
+              Database.close()
+            }
             const messages = await Session.messages({ sessionID: session.id })
-            const results = messages.flatMap(msg => msg.parts).flatMap(part =>
-              part.type === "tool" && part.state.status === "completed" ? [part] : [])
-            expect(results.map(part => part.callID)).toEqual(["call_read_note", "call_read_next"])
+            const results = messages.flatMap(msg => msg.parts).filter(part => part.type === "tool")
+            expect(results.map(part => [part.callID, part.state.status])).toEqual([
+              ["call_read_note", rollback ? "error" : "completed"], ["call_read_next", "completed"],
+            ])
+            if (rollback) expect(results[0]?.state).toMatchObject({
+              status: "error", failure: { message: expect.stringContaining("first catalog result rejected") },
+            })
             const notices = results.flatMap(part => part.state.status === "completed" &&
-              SessionRuntimeContext.readMetadata(part.state.metadata)?.kind === "skills_catalog" ? [part.state.output] : [])
+              SessionRuntimeContext.readAllMetadata(part.state.metadata).some(entry => entry.kind === "skills_catalog")
+              ? [part.state.output] : [])
             expect(notices).toEqual([expect.stringContaining("removed: research-report")])
             const wire = JSON.stringify(providerServer.requests[1]!.messages)
             expect(wire.match(/<available_skills_update>/g)).toHaveLength(1)
+            if (rollback) {
+              expect(notices[0]).toContain("<current_time_reminder>")
+              expect(wire.match(/<current_time_reminder>/g)).toHaveLength(1)
+            }
             expect(checks.mock.calls.map(([input]) => [
               input.previous.some(entry => entry.name === "research-report"),
               input.entries.some(entry => entry.name === "research-report"),
             ])).toEqual(timing === "together"
               ? [[true, true], [true, false]]
-              : [[true, true], [true, true], [true, false]])
+              : [[true, true], [true, !rollback], [true, false]])
           } finally {
             stop()
             initSpy.mockRestore()

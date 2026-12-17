@@ -2412,7 +2412,7 @@ export namespace SessionProcessor {
               const guardDecisions = new Map<CollectedToolCall, RepeatedToolCallDecision>()
               let calendarRecordedThisStep = false
               let checkCatalog = input.resolvePendingSkillCatalogUpdate
-              const catalog = new FifoPermitPool(1)
+              const contextCommit = new FifoPermitPool(1)
               try {
                 const { fatalError } = await executeCollectedToolCalls({
                   calls: batchCalls,
@@ -2478,50 +2478,36 @@ export namespace SessionProcessor {
                       notices.push(withSystemReminder("", advisory))
                       persistedMetadata = { ...persistedMetadata, ...repeatMetadata(guardDecision, "advisory") }
                     }
-                    // If a long-running tool crossed midnight without a new user message,
-                    // persist the date update once on this settled ToolPart so UI, later
-                    // steps, and compaction share one append-only record.
-                    if (!selfCommitted && !calendarRecordedThisStep) {
-                      const calendarUpdate = SessionRuntimeContext.pendingCalendarUpdate(input.sessionID)
-                      if (calendarUpdate) {
-                        calendarRecordedThisStep = true
-                        notices.push(calendarUpdate.text)
-                        persistedMetadata = SessionRuntimeContext.attachToolMetadata(
-                          persistedMetadata,
-                          calendarUpdate.metadata,
-                        )
-                      }
-                    }
-                    if (!selfCommitted && checkCatalog) {
-                      // Parallel completions share one update. An unchanged catalog
-                      // still needs a fresh check when the next tool settles.
-                      await catalog.run(async () => {
-                        const update = await checkCatalog?.()
-                        if (!update) return
-                        checkCatalog = undefined
+                    // A rejected ToolPart never delivered its notices. Keep them
+                    // available to the next completion until the write commits.
+                    const commit = async () => {
+                      const skill = !selfCommitted && await checkCatalog?.()
+                      const calendar = !selfCommitted && !calendarRecordedThisStep &&
+                        SessionRuntimeContext.pendingCalendarUpdate(input.sessionID)
+                      for (const update of [calendar, skill]) {
+                        if (!update) continue
                         notices.push(update.text)
                         persistedMetadata = SessionRuntimeContext.attachToolMetadata(persistedMetadata, update.metadata)
-                      })
-                    }
-                    if (notices.length) persistedMetadata = { ...persistedMetadata, [SESSION_TOOL_NOTICE]: notices.join("\n\n") }
-                    const control = await completeToolPart(
-                      {
-                        toolCallId: call.toolCallId,
-                        input: call.input,
-                        output: {
-                          output: output.output,
-                          title: output.title,
-                          metadata: persistedMetadata,
-                          ...(Array.isArray(output.attachments)
-                            ? { attachments: output.attachments as Message.FilePart[] }
-                            : {}),
-                          ...(output.display !== undefined ? { display: output.display } : {}),
-                          ...(output.sources !== undefined ? { sources: output.sources } : {}),
+                      }
+                      if (notices.length) persistedMetadata = { ...persistedMetadata, [SESSION_TOOL_NOTICE]: notices.join("\n\n") }
+                      const control = await completeToolPart(
+                        {
+                          toolCallId: call.toolCallId,
+                          input: call.input,
+                          output: {
+                            ...output,
+                            metadata: persistedMetadata,
+                            attachments: Array.isArray(output.attachments) ? output.attachments : undefined,
+                          },
                         },
-                      },
-                      (partID) => trackCreatedPart(lastAttemptNumber, partID),
-                      toolDef,
-                    )
+                        (partID) => trackCreatedPart(lastAttemptNumber, partID),
+                        toolDef,
+                      )
+                      if (calendar) calendarRecordedThisStep = true
+                      if (skill) checkCatalog = undefined
+                      return control
+                    }
+                    const control = selfCommitted ? await commit() : await contextCommit.run(commit)
                     applyToolResultControl(control)
                     if (!notices.length) return undefined
                     const persistedOutput = visibleToolResult(output.output, persistedMetadata).output

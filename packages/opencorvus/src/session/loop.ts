@@ -1122,7 +1122,7 @@ export namespace SessionLoop {
                 !runtimeContract?.identity &&
                 ConversationCapability.isAgentID(agentID)
               ) {
-                let latestVisibleMidTurn = SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
+                const latestVisibleMidTurn = SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
                   toolID: skillSurface.tool_id,
                   messages: turnMessages,
                   baselineEntries: sessionSkillSections.baselineEntries,
@@ -1148,14 +1148,12 @@ export namespace SessionLoop {
                   const liveEntries = loaderExposed
                     ? SessionRuntimeContext.normalizeSkillCatalogEntries(liveSurface.skills.filter(item => item.enabled))
                     : []
-                  const update = SessionRuntimeContext.skillCatalogUpdate({
+                  return SessionRuntimeContext.skillCatalogUpdate({
                     toolID: liveSurface.tool_id,
                     previous: latestVisibleMidTurn,
                     entries: liveEntries,
                     toolAvailable: loaderExposed,
                   })
-                  if (update) latestVisibleMidTurn = liveEntries
-                  return update
                 }
               } else {
                 resolveMidTurnSkillCatalogUpdate = undefined
