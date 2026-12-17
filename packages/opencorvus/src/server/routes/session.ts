@@ -105,7 +105,6 @@ import { Question } from "@/question"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { HttpQueryBoolean, HttpQueryLimit } from "../query-schema"
 import { visibleComposerReferences } from "@opencorvus-ai/transport-protocol"
-import { isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { createHash } from "node:crypto"
 import { Identifier } from "@/id/id"
@@ -284,12 +283,6 @@ async function sessionConversationTailProjection(session: ActiveProjectSession, 
     agentView,
     executionEvents,
   }
-}
-
-function conversationLaunchReferences(messages: readonly Message.WithParts[]) {
-  const firstUserMessage = messages.find((message) => message.info.role === "user")
-  const text = firstUserMessage?.parts.flatMap(part => isUserTextPart(part) ? [part.text] : []).join("\n")
-  return visibleComposerReferences(text ?? "")
 }
 
 function errorMessage(error: unknown): string {
@@ -1115,14 +1108,13 @@ export const SessionRoutes = lazy(() =>
         const tailLimit = query.tail_limit ?? CONVERSATION_TAIL_MESSAGE_LIMIT
         const conversation = await sessionConversationTailProjection(session, tailLimit)
         const { sessionIDs, transcript, history, view, agentView, selectedTaskID, executionEvents } = conversation
-        const rootMessages = await MessageStore.earliestInSession({ sessionID, limit: 20 })
         const sessionIDSet = new Set(sessionIDs)
         const readPendingQuestions = await Question.pendingSnapshotReader()
         const board = {
           kind: "session" as const,
           sessionID,
           status: session.time.archived !== undefined ? "archived" : resolveSessionActivityStatus(sessionID),
-          composerReferences: conversationLaunchReferences(rootMessages),
+          composerReferences: visibleComposerReferences(MessageStore.openingInputText(sessionID)),
           title: session.title ?? null,
           directory: session.directory ?? null,
           changes: await SessionSummary.diff({ sessionID }),

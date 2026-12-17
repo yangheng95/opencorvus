@@ -12,6 +12,44 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
+test("a one-message tail keeps the delegated launch references after later inputs", async () => {
+  await using project = await memoryProject("reference-launch-history")
+  const sessionID = await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await ensureMissionSession({
+        missionID: "delegated-launch", defaultCwd: project.path, productPillar: "code", heldExpertSquadIDs: ["base"],
+      })
+      for (let i = 0; i <= 24; i++) {
+        const messageID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: messageID, sessionID: session.id, role: "user", author: i ? "user" : "orchestrator",
+            agent: "mission", time: { created: Date.now() }, model: { providerID: "test", modelID: "test" },
+          },
+          parts: [{
+            id: Identifier.ascending("part"), sessionID: session.id, messageID, type: "text",
+            text: i ? `@skill("later") Follow-up ${i}` : '@skill("review") @squad("base") Verify delivery',
+          }],
+        })
+      }
+      return session.id
+    },
+  })
+  await Instance.disposeAll()
+  Server.resetProjectRoutesAppForTest()
+  await runOutsideInstanceContext(async () => {
+    const response = await Server.App().request(`/session/${sessionID}/conversation?tail_limit=1`, {
+      headers: { "x-opencorvus-directory": project.path },
+    })
+    expect(response.status).toBe(200)
+    const { board, transcript, history } = await response.json()
+    expect(board.composerReferences).toEqual({ skillNames: ["review"], missionSkillNames: [], expertSquadIDs: ["base"] })
+    expect(transcript).toMatchObject([{ parts: [{ text: '@skill("later") Follow-up 24' }] }])
+    expect(history).toMatchObject({ limit: 1, hasMore: true })
+  })
+})
+
 test.each(["assistant", "mission"] as const)(
   "public %s hydration retains raw edited references and projects valid identities",
   async (kind) => {

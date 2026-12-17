@@ -1,4 +1,5 @@
 import z from "zod"
+import { isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import { Identifier } from "../id/id"
 import { Database, NotFoundError, and, desc, eq, getColumns, inArray, isNull, sql } from "@/storage/db"
 import { MessageTable, PartTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
@@ -359,17 +360,38 @@ export namespace MessageStore {
       )).limit(1).get() !== undefined)
   }
 
-  export async function earliestInSession(input: { sessionID: string; limit: number }): Promise<Message.WithParts[]> {
-    const rows = Database.use((db) =>
-      db
-        .select({ id: MessageTable.id })
-        .from(MessageTable)
-        .where(eq(MessageTable.session_id, input.sessionID))
-        .orderBy(MessageTable.time_created, MessageTable.id)
-        .limit(Math.max(1, Math.floor(input.limit)))
-        .all(),
-    )
-    return byIDs({ sessionID: input.sessionID, messageIDs: rows.map((row) => row.id) })
+  function firstInput(db: Database.TxOrDb, sessionID: string, author?: string) {
+    return db.select({ id: MessageTable.id }).from(MessageTable)
+      .where(and(
+        eq(MessageTable.session_id, sessionID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+        author === undefined ? undefined : sql`json_extract(${MessageTable.data}, '$.author') = ${author}`,
+      ))
+      .orderBy(MessageTable.time_created, MessageTable.id)
+      .limit(1)
+  }
+
+  export function firstHumanInputID(sessionID: string) {
+    return Database.use(db => firstInput(db, sessionID, "user").get()?.id)
+  }
+
+  /** A delegated Mission can start with an agent-authored request. */
+  export function openingInputText(sessionID: string) {
+    return Database.use(db => {
+      const opening = firstInput(db, sessionID).as("opening")
+      return db.select(getColumns(PartTable)).from(opening).crossJoin(PartTable)
+        .where(and(
+          eq(PartTable.message_id, opening.id),
+          sql`json_extract(${PartTable.data}, '$.type') = 'text'`,
+        ))
+        .orderBy(PartTable.time_created, PartTable.id)
+        .all()
+        .flatMap(row => {
+          const part = persistedPart(db, row, sessionID)
+          return isUserTextPart(part) ? [part.text] : []
+        })
+        .join("\n")
+    })
   }
 
   /** An explicit Part selection keeps message metadata and projects only the named Parts. */

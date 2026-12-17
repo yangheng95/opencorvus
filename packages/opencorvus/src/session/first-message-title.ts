@@ -1,6 +1,7 @@
 import path from "node:path"
 import { Session } from "."
 import type { Message } from "./message"
+import { MessageStore } from "./message-store"
 import { attachmentIndexText } from "./attachment-index"
 import { boundTitleLine, deriveTitle } from "@/title/derive"
 import { Database, NotFoundError, eq } from "@/storage/db"
@@ -69,10 +70,7 @@ export async function setSessionTitleFromFirstUserMessage(input: {
   const session = await Session.get(input.sessionID)
   if (!isRightSidebarConversation(session) && !isMissionControl(session)) return undefined
 
-  const firstUser = (await Session.messages({ sessionID: input.sessionID })).find(
-    (message) => message.info.role === "user" && message.info.author === "user",
-  )
-  if (firstUser?.info.id !== input.messageID) return undefined
+  if (MessageStore.firstHumanInputID(input.sessionID) !== input.messageID) return undefined
 
   return Session.setTitle({ sessionID: input.sessionID, title, expectedTitle: session.title })
 }
