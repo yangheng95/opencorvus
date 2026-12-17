@@ -6459,6 +6459,8 @@ the existing preview revision, source, generation and API authority checks.
 This temporary representation does not change canonical originals or downloads.
 The full-image preview paints its outline outside the scaled image content.
 The complete rectangular frame remains visible at original size and at zoom.
+The file editor also preserves all four corners of a standalone image and
+matches its focus ring to the rectangular frame, even for narrow crops.
 Opening one of several image attachments captures the ordered sources from
 that draft, queue entry, message or tool result. A shared URL or filename
 does not merge occurrences. Other file types retain their row positions

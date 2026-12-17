@@ -554,6 +554,11 @@ code .file-link:focus-visible {
   overscroll-behavior: contain;
 }
 
+/* Keep the source corners and the focus ring intact even on thin strips. */
+.file-editor-image :is(.msg-image-trigger, .md-img) {
+  border-radius: 0;
+}
+
 /* A standalone file can use the whole reader, up to its natural size. */
 .file-editor-image .md-img {
   max-width: 100cqw;
