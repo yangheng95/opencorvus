@@ -1,7 +1,7 @@
 import { Identifier } from "@/id/id"
 import type { LLMActivityEvent } from "@/llm/activity"
 import { Log } from "@/util/log"
-import { Database, eq } from "@/storage/db"
+import { Database, and, eq, isNull } from "@/storage/db"
 import { MessageTable, ProviderActivityOutcomeTable, ProviderActivityRequestTable } from "./session.sql"
 import { assertTaskRootAssistantActivationFenceInTransaction } from "@/engine/task-root-fact-store"
 
@@ -118,22 +118,15 @@ export function settleAbandonedProviderActivity(input: {
   now: number
   reason: string
 }): string[] {
-  const abandoned = Database.use((db) =>
-    db
-      .select({ id: ProviderActivityRequestTable.id })
-      .from(ProviderActivityRequestTable)
-      .where(eq(ProviderActivityRequestTable.assistant_message_id, input.assistantMessageID))
-      .all()
-      .filter(
-        (request) =>
-          !db
-            .select({ id: ProviderActivityOutcomeTable.id })
-            .from(ProviderActivityOutcomeTable)
-            .where(eq(ProviderActivityOutcomeTable.request_id, request.id))
-            .get(),
-      )
-      .map((request) => request.id),
-  )
+  const request = ProviderActivityRequestTable
+  const outcome = ProviderActivityOutcomeTable
+  const abandoned = Database.use(db => db
+    .select({ id: request.id })
+    .from(request)
+    .leftJoin(outcome, eq(outcome.request_id, request.id))
+    .where(and(eq(request.assistant_message_id, input.assistantMessageID), isNull(outcome.request_id)))
+    .all()
+    .map(row => row.id))
   for (const id of abandoned) {
     recordProviderActivityEvent(input.assistantMessageID, {
       type: "terminal",

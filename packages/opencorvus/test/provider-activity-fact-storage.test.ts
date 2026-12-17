@@ -1,7 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test"
-import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Database as BunDatabase } from "bun:sqlite"
-import fs from "node:fs/promises"
 import path from "node:path"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -12,6 +10,8 @@ import {
 } from "@/session/provider-activity-facts"
 import { ProviderActivityOutcomeTable, ProviderActivityRequestTable } from "@/session/session.sql"
 import { Database, eq } from "@/storage/db"
+import { withTimeout } from "@/util/await-with-timeout"
+import { waitForFixturePhase } from "./fixture/json-barrier"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
@@ -24,7 +24,8 @@ describe("Provider activity fact storage", () => {
     const processRoot = process.env.OPENCORVUS_TEST_PROCESS_ROOT
     if (!processRoot) throw new Error("Cross-process Provider activity test requires the repository test runtime")
     await using project = await memoryProject()
-    const barrier = await createManagedTemporaryDirectory(processRoot, "provider-activity-writer-")
+    const ready = Promise.withResolvers<void>()
+    const attempting = Promise.withResolvers<void>()
     let child: ReturnType<typeof Bun.spawn> | undefined
     let lock: BunDatabase | undefined
     let locked = false
@@ -61,34 +62,40 @@ describe("Provider activity fact storage", () => {
         },
       })
       const worker = path.join(import.meta.dir, "fixture", "provider-activity-writer-process-worker.ts")
-      child = Bun.spawn(
+      const writer = Bun.spawn(
         [
           process.execPath,
           `--config=${path.join(import.meta.dir, "empty-bunfig.toml")}`,
           worker,
           project.path,
-          barrier,
           facts.session.id,
           facts.assistant.id,
           facts.activityID,
         ],
-        { cwd: path.join(import.meta.dir, ".."), env: { ...process.env }, stdout: "pipe", stderr: "pipe" },
+        {
+          cwd: path.join(import.meta.dir, ".."),
+          env: { ...process.env },
+          stdout: "pipe",
+          stderr: "pipe",
+          ipc(message) {
+            if (message === "ready") ready.resolve()
+            if (message === "attempting") attempting.resolve()
+          },
+        },
       )
-      const waitForFile = async (name: string) => {
-        const deadline = Date.now() + 15_000
-        while (!(await fs.stat(path.join(barrier, name)).catch(() => undefined))) {
-          if (Date.now() >= deadline) throw new Error(`Provider activity worker did not publish ${name}`)
-          await Bun.sleep(10)
-        }
-      }
-      await waitForFile("ready")
+      child = writer
+      const done = Promise.all([writer.exited, new Response(writer.stdout).text(), new Response(writer.stderr).text()])
+      const earlyExit = done.then(([code, stdout, stderr]) =>
+        new Error(`Provider writer exited (${code}) before handshake completed: ${stderr.slice(-1200)} ${stdout.slice(-1200)}`),
+      )
+      await withTimeout(waitForFixturePhase(ready.promise, earlyExit, "ready"), 30_000, "Provider writer startup")
 
       lock = new BunDatabase(Database.Path())
       lock.run("PRAGMA busy_timeout = 5000")
       lock.run("BEGIN IMMEDIATE")
       locked = true
-      await fs.writeFile(path.join(barrier, "start"), "start")
-      await waitForFile("attempting")
+      writer.send("start")
+      await withTimeout(waitForFixturePhase(attempting.promise, earlyExit, "attempting"), 15_000, "Provider writer entry")
       // The worker has entered the production writer while this independent
       // connection owns SQLite's writer reservation. A deferred transaction
       // can read here and then fail its upgrade; BEGIN IMMEDIATE waits instead.
@@ -96,11 +103,7 @@ describe("Provider activity fact storage", () => {
       lock.run("COMMIT")
       locked = false
 
-      const [exitCode, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ])
+      const [exitCode, stdout, stderr] = await withTimeout(done, 15_000, "Provider writer completion")
       expect(exitCode, stderr).toBe(0)
       expect(JSON.parse(stdout.trim())).toEqual({ activityID: facts.activityID })
       expect(
@@ -134,9 +137,8 @@ describe("Provider activity fact storage", () => {
       lock?.close(false)
       if (child && child.exitCode === null) child.kill()
       if (child) await child.exited
-      await removeManagedDirectoryTree(barrier)
     }
-  }, 30_000)
+  }, 90_000) // Setup and teardown plus the three bounded worker stages.
 
   test("streams multiple Provider steps into one effect-bound assistant with fixed causal/model identity", async () => {
     await using project = await memoryProject()
@@ -186,11 +188,13 @@ describe("Provider activity fact storage", () => {
           provider: "openai",
           model: "gpt-5.6-terra",
         })
+        if (assistant.role !== "assistant") throw new Error("Expected the active assistant")
         const streamed = await Session.updateMessage({
           ...assistant,
           cost: 0.25,
           tokens: { ...assistant.tokens, input: 4, output: 3, total: 7 },
         })
+        if (streamed.role !== "assistant") throw new Error("Expected the streamed assistant")
         expect(streamed).toMatchObject({
           parentID: user.id,
           providerID: "openai",
@@ -213,7 +217,7 @@ describe("Provider activity fact storage", () => {
           finish: "stop",
           time: { ...streamed.time, completed: now + 6 },
         })
-        expect(completed.time.completed).toBe(now + 6)
+        expect(completed).toMatchObject({ role: "assistant", time: { completed: now + 6 } })
 
         const facts = Database.use((db) => ({
           requests: db.select().from(ProviderActivityRequestTable).all(),
@@ -271,43 +275,40 @@ describe("Provider activity fact storage", () => {
           cost: 0,
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         })
+        const completed = Array.from({ length: 16 }, () => Identifier.ascending("activity"))
+        const owned = completed[0]!
         const abandoned = Identifier.ascending("activity")
-        const owned = Identifier.ascending("activity")
-        for (const [id, ts] of [
-          [abandoned, now + 2],
-          [owned, now + 3],
-        ] as const) {
+        for (const [index, id] of [...completed, abandoned].entries()) {
+          const ts = now + 2 + index * 2
           recordProviderActivityEvent(assistant.id, {
-            type: "started",
-            id,
-            ts,
-            sessionID: session.id,
-            provider: "openai",
-            model: "gpt-5.6-terra",
+            type: "started", id, ts, sessionID: session.id, provider: "openai", model: "gpt-5.6-terra",
           })
+          if (id !== abandoned) recordProviderActivityEvent(assistant.id, { type: "terminal", id, ts: ts + 1, outcome: "done" })
         }
-
-        // The owner of the second call did return; only the first is abandoned.
-        recordProviderActivityEvent(assistant.id, { type: "terminal", id: owned, ts: now + 4, outcome: "done" })
-        expect(
-          settleAbandonedProviderActivity({
+        Database.close()
+        const recoveredAt = now + 3 + completed.length * 2
+        const recovery = Database.immediateTransaction(db => {
+          using reads = spyOn(db, "select")
+          const requests = settleAbandonedProviderActivity({
             assistantMessageID: assistant.id,
-            now: now + 5,
+            now: recoveredAt,
             reason: "Previous process ended mid-call",
-          }),
-        ).toEqual([abandoned])
+          })
+          return { requests, reads: reads.mock.calls.length }
+        })
+        expect(recovery).toEqual({ requests: [abandoned], reads: 3 })
 
         // An activation lease can expire while the call it covers is still
         // streaming, so the owner can return after recovery already spoke for
         // it. The recovery verdict stands; it must not fault the caller.
-        recordProviderActivityEvent(assistant.id, { type: "terminal", id: abandoned, ts: now + 6, outcome: "done" })
+        recordProviderActivityEvent(assistant.id, { type: "terminal", id: abandoned, ts: recoveredAt + 1, outcome: "done" })
 
         // Two receipts that both claim an owned result stay a Host bug.
         expect(() =>
           recordProviderActivityEvent(assistant.id, {
             type: "terminal",
             id: owned,
-            ts: now + 7,
+            ts: recoveredAt + 2,
             outcome: "failed",
             cls: "server_5xx",
           }),
@@ -317,7 +318,7 @@ describe("Provider activity fact storage", () => {
           db.select().from(ProviderActivityOutcomeTable).orderBy(ProviderActivityOutcomeTable.time_created).all(),
         )
         expect(outcomes.map((outcome) => [outcome.request_id, outcome.data])).toEqual([
-          [owned, { outcome: "done", attempt_count: 1 }],
+          ...completed.map(id => [id, { outcome: "done" as const, attempt_count: 1 }]),
           [
             abandoned,
             {
