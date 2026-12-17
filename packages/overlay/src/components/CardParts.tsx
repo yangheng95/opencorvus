@@ -1,5 +1,6 @@
 import { For, Index, Switch, Match, Show, createMemo, type JSX } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
+import type { ToolPart } from "@opencorvus-ai/sdk"
 import { isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import {
   LOCAL_FILE_CONTEXT_METADATA_KEY,
@@ -50,6 +51,7 @@ import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import type { ContextKind } from "../utils/message-origin"
 import { ConversationTurnArtifactSummary } from "./ConversationTurnArtifactSummary"
 import { SourceParts } from "./SourceParts"
+import { isProjectImageRead } from "../utils/read-source-images"
 import { conversationSourceIdentity, isConversationSourcePart, type ConversationSourcePart } from "../utils/conversation-source"
 import { InlineToolPart } from "./InlineToolPart"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
@@ -194,6 +196,7 @@ function RenderableCardPart(props: {
 interface PartCollectionProps {
   parts: any[]
   contextSources: ConversationSourcePart[]
+  sourceTools: ReadonlyMap<string, ToolPart>
   attachmentLabel: (part: MessageFilePart) => string | undefined
   depth: number
   streaming?: boolean
@@ -309,7 +312,7 @@ function BodyParts(props: PartCollectionProps) {
         return (
           <Switch>
             <Match when={run().kind === "source"}>
-              <SourceParts sources={sourceParts(run().parts)} contextSources={props.contextSources} />
+              <SourceParts sources={sourceParts(run().parts)} contextSources={props.contextSources} sourceTools={props.sourceTools} />
             </Match>
             <Match when={images()}>
               {(items) => (
@@ -549,7 +552,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
                           renderNestedCard={props.renderNestedCard}
                         />
                       }>
-                        <SourceParts sources={[part()]} contextSources={props.contextSources} />
+                        <SourceParts sources={[part()]} contextSources={props.contextSources} sourceTools={props.sourceTools} />
                       </Show>
                     }
                   >
@@ -610,8 +613,9 @@ function ExecutionOverview(props: PartCollectionProps) {
     const repeated: string[] = []
     const sources = sourceParts(props.parts).filter((source) => {
       // A repeated read of the same file is one location in the overview.
-      // Excerpts and individual events keep their own historical identities.
-      if (source.type !== "source-file" || !source.sessionID || !source.sourceId || !source.path || source.snippet !== undefined) return true
+      // Saved excerpts and images retain their individual read identities.
+      if (source.type !== "source-file" || !source.sessionID || !source.sourceId || !source.path ||
+          source.snippet !== undefined || isProjectImageRead(source)) return true
       const location = JSON.stringify([
         source.sessionID, source.sourceId, source.path, source.range, source.origin, source.provider, source.title,
       ])
@@ -630,7 +634,7 @@ function ExecutionOverview(props: PartCollectionProps) {
       data-turn-process-source-identities={summary()?.repeated.length ? JSON.stringify(summary()?.repeated) : undefined}>
       <ExecutionEventRun {...props} />
       <Show when={summary()?.sources.length}>
-        <SourceParts sources={summary()!.sources} contextSources={props.contextSources} />
+        <SourceParts sources={summary()!.sources} contextSources={props.contextSources} sourceTools={props.sourceTools} />
       </Show>
     </div>
   )
@@ -775,7 +779,7 @@ function RenderDisplayGroupList(props: PartCollectionProps & {
 
 /** Render a card without splitting transcript ownership. Context delegation
  * changes only the default disclosure state of the matching message runs. */
-export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "attachmentLabel"> & {
+export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "sourceTools" | "attachmentLabel"> & {
   collapsedContexts?: CardNode["collapsedContexts"]
   messageFailures?: CardNode["messageFailures"]
   structuredResponses?: CardNode["structuredResponses"]
@@ -783,6 +787,13 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
 }) {
   const displayParts = createMemo(() => props.parts)
   const contextSources = createMemo(() => sourceParts(displayParts()))
+  const sourceTools = createMemo(() => {
+    const tools = new Map<string, ToolPart>()
+    if (contextSources().some(isProjectImageRead)) {
+      for (const part of displayParts()) if (part.type === "tool") tools.set(part.id, part)
+    }
+    return tools
+  })
   const attachmentLabel = (part: MessageFilePart) => messageAttachmentDisplayLabel(part, props.parts)
   const streamingTextPart = createMemo(() => trailingLiveTextPart(displayParts(), props.streaming))
   const turnFold = createMemo(() =>
@@ -842,6 +853,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
                 {...props}
                 groups={turnFold().processGroups}
                 contextSources={contextSources()}
+                sourceTools={sourceTools()}
                 attachmentLabel={attachmentLabel}
                 streamingTextPart={streamingTextPart()}
               />
@@ -853,6 +865,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
         {...props}
         groups={turnFold().answerGroups}
         contextSources={contextSources()}
+        sourceTools={sourceTools()}
         attachmentLabel={attachmentLabel}
         streamingTextPart={streamingTextPart()}
       />

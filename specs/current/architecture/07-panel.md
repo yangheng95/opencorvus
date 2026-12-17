@@ -4491,7 +4491,8 @@ first citation visible. The expanded group explains in the current locale that
 read or referenced sources and file changes are counted separately.
 Within a collapsed execution, repeated reads of the same file location with
 the same Session, source identity, origin, provider and title share the first
-entry and one copied location. Saved excerpts retain individual entries.
+entry and one copied location. Saved excerpts and project image reads retain
+individual entries so that each recorded version remains available.
 Opening execution details reveals every original read. Navigating to a
 subsequent occurrence opens those details at the exact Message and source.
 Operator expansion state and exact source links remain available. Both portions
@@ -4510,8 +4511,17 @@ whitespace and the original read content after the file changes; it is an excerp
 not a full-file backup. Existing first-source-per-Message identity and immutability
 remain authoritative, so later reads never replace a saved source in that Message.
 New reads in another Message carry their own snapshot. Historical sources are not
-reconstructed from the current file. Binary and directory reads retain their
-existing source contracts.
+reconstructed from the current file.
+For project image reads, the filename opens the current file. Saved image
+opens the full original recorded in the matching Session, Message and tool
+receipt, including when the model received a cropped region. A single read
+uses its saved source. Batch reads pair each snapshot with its indexed read
+section, and script reads resolve the recorded file path in the project.
+The image viewer preserves the order and paths of those originals, including
+distinct files with identical bytes. Deferred tool receipts are loaded and
+verified on demand. A change of focus or project cancels pending presentation.
+If retrieval fails the source offers a retry. Other binary and directory
+reads retain their existing source contracts.
 The shared Dialog reads that exact Source snippet and full source location,
 reusing the same value-owned Copy excerpt action. It preserves whitespace and
 distinguishes the saved excerpt from opening the current file. File leaves retain

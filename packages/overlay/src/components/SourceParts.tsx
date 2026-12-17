@@ -1,4 +1,9 @@
 import { Key } from "@solid-primitives/keyed"
+import type { ToolPart } from "@opencorvus-ai/sdk"
+import { conversationDeferredToolState } from "@opencorvus-ai/transport-protocol"
+import { readToolPart } from "../services/tool-part"
+import { imagePreviewState, openImagePreview } from "../services/image-preview"
+import { isProjectImageRead, readSourceImages } from "../utils/read-source-images"
 import { Match, Show, Switch, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { boardStore, selectedTaskDirectory } from "../store/board"
 import { openFileReference, openSourceFileEditor } from "../services/file-workbench"
@@ -206,6 +211,9 @@ function SourceTooltipContent(props: { source: ConversationSourcePart; attachmen
       <Show when={sourceWhitespacePath(props.source)}>
         {(path) => <span>{t("chat.source_whitespace_details", { path: path() })}</span>}
       </Show>
+      <Show when={isProjectImageRead(props.source)}>
+        <span>{t("chat.source_image_hint")}</span>
+      </Show>
       <Show when={props.source.type === "source-file" && props.source.snippet}>
         {(snippet) => (
           <div class="msg-source-tooltip__preview">
@@ -288,7 +296,7 @@ function SourceChip(props: { source: ConversationSourcePart; index: number; show
               pauseAutoScrollForReading(event.currentTarget)
               void openSourceFile(props.source)
             }}
-            aria-label={`${t("chat.source_open_file")}: ${[detail(), props.attachmentCaption, whitespacePath() && t("chat.source_whitespace_details", { path: whitespacePath() })].filter(Boolean).join(" · ")}`}
+            aria-label={`${t(props.source.origin === "attachment" ? "chat.source_open_file" : "chat.source_open_current_file")}: ${[detail(), props.attachmentCaption, whitespacePath() && t("chat.source_whitespace_details", { path: whitespacePath() })].filter(Boolean).join(" · ")}`}
           >
             <Show when={props.showIndex && !props.attachmentCaption}>
               <span class="msg-source-chip__index">{props.index + 1}</span>
@@ -405,7 +413,68 @@ function SourceExcerptBody(props: { source: ConversationSourcePart }) {
   )
 }
 
-function SourceEntry(props: { source: ConversationSourcePart; index: number; showIndex: boolean; omitDirectoryCaption: boolean; attachmentCaption: string }) {
+function SavedSourceImage(props: { source: ConversationSourcePart; tool: ToolPart }) {
+  const [pending, setPending] = createSignal(false)
+  const [failed, setFailed] = createSignal(false)
+  const label = () => t("chat.source_read_image_label", { source: sourceDetail(props.source) })
+  async function open(button: HTMLButtonElement) {
+    if (pending()) return
+    const source = props.source
+    const tool = props.tool
+    if (tool.state.status !== "completed" || tool.sessionID !== source.sessionID ||
+        tool.messageID !== source.messageID || tool.id !== source.toolPartID) return
+    const directory = sourceDirectory()
+    const authority = captureApiAuthority()
+    const epoch = boardStore.selectEpoch
+    const revision = imagePreviewState().revision
+    const current = () => button.isConnected && boardStore.selectEpoch === epoch && isApiAuthorityCurrent(authority) &&
+      sourceDirectory() === directory && sourceIdentity(props.source) === sourceIdentity(source) && props.tool.id === tool.id
+    pauseAutoScrollForReading(button)
+    button.focus({ preventScroll: true })
+    setFailed(false)
+    setPending(true)
+    try {
+      const integrity = conversationDeferredToolState(tool.state.metadata)
+      const receipt = integrity ? await readToolPart({
+        directory, authority, integrity, sessionID: tool.sessionID, messageID: tool.messageID, partID: tool.id,
+      }) : tool
+      if (!current() || imagePreviewState().revision !== revision || document.activeElement !== button) return
+      const group = readSourceImages(source, receipt, directory)
+      if (!group) return setFailed(true)
+      openImagePreview({
+        items: group.items.map(item => ({
+          src: item.url, filename: item.filename, alt: item.filename,
+          label: t("chat.source_read_image_label", { source: shortRelativePath(item.path, directory) }),
+        })),
+        index: group.index,
+        returnFocusTarget: () => current() ? button : null,
+      })
+    } catch (error) {
+      if (!current()) return
+      AppLog.error("source-image", "Reading the saved image failed", { error: String(error) })
+      setFailed(true)
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <>
+      <Button type="button" class="msg-source-excerpt-open" variant="ghost" size="mini" tone="neutral"
+        title={label()} aria-label={label()} aria-disabled={pending() || undefined} aria-busy={pending() || undefined}
+        onClick={event => {
+          event.stopPropagation()
+          void open(event.currentTarget)
+        }}
+      >
+        <Icon name="file-image" size="compact" />
+        {t("chat.source_read_image")}
+      </Button>
+      <Show when={failed()}><span role="status">{t("chat.source_read_image_failed")}</span></Show>
+    </>
+  )
+}
+
+function SourceEntry(props: { source: ConversationSourcePart; tool?: ToolPart; index: number; showIndex: boolean; omitDirectoryCaption: boolean; attachmentCaption: string }) {
   const [fileExcerptOpen, setFileExcerptOpen] = createSignal(false)
   let pendingExcerptFileOpen: (() => void) | undefined
   onCleanup(() => { pendingExcerptFileOpen = undefined })
@@ -464,6 +533,9 @@ function SourceEntry(props: { source: ConversationSourcePart; index: number; sho
         data-source-message-id={props.source.messageID}
       >
         <SourceChip source={props.source} index={props.index} showIndex={props.showIndex} omitDirectoryCaption={props.omitDirectoryCaption} attachmentCaption={props.attachmentCaption} />
+        <Show when={isProjectImageRead(props.source) && props.tool}>
+          {tool => <SavedSourceImage source={props.source} tool={tool()} />}
+        </Show>
         <Show when={props.source.type === "source-file" && props.source.snippet}>
           <Button
             type="button"
@@ -604,7 +676,7 @@ function SourceEntry(props: { source: ConversationSourcePart; index: number; sho
   )
 }
 
-export function SourceParts(props: { sources: ConversationSourcePart[]; contextSources: ConversationSourcePart[] }) {
+export function SourceParts(props: { sources: ConversationSourcePart[]; contextSources: ConversationSourcePart[]; sourceTools: ReadonlyMap<string, ToolPart> }) {
   let group!: HTMLDivElement
   let trigger!: HTMLElement
   const attachmentCaption = (source: ConversationSourcePart) => {
@@ -654,7 +726,7 @@ export function SourceParts(props: { sources: ConversationSourcePart[]; contextS
     <div ref={group} class="msg-sources" role="group" aria-label={t("chat.sources")} data-ui="message-sources"
       data-source-group-key={key()} data-source-identities={JSON.stringify(props.sources.map(sourceIdentity))}>
       <Key each={props.sources.slice(0, 1)} by={sourceIdentity}>
-        {(source) => <SourceEntry source={source()} index={0} showIndex={props.sources.length > 1 && expanded()} omitDirectoryCaption={false} attachmentCaption={attachmentCaption(source())} />}
+        {(source) => <SourceEntry source={source()} tool={props.sourceTools.get(source().toolPartID)} index={0} showIndex={props.sources.length > 1 && expanded()} omitDirectoryCaption={false} attachmentCaption={attachmentCaption(source())} />}
       </Key>
       <Show when={props.sources.length > 1}>
         <Disclosure.Root
@@ -678,6 +750,7 @@ export function SourceParts(props: { sources: ConversationSourcePart[]; contextS
                 {(source, index) => (
                   <SourceEntry
                     source={source()}
+                    tool={props.sourceTools.get(source().toolPartID)}
                     index={index() + 1}
                     showIndex
                     omitDirectoryCaption={repeatsFileDirectory(source(), props.sources[index()])}
