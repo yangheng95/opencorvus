@@ -152,9 +152,22 @@ describe("Tool effect fact storage", () => {
         const replay = await request(partID, completed)
         expect(replay.status).toBe(200)
         expect(await replay.json()).toMatchObject({ id: partID, state: { status: "completed", output: "contents" } })
-        const missing = await request(Identifier.ascending("part"))
-        expect(missing.status).toBe(404)
-        expect(await missing.json()).toMatchObject({ name: "NotFoundError" })
+        const sibling = await Session.create({ kind: "assistant", title: "Other conversation" })
+        const deleteMessage = (sessionID: string) => Server.App().request(
+          `/session/${sessionID}/message/${user.id}`,
+          { method: "DELETE", headers: { "x-opencorvus-directory": project.path } },
+        )
+        const protectedMessage = await deleteMessage(session.id)
+        expect(protectedMessage.status).toBe(400)
+        expect(await protectedMessage.json()).toMatchObject({ error: [{ code: "immutable_message", path: ["messageID"] }] })
+        const missing = [
+          await request(Identifier.ascending("part")),
+          await request(streamedText.id, undefined, user.id),
+          await request(partID, undefined, user.id),
+          await deleteMessage(sibling.id),
+        ]
+        expect(missing.map(response => response.status)).toEqual([404, 404, 404, 404])
+        for (const response of missing) expect(await response.json()).toMatchObject({ name: "NotFoundError" })
 
         const facts = Database.use((db) => ({
           requests: db.select().from(ToolPartRequestTable).all(),
@@ -283,6 +296,12 @@ describe("Tool effect fact storage", () => {
         expect(() => projectPersistedSessionMessage({ info: finishedAssistant, parts: [userText] })).toThrow(
           `bridge: part ${userText.id} belongs to ${session.id}/${user.id}; expected ${session.id}/${finishedAssistant.id}`,
         )
+
+        expect(await (await request(streamedText.id)).json()).toBe(true)
+        expect((await request(streamedText.id)).status).toBe(404)
+        Database.close()
+        expect(await MessageStore.parts(user.id)).toEqual([userText])
+        expect(await MessageStore.parts(assistant.id)).toMatchObject([{ id: partID, state: completed.state }])
 
         // Simulate storage corruption across the independent Part and Tool request primary keys.
         Database.immediateTransaction(db => {

@@ -2647,13 +2647,13 @@ export namespace Session {
       // CASCADE delete handles parts automatically
       Database.immediateTransaction((db) => {
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
-        assertTaskRootMessageMutable(db, input.messageID)
         const current = db
           .select({ data: MessageTable.data, timeCreated: MessageTable.time_created })
           .from(MessageTable)
           .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
           .get()
         if (!current) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
+        assertTaskRootMessageMutable(db, input.messageID)
         const info = MessageStore.messageWithPersistedCreated(
           { ...current.data, id: input.messageID, sessionID: input.sessionID } as Message.Info,
           current.timeCreated,
@@ -2683,28 +2683,22 @@ export namespace Session {
     async (input) => {
       Database.immediateTransaction((db) => {
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
-        const message = db.select({ id: MessageTable.id }).from(MessageTable)
+        const target = db.select({ partID: PartTable.id, toolID: ToolPartRequestTable.id })
+          .from(MessageTable)
+          .leftJoin(PartTable, and(eq(PartTable.id, input.partID), eq(PartTable.message_id, MessageTable.id)))
+          .leftJoin(ToolPartRequestTable, and(
+            eq(ToolPartRequestTable.id, input.partID), eq(ToolPartRequestTable.message_id, MessageTable.id),
+          ))
           .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID))).get()
-        if (!message) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
+        if (!target) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
+        if (!target.partID && !target.toolID) throw new NotFoundError({ message: `Part not found: ${input.partID}` })
         assertTaskRootMessageMutable(db, input.messageID)
-        const removed = db
-          .delete(PartTable)
-          .where(
-            and(
-              eq(PartTable.id, input.partID),
-              eq(PartTable.message_id, input.messageID),
-            ),
-          )
-          .returning({ id: PartTable.id, data: PartTable.data })
+        if (target.toolID) throw new ImmutableContentError(`Tool request Part ${input.partID} is immutable`, "immutable_tool_request")
+        const removed = db.delete(PartTable)
+          .where(and(eq(PartTable.id, input.partID), eq(PartTable.message_id, input.messageID)))
+          .returning({ type: sql<string>`json_extract(${PartTable.data}, '$.type')` })
           .get()
-        if (!removed) {
-          const tool = db.select({ id: ToolPartRequestTable.id }).from(ToolPartRequestTable)
-            .where(and(eq(ToolPartRequestTable.id, input.partID), eq(ToolPartRequestTable.message_id, input.messageID)))
-            .get()
-          if (tool) throw new ImmutableContentError(`Tool request Part ${input.partID} is immutable`, "immutable_tool_request")
-          throw new NotFoundError({ message: `Part not found: ${input.partID}` })
-        }
-        const partType = String((removed.data as { type?: unknown }).type || "")
+        const partType = removed?.type
         if (!partType) throw new HostProcessingFaultError(`Removed Part ${input.partID} is missing its persisted type`)
         Bus.publishOwnedInTransaction(Message.Event.PartRemoved, {
           sessionID: input.sessionID,
