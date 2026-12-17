@@ -12,7 +12,7 @@ import { assertExternalDirectory, isSessionOwnedToolOutputTarget } from "@/tool/
 import { fileSource } from "@/tool/source"
 import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
-import { normalizedImageInterval } from "@/util/image-region"
+import { isRasterFormat, normalizedImageInterval, rasterSourceKind } from "@/util/image-region"
 import { LruCache } from "@/util/lru-cache"
 import { decodePNGBuffer, pixelStatistics, type DecodedPNG } from "@/util/pixel-stats"
 import { MAX_PREPARED_IMAGES } from "@/util/prepared-image-cache"
@@ -53,10 +53,10 @@ async function decodeRasterImage(bytes: Buffer, displayName: string, output: "rg
     const pipeline = sharp(bytes, { failOn: "error", pages: 1 })
     const meta = await pipeline.metadata()
     signal.throwIfAborted()
-    if (meta.format === "svg") {
+    if (!isRasterFormat(meta.format)) {
       throw new VisionToolkitError(
         "VISION_UNSUPPORTED_MEDIA",
-        `vision_inspect requires a raster image; ${displayName} is an SVG vector document. Use read to inspect SVG markup.`,
+        `vision_inspect requires a raster image. Use read to inspect the ${meta.format.toUpperCase()} document ${displayName}.`,
       )
     }
     const orientedWidth = meta.autoOrient?.width ?? meta.width ?? 0
@@ -174,7 +174,7 @@ async function loadRasterImage<T>(ctx: Tool.Context, rawPath: string, prepare: (
     : path.relative(Instance.worktree, filepath) || path.basename(filepath)
   const declaredMime = original?.mime ?? Filesystem.mimeType(filepath)
   const mediaType = baseMediaType(declaredMime)
-  if (mediaType === "image/svg+xml" || (mediaType && !mediaType.startsWith("image/") && mediaType !== "application/octet-stream")) {
+  if (!rasterSourceKind(mediaType)) {
     throw new VisionToolkitError(
       "VISION_UNSUPPORTED_MEDIA",
       `vision_inspect requires a raster image (PNG, JPEG, WebP, GIF, AVIF, TIFF, BMP); received ${mediaType} (${displayName}). Use read for SVG or text/document files.`,

@@ -272,6 +272,59 @@ test("inspection coordinates recover a single oriented sample and a strip reachi
   } })
 }, 30_000)
 
+test("explicit regions follow inspected binary sources through same-path changes and mixed reads", async () => {
+  await using project = await memoryProject("binary-image-regions")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const reader = await ReadTool.init(), inspector = await VisionInspectTool.init()
+    const ctx = { ...await context(), executionSurface: Tool.executionSurface(["read", "vision_inspect"], []) }
+    const projectID = Instance.project.id
+    const filePath = "素材"
+    const original = await sharp({ create: { width: 1, height: 1, channels: 3, background: "#123456" } })
+      .extend({ left: 2, top: 1, right: 1, bottom: 1, background: "#ffffff" }).withMetadata({ orientation: 6 }).png().toBuffer()
+    await fs.writeFile(path.join(project.path, filePath), original)
+    const report = await inspector.execute({ action: "inspect", filePath }, ctx)
+    const { snapshots, contentBounds } = JSON.parse(report.output)
+    const { source } = snapshots[0]
+    expect(source).toMatchObject({ filename: filePath, mime: "application/octet-stream" })
+    const imageRegion = contentBounds.normalized1000
+    const first = await reader.execute({ filePath, imageRegion }, ctx)
+    expect(first.metadata).toMatchObject({ source, imageRegion: { left: 1, top: 2, width: 1, height: 1 } })
+    const replacement = await sharp({ create: { width: 3, height: 4, channels: 3, background: "#abcdef" } }).png().toBuffer()
+    await fs.writeFile(path.join(project.path, filePath), replacement)
+    await fs.writeFile(path.join(project.path, "notes"), "Keep the original color")
+    const batch = await reader.execute({ files: [
+      { filePath, imageRegion }, "notes", { filePath: source.url, imageRegion },
+    ] }, ctx)
+    expect(batch.metadata).toMatchObject({ snapshots: [
+      { index: 0, attachmentIndex: 0, source: { filename: filePath, size: replacement.length } },
+      { index: 2, attachmentIndex: 1, source, imageRegion: { detail: { url: first.attachments![0]!.url } } },
+    ] })
+    expect(batch.output).toContain("Keep the original color")
+    const pixels = await Promise.all(batch.attachments!.map(async ({ url, mime }) => {
+      const stored = await AttachmentStore.readVerifiedReference({ projectID, url, mime })
+      return sharp(stored.bytes).raw().toBuffer()
+    }))
+    expect(pixels).toEqual([Buffer.from([171, 205, 239]), Buffer.from([18, 52, 86])])
+    expect((await AttachmentStore.readVerifiedReference({ projectID, url: source.url, mime: source.mime })).bytes).toEqual(original)
+  } })
+}, 30_000)
+
+test("explicit binary region requests report a raster error for vectors and undecodable bytes", async () => {
+  await using project = await memoryProject("binary-region-types")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = await ReadTool.init(), inspector = await VisionInspectTool.init()
+    const ctx = { ...await context(), executionSurface: Tool.executionSurface(["read", "vision_inspect"], []) }
+    const imageRegion = { x1: 0, y1: 0, x2: 500, y2: 500 }
+    const filePath = "asset.bin"
+    await fs.writeFile(path.join(project.path, filePath), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>')
+    await expect(inspector.execute({ action: "inspect", filePath }, ctx)).rejects.toMatchObject({ code: "VISION_UNSUPPORTED_MEDIA" })
+    await expect(reader.execute({ filePath, imageRegion }, ctx)).rejects.toThrow("imageRegion requires a raster image file.")
+    await fs.writeFile(path.join(project.path, filePath), Buffer.from([0, 1, 2, 3]))
+    await expect(reader.execute({ files: [{ filePath, imageRegion }] }, ctx)).rejects.toThrow("imageRegion requires a raster image file.")
+  } })
+}, 30_000)
+
 test("image region reads use the oriented original and return ordered, independently readable details", async () => {
   await using project = await memoryProject("read-image-region")
   await Instance.provide({ directory: project.path, fn: async () => {

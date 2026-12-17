@@ -15,7 +15,7 @@ import { Filesystem } from "../util/filesystem"
 import { AttachmentStore } from "../storage/attachment-store"
 import { requireRuntimePackage } from "../runtime/package-require"
 import { MAX_MODEL_IMAGE_INPUT_DIMENSION, modelImageInputTargetDimensions } from "../session/model-image-pixel-summary"
-import { IMAGE_REGION_SCALE, regionEndPixel, regionStartPixel } from "../util/image-region"
+import { IMAGE_REGION_SCALE, isRasterFormat, rasterSourceKind, regionEndPixel, regionStartPixel } from "../util/image-region"
 import { redactInlinePayloads } from "../util/inline-base64"
 import { AsyncLruCache } from "../util/lru-cache"
 import {
@@ -369,10 +369,26 @@ function checkImageRegion(input: {
     throw new Error("imageRegion requires x1 < x2 and y1 < y2 on the oriented image.")
 }
 
-async function readImageRegion(ctx: Tool.Context, source: AttachmentStore.Reference, bytes: Buffer, region: ImageRegion) {
+async function openRegionImage(bytes: Buffer) {
   const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
-  const image = sharp(bytes, { failOn: "error", pages: 1 })
-  const { width: sourceWidth, height: sourceHeight } = (await image.metadata()).autoOrient
+  try {
+    const image = sharp(bytes, { failOn: "error", pages: 1 })
+    const meta = await image.metadata()
+    if (isRasterFormat(meta.format)) return { image, ...meta.autoOrient }
+  } catch (cause) {
+    throw new Error("imageRegion requires a raster image file.", { cause })
+  }
+  throw new Error("imageRegion requires a raster image file.")
+}
+
+async function readImageRegion(
+  ctx: Tool.Context,
+  snapshot: () => Promise<AttachmentStore.Reference>,
+  bytes: Buffer,
+  region: ImageRegion,
+) {
+  const { image, width: sourceWidth, height: sourceHeight } = await openRegionImage(bytes)
+  ctx.abort.throwIfAborted()
   const left = regionStartPixel(sourceWidth, region.x1)
   const top = regionStartPixel(sourceHeight, region.y1)
   const width = regionEndPixel(sourceWidth, region.x2) - left
@@ -388,6 +404,7 @@ async function readImageRegion(ctx: Tool.Context, source: AttachmentStore.Refere
   }
   const { data, info } = await view.png().toBuffer({ resolveWithObject: true })
   ctx.abort.throwIfAborted()
+  const source = await snapshot()
   const filename = path.parse(source.filename ?? AttachmentStore.displayFilename(source)).name + `.region-${left}-${top}-${width}x${height}.png`
   const detail = await AttachmentStore.write(Tool.requireExecutionAuthority(ctx).projectID, data, "image/png", filename, ctx.abort)
   const preview = `Image region (${left},${top}) ${width}x${height} of ${sourceWidth}x${sourceHeight} oriented pixels, returned ${info.width}x${info.height}.`
@@ -418,10 +435,10 @@ async function readSnapshot(ctx: Tool.Context, input: {
   const office = WORK_ARTIFACT_PROFILE_IDS.map((id) => WorkArtifactProfileRegistry.require(id)).find((profile) =>
     profile.mimeTypes.includes(mediaType),
   )
-  // SVG and FlatBuffers schemas (.fbs) retain their text windows.
-  const isImage = mediaType.startsWith("image/") && mediaType !== "image/svg+xml" && mediaType !== "image/vnd.fastbidsheet"
-  if (input.imageRegion && !isImage) throw new Error("imageRegion requires a raster image file.")
-  if (!office && !asAttachment && !isImage && mediaType !== "application/pdf") return
+  const raster = rasterSourceKind(mediaType)
+  const isImage = raster === "image"
+  if (input.imageRegion && !raster) throw new Error("imageRegion requires a raster image file.")
+  if (!input.imageRegion && !office && !asAttachment && !isImage && mediaType !== "application/pdf") return
   if (input.column !== undefined) throw new Error("Column is only available for text files")
   const inputLimit = office?.limits.inputBytes
   const sizeError = () => new Error(`Office source exceeds ${inputLimit} bytes: ${filepath}`)
@@ -433,10 +450,11 @@ async function readSnapshot(ctx: Tool.Context, input: {
   const projectID = Tool.requireExecutionAuthority(ctx).projectID
   if (original) AttachmentStore.createContentVerifier(original).finish(bytes)
   const filename = original ? original.filename ?? AttachmentStore.displayFilename(original) : path.basename(filepath)
-  const source = original && AttachmentStore.nameFromUrl(original.url)?.projectID === projectID
+  const snapshot = async () => original && AttachmentStore.nameFromUrl(original.url)?.projectID === projectID
     ? { ...original, filename }
-    : await AttachmentStore.write(projectID, bytes, mime, filename, ctx.abort)
-  if (input.imageRegion) return readImageRegion(ctx, source, bytes, input.imageRegion)
+    : AttachmentStore.write(projectID, bytes, mime, filename, ctx.abort)
+  if (input.imageRegion) return readImageRegion(ctx, snapshot, bytes, input.imageRegion)
+  const source = await snapshot()
   if (!office && !asAttachment) {
     const preview = `${isImage ? "Image" : "PDF"} read successfully`
     return {

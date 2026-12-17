@@ -848,6 +848,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   整数放大使用最近邻，输出受模型图像尺寸与像素上限约束。按原顺序返回独立的
   PNG 局部图，source 保留原件身份，imageRegion 记录原始尺寸、像素选区、输出尺寸
   及 detail 引用。局部图与 asAttachment、文本分页互斥。普通读图仍返回原件。
+  显式请求 imageRegion 或 vision_inspect 时，声明为 `application/octet-stream`
+  的输入按实际字节解码，位图可用于测量和局部读取。原件仍保留原有类型、名称和内容。
+  矢量文档不能用作位图区域。普通读取按原有声明处理通用二进制文件。
   vision_inspect 的 contentBounds 和 diffRegions 保留精确的像素矩形。
   对应的 normalized1000 供 read.imageRegion 使用，按读取端的向外取整规则
   选取覆盖原矩形的最小非空像素范围。千分精度不足时允许多覆盖邻接像素。
