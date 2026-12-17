@@ -402,6 +402,8 @@ export namespace ProtocolStore {
     return event
   }
 
+  export const projectEvent: (row: EventRow) => ProtocolEventView = eventView
+
   export function requireEvent(eventID: string) {
     const row = Database.use((db) =>
       db.select().from(ProtocolEventTable).where(eq(ProtocolEventTable.id, eventID)).get(),

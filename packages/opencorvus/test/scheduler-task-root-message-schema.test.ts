@@ -31,6 +31,7 @@ import {
   requireSchedulerDelivery,
   SchedulerMessageConflictError,
   schedulerTargetOccurrenceIdentity,
+  settleSchedulerDeliveryInTransaction,
 } from "@/protocol/delivery"
 import {
   drainSchedulerMessagesForProject,
@@ -673,8 +674,15 @@ describe("scheduler Task-root Message protocol", () => {
         expect(observed.disposition).toEqual({ kind: "mission_closed", openedEventID: opened.eventID, closureEventID })
         expect(() => missionSchedulerOccurrenceDispositionForEnvelope(root.id, receipt.eventID))
           .toThrow(SchedulerMessageConflictError)
-        // Envelope, preceding boundary, its successor, and the validated closure.
-        expect(observed.reads).toBe(4)
+        for (const wrongID of [opened.eventID, Identifier.ascending("protocol_event")]) {
+          expect(() => Database.immediateTransaction(db => settleSchedulerDeliveryInTransaction(db, {
+            inboxID: receipt.inboxID,
+            ownerID: "mission-replay",
+            result: { kind: "mission_closed", closure_event_id: wrongID },
+          }))).toThrow(SchedulerMessageConflictError)
+        }
+        // Envelope, validated opening and first validated successor.
+        expect(observed.reads).toBe(3)
       },
     })
   }, 60_000)

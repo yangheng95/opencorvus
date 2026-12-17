@@ -1,7 +1,7 @@
 import z from "zod"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
-import { Database, and, desc, eq, sql } from "@/storage/db"
+import { Database, and, asc, desc, eq, gt, inArray, lt } from "@/storage/db"
 import { MissionExecutionCloseProvenance, MissionExecutionCloseSource, MissionExecutionOpenSource } from "./execution-closure-schema"
 
 export const MISSION_EXECUTION_CLOSURE_EVENT_TYPES = {
@@ -87,25 +87,33 @@ export function closureFromEvent(event: ProtocolEventView | undefined): MissionE
   return state === "closing" ? { ...terminal, state: "closing" } : { ...terminal, state: "closed" }
 }
 
+// A sequence is unique within its aggregate. Project the selected row in this
+// transaction, including when an earlier occurrence is being replayed.
+export function missionExecutionBoundaryInTransaction(
+  db: Database.TxOrDb,
+  sessionID: string,
+  position?: { before: number } | { after: number } | { eventID: string },
+) {
+  const events = ProtocolEventTable
+  const bound = position && (
+    "eventID" in position ? eq(events.id, position.eventID) :
+    "before" in position ? lt(events.seq, position.before) : gt(events.seq, position.after)
+  )
+  const row = db.select().from(events)
+    .where(and(
+      eq(events.aggregate_type, "session"),
+      eq(events.aggregate_id, sessionID),
+      inArray(events.type, Object.values(MISSION_EXECUTION_CLOSURE_EVENT_TYPES)),
+      bound,
+    ))
+    .orderBy(position && "after" in position ? asc(events.seq) : desc(events.seq)).limit(1).get()
+  if (!row) return undefined
+  return { closure: closureFromEvent(ProtocolStore.projectEvent(row))!, sequence: row.seq }
+}
+
 export function currentMissionExecutionClosureInTransaction(
   db: Database.TxOrDb,
   sessionID: string,
 ): MissionExecutionClosure | undefined {
-  const row = db
-    .select({ id: ProtocolEventTable.id })
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.aggregate_type, "session"),
-        eq(ProtocolEventTable.aggregate_id, sessionID),
-        sql`${ProtocolEventTable.type} IN (${sql.join(
-          Object.values(MISSION_EXECUTION_CLOSURE_EVENT_TYPES).map((type) => sql`${type}`),
-          sql`, `,
-        )})`,
-      ),
-    )
-    .orderBy(desc(ProtocolEventTable.seq), desc(ProtocolEventTable.id))
-    .limit(1)
-    .get()
-  return closureFromEvent(row ? ProtocolStore.requireEvent(row.id) : undefined)
+  return missionExecutionBoundaryInTransaction(db, sessionID)?.closure
 }

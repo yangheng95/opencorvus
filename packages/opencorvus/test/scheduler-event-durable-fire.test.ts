@@ -164,7 +164,7 @@ describe("Event Job durable fact authority", () => {
         })
         expect(active).toEqual({
           reservation: { kind: "active", openedEventID: opened.eventID, disposition: null, closureEventID: null },
-          reads: 3,
+          reads: 2,
         })
       },
     })
@@ -217,7 +217,7 @@ describe("Event Job durable fact authority", () => {
       })
       expect(observeReservation(mission.id)).toEqual({
         reservation: { kind: "mission_closed", openedEventID: null, disposition: "mission_closed", closureEventID: closed.eventID },
-        reads: 3,
+        reads: 2,
       })
       using _crash = EventService.TestHooks.installFireAcceptedHook(() => {
         throw new Error("simulated Event process crash after durable reservation")
