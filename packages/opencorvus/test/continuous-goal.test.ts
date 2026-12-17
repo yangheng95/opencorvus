@@ -24,6 +24,7 @@ import { taskRootIngressID } from "@/engine/task-root-ingress-identity"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
 import { ProtocolStore } from "@/protocol/store"
+import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import {
   hasActiveTaskControlRuntime,
   persistTaskRootMessageIngressInTransaction,
@@ -694,10 +695,11 @@ describe("durable continuous goal contracts", () => {
       const initial = createContinuousGoal(owner, { requestID: "first", objective: "First request" }, "user")
       const first = requestGoalContinuation(owner, initial, "start")
       expect(readGoalExecutionState(owner)).toMatchObject({ goal: { id: initial.id, turnsAccepted: 1 }, previous: first })
-      updateContinuousGoal(owner, {
+      const complete = {
         requestID: "complete", goalID: initial.id, expectedRevision: initial.revision,
-        status: "complete", reason: "First request delivered",
-      }, "user")
+        status: "complete" as const, reason: "First request delivered",
+      }
+      const completed = updateContinuousGoal(owner, complete, "user")
       const replacement = createContinuousGoal(owner, { requestID: "next", objective: "New request" }, "user")
       expect(readGoalExecutionState(owner)).toEqual({ goal: replacement })
       expect(await projectGoalExecutionCandidates()).toEqual([replacement.owner])
@@ -705,6 +707,26 @@ describe("durable continuous goal contracts", () => {
       expect(second).toMatchObject({ goalID: replacement.id, number: 1 })
       expect(readGoalExecutionState(owner)).toMatchObject({ goal: { turnsAccepted: 1 }, previous: second })
       expect(requestGoalContinuation(owner, replacement, "start")).toEqual(second)
+      const last = requestGoalContinuation(owner, replacement, "second step")
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      expect(updateContinuousGoal(owner, complete, "user")).toEqual(completed)
+      expect(createContinuousGoal(owner, { requestID: "first", objective: "First request" }, "user")).toEqual(completed)
+      const payload = ProtocolEventTable.payload
+      const decode = payload.mapFromDriverValue.bind(payload)
+      const decoded: unknown[] = []
+      using read = spyOn(payload, "mapFromDriverValue").mockImplementation(value => {
+        const data = decode(value)
+        decoded.push(data)
+        return data
+      })
+      expect(readGoalExecutionState(owner)).toEqual({
+        goal: { ...replacement, turnsAccepted: 2 }, previous: last,
+      })
+      expect(decoded).toMatchObject([
+        { request_id: "next" },
+        { goal_id: replacement.id, frontier: "second step", number: 2 },
+      ])
     } })
   })
 

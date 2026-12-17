@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util"
-import { Database, and, asc, eq, inArray, sql, type SQL } from "@/storage/db"
+import { Database, and, asc, desc, eq, gt, inArray, sql, type SQL } from "@/storage/db"
 import { Instance } from "@/project/instance"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-title"
@@ -30,7 +30,6 @@ import {
 } from "./schema"
 import type z from "zod"
 
-type Event = typeof ProtocolEventTable.$inferSelect
 export type GoalOwner = ContinuousGoalOwner & {
   sessionID: string
   projectID: string
@@ -151,21 +150,18 @@ export function goalScopeCandidates(scope: GoalScope, background: ReadonlySet<st
   `))
 }
 
-function events(owner: GoalOwner): Event[] {
-  return Database.use((db) =>
-    db
-      .select()
-      .from(ProtocolEventTable)
-      .where(
-        and(
-          eq(ProtocolEventTable.aggregate_type, owner.kind === "task" ? "task" : "session"),
-          eq(ProtocolEventTable.aggregate_id, owner.id),
-          inArray(ProtocolEventTable.type, [CREATED, UPDATED, GOAL_CONTINUATION]),
-        ),
-      )
-      .orderBy(asc(ProtocolEventTable.seq))
-      .all(),
+function ownedEvents(owner: GoalOwner) {
+  return and(
+    eq(ProtocolEventTable.aggregate_type, owner.kind === "task" ? "task" : "session"),
+    eq(ProtocolEventTable.aggregate_id, owner.id),
   )
+}
+
+function replayedDecision(db: Database.TxOrDb, owner: GoalOwner, type: typeof CREATED | typeof UPDATED, requestID: string) {
+  const e = ProtocolEventTable
+  return db.select({ id: e.id, payload: e.payload }).from(e).where(and(
+    ownedEvents(owner), eq(e.type, type), eq(sql`json_extract(${e.payload}, '$.request_id')`, requestID),
+  )).orderBy(asc(e.seq)).limit(1).get()
 }
 
 function append(owner: GoalOwner, type: string, payload: Record<string, unknown>, id?: string) {
@@ -226,26 +222,30 @@ export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): 
 
 export type GoalExecutionState = { goal: ContinuousGoalView; previous?: GoalContinuation }
 
-function project(owner: GoalOwner, rows: Event[], goalID?: string): GoalExecutionState | undefined {
-  const created = rows.findLast(event => event.type === CREATED && (!goalID || event.id === goalID))
+function project(db: Database.TxOrDb, owner: GoalOwner, goalID?: string): GoalExecutionState | undefined {
+  const e = ProtocolEventTable
+  const scope = ownedEvents(owner)
+  const created = db.select().from(e).where(and(
+    scope, eq(e.type, CREATED), goalID === undefined ? undefined : eq(e.id, goalID),
+  )).orderBy(desc(e.seq)).limit(1).get()
   if (!created) return undefined
   const initial = ContinuousGoalCreate.parse(created.payload?.input)
-  const updates = rows.filter((event) => event.type === UPDATED && event.payload?.goal_id === created.id)
+  const current = and(scope, gt(e.seq, created.seq), eq(sql`json_extract(${e.payload}, '$.goal_id')`, created.id))
+  const updates = db.select().from(e).where(and(current, eq(e.type, UPDATED))).orderBy(asc(e.seq)).all()
   const last = updates.at(-1)
   const revisions = updates.map((event) => ContinuousGoalUpdate.parse(event.payload?.input))
   const update = revisions.at(-1)
   const tokenBudget = revisions.findLast(value => value.tokenBudget !== undefined)?.tokenBudget ?? initial.tokenBudget
   const turnBudget = revisions.findLast(value => value.turnBudget !== undefined)?.turnBudget ?? initial.turnBudget
-  const tokensUsed = Database.use(
-    (db) =>
-      db.all<{ total: number }>(sql`
+  const tokensUsed = db.all<{ total: number }>(sql`
     SELECT coalesce(sum(u.total_tokens),0) AS total FROM provider_usage_event u
     WHERE u.id IN (SELECT json_extract(payload,'$.usage_id') FROM protocol_event
       WHERE aggregate_type='stream' AND aggregate_id=${created.id} AND type='continuous_goal.usage')
-  `)[0]!.total,
-  )
-  const requests = rows.filter((event) => event.type === GOAL_CONTINUATION && event.payload?.goal_id === created.id)
-  const turnsAccepted = requests.length
+  `)[0]!.total
+  // Count actual admissions. Only recovery needs the last receipt's payload.
+  const row = db.select({ id: e.id, payload: e.payload, turns: sql<number>`count(*) over ()` })
+    .from(e).where(and(current, eq(e.type, GOAL_CONTINUATION))).orderBy(desc(e.seq)).limit(1).get()
+  const turnsAccepted = row?.turns ?? 0
   let status: ContinuousGoalView["status"] = update?.status ?? "active"
   let reason = update?.reason
   if (status !== "complete") {
@@ -279,7 +279,6 @@ function project(owner: GoalOwner, rows: Event[], goalID?: string): GoalExecutio
     projectID: owner.projectID,
     directory: owner.directory,
   })
-  const row = requests.at(-1)
   if (!row) return { goal }
   return {
     goal,
@@ -294,7 +293,7 @@ function project(owner: GoalOwner, rows: Event[], goalID?: string): GoalExecutio
 }
 
 export function readGoalExecutionState(owner: GoalOwner) {
-  return Database.readSnapshot(() => project(owner, events(owner)))
+  return Database.readSnapshot(db => project(db, owner))
 }
 
 export function readContinuousGoal(owner: GoalOwner): ContinuousGoalView | undefined {
@@ -374,14 +373,13 @@ export function createContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
   const input = ContinuousGoalCreate.parse(raw)
   return Database.immediateTransaction((db) => {
     const owner = resolveGoalOwner(candidate)
-    const rows = events(owner)
-    const replay = rows.find((event) => event.type === CREATED && event.payload?.request_id === input.requestID)
+    const replay = replayedDecision(db, owner, CREATED, input.requestID)
     if (replay) {
       if (!isDeepStrictEqual(replay.payload?.input, input))
         return goalError("conflict", "Goal request ID has a different input.")
-      return project(owner, rows, replay.id)!.goal
+      return project(db, owner, replay.id)!.goal
     }
-    const current = project(owner, rows)?.goal
+    const current = project(db, owner)?.goal
     if (current && current.status !== "complete")
       return goalError("conflict", "Complete the current goal before creating another.")
     if (goalOwnerBoundary(owner))
@@ -398,14 +396,13 @@ export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
   const input = ContinuousGoalUpdate.parse(raw)
   return Database.immediateTransaction((db) => {
     const owner = resolveGoalOwner(candidate)
-    const rows = events(owner)
-    const replay = rows.find((event) => event.type === UPDATED && event.payload?.request_id === input.requestID)
+    const replay = replayedDecision(db, owner, UPDATED, input.requestID)
     if (replay) {
       if (!isDeepStrictEqual(replay.payload?.input, input))
         return goalError("conflict", "Goal update request ID has a different input.")
-      return project(owner, rows, input.goalID)!.goal
+      return project(db, owner, input.goalID)!.goal
     }
-    const state = project(owner, rows)
+    const state = project(db, owner)
     const current = state?.goal
     if (!current || current.id !== input.goalID || current.revision !== input.expectedRevision)
       return goalError("revision_conflict", "Read the current goal revision before updating it.")
@@ -594,9 +591,9 @@ export function assertGoalContinuationInput(input: Message.Info, request: GoalCo
 export function completedControllerFrontier(input: Message.Info): string | undefined {
   const reason = controllerInputReason(input)
   if (!reason) return
-  return Database.readSnapshot(() => {
+  return Database.readSnapshot(db => {
     const owner = goalOwnerForAgent(input.sessionID)
-    const prior = project(owner, events(owner), reason.goalID)
+    const prior = project(db, owner, reason.goalID)
     if (prior?.goal.status === "complete" && prior.previous && matchesGoalInput(reason, prior.previous))
       return prior.goal.revision
   })

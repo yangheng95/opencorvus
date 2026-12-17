@@ -1729,3 +1729,11 @@
 - 在持久九连失败、第八个允许的恢复和显式恢复后下一次故障处转发真实数据列解码，核对具体身份和恢复时点。若复现，当前回复维持原始结构校验，历史查询只投影序号与判定所需字段，保留唯一的可重试定义及精确布尔语义，复核多项目、重开、预算和同毫秒。无调度、状态、公开契约、持久结构或界面变更。
 - 修前一轮读取，真实列解码按顺序得到第 19 号错误两份、18 至 11 号各一份，共十份。第二次读取既重复当前回复，也会还原所有更早的错误内容，调度结果本身通过原有重试上限断言。
 - 修后单次查询第八、第九次错误及恢复后首次错误只解码对应一份完整错误。共享严格布尔值和错误种类的投影，当前原件仍由 Message.Assistant 解析，前序回复参与结算顺序和退避判定。生产净减 3 行。进程监督器下 `bun test --timeout 180000 ./test/continuous-goal.test.ts -t "yields to active in-memory background processes|recovers retryable transient APIError frontiers|a settled assistant batch advances|different Projects retain exact|execution candidates preserve accepted recovery|goal waits for the newest input|chat goal resolves its streamed selection after user input and retain"` 10 项 83 断言通过。现有列映射器静态返回 unknown，观测改为使用 APIError 的真实数据结构核对，单跑重试 1 项 10 断言通过。两文件类型、架构、路由、文档、租约、差异通过。复审发现目标状态每次投影会读取同属主所有已完成目标及其全部续轮记录。
+
+## 第一百六十四轮 Recall 与方案，持续目标只投影本次事件
+
+- 沿用户目标与主循环继续，未委托。已读 continuous-goal 事实投影、02-data、03-control、42、95–98、134、162–163 轮、连续目标工具与控制器、协议事件索引、公开读写与恢复用例。全仓查 events(owner)、project、readGoalExecutionState、readContinuousGoal、completedControllerFrontier、请求重放、协议流、usage 与序号。Chat 和 Mission 使用归属会话，Task 使用根任务聚合。一个属主能先后拥有多个目标，创建和更新还必须识别旧请求重放或冲突，已完成控制器的原始输入仍须回读原目标。
+- 目前普通查询、每秒规划、执行准入与继承提示都把同一属主所有创建、更新和续轮完整解码，再挑出最后目标。前面每个已完成目标的原文以及当前目标此前所有续轮都会重复处理。投影只需要目标定义、该目标的决策（含跨决策保留的预算）、真实续轮总数和最后一条续轮。不能从最后回执的自报序号猜测计数，也不能把请求重放限制为最新目标。
+- 以同会话多目标、旧请求重提、当前目标多个续轮实测协议负载解码。若复现，在现有事务与读快照内按所属聚合、精确目标和请求筛选。计数及最后续轮交给数据库，保留真实决策顺序、用量聚合、取消、已完成目标交接、并发恢复和跨项目隔离。不新增缓存、持久投影或状态机。核对默认读、指定目标、流式接纳、重开后重放、预算和多属主。
+- 修前在同一隔离会话先完成目标 A，再让目标 B 受理两轮，关闭数据库并重开。重提 A 的更新和创建返回 A 完成状态，读取 B 得到正确两轮和最后一条续轮，但实际解码六份载荷，包含 A 定义、A 续轮、A 完成和 B 第一轮。应只解码 B 定义与 B 最后一轮。
+- 修后相同重开读取只解码新定义与最后一份续轮，计数仍为 2。旧创建、旧更新两个编号仍精确重放已完成目标。读投影由整批事件改为同快照内分开选择定义、该目标更新以及带实际计数的末条续轮，增加两次窄查询，未测量所有数据库规模的耗时。删除旧事件全量载入、内存筛选与重复找请求，生产净减 3 行。进程监督器下 `bun test --timeout 180000 ./test/continuous-goal.test.ts -t "goal writes and retries|replacing a queued goal|concurrent goal delivery|recovery follows the latest goal|execution candidates preserve accepted|token usage selects|Chat creation|one exact continuation|usage references count|explicit blocking wins|different Projects retain|a settled assistant batch|public route and native Tool|chat goal resolves its streamed selection after user input and retain"` 19 项 139 断言通过，覆盖多属主、并发重放、已完成目标交接、预算、重开、公开接口与实际流式请求。两文件类型、路由、文档、架构、租约、范围差异通过。
