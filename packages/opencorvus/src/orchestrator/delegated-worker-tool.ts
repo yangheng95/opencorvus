@@ -4,6 +4,7 @@ import { isAgentCoordinationHandoffResult } from "@/agent/runner"
 import { DelegatedWorkerAgent } from "@/delegated-worker/agent"
 import { delegatedWorkerAcceptanceSection, delegatedWorkerContextSections } from "@/delegated-worker/context"
 import { requireCurrentGoalContext, type TaskRow } from "@/engine/store"
+import { deriveTitle } from "@/title/derive"
 import { tool } from "ai"
 import {
   dispatchAdapterContinuationPrompt,
@@ -12,10 +13,6 @@ import {
 import { projectedAdapterError } from "./projected-adapter-error"
 
 const DelegatedWorkerInputSchema = DispatchAdapterContractRegistry.inputSchema("delegated_worker")
-
-function delegatedWorkerSessionTitle(agentID: string, instruction: string) {
-  return `${agentID}: ${instruction.slice(0, 80)}`
-}
 
 export function createDelegatedWorkerTool(input: {
   taskID: string
@@ -54,7 +51,7 @@ export function createDelegatedWorkerTool(input: {
               workScope: execution.workScope,
               deliverySlices,
             }),
-            sessionTitle: delegatedWorkerSessionTitle(agentID, instruction),
+            sessionTitle: deriveTitle(instruction, `${agentID} (delegated-worker): `),
             taskID: input.taskID,
             parentSessionID: input.agentSessionID,
             signal: execution.signal,

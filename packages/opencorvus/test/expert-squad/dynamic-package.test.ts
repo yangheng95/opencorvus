@@ -197,7 +197,7 @@ describe("Dynamic Expert Squad package", () => {
     })
   })
 
-  test("runs repeated generated members as overlapping direct-dispatch sibling Sessions", async () => {
+  test.each([false, true])("runs repeated generated members as overlapping direct-dispatch sibling Sessions (early failure: %s)", async failEarly => {
     await using project = await memoryProject()
     const ingressRunner = {
       runner: async ({ taskID, wakeID, predecessorID, activationID }) => {
@@ -215,12 +215,12 @@ describe("Dynamic Expert Squad package", () => {
       },
     } satisfies Parameters<typeof IngressTestHooks.replaceTaskIngressRunner>[0]
 
-    let releaseWorkers: (() => void) | undefined
+    const failure = new Error("Interrupted while inspecting both Dynamic workers")
     let ingressRunnerLease: Disposable | undefined
     let providerSpy: ReturnType<typeof spyOn> | undefined
     let processorSpy: ReturnType<typeof spyOn> | undefined
     try {
-      await Instance.provide({
+      const execution = Instance.provide({
         directory: project.path,
         fn: async () => {
           ingressRunnerLease = IngressTestHooks.replaceTaskIngressRunner(ingressRunner)
@@ -339,6 +339,9 @@ describe("Dynamic Expert Squad package", () => {
             parts: [],
           })
 
+          const workerLabel = "dynamic-generalist (delegated-worker): "
+          const firstTopic = "source-a: inspect partition A"
+          const secondTopic = "source-b: check receipts for ".padEnd(76 - workerLabel.length, "乙")
           const requests = [
             {
               dispatch: {
@@ -350,7 +353,7 @@ describe("Dynamic Expert Squad package", () => {
                   use_worktree: false,
                   input: {
                     goal_ids: [],
-                    instruction: "source-a: inspect evidence partition A without overlapping partition B",
+                    instruction: firstTopic + "\nKeep partition B separate.",
                     reason: "The generated workflow makes source-a independently ready",
                   },
                 },
@@ -366,7 +369,7 @@ describe("Dynamic Expert Squad package", () => {
                   use_worktree: false,
                   input: {
                     goal_ids: [],
-                    instruction: "source-b: inspect evidence partition B without overlapping partition A",
+                    instruction: secondTopic + "🧾 without overlapping partition A",
                     reason: "The generated workflow makes source-b independently ready",
                   },
                 },
@@ -415,7 +418,9 @@ describe("Dynamic Expert Squad package", () => {
           let resolveFinished!: () => void
           const allStarted = new Promise<void>((resolve) => (resolveStarted = resolve))
           const allFinished = new Promise<void>((resolve) => (resolveFinished = resolve))
-          const release = new Promise<void>((resolve) => (releaseWorkers = resolve))
+          const release = Promise.withResolvers<void>()
+          // The lease waits for both workers when this callback exits.
+          using workerRelease = { [Symbol.dispose]: () => release.resolve() }
           providerSpy = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
           processorSpy = spyOn(SessionProcessor, "create").mockImplementation((input: any) => {
             const assistant = input.assistantMessage
@@ -427,7 +432,7 @@ describe("Dynamic Expert Squad package", () => {
               process: withPreparedProcessorStep(async () => {
                 starts++
                 if (starts === 2) resolveStarted()
-                await release
+                await release.promise
                 await Session.updatePart({
                   id: Identifier.ascending("part"),
                   sessionID: assistant.sessionID,
@@ -606,6 +611,7 @@ describe("Dynamic Expert Squad package", () => {
             },
           ])
           await requireWithin(allStarted, "two overlapping Dynamic members")
+          if (failEarly) throw failure
           const childSessionIDs = receipts.map((receipt) => {
             if (receipt.kind !== "accepted") throw new Error(`Expected accepted dispatch, got ${receipt.kind}`)
             return receipt.session_id
@@ -614,15 +620,14 @@ describe("Dynamic Expert Squad package", () => {
           expect(
             (await Promise.all(childSessionIDs.map((sessionID) => Session.get(sessionID)))).map((session) => ({
               kind: session.kind,
+              title: session.title,
               parentID: session.parentID,
               directory: session.directory,
             })),
-          ).toEqual([
-            { kind: "delegated-worker", parentID: orchestrator.id, directory: project.path },
-            { kind: "delegated-worker", parentID: orchestrator.id, directory: project.path },
-          ])
-          if (!releaseWorkers) throw new Error("Dynamic worker release callback was not initialized")
-          releaseWorkers()
+          ).toEqual([firstTopic, secondTopic + "..."].map(topic => ({
+            kind: "delegated-worker", title: workerLabel + topic, parentID: orchestrator.id, directory: project.path,
+          })))
+          release.resolve()
           await requireWithin(allFinished, "two completed Dynamic members")
           const lineages = listDispatchLineage(taskID)
           expect(new Set(lineages.map((lineage) => lineage.dispatchID)).size).toBe(2)
@@ -779,8 +784,9 @@ describe("Dynamic Expert Squad package", () => {
           })
         },
       })
+      if (failEarly) await expect(execution).rejects.toBe(failure)
+      else await execution
     } finally {
-      releaseWorkers?.()
       await requireWithin(waitForDetachedDispatchPipelinesForTest(), "Dynamic cleanup dispatch pipelines").catch(
         () => undefined,
       )

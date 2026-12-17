@@ -40,7 +40,7 @@ export namespace DelegatedWorkerAgent {
     const out = await runAgentSession<Record<string, never>>({
       agentID: input.agentID,
       packageRevision: input.packageRevision,
-      sessionTitle: `${input.agentID} (delegated-worker): ${input.sessionTitle}`,
+      sessionTitle: input.sessionTitle,
       newSessionID: input.newSessionID,
       existingSessionID: input.existingSessionID,
       continuationPrompt: input.continuationPrompt,

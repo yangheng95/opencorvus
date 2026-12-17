@@ -1529,3 +1529,16 @@
 - CakcKz 两个真实进程分别创建和分叉，入库第一行的 🧾账单 均变成了 🠮..。两个分支同用无参 title()，去掉多次取值，保留继续已有会话时不生成标题，只在新建与分叉时从非空输入生成。
 
 - 修复后两个会话均精确保留第一行的 49 个汉字、票据和账单，分叉保留正确源编号，第二行在用户正文与流式请求中继续完整交付。实际 CLI 新建、分叉、原会话普通输入和命令 4 项 51 断言，通用标题 8 项 8 断言。两文件类型、文档、架构、路由、租约及范围差异通过。复审任务委派时另见 delegated_worker 在适配器和代理各加一次名字，explore、build 在取得最终前缀前使用不同截断，下一轮核对工作者持久标题。
+
+## 第一百四十七轮 Recall 与计划，2026-12-18 投影工作者的重复名字
+
+- 续原要求与 3525364f2。已读 03-control、任务工作者执行契约、36b835739、282fb0585、当前派发适配器、运行器、动态包与轻量包真实工作者、title/derive 及绑定事实。全仓查 DelegatedWorkerAgent.run、RunInput、delegatedWorkerSessionTitle、sessionTitle、runAgentSession、创建与续跑、上下文诊断和自动命名。无委托。
+- 生产适配器把代理名加在原始指令的前 80 个码元之前，执行代理把同一个名字和类型再放到外面。新建工作者把这段内容作为持久标题，续作读取原会话。两条并发检查只看类型、目录与父会话，未比对实际标题。同一运行器另有并行改动，保留其余所有者、派发与验收义务。Explore 透传标题，Build 独立生成，下一轮核对这两者的边界。
+- 复用实际动态包并行派发、已入库的两个独立会话和终态回执，对照前缀、首行与补充字符边界。若复现，由知道指令和确切身份的适配器一次调用 deriveTitle，代理原样传递已有 sessionTitle，删除专用截取器。保留完整指令与模型请求、工具定义、角色、工作树和已有会话标题；不变更调度、数据格式、界面、外部模型或发布。
+
+- 6fnISv，真实库中 ses_hdAQlJl6igtvBoMdqPTS 与 ses_hyDzRrjoLWPHTgFDCqKo 同时存在，标题都以 dynamic-generalist (delegated-worker) 再跟 dynamic-generalist，第二条包含下一行指令。日志 22:04:44 两次 context-diagnostics，22:05:58 实例尝试退出，最终 180001 毫秒钩子超时，监督器确认物理结算。
+- 立即按共享机制核查 Instance.provide、closeLease、Detached dispatch、Ingress 发布、Task/Mission/Session 轮次、替身与跨项目回归、并发、正常和失败、重启与重试。closeLease 必须等待活动，生产不使用该测试的 releaseWorkers。Dynamic 在 provide 外 finally 释放，断言失败时租约先等待两个被夹具阻塞的子执行，外部释放不可达。全仓相同释放变量仅此处和 Light，后者早已在内部作用域持有并有注入失败用例。复用 Promise.withResolvers 和作用域退出清理，删除外层延迟释放和非空分支。注入同一启动点失败并验证原始错误、再跑正常派发及相邻包，保留原时限。先在原生产代码复跑核实失败确切来自标题。
+
+- 仅调整验收生命周期的 ucW9n5 在未改产品时，正常路径 12.77 秒精确报出两个重复标题，注入失败 9.86 秒得到原始错误，进程物理结算为真。正常结束与失败均经同一内部释放，原有并发与终态检查保留。
+
+- 修后在 packages/opencorvus 经进程监督器运行 bun test --timeout 90000 test/expert-squad/dynamic-package.test.ts test/expert-squad/light-package.test.ts test/agent-runner-fresh-session-authority.test.ts -t "runs repeated generated members|settles four overlapping Light dispatches|fresh worker commits"，7 项 244 断言通过。动态包两次执行分别 10.97 秒和 7.17 秒。模型与处理器受控，实际覆盖投影派发、并行占用、会话写入、读取、终态回执和失败释放。三个文件类型零诊断，文档、架构索引、路由与租约检查通过。复审新会话使用一次命名，旧会话仍按身份读取。下一轮检查所有适配器重复拼接的名称与运行器已持有的身份。
