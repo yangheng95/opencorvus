@@ -131,8 +131,6 @@ export async function reconstructProjectedPermissionRuntime(
       continuationRequestID: input.request.id,
       payload,
       occurrenceBinding: stageBindings[0]!,
-      projectDirectory,
-      toolDirectory: input.session.directory,
       historyParts: MessageStore.occurrenceToolParts({
         sessionID: input.session.id,
         inputMessageID: input.assistant.parentID,

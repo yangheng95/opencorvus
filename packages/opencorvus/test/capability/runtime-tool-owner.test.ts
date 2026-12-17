@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import { tool } from "ai"
+import { tool, type Tool as AITool } from "ai"
+import { Identifier } from "@/id/id"
+import { requireTask } from "@/engine/store"
+import { Session } from "@/session"
+import { MessageStore } from "@/session/message-store"
+import { Database } from "@/storage/db"
+import { createEngineGitCheckpointTask } from "../fixture/engine-git"
+import { createRequirementsOutputToolFactory } from "@/requirements/output-tools"
+import type { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import z from "zod"
 import {
   bindRuntimeToolFactories,
@@ -11,7 +19,7 @@ import {
   DispatchStageRecoveryAuthorityError,
 } from "../../src/agent/dispatch-stage-tool-factory"
 import { DispatchAdapterContractRegistry } from "../../src/agent/dispatch-adapter-contract"
-import { durableToolkitInputRefs } from "../../src/capability/catalog-binding"
+import { deriveDispatchStageOccurrenceBindingsFromPayload, durableToolkitInputRefs } from "../../src/capability/catalog-binding"
 import { canonicalDigestSource } from "../../src/util/canonical-digest"
 import { compareCanonicalStrings } from "../../src/util/canonical-digest"
 import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
@@ -187,8 +195,6 @@ describe("exact Runtime Tool factory owner", () => {
       continuationRequestID: "permission_visual_recovery",
       payload,
       occurrenceBinding,
-      projectDirectory: "C:/visual-recovery",
-      toolDirectory: "C:/visual-recovery",
       historyParts: [],
     })
     expect((await recovered.materializeCollectorExact(toolID)).description).toContain("Visual QA check item")
@@ -201,8 +207,6 @@ describe("exact Runtime Tool factory owner", () => {
           ...occurrenceBinding,
           effectful_tools: [{ ...occurrenceBinding.effectful_tools[0]!, materializer_binding_digest: "0".repeat(64) }],
         },
-        projectDirectory: "C:/visual-recovery",
-        toolDirectory: "C:/visual-recovery",
         historyParts: [],
       }),
     ).toThrow(DispatchStageRecoveryAuthorityError)
@@ -211,112 +215,77 @@ describe("exact Runtime Tool factory owner", () => {
         continuationRequestID: "permission_visual_recovery_stale",
         payload,
         occurrenceBinding: { ...occurrenceBinding, effectful_tools: [] },
-        projectDirectory: "C:/visual-recovery",
-        toolDirectory: "C:/visual-recovery",
         historyParts: [],
       }),
     ).toThrow(PermissionAuthority.StaleContinuationError)
   })
 
-  test("reduces completed collector ToolParts before continuing a recovered collector", async () => {
-    const payload = {
-      identity: { dispatchAdapterID: "requirements", dispatchAdapterABIVersion: 1, agentID: "requirements" },
-      lifecycle: { taskID: "task_requirements_reducer" },
-      messageAuthority: { user_message_id: "message_requirements_reducer" },
-      tools: { stageMaterializers: {} },
-    } as any
-    const toolID = "register_requirement"
-    const reducerVersion = DispatchAdapterContractRegistry.collectorReducerVersion("requirements")
-    const refs = durableToolkitInputRefs(payload)
-    const occurrenceBinding = {
-      kind: "dispatch_stage" as const,
-      adapter_id: "requirements",
-      adapter_abi_version: 1,
-      dispatch_turn_digest: canonicalDigestSource("dispatch-stage-turn-v1", null).sha256,
-      effectful_tools: [],
-      collector_tools: [
-        {
-          ref: capabilityRef({
-            kind: "tool",
-            source: "platform",
-            owner_ref: "dispatch-stage:requirements",
-            local_ref: toolID,
-          }),
-          reducer_version: reducerVersion,
-          toolkit_input_refs: refs,
-          toolkit_input_digest: canonicalDigestSource("dispatch-stage-toolkit-input-v1", {
-            tool_id: toolID,
-            reducer_version: reducerVersion,
-            refs,
-            dispatch_turn: null,
-          }).sha256,
-        },
-      ],
-    }
-    const firstInput = {
-      id: "REQ-1",
-      type: "explicit",
-      description: "Persist prior collector state",
-      acceptance: "The prior requirement remains present",
-      non_goals: "No unrelated behavior",
-      evidence_refs: [],
-    }
-    const recovered = createRecoveredDispatchStageToolFactory({
-      continuationRequestID: "permission_requirements_reducer",
-      payload,
-      occurrenceBinding,
-      projectDirectory: "C:/requirements-recovery",
-      toolDirectory: "C:/requirements-recovery",
-      historyParts: [
-        {
-          id: "part_requirements_history_2",
-          sessionID: "session_requirements_history",
-          messageID: "message_requirements_history",
-          type: "tool",
-          tool: toolID,
-          callID: "call_requirements_history_2",
-          orderKey: "v1:0000000000000002:0000000000000001:0000000000000000:part:part_requirements_history_2",
-          state: {
-            status: "completed",
-            input: {
-              ...firstInput,
-              id: "REQ-2",
-              description: "Persist the second prior collector state",
-            },
-            output: "OK: REQ-2 registered (2 total)",
-            title: "register_requirement",
-            metadata: {},
-            time: { start: 3, end: 4 },
-          },
-        } as any,
-        {
-          id: "part_requirements_history",
-          sessionID: "session_requirements_history",
-          messageID: "message_requirements_history",
-          type: "tool",
-          tool: toolID,
-          callID: "call_requirements_history",
-          orderKey: "v1:0000000000000001:0000000000000001:0000000000000000:part:part_requirements_history",
-          state: {
-            status: "completed",
-            input: firstInput,
-            output: "OK: REQ-1 registered (1 total)",
-            title: "register_requirement",
-            metadata: {},
-            time: { start: 1, end: 2 },
-          },
-        } as any,
-      ],
-    })
-    const exact = await recovered.materializeCollectorExact(toolID)
-    const second = await exact.execute!(
-      {
-        ...firstInput,
-        id: "REQ-3",
-        description: "Continue recovered collector state",
+  test("reduces completed collector ToolParts once for concurrent recovery and isolates failed replay", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Recover requirements" })
+        const child = await Session.create({ kind: "requirements", parentID: requireTask(taskID).session_id!, title: "Requirements" })
+        const sessionID = child.id
+        const agent = "requirements"
+        const now = Date.now()
+        const parent = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID, role: "user", author: "orchestrator", time: { created: now },
+          agent, model: { providerID: "test", modelID: "test-model" },
+        })
+        const toolID = "register_requirement"
+        const payload = {
+          identity: { dispatchAdapterID: "requirements", dispatchAdapterABIVersion: 1, agentID: agent },
+          lifecycle: { taskID }, messageAuthority: { user_message_id: parent.id },
+          tools: { stageMaterializers: {}, stageOwned: [toolID] },
+        } as WorkerTurnDescriptor.Payload
+        const occurrenceBinding = deriveDispatchStageOccurrenceBindingsFromPayload(payload)[0]!
+        const request = (id: number) => ({
+          id: `REQ-${id}`, type: "explicit", description: `Requirement ${id}`,
+          acceptance: "Keep registered requirements", non_goals: "Other changes", evidence_refs: [],
+        })
+        const register = (leaf: AITool, id: number, toolCallId = Identifier.ascending("tool")) =>
+          leaf.execute!(request(id), { toolCallId, messages: [], context: {} })
+        const live = createRequirementsOutputToolFactory({ taskID }).materializeExact(toolID)!
+        for (const id of [1, 2]) {
+          const created = now + id
+          const message = await Session.updateMessage({
+            id: Identifier.ascending("message"), sessionID, role: "assistant", author: agent, agent,
+            parentID: parent.id, time: { created }, providerID: "test", modelID: "test-model",
+            path: { cwd: project.path, root: project.path },
+            cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+          })
+          if (message.role !== "assistant") throw new Error("Expected a requirement producer")
+          const callID = Identifier.ascending("tool")
+          const output = await register(live, id, callID)
+          await Session.updatePart({
+            id: Identifier.ascending("part"), sessionID, messageID: message.id, callID, type: "tool", tool: toolID,
+            state: { status: "completed", input: request(id), output: String(output), title: toolID, metadata: {},
+              time: { start: created, end: created + 1 } },
+          })
+          await Session.updateMessage({ ...message, time: { created, completed: created + 1 }, finish: "tool-calls" })
+        }
+        await Database.awaitEffectIdle(10_000)
+        Database.close()
+        const history = MessageStore.occurrenceToolParts({ sessionID, inputMessageID: parent.id })
+        expect(history.map(part => part.state.status === "completed" && part.state.output)).toEqual([
+          "OK: REQ-1 registered (1 total)", "OK: REQ-2 registered (2 total)",
+        ])
+        const recover = (historyParts = [...history].reverse()) => createRecoveredDispatchStageToolFactory({
+          continuationRequestID: "permission_requirements_reducer", payload, occurrenceBinding, historyParts,
+        })
+        const recovered = recover()
+        const [one, two] = await Promise.all([recovered.materializeCollectorExact(toolID), recovered.materializeCollectorExact(toolID)])
+        expect(await register(one, 3)).toBe("OK: REQ-3 registered (3 total)")
+        expect(await register(two, 4)).toBe("OK: REQ-4 registered (4 total)")
+        expect(await register(await recover().materializeCollectorExact(toolID), 3)).toBe("OK: REQ-3 registered (3 total)")
+        const broken = recover(history.slice(1))
+        for (const attempt of [1, 2]) {
+          await expect(broken.materializeCollectorExact(toolID), `incomplete replay ${attempt}`)
+            .rejects.toThrow(DispatchStageRecoveryAuthorityError)
+        }
       },
-      { toolCallId: "call_requirements_after_recovery", messages: [], abortSignal: new AbortController().signal },
-    )
-    expect(second).toBe("OK: REQ-3 registered (3 total)")
+    })
   })
 })

@@ -2086,3 +2086,15 @@
 - 旧路径 O3ImfK 三次实际拒绝工具回执均符合已冻结的回放协议，数据库重开后第一份报告的 completeness_findings 多出相同的缺失检查，之前 XpcJy6 已复现未判断也报告拒绝。保留两种工具反馈分类只计算一次，同一发现只写入领域结果一次。
 
 - 第 166 轮通过。重开后待判断仅保留缺项，明确拒绝记录缺项和具体拒绝依据各一次，覆盖行精确指出缺失编号。三次实际工具输出与回放要求一致。后端收集、重开与工具回执 2 项 12 断言，真实工厂与权限恢复 6 项 19 断言，权限版本漂移、项目隔离 2 项 6 断言，共 10 项 37 断言。3 文件类型、文档、架构、路由、租约和差异通过，生产净减 20 行。工具回执仍保留现行分类展示，同一问题可在图和总体分类中各出现一次，落盘只列一次。未变更版本合同或存量授权。
+
+## 第 167 轮　权限恢复只交付完整回放的收集器
+
+### Recall
+
+- 按总 Recall，追查 166 轮暴露的并行初始化、权限恢复与重试。已读 8 月 30 日原生能力检索方案、当前 03-control、04-extensions，session/loop、permission-continuation、projected-permission-runtime、dispatch-stage-tool-factory、dispatch-adapter-contract、catalog-binding、runtime-tool-owner、MessageStore.occurrenceToolParts、要求/前端设计/视觉评审/完整性评审工厂与 util/lazy 及其回归。全仓查 createRecoveredDispatchStageToolFactory、materializeCollectorExact、materializeProjectedRuntimeExact、reconstructProjectedPermissionRuntime、replayCollectorHistory、collectorReducerVersion、occurrenceToolParts、lazy，核对恢复测试和前述评审历次。无委托。
+- 横向审计唯一生产创建者为投影工作者权限重建，入口包括批准执行和已完成回执后的恢复，已经有活动运行合约时由现有合约承接；普通对话、Mission 和 Task 编排器走各自的运行合约，调度器有独立重建分支。工作者跨项目、Task 和 Session 通过请求、角色描述、持久化工具所有者与本次输入分开。已结算工具按完成事实回放，权限终态和过期交由既有收尾；已完成和错误不重新执行。旧收集器的历史限制在本次工具分片，按已有时间线顺序复演，改变输出会触发确定性错误。这轮不改排序、回放协议、权限或终态决策。检查时看到按 Session 最新描述取回再核对角色与模型，后续独立检查是否与本次输入严格一致。
+- 需求、前端设计、视觉评审先发布工厂再等待历史执行；并行首次访问动态导入后各有机会创建实例、交错回放，失败后非空实例还可被再次使用。完整性评审共享初始化 Promise，但失败后持有被拒绝对象。前端设计同时有投影运行工具入口。工厂实参 projectDirectory、toolDirectory 从未消费，真实目录只在有副作用的工具绑定里使用。复用现有 lazy 共享同一恢复实例的一次初始化，在完整回放后交付，失败清理供重试，跨实例不共享。移除四套状态和无消费实参。用真实工具、保存后重读的会话输入和分片复现重试与并行，覆盖同一实例共享和独立重建、错误身份、作用域和既有恢复路径。无新配置、持久化协议、界面、发布或外部模型。
+
+- 改前两次独立实测。28ezMf 由正式 register_requirement 生成两条成功回执，持久化后重开库，经 occurrenceToolParts 得到 1、2。只交付第二条时首次准确报告漂移，同一恢复实例第二次竟返回可调用对象。pifxM3 把完整历史置于首项，两个并发首次访问在 dispatch-stage-tool-factory.ts:193 对合法历史触发 DispatchStageRecoveryAuthorityError。由此确认旧代理的共享变量会导致两个相反的用户可见错误。复用 util/lazy 现有失败清理，只有完整回放后才能从同一实例取得工具。前端设计的投影与阶段工具共用同一个恢复实例。
+
+- 改后真实历史倒序输入仍按时间线复演。两个同时请求的工具继续登记第 3、4 条，独立恢复第 3 条，缺失首条的两次调用均返回确定的恢复权限错误。原夹具改为真实会话与正式目录绑定派生。工具归属及跨重开 6 项 24 断言，延迟初始化 2 项 7 断言，权限恢复、过期、隔离、活动所有者和终态 8 项 22 断言，共 16 项 53 断言。三文件类型、架构、文档、路由、租约与差异通过，生产净减 34 行、测试净减 31 行。上游 54920c842 已含前两轮。下一轮核对同子会话多个输入时权限重建的具体描述来源。

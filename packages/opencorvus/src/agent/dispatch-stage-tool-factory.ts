@@ -1,6 +1,6 @@
 import type { Tool as AITool } from "ai"
 import type { WorkerTurnDescriptor } from "./worker-turn-descriptor"
-import type { AgentDispatchAdapterID } from "./dispatch-adapter-contract"
+import { lazy } from "@/util/lazy"
 import { DispatchAdapterContractRegistry } from "./dispatch-adapter-contract"
 import type { DispatchStageOccurrenceBindingV2 } from "@/capability/catalog-binding"
 import { durableToolkitInputRefs } from "@/capability/catalog-binding"
@@ -40,8 +40,6 @@ export function createRecoveredDispatchStageToolFactory(input: {
   continuationRequestID: string
   payload: WorkerTurnDescriptor.Payload
   occurrenceBinding: DispatchStageOccurrenceBindingV2
-  projectDirectory: string
-  toolDirectory: string
   historyParts: readonly Message.Part[]
 }) {
   const recoveryAuthorityError = (message: string): never => {
@@ -98,14 +96,6 @@ export function createRecoveredDispatchStageToolFactory(input: {
   const collectorByToolID = new Map(
     input.occurrenceBinding.collector_tools.map((entry) => [entry.ref.local_ref, entry]),
   )
-  let requirementsFactory: ReturnType<
-    typeof import("@/requirements/output-tools").createRequirementsOutputToolFactory
-  > | undefined
-  let frontendFactory: ReturnType<typeof import("@/frontend-design/output-tools").createFrontendDesignOutputTools> | undefined
-  let visualQaFactory: ReturnType<typeof import("@/visual-qa/output-tools").createVisualQaOutputTools> | undefined
-  let integrityToolsPromise:
-    | Promise<Awaited<ReturnType<typeof import("@/integrity/team-agent").createSingleSessionIntegrityToolKit>>>
-    | undefined
 
   const collectorHistory = input.historyParts
     .filter(
@@ -170,73 +160,51 @@ export function createRecoveredDispatchStageToolFactory(input: {
   const effectfulInput = (toolID: string): Record<string, unknown> | undefined =>
     input.payload.tools.stageMaterializers[toolID]?.input
 
-  const ensureFrontendFactory = async () => {
-    const factoryInput = effectfulInput("capture_frontend_visual_evidence")
-    if (!factoryInput) return undefined
-    if (!frontendFactory) {
-      frontendFactory = (
-        await import("@/frontend-design/output-tools")
-      ).createFrontendDesignOutputTools(factoryInput as never)
-      await replayCollectorHistory((historyToolID) => frontendFactory!.materializeExact(historyToolID))
+  const createCollector = async () => {
+    switch (adapterID) {
+      case "requirements": {
+        const { createRequirementsOutputToolFactory } = await import("@/requirements/output-tools")
+        return createRequirementsOutputToolFactory({ taskID: input.payload.lifecycle.taskID })
+      }
+      case "frontend_design": {
+        const options = effectfulInput("capture_frontend_visual_evidence")
+        if (!options) return
+        const { createFrontendDesignOutputTools } = await import("@/frontend-design/output-tools")
+        return createFrontendDesignOutputTools(options as Parameters<typeof createFrontendDesignOutputTools>[0])
+      }
+      case "visual_qa": {
+        const options = effectfulInput("register_visual_qa_problem_dom_region")
+        if (!options) return
+        const { createVisualQaOutputTools } = await import("@/visual-qa/output-tools")
+        return createVisualQaOutputTools(options)
+      }
+      case "integrity": {
+        const team = await import("@/integrity/team-agent")
+        return team.createSingleSessionIntegrityToolKit({
+          agentID: input.payload.identity.agentID,
+          collector: team.emptyConsensusCollector(),
+        })
+      }
     }
-    return frontendFactory
   }
+
+  // Concurrent leaf requests must share the entire replay, including its failure.
+  const collector = lazy(async () => {
+    const factory = await createCollector()
+    if (factory) await replayCollectorHistory(factory.materializeExact)
+    return factory
+  })
 
   const materializeCollectorExact = async (toolID: string): Promise<AITool> => {
     assertCollectorBinding(toolID)
-    switch (adapterID as AgentDispatchAdapterID) {
-      case "requirements": {
-        if (!requirementsFactory) {
-          requirementsFactory = (
-            await import("@/requirements/output-tools")
-          ).createRequirementsOutputToolFactory({ taskID: input.payload.lifecycle.taskID })
-          await replayCollectorHistory((historyToolID) => requirementsFactory!.materializeExact(historyToolID))
-        }
-        const exact = requirementsFactory.materializeExact(toolID)
-        if (exact) return exact
-        break
-      }
-      case "frontend_design": {
-        const exact = (await ensureFrontendFactory())?.materializeExact(toolID)
-        if (exact) return exact
-        break
-      }
-      case "visual_qa": {
-        const factoryInput = effectfulInput("register_visual_qa_problem_dom_region")
-        if (!factoryInput) break
-        if (!visualQaFactory) {
-          visualQaFactory = (
-            await import("@/visual-qa/output-tools")
-          ).createVisualQaOutputTools(factoryInput)
-          await replayCollectorHistory((historyToolID) => visualQaFactory!.materializeExact(historyToolID))
-        }
-        const exact = visualQaFactory.materializeExact(toolID)
-        if (exact) return exact
-        break
-      }
-      case "integrity": {
-        integrityToolsPromise ??= (async () => {
-          const team = await import("@/integrity/team-agent")
-          const output = await team.createSingleSessionIntegrityToolKit({
-            agentID: input.payload.identity.agentID,
-            collector: team.emptyConsensusCollector(),
-          })
-          await replayCollectorHistory((historyToolID) => output.materializeExact(historyToolID))
-          return output
-        })()
-        const exact = await (await integrityToolsPromise).materializeExact(toolID)
-        if (exact) return exact
-        break
-      }
-      default:
-        break
-    }
+    const exact = await (await collector())?.materializeExact(toolID)
+    if (exact) return exact
     return recoveryAuthorityError(`Dispatch-stage collector ${adapterID}:${toolID} has no exact recovery factory.`)
   }
 
   const materializeProjectedRuntimeExact = async (toolID: string): Promise<AITool | undefined> => {
     if (adapterID === "frontend_design") {
-      const output = (await ensureFrontendFactory())?.materializeExact(toolID)
+      const output = await (await collector())?.materializeExact(toolID)
       if (output) return output
       const visualRegion = (
         await import("@/frontend-design/visual-region-binding-tool")
