@@ -930,6 +930,9 @@ export namespace SessionLoop {
             includeMcpTools: occurrenceIncludeMcpTools,
           })
           stepInput.abort.throwIfAborted()
+          const host = await Plugin.extensionHost()
+          const transform = "experimental.chat.messages.transform"
+          const messages = host.hasHook(transform) ? structuredClone(stepInput.msgs) : stepInput.msgs
           const tools = await resolveTools({
             agent,
             agentID,
@@ -939,7 +942,7 @@ export namespace SessionLoop {
             includeMcpTools: occurrenceIncludeMcpTools,
             processor,
             extra: controlRuntimeContext ? { controlPromptContext: controlRuntimeContext } : stepInput.lastUser.extra,
-            messages: stepInput.msgs,
+            messages,
             config,
             harnessGrants: occurrenceGrants,
             occurrenceID: stepInput.lastUser.id,
@@ -990,7 +993,16 @@ export namespace SessionLoop {
             assistantMessageID: processor.message.id,
             tools,
             async buildPrompt({ maxStepsPrompt, extraSystemBlocks }) {
-              await Plugin.trigger("experimental.chat.messages.transform", {}, { messages: stepInput.msgs })
+              if (messages !== stepInput.msgs) {
+                const projected = await host.triggerHook(transform, {}, { messages })
+                // Tool execution already holds this array. Keep replacements
+                // and in-place edits visible to the same request.
+                if (projected.messages !== messages) {
+                  messages.length = 0
+                  for (const message of projected.messages) messages.push(message)
+                }
+                InstructionPrompt.reconcileHistory(stepInput.msgs, messages)
+              }
 
               // Keep `system[0]` sections invariant across all steps (including `isLastStep` max-steps
               // synthesis) so the final synthesis request hits the exact cached conversation prefix;
@@ -1022,7 +1034,7 @@ export namespace SessionLoop {
               // Commit these parts only after the prepared request passes its budget check.
               pendingMemoryBaselineCommit = undefined
               pendingRuntimeContextParts = []
-              const lastUserWithParts = stepInput.msgs.find((msg) => msg.info.id === stepInput.lastUser.id)
+              const lastUserWithParts = messages.find((msg) => msg.info.id === stepInput.lastUser.id)
               const prepareContext = (kind: RuntimeContextMetadata["kind"], snapshot: string, text: string) => {
                 pendingRuntimeContextParts.push(SessionRuntimeContext.buildContextPart({
                   sessionID: stepInput.sessionID,
@@ -1030,17 +1042,17 @@ export namespace SessionLoop {
                   kind, snapshot, text,
                 }))
               }
-              const lastUserHasAssistantReply = stepInput.msgs.some(
+              const lastUserHasAssistantReply = messages.some(
                 (msg) => msg.info.role === "assistant" && msg.info.parentID === stepInput.lastUser.id,
               )
               if (lastUserWithParts && !lastUserHasAssistantReply && !Session.isTaskRootCausalMessage(stepInput.lastUser.id)) {
-                const pendingCalendar = SessionRuntimeContext.promptCalendarUpdate(stepInput.msgs, calendar.text)
+                const pendingCalendar = SessionRuntimeContext.promptCalendarUpdate(messages, calendar.text)
                 if (pendingCalendar) prepareContext("calendar", pendingCalendar.metadata.snapshot, pendingCalendar.text)
                 if (memoryToolAvailable && config.experimental?.memory?.enabled !== false) {
                   const update = SessionRuntimeContext.projectMemoryUpdate(
                     stepInput.sessionID,
                     Instance.project.id,
-                    stepInput.msgs,
+                    messages,
                   )
                   if (update.kind === "baseline") pendingMemoryBaselineCommit = update.commit
                   if (update.kind === "project_memory") prepareContext(update.kind, update.snapshot, update.text)
@@ -1048,7 +1060,7 @@ export namespace SessionLoop {
                 if (skillSurface && sessionSkillSections) {
                   const lastVisibleCatalog = SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
                     toolID: skillSurface.tool_id,
-                    messages: stepInput.msgs,
+                    messages,
                     baselineEntries: sessionSkillSections.baselineEntries,
                   })
                   const update = SessionRuntimeContext.skillCatalogUpdate({
@@ -1060,7 +1072,7 @@ export namespace SessionLoop {
                   if (update) prepareContext("skills_catalog", update.metadata.snapshot, update.text)
                 }
                 const handlesUpdate = SessionRuntimeContext.ephemeralHandlesUpdate({
-                  messages: stepInput.msgs,
+                  messages,
                   liveProcesses: BackgroundProcessRegistry.list(stepInput.sessionID),
                   liveShells: PersistentShellRegistry.list(stepInput.sessionID),
                   resolveSubagents: (ids) => SubagentRuntime.listManagedRuns(stepInput.sessionID, ids),
@@ -1077,8 +1089,8 @@ export namespace SessionLoop {
               }
               const turnMessages =
                 pendingRuntimeContextParts.length === 0
-                  ? stepInput.msgs
-                  : stepInput.msgs.map((msg) =>
+                  ? messages
+                  : messages.map((msg) =>
                       msg.info.id === stepInput.lastUser.id
                         ? { ...msg, parts: [...msg.parts, ...pendingRuntimeContextParts] }
                         : msg,

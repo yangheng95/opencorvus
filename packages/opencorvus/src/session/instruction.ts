@@ -324,7 +324,7 @@ export namespace InstructionPrompt {
   }
 
   /** Keep ownership tied to the exact instruction block that survives output hooks. */
-  export function captureDelivery(tool: string, messageID: string, result: Record<string, unknown>) {
+  export function captureDelivery(tool: string, messageID: string | undefined, result: Record<string, unknown>) {
     if (!carriesFileInstructions(tool) || typeof result.output !== "string") return
     const { loaded, instructionStart } = (result.metadata ?? {}) as Record<string, unknown>
     if (!Array.isArray(loaded) || !loaded.length || typeof instructionStart !== "number") return
@@ -333,7 +333,7 @@ export namespace InstructionPrompt {
     const files = loaded.filter((file): file is string => typeof file === "string")
     const { active, claims } = state()
     // A late plugin completion can only release claims from its own attempt.
-    const claimed = active.get(messageID)?.claimed ?? claims.peek(messageID)
+    const claimed = messageID === undefined ? undefined : active.get(messageID)?.claimed ?? claims.peek(messageID)
     return (final?: Record<string, unknown>) => {
       const start = final?.output === original ? instructionStart
         : typeof final?.output === "string" ? final.output.lastIndexOf(original.slice(instructionStart)) : -1
@@ -347,6 +347,24 @@ export namespace InstructionPrompt {
       } else {
         const { instructionStart: _start, ...rest } = metadata
         final.metadata = { ...rest, loaded: [] }
+      }
+    }
+  }
+
+  /** A prompt transform changes this request's view, never the original attempt's claims. */
+  export function reconcileHistory(source: Message.WithParts[], projected: Message.WithParts[]) {
+    const receipts = new Map<string, NonNullable<ReturnType<typeof captureDelivery>>>()
+    for (const message of source) {
+      for (const part of message.parts) {
+        if (part.type !== "tool" || part.state.status !== "completed") continue
+        const settle = captureDelivery(part.tool, undefined, part.state)
+        if (settle) receipts.set(part.id, settle)
+      }
+    }
+    if (!receipts.size) return
+    for (const message of projected) {
+      for (const part of message.parts) {
+        if (part.type === "tool" && part.state.status === "completed") receipts.get(part.id)?.(part.state)
       }
     }
   }

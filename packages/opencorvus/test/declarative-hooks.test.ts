@@ -18,6 +18,7 @@ import { Session } from "../src/session"
 import { InstructionPrompt } from "../src/session/instruction"
 import { SessionEventLog } from "../src/session/event-log"
 import { MessageStore } from "../src/session/message-store"
+import type { Message } from "../src/session/message"
 import { SessionPrompt } from "../src/session/prompt"
 import { SessionStatus } from "../src/session/status"
 import { Database } from "../src/storage/db"
@@ -884,7 +885,10 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     } })
   }, 30_000)
 
-  test.each(["read", "run_script"])("%s claims only scoped instructions delivered after the output hook", async first => {
+  test.each([
+    ["read", "output"], ["run_script", "output"],
+    ["read", "in place"], ["run_script", "new list"],
+  ] as const)("%s claims only scoped instructions delivered after the output hook (%s)", async (first, mode) => {
     await using project = await memoryProject()
     const folder = path.join(project.path, "nested")
     const guide = path.join(folder, "AGENTS.md")
@@ -904,15 +908,28 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     })
     try {
       await writeControlledProject(project.path, model, provider.apiURL)
-      await Instance.provide({ directory: project.path, fn: async () => {
+      const { sessionID, delivered } = await Instance.provide({ directory: project.path, fn: async () => {
         await (await Plugin.extensionHost()).register({
           id: "test:replace-observation", kind: "js-plugin",
           register(ctx) {
-            ctx.registerHook("tool.execute.after", (_name, input, output) => {
-              const { callID } = input as { callID: string }
-              const result = output as { output: string }
+            const edit = (callID: string, result: { output: string }) => {
               if (callID === "replace") result.output = "Edited by plugin"
               if (callID === "deliver") result.output = "Context\n" + result.output
+            }
+            if (mode !== "output") {
+              ctx.registerHook("experimental.chat.messages.transform", (_name, _input, output) => {
+                const history = output as { messages: Message.WithParts[] }
+                if (mode === "new list") history.messages = structuredClone(history.messages)
+                for (const msg of history.messages) {
+                  for (const part of msg.parts) {
+                    if (part.type === "tool" && part.state.status === "completed") edit(part.callID, part.state)
+                  }
+                }
+              })
+              return
+            }
+            ctx.registerHook("tool.execute.after", (_name, input, output) => {
+              edit((input as { callID: string }).callID, output as { output: string })
             })
           },
         })
@@ -925,10 +942,18 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
         const delivered = last.messages.filter(item => item.role === "tool").map(item => item.content)
         expect(delivered[0]).toBe("Edited by plugin")
         expect(delivered[1]).toContain(rule)
-        const receipts = (await Session.messages({ sessionID: session.id })).flatMap(message => message.parts)
+        return { sessionID: session.id, delivered }
+      } })
+      await Instance.disposeAll()
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const receipts = (await Session.messages({ sessionID })).flatMap(message => message.parts)
           .flatMap(part => part.type === "tool" && part.state.status === "completed" ? [part.state] : [])
-        expect(receipts.map(item => item.output)).toEqual(delivered)
-        expect(receipts.map(item => item.metadata.loaded)).toEqual([[], [guide], []])
+        expect(receipts.map(item => item.metadata.loaded)).toEqual([mode === "output" ? [] : [guide], [guide], []])
+        if (mode === "output") expect(receipts.map(item => item.output)).toEqual(delivered)
+        else {
+          expect(receipts[0]!.output).toContain(rule)
+          expect(delivered.slice(1)).toEqual(["Context\n" + receipts[1]!.output, receipts[2]!.output])
+        }
         const page = receipts[1]!
         expect(page.output.slice(Number(page.metadata.instructionStart))).toStartWith("\n\n<system-reminder>\n")
       } })
