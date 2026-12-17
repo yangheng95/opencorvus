@@ -633,15 +633,11 @@ export namespace Session {
         boundaryMode = "before_message"
         forkPointMessageID = input.messageID
       } else if (subagent && input.settledOnly !== true) {
-        // When `delegate_agent(fork_context: true)` or `SubagentRuntime.fork`
-        // executes inside an active parent turn, the parent's current assistant
-        // step (`time.completed === undefined`) is still in flight in the parent
-        // loop. Exclude that incomplete assistant frontier so the child inherits
-        // every completed parent tool step cleanly without triggering a spurious
-        // `ProcessExecutionInterruptedError` on its own first turn.
+        // Only the parent's own unfinished step is live. An earlier fork can
+        // contain an unfinished snapshot followed by newer local work.
         const incompleteIndex = msgs.findIndex(
           (msg) =>
-            msg.info.role === "assistant" &&
+            msg.info.role === "assistant" && msg.info.copySources === undefined &&
             (msg.info.finish === "unknown" || msg.info.time.completed === undefined),
         )
         if (incompleteIndex >= 0) {

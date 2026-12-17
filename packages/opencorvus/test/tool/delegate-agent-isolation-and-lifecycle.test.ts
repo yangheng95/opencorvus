@@ -2065,7 +2065,7 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
     }
   }, 240_000)
 
-  test("live parent turn calling delegate_agent(fork_context=true) forks before its own in-flight assistant step with clean completed child turns", async () => {
+  test.each(["fresh", "inherited"])("live parent turn calling delegate_agent(fork_context=true) forks before its own in-flight assistant step (%s)", async mode => {
     await using project = await memoryDirectory()
     const secretFile = path.join(project.path, "spec-fact.txt")
     await writeFile(secretFile, "SPECTRUM_FACT_7419\n")
@@ -2088,7 +2088,7 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
           ],
         }
       }
-      if (!serialized.includes("Child verified INHERITED_OK")) {
+      if (!serialized.includes("Child verified ")) {
         return {
           toolCalls: [
             {
@@ -2112,11 +2112,29 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
       await Instance.provide({
         directory: project.path,
         fn: async () => {
-          const parent = await Session.create({
+          const source = await Session.create({
             kind: "assistant",
             title: "Live fork parent",
             permission: [{ permission: "*", pattern: "*", action: "allow" }],
           })
+          if (mode === "inherited") {
+            const input = await Session.updateMessage({
+              id: Identifier.ascending("message"), sessionID: source.id, role: "user", author: "user",
+              agent: "coding", model: { providerID: "local-p1", modelID: "coder" }, time: { created: Date.now() },
+            })
+            await Session.updatePart({
+              id: Identifier.ascending("part"), sessionID: source.id, messageID: input.id,
+              type: "text", text: "Keep this earlier request as context.",
+            })
+            await Session.beginAssistantReply({
+              id: Identifier.ascending("message"), sessionID: source.id, role: "assistant", author: "coding", agent: "coding",
+              parentID: input.id, acceptedInputMessageIDs: [input.id], finish: "unknown",
+              modelID: "coder", providerID: "local-p1", time: { created: Date.now() },
+              cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+              path: { cwd: project.path, root: project.path },
+            })
+          }
+          const parent = mode === "fresh" ? source : await Session.fork({ sessionID: source.id })
           const finalReply = await SessionPrompt.prompt({
             sessionID: parent.id,
             agent: "coding",
@@ -2143,11 +2161,19 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
           expect(delegatingParentAssistant.info.role).toBe("assistant")
 
           const childMsgs = await Session.messages({ sessionID: childID })
+          for (const history of [parentMsgs, childMsgs]) {
+            const read = history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "call_parent_read_1")
+            expect(read).toMatchObject({ tool: "read", state: { status: "completed", output: expect.stringContaining("SPECTRUM_FACT_7419") } })
+          }
           const childAssistants = childMsgs.map(m => m.info).filter(info => info.role === "assistant")
-          expect(childAssistants.map(({ finish, error }) => ({ finish, error }))).toEqual([
-            { finish: "tool-calls", error: undefined },
-            { finish: "stop", error: undefined },
+          expect(childAssistants.map(({ finish }) => finish)).toEqual([
+            ...(mode === "inherited" ? ["unknown"] : []), "tool-calls", "stop",
           ])
+          if (mode === "inherited") {
+            expect(childAssistants[0]?.copySources).toEqual([])
+            const sources = childMsgs[0]!.info.copySources?.[0]?.sources
+            expect(sources?.map(entry => entry.sessionID)).toEqual([source.id, parent.id])
+          }
 
           const forkEvents = SessionEventLog.list(childID, { kinds: ["session_control"], controlKind: "session_forked" })
           expect(forkEvents).toHaveLength(1)

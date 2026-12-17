@@ -2299,3 +2299,15 @@
 - 四项分叉 22 断言通过。聚焦类型揭示同文件原测试第 234 行可选 snapshot 无法对照必需区间。全仓核对 snapshotStep 定义与 13 个调用、Snapshot.trackRequired 和 SessionSummary.snapshotRangesForSession。夹具必取真实快照才返回，返回类型误用通用可选字段，收窄夹具输出并去掉调用处非空断言，原文件还原与区间对照继续保留。
 
 - 第 182 轮复核。默认及指定恢复列表均保留完整副本，本地未完回复正常中断，源会话仍拥有自己的进行中回复。分叉 4 项 22 断言、Mission 3 项 8 断言、跨项目 Task 2 项 8 断言、工作者跨轮 1 项 10 断言、记忆 2 项 12 断言、委派 3 项 20 断言、跨进程流式更正 1 项 9 断言，共 16 项 89 断言。收窄测试夹具后复跑分叉两例与实际快照还原 3 项 19 断言。11 个文件类型、文档、架构、路由、租约、版本 13 迁移回放、差异通过。生产净减 11 行。明确保留 full 分叉的进行中历史外观，未改 UI（User Interface，用户界面）。后续追踪嵌套委派切断历史。前次推送检查的附件 source 类型错误在并行提交 241471f8b 已修正，重跑后端类型通过。
+
+## 第 183 轮　从已有分叉继续委派要带上本地完成的步骤
+
+### Recall
+
+- 按总 Recall 承接 f5f6d9a17，复读 03-control 的分叉、执行层级与缓存契约，02-data 及上轮。全仓查 Session.fork、fork_context、SubagentRuntime.fork、selectSettledHistory、closeSettledHelperDependencies、incompleteIndex、IncompleteSessionForkError、fork_point_message_id 和 copySources。核对 session/index、harness-driver、命令行及公开路由、delegate-agent、subagent-runtime、fork-lineage、sota-session-fork 和 delegate-agent-isolation-and-lifecycle。无委托。
+- 已证实完整分叉保留复制时未结束的历史快照。子代理默认继承时按第一条未完成助手截断，混同历史和当前执行。先作普通分叉、再由新会话执行工具并委派时，若之前保留了这种副本，子代理可能完全看不到随后的本地指令和读取结果。上轮修恢复不再改写副本，更要求正确区分该历史。显式边界、侧聊和 settledOnly 本来按用户选择处理，保持原规则。
+- 对照新建与带未完助手副本的父会话，使用本地流式服务驱动实际读取、工具委派、子代理和父级结算。核对模型确实收到文件事实、来源链、保留的已完成工具步骤、分叉记录的原始进行中分片归属。只对当前本地未完成助手执行默认截断，保持 Task、Mission、独立会话现有准入与项目隔离及并发、停止、重开、终态策略。无结构、界面、权限、外部模型或发布改动。
+
+- pIVx72 真实父级调用 read 并在第二步委派，子会话 ses_-zULtUod5zzJo5Or8B6K 正常结算，受控服务按实际收到的子请求检查文件标记，交接却为 Child verified MISSING_FACT。定位是首个复制助手的 time.completed 缺失提前截断。补查父子真实读取回执和分叉点，保持本地正在委派的助手仍为排他边界。
+
+- 第 183 轮复核。子代理默认截断只匹配本地助手，删除按全部历史截断的长注释。新建和继承两类父会话中的子请求都收到 SPECTRUM_FACT_7419；父子数据库均有 call_parent_read_1 的完成输出，嵌套复制链保留两代来源，事件准确指向正在委派的父级回复。实际委派与重开队列 4 项 33 断言，完整快照及显式边界 4 项 19 断言，共 8 项 52 断言。两文件类型、文档、架构、路由、租约与差异通过。生产净减 4 行。上游 f5f6d9a17 已确认包含第 180 至 182 轮。
