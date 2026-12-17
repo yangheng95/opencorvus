@@ -81,7 +81,7 @@ export namespace VisualQaAgent {
       agentID: input.agentID,
       packageRevision: input.packageRevision,
       workScope: input.workScope,
-      sessionTitle: `${input.agentID} (visual-qa): ${input.taskTitle}`,
+      sessionSubject: input.taskTitle,
       newSessionID: input.newSessionID,
       existingSessionID: input.existingSessionID,
       continuationPrompt: input.continuationPrompt,

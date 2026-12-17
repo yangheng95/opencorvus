@@ -4,7 +4,6 @@ import { isAgentCoordinationHandoffResult } from "@/agent/runner"
 import { DelegatedWorkerAgent } from "@/delegated-worker/agent"
 import { delegatedWorkerAcceptanceSection, delegatedWorkerContextSections } from "@/delegated-worker/context"
 import { requireCurrentGoalContext, type TaskRow } from "@/engine/store"
-import { deriveTitle } from "@/title/derive"
 import { tool } from "ai"
 import {
   dispatchAdapterContinuationPrompt,
@@ -51,7 +50,6 @@ export function createDelegatedWorkerTool(input: {
               workScope: execution.workScope,
               deliverySlices,
             }),
-            sessionTitle: deriveTitle(instruction, `${agentID} (delegated-worker): `),
             taskID: input.taskID,
             parentSessionID: input.agentSessionID,
             signal: execution.signal,

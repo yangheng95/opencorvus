@@ -10,7 +10,6 @@ export namespace DelegatedWorkerAgent {
     instruction: string
     /** Upstream task evidence supplied through the shared worker context protocol. */
     contextSections?: string[]
-    sessionTitle: string
     taskID: string
     workScope: import("@/agent/projected-agent-work-scope").ProjectedAgentWorkScope
     newSessionID?: string
@@ -40,7 +39,7 @@ export namespace DelegatedWorkerAgent {
     const out = await runAgentSession<Record<string, never>>({
       agentID: input.agentID,
       packageRevision: input.packageRevision,
-      sessionTitle: input.sessionTitle,
+      sessionSubject: instruction,
       newSessionID: input.newSessionID,
       existingSessionID: input.existingSessionID,
       continuationPrompt: input.continuationPrompt,

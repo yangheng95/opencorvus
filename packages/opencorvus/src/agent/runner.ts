@@ -88,6 +88,7 @@ import { ProviderTransform } from "@/provider/transform"
 import { EffectiveConfig } from "@/config/effective"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { deriveTitle } from "@/title/derive"
 import { MessageStore } from "@/session/message-store"
 import { selectedDispatchReportPrompt } from "@/tool/read-agent-message"
 import type { PromptInput as SessionPromptInput } from "@/session/prompt/schema"
@@ -178,8 +179,8 @@ export interface RunAgentSessionInput<C> {
   agentID: string
   /** Immutable expert-squad package revision selected by dispatch. */
   packageRevision: PromptProfileResolver.ResolvedPackageRevision
-  /** Display title for the child session (overlay shows this). */
-  sessionTitle: string
+  /** Unprefixed topic for a fresh session. Continuing a session preserves its title. */
+  sessionSubject: string
   /** Override `directory` on the child session. Defaults to
    *  `Instance.directory`. Used by agents that run inside a worktree
    *  (currently just the build agent) so the session + its tools root
@@ -1105,7 +1106,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
         id: input.newSessionID,
         kind,
         parentID: input.parentSessionID,
-        title: input.sessionTitle,
+        title: deriveTitle(input.sessionSubject, `${agentID} (${kind}): `),
         directory: input.sessionDirectory ?? Instance.directory,
       })
   const disposeLifecycle = () => {

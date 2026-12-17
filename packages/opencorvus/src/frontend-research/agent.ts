@@ -16,7 +16,6 @@ export namespace FrontendResearchAgent {
 function frontendResearchSessionConfig(): ResearchSessionConfig {
   return {
     kind: "frontend-research",
-    sessionTitlePrefix: "Frontend Research",
     bundlePathKind: "frontend-research",
     retrievalTools: "readonly",
     delegation:

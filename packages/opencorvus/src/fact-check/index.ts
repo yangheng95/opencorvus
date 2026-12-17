@@ -153,8 +153,7 @@ export namespace FactCheckAgent {
       const out = await runAgentSession<FactCheckCollector>({
         agentID: input.agentID,
         packageRevision: input.packageRevision,
-        sessionTitle:
-          `${input.agentID} (fact-check): ${input.targetAgent} ` + `(${input.targetSessionID.slice(0, 12)})`,
+        sessionSubject: `${input.targetAgent} (${input.targetSessionID.slice(0, 12)})`,
         newSessionID: input.newSessionID,
         existingSessionID: input.existingSessionID,
         continuationPrompt: input.continuationPrompt,

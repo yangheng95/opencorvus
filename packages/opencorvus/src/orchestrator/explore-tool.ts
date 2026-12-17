@@ -58,7 +58,7 @@ export function createExploreTool(input: {
           dispatchTurn: execution.dispatch.turn,
           parentSessionID: input.agentSessionID,
           taskID: input.taskID,
-          sessionTitle: `${agentID} (explore): ${question.slice(0, 80)}`,
+          question,
           signal: execution.signal,
           prompt: promptLines.join("\n"),
           onSessionCreated: async (sessionID) => {

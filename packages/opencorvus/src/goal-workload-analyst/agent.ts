@@ -62,7 +62,7 @@ export namespace GoalWorkloadAnalystAgent {
       agentID: input.agentID,
       packageRevision: input.packageRevision,
       workScope: input.workScope,
-      sessionTitle: `${input.agentID} (goal-workload-analyst): ${projection.taskTitle}`,
+      sessionSubject: projection.taskTitle,
       newSessionID: input.newSessionID,
       existingSessionID: input.existingSessionID,
       continuationPrompt: input.continuationPrompt,

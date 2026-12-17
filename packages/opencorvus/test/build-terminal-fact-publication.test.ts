@@ -4,7 +4,7 @@ import type { LanguageModelV3CallOptions, LanguageModelV3StreamResult } from "@a
 import fs from "node:fs/promises"
 import path from "node:path"
 import { hostGit as git } from "@/util/git"
-import z from "zod"
+import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { Provider } from "@/provider/provider"
 import type { Provider as ProviderType } from "@/provider/provider"
 import { SessionProcessor } from "@/session/processor"
@@ -166,7 +166,6 @@ afterEach(async () => {
 async function createProductionTask(
   projectPath: string,
   title: string,
-  agentID = "base-planner",
   attachments: Array<{
     sha: string
     url: string
@@ -202,8 +201,8 @@ async function createProductionTask(
     config,
     packageRevision,
   })
-  const projectedAgent = skillProjection.projectedAgents.find((candidate) => candidate.identity.agentID === agentID)
-  if (!projectedAgent) throw new Error(`Base package did not project ${agentID}`)
+  const projectedAgent = skillProjection.projectedAgents.find((candidate) => candidate.identity.agentID === "base-developer")
+  if (!projectedAgent) throw new Error("Base package did not project base-developer")
   const workflow = selectedWorkflowBinding({
     projection: { packageRevision, virtualWorkflows: projectedAgent.virtualWorkflows },
     workflowID: "planner-parallel-delivery",
@@ -300,6 +299,9 @@ async function createProductionFixture(...args: Parameters<typeof createProducti
         return { artifactID: lineage.artifactID }
       },
       releaseAdmission() {},
+      settlePreparationFailure(outcome) {
+        return recordDispatchSettlement({ taskID, dispatchID, outcome }).payload.outcome
+      },
     },
     signal: dispatchSignal,
     toolOptions: {},
@@ -365,12 +367,7 @@ async function executeProductionBuild(input: {
   provenance?: BuildToolDependencies["terminalFactProvenance"]
 }) {
   const adapter = createBuildTool({
-    inputSchema: z.object({
-      goal_ids: z.array(z.string()),
-      request: z.string().optional(),
-      reason: z.string(),
-      worktreeUsage: z.enum(["managed_worktree", "current_project"]).optional(),
-    }),
+    inputSchema: DispatchAdapterContractRegistry.inputSchema("build"),
     taskID: input.fixture.taskID,
     parentSessionID: input.fixture.root.id,
     buildAgentContextSections: () => [],
@@ -383,10 +380,13 @@ async function executeProductionBuild(input: {
   const completion = Promise.withResolvers<Awaited<ReturnType<typeof detachDispatchExecution>>>()
   const runInFixture = <T>(run: () => Promise<T>) => run()
   const settled = await detachDispatchExecution({
-    execute: async () => await execute(
-      { goal_ids: [], reason: "Publish terminal fact", worktreeUsage: input.worktreeUsage ?? "current_project" },
-      input.fixture.context as never,
-    ),
+    execute: async () => {
+      const outcome = await execute(
+        { goal_ids: [], reason: "Publish terminal fact", worktreeUsage: input.worktreeUsage ?? "current_project" },
+        input.fixture.context as never,
+      )
+      return DispatchAdapterContractRegistry.outputSchema("build").parse(outcome)
+    },
     runDetached: runInFixture,
     runDetachedRecovery: runInFixture,
     committedLineage: Promise.resolve({
@@ -522,7 +522,7 @@ describe.serial("Build terminal-fact publication", () => {
       await withBootstrappedProject(project.path, async () => {
         using _spies = await installPhysicalBuildSpies({ realProcessor: true })
         await Config.updateProjectPatch({ permission_mode: "full_access" })
-        const fixture = await createProductionFixture(project.path, "Coordinated file observation", "base-developer")
+        const fixture = await createProductionFixture(project.path, "Coordinated file observation")
         const content = "Saved before coordination\n"
         const calls = coordinatingFileStream()
         const attempts: string[] = []
@@ -585,7 +585,7 @@ describe.serial("Build terminal-fact publication", () => {
     const results = await Promise.all(projects.map((project) => withBootstrappedProject(project.path, async () => {
         using _spies = await installPhysicalBuildSpies({ realProcessor: true, mockProvider: false })
         await Config.updateProjectPatch({ permission_mode: "full_access" })
-        const fixture = await createProductionFixture(project.path, "Independent coordinated file", "base-developer")
+        const fixture = await createProductionFixture(project.path, "Independent coordinated file")
         const settled = await executeProductionBuild({ fixture })
         expect(settled.outcome).toMatchObject({ kind: "coordination", session_id: fixture.context.newSessionID })
         const observationID = await expectCoordinatedFile({ fixture, content: contentFor(project.path), worktreeUsage: "current_project" })
@@ -617,7 +617,6 @@ describe.serial("Build terminal-fact publication", () => {
       const fixture = await createProductionFixture(
         project.path,
         "Build complete source projection",
-        "base-developer",
         attachments,
       )
       const sourceInput = {
@@ -655,11 +654,9 @@ describe.serial("Build terminal-fact publication", () => {
     await using project = await memoryProject()
     await withBootstrappedProject(project.path, async () => {
       using _spies = await installPhysicalBuildSpies()
-      const fixture = await createProductionFixture(
-        project.path,
-        "Build deterministic identity managed worktree",
-        "base-developer",
-      )
+      const topic = "核".repeat(52)
+      const title = topic + "🧾工作树记录🧾补全"
+      const fixture = await createProductionFixture(project.path, title)
       const settled = await executeProductionBuild({
         fixture,
         worktreeUsage: "managed_worktree",
@@ -667,6 +664,8 @@ describe.serial("Build terminal-fact publication", () => {
       })
       const expectedSessionID = fixture.context.newSessionID!
       const session = await Session.get(expectedSessionID)
+      expect((await Session.get(fixture.root.id)).title).toBe(title)
+      expect(session.title).toBe(`base-developer (build): ${topic}...`)
       expect({
         expectedSessionID,
         outcomeSessionID: "session_id" in settled.outcome ? settled.outcome.session_id : undefined,
@@ -690,6 +689,10 @@ describe.serial("Build terminal-fact publication", () => {
         },
       })
       const facts = terminalFacts(fixture.taskID)
+      expect(await Session.get(fixture.childSessionID)).toMatchObject({
+        kind: "build",
+        title: "base-developer (build): Build publication recovery",
+      })
       expect(facts[0]!.id.length).toBe(Identifier.MAX_LENGTH)
       expect({
         attempts: attempts.length,

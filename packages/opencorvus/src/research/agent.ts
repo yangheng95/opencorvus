@@ -39,7 +39,6 @@ export type ResearchLikeAgentKind = "deep-research" | "frontend-research"
 
 export interface ResearchSessionConfig {
   kind: ResearchLikeAgentKind
-  sessionTitlePrefix: string
   bundlePathKind: "deep-research" | "frontend-research"
   retrievalTools: "readonly" | "none"
   delegation: string
@@ -94,7 +93,6 @@ export namespace DeepResearchAgent {
   ): Promise<RunResult | IncompleteRunResult | AgentCoordinationHandoffResult> {
     return runResearchSession(input, {
       kind: "deep-research",
-      sessionTitlePrefix: "Deep Research",
       bundlePathKind: "deep-research",
       retrievalTools: "readonly",
       delegation:
@@ -109,7 +107,6 @@ export async function runResearchSession(
   input: DeepResearchAgent.RunInput,
   config: ResearchSessionConfig,
 ): Promise<DeepResearchAgent.RunResult | DeepResearchAgent.IncompleteRunResult | AgentCoordinationHandoffResult> {
-  const sessionTitle = `${input.agentID} (${config.sessionTitlePrefix}): ${input.title}`
   const expectedWebpageSourceUrl = config.kind === "frontend-research" ? input.sourceUrls?.[0] : undefined
   const outputToolKit = createResearchOutputTools({ expectedWebpageSourceUrl })
   const materializeExact = async (toolID: string) =>
@@ -129,7 +126,7 @@ export async function runResearchSession(
   const out = await runAgentSession<ResearchCollector>({
     agentID: input.agentID,
     packageRevision: input.packageRevision,
-    sessionTitle,
+    sessionSubject: input.title,
     newSessionID: input.newSessionID,
     existingSessionID: input.existingSessionID,
     continuationPrompt: input.continuationPrompt,

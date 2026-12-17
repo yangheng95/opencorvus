@@ -1542,3 +1542,14 @@
 - 仅调整验收生命周期的 ucW9n5 在未改产品时，正常路径 12.77 秒精确报出两个重复标题，注入失败 9.86 秒得到原始错误，进程物理结算为真。正常结束与失败均经同一内部释放，原有并发与终态检查保留。
 
 - 修后在 packages/opencorvus 经进程监督器运行 bun test --timeout 90000 test/expert-squad/dynamic-package.test.ts test/expert-squad/light-package.test.ts test/agent-runner-fresh-session-authority.test.ts -t "runs repeated generated members|settles four overlapping Light dispatches|fresh worker commits"，7 项 244 断言通过。动态包两次执行分别 10.97 秒和 7.17 秒。模型与处理器受控，实际覆盖投影派发、并行占用、会话写入、读取、终态回执和失败释放。三个文件类型零诊断，文档、架构索引、路由与租约检查通过。复审新会话使用一次命名，旧会话仍按身份读取。下一轮检查所有适配器重复拼接的名称与运行器已持有的身份。
+
+## 第一百四十八轮 Recall 与计划，2026-12-18 按实际工作者身份为新会话命名
+
+- 续原要求和 56db1df35，聚焦 OpenCorvus 的真实会话记录。已查 02-data 自动标题、03-control、282fb0585、代理运行器与身份解析、派发契约、基础包、Build 受管工作树用例和真实会话断言。全仓查 runAgentSession、RunAgentSessionInput、sessionTitle、sessionTitlePrefix、buildSessionTitle、ResearchSessionConfig、ExploreAgent、DelegatedWorkerAgent、固定角色前缀、标题消费者及历史决策。未委托。
+- 12 个运行器调用点覆盖 13 类工作者。运行器已从投影得到确切代理名和会话种类，外层仍重复指定。Build 在第 60 个码元切开字符再压平多行，Explore 在 80 处先裁正文再拼前缀，其余任务标题多在 80 上限外追加标签。上一轮只统一了动态派发，直接运行的另一个调用者仍可传与指令无关的标题。现有 Build 验收只比身份，未核对标题。先在真实基础包 base-developer 受管工作树写入跨界字符，核对新会话与任务原文。
+- 若复现，将运行器内部入参改为业务主题，仅在新建时使用 deriveTitle 和已解析的 agentID、kind。Build 等只传原主题，Explore 传原问题，委派直接使用已有指令，删除重复字段、独立截取器与两份研究角色显示配置。研究角色显示使用已有 deep-research 和 frontend-research 种类，保留事实核查的目标定位片段。手工会话名、原始任务、模型消息、工具参数、身份、调度、终态、重试与恢复不变，旧会话按原记录打开。非公开内部类型一次替换，无数据格式、迁移、界面、发布或外部请求改动。复核 Build、委派、并行派发、自动标题和全部触及文件的类型与文档检查。
+
+- 监督器保留的 O6lPls 中，原 Build 运行器日志显示 ses_h1ijgP2RSsHkiXEsPMXt 已完成。Session.get 读取根标题与输入相同，子会话在第 60 码元切开第二个 🧾，与省略号写成了 🠦。首次修后四文件 14 项 92 断言通过。触及的 18 个文件类型检查仅 Build 测试两处出错，旧上下文缺少 settlePreparationFailure，未像生产 dispatch-agent-tool 那样验证适配器的宽返回类型。
+- 查 147824af1、368d7b6d9、DispatchAdapterExecutionContext、detachDispatchExecution、投影契约、全部 settlePreparationFailure 实现和 Build 夹具调用。Build 夹具还默认选择 base-planner，只有显式指定 base-developer 的用例会按真实 build 身份创建。先在当前项目的发布重试用例读取实际种类。按实测修正此文件的单一身份，删除可覆盖的重复参数，复用 Dynamic 的持久结算与生产适配器输出校验。覆盖新建与重试、部分结算、清理恢复，保留原断言与产品控制流。本次调整只校准执行证据，不变更生产调度。
+
+- 0PBKCt 的 ses_h4EAGlZHTMaf1WOEDJzn 证实原重试夹具实为 base-planner (delegated-worker)。纠正后，按注册表校验输入声明与输出，经进程监督器执行 bun test --timeout 90000 test/build-terminal-fact-publication.test.ts 全部 22 项 90 断言通过，含原项目及受管工作树、协调、重试、失败、重开、删除与清理；此前同一生产实现经 bun test --timeout 90000 test/build-terminal-fact-publication.test.ts test/agent-runner-fresh-session-authority.test.ts test/expert-squad/dynamic-package.test.ts test/title/derive.test.ts -t "fresh managed-worktree Build|fresh worker commits|runs repeated generated members|title|reference" 通过，合计去重 35 项。处理器和提供方受控，实测投影、工作树、持久化、发布与结算。18 个文件类型零诊断，文档、架构、路由、租约、差异通过。复审 13 类工作者从身份取得种类，旧会话不重新命名。实际运行覆盖 Build 与委派，其余适配器只做契约和类型复核。

@@ -349,7 +349,6 @@ test.each(["regular", "repair", "replacement"])(
           agentID: projection.workerCapability.identity.agentID,
           packageRevision,
           instruction: taskRequest,
-          sessionTitle: "Planner",
           newSessionID: freshSessionID,
           taskID,
           workScope: { kind: "task" },
@@ -404,7 +403,10 @@ test.each(["regular", "repair", "replacement"])(
               }),
             ).rejects.toThrow(`User message execution authority does not match runtime Task ${taskID}`)
             expect({ session, messages, descriptor }).toMatchObject({
-              session: { id: sessionID, parentID: root.id, kind: "delegated-worker" },
+              session: {
+                id: sessionID, parentID: root.id, kind: "delegated-worker",
+                title: `base-planner (delegated-worker): ${taskRequest}`,
+              },
               messages: [
                 {
                   info: { id: descriptor?.payload.messageAuthority.user_message_id, role: "user" },

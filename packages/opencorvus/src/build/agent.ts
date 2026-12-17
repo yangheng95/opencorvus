@@ -553,7 +553,7 @@ export namespace BuildAgent {
         await runAgentSession({
           agentID: input.agentID,
           packageRevision: input.packageRevision,
-          sessionTitle: buildSessionTitle(input.agentID, task.title),
+          sessionSubject: task.title,
           sessionDirectory: worktreeDir!,
           existingSessionID: input.existingSessionID,
           continuationPrompt: input.continuationPrompt,
@@ -974,11 +974,6 @@ async function collectExecutionDiffs(
 // ---------------------------------------------------------------------------
 // Prompt / label helpers
 // ---------------------------------------------------------------------------
-
-function buildSessionTitle(agentID: string, title: string): string {
-  const snippet = title.slice(0, 60).replace(/\s+/g, " ").trim()
-  return `${agentID} (build): ${snippet}${title.length > 60 ? "…" : ""}`
-}
 
 function renderBuildFinalMessageContract(): string {
   return [

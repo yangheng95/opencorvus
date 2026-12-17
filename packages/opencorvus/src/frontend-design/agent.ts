@@ -139,7 +139,7 @@ export namespace FrontendDesignAgent {
       agentID: input.agentID,
       packageRevision: input.packageRevision,
       workScope: input.workScope,
-      sessionTitle: `${input.agentID} (frontend-design): ${projection.taskTitle}`,
+      sessionSubject: projection.taskTitle,
       newSessionID: input.newSessionID,
       existingSessionID: input.existingSessionID,
       continuationPrompt: input.continuationPrompt,

@@ -217,7 +217,7 @@ export async function reviewIntegrity(input: {
     agentID: input.agentID,
     packageRevision: input.packageRevision,
     workScope: input.workScope,
-    sessionTitle: `${input.agentID} (integrity): ${promptProjection.taskTitle}`,
+    sessionSubject: promptProjection.taskTitle,
     newSessionID: input.newSessionID,
     existingSessionID: input.existingSessionID,
     continuationPrompt: input.continuationPrompt,

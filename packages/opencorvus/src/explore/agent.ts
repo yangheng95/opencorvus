@@ -9,7 +9,7 @@ import type { SessionPrompt } from "@/session/prompt"
 export namespace ExploreAgent {
   export interface RunInput {
     prompt: string
-    sessionTitle: string
+    question: string
     existingSessionID?: string
     continuationPrompt?: string
     dispatchTurn?: import("@/orchestrator/dispatch-turn-projection").DispatchTurn
@@ -43,7 +43,7 @@ export namespace ExploreAgent {
     const out = await runAgentSession<Record<string, never>>({
       agentID: input.agentID,
       packageRevision: input.packageRevision,
-      sessionTitle: input.sessionTitle,
+      sessionSubject: input.question,
       existingSessionID: input.existingSessionID,
       continuationPrompt: input.continuationPrompt,
       dispatchTurn: input.dispatchTurn,

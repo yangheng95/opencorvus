@@ -96,7 +96,7 @@ export namespace RequirementsAgent {
       agentID: input.agentID,
       packageRevision: input.packageRevision,
       workScope: input.workScope,
-      sessionTitle: `${input.agentID} (requirements): ${projection.taskTitle}`,
+      sessionSubject: projection.taskTitle,
       newSessionID: input.newSessionID,
       existingSessionID: input.existingSessionID,
       continuationPrompt: input.continuationPrompt,
