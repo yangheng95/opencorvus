@@ -89,31 +89,22 @@ export function serializePtcRpcResponse(
   return JSON.stringify({ title, output, metadata })
 }
 
-function createBoundedLogBuffer(maxChars = MAX_PTC_LOG_CHARS) {
+function createBoundedLogBuffer() {
   const chunks: string[] = []
-  let retainedChars = 0
-  let droppedChars = 0
+  let totalChars = 0
   return {
     push(text: string) {
-      if (!text) return
+      // Every console call contributes a record, including an empty one.
+      const remaining = MAX_PTC_LOG_CHARS - totalChars
       const separator = chunks.length > 0 ? 1 : 0
-      const remaining = maxChars - retainedChars - separator
-      if (remaining <= 0) {
-        droppedChars += text.length + separator
-        return
-      }
-      if (text.length <= remaining) {
-        chunks.push(text)
-        retainedChars += text.length + separator
-        return
-      }
-      chunks.push(text.slice(0, remaining))
-      retainedChars += remaining + separator
-      droppedChars += text.length - remaining
+      totalChars += text.length + separator
+      if (remaining <= 0) return
+      chunks.push(totalChars <= MAX_PTC_LOG_CHARS ? text : sliceUtf16(text, 0, remaining - separator))
     },
     render(header: string): string | undefined {
-      if (chunks.length === 0 && droppedChars === 0) return undefined
+      if (chunks.length === 0) return undefined
       const body = chunks.join("\n")
+      const droppedChars = totalChars - body.length
       const suffix =
         droppedChars > 0 ? `\n[... ${droppedChars} chars truncated from PTC ${header.toLowerCase()} output ...]` : ""
       return `${header}:\n${redactInlinePayloads(body)}${suffix}`

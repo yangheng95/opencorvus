@@ -15,7 +15,7 @@ import { createHarnessGrantSet, bindHarnessProjection } from "@/capability/harne
 import { bindSurfaceTools, createToolExecutionSurface, visibleExecutionToolIDs } from "@/tool/execution-surface"
 import { platformToolRef } from "./fixture/capability-occurrence"
 import { ReadTool } from "@/tool/read"
-import { describeUnboundScriptTool, MAX_PTC_RPC_RESPONSE_CHARS, RunScriptTool, serializePtcRpcResponse } from "@/tool/run-script"
+import { describeUnboundScriptTool, MAX_PTC_LOG_CHARS, MAX_PTC_RPC_RESPONSE_CHARS, RunScriptTool, serializePtcRpcResponse } from "@/tool/run-script"
 import { compiledScriptModule } from "@/tool/run-script-module"
 import { TodoTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
@@ -412,6 +412,39 @@ test("retains a complete structured result in the authoritative recovery file", 
     const original = await fs.readFile(outputPath, "utf8")
     expect(original).toBe(`Result:\n${JSON.stringify(value, null, 2)}`)
     expect(JSON.parse(original.slice("Result:\n".length))).toEqual(value)
+  })
+})
+
+test("script logs preserve blank records in progress, results and diagnostics", async () => {
+  await inProject(async (tool, ctx) => {
+    const progress: string[] = []
+    const code = 'console.log(); console.log("A"); console.log(""); console.log("B"); console.warn("C"); console.error(""); console.error("D")'
+    const result = await tool.execute({ code }, {
+      ...ctx, metadata(value) {
+        if (typeof value.metadata?.output === "string") progress.push(value.metadata.output)
+      },
+    })
+    const transcript = "Stdout:\n\nA\n\nB\n\nStderr:\nC\n\nD"
+    expect(progress[0]).toBe("Stdout:\n\nA")
+    expect(result.output).toBe(transcript)
+    await expect(tool.execute({ code: code + '; throw new Error("incomplete")' }, ctx)).rejects.toThrow(transcript)
+  })
+})
+
+test("script log limits preserve a complete character prefix and count the actual omitted suffix", async () => {
+  await inProject(async (tool, ctx) => {
+    const width = MAX_PTC_LOG_CHARS - 1
+    const code = `console.log("核".repeat(${width}) + "🧾")
+      console.log("END")
+      console.error("·".repeat(${width}))
+      console.error("止")`
+    const result = await tool.execute({ code }, ctx)
+    const metadata: Record<string, unknown> = result.metadata
+    if (typeof metadata.outputPath !== "string") throw new Error("Expected saved script log")
+    const original = await fs.readFile(metadata.outputPath, "utf8")
+    const [stdout, stderr] = original.split("\n\nStderr:\n")
+    expect(stdout).toBe(`Stdout:\n${"核".repeat(width)}\n[... 6 chars truncated from PTC stdout output ...]`)
+    expect(stderr).toBe(`${"·".repeat(width)}\n\n[... 1 chars truncated from PTC stderr output ...]`)
   })
 })
 
