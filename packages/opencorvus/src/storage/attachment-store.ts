@@ -655,6 +655,21 @@ export namespace AttachmentStore {
     return (await readVerifiedReference(input)).reference
   }
 
+  /** One verification per original and declared media type within a single
+   * input. Share only the metadata promise. A new input always reopens the file. */
+  export function userInputReferences(signal?: AbortSignal) {
+    const pending = new Map<string, Promise<Reference>>()
+    return (input: { projectID: string; url: string; mime: string }) => {
+      signal?.throwIfAborted()
+      const key = JSON.stringify([input.projectID, input.url, input.mime])
+      const existing = pending.get(key)
+      if (existing) return existing
+      const verified = requireReference({ ...input, signal })
+      pending.set(key, verified)
+      return verified
+    }
+  }
+
   const preparedRendition = createPreparedImageCache<Blob>("preview", (image) => image.size)
 
   /** All representations start with a fresh verified original, including cache hits. */

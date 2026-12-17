@@ -419,6 +419,7 @@ export async function materializeUserMessage(
   const siblings = new AbortController()
   const signal = persistence.signal ? AbortSignal.any([persistence.signal, siblings.signal]) : siblings.signal
   signal.throwIfAborted()
+  const verify = AttachmentStore.userInputReferences(signal)
   const parts = [
     ...(
       await joinAll(
@@ -482,11 +483,10 @@ export async function materializeUserMessage(
             }
             const stored = AttachmentStore.nameFromUrl(part.url)
             if (stored) {
-              const reference = await AttachmentStore.requireReference({
+              const reference = await verify({
                 projectID: requireByteMaterializationProjectID(input, `stored file part ${part.filename ?? part.mime}`),
                 url: part.url,
                 mime: part.mime,
-                signal,
               })
               return [
                 {

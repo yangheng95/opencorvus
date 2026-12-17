@@ -1,11 +1,60 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import sharp from "sharp"
+import { materializeUserUploads } from "@/engine/user-upload-parts"
 import { Instance } from "@/project/instance"
+import { Session } from "@/session"
+import { SessionPrompt } from "@/session/prompt"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test("each input verifies a stored original once and retains the names and positions of its aliases", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Compare design aliases" })
+      const projectID = session.projectID
+      const bytes = await sharp({ create: { width: 48, height: 24, channels: 3, background: "red" } }).png().toBuffer()
+      const { url, mime } = await AttachmentStore.write(projectID, bytes, "image/png", "original.png")
+      const attachments = ["before.png", "compare.png", "before.png"].map(filename => ({ url, mime, filename }))
+      const opened: string[] = []
+      const previous = AttachmentStore.TestHooks.afterVerifiedBlobStat
+      AttachmentStore.TestHooks.afterVerifiedBlobStat = file => {
+        if (file.projectID === projectID) opened.push(file.name)
+      }
+      try {
+        const original = AttachmentStore.nameFromUrl(url)!.name
+        const uploads = await materializeUserUploads({ projectID, attachments, label: "design" })
+        expect(uploads.map(({ url, mime, filename }) => ({ url, mime, filename }))).toEqual(attachments)
+        expect(opened.splice(0)).toEqual([original])
+        for (let turn = 0; turn < 2; turn++) {
+          const message = await SessionPrompt.prompt({
+            sessionID: session.id, author: "user", agent: "chat", noReply: true,
+            model: { providerID: "test", modelID: "design" },
+            byteMaterializationProjectID: projectID,
+            parts: attachments.map((file, index) => ({
+              ...file, type: "file" as const, presentation: index === 1 ? "attachment-index" as const : undefined,
+            })),
+          })
+          const files = message.parts.filter(p => p.type === "file")
+          expect(files.map(p => [p.url, p.filename, p.presentation])).toEqual([
+            [url, "before.png", undefined], [url, "compare.png", "attachment-index"], [url, "before.png", undefined],
+          ])
+          expect(new Set(files.map(p => p.id)).size).toBe(3)
+          expect(opened.splice(0)).toEqual([original])
+        }
+        await expect(materializeUserUploads({
+          projectID, label: "design", attachments: [attachments[0]!, { url, mime: "image/jpeg" }],
+        })).rejects.toThrow(`attachment MIME does not match canonical metadata: ${url}`)
+      } finally {
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
+      }
+    },
+  })
+})
 
 test("generated captures distinguish frames and preserve the original name and bytes on repeat reads", async () => {
   await using project = await memoryProject()

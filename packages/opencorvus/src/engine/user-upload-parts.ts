@@ -13,6 +13,7 @@ export async function materializeUserUploads(input: {
   label: string
 }) {
   const refs: AttachmentStore.Reference[] = []
+  const verify = AttachmentStore.userInputReferences()
   for (const attachment of input.attachments ?? []) {
     const reference =
       "data" in attachment
@@ -22,12 +23,12 @@ export async function materializeUserUploads(input: {
             attachment.mime,
             attachment.filename,
           )
-        : await AttachmentStore.requireReference({
+        : await verify({
             projectID: input.projectID,
             url: attachment.url,
             mime: attachment.mime,
           })
-    refs.push(attachment.filename ? { ...reference, filename: attachment.filename } : reference)
+    refs.push({ ...reference, ...(attachment.filename ? { filename: attachment.filename } : {}) })
   }
   return refs
 }
