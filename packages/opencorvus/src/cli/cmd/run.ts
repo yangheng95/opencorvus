@@ -382,7 +382,7 @@ export const RunCommand = cmd({
 
       async function session(sdk: OpenCorvusClient, signal?: AbortSignal) {
         const baseID = args.continue
-          ? (await runRequest("session.list", sdk.session.list({}, { signal }))).find((s) => !s.parentID)?.id
+          ? (await runRequest("session.list", sdk.session.list({ roots: "true", limit: 1 }, { signal })))[0]?.id
           : args.session
 
         if (baseID && !args.fork) return baseID

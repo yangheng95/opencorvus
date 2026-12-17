@@ -560,6 +560,8 @@ const titledInput = firstLine + "\n检查第二行明细。"
 test.each([
   ["new title", ["--title"], titledInput, titledInput],
   ["fork title", ["--fork", "--title"], titledInput, titledInput],
+  ["continue", ["--continue"], titledInput, titledInput],
+  ["continue fork", ["--continue", "--fork", "--title"], titledInput, titledInput],
   ["--command", ["--command", "attachment-contract"], "", "Read the attached public input."],
   [
     "command boundaries",
@@ -580,6 +582,12 @@ test.each([
   await scope(async ({ session, directory, provider }) => {
     const filename = "inspection.wav"
     await fs.writeFile(path.join(directory, filename), wav)
+    const continuing = mode === "continue" || mode === "continue fork"
+    if (continuing) {
+      for (let index = 0; index < 101; index++) {
+        await Session.create({ kind: "delegated-worker", parentID: session.id, title: `Worker ${index}` })
+      }
+    }
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: Server.App().fetch })
     const child = Bun.spawn(
       [
@@ -596,7 +604,7 @@ test.each([
         server.url.origin,
         "--dir",
         directory,
-        ...(mode === "new title" ? [] : ["--session", session.id]),
+        ...(mode === "new title" || continuing ? [] : ["--session", session.id]),
         "--model",
         `${model.providerID}/${model.modelID}`,
         "--format",
@@ -624,11 +632,11 @@ test.each([
       const attachment = events.find(({ type }) => type === "file")
       if (!attachment) throw new Error("Expected the attachment event")
       let sessionID = session.id
-      if (mode === "new title" || mode === "fork title") {
+      if (mode === "new title" || mode === "fork title" || mode === "continue fork") {
         sessionID = attachment.sessionID
         const created = await Session.get(sessionID)
         expect(created.title).toBe(firstLine)
-        if (mode === "fork title") expect(Session.forkLineage(created.metadata)?.sourceSessionID).toBe(session.id)
+        if (mode !== "new title") expect(Session.forkLineage(created.metadata)?.sourceSessionID).toBe(session.id)
       }
       expect(attachment).toMatchObject({
         sessionID,

@@ -1553,3 +1553,11 @@
 - 查 147824af1、368d7b6d9、DispatchAdapterExecutionContext、detachDispatchExecution、投影契约、全部 settlePreparationFailure 实现和 Build 夹具调用。Build 夹具还默认选择 base-planner，只有显式指定 base-developer 的用例会按真实 build 身份创建。先在当前项目的发布重试用例读取实际种类。按实测修正此文件的单一身份，删除可覆盖的重复参数，复用 Dynamic 的持久结算与生产适配器输出校验。覆盖新建与重试、部分结算、清理恢复，保留原断言与产品控制流。本次调整只校准执行证据，不变更生产调度。
 
 - 0PBKCt 的 ses_h4EAGlZHTMaf1WOEDJzn 证实原重试夹具实为 base-planner (delegated-worker)。纠正后，按注册表校验输入声明与输出，经进程监督器执行 bun test --timeout 90000 test/build-terminal-fact-publication.test.ts 全部 22 项 90 断言通过，含原项目及受管工作树、协调、重试、失败、重开、删除与清理；此前同一生产实现经 bun test --timeout 90000 test/build-terminal-fact-publication.test.ts test/agent-runner-fresh-session-authority.test.ts test/expert-squad/dynamic-package.test.ts test/title/derive.test.ts -t "fresh managed-worktree Build|fresh worker commits|runs repeated generated members|title|reference" 通过，合计去重 35 项。处理器和提供方受控，实测投影、工作树、持久化、发布与结算。18 个文件类型零诊断，文档、架构、路由、租约、差异通过。复审 13 类工作者从身份取得种类，旧会话不重新命名。实际运行覆盖 Build 与委派，其余适配器只做契约和类型复核。
+
+## 第一百四十九轮 Recall 与计划，2026-12-18 大量子会话后的继续对话
+
+- 续原要求，沿子会话与恢复追查。已读 03-control、2026-12-14 会话分支设计、命令行 run 与 session list、session.list 服务端与生成客户端、查询校验、Session.list、Session.fork、3525364f2、41064eb6a 和附带文件的真实命令回归。全仓搜 --continue、--fork、last session、roots、parentID 与列表过滤；未委托。
+- run --continue 先取当前项目默认的前 100 条所有会话，再在客户端找无父会话的一条。如果最近 100 次更新都属于子会话，就把存在的根当成没有，建立空白对话；与 --fork 组合还会丢失来源。会话列表已在查询限制前支持根过滤，生成接口接受字符串 true 和数字 limit。session list 已用根过滤，删除命令的批量选择另有范围语义，本轮不扩大删除范围。
+- 在隔离项目现有根之后创建超过一页真实子会话，经真实命令进程、挂接服务、流式请求、附件事件、回读消息与分支来源验证。若复现，只在 run 的查询上使用 roots 与 limit 1，删除进程内扫描。保留手工选择、空项目行为、时间排序、权限、项目范围和分支创建。仅更正查询顺序，Task/Mission/Session 轮次、普通派发与终态、重启、重试、同项目串并行和跨项目隔离沿用原控制与持久化事实，无新调度、模型调用、界面、迁移、发布或凭据。
+
+- VuH9G8。原命令进程向 ses_-zULtfFC8zzlr2MQhJA4 发送了属于 ses_-zULtfK67zzpTurHI1Yf 的继续输入，另一例预期来源 ses_-zULtfCt9zz2MU24dsP8 却读到 undefined。两次物理执行均有结算。修后在 packages/opencorvus 经监督器运行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts -t "run (continue|fork title|new title|mixed)"，5 项 65 断言通过。实际确认根身份、来源、附件原件、事件与最后的流式用户请求，模型回复由本地受控提供方生成。两文件类型零诊断。复核生成客户端将根过滤和限制发送至同一项目的列表查询，按更新时间取首条。
