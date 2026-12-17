@@ -3,6 +3,8 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 
+const writerReadyMs = 30_000
+
 type WriterReadiness = {
   label: string
   child: { exitCode: number | null }
@@ -11,7 +13,7 @@ type WriterReadiness = {
 }
 
 async function waitForTaskWriters(directory: string, mode: string, workers: WriterReadiness[]) {
-  const deadline = Date.now() + 30_000
+  const deadline = Date.now() + writerReadyMs
   for (;;) {
     for (const worker of workers) {
       if (worker.child.exitCode === null) continue
@@ -34,7 +36,7 @@ async function waitForTaskWriters(directory: string, mode: string, workers: Writ
     if (ready.every(Boolean)) return
     if (Date.now() > deadline) {
       const pending = workers.filter((_, index) => !ready[index]).map((worker) => worker.label)
-      throw new Error(`Task ${mode} writers did not initialize within 30000ms; pending=${pending.join(",")}`)
+      throw new Error(`Task ${mode} writers did not initialize within ${writerReadyMs}ms; pending=${pending.join(",")}`)
     }
     await Bun.sleep(10)
   }
@@ -69,11 +71,18 @@ test.each([0, 7])("reports exact Task writer identity and output after early exi
   }
 })
 
+const concurrentPhases = [
+  "rewind", "artifact", "clear", "preview", "promote", "state",
+  "file-append", "file-replay", "file-artifact", "file-replace", "shutdown", "ingress",
+]
+// Four serial setup processes, one fresh group per phase, then an independent inspection.
+const writerTestTimeoutMs = (4 + concurrentPhases.length + 1) * writerReadyMs
+
 test("concurrent Task writers return committed rewind counts and preserve artifact and file references", async () => {
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
   if (!root) throw new Error("Task writer test requires repository runtime")
   const directory = await createManagedTemporaryDirectory(root, "task-outer-writer-")
-  const children: ReturnType<typeof spawn>[] = []
+  const children = new Set<ReturnType<typeof Bun.spawn>>()
   function spawn(mode: string, label = "") {
     const child = Bun.spawn(
       [
@@ -91,12 +100,12 @@ test("concurrent Task writers return committed rewind counts and preserve artifa
         stderr: "pipe",
       },
     )
-    const entry = { label, child, stdout: new Response(child.stdout).text(), stderr: new Response(child.stderr).text() }
-    children.push(entry)
-    return entry
+    children.add(child)
+    return { label, child, stdout: new Response(child.stdout).text(), stderr: new Response(child.stderr).text() }
   }
   async function read(entry: ReturnType<typeof spawn>) {
     const [exit, stdout, stderr] = await Promise.all([entry.child.exited, entry.stdout, entry.stderr])
+    children.delete(entry.child)
     expect(exit, stderr).toBe(0)
     return stdout.trim() ? JSON.parse(stdout) : undefined
   }
@@ -110,20 +119,7 @@ test("concurrent Task writers return committed rewind counts and preserve artifa
       contents: Array.from({ length: 100 }, (_, index) => `Task file ${index}`),
     })
     await read(spawn("runtime-seed"))
-    for (const mode of [
-      "rewind",
-      "artifact",
-      "clear",
-      "preview",
-      "promote",
-      "state",
-      "file-append",
-      "file-replay",
-      "file-artifact",
-      "file-replace",
-      "shutdown",
-      "ingress",
-    ]) {
+    for (const mode of concurrentPhases) {
       const workers = Array.from({ length: 4 }, (_, index) => spawn(mode, String(index)))
       await waitForTaskWriters(directory, mode, workers)
       await fs.writeFile(path.join(directory, `${mode}.start`), "start")
@@ -252,11 +248,10 @@ test("concurrent Task writers return committed rewind counts and preserve artifa
       artifactEvents.map((event: { payload: { catalogRevision: number } }) => event.payload.catalogRevision),
     ).toEqual(Array.from({ length: 304 }, (_, index) => index + 1))
   } finally {
-    for (const { child } of children) {
+    for (const child of children) {
       if (child.exitCode === null) child.kill()
       await child.exited
     }
     await removeManagedDirectoryTree(directory)
   }
-  // Preparation, thirteen four-worker phases and inspection start 57 fresh processes.
-}, 180_000)
+}, writerTestTimeoutMs)
