@@ -10,6 +10,7 @@ import { Filesystem } from "../../util/filesystem"
 import { createOpenCorvusClient, type OpenCorvusClient, type ToolPart } from "@opencorvus-ai/sdk"
 import { Identifier } from "../../id/id"
 import { Command } from "../../command"
+import { deriveTitle } from "../../title/derive"
 import { Provider } from "../../provider/provider"
 import { PrimaryAssistantRegistry } from "../../agent/primary-assistant-registry"
 import { CapabilityRules } from "../../capability/rules"
@@ -378,25 +379,21 @@ export const RunCommand = cmd({
           pattern: "*",
         },
       ]
-      function title() {
-        if (args.title === undefined) return
-        if (args.title !== "") return args.title
-        return message.slice(0, 50) + (message.length > 50 ? "..." : "")
-      }
 
       async function session(sdk: OpenCorvusClient, signal?: AbortSignal) {
         const baseID = args.continue
           ? (await runRequest("session.list", sdk.session.list({}, { signal }))).find((s) => !s.parentID)?.id
           : args.session
 
-        if (baseID && args.fork) {
-          const customTitle = title()
+        if (baseID && !args.fork) return baseID
+        const title = args.title === "" && message.trim() ? deriveTitle(message) : args.title
+        if (baseID) {
           const forked = await runRequest(
             "session.fork",
             sdk.session.fork(
               {
                 sessionID: baseID,
-                ...(customTitle ? { title: customTitle } : {}),
+                ...(title ? { title } : {}),
               },
               { signal },
             ),
@@ -404,12 +401,9 @@ export const RunCommand = cmd({
           return forked.id
         }
 
-        if (baseID) return baseID
-
-        const name = title()
         const result = await runRequest(
           "session.create",
-          sdk.session.create({ kind: "assistant", title: name, permission: rules }, { signal }),
+          sdk.session.create({ kind: "assistant", title, permission: rules }, { signal }),
         )
         return result.id
       }

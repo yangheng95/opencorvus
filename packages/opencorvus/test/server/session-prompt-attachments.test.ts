@@ -554,7 +554,12 @@ test("public command keeps its explicit Session attachment project binding", asy
   })
 }, 60_000)
 
+const firstLine = "核".repeat(49) + "🧾账单"
+const titledInput = firstLine + "\n检查第二行明细。"
+
 test.each([
+  ["new title", ["--title"], titledInput, titledInput],
+  ["fork title", ["--fork", "--title"], titledInput, titledInput],
   ["--command", ["--command", "attachment-contract"], "", "Read the attached public input."],
   [
     "command boundaries",
@@ -571,7 +576,7 @@ test.each([
   ["arguments", ['Read  "unit A"', "again"], "", 'Read  "unit A" again'],
   ["stdin", [], "Check the input.\nSecond line.", "Check the input.\nSecond line."],
   ["mixed", ["Check these units."], "A\t4\nB\t7", "Check these units.\nA\t4\nB\t7"],
-] as const)("run %s --file preserves the input, attachment and file event in the attached Session", async (_, args, piped, expected) => {
+] as const)("run %s --file preserves the input, attachment and file event in the attached Session", async (mode, args, piped, expected) => {
   await scope(async ({ session, directory, provider }) => {
     const filename = "inspection.wav"
     await fs.writeFile(path.join(directory, filename), wav)
@@ -591,8 +596,7 @@ test.each([
         server.url.origin,
         "--dir",
         directory,
-        "--session",
-        session.id,
+        ...(mode === "new title" ? [] : ["--session", session.id]),
         "--model",
         `${model.providerID}/${model.modelID}`,
         "--format",
@@ -618,22 +622,30 @@ test.each([
         JSON.parse(line) as { type: string; sessionID: string; part: Message.Part },
       )
       const attachment = events.find(({ type }) => type === "file")
+      if (!attachment) throw new Error("Expected the attachment event")
+      let sessionID = session.id
+      if (mode === "new title" || mode === "fork title") {
+        sessionID = attachment.sessionID
+        const created = await Session.get(sessionID)
+        expect(created.title).toBe(firstLine)
+        if (mode === "fork title") expect(Session.forkLineage(created.metadata)?.sourceSessionID).toBe(session.id)
+      }
       expect(attachment).toMatchObject({
-        sessionID: session.id,
+        sessionID,
         part: { type: "file", filename, mime: "audio/wav" },
       })
       expect(events.find(({ type }) => type === "text")).toMatchObject({
-        sessionID: session.id,
+        sessionID,
         part: { type: "text", text: expect.stringMatching(/^provider reply \d+$/) },
       })
       const stored = await storedFile({
-        sessionID: session.id,
-        messageID: attachment!.part.messageID,
+        sessionID,
+        messageID: attachment.part.messageID,
         projectID: session.projectID,
         bytes: wav,
         mime: "audio/wav",
       })
-      expect(attachment?.part).toMatchObject({ url: stored.file.url })
+      expect(attachment.part).toMatchObject({ url: stored.file.url })
       expect(stored.saved.parts).toContainEqual(expect.objectContaining({ type: "text", text: expected }))
       const request = provider.promptRequests().at(-1)!.body as { messages: { role: string; content: unknown }[] }
       expect(request).toMatchObject({ model: model.modelID, stream: true })
