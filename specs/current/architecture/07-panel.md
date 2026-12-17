@@ -2134,8 +2134,12 @@ file link opens another document, the retained page remembers the actual
 link element. On returning to that visit, the editor can give focus back
 to the frame once the page is ready and the user has not focused another
 control. Its private channel then restores focus without scrolling to the
-same connected link if its destination is unchanged. Two links to the same
-file remain distinct. Opening
+same connected link if its destination is unchanged. The same rule applies
+to original image links, including those resolved at runtime. A modal
+image preview signals that document only after focus has returned to
+its active frame. The child consumes its opener once both the signal
+and its own window focus have arrived, in either order, and leaves any
+already focused control alone. Two links to the same file remain distinct. Opening
 another page, leaving that history, closing the file or changing authority
 retires the old frame. This does not persist script state across reloads.
 The parent resolves the index and owns the project path. Standalone attachments, absolute

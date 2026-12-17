@@ -96,6 +96,7 @@ export function Dialog(rawProps: DialogProps) {
     "onOpenAutoFocus",
     "onCloseAutoFocus",
     "returnFocusTarget",
+    "onFocusRestored",
     "children",
   ])
 
@@ -256,6 +257,7 @@ export function Dialog(rawProps: DialogProps) {
     if (active !== document.body && !dialogRef?.contains(active)) return
     event.preventDefault()
     target.focus({ preventScroll: true })
+    if (document.activeElement === target) local.onFocusRestored?.(target)
   }
 
   function handleInteractOutside(event: Event) {

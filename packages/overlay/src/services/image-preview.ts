@@ -1,7 +1,12 @@
 import { createSignal } from "solid-js"
 import { adjacentImage, type ImageSequence, type ImageSource } from "../utils/image-sequence"
 
-export interface ImagePreviewState extends ImageSequence {
+type FocusReturn = {
+  returnFocusTarget?: () => HTMLElement | null
+  onFocusRestored?: (target: HTMLElement) => void
+}
+
+export interface ImagePreviewState extends ImageSequence, FocusReturn {
   open: boolean
   src: string
   alt: string
@@ -9,25 +14,24 @@ export interface ImagePreviewState extends ImageSequence {
   label?: string
   revision: number
   resourceUrl?: string
-  returnFocusTarget?: () => HTMLElement | null
 }
 
-type Session = ImageSequence & Pick<ImagePreviewState, "revision" | "returnFocusTarget">
+type Session = ImageSequence & FocusReturn & { revision: number }
 const [session, setSession] = createSignal<Session>({
   items: [], index: 0, revision: 0,
 })
 
 export function imagePreviewState(): ImagePreviewState {
-  const { items, index, revision, returnFocusTarget } = session()
-  const item = items[index]
+  const current = session()
+  const item = current.items[current.index]
   return {
-    open: !!item, index, items, revision, returnFocusTarget,
+    ...current, open: !!item,
     src: item?.src ?? "", alt: item?.alt ?? "", filename: item?.filename, label: item?.label,
     resourceUrl: item?.resourceUrl ?? (item?.src.startsWith("/") ? item.src : undefined),
   }
 }
 
-export function openImagePreview(input: (ImageSource | ImageSequence) & Pick<Session, "returnFocusTarget">): void {
+export function openImagePreview(input: (ImageSource | ImageSequence) & FocusReturn): void {
   const { items, index } = "items" in input ? input : { items: [input], index: 0 }
   if (!items[index]?.src) return
   for (const item of items) {
@@ -36,6 +40,7 @@ export function openImagePreview(input: (ImageSource | ImageSequence) & Pick<Ses
   setSession((current) => ({
     items, index, revision: current.revision + 1,
     returnFocusTarget: input.returnFocusTarget,
+    onFocusRestored: input.onFocusRestored,
   }))
 }
 
@@ -49,6 +54,6 @@ export function stepImagePreview(direction: -1 | 1): void {
 export function closeImagePreview(): void {
   // Dialog resolves its return target after the controlled state closes.
   setSession((current) => ({
-    items: [], index: 0, revision: current.revision + 1, returnFocusTarget: current.returnFocusTarget,
+    ...current, items: [], index: 0, revision: current.revision + 1,
   }))
 }

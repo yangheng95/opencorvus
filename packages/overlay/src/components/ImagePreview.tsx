@@ -700,6 +700,7 @@ export function ImagePreviewHost() {
       headerClass="image-preview-dialog__header"
       open={imagePreviewState().open}
       returnFocusTarget={imagePreviewState().returnFocusTarget}
+      onFocusRestored={imagePreviewState().onFocusRestored}
       title={imagePreviewState().label || imagePreviewState().alt || t("image_preview.title")}
       onClose={closeImagePreview}
       wider

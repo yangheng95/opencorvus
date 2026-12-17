@@ -152,6 +152,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
           const image = imageIndex(href)
           if (images.get(image)?.value?.startsWith("data:image/")) {
             event.preventDefault()
+            returnLink = { link, href }
             port1.postMessage({ preview: image })
             return
           }
@@ -266,15 +267,23 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
           }
         })
       }
+      // In a separate frame process the host message can arrive before
+      // this window gains focus. Consume the opener only when both agree.
+      function restoreLinkFocus() {
+        if (!returnLink?.requested || !document.hasFocus()) return
+        const { link, href } = returnLink
+        returnLink = undefined
+        if (document.activeElement === document.body &&
+            link.isConnected && link.ownerDocument === document &&
+            (link.getAttribute("href") ?? link.getAttribute("xlink:href")) === href) {
+          link.focus({ preventScroll: true, focusVisible: true })
+        }
+      }
+      addEventListener("focus", restoreLinkFocus)
       port1.onmessage = ({ data }) => {
         if (data === "returnToLink" && returnLink) {
-          const { link, href } = returnLink
-          returnLink = undefined
-          if (document.hasFocus() && document.activeElement === document.body &&
-              link.isConnected && link.ownerDocument === document &&
-              (link.getAttribute("href") ?? link.getAttribute("xlink:href")) === href) {
-            link.focus({ preventScroll: true, focusVisible: true })
-          }
+          returnLink.requested = true
+          restoreLinkFocus()
           return
         }
         if (!Array.isArray(data)) return
