@@ -1,7 +1,8 @@
 import { EngineTaskTable } from "./engine.sql"
 import { SessionTable, type SessionKind } from "@/session/session.sql"
 import { assertSessionNotDeleted, sessionNotDeletedSql } from "@/session/retention-read"
-import { Database, NotFoundError, and, eq, inArray } from "@/storage/db"
+import { sessionAncestorIDsSql } from "@/session/tree-sql"
+import { Database, NotFoundError, and, eq, inArray, sql } from "@/storage/db"
 import path from "node:path"
 import { resolveTaskProcessExecution } from "./task-execution-capsule-binding"
 
@@ -17,6 +18,42 @@ function readSessionRow(sessionID: string) {
       .where(eq(SessionTable.id, sessionID))
       .get(),
   )
+}
+
+type SessionNode = Readonly<{ id: string; projectID: string; parentID?: string | null; directory: string }>
+
+function sessionPath(initial: string, execution?: { projectID: string; pendingSession?: SessionNode }) {
+  const pending = execution?.pendingSession
+  const start = pending ? pending.parentID : initial
+  const rows = start ? Database.use(db => db.select({
+    id: SessionTable.id,
+    parentID: SessionTable.parent_id,
+    projectID: SessionTable.project_id,
+    directory: SessionTable.directory,
+  }).from(SessionTable).where(and(
+    sql`${SessionTable.id} IN (${sessionAncestorIDsSql(start)})`,
+    execution ? sessionNotDeletedSql(SessionTable.id) : undefined,
+  )).all()) : []
+  const nodes = new Map<string, SessionNode>(rows.map(row => [row.id, row]))
+  if (pending) nodes.set(pending.id, pending)
+  const leaf = nodes.get(initial)
+  const projectID = execution?.projectID ?? leaf?.projectID
+  const visited = new Set<string>()
+  for (let id: string | null | undefined = initial; id;) {
+    if (visited.has(id)) throw new Error(`Session lineage contains a cycle at ${id}`)
+    visited.add(id)
+    const node = nodes.get(id)
+    if (!node) {
+      if (execution) throw new NotFoundError({ message: `Session not found: ${id}` })
+      if (id === initial) return undefined
+      throw new Error(`Session lineage is missing durable Session ${id}`)
+    }
+    if (node.projectID !== projectID) {
+      throw new Error(`Session ${id} belongs to project ${node.projectID}, expected ${projectID}`)
+    }
+    id = node.parentID
+  }
+  if (leaf && projectID) return { leaf, projectID, sessionIDs: [...visited] }
 }
 
 export type SessionLineageIdentity = Readonly<{
@@ -35,26 +72,9 @@ export type SessionLineageIdentity = Readonly<{
 export function sessionLineageIdentity(sessionID: string): SessionLineageIdentity | undefined {
   const initial = sessionID.trim()
   if (!initial) return undefined
-  const sessionIDs: string[] = []
-  const visited = new Set<string>()
-  let projectID: string | undefined
-  let current: string | undefined = initial
-  while (current) {
-    if (visited.has(current)) throw new Error(`Session lineage contains a cycle at ${current}`)
-    visited.add(current)
-    const row = readSessionRow(current)
-    if (!row) {
-      if (current === initial) return undefined
-      throw new Error(`Session lineage is missing durable Session ${current}`)
-    }
-    projectID ??= row.project_id
-    if (row.project_id !== projectID) {
-      throw new Error(`Session ${current} belongs to project ${row.project_id}, expected ${projectID}`)
-    }
-    sessionIDs.push(current)
-    current = row.parent_id ?? undefined
-  }
-  if (!projectID || sessionIDs.length === 0) return undefined
+  const chain = sessionPath(initial)
+  if (!chain) return undefined
+  const { projectID, sessionIDs } = chain
   return Object.freeze({
     sessionID: initial,
     projectID,
@@ -65,8 +85,10 @@ export function sessionLineageIdentity(sessionID: string): SessionLineageIdentit
 
 /** Session interaction projections exclude the existing Task/Board owner. */
 export function isStandaloneInteractionSession(sessionID: string, projectID: string): boolean {
-  const lineage = sessionLineageIdentity(sessionID)
-  return Boolean(lineage && lineage.projectID === projectID && taskIDForLineage(lineage) === undefined)
+  return Database.readSnapshot(() => {
+    const lineage = sessionLineageIdentity(sessionID)
+    return Boolean(lineage && lineage.projectID === projectID && taskIDForLineage(lineage) === undefined)
+  })
 }
 
 export function sessionRole(sessionID: string): SessionKind | undefined {
@@ -110,7 +132,7 @@ export function taskIDForLineage(lineage: SessionLineageIdentity | undefined): s
 }
 
 export function taskIDForSession(sessionID: string): string | undefined {
-  return taskIDForLineage(sessionLineageIdentity(sessionID))
+  return Database.readSnapshot(() => taskIDForLineage(sessionLineageIdentity(sessionID)))
 }
 
 export function sessionBelongsToTask(sessionID: string, taskID: string): boolean {
@@ -135,44 +157,18 @@ export async function resolveSessionExecutionAuthority(input: {
       `Pending Session authority ${input.pendingSession.id} does not match execution Session ${input.sessionID}`,
     )
   }
-  if (input.pendingSession) assertSessionNotDeleted(input.sessionID)
-  const visited = new Set<string>()
-  const taskOwners = new Set<string>()
-  let executionDirectory: string | undefined
-  let current: string | undefined = input.sessionID
-  while (current) {
-    if (visited.has(current)) throw new Error(`Session lineage contains a cycle at ${current}`)
-    visited.add(current)
-    const pending = current === input.pendingSession?.id ? input.pendingSession : undefined
-    const row =
-      pending ??
-      Database.use((db) =>
-        db
-          .select({
-            projectID: SessionTable.project_id,
-            parentID: SessionTable.parent_id,
-            directory: SessionTable.directory,
-          })
-          .from(SessionTable)
-          .where(and(eq(SessionTable.id, current!), sessionNotDeletedSql(SessionTable.id)))
-          .get(),
-      )
-    if (!row) throw new NotFoundError({ message: `Session not found: ${current}` })
-    if (row.projectID !== input.projectID) {
-      throw new Error(`Session ${current} belongs to project ${row.projectID}, expected ${input.projectID}`)
-    }
-    if (current === input.sessionID) executionDirectory = path.resolve(row.directory)
-    const owners = Database.use((db) =>
-      db.select({ id: EngineTaskTable.id }).from(EngineTaskTable).where(eq(EngineTaskTable.session_id, current!)).all(),
-    )
-    for (const owner of owners) taskOwners.add(owner.id)
-    current = row.parentID ?? undefined
-  }
-
-  if (!executionDirectory) throw new Error(`Session ${input.sessionID} has no execution directory`)
+  const { executionDirectory, taskOwners } = Database.readSnapshot(db => {
+    if (input.pendingSession) assertSessionNotDeleted(input.sessionID)
+    const chain = sessionPath(input.sessionID, input)
+    if (!chain) throw new Error(`Session ${input.sessionID} has no execution directory`)
+    // Two owners suffice to reject a non-unique execution authority.
+    const taskOwners = db.select({ id: EngineTaskTable.id }).from(EngineTaskTable)
+      .where(inArray(EngineTaskTable.session_id, chain.sessionIDs)).limit(2).all()
+    return { executionDirectory: path.resolve(chain.leaf.directory), taskOwners }
+  })
 
   if (input.expected.kind === "conversation") {
-    if (taskOwners.size > 0) {
+    if (taskOwners.length > 0) {
       throw new Error(`Session ${input.sessionID} has durable Task ownership but no explicit runtime Task authority`)
     }
     return Object.freeze({
@@ -183,7 +179,7 @@ export async function resolveSessionExecutionAuthority(input: {
     })
   }
 
-  if (taskOwners.size !== 1 || !taskOwners.has(input.expected.taskID)) {
+  if (taskOwners.length !== 1 || taskOwners[0]!.id !== input.expected.taskID) {
     throw new Error(
       `Session ${input.sessionID} Task ownership does not equal explicit runtime Task ${input.expected.taskID}`,
     )

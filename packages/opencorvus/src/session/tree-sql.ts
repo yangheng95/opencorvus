@@ -2,6 +2,15 @@ import { inArray, sql, type SQL } from "drizzle-orm"
 
 export const TREE_QUERY_PAGE_SIZE = 64
 
+/** Follow primary keys upwards. UNION terminates cycles for the caller to report. */
+export function sessionAncestorIDsSql(sessionID: string) {
+  return sql`WITH RECURSIVE ancestors(id) AS (
+    VALUES (${sessionID})
+    UNION
+    SELECT s.parent_id FROM ancestors a JOIN session s ON s.id = a.id WHERE s.parent_id IS NOT NULL
+  ) SELECT id FROM ancestors`
+}
+
 export function sessionChildrenPageSql(
   projectID: string,
   parentIDs: string[],

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -17,7 +17,7 @@ import { persistTaskRootMessageIngressInTransaction } from "@/engine/task-root-i
 import { drizzle } from "drizzle-orm/bun-sqlite"
 import { ApplicationSchema } from "@/storage/schema"
 import { commitBeforeQuery } from "./fixture/peer-commit"
-import { resolveSessionExecutionAuthority, sessionParentID, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
+import { resolveSessionExecutionAuthority, sessionLineageIdentity, sessionParentID, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { SessionTable } from "@/session/session.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
@@ -30,7 +30,7 @@ import { listWorkLedger } from "@/work-ledger/projection"
 import { WorkLedgerEvent } from "@opencorvus-ai/transport-protocol"
 import { Database, eq } from "@/storage/db"
 import { joinAll } from "@/util/queue"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { persistEstablishedTask, settleEstablishedTaskIdle } from "./fixture/engine-task"
 import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
 
@@ -236,6 +236,54 @@ test("a retried worker uses its committed role, parent and Task after a creation
   })
 }, 60_000)
 
+test("nested Session ancestry and tool ownership read one chain with the exact leaf directory", async () => {
+  await using project = await memoryProject("deep-session-owner")
+  await using directory = await memoryDirectory()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const root = await Session.create({ kind: "assistant", title: "Root" })
+      const ids = [root.id]
+      let leaf = root
+      for (let i = 1; i < 7; i++) {
+        leaf = await Session.createNext({
+          kind: "assistant", title: `Child ${i}`, parentID: leaf.id, directory: i === 6 ? directory.path : project.path,
+        })
+        ids.unshift(leaf.id)
+      }
+      const owner = { sessionID: leaf.id, projectID: leaf.projectID, expected: { kind: "conversation" as const } }
+      const { lineage, authority, ancestryReads, authorityReads } = Database.transaction(db => {
+        using selects = spyOn(db, "select")
+        using queries = spyOn(db, "all")
+        const count = () => selects.mock.calls.length + queries.mock.calls.length
+        const lineage = sessionLineageIdentity(leaf.id)
+        const ancestryReads = count()
+        const authority = resolveSessionExecutionAuthority(owner)
+        return { lineage, authority, ancestryReads, authorityReads: count() - ancestryReads }
+      })
+      expect(lineage).toEqual({ sessionID: leaf.id, projectID: leaf.projectID, rootSessionID: root.id, sessionIDs: ids })
+      expect(await authority).toEqual({
+        kind: "conversation", sessionID: leaf.id, projectID: leaf.projectID, directory: directory.path,
+      })
+      expect({ ancestryReads, authorityReads }).toEqual({ ancestryReads: 1, authorityReads: 2 })
+      const pending = await Session.prepareNext({ kind: "explore", parentID: leaf.id, directory: project.path })
+      expect(await resolveSessionExecutionAuthority({ ...owner, sessionID: pending.id, pendingSession: pending })).toEqual({
+        kind: "conversation", sessionID: pending.id, projectID: pending.projectID, directory: pending.directory,
+      })
+      const link = (parent_id: string | null) =>
+        Database.use(db => db.update(SessionTable).set({ parent_id }).where(eq(SessionTable.id, root.id)).run())
+      try {
+        link(leaf.id)
+        const cycle = `Session lineage contains a cycle at ${leaf.id}`
+        expect(() => sessionLineageIdentity(leaf.id)).toThrow(cycle)
+        await expect(resolveSessionExecutionAuthority(owner)).rejects.toThrow(cycle)
+      } finally {
+        link(null)
+      }
+    },
+  })
+}, 60_000)
+
 test("reverse Task lookup distinguishes a nearest owner from a conflict on the same ancestor", async () => {
   await using project = await memoryProject("worker-ambiguous-owner")
   await Instance.provide({
@@ -245,22 +293,26 @@ test("reverse Task lookup distinguishes a nearest owner from a conflict on the s
       const worker = await Session.create({ kind: "explore", parentID: root.id, title: "Nested worker" })
       const child = await Session.create({ kind: "assistant", parentID: worker.id, title: "Child" })
       await Database.awaitEffectIdle(30_000)
-      const attach = (sessionID: string) => {
+      const attach = (db: Database.TxOrDb, sessionID: string) => {
         const id = Identifier.ascending("task")
-        Database.immediateTransaction(db => db.insert(EngineTaskTable).values({
+        db.insert(EngineTaskTable).values({
           id, project_id: Instance.project.id, session_id: sessionID, title: "Additional owner",
           source: "test", product_pillar: "work", request: "Identify the nearest Task", time_created: Date.now(),
-        }).run())
+        }).run()
         return id
       }
-      expect(taskIDForSession(child.id)).toBe(taskID)
-      attach(root.id)
+      {
+        using commit = commitBeforeQuery('from "engine_task"', peer => {
+          attach(drizzle({ client: peer, schema: ApplicationSchema }), root.id)
+        })
+        expect(taskIDForSession(child.id)).toBe(taskID)
+      }
       const conflict = `Session ${child.id} has multiple Task owners at ancestor ${root.id}`
       expect(() => taskIDForSession(child.id)).toThrow(conflict)
       Database.close()
       Database.Client()
       expect(() => taskIDForSession(child.id)).toThrow(conflict)
-      const nearest = attach(worker.id)
+      const nearest = Database.immediateTransaction(db => attach(db, worker.id))
       expect(taskIDForSession(child.id)).toBe(nearest)
       await expect(resolveSessionExecutionAuthority({
         sessionID: child.id, projectID: Instance.project.id, expected: { kind: "task", taskID: nearest },
