@@ -15,7 +15,6 @@ import { Session } from "@/session"
 import { completedReplyToUserMessage } from "@/session/completed-reply"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionHarnessDriver } from "@/session/harness-driver"
-import type { LLM } from "@/session/llm"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
@@ -32,8 +31,8 @@ import { EffectiveConfig } from "@/config/effective"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { resolveOccurrenceHarnessGrants } from "@/session/conversation-turn-adapter"
-import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
-import { mockPreparedStream } from "./fixture/mock-prepared-stream"
+import { resetHookProjects, trustProjectHooks } from "./fixture/hooks"
+import { memoryDirectory, memoryProject } from "./fixture/memory"
 import { configurePermissionProject, startControlledStreamingProvider, writeControlledProject } from "./fixture/controlled-streaming-provider"
 
 function makeModel(overrides: {
@@ -71,14 +70,7 @@ function makeModel(overrides: {
   } as unknown as ProviderType.Model
 }
 
-async function trustProjectHooks(projectDir: string) {
-  await Config.updateGlobalPatch({ trusted_hook_projects: [projectDir] })
-}
-
-afterEach(async () => {
-  await Config.updateGlobalPatch({ trusted_hook_projects: null, hooks: null }).catch(() => undefined)
-  await resetMemoryDatabase()
-})
+afterEach(resetHookProjects)
 
 describe("SOTA Harness P0+P1 Overhaul", () => {
   test("P0-1a: leading system roles preserve tool results and user content across adapters", async () => {
@@ -555,67 +547,31 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
       }),
     )
 
-    const testModel = makeModel({ providerID: "openai", id: "gpt-5.4", npm: "@ai-sdk/openai" })
     await trustProjectHooks(project.path)
-
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        await Config.get()
-        const session = await Session.create({ kind: "assistant", title: "PostToolUseFailure diagnostic" })
-        const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
-        let stepNum = 0
-        let step2ToolOutput = ""
-        const streamSpy = mockPreparedStream(async (input) => {
-          stepNum += 1
-          if (stepNum === 2) {
-            const toolMsg = [...input.messages].reverse().find((m) => m.role === "tool")
-            const firstPart = Array.isArray(toolMsg?.content) ? (toolMsg.content[0] as any) : undefined
-            step2ToolOutput = typeof firstPart?.output?.value === "string" ? firstPart.output.value : ""
-          }
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              if (stepNum === 1) {
-                yield {
-                  type: "tool-call",
-                  toolCallId: "call_read_missing",
-                  toolName: "read",
-                  input: { filePath: path.join(project.path, "does-not-exist.txt") },
-                }
-                const usage = { inputTokens: 20, outputTokens: 10, totalTokens: 30 }
-                yield { type: "finish-step", finishReason: "tool-calls", usage }
-                yield { type: "finish", finishReason: "tool-calls", totalUsage: usage }
-                return
-              }
-              yield { type: "text-start", id: "done" }
-              yield { type: "text-delta", id: "done", text: "Saw hook hint." }
-              yield { type: "text-end", id: "done" }
-              const usage = { inputTokens: 30, outputTokens: 5, totalTokens: 35 }
-              yield { type: "finish-step", finishReason: "stop", usage }
-              yield { type: "finish", finishReason: "stop", totalUsage: usage }
-            })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
-        })
-
-        try {
-          const reply = await SessionPrompt.prompt({
-            sessionID: session.id,
-            author: "user",
-            agent: "coding",
-            model: { providerID: testModel.providerID, modelID: testModel.id },
-            parts: [{ type: "text", text: "Read missing file." }],
-          })
-          expect(reply.info.role === "assistant" && reply.info.finish).toBe("stop")
-          expect(step2ToolOutput).toContain('<hook-feedback hook="missing-file-hint">')
-          expect(step2ToolOutput).toContain("Check glob before reading missing path.")
-        } finally {
-          streamSpy.mockRestore()
-          providerSpy.mockRestore()
-        }
-      },
+    const model = { providerID: "local-feedback", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: [{ id: "call_read_missing", name: "read", arguments: { filePath: "does-not-exist.txt" } }],
     })
-  })
+    try {
+      await writeControlledProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "PostToolUseFailure diagnostic" })
+        const reply = await SessionPrompt.prompt({
+          sessionID: session.id, author: "user", agent: "coding", model,
+          parts: [{ type: "text", text: "Read missing file." }],
+        })
+        expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
+        const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+        const output = next.messages.findLast(message => message.role === "tool")?.content
+        expect(output).toContain("does-not-exist.txt")
+        expect(output).toContain('<hook-feedback hook="missing-file-hint">')
+        expect(output).toContain("Check glob before reading missing path.")
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test("P1-1: SessionHarnessDriver reports busy=false in standby idle and exits stopWhenIdle stream immediately; AgentLoop.runTurnCycle supports beforeStep", async () => {
     // 1. Verify AgentLoop.runTurnCycle beforeStep control flow directly
@@ -653,48 +609,28 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
 
     // 2. Verify SessionHarnessDriver reports busy=false once SessionLoop settles into standby
     await using project = await memoryProject("p1-harness-driver-idle")
-    const testModel = makeModel({ providerID: "openai", id: "gpt-5.4", npm: "@ai-sdk/openai" })
-
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        await Config.get()
+    const model = { providerID: "local-idle", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true, promptDeltas: [{ content: "Ready." }] })
+    try {
+      await writeControlledProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "HarnessDriver idle check" })
-        const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
-        const streamSpy = mockPreparedStream(async () => ({
-          stream: (async function* () {
-            yield { type: "start" }
-            yield { type: "text-start", id: "t1" }
-            yield { type: "text-delta", id: "t1", text: "Ready." }
-            yield { type: "text-end", id: "t1" }
-            const usage = { inputTokens: 10, outputTokens: 5, totalTokens: 15 }
-            yield { type: "finish-step", finishReason: "stop", usage }
-            yield { type: "finish", finishReason: "stop", totalUsage: usage }
-          })(),
-        }) as Awaited<ReturnType<typeof LLM.stream>>)
-
-        try {
-          await SessionPrompt.prompt({
-            sessionID: session.id,
-            author: "user",
-            agent: "chat",
-            model: { providerID: testModel.providerID, modelID: testModel.id },
-            parts: [{ type: "text", text: "Ping" }],
-          })
-          const port = SessionHarnessDriver.open(session.id)
-          const snap = await port.snapshot()
-          expect(snap.busy).toBe(false)
-
-          const events = await Array.fromAsync(port.events({ follow: true, stopWhenIdle: true }))
-          expect(events[0]).toMatchObject({ sessionID: session.id, seq: 1, kind: "user_input" })
-          expect(events.map((event) => event.seq)).toEqual(Array.from({ length: snap.latestSeq }, (_, i) => i + 1))
-        } finally {
-          streamSpy.mockRestore()
-          providerSpy.mockRestore()
-        }
-      },
-    })
-  })
+        const reply = await SessionPrompt.prompt({
+          sessionID: session.id, author: "user", agent: "chat", model,
+          parts: [{ type: "text", text: "Ping" }],
+        })
+        expect(reply.parts.find(part => part.type === "text")).toMatchObject({ text: "Ready." })
+        const port = SessionHarnessDriver.open(session.id)
+        const snap = await port.snapshot()
+        expect(snap.busy).toBe(false)
+        const events = await Array.fromAsync(port.events({ follow: true, stopWhenIdle: true }))
+        expect(events[0]).toMatchObject({ sessionID: session.id, seq: 1, kind: "user_input" })
+        expect(events.map(event => event.seq)).toEqual(Array.from({ length: snap.latestSeq }, (_, i) => i + 1))
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test("P1-2: caches providerBoundInputSchema, TurnToolSurfaceCache across unchanged steps, and memoizes RequestBudget tool payload", async () => {
     const modelA = makeModel({ providerID: "openai", id: "gpt-5.4", npm: "@ai-sdk/openai" })
@@ -767,7 +703,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
                   system,
                   messages: modelMessages,
                   tools,
-                  contextBudget: ContextBudget.forRequest({ config: {}, model: modelA, effectiveOutputTokens: modelA.limit.output }),
+                  contextBudget: ContextBudget.forRequest({ config: Config.Info.parse({}), model: modelA, effectiveOutputTokens: modelA.limit.output }),
                   maxOutputTokens: modelA.limit.output,
                   recordValidatedBudget(est) {
                     recordedBudgets.push(est.totalTokensEst)

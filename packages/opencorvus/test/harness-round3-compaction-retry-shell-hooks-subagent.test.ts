@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { APICallError, asSchema, type ModelMessage } from "ai"
-import { Config } from "@/config/config"
 import { DeclarativeHooks } from "@/hooks"
 import { DefaultLLMActivityPolicy, parseRetryAfterMs, withLLMActivity, type LLMActivityEvent } from "@/llm/activity"
 import { activeCapabilityGuidanceSectionIDs, renderCapabilityBoundGuidance } from "@/prompt/capability-guidance"
@@ -22,9 +21,7 @@ import { Identifier } from "@/id/id"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
-  await Config.updateGlobalPatch({ trusted_hook_projects: null, hooks: null }).catch(() => undefined)
-  await PersistentShellRegistry.disposeAll("round3 test cleanup").catch(() => undefined)
-  await Instance.disposeAll()
+  await PersistentShellRegistry.disposeAll("round3 test cleanup")
   await resetMemoryDatabase()
 })
 

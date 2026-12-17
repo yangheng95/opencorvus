@@ -20,19 +20,12 @@ import { MessageStore } from "../src/session/message-store"
 import { SessionPrompt } from "../src/session/prompt"
 import { SessionStatus } from "../src/session/status"
 import { Database } from "../src/storage/db"
-import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { resetHookProjects, trustProjectHooks } from "./fixture/hooks"
+import { memoryDirectory, memoryProject } from "./fixture/memory"
 import { dispatchPostToolFailureHook, finalizeStandardToolResult, triggerToolBeforeHook } from "../src/tool/dispatcher"
 import { controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 
-async function trustProjectHooks(projectDir: string) {
-  await Config.updateGlobalPatch({ trusted_hook_projects: [projectDir] })
-}
-
-afterEach(async () => {
-  // Retire the registrations for disposed fixture directories before global validation.
-  await resetMemoryDatabase()
-  await Config.updateGlobalPatch({ trusted_hook_projects: null, hooks: null })
-})
+afterEach(resetHookProjects)
 
 describe("Declarative Lifecycle Hooks (B2)", () => {
   test("matchesTool supports wildcard, exact, pipe-separated, glob, and regex matchers", () => {
