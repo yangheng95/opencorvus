@@ -112,10 +112,7 @@ export namespace SessionProcessor {
    */
   const REPEATED_CALL_MAX_CYCLE_LENGTH = 4
 
-  const REPEATED_CALL_HISTORY_LIMIT = Math.max(
-    REPEATED_CALL_MAX_CYCLE_LENGTH * (REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1),
-    64,
-  )
+  const REPEATED_CALL_HISTORY_FLOOR = 64
 
   /**
    * A run ends when this long passes without another Tool call arriving. The
@@ -230,6 +227,7 @@ export namespace SessionProcessor {
     stepKey?: string,
     inputMessageID?: string,
     progressKey?: string,
+    hardThreshold = REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
   ): RepeatedToolCallObservation & { sameStepCount: number; record: CallRecord; previousCycleRecord?: CallRecord } {
     const signature = computeRepeatCallSignature(inputMessageID, toolName, input, progressKey)
     const entries = run.calls
@@ -240,9 +238,9 @@ export namespace SessionProcessor {
     }
     const record: CallRecord = { signature, at: now, stepKey, inputMessageID }
     entries.push(record)
-    if (entries.length > REPEATED_CALL_HISTORY_LIMIT) {
-      entries.splice(0, entries.length - REPEATED_CALL_HISTORY_LIMIT)
-    }
+    // Include the complete cycle that crosses this tool's hard threshold.
+    const limit = Math.max(REPEATED_CALL_HISTORY_FLOOR, REPEATED_CALL_MAX_CYCLE_LENGTH * (hardThreshold + 1))
+    if (entries.length > limit) entries.splice(0, entries.length - limit)
 
     const { count, cycleLength } = maxRepeatCycle(entries)
 
@@ -387,6 +385,7 @@ export namespace SessionProcessor {
       stepKey,
       inputMessageID,
       policy?.progressKey,
+      hardThreshold,
     )
 
     if (count > hardThreshold) {

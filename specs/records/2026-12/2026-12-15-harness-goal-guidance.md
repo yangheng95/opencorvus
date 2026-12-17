@@ -1886,3 +1886,11 @@
 - 在同一真实双工具调用里，让技能曾被点名并在第二个读结果提交前通过正式入口禁用。若实测不同步，将临时点名纳入已存在的有效策略，核对配置、工具返回、通知和重开。复测原无点名、重放、临时未分配和其他角色隔离。
 - 修前设置读取已明确为 effective: false、override: disabled、source: explicit_disabled。重开两次读取均完成，但通知为零，预期的 removed: research-report 丢失。共用已安装项策略拒绝和显式禁用判定，设置来源仍保留拒绝、兼容性、禁用的优先级，消除来源与生效布尔值在各分支重复赋值。
 - 回验。相同显式引用在本轮运行中被禁用，原始读结果 next note 和一次移除通知共同存在，重开设置与消息一致。监督器下 `bun test --timeout 180000 ./test/conversation/capability-and-live-skills.test.ts ./test/server/conversation-capability-route.test.ts ./test/work-artifact/review-skill-access.test.ts -t "reads settle after explicit disable|reads settle after uninstall|mentions follow the accepted batch|toggling a single|an explicitly requested Work artifact|truthful default auto-authorized"`，8 项 76 断言通过，覆盖真实配置入口和未默认分配的临时点名。两文件类型、路由、文档、架构、租约与差异通过。
+
+## 第一百八十四轮 Recall 与方案，三步和四步轮询循环
+
+- 继续用户主循环和无效工具反复执行的体验要求。重读 03-control 660–663、12 月 11 日两级中止、12 月 14 日结果进展与 181 轮。查全仓 ToolLoopState、maxRepeatCycle、observeRepeatedToolCallRecord、wouldSkipOrBreakRepeatCall、evaluateRepeatedToolCall、重复策略注册、ProcessTool、阈值、并发预检和恢复测试。未委托。正式进程轮询策略用输出进度判定是否更改，普通命令及其他工具按各自指纹判定。
+- 根因假设。默认硬阈值 6、最大周期 4 与固定最少 64 条决定历史上限，忽略工具自己的阈值。实时轮询要在第 26 次无进展周期警告、第 31 次终止。单项及两项能达到，三项最多记住 21 轮，四项仅 16，可能使模型在无进展时一直轮询。共享状态由活动主循环持有，服务商执行、原生工具批次和只读预检共用，覆盖普通、任务、Mission 与子会话。重试仍属当前循环，变更用户输入、资源进度、结束、待机和重开使用原边界。串并行执行不应影响其他会话。
+- 使用 ProcessTool 的实际策略和注册表，三、四种轮询参数交替，比较软硬边界，保留单项、换输入、更新进度、故障和并行测试。再在受控流式处理器执行声明同一组较高阈值的四项循环，核对持久化警告和终态。确认后由当前工具策略与支持的最大周期计算必要历史宽度，不在处理器按工具名设分支。保留原同批与输出进展合同，无协议、数据库、权限、界面和发布变更。
+- 修前实际 ProcessTool 的三个有效轮询参数交替，第 26 轮只计 21，action 为 allow。隔离流式请求四调用一组，历史重建后 poll_26_d 结果为 completed，正文 d，预期的警告缺失。二者均失败。按已解析阈值调整记录容量，保留原 64 条的同批覆盖下限，普通策略仍使用原容量，实时长轮询最多 124 条。
+- 回验。两条聚焦用例从均失败到 2 项 32 断言通过，ProcessTool 三、四种等待值在第 26 轮收到警告、第 31 轮停止；四调用受控流式处理器写入第 25 轮完成、第 26 轮警告与第 31 轮硬中止，助手结算为 error。测试辅助函数首次把 shell 初始化移到实例外导致六项失败，已恢复在隔离项目内初始化并补齐三个动作数组的实际类型。监督器下原文件 `bun test --timeout 180000 ./test/session-repeated-tool-call-loop.test.ts` 37 项 306 断言全部通过。覆盖换输入、进展、活跃会话隔离、跨步、并行、失败通知及同批收敛。两文件类型、文档、路由、架构、租约与范围差异通过。生产净减 1 行。

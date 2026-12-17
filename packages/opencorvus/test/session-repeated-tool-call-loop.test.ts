@@ -27,7 +27,7 @@ import { MessageStore } from "@/session/message-store"
 import { Message } from "@/session/message"
 import { SessionProcessor } from "@/session/processor"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
-import { bindToolRepeatCallPolicy } from "@/tool/execution-mode"
+import { bindToolRepeatCallPolicy, type ToolRepeatCallPolicyResolver } from "@/tool/execution-mode"
 import { BashTool } from "@/tool/bash"
 import { ReadTool } from "@/tool/read"
 import { WorkArtifactAuthorTool } from "@/tool/work-artifact"
@@ -155,7 +155,7 @@ describe("repeated Tool call runs across assistant turns", () => {
 
   test("default comparison observes attachment order and ignores fresh delivery IDs on an unchanged result", () => {
     const run = SessionProcessor.createToolLoopState("reordered")
-    const actions = []
+    const actions: SessionProcessor.RepeatedToolCallDecision["action"][] = []
     const reminders: number[] = []
     for (let step = 0; step < 10; step++) {
       const call = evaluateRepeatedToolCall(run, "run_script", { code: "return 2" }, step, String(step))
@@ -208,7 +208,7 @@ describe("repeated Tool call runs across assistant turns", () => {
   test("named failures with a fixed message compare their reported diagnostic data", () => {
     const Diagnostic = NamedError.create("BuildDiagnostic", z.object({ message: z.string(), line: z.number() }))
     const run = SessionProcessor.createToolLoopState("named-diagnostics")
-    const actions = []
+    const actions: SessionProcessor.RepeatedToolCallDecision["action"][] = []
     for (const [i, line] of [1, 2, 3, 4, 5, 6, 7, 8, 8, 8, 8].entries()) {
       const decision = evaluateRepeatedToolCall(run, "verify", {}, Date.now(), String(i))
       actions.push(decision.action)
@@ -221,7 +221,7 @@ describe("repeated Tool call runs across assistant turns", () => {
     const Failure = NamedError.create("TimestampDiagnostic", z.object({ message: z.string(), observed: z.string() }))
     for (const kind of ["event", "measurement", "identifier", "diagnostic"] as const) {
       const run = SessionProcessor.createToolLoopState(`progress-${kind}`)
-      const actions = []
+      const actions: SessionProcessor.RepeatedToolCallDecision["action"][] = []
       for (let step = 1; step <= 8; step++) {
         const decision = evaluateRepeatedToolCall(run, "inspect_record", {}, Date.now(), String(step))
         const timestamp = `2026-12-14T10:00:0${step}Z`
@@ -451,6 +451,21 @@ describe("repeated Tool call runs across assistant turns", () => {
         expect(obs.count).toBeLessThanOrEqual(LIVE_PROCESS_POLL_HARD_THRESHOLD)
       }
 
+      for (const period of [3, 4]) {
+        const loop = SessionProcessor.createToolLoopState(sessionID)
+        const polls = Array.from({ length: period }, (_, index) => processInit.parameters.parse({
+          ...pollInput, wait_ms: (index + 1) * 1000,
+        }))
+        const last = Array.from({ length: LIVE_PROCESS_POLL_HARD_THRESHOLD + 1 }, (_, cycle) =>
+          polls.map(args => evaluateRepeatedToolCall(loop, "process", args, Date.now(), `step-${cycle}`, processToolObj, "poll")).at(-1)!)
+        expect(last[LIVE_PROCESS_POLL_SOFT_THRESHOLD]).toMatchObject({
+          action: "soft_warn", cycleLength: period, count: LIVE_PROCESS_POLL_SOFT_THRESHOLD + 1,
+        })
+        expect(last.at(-1)).toMatchObject({
+          action: "hard_break", cycleLength: period, count: LIVE_PROCESS_POLL_HARD_THRESHOLD + 1,
+        })
+      }
+
       await BackgroundProcessRegistry.stop({ sessionID, processID })
       expect(repeatedCallThreshold(sessionID, "process", pollInput, processToolObj)).toMatchObject({
         softThreshold: REPEATED_CALL_SOFT_THRESHOLD,
@@ -537,7 +552,8 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
   }
 
   async function runProcessorTurn(input: {
-    shellPolicy?: boolean
+    repeatPolicy?: "shell" | ToolRepeatCallPolicyResolver
+    steps?: number
     scriptedStep: (step: number, body: any) => string
     onExecute: (args: { id: string }) => { title: string; output: string; metadata: Record<string, unknown> }
   }) {
@@ -626,13 +642,11 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
             inputSchema: z.object({ id: z.string() }),
             execute: async (args) => input.onExecute(args),
           })
-          if (input.shellPolicy) {
-            const policy = (await BashTool.init()).repeatCallPolicy
-            if (policy) bindToolRepeatCallPolicy(inspectTool, policy)
-          }
+          const policy = input.repeatPolicy === "shell" ? (await BashTool.init()).repeatCallPolicy : input.repeatPolicy
+          if (policy) bindToolRepeatCallPolicy(inspectTool, policy)
           const chatAgent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat"))
           let outcome: Awaited<ReturnType<typeof processor.process>> = "continue"
-          for (let step = 0; step < 10; step++) {
+          for (let step = 0; step < (input.steps ?? 10); step++) {
             const stepMessages = await Message.toModelMessages(await Session.messages({ sessionID: session.id }), model)
             outcome = await processor.process({
               user,
@@ -667,7 +681,7 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
       const advancing = mode === "advancing" || mode === "failed" || mode === "truncated" || mode === "background"
       const attempts = mode === "advancing" || mode === "alternating" ? 8 : 4
       const { persisted, requests, projection } = await runProcessorTurn({
-        shellPolicy: true,
+        repeatPolicy: "shell",
         onExecute: () => {
           const page = mode === "stalled" ? 1 : mode === "alternating" ? 1 + executed.length % 2 : executed.length + 1
           executed.push(page)
@@ -872,6 +886,34 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
       },
     })
   }, 30_000)
+
+  test("a long four-call cycle persists the configured warning and ends the streamed turn", async () => {
+    const steps = LIVE_PROCESS_POLL_HARD_THRESHOLD + 1
+    const { outcome, persisted } = await runProcessorTurn({
+      steps,
+      repeatPolicy: () => ({
+        softThreshold: LIVE_PROCESS_POLL_SOFT_THRESHOLD,
+        hardThreshold: LIVE_PROCESS_POLL_HARD_THRESHOLD,
+        skipOnSoftWarn: true,
+      }),
+      onExecute: ({ id }) => ({ title: id, output: id, metadata: {} }),
+      scriptedStep: step => sseChunk(`cycle-${step}`, {
+        role: "assistant",
+        tool_calls: ["a", "b", "c", "d"].map((id, index) => ({
+          index, id: `poll_${step}_${id}`, type: "function",
+          function: { name: "inspect_record", arguments: JSON.stringify({ id }) },
+        })),
+      }, null) + sseChunk(`cycle-${step}-end`, {}, "tool_calls"),
+    })
+    const last = (step: number) => persisted.parts.find(p => p.type === "tool" && p.callID === `poll_${step}_d`)
+    expect(last(LIVE_PROCESS_POLL_SOFT_THRESHOLD)).toMatchObject({ state: { status: "completed", output: "d" } })
+    expect(last(LIVE_PROCESS_POLL_SOFT_THRESHOLD + 1)).toMatchObject({
+      state: { status: "error", failure: { kind: "repeated-tool-call-warning" } },
+    })
+    expect(last(steps)).toMatchObject({ state: { status: "error", failure: { kind: "repeated-tool-call-hard-break" } } })
+    expect(outcome).toBe("stop")
+    expect(persisted.info).toMatchObject({ role: "assistant", finish: "error" })
+  }, 120_000)
 
   test("a fatal preflight settles every pending and later call in the same streamed batch", async () => {
     const ids = ["a", "a", "a", "a", "a", "a", "a", "independent"]
