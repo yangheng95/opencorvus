@@ -23,6 +23,12 @@ only describes explicit user requests and confirmation. The goal block alone
 directs execution. Updates require the current goal identity and revision even
 when the current request disables the goal reader.
 
+Oversized goal tool results remain valid JSON in both native and projected
+model calls. They retain the revision, status, reason and usage, and replace
+the objective with a bounded `objective_preview`. A truncated result carries
+`full_output_path` only as a readable session file or null. History import
+rebinds that path to the imported file. Nested scripts consume the full result.
+
 GET/POST/PATCH /continuous-goal/:kind/:ownerID uses the same project-scoped store.
 kind is chat, task or mission. ownerID is a Task ID for task and the canonical Session
 ID otherwise. Create, update and continuation admission resolve the current

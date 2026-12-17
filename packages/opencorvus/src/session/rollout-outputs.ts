@@ -3,6 +3,7 @@ import { lstat, readFile } from "node:fs/promises"
 import path from "node:path"
 import { isUtf8 } from "node:buffer"
 import z from "zod"
+import { CONTINUOUS_GOAL_TOOL_IDS } from "@/continuous-goal/schema"
 import { Identifier } from "@/id/id"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Filesystem } from "@/util/filesystem"
@@ -129,6 +130,19 @@ export async function prepareRolloutOutputs(
   return { paths, publish }
 }
 
+function readGoalPreview(tool: string, output: string) {
+  if (!CONTINUOUS_GOAL_TOOL_IDS.some(id => id === tool)) return
+  try {
+    const receipt = JSON.parse(output)
+    if (typeof receipt?.id === "string" && typeof receipt.revision === "string" && typeof receipt.objective_preview === "string") {
+      return receipt as { truncated?: unknown; full_output_path?: unknown }
+    }
+  } catch {
+    // A generic text preview can start or end partway through an object.
+    return
+  }
+}
+
 export function rebindRolloutOutput(
   data: { output: string; metadata: Record<string, unknown> },
   paths: ReadonlyMap<string, string>,
@@ -151,10 +165,11 @@ export function rebindRolloutOutput(
     output: nextRawOutput + noticeSuffix,
   })
   let output = rawOutput
-  const receipt = tool === "delegate_agent" ? readSubagentReport(output) : undefined
+  const receipt = tool === "delegate_agent" ? readSubagentReport(output) : readGoalPreview(tool, output)
   if (receipt?.truncated === true) {
     if (typeof receipt.full_output_path !== "string" || same(receipt.full_output_path) !== same(previous)) {
-      invalidRollout("Subagent result path does not match the tool output binding")
+      const source = tool === "delegate_agent" ? "Subagent" : "Goal"
+      invalidRollout(`${source} result path does not match the tool output binding`)
     }
     return withOutputPath(JSON.stringify({ ...receipt, full_output_path: outputPath }))
   }

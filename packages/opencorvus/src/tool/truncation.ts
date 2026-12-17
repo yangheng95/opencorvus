@@ -266,6 +266,29 @@ export namespace Truncate {
     return best ? [best, ...lines.slice(end)] : lines
   }
 
+  export function structuredOutput(result: object, preview: (recoverable: boolean) => object) {
+    return {
+      output: JSON.stringify(result),
+      summarize: (file?: string) => JSON.stringify({ ...preview(!!file), truncated: true, full_output_path: file ?? null }),
+    }
+  }
+
+  export async function modelResult<M extends Record<string, unknown>>(
+    result: { output: string; metadata: M; summarize?: Options["summarize"] },
+    options: Omit<Options, "summarize">,
+    surface: ToolExecutionSurface,
+  ) {
+    const preview = await output(result.output, { ...options, summarize: result.summarize }, surface)
+    return {
+      output: preview.content,
+      metadata: {
+        ...result.metadata,
+        truncated: preview.truncated,
+        ...(preview.truncated && preview.outputPath ? { outputPath: preview.outputPath } : {}),
+      },
+    }
+  }
+
   export function headTailPreview(text: string, input: {
     recoverable?: boolean
     samplePath?: Options["samplePath"]

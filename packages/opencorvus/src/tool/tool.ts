@@ -150,33 +150,23 @@ export namespace Tool {
           }
           // Producer-owned pages keep their own cursor. A script consumes the
           // actual payload, and its final result gets the model preview once.
-          const summarize = result.summarize
-          if (summarize) delete result.summarize
           const script = initCtx?.resultConsumer === "script"
           if (script) {
             if (result.metadata.truncated === undefined) result.metadata = { ...result.metadata, truncated: false }
           } else if (result.metadata.truncated === undefined) {
-            const preview = await Truncate.output(
-              result.output,
+            const preview = await Truncate.modelResult(
+              result,
               {
                 sessionID: ctx.sessionID,
                 executionAuthority: ctx.executionAuthority,
                 direction: toolInfo.previewDirection,
                 samplePath: toolInfo.previewSamplePath,
-                summarize,
               },
               ctx.executionSurface,
             )
-            result = {
-              ...result,
-              output: preview.content,
-              metadata: {
-                ...result.metadata,
-                truncated: preview.truncated,
-                ...(preview.truncated && preview.outputPath ? { outputPath: preview.outputPath } : {}),
-              },
-            }
+            result = { ...result, ...preview }
           }
+          if (result.summarize) delete result.summarize
           if (!script && result.observedFiles && InstructionPrompt.carriesFileInstructions(id)) {
             const delivered = await InstructionPrompt.deliver(ctx, result.observedFiles, result.output)
             const { observedFiles, ...page } = result

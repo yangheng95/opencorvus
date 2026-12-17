@@ -21,6 +21,7 @@ import { bindRuntimeToolFactories, createRuntimeToolOwner } from "../../src/sess
 import { readTaskArtifactRef } from "../../src/task-artifact/store"
 import { EngineService } from "../../src/task-api"
 import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
+import { longPausedGoal } from "../fixture/continuous-goal-owner"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { canonicalDigestSource } from "../../src/util/canonical-digest"
 import { normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
@@ -279,6 +280,16 @@ for (const { projected, policy } of [true, false].flatMap((projected) =>
           expect(goalPart).toMatchObject({
             tool: goalTool,
             state: { status: "completed", title: goalTool, output: "null", metadata: { continuousGoal: null } },
+          })
+
+          const paused = longPausedGoal({ kind: "task", id: taskID })
+          const call = `call_paused_${projected}`
+          const receipt = (await resolved.tools[goalTool]!.execute!({}, callOptions(call))) as typeof emptyGoal
+          await processor.completeRecoveredToolPart({ toolCallID: call, toolInput: {}, output: receipt })
+          expect(receipt.metadata).toMatchObject({ truncated: true, continuousGoal: paused })
+          expect(JSON.parse(receipt.output)).toMatchObject({
+            id: paused.id, revision: paused.revision, reason: paused.reason, turnBudget: 3, status: "paused", truncated: true,
+            objective_preview: expect.stringMatching(/^核对收据。.*列出差异。$/s),
           })
 
           const revealed = resolved

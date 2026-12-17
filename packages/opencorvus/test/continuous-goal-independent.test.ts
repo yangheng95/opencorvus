@@ -4,7 +4,11 @@ import { randomUUID } from "node:crypto"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"
-import { missionOwner, taskOwner } from "./fixture/continuous-goal-owner"
+import { longPausedGoal, missionOwner, taskOwner } from "./fixture/continuous-goal-owner"
+import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { SessionEventLog } from "@/session/event-log"
+import { SessionPrompt } from "@/session/prompt"
+import { readFile } from "node:fs/promises"
 import { ProtocolStore } from "@/protocol/store"
 import { Identifier } from "@/id/id"
 import { UsageLedger } from "@/usage"
@@ -68,8 +72,8 @@ function recordUsage(sessionID: string, total: number, onRecorded?: (id: string)
   })
 }
 
-async function toolExecute(id: string, sessionID: string, args: unknown, toolPartID?: string) {
-  const tool = await ContinuousGoalTools.find((candidate) => candidate.id === id)!.init()
+async function toolExecute(id: string, sessionID: string, args: unknown, toolPartID?: string, init?: Tool.InitContext) {
+  const tool = await ContinuousGoalTools.find((candidate) => candidate.id === id)!.init(init)
   return tool.execute(args as never, {
     sessionID,
     messageID: Identifier.ascending("message"),
@@ -84,6 +88,62 @@ async function toolExecute(id: string, sessionID: string, args: unknown, toolPar
 }
 
 describe("independent continuous goal persistence and authority audit", () => {
+  test("a long goal receipt keeps its revision through model delivery, reopening and import", async () => {
+    await using project = await memoryProject("long-goal")
+    const directory = project.path
+    const model = { providerID: "local-goal", modelID: "session-prompt-owner-model" }
+    const id = "get_continuous_goal"
+    const provider = startControlledStreamingProvider({
+      autoRelease: true, promptToolCalls: [{ id: "get_status", name: id, arguments: {} }],
+    })
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      const goal = await Instance.provide({ directory, fn: async () => {
+        const { session, owner } = await ownerFixture("chat")
+        const goal = longPausedGoal(owner)
+        await SessionPrompt.prompt({
+          sessionID: session.id, author: "user", agent: "coding", model,
+          parts: [{ type: "text", text: "Report the current goal and its status." }],
+        })
+        return goal
+      } })
+      const body = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+      const received = body.messages.findLast(message => message.role === "tool")!.content
+      const preview = {
+        id: goal.id, revision: goal.revision, owner: goal.owner, status: "paused", reason: goal.reason,
+        turnBudget: 3, turnsAccepted: 0, truncated: true, objective_preview: expect.stringMatching(/^核对收据。.*列出差异。$/s),
+      }
+      expect(JSON.parse(received)).toMatchObject({ ...preview, full_output_path: expect.any(String) })
+      await Instance.disposeAll()
+      await Instance.provide({ directory, fn: async () => {
+        const imported = await Session.create({ kind: "assistant", title: "Imported goal history" })
+        const archive = await SessionEventLog.exportJsonl(goal.sessionID)
+        const mismatched = JSON.stringify({ ...JSON.parse(received), full_output_path: "other-goal.txt" })
+        await expect(SessionEventLog.importJsonl(imported.id, archive.replace(JSON.stringify(received), JSON.stringify(mismatched))))
+          .rejects.toMatchObject({
+            name: "SessionRolloutImportError",
+            data: { code: "invalid_bundle", message: "Goal result path does not match the tool output binding" },
+          })
+        await SessionEventLog.importJsonl(imported.id, archive)
+        for (const sessionID of [goal.sessionID, imported.id]) {
+          const part = (await Session.messages({ sessionID })).flatMap(m => m.parts).find(p => p.type === "tool" && p.tool === id)
+          if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected completed goal receipt")
+          const file = part.state.metadata.outputPath
+          if (typeof file !== "string") throw new Error("Expected recoverable goal output")
+          expect(JSON.parse(part.state.output)).toMatchObject({ ...preview, full_output_path: file })
+          expect(JSON.parse(await readFile(file, "utf8"))).toEqual(part.state.metadata.continuousGoal)
+          expect(part.state.metadata.continuousGoal).toMatchObject({ objective: goal.objective, revision: goal.revision })
+        }
+        const limited = await toolExecute(id, goal.sessionID, {})
+        expect(JSON.parse(limited.output)).toMatchObject({ ...preview, full_output_path: null })
+        const script = await toolExecute(id, goal.sessionID, {}, undefined, { resultConsumer: "script" })
+        expect(JSON.parse(script.output)).toEqual(readContinuousGoal(resolveGoalOwner(goal.owner)))
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 120_000)
+
   test.each(["chat", "mission"] as const)("%s: long provider call IDs replay mutations by the tool part identity", async (kind) => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

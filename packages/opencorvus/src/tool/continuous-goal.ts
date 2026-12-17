@@ -1,7 +1,9 @@
 import z from "zod"
 import { tool as aiTool } from "ai"
 import { Tool } from "./tool"
-import { resolveCoreProjectedTaskToolExecutionScope } from "./task-tool-execution-scope"
+import { executionAuthorityFromTaskToolScope, resolveCoreProjectedTaskToolExecutionScope } from "./task-tool-execution-scope"
+import { LIVE_OUTPUT_PREVIEW_BYTES } from "./live-metadata-sink"
+import { Truncate } from "./truncation"
 import { ContinuousGoalCreate, ContinuousGoalUpdate, CONTINUOUS_GOAL_TOOL_IDS } from "@/continuous-goal/schema"
 import {
   createContinuousGoal,
@@ -43,7 +45,19 @@ function goalValue(id: GoalToolID, args: unknown, sessionID: string, requestID: 
 
 function execute(id: GoalToolID, args: unknown, sessionID: string, requestID: unknown) {
   const result = goalValue(id, args, sessionID, requestID)
-  return { title: id, metadata: { continuousGoal: result }, output: JSON.stringify(result) }
+  const metadata = { continuousGoal: result }
+  if (!result) return { title: id, metadata, output: "null" }
+  return {
+    title: id,
+    metadata,
+    ...Truncate.structuredOutput(result, recoverable => {
+      const { objective, ...state } = result
+      return {
+        ...state,
+        objective_preview: Truncate.headTailPreview(objective, { maxBytes: LIVE_OUTPUT_PREVIEW_BYTES, recoverable }),
+      }
+    }),
+  }
 }
 
 export const ContinuousGoalTools = CONTINUOUS_GOAL_TOOL_IDS.map((id) =>
@@ -63,7 +77,12 @@ export function createContinuousGoalAiTool(id: GoalToolID, trace: { taskID: stri
       const scope = await resolveCoreProjectedTaskToolExecutionScope({ options, toolName: id })
       if (scope.taskID !== trace.taskID || scope.sessionID !== trace.sessionID)
         throw new Error("Continuous goal invocation belongs to another Task or Session.")
-      return execute(id, args, scope.sessionID, scope.toolPartID)
+      const result = execute(id, args, scope.sessionID, scope.toolPartID)
+      const preview = await Truncate.modelResult(result, {
+        sessionID: scope.sessionID,
+        executionAuthority: executionAuthorityFromTaskToolScope(scope),
+      }, scope.executionSurface)
+      return { title: id, ...preview }
     },
   })
 }

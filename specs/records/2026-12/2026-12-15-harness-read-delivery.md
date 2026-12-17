@@ -1387,3 +1387,16 @@
 - 4Xb1VT 的 pev_g0Ve5nS2D00OjH1KcffE 创建时 active，归档时由 Session.setArchived 与 pauseContinuousGoalForArchive 同一事务追加新修订并设置归档。跨进程交错读取返回该创建修订却为 paused、owner_archived。已核对新的 readSnapshot 对外层 use 开启快照，已有写事务中复用原连接。与 peer-commit.ts 的真实查询调度重复，提取同一单次调度给独立进程归档和双连接回归，比较下一次读取与实际写进程的修订。
 
 - 修复后事务中得到归档前原始 active 版本，下一次查询得到写入进程实际返回的 paused 修订，实例重开读回相同状态。解析所有者、边界、继承与历史完成都复用同步读快照，事件及预算最近值改为 findLast。原控制消息和调度政策保留。真实进程归档、并发领取、三类所有者预算、状态、迟到用量、取消和恢复 19 项 128 断言；历史、任务和独立项目交错 8 项 34 断言通过。四文件类型、文档、路由、架构、租约、范围差异通过。第 131 轮已在上游。复审发现目标和理由合计可能超出通用输出字节上限，下一轮核对长目标的工具交付。
+
+## 第一百三十四轮 Recall 与计划，2026-12-18 长目标的模型回执和恢复
+
+- 续用户原要求与 166d1f1d7。已读 continuous-goal、02-data、03-control、c38dffd65 与第 86、124 轮。全仓查 ContinuousGoalView、ContinuousGoalTools、createContinuousGoalAiTool、get/create/update_continuous_goal、Tool.define、Truncate.output、summarize、delegationOutput、readSubagentReport、full_output_path、rebindRolloutOutput、脚本消费者、归档与任务作用域。无委托。
+- 目标上限 16000 字符，理由 4000 字符。即使单个输入符合约束，组合成中文对象时也可超过 51200 字节。普通工具会按文本预览裁剪，丢失完整对象与身份；任务投影工具直接返回原文，和注册工具不一致。已有用例只检查短目标与空值。归档只重绑通用文本的恢复说明和委派的结构化地址。模型、脚本、操作员原始目标和已有持久元数据应各守现有契约。
+- 通过隔离目标验证双侧实际任务工具、普通会话后续模型请求、重开、归档重定位与无读取权限场景。若复现，复用委派已有的结构化预览、首尾预算和会话原件权限，保留目标、修订、状态、用量与理由，明确标识正文预览。抽出重复的工具预览结果构造，保留脚本完整消费和小结果原样。归档按生产者和原件路径核实后重绑。无目标状态机、调度、数据库格式、权限放宽、界面、外部模型或发布变更。
+
+- 修前经进程监督器运行 test/continuous-goal-independent.test.ts、test/capability/core-artifact-owner-execution.test.ts 的 a long goal receipt 和 Core owner (allow)，BhVQtU 三项均失败。真实本机流式服务的第二次请求、注册工具回执均报 JSON Parse error: Unexpected token '.'；投影工具在完成持久化后依然交付无截断标记的全文。复用同一预览和权限判定，原委派私有封装随迁移删除。
+
+- 回归追加调查。独立回执用例在 56KGED 中直接修改导出档案却未命中错配分支。qDM6mq 实测 Bun 的 toMatchObject 使用非对称字符串匹配器后将被断言对象的 objective_preview 改成 object，路径类型与标志仍正确。独立从原始请求生成错配输入，避免拿断言处理过的值作为后续事实。修正脚本对照的所有者解析和共享输出可选摘要的类型。第一次推送第 133 轮时工作树类型检查因后者被拦下，将重新合并检查并推送。
+- 同轮验收 8pRUvZ 发现重开父会话收取三份结果却看到前两份终态。立即横查 03-control、subagent-runtime、subagent-wait、harness-driver、delegate-agent、background-wakeup、持久重启和压缩、并发领取、取消、项目边界、Task/Mission/Session 入口。协议与工具共用父会话归属及按输入顺序的去重等待；运行态和持久态均按执行输入识别，终态才收回对应通知。dev.log 20:29:06.326 父会话第五步后，07.276 第六请求是 memory，07.990 才是第三子会话，08.234 父会话。测试服务将所有请求计入同一个步骤，记忆调用占用了为子会话保留的等待，子会话收到了父会话工具指令。查共享 controlledProviderRequestKind、controlledMemoryReply 以及任务根输入、总线和历史记忆协议验收。修正本测试服务使用已有精确请求分类，核对实际父工具回执与持久结果。并行、重开、项目隔离与取消继续复查，暂不改生产调度。
+
+- 复审与验收。统一 Truncate.structuredOutput 和 modelResult 后，Chat 第二次真实请求、Task 投影与注册、三种所有者路由、长调用重放、重开、脚本全文、受限预览、归档原件与错配错误 8 项 115 断言。委派和日历 8 项 88 断言，第三项运行中时数据库与父模型均为 wait_pending，另两项保留终态，重开和压缩后仍准确。原取消、并发领取、跨两个项目的进程关闭与流式投影、另一个所有者重试、排队回复 4 项 29 断言。时间线和实际持久化回执支持测试请求串位的结论，无生产调度修改。九文件类型、文档、架构、路由、租约与范围差异检查通过。复审发现首尾预览中超长行仅在头部取到前缀后就被视作整行已读，下一轮核对末尾换行和短尾注的影响。

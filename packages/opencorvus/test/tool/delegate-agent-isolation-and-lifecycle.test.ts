@@ -31,7 +31,7 @@ import { RunScriptTool } from "@/tool/run-script"
 import { awaitWithAbort } from "@/util/abort"
 import { hostGit } from "@/util/git"
 import { copyFixtureGit, runFixtureGit } from "../fixture/fixture"
-import { startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { controlledMemoryReply, controlledProviderRequestKind, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -50,9 +50,11 @@ function startControlledStreamingServer(
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const c of req) chunks.push(Buffer.from(c))
-    step += 1
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>
-    const plan = handler(body, step)
+    const messages = body.messages as { role: string; content: unknown }[]
+    const plan = controlledProviderRequestKind(messages) === "memory"
+      ? { text: controlledMemoryReply(messages) }
+      : handler(body, ++step)
     if (plan.wait) await plan.wait
     res.writeHead(200, {
       "Content-Type": "text/event-stream",
@@ -705,6 +707,8 @@ test("a reopened parent can list long reviews in one model turn and collect each
       }
       const partial = (await Session.messages({ sessionID: parentID })).find(turn =>
         turn.parts.some(part => part.type === "tool" && part.callID === "partial"))
+      const result = partial?.parts.find(part => part.type === "tool" && part.callID === "partial")
+      expect(result).toMatchObject({ state: { status: "completed", output: delivered[2] } })
       const update = SessionRuntimeContext.ephemeralHandlesUpdate({
         messages: [partial!], liveProcesses: [], liveShells: [],
         resolveSubagents: ids => SubagentRuntime.listManagedRuns(parentID, ids),

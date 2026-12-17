@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
-import { resolveGoalOwner, type GoalOwner } from "@/continuous-goal/store"
+import { createContinuousGoal, resolveGoalOwner, updateContinuousGoal, type GoalOwner } from "@/continuous-goal/store"
+import type { ContinuousGoalOwner } from "@/continuous-goal/schema"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
@@ -7,6 +8,16 @@ import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"
+
+export function longPausedGoal(owner: ContinuousGoalOwner) {
+  const goal = createContinuousGoal(owner, {
+    requestID: "original", objective: "核对收据。" + "按原顺序保留金额和单位。".repeat(1300) + "列出差异。", turnBudget: 3,
+  }, "user")
+  return updateContinuousGoal(owner, {
+    goalID: goal.id, expectedRevision: goal.revision, requestID: "paused", status: "paused",
+    reason: "仍需核对付款单据。".repeat(410),
+  }, "user")
+}
 
 /** Establish just the owner binding, before its first goal or task input. */
 export async function taskOwner(mission?: Pick<GoalOwner, "id" | "missionID">, model?: string) {

@@ -282,15 +282,8 @@ function childMetadata({ parentSessionID, agent }: DelegateAgentMetadata, childS
   }
 }
 
-function delegationOutput(result: object, preview: (recoverable: boolean) => object) {
-  return {
-    output: JSON.stringify(result),
-    summarize: (file?: string) => JSON.stringify({ ...preview(!!file), truncated: true, full_output_path: file ?? null }),
-  }
-}
-
 function subagentBatchOutput(header: object, subagents: readonly ManagedSubagentRunSnapshot[]) {
-  return delegationOutput({ ...header, subagents }, () => ({
+  return Truncate.structuredOutput({ ...header, subagents }, () => ({
     ...header,
     subagents: subagents.map(({ sessionID, status, finalMessageID }) => ({ sessionID, status, finalMessageID })),
   }))
@@ -316,7 +309,7 @@ function completedSubagentResult(
   return {
     title: child.title,
     metadata: childMetadata(parent, child.id, worktree?.worktree_path),
-    ...delegationOutput(DelegateAgentOutcomeSchema.parse({ ...identity, handoff, worktree }), recoverable => ({
+    ...Truncate.structuredOutput(DelegateAgentOutcomeSchema.parse({ ...identity, handoff, worktree }), recoverable => ({
       ...identity,
       handoff_preview: Truncate.headTailPreview(handoff, { maxBytes: LIVE_OUTPUT_PREVIEW_BYTES, recoverable }),
       worktree: worktreePreview(worktree),
@@ -454,7 +447,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       return {
         title: receipt.cancelled ? `Cancelled ${receipt.session_id}` : `Already settled ${receipt.session_id}`,
         metadata: childMetadata(owner, receipt.session_id, worktree?.worktree_path),
-        ...delegationOutput({ ...receipt, worktree }, () => ({ ...receipt, worktree: worktreePreview(worktree) })),
+        ...Truncate.structuredOutput({ ...receipt, worktree }, () => ({ ...receipt, worktree: worktreePreview(worktree) })),
       }
     }
 
@@ -478,7 +471,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
           ? `Applied ${receipt.session_id} (${receipt.applied_files.length + receipt.deleted_files.length} files)`
           : `Apply conflict ${receipt.session_id} (${receipt.conflicts.length} files)`,
         metadata: childMetadata(owner, receipt.session_id, receipt.worktree_path),
-        ...delegationOutput(receipt, recoverable => {
+        ...Truncate.structuredOutput(receipt, recoverable => {
           const { applied_files, deleted_files, conflicts, checkpoint_warning, ...decision } = receipt
           return {
             ...decision, applied_file_count: applied_files.length, deleted_file_count: deleted_files.length,
@@ -498,7 +491,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       return {
         title: `Discarded ${receipt.session_id}`,
         metadata: childMetadata(owner, receipt.session_id, receipt.had_worktree ? null : undefined),
-        ...delegationOutput(receipt, () => {
+        ...Truncate.structuredOutput(receipt, () => {
           const { discarded_commits, discarded_files, ...decision } = receipt
           return { ...decision, discarded_commit_count: discarded_commits.length, discarded_file_count: discarded_files.length }
         }),
