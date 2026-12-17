@@ -213,29 +213,22 @@ export type MissionSchedulerOccurrenceDisposition =
   | { kind: "active"; openedEventID: string }
   | { kind: "mission_closed"; openedEventID: string | null; closureEventID: string }
 
-// Session sequence is unique. Look backward for the boundary at enqueue,
-// forward for the first change after an opening, or at the current frontier.
+// Read the boundary at enqueue or the first change after an opening.
 function missionBoundary(
   db: Database.TxOrDb,
   sessionID: string,
-  position?: { before: number } | { after: number },
+  position: { before: number } | { after: number },
 ) {
   const events = ProtocolEventTable
-  const after = position && "after" in position
+  const after = "after" in position
   return db.select({ id: events.id, type: events.type, seq: events.seq }).from(events)
     .where(and(
       eq(events.aggregate_type, "session"),
       eq(events.aggregate_id, sessionID),
       inArray(events.type, Object.values(MISSION_EXECUTION_CLOSURE_EVENT_TYPES)),
-      position && (after ? gt(events.seq, position.after) : lt(events.seq, position.before)),
+      after ? gt(events.seq, position.after) : lt(events.seq, position.before),
     ))
     .orderBy(after ? asc(events.seq) : desc(events.seq)).limit(1).get()
-}
-
-/** Bind a scheduler fact inside the same transaction that stores it. */
-export function missionSchedulerOccurrenceBindingInTransaction(db: Database.TxOrDb, sessionID: string): string | null {
-  const latest = missionBoundary(db, sessionID)
-  return latest?.type === "mission.execution.opened" ? latest.id : null
 }
 
 function schedulerEnvelopeBoundary(db: Database.TxOrDb, sessionID: string, envelopeID: string) {
@@ -300,10 +293,6 @@ function missionSchedulerOccurrenceDispositionInTransaction(
   input: { sessionID: string; openedEventID: string | null },
 ): MissionSchedulerOccurrenceDisposition {
   if (!input.openedEventID) {
-    const current = missionBoundary(db, input.sessionID)
-    if (current?.type === "mission.execution.closing" || current?.type === "mission.execution.closed") {
-      return { kind: "mission_closed", openedEventID: null, closureEventID: current.id }
-    }
     throw new Error(`Scheduler fact for Mission Session ${input.sessionID} has no exact opened occurrence binding`)
   }
   const opened = db
@@ -322,6 +311,7 @@ function missionSchedulerOccurrenceDispositionInTransaction(
       `Scheduler fact for Mission Session ${input.sessionID} references invalid opened event ${input.openedEventID}`,
     )
   }
+  requireMissionExecutionClosureEvent(opened.id)
   return dispositionAfterOpening(db, input.sessionID, opened)
 }
 
@@ -330,7 +320,6 @@ export function missionSchedulerOccurrenceDisposition(input: {
   openedEventID: string | null
 }): MissionSchedulerOccurrenceDisposition {
   const disposition = Database.use((db) => missionSchedulerOccurrenceDispositionInTransaction(db, input))
-  if (input.openedEventID) requireMissionExecutionClosureEvent(input.openedEventID)
   if (disposition.kind === "mission_closed") requireMissionExecutionClosureEvent(disposition.closureEventID)
   return disposition
 }

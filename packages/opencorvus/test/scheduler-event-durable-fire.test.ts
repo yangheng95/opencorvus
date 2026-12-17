@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import {
   EventJobDefinitionTombstoneTable,
   EventJobFireReceiptTable,
@@ -7,6 +7,8 @@ import {
   EventOccurrenceTable,
 } from "../src/scheduler/event.sql"
 import { EventService } from "../src/scheduler/event-service"
+import { schedulerMissionReservationInTransaction } from "../src/scheduler/mission-reservation"
+import { missionSchedulerOccurrenceDisposition } from "../src/protocol/delivery"
 import { Instance } from "../src/project/instance"
 import { Database, eq } from "../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -17,6 +19,7 @@ import { SessionWake } from "@/session/wake"
 import { listWorkLedger } from "@/work-ledger/projection"
 import {
   closeMissionExecutionOperation,
+  currentMissionExecutionClosure,
   missionOperatorWakeReason,
   openMissionExecutionWithWake,
 } from "@/mission/execution-closure"
@@ -25,6 +28,14 @@ import { ensureMissionSession } from "@/mission/session"
 afterAll(resetMemoryDatabase)
 
 const TYPE = "test.scheduler.event.fact"
+
+function observeReservation(sessionID: string) {
+  return Database.immediateTransaction(db => {
+    using reads = spyOn(db, "select")
+    const reservation = schedulerMissionReservationInTransaction(db, sessionID)
+    return { reservation, reads: reads.mock.calls.length }
+  })
+}
 
 async function openMissionOccurrence(
   mission: Awaited<ReturnType<typeof ensureMissionSession>>,
@@ -114,7 +125,12 @@ describe("Event Job durable fact authority", () => {
           heldExpertSquadIDs: ["base"],
         })
         using _loop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
+        expect(() => observeReservation(mission.id)).toThrow(
+          `Scheduler fact for Mission Session ${mission.id} has no exact opened occurrence binding`,
+        )
         await openMissionOccurrence(mission, "event-old-occurrence")
+        const opened = currentMissionExecutionClosure(mission.id)!
+        const active = observeReservation(mission.id)
         const job = await EventService.create({
           name: "Mission closure disposition",
           eventType: TYPE,
@@ -143,8 +159,12 @@ describe("Event Job durable fact authority", () => {
         expect(fire).toMatchObject({
           status: "disposition",
           disposition: "mission_closed",
-          mission_opened_event_id: expect.stringMatching(/^pev_/),
+          mission_opened_event_id: opened.eventID,
           closure_event_id: expect.stringMatching(/^pev_/),
+        })
+        expect(active).toEqual({
+          reservation: { kind: "active", openedEventID: opened.eventID, disposition: null, closureEventID: null },
+          reads: 3,
         })
       },
     })
@@ -195,6 +215,10 @@ describe("Event Job durable fact authority", () => {
         provenance: { kind: "request", surface: "api", reason: "Close before Event reservation" },
         signal: AbortSignal.timeout(20_000),
       })
+      expect(observeReservation(mission.id)).toEqual({
+        reservation: { kind: "mission_closed", openedEventID: null, disposition: "mission_closed", closureEventID: closed.eventID },
+        reads: 3,
+      })
       using _crash = EventService.TestHooks.installFireAcceptedHook(() => {
         throw new Error("simulated Event process crash after durable reservation")
       })
@@ -223,7 +247,7 @@ describe("Event Job durable fact authority", () => {
       })
       using _loop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
       await openMissionOccurrence(mission, "event-closed-reservation-reopen")
-      EventService.TestHooks.recoverProjectFires(Instance.project.id)
+      EventService.TestHooks.recoverProjectFires()
       await EventService.TestHooks.waitForIdle()
       const recovered = EventService.TestHooks.fires(Instance.project.id).find((fire) => fire.id === first.fireID)
       const recoveredReceipts = Database.use((db) =>
@@ -277,6 +301,8 @@ describe("Event Job durable fact authority", () => {
         provenance: { kind: "request", surface: "api", reason: "Close before both Event reservations" },
         signal: AbortSignal.timeout(20_000),
       })
+      expect(() => missionSchedulerOccurrenceDisposition({ sessionID: mission.id, openedEventID: null }))
+        .toThrow(`Scheduler fact for Mission Session ${mission.id} has no exact opened occurrence binding`)
       const firstOccurrenceID = `event:closed-cycle:head:${Date.now()}`
       const secondOccurrenceID = `event:closed-cycle:successor:${Date.now()}`
       {
@@ -301,7 +327,7 @@ describe("Event Job durable fact authority", () => {
         })).rejects.toThrow("simulated Event process crash")
       }
 
-      EventService.TestHooks.recoverProjectFires(Instance.project.id)
+      EventService.TestHooks.recoverProjectFires()
       await EventService.TestHooks.waitForIdle()
       const fires = EventService.TestHooks.fires(Instance.project.id).filter((fire) => fire.event_job_id === job.id)
       expect(fires.map((fire) => ({

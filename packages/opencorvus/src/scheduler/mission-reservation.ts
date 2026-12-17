@@ -1,4 +1,4 @@
-import { missionSchedulerOccurrenceBindingInTransaction, missionSchedulerOccurrenceDisposition } from "@/protocol/delivery"
+import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure-facts"
 import { SessionTable } from "@/session/session.sql"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Database, and, eq, sql } from "@/storage/db"
@@ -21,16 +21,16 @@ export function schedulerMissionReservationInTransaction(
   if (session?.kind !== "mission") {
     return { kind: "non_mission", openedEventID: null, disposition: null, closureEventID: null }
   }
-  const openedEventID = missionSchedulerOccurrenceBindingInTransaction(db, sessionID)
-  const disposition = missionSchedulerOccurrenceDisposition({ sessionID, openedEventID })
-  if (disposition.kind === "active") {
-    return { kind: "active", openedEventID: disposition.openedEventID, disposition: null, closureEventID: null }
+  const current = currentMissionExecutionClosureInTransaction(db, sessionID)
+  if (!current) throw new Error(`Scheduler fact for Mission Session ${sessionID} has no exact opened occurrence binding`)
+  if (current.state === "opened") {
+    return { kind: "active", openedEventID: current.eventID, disposition: null, closureEventID: null }
   }
   return {
     kind: "mission_closed",
     openedEventID: null,
     disposition: "mission_closed",
-    closureEventID: disposition.closureEventID,
+    closureEventID: current.eventID,
   }
 }
 
