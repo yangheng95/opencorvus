@@ -5,7 +5,7 @@ import { currentTaskAcceptanceRepairInTransaction } from "@/mission/acceptance-l
 import { exactEngineArtifactLocator } from "@/artifact-catalog"
 import { DispatchTurnSchema } from "@/orchestrator/dispatch-turn-projection"
 import { DelegatedWorkerAgent } from "@/delegated-worker/agent"
-import { isAgentCoordinationHandoffResult } from "@/agent/runner"
+import { isAgentCoordinationHandoffResult, WorkerTurnSettlementError } from "@/agent/runner"
 import {
   commitDispatchLineageSession,
   createDispatchLineageOrigin,
@@ -42,7 +42,7 @@ import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { Database, and, eq } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
-import { requireTask } from "@/engine/store"
+import { findArtifact, requireTask } from "@/engine/store"
 import { persistNaturalTaskReply } from "./fixture/task-root-reply"
 
 const model = { providerID: "test", modelID: "fresh-runner-authority" }
@@ -76,9 +76,10 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-test.each([false, true])(
-  "fresh worker commits input and reaches provider processing with acceptance obligation=%s",
-  async (withRepair) => {
+test.each(["regular", "repair", "replacement"])(
+  "fresh worker commits its input and settles the accepted dispatch (%s)",
+  async (mode) => {
+  const withRepair = mode === "repair"
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
@@ -303,8 +304,48 @@ test.each([false, true])(
         } as any
       })
 
+      const appendSuccessor = async (descriptor: WorkerTurnDescriptor.Info) => {
+        const newInput = async (text: string) => {
+          const info = await Session.updateMessage({
+            id: Identifier.ascending("message"), sessionID: freshSessionID, role: "user", author: "orchestrator",
+            agent: descriptor.payload.identity.agentID, model, time: { created: Date.now() },
+          })
+          if (info.role !== "user") throw new Error("Expected worker input")
+          const part = await Session.updatePart({
+            id: Identifier.ascending("part"), sessionID: freshSessionID, messageID: info.id, type: "text", text,
+          })
+          return { info, control: { part_id: part.id, text_sha256: taskRequestSHA256(text) } }
+        }
+        const supplement = await newInput("Preserve the original scope")
+        const later = await newInput("Review the next scope")
+        const nextDispatch = Identifier.ascending("artifact")
+        const successor = recordTestDispatchLineage({
+          origin: createDispatchLineageOrigin({
+            ...origin, dispatchID: nextDispatch, continuationOfDispatchID: dispatchID,
+            orchestratorMessageID: Identifier.ascending("message"),
+            toolPartID: Identifier.ascending("part"), toolCallID: Identifier.ascending("tool"),
+            adapterInput: { instruction: "Review the next scope" },
+          }),
+          childSessionID: freshSessionID,
+        })
+        const next = WorkerTurnDescriptor.create({
+          sessionID: freshSessionID,
+          payload: {
+            ...descriptor.payload,
+            dispatchTurn: DispatchTurnSchema.parse({
+              ...baseTurn, kind: "continuation", current_dispatch_id: nextDispatch,
+              source_dispatch_id: dispatchID, child_session_id: freshSessionID,
+            }),
+            messageAuthority: { user_message_id: later.info.id, control_text_parts: [later.control] },
+          },
+        })
+        commitDispatchLineageSession(successor)
+        await Session.updateMessage({ ...later.info, extra: { workerTurnDescriptor: { id: next.id, hash: next.hash } } })
+        return { supplement, later, next }
+      }
+      let replacement: Disposable | undefined
       try {
-        const result = await DelegatedWorkerAgent.run({
+        const run = DelegatedWorkerAgent.run({
           agentID: projection.workerCapability.identity.agentID,
           packageRevision,
           instruction: taskRequest,
@@ -393,8 +434,38 @@ test.each([false, true])(
               { dispatchID, payload: { child_session_id: sessionID, workflow_occurrence_id: dispatchID } },
             ])
           },
+          async onRuntimeReady(sessionID) {
+            if (mode !== "replacement") return
+            const first = WorkerTurnDescriptor.findForDispatch({ sessionID, dispatchID })!
+            const { next } = await appendSuccessor(first)
+            expect(WorkerTurnDescriptor.latestForSession(sessionID)?.id).toBe(next.id)
+            replacement = SessionPromptState.claimPromptSettlementReservation(sessionID, Instance.directory)
+            throw new Error("First runtime failed while its replacement held settlement")
+          },
         })
 
+        if (mode === "replacement") {
+          const error = await run.catch((cause: unknown) => cause)
+          if (!(error instanceof WorkerTurnSettlementError)) throw error
+          const first = WorkerTurnDescriptor.findForDispatch({ sessionID: freshSessionID, dispatchID })!
+          const inputMessageID = first.payload.messageAuthority.user_message_id
+          expect({
+            sessionID: error.sessionID, operation: error.operation, evidence: error.evidence,
+            artifact: findArtifact({ taskID, artifactID: error.infrastructureArtifactID! })?.payload,
+          }).toMatchObject({
+            sessionID: freshSessionID, operation: "settle-prompt-owner",
+            evidence: { descriptorID: first.id, descriptorHash: first.hash, inputMessageID, currentDispatchID: dispatchID },
+            artifact: {
+              component: "worker-runtime", operation: error.operation, sessionID: freshSessionID,
+              context: {
+                outcome: "failed", worker_turn_descriptor_id: first.id, worker_turn_descriptor_hash: first.hash,
+                input_message_id: inputMessageID, current_dispatch_id: dispatchID,
+              },
+            },
+          })
+          return
+        }
+        const result = await run
         if (isAgentCoordinationHandoffResult(result)) throw new Error("Expected the worker's completed final message")
         expect(result).toEqual({ sessionID: committedSessionID!, finalMessageID: canonicalFinalMessageID! })
         expect(processorStarts).toBe(2)
@@ -439,42 +510,7 @@ test.each([false, true])(
         const session = await Session.get(freshSessionID)
         const assistant = MessageStore.info({ sessionID: session.id, messageID: result.finalMessageID })
         if (assistant.role !== "assistant") throw new Error("Expected worker reply")
-        const newInput = async (text: string) => {
-          const info = await Session.updateMessage({
-            id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "orchestrator",
-            agent: assistant.agent, model, time: { created: Date.now() },
-          })
-          if (info.role !== "user") throw new Error("Expected worker input")
-          const part = await Session.updatePart({
-            id: Identifier.ascending("part"), sessionID: session.id, messageID: info.id, type: "text", text,
-          })
-          return { info, control: { part_id: part.id, text_sha256: taskRequestSHA256(text) } }
-        }
-        const supplement = await newInput("Preserve the original scope")
-        const later = await newInput("Review the next scope")
-        const nextDispatch = Identifier.ascending("artifact")
-        const successor = recordTestDispatchLineage({
-          origin: createDispatchLineageOrigin({
-            ...origin, dispatchID: nextDispatch, continuationOfDispatchID: dispatchID,
-            orchestratorMessageID: Identifier.ascending("message"),
-            toolPartID: Identifier.ascending("part"), toolCallID: Identifier.ascending("tool"),
-            adapterInput: { instruction: "Review the next scope" },
-          }),
-          childSessionID: session.id,
-        })
-        const next = WorkerTurnDescriptor.create({
-          sessionID: session.id,
-          payload: {
-            ...descriptor.payload,
-            dispatchTurn: DispatchTurnSchema.parse({
-              ...baseTurn, kind: "continuation", current_dispatch_id: nextDispatch,
-              source_dispatch_id: dispatchID, child_session_id: session.id,
-            }),
-            messageAuthority: { user_message_id: later.info.id, control_text_parts: [later.control] },
-          },
-        })
-        commitDispatchLineageSession(successor)
-        await Session.updateMessage({ ...later.info, extra: { workerTurnDescriptor: { id: next.id, hash: next.hash } } })
+        const { supplement, later, next } = await appendSuccessor(descriptor)
         const request = { id: Identifier.ascending("permission"), toolName: "read" }
         const recover = async (reply: typeof assistant) => {
           const runtime = await prepareProjectedPermissionRuntime({ session, request, assistant: reply })
@@ -508,6 +544,8 @@ test.each([false, true])(
         await expect(recover({ ...assistant, parentID: supplement.info.id, acceptedInputMessageIDs: [supplement.info.id] }))
           .rejects.toThrow("worker_descriptor_reference_missing")
       } finally {
+        replacement?.[Symbol.dispose]()
+        if (replacement) await SessionRuntimeContractStore.dispose(freshSessionID)
         runtimeDisposeSpy.mockRestore()
         processorSpy.mockRestore()
         providerSpy.mockRestore()

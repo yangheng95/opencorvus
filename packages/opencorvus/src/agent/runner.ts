@@ -387,7 +387,7 @@ async function completeProjectedWorkerTurn<C>(input: {
   agentID: string
   kind: SessionKind
   coordinationHandoffToolID?: string
-  inputMessageID: string
+  evidence: WorkerTurnSettlementEvidence
   promptGenerationOwner: AbortSignal
   signal?: AbortSignal
 }): Promise<RunAgentSessionOutput<C>> {
@@ -429,7 +429,7 @@ async function completeProjectedWorkerTurn<C>(input: {
       finalMessageID: input.finalMessage.info.id,
       promptGenerationOwner,
       status: { type: "terminal", reason: "coordinated" },
-      inputMessageID: input.inputMessageID,
+      evidence: input.evidence,
     })
     await recordToolExecuteErrorsForFinalMessage({
       taskID: input.run.taskID,
@@ -460,7 +460,7 @@ async function completeProjectedWorkerTurn<C>(input: {
     finalMessageID: input.finalMessage.info.id,
     promptGenerationOwner,
     status: { type: "terminal", reason: "completed" },
-    inputMessageID: input.inputMessageID,
+    evidence: input.evidence,
   })
   await recordToolExecuteErrorsForFinalMessage({
     taskID: input.run.taskID,
@@ -509,7 +509,7 @@ async function failProjectedWorkerTurn<C>(input: {
   kind: SessionKind
   signal?: AbortSignal
   error: unknown
-  inputMessageID?: string
+  evidence: WorkerTurnSettlementEvidence
   promptGenerationOwner?: AbortSignal
   physicallySettled?: boolean
   runtimeContract?: SessionRuntimeContract
@@ -550,7 +550,7 @@ async function failProjectedWorkerTurn<C>(input: {
       finalMessageID: input.finalMessage?.info.id,
       promptGenerationOwner,
       status: { type: "terminal", reason: "aborted", error: cancellation.message },
-      inputMessageID: input.inputMessageID,
+      evidence: input.evidence,
     })
     throw cancellation
   }
@@ -572,7 +572,7 @@ async function failProjectedWorkerTurn<C>(input: {
       reason: input.signal?.aborted ? "aborted" : "error",
       error: errorMessage,
     },
-    inputMessageID: input.inputMessageID,
+    evidence: input.evidence,
   })
   if (input.finalMessage) {
     await recordToolExecuteErrorsForFinalMessage({
@@ -620,6 +620,8 @@ async function failProjectedWorkerTurn<C>(input: {
 }
 
 type PhysicalWorkerTurnSettlementInput = {
+  session: Pick<Session.Info, "id" | "directory">
+  evidence: WorkerTurnSettlementEvidence
   agentID: string
   taskID?: string
   finalMessageID?: string
@@ -627,25 +629,16 @@ type PhysicalWorkerTurnSettlementInput = {
   outcome: "completed" | "coordinated" | "failed" | "aborted" | "cancelled"
 }
 
-type WorkerTurnSettlementEvidence = {
-  descriptorID: string
-  descriptorHash: string
-  inputMessageID: string
-  currentDispatchID?: string
-}
+type WorkerTurnSettlementEvidence = ReturnType<typeof WorkerTurnDescriptor.settlementEvidence>
 
 export class WorkerTurnSettlementError extends Error {
   override readonly name = "WorkerTurnSettlementError"
 
   constructor(
     readonly sessionID: string,
-    readonly operation:
-      | "settle-prompt-owner"
-      | "detach-runtime-identity"
-      | "close-runtime-resources"
-      | "publish-terminal-lifecycle",
+    readonly operation: "settle-prompt-owner" | "close-runtime-resources" | "publish-terminal-lifecycle",
     readonly infrastructureArtifactID: string | undefined,
-    readonly evidence: WorkerTurnSettlementEvidence | undefined,
+    readonly evidence: WorkerTurnSettlementEvidence,
     readonly finalMessageID: string | undefined,
     readonly causeErrorName: string,
     readonly causeMessage: string,
@@ -655,74 +648,46 @@ export class WorkerTurnSettlementError extends Error {
   }
 }
 
-function workerTurnSettlementEvidence(sessionID: string): WorkerTurnSettlementEvidence | undefined {
-  const descriptor = WorkerTurnDescriptor.latestForSession(sessionID)
-  if (!descriptor) return undefined
-  return {
-    descriptorID: descriptor.id,
-    descriptorHash: descriptor.hash,
-    inputMessageID: descriptor.payload.messageAuthority.user_message_id,
-    ...(descriptor.payload.dispatchTurn
-      ? { currentDispatchID: descriptor.payload.dispatchTurn.current_dispatch_id }
-      : {}),
+function workerTurnSettlementFailure(
+  input: PhysicalWorkerTurnSettlementInput,
+  operation: WorkerTurnSettlementError["operation"],
+  cause: unknown,
+) {
+  const { taskID, agentID, outcome, evidence, session: { id: sessionID } } = input
+  const errorName = cause instanceof Error ? cause.name : undefined
+  const message = cause instanceof Error ? cause.message : String(cause)
+  const context = {
+    outcome,
+    worker_turn_descriptor_id: evidence.descriptorID,
+    worker_turn_descriptor_hash: evidence.descriptorHash,
+    input_message_id: evidence.inputMessageID,
+    ...(evidence.currentDispatchID ? { current_dispatch_id: evidence.currentDispatchID } : {}),
   }
-}
-
-function recordWorkerTurnSettlementFailure(
-  input: PhysicalWorkerTurnSettlementInput & {
-    sessionID: string
-    operation:
-      | "settle-prompt-owner"
-      | "detach-runtime-identity"
-      | "close-runtime-resources"
-      | "publish-terminal-lifecycle"
-    error: unknown
-    evidence?: WorkerTurnSettlementEvidence
-  },
-): string | undefined {
-  log.error(`physical worker Turn ${input.operation} failed`, {
-    ...input,
-    error: input.error instanceof Error ? input.error.message : String(input.error),
-  })
-  if (!input.taskID) return undefined
-  try {
-    return recordTaskInfrastructureError({
-      taskID: input.taskID,
-      component: "worker-runtime",
-      operation: input.operation,
-      reason: input.error instanceof Error ? `${input.error.name}: ${input.error.message}` : String(input.error),
-      errorName: input.error instanceof Error ? input.error.name : undefined,
-      sessionID: input.sessionID,
-      context: {
-        outcome: input.outcome,
-        ...(input.evidence
-          ? {
-              worker_turn_descriptor_id: input.evidence.descriptorID,
-              worker_turn_descriptor_hash: input.evidence.descriptorHash,
-              input_message_id: input.evidence.inputMessageID,
-              ...(input.evidence.currentDispatchID ? { current_dispatch_id: input.evidence.currentDispatchID } : {}),
-            }
-          : {}),
-      },
-      now: Date.now(),
-    })
-  } catch (observationError) {
-    log.error(`physical worker Turn ${input.operation} observation persistence failed`, {
-      ...input,
-      error: observationError instanceof Error ? observationError.message : String(observationError),
-    })
-    return undefined
+  log.error(`physical worker Turn ${operation} failed`, { sessionID, taskID, agentID, ...context, error: message })
+  let artifactID: string | undefined
+  if (taskID) {
+    try {
+      artifactID = recordTaskInfrastructureError({
+        taskID, sessionID, component: "worker-runtime", operation, errorName, context,
+        reason: cause instanceof Error ? `${cause.name}: ${message}` : message,
+        now: Date.now(),
+      })
+    } catch (error) {
+      log.error(`physical worker Turn ${operation} observation persistence failed`, {
+        sessionID, taskID, agentID, ...context, error: error instanceof Error ? error.message : String(error),
+      })
+    }
   }
+  return new WorkerTurnSettlementError(
+    sessionID, operation, artifactID, evidence, input.finalMessageID, errorName ?? "UnknownError", message, cause,
+  )
 }
 
 async function settlePhysicalWorkerTurn(
-  input: PhysicalWorkerTurnSettlementInput & {
-    session: Pick<Awaited<ReturnType<typeof Session.get>>, "id" | "directory">
-  },
+  input: PhysicalWorkerTurnSettlementInput,
   runtimeContract: SessionRuntimeContract | undefined,
 ): Promise<Disposable> {
   const owner = input.promptGenerationOwner
-  const evidence = workerTurnSettlementEvidence(input.session.id)
   let generationReservation: Disposable | undefined
   try {
     generationReservation = SessionPromptState.claimPromptSettlementReservation(
@@ -756,56 +721,20 @@ async function settlePhysicalWorkerTurn(
     }
   } catch (error) {
     generationReservation?.[Symbol.dispose]()
-    const artifactID = recordWorkerTurnSettlementFailure({
-      ...input,
-      sessionID: input.session.id,
-      operation: "settle-prompt-owner",
-      error,
-      evidence,
-    })
-    throw new WorkerTurnSettlementError(
-      input.session.id,
-      "settle-prompt-owner",
-      artifactID,
-      evidence,
-      input.finalMessageID,
-      error instanceof Error ? error.name : "UnknownError",
-      error instanceof Error ? error.message : String(error),
-      error,
-    )
+    throw workerTurnSettlementFailure(input, "settle-prompt-owner", error)
   }
   if (!generationReservation) throw new Error(`Session ${input.session.id} settlement reservation was not acquired`)
   try {
     if (runtimeContract) await SessionRuntimeContractStore.dispose(input.session.id, runtimeContract)
   } catch (error) {
     generationReservation[Symbol.dispose]()
-    const artifactID = recordWorkerTurnSettlementFailure({
-      ...input,
-      sessionID: input.session.id,
-      operation: "close-runtime-resources",
-      error,
-      evidence,
-    })
-    throw new WorkerTurnSettlementError(
-      input.session.id,
-      "close-runtime-resources",
-      artifactID,
-      evidence,
-      input.finalMessageID,
-      error instanceof Error ? error.name : "UnknownError",
-      error instanceof Error ? error.message : String(error),
-      error,
-    )
+    throw workerTurnSettlementFailure(input, "close-runtime-resources", error)
   }
   return generationReservation
 }
 
 async function publishSettledWorkerTerminal(
-  input: PhysicalWorkerTurnSettlementInput & {
-    session: Pick<Awaited<ReturnType<typeof Session.get>>, "id" | "directory">
-    status: Extract<SessionStatus.Info, { type: "terminal" }>
-    inputMessageID?: string
-  },
+  input: PhysicalWorkerTurnSettlementInput & { status: Extract<SessionStatus.Info, { type: "terminal" }> },
 ): Promise<void> {
   try {
     const status = input.finalMessageID
@@ -813,28 +742,11 @@ async function publishSettledWorkerTerminal(
       : input.status
     await publishSessionStatus(input.session, status, {
       promptGenerationOwner: input.promptGenerationOwner,
-      inputMessageID: input.inputMessageID,
+      inputMessageID: input.evidence.inputMessageID,
       taskID: input.taskID,
     })
   } catch (error) {
-    const evidence = workerTurnSettlementEvidence(input.session.id)
-    const artifactID = recordWorkerTurnSettlementFailure({
-      ...input,
-      sessionID: input.session.id,
-      operation: "publish-terminal-lifecycle",
-      error,
-      evidence,
-    })
-    throw new WorkerTurnSettlementError(
-      input.session.id,
-      "publish-terminal-lifecycle",
-      artifactID,
-      evidence,
-      input.finalMessageID,
-      error instanceof Error ? error.name : "UnknownError",
-      error instanceof Error ? error.message : String(error),
-      error,
-    )
+    throw workerTurnSettlementFailure(input, "publish-terminal-lifecycle", error)
   }
 }
 
@@ -1212,7 +1124,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
   let promptGenerationOwner: AbortSignal | undefined
   let promptPhysicallySettled = false
   let physicalSettlementReservation: Disposable | undefined
-  let committedInputMessageID: string | undefined
+  let committedTurn: WorkerTurnSettlementEvidence | undefined
   let untransferredMcpOwner: MCP.ScopedConnectionOwner | undefined
   let installedRuntimeContract: SessionRuntimeContract | undefined
   try {
@@ -1594,7 +1506,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
       }
       const { descriptor, persistedUserMessageCompletion, continuationPrepared, continuationPromptArgs } =
         authorityBundle
-      committedInputMessageID = descriptor.payload.messageAuthority.user_message_id
+      committedTurn = WorkerTurnDescriptor.settlementEvidence(descriptor)
       messageWriteClaim[Symbol.dispose]()
       const installed = installAndClaimPreparedUserMessageRuntime(continuationPrepared, {
         identity: {
@@ -1763,6 +1675,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
     })
     physicalSettlementReservation = await settlePhysicalWorkerTurn({
       session,
+      evidence: committedTurn,
       agentID,
       taskID: input.taskID,
       outcome: initialCoordinationHandoff ? "coordinated" : "completed",
@@ -1772,7 +1685,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
     promptPhysicallySettled = true
     const canonicalFinalMessage = await completedReplyToUserMessage(
       session.id,
-      committedInputMessageID!,
+      committedTurn.inputMessageID,
       true,
     )
     if (!canonicalFinalMessage) {
@@ -1789,7 +1702,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
       agentID,
       kind,
       coordinationHandoffToolID,
-      inputMessageID: committedInputMessageID!,
+      evidence: committedTurn,
       promptGenerationOwner,
       signal: input.signal,
     })
@@ -1797,7 +1710,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
     await untransferredMcpOwner?.close()
     disposeLifecycle()
     if (err instanceof WorkerTurnSettlementError) throw err
-    if (!committedInputMessageID) {
+    if (!committedTurn) {
       recordDispatchPreparationError({
         taskID: input.taskID,
         attemptedSessionID: session.id,
@@ -1816,7 +1729,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
       kind,
       signal: input.signal,
       error: err,
-      inputMessageID: committedInputMessageID,
+      evidence: committedTurn,
       promptGenerationOwner,
       physicallySettled: promptPhysicallySettled,
       runtimeContract: installedRuntimeContract,

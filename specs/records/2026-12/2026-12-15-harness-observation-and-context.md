@@ -2193,3 +2193,15 @@
 - 扩检 rHjAe7 复现修正中引入的回归。34 个描述符里 32 个派发留在恢复页，dev.log 有 126 次同一归属错误，涉及恰好 32 个派发。测试第 631 行显式创建相同根会话的另一 Task 校验污染隔离。taskIDForLineage 在多条匹配时以会话为键构造 Map，后写覆盖先写，无法反推已经明确的 Task。改按 readSettledTaskWorkerLifecycleInTransaction 同样的正向归属，从派发给定的 Task 读取根并验证在本项目的会话谱系内，同时保留描述符、角色与派发检查。重跑原检查，不延长轮询。反向映射歧义列入后续独立调查。
 
 - 第 174 轮复核。原 34 个描述符检查在既有时限内恢复 33 个待处理派发、28 个预算处置与零剩余，26 断言通过。复跑新旧轮隔离、前序保留、集合重启、跨轮次重新打开 4 项 38 断言。按唯一用例计，settled-worker-lifecycle 6 项 25 断言、task-control-cross-process-dispatch 8 项 39 断言、task-control-abandoned-dispatch 三个目标 52 断言、session/tool-result-recovery 12 项 53 断言，共 29 项 169 断言。四文件类型、文档、架构、路由、租约和差异通过。已更新 task-control-plane 的恢复与快照边界。覆盖真实存储和持有进程的重扫，未声称复现常规交互下的并行准入。下一轮追踪 runner 的同类最新描述符误归属。7ccb32f38 和 09e863363 已在上游 662e1d8d4。
+
+## 第 175 轮　执行器从提交到收尾沿用该轮真实身份
+
+### Recall
+
+- 按总 Recall 承接 35b1dab56。复读 task-control-plane 的工作者提交、收尾与准备失败、02-data、前述 168、169、174 轮。全仓搜 WorkerTurnSettlementError、workerTurnSettlementEvidence、WorkerTurnSettlementEvidence、claimPromptSettlementReservation、committedInputMessageID、detach-runtime-identity、各 onRuntimeReady、onDispatchAuthorityCommit、runAgentSession 入口和持久化错误。检查 runner、delegated-worker、各适配器、projected-worker-turn-owner、prompt/state、runtime-contract、dispatch-agent-tool、dispatch-outcome、WorkerTurnDescriptor、engine/persist、store、dispatch-settlement、settled-worker-lifecycle 和 agent-runner-fresh-session-authority，复核 aed0c6a35、665fcabd3。无委托。
+- 派发事务已经返回确切描述符，runner 却只留下输入编号，物理收尾又查询会话最近描述符，生命周期发布失败再查询一次。每次成功也解码整份历史权威，若已有新描述符，收尾错误与 Task 持久错误会指向不同的运行轮次。单进程互斥减少交错机会，未证明发生频率，需由真实的持久先后次序和收尾争用复现。三种错误的包装与写入参数重复；detach-runtime-identity 全仓只有两条类型声明，未产生过该操作，移除内部未使用分支不更改历史存储。准备未接受仍走独立错误处理。
+- 在原边界读取轻量身份贯穿正常、协调、取消、失败、资源释放和发布。合并重复的错误构造，保留原始异常、编号、操作及写入失败可观察性。任务和 Mission 使用相同执行器，独立 Session、重启重建、后续真实轮次的接续选择和无任务运行保持既有归属。以实际工作者和会话提交、后继输入和真实收尾占用复现，核对错误及持久事实仍对应原输入，复测正常、补充、权限、并发隔离、流式派发和本轮触及的类型。无新增协议、调度、存储、界面、外部模型或发布。
+
+- v5I2be 首次证实真实 reservation（收尾占用）争用抛出 WorkerTurnSettlementError，但框架直接打印错误只有标题。调整为同时取回任务产物与异常字段，mpyfzl 得到 BusyError，原派发 art_g0Ve6FEhX00h94MW9hY3 的错误及任务记录都写入了后继 art_g0Ve6FEwP00uJBR0hgGZ，描述符及输入也同时错误。
+
+- 第 175 轮复核。三种执行器路径 3 项 59 断言，单物理会话顺序 1 项 3 断言，流式附件继续及两种配置的权威事务回滚恢复 3 项 47 断言，共 7 项 109 断言。错误对象与真实任务产物使用原描述符和输入；运行中仅为选择已有会话的接续来源保留最近描述符查询。收尾日志只带必要身份、结果和异常，不再展开会话。生产净减 87 行。两文件类型、文档、架构、路由、租约、差异通过。使用真实执行器及占用与持久化，显式安排后继提交时序，流式回归使用本地受控提供方，不推断现场并行准入频率。下一轮处理第 174 轮暴露的同祖先反向归属歧义。
