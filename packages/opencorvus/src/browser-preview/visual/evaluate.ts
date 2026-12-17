@@ -19,8 +19,9 @@
 import { readFileSync, existsSync } from "node:fs"
 import { PNG } from "pngjs"
 import pixelmatch from "pixelmatch"
-import { ssim } from "ssim.js"
+import { getOptions, ssim } from "ssim.js"
 import z from "zod"
+import { requireRuntimePackage } from "@/runtime/package-require"
 
 import { EvaluateError } from "./errors"
 
@@ -82,48 +83,29 @@ function decodePng(input: string): PNG {
   return PNG.sync.read(buffer)
 }
 
-/** Bilinear interpolation — avoids aliasing on text and fine UI details. */
-function resizePng(src: PNG, targetWidth: number, targetHeight: number): PNG {
-  const dst = new PNG({ width: targetWidth, height: targetHeight })
-  const xRatio = src.width / targetWidth
-  const yRatio = src.height / targetHeight
+type Raster = Pick<PNG, "data" | "width" | "height">
 
-  for (let y = 0; y < targetHeight; y++) {
-    for (let x = 0; x < targetWidth; x++) {
-      const sx = x * xRatio
-      const sy = y * yRatio
-      const x0 = Math.min(Math.floor(sx), src.width - 1)
-      const y0 = Math.min(Math.floor(sy), src.height - 1)
-      const x1 = Math.min(x0 + 1, src.width - 1)
-      const y1 = Math.min(y0 + 1, src.height - 1)
-      const fx = sx - x0
-      const fy = sy - y0
-
-      const si00 = (y0 * src.width + x0) * 4
-      const si10 = (y0 * src.width + x1) * 4
-      const si01 = (y1 * src.width + x0) * 4
-      const si11 = (y1 * src.width + x1) * 4
-      const di = (y * targetWidth + x) * 4
-
-      for (let c = 0; c < 4; c++) {
-        const top = src.data[si00 + c] * (1 - fx) + src.data[si10 + c] * fx
-        const bottom = src.data[si01 + c] * (1 - fx) + src.data[si11 + c] * fx
-        dst.data[di + c] = Math.round(top * (1 - fy) + bottom * fy)
-      }
-    }
-  }
-
-  return dst
+async function resizePng(src: Raster, width: number, height: number): Promise<Raster> {
+  const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+  const data = await sharp(src.data, { raw: { width: src.width, height: src.height, channels: 4 } })
+    .resize(width, height, { fit: "fill", kernel: "linear" })
+    .raw()
+    .toBuffer()
+  return { width, height, data }
 }
 
-/** ITU-R BT.709 luminance. */
-function toGrayscale(png: PNG): { data: number[]; width: number; height: number } {
-  const data: number[] = []
-  for (let i = 0; i < png.data.length; i += 4) {
-    const gray = 0.2126 * png.data[i] + 0.7152 * png.data[i + 1] + 0.0722 * png.data[i + 2]
-    data.push(Math.round(gray))
+/**
+ * Consume the private decoded pixels after pixelmatch. Its white background
+ * also applies to BT.709 luminance. ssim.js reads RGBA even for gray images.
+ */
+function luminanceImage({ data, width, height }: Raster) {
+  for (let i = 0; i < data.length; i += 4) {
+    const gray = 0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!
+    const visible = Math.round(255 + (gray - 255) * (data[i + 3]! / 255))
+    data[i] = data[i + 1] = data[i + 2] = visible
+    data[i + 3] = 255
   }
-  return { data, width: png.width, height: png.height }
+  return { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) }
 }
 
 // ─── Public API ──────────────────────────────────────────────────────────
@@ -133,7 +115,7 @@ export async function evaluateVisual(input: EvaluateInput): Promise<EvaluationRe
   const parsed = EvaluateInputSchema.parse(input)
 
   const original = decodePng(parsed.originalImage)
-  let rendered = decodePng(parsed.renderedImage)
+  let rendered: Raster = decodePng(parsed.renderedImage)
 
   const dimensionsMatch = original.width === rendered.width && original.height === rendered.height
   const originalRenderedArea = rendered.width * rendered.height
@@ -141,7 +123,7 @@ export async function evaluateVisual(input: EvaluateInput): Promise<EvaluationRe
   const compHeight = original.height
 
   if (!dimensionsMatch) {
-    rendered = resizePng(rendered, compWidth, compHeight)
+    rendered = await resizePng(rendered, compWidth, compHeight)
   }
 
   const totalPixels = compWidth * compHeight
@@ -159,21 +141,8 @@ export async function evaluateVisual(input: EvaluateInput): Promise<EvaluationRe
   const diffBuffer = PNG.sync.write(diffPng)
   const diffImageDataUrl = `data:image/png;base64,${diffBuffer.toString("base64")}`
 
-  const grayOriginal = toGrayscale(original)
-  const grayRendered = toGrayscale(rendered)
-  const ssimResult = ssim(
-    {
-      data: Uint8ClampedArray.from(grayOriginal.data),
-      width: grayOriginal.width,
-      height: grayOriginal.height,
-    },
-    {
-      data: Uint8ClampedArray.from(grayRendered.data),
-      width: grayRendered.width,
-      height: grayRendered.height,
-    },
-  )
-  const ssimScore = ssimResult.mssim
+  const windowSize = Math.min(getOptions().windowSize, compWidth, compHeight)
+  const ssimScore = ssim(luminanceImage(original), luminanceImage(rendered), { windowSize }).mssim
 
   let overallScore = Math.round(ssimScore * 50 + (100 - pixelDiffPercent) * 0.5)
 

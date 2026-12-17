@@ -105,6 +105,41 @@ afterEach(async () => {
 })
 
 describe("builtin:vision-toolkit and flagship built-in skills", () => {
+  test("structural similarity measures visible luminance across narrow and interleaved signals", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const tool = await VisionInspectTool.init(), ctx = await createSessionToolContext()
+      const signal = async (width: number, height: number, background: SyntheticRect["rgba"], rects: SyntheticRect[] = []) => {
+        const bytes = await createSyntheticPng({ width, height, background, rects })
+        return (await AttachmentStore.write(Instance.project.id, bytes, "image/png", "signal.png")).url
+      }
+      const compare = async (filePath: string, comparePath: string) => {
+        const result = await tool.execute({ action: "diff", filePath, comparePath }, ctx)
+        return JSON.parse(result.output).ssimScore
+      }
+      const black = [0, 0, 0, 255] as const, white = [255, 255, 255, 255] as const
+      // For constant signals only the luminance term remains, C1 = (0.01 * 255)^2.
+      for (const [w, h] of [[1, 1], [4, 70], [70, 4], [65, 47]] as const) {
+        expect(await compare(await signal(w, h, black), await signal(w, h, white))).toBe(0.0001)
+      }
+      const gray = await signal(64, 64, [127, 127, 127, 255])
+      expect(await compare(gray, await signal(64, 64, [0, 0, 0, 128]))).toBe(1)
+      expect(await compare(await signal(64, 64, [255, 0, 0, 255]), await signal(64, 64, [54, 54, 54, 255]))).toBe(1)
+      expect(await compare(await signal(64, 64, [0, 0, 0, 0]), await signal(64, 64, white))).toBe(1)
+      const dark = await signal(64, 64, black)
+      for (const phase of [0, 1, 2, 3]) {
+        const stripes = Array.from({ length: 16 }, (_, i) => ({ x: 4 * i + phase, y: 0, width: 1, height: 64, rgba: white }))
+        expect(await compare(dark, await signal(64, 64, black, stripes))).toBe(0)
+      }
+      const alternating = Array.from({ length: 64 }, (_, i) => ({ x: 2 * i, y: 0, width: 1, height: 64, rgba: white }))
+      const normal = await signal(128, 64, black, alternating)
+      const mirror = await signal(128, 64, white, alternating.map(rect => ({ ...rect, rgba: black })))
+      const resampled = await compare(gray, normal)
+      expect(resampled).toBeGreaterThan(0.95)
+      expect(await compare(gray, mirror)).toBe(resampled)
+    } })
+  }, 60_000)
+
   test("repeated inspections bind the requested palette, current bytes and each caller's own labels", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

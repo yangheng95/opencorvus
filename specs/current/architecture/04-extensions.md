@@ -854,6 +854,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   vision_inspect 的 contentBounds 和 diffRegions 保留精确的像素矩形。
   对应的 normalized1000 供 read.imageRegion 使用，按读取端的向外取整规则
   选取覆盖原矩形的最小非空像素范围。千分精度不足时允许多覆盖邻接像素。
+  图像比较、区域比较与滚动分片共享结构相似度（Structural Similarity Index Measure，SSIM）
+  计算。以参考图尺寸为准，尺寸不一致时用线性核缩放候选图。按白底合成后的 BT.709
+  亮度计算，保留每个样本的空间位置，窗口边长取库默认值与图像短边的较小者。
+  像素差异仍以两幅彩色图计算。结构相似度只衡量亮度结构，等亮度的不同颜色也可能得满分。
   视觉诊断和浏览器区域度量共用颜色统计。透明度通道低于 16 的像素不参与
   颜色统计。visibleRatio 统计通道值至少为 16 的比例，opaqueRatio 只计 255。
   分析窗口最外一圈按像素位置计数，超过一半低于 16 时推断为透明画布，
