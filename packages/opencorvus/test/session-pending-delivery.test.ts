@@ -17,11 +17,16 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionLoop } from "@/session/loop"
-import { advancedFailedReplyID } from "@/session/completed-reply"
+import { readReplyForAdmission } from "@/session/completed-reply"
 import { timelineMessageOrderKey } from "@/timeline/order"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { MessageStore } from "@/session/message-store"
-import { MessageTable } from "@/session/session.sql"
+import { MessageTable, SessionPromptOwnerTable } from "@/session/session.sql"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { drizzle } from "drizzle-orm/bun-sqlite"
+import { ApplicationSchema } from "@/storage/schema"
+import { commitBeforeQuery } from "./fixture/peer-commit"
+import { childProcessIdentity } from "./fixture/process-liveness"
 import { Database } from "@/storage/db"
 import type { Message } from "@/session/message"
 import { markPendingDeliveryIfTurnInFlight } from "@/session/prompt/parts"
@@ -186,6 +191,61 @@ describe("markPendingDeliveryIfTurnInFlight", () => {
     }
   }
 
+  test("a waiting retry receives the peer's successful reply when another input follows immediately", async () => {
+    await using project = await memoryProject("peer-success-before-advance")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Peer retry" })
+      const sessionID = session.id
+      const first = await Session.updateMessage(userInfo(sessionID))
+      if (first.role !== "user") throw new Error("Expected a user input")
+      const now = Date.now() + 1
+      const reply = {
+        role: "assistant" as const, author: "chat", agent: "chat", parentID: first.id,
+        acceptedInputMessageIDs: [first.id], providerID: "test", modelID: "test",
+        path: { cwd: project.path, root: project.path }, cost: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+      }
+      await Session.persistMessage({
+        info: { ...reply, sessionID, id: Identifier.ascending("message"), finish: "error", time: { created: now, completed: now } },
+        parts: [],
+      })
+      await Database.awaitEffectIdle(10_000)
+      await using peer = childProcessIdentity(Identifier.ascending("call"))
+      const owner = {
+        session_id: sessionID, project_id: session.projectID, directory: session.directory,
+        generation: Identifier.ascending("call"), time_acquired: now,
+        owner_pid: peer.identity.pid, owner_process_instance_id: peer.identity.processInstanceID,
+        owner_occurrence_id: peer.identity.occurrenceID, active_input_message_id: first.id,
+        inbox_closing: false, inbox_wake_seq: 0,
+      }
+      Database.immediateTransaction(db => db.insert(SessionPromptOwnerTable).values(owner).run())
+      try {
+        const completed = Identifier.ascending("message")
+        const next = Identifier.ascending("message")
+        // Commit through another connection as the waiter loads the failed reply's parts.
+        using publication = commitBeforeQuery('from "part"', connection => {
+          const success: Omit<Message.Assistant, "id" | "sessionID"> = {
+            ...reply, finish: "stop", time: { created: now + 1, completed: now + 1 },
+          }
+          const user: Omit<Message.User, "id" | "sessionID"> = {
+            role: "user", agent: "chat", author: "operator", model: first.model, time: { created: now + 2 },
+          }
+          drizzle({ client: connection, schema: ApplicationSchema }).insert(MessageTable).values([
+            { id: completed, session_id: sessionID, time_created: now + 1, time_updated: now + 1, data: success },
+            { id: next, session_id: sessionID, time_created: now + 2, time_updated: now + 2, data: user },
+          ]).run()
+        })
+        const result = await SessionLoop.loop({
+          sessionID, reply_to_message_id: first.id, retry_failed_reply: true, peer_wait_signal: AbortSignal.timeout(10_000),
+        })
+        expect(result).toMatchObject({ info: { id: completed, parentID: first.id, finish: "stop" } })
+        expect(MessageStore.info({ sessionID, messageID: next })).toMatchObject({ role: "user", id: next })
+      } finally {
+        SessionPromptOwner.release(owner)
+      }
+    } })
+  }, 30_000)
+
   test.each(["earlier", "later"])("retry and wake use stored order for a same-time %s input", async position => {
     const later = position === "later"
     await using project = await memoryDirectory()
@@ -215,7 +275,7 @@ describe("markPendingDeliveryIfTurnInFlight", () => {
       const afterOrderKey = timelineMessageOrderKey({ info: failed })
       expect({
         newInput: MessageStore.hasUserMessageAfter(sessionID, afterOrderKey),
-        supersededFailure: advancedFailedReplyID(sessionID, first.id),
+        supersededFailure: readReplyForAdmission(sessionID, first.id, "retry").advancedFailureID,
       }).toEqual({ newInput: later, supersededFailure: later ? failed.id : undefined })
       if (later) {
         const controller = new AbortController()

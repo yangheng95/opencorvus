@@ -31,8 +31,10 @@ export function childProcessIdentity(occurrenceID: string) {
     stdout: "ignore",
     stderr: "ignore",
   })
-  recordIdentity({ occurrenceID, pid: child.pid, processInstanceID: ProcessInstanceIDTestHooks.require(child.pid) })
+  const identity = { occurrenceID, pid: child.pid, processInstanceID: ProcessInstanceIDTestHooks.require(child.pid) }
+  recordIdentity(identity)
   return {
+    identity,
     async exit() {
       child.kill()
       await child.exited

@@ -101,7 +101,7 @@ import {
 import { prepareProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
 import { settleSessionDelaysAtAssistantAcceptanceInTransaction } from "@/scheduler/session-delay-admission"
 import {
-  advancedFailedReplyID,
+  readReplyForAdmission,
   continuationInputs,
   continuationSource,
   readStructuredOutputEnforcement,
@@ -475,7 +475,9 @@ export namespace SessionLoop {
           })
           if (summary) return { type: "result", message: summary }
         } else if (input.replyToMessageID) {
-          const settled = await completedReplyToUserMessage(input.sessionID, input.replyToMessageID, true)
+          const { reply: settled, advancedFailureID } = readReplyForAdmission(
+            input.sessionID, input.replyToMessageID, input.retryFailedReply ? "retry" : "settled",
+          )
           // A later owner can stay in standby indefinitely. Only the closing
           // owner may still be committing an aborted assistant for this stop.
           if (!peerActive || (!current.inbox_closing && !current.active_input_message_id) || settled) {
@@ -489,12 +491,11 @@ export namespace SessionLoop {
               if (!input.retryFailedReply) {
                 throw new SessionPromptReplyError(input.sessionID, settled.info.id, settled.info.error)
               }
-              const advanced = advancedFailedReplyID(input.sessionID, input.replyToMessageID)
-              if (advanced) {
+              if (advancedFailureID) {
                 throw new FailedReplyReplayAdvancedError({
                   sessionID: input.sessionID,
                   messageID: input.replyToMessageID,
-                  failedAssistantMessageID: advanced,
+                  failedAssistantMessageID: advancedFailureID,
                 })
               }
             } else {
@@ -1458,10 +1459,8 @@ export namespace SessionLoop {
       }
       if (input.reply_to_message_id) {
         const retry = input.retry_failed_reply === true
-        const persistedReply = await completedReplyToUserMessage(
-          sessionID,
-          input.reply_to_message_id,
-          startedOwner || retry,
+        const { reply: persistedReply, advancedFailureID } = readReplyForAdmission(
+          sessionID, input.reply_to_message_id, retry ? "retry" : startedOwner ? "settled" : "success",
         )
         // The prior owner can finish between the peer's last read and local admission.
         if (retry || !persistedReply) throwIfOperatorStoppedInput(sessionID, input.reply_to_message_id, persistedReply)
@@ -1477,24 +1476,16 @@ export namespace SessionLoop {
             flushCallbacks(sessionID, persistedReply, directory, "reply")
           }
         }
-        if (retry) {
-          const advancedFailure = advancedFailedReplyID(sessionID, input.reply_to_message_id)
-          if (advancedFailure) {
-            const replayError = new FailedReplyReplayAdvancedError({
-              sessionID,
-              messageID: input.reply_to_message_id,
-              failedAssistantMessageID: advancedFailure,
-            })
-            SessionPromptState.rejectAttachedCallbacks(
-              sessionID,
-              replayError,
-              directory,
-              resultMode,
-              input.reply_to_message_id,
-              input.summary_control_id,
-            )
-            if (!startedOwner) return firstResult
-          }
+        if (advancedFailureID) {
+          const replayError = new FailedReplyReplayAdvancedError({
+            sessionID,
+            messageID: input.reply_to_message_id,
+            failedAssistantMessageID: advancedFailureID,
+          })
+          SessionPromptState.rejectAttachedCallbacks(
+            sessionID, replayError, directory, resultMode, input.reply_to_message_id, input.summary_control_id,
+          )
+          if (!startedOwner) return firstResult
         }
       }
       if (!abort) return firstResult

@@ -321,31 +321,29 @@ export function settledRecoveryReplyExistsInTransaction(
   })) !== undefined
 }
 
+/** A peer may publish both a successful retry and the next input between reads. */
+export function readReplyForAdmission(sessionID: string, userMessageID: string, mode: "success" | "settled" | "retry") {
+  return Database.readSnapshot((db) => {
+    const position = latestReplyPosition(db, sessionID, userMessageID, completedReplyPredicateSql({
+      data: sql`${MessageTable.data}`,
+      messageID: sql`${MessageTable.id}`,
+      userMessageID: sql`${replyInput.id}`,
+      includeFailedReply: mode !== "success",
+    }))
+    if (!position) return {}
+    const reply = MessageStore.getInTransaction(db, { sessionID, messageID: position.id })
+    if (mode === "retry" && !isCompletedReplyToUserMessage(reply, userMessageID)) {
+      const key = timelineOrderKey({ domain: "message", time: position.timeCreated, id: position.id })
+      if (MessageStore.hasUserMessageAfter(sessionID, key)) return { reply, advancedFailureID: position.id }
+    }
+    return { reply }
+  })
+}
+
 export async function completedReplyToUserMessage(
   sessionID: string,
   userMessageID: string,
   includeFailedReply: boolean,
 ): Promise<Message.WithParts | undefined> {
-  return Database.transaction((db) => {
-    const reply = latestReplyPosition(db, sessionID, userMessageID, completedReplyPredicateSql({
-      data: sql`${MessageTable.data}`,
-      messageID: sql`${MessageTable.id}`,
-      userMessageID: sql`${replyInput.id}`,
-      includeFailedReply,
-    }))
-    if (reply) return MessageStore.getInTransaction(db, { sessionID, messageID: reply.id })
-  })
-}
-
-export function advancedFailedReplyID(sessionID: string, userMessageID: string): string | undefined {
-  return Database.transaction((db) => {
-    const data = sql`${MessageTable.data}`
-    const failed = latestReplyPosition(db, sessionID, userMessageID, sql`
-      ${completedAssistantForInput({ data, userMessageID: sql`${replyInput.id}` })}
-      AND (json_extract(${data}, '$.finish') = 'error' OR json_type(${data}, '$.error') IS NOT NULL)
-    `)
-    if (!failed) return
-    const position = timelineOrderKey({ domain: "message", time: failed.timeCreated, id: failed.id })
-    if (MessageStore.hasUserMessageAfter(sessionID, position)) return failed.id
-  })
+  return readReplyForAdmission(sessionID, userMessageID, includeFailedReply ? "settled" : "success").reply
 }
