@@ -118,7 +118,7 @@ test.each(["complete", "interrupt", "resume", "retry", "steer"] as const)("a pee
             actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "Parent stopped",
           },
         })
-        SubagentRuntime.registerManagedRun({ handle, agent: "coding", model })
+        SubagentRuntime.registerManagedRun(handle)
         const ready = AbortSignal.timeout(45_000)
         while (!provider.promptRequests().length) {
           ready.throwIfAborted()

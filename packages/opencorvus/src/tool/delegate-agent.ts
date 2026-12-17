@@ -329,30 +329,20 @@ async function settleManagedSubagentRun(input: {
   originMessageID: string
   agent: "coding" | "chat" | "work"
   handle: SubagentRunHandle
-  model: ParentModel
   background: boolean
   worktreeDirectory?: string
   publishMetadata: (payload: { title?: string; metadata?: DelegateAgentMetadata }) => void
 }) {
   const delegation = readSessionDelegationMetadata(input.handle.session)
-  const registered = SubagentRuntime.registerManagedRun({
-    handle: input.handle,
-    agent: input.agent,
-    model: { providerID: input.model.providerID, modelID: input.model.id },
-    readOnly: delegation.readOnly === true,
-    forked: delegation.forked === true,
-    ...(input.background
-      ? {
-          onSettled: (snapshot, isConsumed) => BackgroundWakeup.notifySubagentSettled({
-            directory: input.parentDirectory,
-            originMessageID: input.originMessageID,
-            inspectWorktree: () => inspectSubagentWorktree(delegation),
-            snapshot,
-            isConsumed,
-          }),
-        }
-      : {}),
-  })
+  const registered = SubagentRuntime.registerManagedRun(input.handle, input.background
+    ? (snapshot, isConsumed) => BackgroundWakeup.notifySubagentSettled({
+        directory: input.parentDirectory,
+        originMessageID: input.originMessageID,
+        inspectWorktree: () => inspectSubagentWorktree(delegation),
+        snapshot,
+        isConsumed,
+      })
+    : undefined)
   const owner = { parentSessionID: registered.parentSessionID, agent: input.agent }
   const metadata = childMetadata(owner, registered.sessionID, input.worktreeDirectory)
   if (input.background) {
@@ -632,7 +622,6 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       originMessageID: ctx.messageID,
       agent: ctx.agent,
       handle,
-      model,
       background,
       worktreeDirectory,
       publishMetadata: (payload) => ctx.metadata(payload),

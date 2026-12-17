@@ -256,14 +256,11 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
       } as const
       try {
         const handle = await SubagentRuntime.spawn({ ...input, title: "Original review" })
-        SubagentRuntime.registerManagedRun({
-          handle, agent: "coding", model, readOnly: true,
-          onSettled: (snapshot, isConsumed) => BackgroundWakeup.notifySubagentSettled({
-            directory: project.path, originMessageID: assistantID, snapshot,
-            inspectWorktree: () => { checking.resolve(); return inspected.promise },
-            isConsumed: () => { const claimed = isConsumed(); consumed.resolve(claimed); return claimed },
-          }),
-        })
+        SubagentRuntime.registerManagedRun(handle, (snapshot, isConsumed) => BackgroundWakeup.notifySubagentSettled({
+          directory: project.path, originMessageID: assistantID, snapshot,
+          inspectWorktree: () => { checking.resolve(); return inspected.promise },
+          isConsumed: () => { const claimed = isConsumed(); consumed.resolve(claimed); return claimed },
+        }))
         const reply = await handle.completion
         await checking.promise
         for (let index = 0; index < 32; index++) {
@@ -272,9 +269,11 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
             withExecutionContext: async run => { await hold.promise; return run() },
           })
           siblings.push(sibling.completion)
-          SubagentRuntime.registerManagedRun({ handle: sibling, agent: "coding", model })
+          SubagentRuntime.registerManagedRun(sibling)
         }
-        expect(SubagentRuntime.listManagedRuns(sessionID).filter(run => run.status === "running")).toHaveLength(32)
+        const pending = SubagentRuntime.listManagedRuns(sessionID).filter(run => run.status === "running")
+        expect(pending).toHaveLength(32)
+        for (const run of pending) expect(run).toMatchObject({ readOnly: true, forked: false, agent: "coding", model })
         const receipt = await SessionHarnessDriver.open(sessionID).submit({
           type: "subagent", action: "wait", sessionID: handle.session.id, waitMs: 0,
         })
@@ -330,18 +329,9 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
             },
           })
           const child = handle.session
-          SubagentRuntime.registerManagedRun({
-            handle,
-            agent: "coding",
-            model,
-            readOnly: true,
-            onSettled: (snapshot, isConsumed) => BackgroundWakeup.notifySubagentSettled({
-              directory: proj.path,
-              originMessageID: assistantID,
-              snapshot,
-              isConsumed,
-            }),
-          })
+          SubagentRuntime.registerManagedRun(handle, (snapshot, isConsumed) => BackgroundWakeup.notifySubagentSettled({
+            directory: proj.path, originMessageID: assistantID, snapshot, isConsumed,
+          }))
 
           const waitForInboxNextTurn = async (expectedCount: number, timeoutMs = 5_000) => {
             const deadline = Date.now() + timeoutMs

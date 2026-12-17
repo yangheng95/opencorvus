@@ -51,10 +51,8 @@ describe("SubagentRuntime unified seam", () => {
         })
         const sessionID = child.session.id
         const notification = Promise.withResolvers<{ isConsumed: () => boolean; finalMessageID?: string }>()
-        SubagentRuntime.registerManagedRun({
-          handle: child, agent: "coding", model,
-          onSettled: (run, isConsumed) => notification.resolve({ isConsumed, finalMessageID: run.finalMessageID }),
-        })
+        SubagentRuntime.registerManagedRun(child, (run, isConsumed) =>
+          notification.resolve({ isConsumed, finalMessageID: run.finalMessageID }))
         const deadline = AbortSignal.timeout(60_000)
         while (!provider.promptRequests()[0]) {
           deadline.throwIfAborted()
@@ -170,13 +168,13 @@ describe("SubagentRuntime unified seam", () => {
           withExecutionContext: phase === "context" ? delay : undefined,
         })
         const sessionID = original.session.id
-        SubagentRuntime.registerManagedRun({ ...turn, handle: original })
+        SubagentRuntime.registerManagedRun(original)
         await entered.promise
         const stopped = await SubagentRuntime.cancelManagedRun({ parentSessionID, sessionID, reason: "Review superseded" })
         expect(stopped).toMatchObject({ sessionID, status: "aborted", error: "Review superseded" })
 
         const next = await SubagentRuntime.resume({ ...turn, sessionID, promptText: "Review the replacement." })
-        SubagentRuntime.registerManagedRun({ ...turn, handle: next })
+        SubagentRuntime.registerManagedRun(next)
         const current = await next.completion
         release.resolve()
         await expect(original.completion).rejects.toMatchObject({
@@ -339,7 +337,7 @@ describe("SubagentRuntime unified seam", () => {
             }
           },
         })
-        SubagentRuntime.registerManagedRun({ handle: run, agent: "coding", model })
+        SubagentRuntime.registerManagedRun(run)
         await expect(run.completion).rejects.toBe(failure)
         if (scenario === "parent stop before settlement" || scenario === "parent stop after commit") {
           expect(run.signal.reason).toBe(stopReason)
@@ -405,7 +403,7 @@ describe("SubagentRuntime unified seam", () => {
     const provider = startControlledStreamingProvider({ autoRelease: true })
     try {
       await configurePermissionProject(directory, model, provider.apiURL)
-      await Instance.provide({ directory, fn: async () => {
+      const recorded = await Instance.provide({ directory, fn: async () => {
         const parent = await Session.createNext({ kind: "assistant", directory, title: "Parent session" })
         const turn = {
           agent: "coding", model,
@@ -416,7 +414,7 @@ describe("SubagentRuntime unified seam", () => {
         const spawned = await SubagentRuntime.spawn({
           ...turn, parentID: parent.id, directory, title: "Spawned child", promptText: "first brief",
         })
-        const registered = SubagentRuntime.registerManagedRun({ handle: spawned, agent: turn.agent, model })
+        const registered = SubagentRuntime.registerManagedRun(spawned)
         const initial = await SubagentRuntime.awaitResult(spawned)
         expect(initial.session.parentID).toBe(parent.id)
         expect(registered).toMatchObject({ parentSessionID: parent.id, sessionID: initial.session.id, status: "running" })
@@ -441,8 +439,10 @@ describe("SubagentRuntime unified seam", () => {
         expect(next.session.id).toBe(initial.session.id)
         const forked = await SubagentRuntime.fork({
           ...turn, sourceSessionID: parent.id, promptText: "forked investigation",
+          metadata: { delegation: { kind: "session-local", parentAgent: turn.agent, readOnly: true, forked: true } },
           permission: CapabilityRules.fromConfig({ edit: "deny", write: "deny", bash: "deny" }),
         })
+        const running = SubagentRuntime.registerManagedRun(forked)
         const branch = await SubagentRuntime.awaitResult(forked)
         expect(await receipts()).toEqual([initial, next, branch].map(outcome => ({
           event: "SubagentStop", project_dir: directory, session_id: outcome.session.id,
@@ -451,6 +451,11 @@ describe("SubagentRuntime unified seam", () => {
         const reloaded = await Session.get(branch.session.id)
         expect(reloaded).toMatchObject({ parentID: parent.id, title: "Parent session (fork #1)" })
         expect(CapabilityRules.evaluate("edit", "*", reloaded.permission).action).toBe("deny")
+        const identity = { sessionID: reloaded.id, parentSessionID: parent.id, agent: turn.agent, model, readOnly: true, forked: true }
+        expect(reloaded.metadata?.delegation).toMatchObject({ readOnly: true, forked: true })
+        expect(running).toMatchObject({ ...identity, status: "running" })
+        const settled = { ...identity, status: "completed", finalMessageID: branch.finalMessageID, handoff: branch.handoff }
+        expect(SubagentRuntime.getManagedRun(parent.id, reloaded.id)).toMatchObject(settled)
         for (const [handle, outcome, ordinal, prompt] of [
           [spawned, initial, 1, "first brief"], [resumed, next, 2, "follow-up brief"],
           [forked, branch, 3, "forked investigation"],
@@ -466,8 +471,13 @@ describe("SubagentRuntime unified seam", () => {
         }
         const root = await SubagentRuntime.spawn({ ...turn, directory, title: "Standalone", promptText: "Review directly." })
         expect((await SubagentRuntime.awaitResult(root)).handoff).toBe("provider reply 4")
-        expect(() => SubagentRuntime.registerManagedRun({ handle: root, agent: turn.agent, model }))
+        expect(() => SubagentRuntime.registerManagedRun(root))
           .toThrow(`Cannot register subagent session ${root.session.id} without a parent`)
+        return settled
+      } })
+      await Instance.disposeAll()
+      await Instance.provide({ directory, fn: async () => {
+        expect(SubagentRuntime.getManagedRun(recorded.parentSessionID, recorded.sessionID)).toMatchObject(recorded)
       } })
     } finally {
       await provider.server.stop(true)

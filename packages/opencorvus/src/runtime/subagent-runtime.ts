@@ -104,7 +104,7 @@ interface TurnReceipt {
   promptGeneration?: string
 }
 
-export interface SubagentRunHandle {
+export interface SubagentRunHandle extends Pick<SubagentTurnExecutionInput, "agent" | "model"> {
   readonly session: Session.Info
   readonly inputMessageID: string
   readonly finalMessageID?: string
@@ -170,35 +170,19 @@ export interface ManagedSubagentRunSnapshot {
   readonly error?: string
 }
 
-export interface RegisterManagedSubagentRunInput {
-  readonly handle: SubagentRunHandle
-  readonly agent: string
-  readonly model: { readonly providerID: string; readonly modelID: string }
-  readonly readOnly?: boolean
-  readonly forked?: boolean
-  readonly onSettled?: (
-    snapshot: ManagedSubagentRunSnapshot,
-    isConsumed: () => boolean,
-  ) => void | Promise<void>
-}
-
 interface ManagedSubagentEntry {
   readonly sessionID: string
   readonly parentSessionID: string
-  agent: string
-  model: { readonly providerID: string; readonly modelID: string }
-  readOnly: boolean
-  forked: boolean
   status: ManagedSubagentRunStatus
   readonly startedAt: number
   endedAt?: number
   finalMessageID?: string
   handoff?: string
   error?: string
-  handle: SubagentRunHandle
+  readonly handle: SubagentRunHandle
   activeWaiters: number
   consumedByParent: boolean
-  onSettled?: RegisterManagedSubagentRunInput["onSettled"]
+  onSettled?: (snapshot: ManagedSubagentRunSnapshot, isConsumed: () => boolean) => void | Promise<void>
   readonly settled: ReturnType<typeof Promise.withResolvers<void>>
 }
 
@@ -396,7 +380,7 @@ export namespace SubagentRuntime {
         return await SessionPrompt.prompt({
           sessionID: session.id,
           messageID,
-          model: { providerID: input.model.providerID, modelID: input.model.modelID },
+          model: input.model,
           agent: input.agent,
           author: input.author ?? input.agent,
           ...(input.tools ? { tools: { ...input.tools } } : {}),
@@ -509,9 +493,12 @@ export namespace SubagentRuntime {
     const inputMessageID = Identifier.ascending("message")
     // Report launch until the prompt returns its durable input timestamp.
     const receipt: TurnReceipt = { time: { created: Date.now() } }
-    const completion = executeTurnOnSession(session, inputMessageID, receipt, { ...input, signal }, cancelOrigin)
+    const model = { providerID: input.model.providerID, modelID: input.model.modelID }
+    const completion = executeTurnOnSession(session, inputMessageID, receipt, { ...input, model, signal }, cancelOrigin)
     return {
       session,
+      agent: input.agent,
+      model,
       inputMessageID,
       time: receipt.time,
       get finalMessageID() { return receipt.finalMessageID },
@@ -585,15 +572,18 @@ export namespace SubagentRuntime {
     unsubscribeDeleted?: () => void
   }
 
+  function delegationFlags(delegation?: Record<string, unknown>) {
+    return { readOnly: delegation?.readOnly === true, forked: delegation?.forked === true }
+  }
+
   function toManagedSnapshot(entry: ManagedSubagentEntry, title: string): ManagedSubagentRunSnapshot {
     return {
       sessionID: entry.sessionID,
       parentSessionID: entry.parentSessionID,
       title,
-      agent: entry.agent,
-      model: entry.model,
-      readOnly: entry.readOnly,
-      forked: entry.forked,
+      agent: entry.handle.agent,
+      model: entry.handle.model,
+      ...delegationFlags(entry.handle.session.metadata?.delegation),
       status: entry.status,
       startedAt: entry.startedAt,
       ...(entry.endedAt !== undefined ? { endedAt: entry.endedAt } : {}),
@@ -717,30 +707,28 @@ export namespace SubagentRuntime {
    * owning `parentSessionID`, attaching a safe completion observer so background
    * runs settle deterministically without unhandled promise rejections.
    */
-  export function registerManagedRun(input: RegisterManagedSubagentRunInput): ManagedSubagentRunSnapshot {
-    const { id: sessionID, parentID: parentSessionID } = input.handle.session
+  export function registerManagedRun(
+    handle: SubagentRunHandle,
+    onSettled?: ManagedSubagentEntry["onSettled"],
+  ): ManagedSubagentRunSnapshot {
+    const { id: sessionID, parentID: parentSessionID } = handle.session
     if (!parentSessionID) throw new Error(`Cannot register subagent session ${sessionID} without a parent`)
     const store = managedSubagentStore()
-    const existing = store.bySessionID.get(sessionID)
-    if (existing && existing.status === "running") {
+    if (store.bySessionID.get(sessionID)?.status === "running") {
       throw new Error(`Subagent session ${sessionID} already has an active run in progress`)
     }
     const entry: ManagedSubagentEntry = {
       sessionID,
       parentSessionID,
-      agent: input.agent,
-      model: input.model,
-      readOnly: input.readOnly === true,
-      forked: input.forked === true || existing?.forked === true,
       status: "running",
       get startedAt() { return this.handle.time.created },
-      handle: input.handle,
+      handle,
       activeWaiters: 0,
       consumedByParent: false,
-      onSettled: input.onSettled,
+      onSettled,
       settled: Promise.withResolvers<void>(),
     }
-    void input.handle.completion.then(
+    void handle.completion.then(
       (outcome) => {
         if (entry.status !== "running") return
         entry.endedAt = entry.handle.time.completed
@@ -763,7 +751,7 @@ export namespace SubagentRuntime {
     store.byParentID.delete(parentSessionID)
     store.byParentID.set(parentSessionID, children.add(sessionID))
     pruneSettledManagedRuns(store, parentSessionID)
-    return toManagedSnapshot(entry, input.handle.session.title)
+    return toManagedSnapshot(entry, handle.session.title)
   }
 
   function parseDelegationModel(raw: unknown): { providerID: string; modelID: string } | undefined {
@@ -970,8 +958,7 @@ export namespace SubagentRuntime {
           title: row.title,
           agent,
           model,
-          readOnly: delegation.readOnly === true,
-          forked: delegation.forked === true,
+          ...delegationFlags(delegation),
           startedAt: row.startedAt,
         }
         // A retry keeps the user input and can still have a prior failed reply.
