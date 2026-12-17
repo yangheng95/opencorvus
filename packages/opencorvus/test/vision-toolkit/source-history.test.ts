@@ -70,7 +70,15 @@ test("a second coding session can reuse the inspected original after a same-path
       expect(fold.status).toBe("completed")
       const summaryRequest = provider.promptRequests().at(-1)!.body as { messages: { content: string }[] }
       const transcript = summaryRequest.messages.map(message => message.content).join("\n")
-      expect(transcript).toContain(measured.snapshots[0].source.url)
+      const inspection = transcript.split('call_id="inspect"')[1]!.split("</tool>")[0]!
+      const metadata = JSON.parse(inspection.split("<metadata>")[1]!.split("</metadata>")[0]!)
+      const reference = JSON.parse(inspection.split("<output>")[1]!.split("</output>")[0]!)
+      expect(reference).toEqual({
+        kind: "compaction_repeated_tool_field", location: "metadata.state", indent: 2, omit: ["truncated"],
+      })
+      expect(metadata.state).toEqual({ ...measured, truncated: false })
+      const { truncated, ...report } = metadata.state
+      expect(JSON.stringify(report, null, reference.indent)).toBe(receipt.content)
       return { messageID: call!.messageID, scriptID: script!.messageID, measured }
     } })
     await Instance.disposeAll()

@@ -310,6 +310,42 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     expect(metadata).toEqual({ command, output, files, diff })
   })
 
+  test("a report reference always resolves to the complete result at the minimum transcript budget", () => {
+    const info: Message.Assistant = {
+      id: "msg_report", sessionID: "ses_report", role: "assistant", author: "chat", agent: "coding",
+      parentID: "msg_user", ...target, time: { created: 1, completed: 4 }, path: { cwd: ".", root: "." },
+      cost: 0, tokens: { total: 1, input: 1, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    }
+    const report = { label: "色板".repeat(100), regions: [{ x: 5, y: 3, width: 48, height: 17 }] }
+    const render = (metadata: Record<string, unknown>, output = JSON.stringify(metadata), pruned?: string) => {
+      const transcript = SessionCompaction.TestHooks.createCompactionTranscript([{ info, parts: [{
+        id: "prt_report", messageID: info.id, sessionID: info.sessionID, type: "tool", tool: "measure", callID: "r",
+        state: { status: "completed", input: {}, output, title: "measure", metadata, time: { start: 2, end: 3 } },
+      }] }], pruned === undefined ? undefined : new Map([["prt_report", pruned]]))
+      const request = transcript.render({ system: [], promptText: "continue", maxTokens: 5000, expandFields: false })
+      const text = (request.messages[0]!.content[0] as { text: string }).text
+      return {
+        state: JSON.parse(text.split("<metadata>")[1]!.split("</metadata>")[0]!).state,
+        output: JSON.parse(text.split("<output>")[1]!.split("</output>")[0]!),
+      }
+    }
+    expect(render(report)).toEqual({
+      state: report, output: { kind: "compaction_repeated_tool_field", location: "metadata.state", indent: 0 },
+    })
+    const different = { ...report, regions: [{ ...report.regions[0], x: 6 }] }
+    expect(render(report, JSON.stringify(different))).toEqual({ state: report, output: different })
+    expect(render(report, JSON.stringify(report, null, 4)).output).toEqual(report)
+    expect(render({ width: 16 }).output).toEqual({ width: 16 })
+    expect(render(report, undefined, "read page 2").output).toEqual({ kind: "tool_context_pruned", text: "read page 2" })
+    expect(render({ ...report, truncated: true, outputPath: "full.json" }).output)
+      .toMatchObject({ kind: "truncated_tool_output", outputPath: "full.json" })
+    const large = { label: "字".repeat(4000) }
+    expect(render(large)).toMatchObject({
+      state: { label: { kind: "compaction_large_text", chars: large.label.length } },
+      output: { kind: "compaction_large_text", chars: JSON.stringify(large).length },
+    })
+  })
+
   test.each(["transcript", "prefix", "fork", "fork-text", "fork-quoted", "fork-large", "fork-restricted", "switch", "permission"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
     const requests: any[] = []
     const withPrefix = mode !== "transcript"

@@ -379,6 +379,20 @@ export namespace SessionCompaction {
     return result
   }
 
+  function repeatedReport(state: Record<string, unknown>, output: string) {
+    if (!output.startsWith("{") || state.truncated === true) return
+    const indent = output.startsWith("{\n") ? 2 : 0
+    const marker = { kind: "compaction_repeated_tool_field", location: "metadata.state", indent }
+    if (output.length <= jsonForTranscript(marker).length) return
+    if (JSON.stringify(state, null, indent) === output) return jsonForTranscript(marker)
+
+    // Tool.define can add this flag after the tool serialized its report.
+    if (state.truncated !== false) return
+    const { truncated, ...report } = state
+    const reference = jsonForTranscript({ ...marker, omit: ["truncated"] })
+    if (reference.length < output.length && JSON.stringify(report, null, indent) === output) return reference
+  }
+
   function renderTranscriptPart(
     part: Message.Part,
     role: Message.Info["role"],
@@ -428,17 +442,24 @@ export namespace SessionCompaction {
           field(jsonForTranscript(input), projectToolInputForCompaction(input), 3),
           "</input>\n",
         ]
+        let reportReference: string | undefined
         if (part.metadata || ("metadata" in part.state && part.state.metadata)) {
+          const visibleOutput = part.state.status === "completed" && !outputPath && prunedToolText === undefined
+            ? part.state.output : undefined
           const metadata = {
             part: part.metadata ?? {},
             state: transcriptMetadata(
               "metadata" in part.state ? (part.state.metadata ?? {}) : {},
               input,
-              part.state.status === "completed" && !outputPath && prunedToolText === undefined
-                ? part.state.output : undefined,
+              visibleOutput,
             ),
           }
-          lines.push("<metadata>", field(jsonForTranscript(metadata), compactJsonProjection(metadata), 3), "</metadata>\n")
+          const segment = field(jsonForTranscript(metadata), compactJsonProjection(metadata), 3)
+          // Only a fixed segment keeps the entire target at every transcript budget.
+          if (typeof segment === "string" && visibleOutput !== undefined) {
+            reportReference = repeatedReport(metadata.state, visibleOutput)
+          }
+          lines.push("<metadata>", segment, "</metadata>\n")
         }
         const pruned = prunedToolText === undefined
           ? undefined
@@ -448,7 +469,7 @@ export namespace SessionCompaction {
           const output = part.state.output
           lines.push(
             "<output>",
-            pruned ?? (outputPath
+            pruned ?? reportReference ?? (outputPath
               ? jsonForTranscript({ ...largeTextProjection(output), kind: "truncated_tool_output", outputPath })
               : field(escapeTranscriptText(output), largeTextProjection(output))),
             "</output>\n",
