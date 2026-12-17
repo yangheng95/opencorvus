@@ -1326,6 +1326,7 @@ export namespace SessionCompaction {
     config: Config.Info
     model: Provider.Model
     overflow: boolean
+    signal?: AbortSignal
   }): Promise<SelectedCompactionInput> {
     const firstUserIdx = compactionAnchorIndex(input.messages)
     if (firstUserIdx < 0) return { head: [] }
@@ -1339,7 +1340,7 @@ export namespace SessionCompaction {
       // The first post-anchor row must remain available to summarize.
       for (let start = tail - 1; start > headStart && remaining > 0 && total < budget; start--) {
         if (!Message.isCompactionTailBoundary(input.messages[start])) continue
-        const messages = await Message.toModelMessages(input.messages.slice(start, tail), input.model)
+        const messages = await Message.toModelMessages(input.messages.slice(start, tail), input.model, { signal: input.signal })
         const size = RequestBudget.estimate({ messages }).totalTokensEst
         if (total + size > budget) {
           if (tail === input.messages.length) log.info("tail boundary unavailable", { budget, size, total })
@@ -1420,6 +1421,9 @@ export namespace SessionCompaction {
     })
     const end = compactionSourceEnd(history, input.parentID)
     const replaceableHistory = end === history.length ? history : history.slice(0, end)
+    // Tail pricing and source projection can wait on the same attachment
+    // locks as the final stream. Both the turn and the lease own this work.
+    const abort = input.leaseSignal ? AbortSignal.any([input.abort, input.leaseSignal]) : input.abort
     const selected =
       repeatedCompactionInput(replaceableHistory, input.parentID) ??
       (await selectCompactionInput({
@@ -1427,6 +1431,7 @@ export namespace SessionCompaction {
         config,
         model: continuationModel,
         overflow: input.overflow === true,
+        signal: abort,
       }))
     // Queued inputs have not yet been delivered to the answering model.
     // Preserve the whole batch, including on overflow and repeated folds.
@@ -1463,7 +1468,7 @@ export namespace SessionCompaction {
           text: userText(dispatchAnchorMessage),
         }
       : undefined
-    const source = await Message.toModelProjection(selected.head, continuationModel)
+    const source = await Message.toModelProjection(selected.head, continuationModel, { signal: abort })
     const sourceTokens = RequestBudget.estimate({ messages: source.messages }).totalTokensEst
     const coveredParts = CompactionCoverage.snapshot(selected.head)
     const replacedIDs = new Set(selected.head.map((message) => message.info.id))
@@ -1478,6 +1483,7 @@ export namespace SessionCompaction {
       alreadyIncludedIDs: wholeRetainedIDs,
     })
 
+    abort.throwIfAborted()
     const msg = (await Session.updateMessage({
       id: Identifier.ascending("message"),
       role: "assistant",
@@ -1506,8 +1512,6 @@ export namespace SessionCompaction {
       },
     })) as Message.Assistant
 
-    // Losing the control lease cancels work without transferring prompt ownership.
-    const abort = input.leaseSignal ? AbortSignal.any([input.abort, input.leaseSignal]) : input.abort
     const processor = SessionProcessor.create({
       assistantMessage: msg,
       sessionID: input.sessionID,
@@ -1526,6 +1530,7 @@ export namespace SessionCompaction {
         const replacement = await Message.toModelMessages(
           [...hostRetainedUsers, { info: { ...assistant, summary: true }, parts }],
           continuationModel,
+          { signal: abort },
         )
         // Replay keeps the covered source verbatim immediately before the checkpoint.
         if (source.lastUserID === input.parentID) {
@@ -1574,7 +1579,7 @@ export namespace SessionCompaction {
       await assertToolOutputFiles(selected.head)
       // Media and tool projections are model-specific. Reuse the exact projection
       // priced above when both roles resolved the same catalog entry.
-      const projectedHead = model === continuationModel ? source : await Message.toModelProjection(selected.head, model)
+      const projectedHead = model === continuationModel ? source : await Message.toModelProjection(selected.head, model, { signal: abort })
 
       const usableBudget = ContextBudget.usable({ config, model })
       const inputBudget = compactionBudget(usableBudget, COMPACTION_BUDGET_SAFETY_FACTOR)
@@ -1603,7 +1608,7 @@ export namespace SessionCompaction {
       ) {
         const anchorMessages =
           dispatchAnchorMessage && selected.head[0]?.info.id !== dispatchAnchorMessage.info.id
-            ? await Message.toModelMessages([dispatchAnchorMessage], model)
+            ? await Message.toModelMessages([dispatchAnchorMessage], model, { signal: abort })
             : []
         if ((anchorMessages[0] ?? projectedHead.messages[0])?.role === "user") {
           const samePrefixStaticPrompt = dispatchAnchorMessage ? buildPrompt(checkpoint) : staticPromptText

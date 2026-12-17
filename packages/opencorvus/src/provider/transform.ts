@@ -7,6 +7,7 @@ import type { JSONSchema } from "zod/v4/core"
 import type { ProviderModel } from "./model-schema"
 import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { iife } from "@/util/iife"
+import { joinAll } from "@/util/queue"
 import { Flag } from "@/flag/flag"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { ProjectInstanceContext } from "@/project/instance-context"
@@ -451,7 +452,7 @@ export namespace ProviderTransform {
     return undefined
   }
 
-  async function inlineLocalFilePart(part: unknown): Promise<{ part: unknown; note?: string }> {
+  async function inlineLocalFilePart(part: unknown, signal?: AbortSignal): Promise<{ part: unknown; note?: string }> {
     if (!part || typeof part !== "object" || Array.isArray(part)) return { part }
     const record = part as Record<string, unknown>
     if (record.type !== "file") return { part }
@@ -463,7 +464,9 @@ export namespace ProviderTransform {
     // Keep the media type and bytes from the same preparation operation.
     const source = typeof record.filename === "string" ? record.filename : undefined
     async function materialize(field: "data" | "url", bytes: Buffer, label: string) {
+      signal?.throwIfAborted()
       const prepared = await prepareModelImageInput({ mime: mediaType, bytes, source: source ?? label })
+      signal?.throwIfAborted()
       const payload = prepared.bytes.toString("base64")
       const value = field === "data" ? payload : `data:${prepared.mime};base64,${payload}`
       return { part: { ...record, [field]: value, mediaType: prepared.mime }, note: prepared.note }
@@ -485,6 +488,7 @@ export namespace ProviderTransform {
           projectID: ProjectInstanceContext.use().project.id,
           url: value,
           mime,
+          signal,
         })
         return materialize(field, bytes, value)
       }
@@ -496,7 +500,7 @@ export namespace ProviderTransform {
     return { part }
   }
 
-  async function inlineLocalAttachments(msgs: ModelMessage[]): Promise<ModelMessage[]> {
+  async function inlineLocalAttachments(msgs: ModelMessage[], signal?: AbortSignal): Promise<ModelMessage[]> {
     let out = msgs
     for (const [index, msg] of msgs.entries()) {
       if (
@@ -505,12 +509,13 @@ export namespace ProviderTransform {
       ) {
         continue
       }
-      const resolved = await Promise.all(
-        msg.content.map((part) => {
+      signal?.throwIfAborted()
+      const resolved = await joinAll(
+        msg.content.map(async (part) => {
           if (!part || typeof part !== "object" || (part as { type?: unknown }).type !== "file") {
             return { part, note: undefined as string | undefined }
           }
-          return inlineLocalFilePart(part).catch((error: unknown) => {
+          return inlineLocalFilePart(part, signal).catch((error: unknown) => {
             if (!(error instanceof ModelImagePreparationError)) throw error
             return { part: { type: "text", text: error.message }, note: undefined }
           })
@@ -571,9 +576,11 @@ export namespace ProviderTransform {
     }
   }
 
-  export async function message(msgs: ModelMessage[], model: ProviderModel) {
+  export async function message(msgs: ModelMessage[], model: ProviderModel, signal?: AbortSignal) {
+    signal?.throwIfAborted()
     msgs = projectParts(msgs, model)
-    msgs = await inlineLocalAttachments(msgs)
+    msgs = await inlineLocalAttachments(msgs, signal)
+    signal?.throwIfAborted()
     msgs = normalizeVendorMessages(msgs, model)
     msgs = relocateVolatileSystemToTail(msgs, model)
     if (

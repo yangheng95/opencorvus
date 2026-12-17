@@ -621,7 +621,13 @@ export namespace AttachmentStore {
           throw new Error(`attachment blob exceeds ${input.maxBytes} bytes: ${input.url}`)
         }
         input.signal?.throwIfAborted()
-        bytes = await fs.readFile(handle, { signal: input.signal })
+        bytes = await fs.readFile(handle, { signal: input.signal }).catch((error: unknown) => {
+          // FileHandle reads wrap the caller's reason. Preserve independent
+          // filesystem errors even if cancellation arrived concurrently.
+          if (input.signal?.aborted && error instanceof Error && error.name === "AbortError" &&
+            Object.is(error.cause, input.signal.reason)) throw input.signal.reason
+          throw error
+        })
         const after = await handle.stat()
         if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) {
           throw new Error(`attachment blob changed while being read: ${input.url}`)

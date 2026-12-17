@@ -988,6 +988,7 @@ export namespace Message {
 
 
   export interface ToModelMessagesOptions {
+    signal?: AbortSignal
     stripMedia?: boolean
     omitAssistantReasoning?: boolean
   }
@@ -1036,11 +1037,12 @@ export namespace Message {
 
   // One snapshot per history projection. Track references while assembling
   // the tool calls so a one-off original never has to live past its result.
-  function projectionImages() {
+  function projectionImages(signal?: AbortSignal) {
     const repeated = new Map<string, boolean>()
     const load = createPreparedImageCache<VerifiedOriginal>("tool", (original) => original.bytes.length)
     const encoded = new WeakMap<Buffer, string>()
     return {
+      signal,
       observe(attachments: readonly ToolResultAttachment[]) {
         for (const { url, mime } of attachments) {
           if (mediaInputModality(mime) !== "image" || !attachmentNameFromUrl(url)) continue
@@ -1063,7 +1065,9 @@ export namespace Message {
   const resolveToolResultAttachment = async (
     attachment: ToolResultAttachment,
     load?: AsyncLruCache<string, VerifiedOriginal>["load"],
+    signal?: AbortSignal,
   ): Promise<ResolvedToolResultAttachment> => {
+    signal?.throwIfAborted()
     if (!attachment.mime.trim()) {
       throw new Error(`Tool-result attachment ${attachment.filename ?? "unnamed"} has an empty MIME type`)
     }
@@ -1101,7 +1105,7 @@ export namespace Message {
       const { AttachmentStore } = await import("@/storage/attachment-store")
       const projectID = ProjectInstanceContext.use().project.id
       const { url, mime } = attachment
-      const verify = () => AttachmentStore.readVerifiedReference({ projectID, url, mime })
+      const verify = () => AttachmentStore.readVerifiedReference({ projectID, url, mime, signal })
       const { reference, bytes } = await (load ? load(JSON.stringify([projectID, url, mime]), verify) : verify())
       return {
         mime: reference.mime,
@@ -1112,6 +1116,7 @@ export namespace Message {
         ...((attachment.filename ?? reference.filename) ? { filename: attachment.filename ?? reference.filename } : {}),
       }
     } catch (error) {
+      if (signal?.aborted && Object.is(error, signal.reason)) throw error
       throw new Error(
         `Failed to validate tool-result attachment ${attachment.url}: ${
           error instanceof Error ? error.message : String(error)
@@ -1178,10 +1183,11 @@ export namespace Message {
     const originals = rawAttachments.length > 1 ? new AsyncLruCache<string, VerifiedOriginal>(rawAttachments.length) : undefined
     const batchLoad = originals?.load.bind(originals)
     const verified = await joinAll(rawAttachments.map(async (value, index) => ({
-      ...await resolveToolResultAttachment(value, replay?.forAttachment(value) ?? batchLoad),
+      ...await resolveToolResultAttachment(value, replay?.forAttachment(value) ?? batchLoad, replay?.signal),
       ordinal: index + 1,
       indexText: attachmentIndexText({ ...value, type: "file" }),
     })))
+    replay?.signal?.throwIfAborted()
     const resolvedAttachments = verified.filter((attachment) => !attachment.indexText)
     const textAttachments = resolvedAttachments.filter((attachment) =>
       mediaInputModality(attachment.mime) !== "image" && isDecodableText(attachment.mime, attachment.filename),
@@ -1250,6 +1256,9 @@ export namespace Message {
             if (!(error instanceof ModelImagePreparationError)) throw error
             return { parts: [], failure: error }
           }
+          // A prepared image can be shared with other projections. Only
+          // this consumer's encoding belongs to its cancellation scope.
+          replay?.signal?.throwIfAborted()
           return {
             parts: images.map((image) => ({
               type: "image-data",
@@ -1338,6 +1347,8 @@ export namespace Message {
     lastUserID?: string
     toolResults: Map<string, { part: ToolPart; result: ToolResultPart }>
   }> {
+    const { signal } = options
+    signal?.throwIfAborted()
     const result: UIMessage[] = []
     let lastUserID: string | undefined
     const toolNames = new Set<string>()
@@ -1365,12 +1376,15 @@ export namespace Message {
         projectID: ProjectInstanceContext.use().project.id,
         url: part.url,
         mime: part.mime,
+        signal,
       })
+      signal?.throwIfAborted()
       const prepared = await prepareModelImageInput({
         mime: part.mime,
         bytes,
         source: part.filename ?? part.url,
       })
+      signal?.throwIfAborted()
       const mime = baseMediaType(prepared.mime)
       return {
         url: `data:${mime};base64,${prepared.bytes.toString("base64")}`,
@@ -1381,7 +1395,7 @@ export namespace Message {
 
     // The SDK awaits toModelOutput serially. Prepare independent historical
     // results first, leaving ordering and error conversion to the SDK.
-    const replay = projectionImages()
+    const replay = projectionImages(signal)
     const pending: { width: number; prepare: () => Promise<void> }[] = []
     const toModelOutput = ({ output }: { output: ToolResultPart["output"] }) => output
 
@@ -1608,6 +1622,7 @@ export namespace Message {
     }
 
     for (let start = 0; start < pending.length;) {
+      signal?.throwIfAborted()
       let end = start + 1
       let width = pending[start]!.width
       while (end < pending.length && width + pending[end]!.width <= REPLAY_ATTACHMENT_WINDOW) {
@@ -1618,6 +1633,7 @@ export namespace Message {
       for (const result of results) if (result.status === "rejected") throw result.reason
       start = end
     }
+    signal?.throwIfAborted()
     const tools = Object.fromEntries(Array.from(toolNames).map((toolName) => [toolName, { toModelOutput }]))
 
     // Reasoning blocks intentionally pass through unchanged. An earlier
@@ -1642,6 +1658,7 @@ export namespace Message {
       //@ts-expect-error (convertToModelMessages expects a ToolSet but only actually needs tools[name]?.toModelOutput)
       tools,
     })
+    signal?.throwIfAborted()
     const toolResults = new Map<string, { part: ToolPart; result: ToolResultPart }>()
     for (const message of messages) {
       if (!Array.isArray(message.content)) continue

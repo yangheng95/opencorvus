@@ -16,6 +16,7 @@ import { Session } from "@/session"
 import { Database } from "@/storage/db"
 import sharp from "sharp"
 import { Identifier } from "../src/id/id"
+import { acquireProcessLock } from "../src/util/process-lock"
 
 const openAIModel = {
   id: "gpt-5",
@@ -72,6 +73,22 @@ describe("tool-result attachment provider projection", () => {
       }
       await Session.updatePart(part)
       const location = AttachmentStore.nameFromUrl(file.url)!
+      const previous = AttachmentStore.TestHooks.afterVerifiedBlobStat
+      try {
+        for (const route of ["history", "provider"] as const) {
+          const owner = new AbortController()
+          const reason = new Error(`Stopped ${route} file preparation`)
+          AttachmentStore.TestHooks.afterVerifiedBlobStat = () => owner.abort(reason)
+          const read = route === "history"
+            ? Message.toModelMessages([{ info, parts: [part] }], openAIModel, { signal: owner.signal })
+            : ProviderTransform.message([{ role: "user", content: [
+                { type: "file", data: part.url, mediaType: part.mime },
+              ] }], openAIModel, owner.signal)
+          await expect(read).rejects.toBe(reason)
+        }
+      } finally {
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
+      }
       const verifyError = async (item: typeof part, reason: string) => {
         await expect(Message.toModelMessages([{ info, parts: [item] }], openAIModel)).rejects.toThrow(reason)
         await expect(Message.toolResultToModelOutput({ attachments: [item] }, openAIModel)).rejects.toThrow(reason)
@@ -385,6 +402,48 @@ describe("tool-result attachment provider projection", () => {
       } finally {
         AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
       }
+    } })
+  }, 60_000)
+
+  test("stopping an image replay withdraws a blocked reader and permits an independent retry", async () => {
+    await using project = await memoryProject("cancel-image-history")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const entries = await Promise.all(["#428063", "#842285"].map(async (background, index) => {
+        const bytes = await sharp({ create: { width: 24, height: 16, channels: 3, background } }).png().toBuffer()
+        const filename = `frame-${index}.png`
+        const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", filename)
+        return { filename, ref, bytes, name: AttachmentStore.nameFromUrl(ref.url)!.name }
+      }))
+      const history = imageHistory(entries)
+      const owner = new AbortController()
+      const reason = { source: "stop one replay" }
+      const previous = AttachmentStore.TestHooks.afterVerifiedBlobStat
+      const release = await acquireProcessLock(AttachmentStore.resolveAbsolute(Instance.project.id, entries[0]!.name)!, { realpath: false })
+      // A sibling reaches its own reader while the first file is locked.
+      // The projection must settle under the owner's reason before unlock.
+      const deadline = Promise.withResolvers<never>()
+      const timeout = setTimeout(() => deadline.reject(new Error("Replay still waiting for the held lock")), 10_000)
+      try {
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = ({ name }) => {
+          if (name === entries[1]!.name) owner.abort(reason)
+        }
+        const projection = Message.toModelProjection(history, openAIModel, { signal: owner.signal })
+        await expect(Promise.race([projection, deadline.promise])).rejects.toBe(reason)
+        const { toolResults } = await Message.toModelProjection(history.slice(1), openAIModel)
+        expect([...toolResults.keys()]).toEqual([history[1]!.parts[0]!.id])
+      } finally {
+        clearTimeout(timeout)
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
+        await release()
+      }
+      const { toolResults } = await Message.toModelProjection(history, openAIModel)
+      expect([...toolResults.values()].map(({ result }) => result.output)).toMatchObject(entries.map(entry => ({
+        type: "content",
+        value: [
+          { type: "text", text: expect.stringContaining(entry.filename) },
+          { type: "image-data", data: entry.bytes.toString("base64") },
+        ],
+      })))
     } })
   }, 60_000)
 

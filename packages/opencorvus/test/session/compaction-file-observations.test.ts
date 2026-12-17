@@ -11,10 +11,47 @@ import { SessionHarnessDriver } from "@/session/harness-driver"
 import { Message } from "@/session/message"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test("a replacement compaction lease can replay the original image after cancellation during source pricing", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const model = { providerID: "local-image-lease", modelID: "session-prompt-owner-model" }
+  const provider = startControlledStreamingProvider({
+    autoRelease: true, promptToolCalls: [{ id: "inspect", name: "read", arguments: { filePath: "icon.png" } }],
+  })
+  try {
+    await configurePermissionProject(directory, model, provider.apiURL)
+    await Instance.provide({ directory, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      await fs.copyFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"), path.join(directory, "icon.png"))
+      const session = await Session.create({ kind: "assistant", title: "Check the uploaded icon" })
+      await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text: "Inspect the icon.", agent: "coding", model, wait: true })
+      const messages = await Session.messages({ sessionID: session.id })
+      const parentID = messages.find(m => m.info.role === "user")!.info.id
+      const input = { sessionID: session.id, parentID, model, auto: false, overflow: true, abort: AbortSignal.timeout(90_000) }
+      const lease = new AbortController()
+      const reason = new Error("Compaction lease replaced during image verification")
+      const previous = AttachmentStore.TestHooks.afterVerifiedBlobStat
+      try {
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = () => lease.abort(reason)
+        await expect(SessionCompaction.process({ ...input, leaseSignal: lease.signal })).rejects.toBe(reason)
+      } finally {
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
+      }
+      const retry = await SessionCompaction.process({ ...input, leaseSignal: new AbortController().signal })
+      expect(retry).toMatchObject({ status: "completed", disposition: "stop" })
+      const stored = await Session.messages({ sessionID: session.id })
+      expect(stored.at(-1)?.info).toMatchObject({ role: "assistant", parentID, summary: true })
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 180_000)
 
 test.each(["read", "copy", "binary"] as const)("compaction keeps original input positions distinct from delivered media (%s)", async mode => {
   await using project = await memoryDirectory()

@@ -832,6 +832,14 @@ result in history owns the error. Identical prepared image buffers share a
 Base64 string only within this projection. Each result retains its own
 image positions, file labels, and protocol metadata.
 
+History replay, title preparation, and direct provider file inputs pass
+the owning request's cancellation signal to attachment reads, including
+lock waits. Compaction observes both the turn and its control lease while
+pricing the retained tail and projecting the source. Cancelling one reader
+preserves its original stop reason and leaves other readers' image preparation
+and locks under their own owners. Already admitted work settles before the
+cancelled projection returns.
+
 Only after verification can a prepared tool image be reused. The process-local
 least-recently-used cache keys by project-scoped content address and declared
 media type. Filenames and decode diagnostics are bound to each caller after

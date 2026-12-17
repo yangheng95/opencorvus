@@ -27,7 +27,7 @@ export async function ensureTitle(input: { session: Session.Info; history: Messa
   const config = await EffectiveConfig.effective({ sessionID: input.session.id })
   const agent = await HelperAgentRegistry.get("title", { config })
   const model = await resolveAgentModel("title", { sessionID: input.session.id })
-  const messages = await Message.toModelMessages([first], model)
+  const messages = await Message.toModelMessages([first], model, { signal: input.abort })
   if (messages.length === 0) return
   const text = await collectLLMText({
     context: { sessionID: input.session.id, provider: model.providerID, model: model.id },
