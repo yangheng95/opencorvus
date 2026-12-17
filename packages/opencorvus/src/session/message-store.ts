@@ -230,11 +230,17 @@ function conversationActivityRowsPage(
     AND (m.cursor_time IS NULL OR (p.time_created, p.id) < (m.cursor_time, m.cursor_id))`
   return db.all<ConversationActivityQueryRow>(sql`
     WITH requested(execution_id, session_id, input_id, cursor_time, cursor_id) AS (VALUES ${requested}),
-    assistants AS MATERIALIZED (
+    -- Decode the parent once per stored reply even when many turns share a Session.
+    replies AS MATERIALIZED (
+      SELECT id, session_id, json_extract(data, '$.parentID') AS input_id
+      FROM message
+      WHERE session_id IN (SELECT session_id FROM requested)
+        AND json_extract(data, '$.role') = 'assistant'
+    ), assistants AS MATERIALIZED (
       SELECT r.execution_id, r.session_id, m.id AS message_id, r.cursor_time, r.cursor_id
-      FROM requested r CROSS JOIN message m
-      WHERE m.session_id = r.session_id AND json_extract(m.data, '$.role') = 'assistant'
-        AND (r.input_id IS NULL OR json_extract(m.data, '$.parentID') = r.input_id)
+      FROM replies m CROSS JOIN requested r
+      WHERE r.session_id = m.session_id
+        AND (r.input_id IS NULL OR m.input_id = r.input_id)
     ), candidates AS (
       SELECT m.execution_id, m.session_id, m.message_id, p.id, p.time_created
       FROM assistants m CROSS JOIN part p

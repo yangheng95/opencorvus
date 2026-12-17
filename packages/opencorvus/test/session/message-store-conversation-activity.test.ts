@@ -108,6 +108,26 @@ test("long activity keeps the latest execution window and its inclusive rewind p
       expect(await read(parts[end - 1]!.time_created)).toEqual(
         parts.slice(end - CONVERSATION_AGENT_ACTIVITY_LIMIT, end).map(part => part.id),
       )
+
+      const occurrences = [{ sessionID, inputMessageID }]
+      const replies: string[] = []
+      for (let index = 1; index < 64; index++) {
+        const next = await createOccurrence({ sessionID, texts: [`Follow-up ${index}`] })
+        occurrences.push({ sessionID, inputMessageID: next.inputMessageID })
+        replies.push(next.assistantMessageID)
+      }
+      const all = await MessageStore.latestConversationAgentActivityByExecution({
+        executions: [{ sessionID }, ...occurrences],
+      })
+      expect(all.get(inputMessageID)?.map(item => item.id)).toEqual(
+        parts.slice(-CONVERSATION_AGENT_ACTIVITY_LIMIT).map(part => part.id),
+      )
+      expect(occurrences.slice(1).map(turn => all.get(turn.inputMessageID)?.map(item => item.messageID))).toEqual(
+        replies.map(id => [id]),
+      )
+      expect(all.get(`precommit:${sessionID}`)?.map(item => item.messageID)).toEqual(
+        replies.slice(-CONVERSATION_AGENT_ACTIVITY_LIMIT),
+      )
     },
   })
 }, 120_000)
