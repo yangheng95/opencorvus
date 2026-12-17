@@ -5,8 +5,9 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
-import { PartTable } from "@/session/session.sql"
+import { MessageTable, PartTable } from "@/session/session.sql"
 import { Database } from "@/storage/db"
+import { requireTimelineEntityOrderKey } from "@/timeline/order"
 import { projectConversationAgentView } from "@/conversation/view"
 import { projectPersistedSessionMessage } from "@/orchestrator/protocol/message-bridge"
 import { listConversationAgentSessionsForSessionTree } from "@/orchestrator/task-event"
@@ -65,22 +66,77 @@ async function createOccurrence(input: {
   return { inputMessageID: user.id, assistantMessageID: assistant.id }
 }
 
-test("same-time activity resumes after a blank Part at the physical page boundary", async () => {
+test("long activity keeps the latest execution window and its inclusive rewind position", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Long activity" })
+      const { inputMessageID, assistantMessageID } = await createOccurrence({ sessionID, texts: [] })
+      const { info } = await MessageStore.get({ sessionID, messageID: assistantMessageID })
+      if (info.role !== "assistant") throw new Error("Expected the persisted assistant")
+      const { id, sessionID: owner, orderKey, ...assistant } = info
+      const messages = Array.from({ length: 512 }, (_, index) => {
+        const created = info.time.created + index + 1
+        return {
+          id: Identifier.ascending("message"),
+          session_id: sessionID,
+          time_created: created,
+          time_updated: created,
+          data: { ...assistant, time: { created } },
+        }
+      })
+      const parts = messages.map((message, index) => ({
+        id: Identifier.ascending("part"),
+        message_id: message.id,
+        time_created: message.time_created,
+        time_updated: message.time_created,
+        data: { type: "text" as const, text: `Step ${index}` },
+      }))
+      Database.immediateTransaction(db => {
+        db.insert(MessageTable).values(messages).run()
+        db.insert(PartTable).values(parts).run()
+      })
+      const read = async (beforeOrAt?: number) => {
+        const activity = await MessageStore.latestConversationAgentActivityByExecution({
+          executions: [{ sessionID, inputMessageID }], beforeOrAt,
+        })
+        return activity.get(inputMessageID)?.map(item => item.id)
+      }
+      expect(await read()).toEqual(parts.slice(-CONVERSATION_AGENT_ACTIVITY_LIMIT).map(part => part.id))
+      const end = 129
+      expect(await read(parts[end - 1]!.time_created)).toEqual(
+        parts.slice(end - CONVERSATION_AGENT_ACTIVITY_LIMIT, end).map(part => part.id),
+      )
+    },
+  })
+}, 120_000)
+
+test.each(["text", "tool"])("same-time activity resumes across a %s cursor after a blank Part", async kind => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
       const { id: sessionID } = await Session.create({ kind: "assistant", title: "Activity boundary" })
       const { inputMessageID, assistantMessageID } = await createOccurrence({ sessionID, texts: [] })
-      const stamp = Date.now()
       // SQLite places the private-use character before supplementary characters.
       const ids = [
         "prt_A",
         "prt_\uE000",
         ...Array.from({ length: CONVERSATION_AGENT_ACTIVITY_LIMIT - 1 }, (_, i) => "prt_" + String.fromCodePoint(0x10000 + i)),
       ]
+      let stamp = Date.now()
+      const toolID = kind === "tool" ? ids[1] : undefined
+      if (toolID) {
+        const tool = await Session.updatePart({
+          id: toolID, messageID: assistantMessageID, sessionID, type: "tool",
+          tool: "read_agent_message", callID: "activity-boundary",
+          state: { status: "running", input: {}, time: { start: stamp } },
+        })
+        stamp = requireTimelineEntityOrderKey(tool.orderKey, "part", toolID).timeCreated
+      }
       Database.immediateTransaction(db => {
-        db.insert(PartTable).values(ids.map(id => ({
+        db.insert(PartTable).values(ids.filter(id => id !== toolID).map(id => ({
           id,
           message_id: assistantMessageID,
           time_created: stamp,

@@ -5,7 +5,6 @@ import { MessageTable, PartTable, ToolPartOutcomeTable, ToolPartRequestTable } f
 import { fn } from "@/util/fn"
 import { Bus } from "@/bus"
 import {
-  compareTimelineOrderKeys,
   compareTimelineText,
   requireTimelineEntityOrderKey,
   timelineMessageOrderKey,
@@ -79,11 +78,10 @@ type LoadedPartRow =
 type ConversationActivityQueryRow = {
   executionID: string
   sessionID: string
+  messageID: string
   id: string
-  message_id: string
-  time_created: number
-  time_updated?: number
-  data: unknown
+  timeCreated: number
+  pageRank: number
 }
 
 type ConversationActivityQueryScope = {
@@ -93,22 +91,8 @@ type ConversationActivityQueryScope = {
   cursor?: { timeCreated: number; id: string }
 }
 
-type ConversationActivityMessageScope = {
-  executionID: string
-  sessionID: string
-  messageID: string
-}
-
 const CONVERSATION_ACTIVITY_QUERY_SCOPE_CHUNK_SIZE = 64
 const MESSAGE_STORE_QUERY_CHUNK_SIZE = 200
-
-function conversationActivityChunks<T>(items: T[]): T[][] {
-  const chunks: T[][] = []
-  for (let index = 0; index < items.length; index += CONVERSATION_ACTIVITY_QUERY_SCOPE_CHUNK_SIZE) {
-    chunks.push(items.slice(index, index + CONVERSATION_ACTIVITY_QUERY_SCOPE_CHUNK_SIZE))
-  }
-  return chunks
-}
 
 function loadPartRows(db: Database.TxOrDb, messageIDs: readonly string[], partIDs?: string[]): LoadedPartRow[] {
   if (messageIDs.length === 0 || partIDs?.length === 0) return []
@@ -218,163 +202,57 @@ function hydrateMessages(
   }))
 }
 
-function conversationActivityMessageScopes(
+const activityPartTypes = [
+  VISIBLE_PART_TYPE.text,
+  VISIBLE_PART_TYPE.patch,
+  VISIBLE_PART_TYPE.file,
+  VISIBLE_PART_TYPE.partError,
+  VISIBLE_PART_TYPE.sourceUrl,
+  VISIBLE_PART_TYPE.sourceDocument,
+  VISIBLE_PART_TYPE.sourceFile,
+]
+
+/** Drive both Part indexes from the selected assistants. Rank only identifiers
+ * and times so old tool inputs and message bodies stay out of the sort. */
+function conversationActivityRowsPage(
+  db: Database.TxOrDb,
   scopes: ConversationActivityQueryScope[],
-): ConversationActivityMessageScope[] {
-  if (scopes.length === 0) return []
-  return Database.use((db) => conversationActivityChunks(scopes).flatMap((chunk) => {
-    const requestedScopes = sql.join(
-      chunk.map((scope) => sql`(${scope.executionID}, ${scope.sessionID}, ${scope.inputMessageID ?? null})`),
-      sql`, `,
+  beforeOrAt?: number | null,
+) {
+  const requested = sql.join(scopes.map(scope => sql`(
+    ${scope.executionID}, ${scope.sessionID}, ${scope.inputMessageID ?? null},
+    ${scope.cursor?.timeCreated ?? null}, ${scope.cursor?.id ?? null}
+  )`), sql`, `)
+  const rewind = beforeOrAt == null ? sql.empty() : sql`AND p.time_created <= ${beforeOrAt}`
+  const withinPage = sql`
+    p.message_id = m.message_id
+    ${rewind}
+    AND (m.cursor_time IS NULL OR (p.time_created, p.id) < (m.cursor_time, m.cursor_id))`
+  return db.all<ConversationActivityQueryRow>(sql`
+    WITH requested(execution_id, session_id, input_id, cursor_time, cursor_id) AS (VALUES ${requested}),
+    assistants AS MATERIALIZED (
+      SELECT r.execution_id, r.session_id, m.id AS message_id, r.cursor_time, r.cursor_id
+      FROM requested r CROSS JOIN message m
+      WHERE m.session_id = r.session_id AND json_extract(m.data, '$.role') = 'assistant'
+        AND (r.input_id IS NULL OR json_extract(m.data, '$.parentID') = r.input_id)
+    ), candidates AS (
+      SELECT m.execution_id, m.session_id, m.message_id, p.id, p.time_created
+      FROM assistants m CROSS JOIN part p
+      WHERE ${withinPage} AND ${inArray(sql`json_extract(p.data, '$.type')`, activityPartTypes)}
+      UNION ALL
+      SELECT m.execution_id, m.session_id, m.message_id, p.id, p.time_created
+      FROM assistants m CROSS JOIN tool_part_request p
+      WHERE ${withinPage}
+    ), ranked AS (
+      SELECT *, ROW_NUMBER() OVER (PARTITION BY execution_id ORDER BY time_created DESC, id DESC) AS page_rank
+      FROM candidates
     )
-    return db.all<ConversationActivityMessageScope>(sql`
-      WITH requested_scope(execution_id, session_id, input_message_id) AS (
-        VALUES ${requestedScopes}
-      )
-      SELECT
-        scope.execution_id AS executionID,
-        scope.session_id AS sessionID,
-        m.id AS messageID
-      FROM requested_scope scope
-      JOIN message m ON m.session_id = scope.session_id
-      WHERE json_extract(m.data, '$.role') = 'assistant'
-        AND (scope.input_message_id IS NULL OR json_extract(m.data, '$.parentID') = scope.input_message_id)
-      ORDER BY scope.execution_id, m.time_created, m.id
-    `)
-  }))
-}
-
-function conversationActivityRowsPage(input: {
-  scopes: ConversationActivityQueryScope[]
-  messagesByExecution: Map<string, ConversationActivityMessageScope[]>
-  type: string
-  beforeOrAt?: number | null
-}): ConversationActivityQueryRow[] {
-  if (input.scopes.length === 0) return []
-  const requestedParts = input.scopes.flatMap((scope) =>
-    (input.messagesByExecution.get(scope.executionID) ?? []).map((message) => ({ scope, message })),
-  )
-  if (requestedParts.length === 0) return []
-  const rows = Database.use((db) => conversationActivityChunks(requestedParts).flatMap((chunk) => {
-    const requestedScopes = sql.join(
-      chunk.map(({ scope, message }) => sql`(
-        ${message.executionID},
-        ${message.sessionID},
-        ${message.messageID},
-        ${scope.cursor?.timeCreated ?? null},
-        ${scope.cursor?.id ?? null}
-      )`),
-      sql`, `,
-    )
-    const rewind = typeof input.beforeOrAt === "number" ? sql`AND p.time_created <= ${input.beforeOrAt}` : sql.empty()
-    const source = input.type === VISIBLE_PART_TYPE.tool
-      ? sql`
-          SELECT
-            scope.execution_id,
-            scope.session_id,
-            p.id,
-            p.message_id,
-            p.time_created,
-            NULL AS time_updated,
-            p.data,
-            ROW_NUMBER() OVER (
-              PARTITION BY scope.execution_id
-              ORDER BY p.time_created DESC, p.id DESC
-            ) AS page_rank
-          FROM requested_scope scope
-          JOIN tool_part_request p ON p.message_id = scope.message_id
-          WHERE 1 = 1
-            ${rewind}
-            AND (
-              scope.cursor_time IS NULL OR
-              p.time_created < scope.cursor_time OR
-              (p.time_created = scope.cursor_time AND p.id < scope.cursor_id)
-            )
-        `
-      : sql`
-          SELECT
-            scope.execution_id,
-            scope.session_id,
-            p.id,
-            p.message_id,
-            p.time_created,
-            p.time_updated,
-            p.data,
-            ROW_NUMBER() OVER (
-              PARTITION BY scope.execution_id
-              ORDER BY p.time_created DESC, p.id DESC
-            ) AS page_rank
-          FROM requested_scope scope
-          JOIN part p ON p.message_id = scope.message_id
-          WHERE json_extract(p.data, '$.type') = ${input.type}
-            ${rewind}
-            AND (
-              scope.cursor_time IS NULL OR
-              p.time_created < scope.cursor_time OR
-              (p.time_created = scope.cursor_time AND p.id < scope.cursor_id)
-            )
-        `
-    return db.all<ConversationActivityQueryRow>(sql`
-      WITH requested_scope(execution_id, session_id, message_id, cursor_time, cursor_id) AS (
-        VALUES ${requestedScopes}
-      ), ranked AS (${source})
-      SELECT
-        execution_id AS executionID,
-        session_id AS sessionID,
-        id,
-        message_id,
-        time_created,
-        time_updated,
-        data
-      FROM ranked
-      WHERE page_rank <= ${CONVERSATION_AGENT_ACTIVITY_LIMIT}
-    `)
-  }))
-  const rowsByExecution = new Map<string, ConversationActivityQueryRow[]>()
-  for (const row of rows) {
-    const group = rowsByExecution.get(row.executionID)
-    if (group) group.push(row)
-    else rowsByExecution.set(row.executionID, [row])
-  }
-  return [...rowsByExecution.values()].flatMap((group) => group
-    .sort((left, right) => right.time_created - left.time_created || compareTimelineText(right.id, left.id))
-    .slice(0, CONVERSATION_AGENT_ACTIVITY_LIMIT))
-}
-
-function projectConversationActivityRows(
-  rows: ConversationActivityQueryRow[],
-  type: string,
-): Array<{ executionID: string; activity: ConversationAgentActivityItem | null }> {
-  if (rows.length === 0) return []
-  return Database.use((db) => {
-    if (type === VISIBLE_PART_TYPE.tool) {
-      const parsedRows = rows.map((row) => ({
-        executionID: row.executionID,
-        toolRow: {
-          ...row,
-          data: typeof row.data === "string" ? JSON.parse(row.data) : row.data,
-        } as typeof ToolPartRequestTable.$inferSelect,
-      }))
-      const sessionIDByMessageID = new Map(rows.map((row) => [row.message_id, row.sessionID]))
-      const { parts: projectedTools } = projectToolPartsInTransaction(
-        db,
-        parsedRows.map((entry) => entry.toolRow),
-        sessionIDByMessageID,
-      )
-      return parsedRows.map(({ executionID, toolRow }) => ({
-        executionID,
-        activity: projectConversationAgentActivityPart(orderedToolPart(toolRow, projectedTools.get(toolRow.id))),
-      }))
-    }
-    return rows.map((row) => {
-      const data = typeof row.data === "string" ? JSON.parse(row.data) : row.data
-      const part = persistedPart(db, { ...row, data } as typeof PartTable.$inferSelect, row.sessionID)
-      return {
-        executionID: row.executionID,
-        activity: part ? projectConversationAgentActivityPart(part) : null,
-      }
-    })
-  })
+    SELECT execution_id AS executionID, session_id AS sessionID, message_id AS messageID,
+           id, time_created AS timeCreated, page_rank AS pageRank
+    FROM ranked
+    WHERE page_rank <= ${CONVERSATION_AGENT_ACTIVITY_LIMIT}
+    ORDER BY execution_id, page_rank
+  `)
 }
 
 export namespace MessageStore {
@@ -566,7 +444,7 @@ export namespace MessageStore {
     executions: Array<{ sessionID: string; inputMessageID?: string }>
     beforeOrAt?: number | null
   }): Promise<Map<string, ConversationAgentActivityItem[]>> {
-    const scopes = new Map<string, { sessionID: string; inputMessageID?: string }>()
+    const scopes = new Map<string, ConversationActivityQueryScope>()
     for (const execution of input.executions) {
       const sessionID = String(execution.sessionID || "").trim()
       const inputMessageID = String(execution.inputMessageID || "").trim() || undefined
@@ -576,81 +454,44 @@ export namespace MessageStore {
       if (existing && existing.sessionID !== sessionID) {
         throw new Error(`execution activity ${executionID} spans multiple Sessions`)
       }
-      scopes.set(executionID, { sessionID, inputMessageID })
+      scopes.set(executionID, { executionID, sessionID, inputMessageID })
     }
     const result = new Map<string, ConversationAgentActivityItem[]>()
     for (const executionID of scopes.keys()) result.set(executionID, [])
-    if (scopes.size === 0) return result
-
-    const activityTypes = [
-      VISIBLE_PART_TYPE.text,
-      VISIBLE_PART_TYPE.tool,
-      VISIBLE_PART_TYPE.patch,
-      VISIBLE_PART_TYPE.file,
-      VISIBLE_PART_TYPE.partError,
-      VISIBLE_PART_TYPE.sourceUrl,
-      VISIBLE_PART_TYPE.sourceDocument,
-      VISIBLE_PART_TYPE.sourceFile,
-    ]
-    const candidatesByExecution = new Map<string, ConversationAgentActivityItem[]>()
-    for (const executionID of scopes.keys()) candidatesByExecution.set(executionID, [])
-    const messagesByExecution = new Map<string, ConversationActivityMessageScope[]>()
-    for (const message of conversationActivityMessageScopes(
-      [...scopes].map(([executionID, scope]) => ({ executionID, ...scope })),
-    )) {
-      const group = messagesByExecution.get(message.executionID)
-      if (group) group.push(message)
-      else messagesByExecution.set(message.executionID, [message])
-    }
-    for (const type of activityTypes) {
-      const projectedByExecution = new Map<string, ConversationAgentActivityItem[]>()
-      let pending: ConversationActivityQueryScope[] = [...scopes].map(([executionID, scope]) => ({
-        executionID,
-        ...scope,
-      }))
-      while (pending.length > 0) {
-        const rows = conversationActivityRowsPage({
-          scopes: pending,
-          messagesByExecution,
-          type,
-          beforeOrAt: input.beforeOrAt,
-        })
-        const rowsByExecution = new Map<string, ConversationActivityQueryRow[]>()
-        for (const row of rows) {
-          const group = rowsByExecution.get(row.executionID)
-          if (group) group.push(row)
-          else rowsByExecution.set(row.executionID, [row])
-        }
-        for (const projected of projectConversationActivityRows(rows, type)) {
-          if (!projected.activity) continue
-          const group = projectedByExecution.get(projected.executionID)
-          if (group) group.push(projected.activity)
-          else projectedByExecution.set(projected.executionID, [projected.activity])
-        }
-        const nextPending: ConversationActivityQueryScope[] = []
-        for (const scope of pending) {
-          const page = rowsByExecution.get(scope.executionID) ?? []
-          const projected = projectedByExecution.get(scope.executionID) ?? []
-          if (projected.length >= CONVERSATION_AGENT_ACTIVITY_LIMIT) continue
-          const last = page.at(-1)
-          if (!last || page.length < CONVERSATION_AGENT_ACTIVITY_LIMIT) continue
-          nextPending.push({
-            ...scope,
-            cursor: { timeCreated: last.time_created, id: last.id },
+    const requests = [...scopes.values()]
+    const size = CONVERSATION_ACTIVITY_QUERY_SCOPE_CHUNK_SIZE
+    for (let offset = 0; offset < requests.length; offset += size) {
+      Database.transaction(db => {
+        let pending = requests.slice(offset, offset + size)
+        while (pending.length) {
+          const rows = conversationActivityRowsPage(db, pending, input.beforeOrAt)
+          const owners = new Map(rows.map(row => [row.messageID, row.sessionID]))
+          const parts = partsByMessageIDsInTransaction(db, [...owners.keys()], owners, {
+            partIDs: rows.map(row => row.id),
           })
+          const visible = new Map<string, ConversationAgentActivityItem>()
+          for (const group of parts.values()) {
+            for (const part of group) {
+              const item = projectConversationAgentActivityPart(part)
+              if (item) visible.set(part.id, item)
+            }
+          }
+
+          // Blank or otherwise non-displayable Parts still advance the physical cursor.
+          pending = []
+          for (const row of rows) {
+            const activity = result.get(row.executionID)!
+            if (activity.length >= CONVERSATION_AGENT_ACTIVITY_LIMIT) continue
+            const item = visible.get(row.id)
+            if (item) activity.push(item)
+            if (row.pageRank === CONVERSATION_AGENT_ACTIVITY_LIMIT && activity.length < CONVERSATION_AGENT_ACTIVITY_LIMIT) {
+              pending.push({ ...scopes.get(row.executionID)!, cursor: { timeCreated: row.timeCreated, id: row.id } })
+            }
+          }
         }
-        pending = nextPending
-      }
-      for (const [executionID, projected] of projectedByExecution) {
-        candidatesByExecution.get(executionID)?.push(...projected.slice(0, CONVERSATION_AGENT_ACTIVITY_LIMIT))
-      }
+      })
     }
-    for (const executionID of scopes.keys()) {
-      const activity = (candidatesByExecution.get(executionID) ?? [])
-        .sort((left, right) => compareTimelineOrderKeys(left.orderKey, right.orderKey))
-        .slice(-CONVERSATION_AGENT_ACTIVITY_LIMIT)
-      result.set(executionID, activity)
-    }
+    for (const activity of result.values()) activity.reverse()
     return result
   }
 
