@@ -3,6 +3,7 @@ import path from "node:path"
 import { Bus } from "@/bus"
 import { CapabilityRules } from "@/capability/rules"
 import { Identifier } from "@/id/id"
+import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
 import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
@@ -21,10 +22,7 @@ import { timelineOrderKey } from "@/timeline/order"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
-afterEach(async () => {
-  await Instance.disposeAll()
-  await resetMemoryDatabase()
-})
+afterEach(resetMemoryDatabase)
 
 describe("SubagentRuntime unified seam", () => {
   test.each(["stop", "content_filter"] as const)("a tool-step correction preserves delegated handoff identity on %s", async finish => {
@@ -217,12 +215,22 @@ describe("SubagentRuntime unified seam", () => {
     try {
       const model = { providerID: "local-review", modelID: "session-prompt-owner-model" }
       await configurePermissionProject(directory, model, provider.apiURL)
+      const notifications: unknown[] = []
       const result = await Instance.provide({ directory, fn: async () => {
+        await (await Plugin.extensionHost()).register({
+          id: "test:subagent-receipt", kind: "js-plugin",
+          register(host) {
+            host.registerHook("subagent.stop", (_name, input, output) => {
+              notifications.push({ input, output })
+              throw new Error("Receipt observer is unavailable")
+            })
+          },
+        })
         const parent = await Session.create({ kind: "assistant", title: "Review owner" })
         const child = await SubagentRuntime.spawn({
           directory, parentID: parent.id, parentSessionID: parent.id, title: "Review receipts",
           metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
-          agent: "coding", model, promptText: "Review the receipts.", dispatchStopHook: false,
+          agent: "coding", model, promptText: "Review the receipts.",
           fallbackCancellation: { actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled" },
         })
         const outcome = await SubagentRuntime.awaitResult(child).then(
@@ -248,6 +256,13 @@ describe("SubagentRuntime unified seam", () => {
         restored: { status: expected, sessionID: result.sessionID, finalMessageID: result.finalMessageID },
       })
       if (expected === "completed") {
+        expect(notifications).toEqual([{
+          input: {
+            sessionID: result.sessionID, parentSessionID: result.parentSessionID,
+            agent: "coding", finalMessageID: result.finalMessageID,
+          },
+          output: { text },
+        }])
         expect(result.outcome).toEqual({ status: expected, handoff: text })
         expect(restored?.handoff).toBe(text)
       } else {

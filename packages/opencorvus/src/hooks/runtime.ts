@@ -2,6 +2,7 @@ import { Config } from "@/config/config"
 import { Flag } from "@/flag/flag"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Filesystem } from "@/util/filesystem"
+import { Log } from "@/util/log"
 import { DeclarativeHooks, type DeclarativeHookDispatchInput, type HookDispatchResult } from "./index"
 
 type DeclarativeHookEventName = (typeof DeclarativeHooks.ALL_DECLARATIVE_HOOK_EVENTS)[number]
@@ -94,4 +95,17 @@ export async function dispatchLifecycleHook(input: RuntimeDeclarativeHookInput):
     }
   }
   await dispatchRuntimeDeclarativeHook({ ...input, projectDir: targetDir })
+}
+
+const log = Log.create({ service: "hooks.runtime" })
+
+/** The child reply or dispatch outcome is already committed when this event runs. */
+export async function notifySubagentStop(projectDir: string, input: Record<string, unknown>, text: string) {
+  try {
+    await dispatchLifecycleHook({ name: "subagent.stop", projectDir, input, output: { text } })
+  } catch (error) {
+    log.warn("Subagent stop notification failed after settlement", {
+      sessionID: input.sessionID, dispatchID: input.dispatchID, error,
+    })
+  }
 }

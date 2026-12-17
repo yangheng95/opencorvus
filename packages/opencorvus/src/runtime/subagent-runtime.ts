@@ -1,7 +1,7 @@
 import { alias } from "drizzle-orm/sqlite-core"
 import { Bus } from "@/bus"
 import { CapabilityRules } from "@/capability/rules"
-import { dispatchLifecycleHook } from "@/hooks/runtime"
+import { notifySubagentStop } from "@/hooks/runtime"
 import { Identifier } from "@/id/id"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { DEFAULT_SUBAGENT_WAIT_MS, MAX_SUBAGENT_WAIT_MS } from "./harness-protocol"
@@ -454,17 +454,12 @@ export namespace SubagentRuntime {
         { promptGenerationOwner, inputMessageID: executionInputID },
       )
       if (input.dispatchStopHook !== false) {
-        await dispatchLifecycleHook({
-          name: "subagent.stop",
-          projectDir: session.directory,
-          input: {
-            sessionID: session.id,
-            ...(input.parentSessionID ? { parentSessionID: input.parentSessionID } : {}),
-            agent: input.agent,
-            finalMessageID,
-          },
-          output: { text: handoff },
-        })
+        await notifySubagentStop(session.directory, {
+          sessionID: session.id,
+          ...(input.parentSessionID ? { parentSessionID: input.parentSessionID } : {}),
+          agent: input.agent,
+          finalMessageID,
+        }, handoff)
       }
       return {
         session,

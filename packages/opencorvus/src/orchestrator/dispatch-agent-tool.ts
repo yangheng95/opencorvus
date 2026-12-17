@@ -47,7 +47,7 @@ import { settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
 import { Project } from "@/project/project"
 import { ToolPartRequestTable } from "@/session/session.sql"
 import { Database, eq } from "@/storage/db"
-import { dispatchLifecycleHook } from "@/hooks/runtime"
+import { notifySubagentStop } from "@/hooks/runtime"
 
 const log = Log.create({ service: "dispatch-agent-tool" })
 
@@ -869,18 +869,13 @@ export function createDispatchAgentTool(input: {
               dispatchID: dispatch.dispatchID,
               outcome: parsed,
             }).payload.outcome
-            await dispatchLifecycleHook({
-              name: "subagent.stop",
-              projectDir: taskPrimaryProjectRoot(input.taskID),
-              input: {
-                sessionID: childSessionID ?? dispatch.existingSessionID ?? preparedSessionID,
-                taskID: input.taskID,
-                dispatchID: dispatch.dispatchID,
-                target,
-                outcomeKind: settled.kind,
-              },
-              output: { text: JSON.stringify(settled).slice(0, 4_000) },
-            })
+            await notifySubagentStop(taskPrimaryProjectRoot(input.taskID), {
+              sessionID: childSessionID ?? dispatch.existingSessionID ?? preparedSessionID,
+              taskID: input.taskID,
+              dispatchID: dispatch.dispatchID,
+              target,
+              outcomeKind: settled.kind,
+            }, JSON.stringify(settled).slice(0, 4_000))
             return settled
           }
           return parsed
