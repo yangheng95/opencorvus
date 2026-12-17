@@ -825,6 +825,13 @@ images enter this request-local cache, capped at 64 entries and 32 MiB.
 Each new projection verifies the originals again. Live tool calls share
 reads only within their own result.
 
+History replay prepares completed results in order, grouping independent
+results up to three attachments at a time. A larger result keeps its own
+batch. Each group settles before the next starts, and the earliest failed
+result in history owns the error. Identical prepared image buffers share a
+Base64 string only within this projection. Each result retains its own
+image positions, file labels, and protocol metadata.
+
 Only after verification can a prepared tool image be reused. The process-local
 least-recently-used cache keys by project-scoped content address and declared
 media type. Filenames and decode diagnostics are bound to each caller after

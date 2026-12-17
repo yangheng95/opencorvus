@@ -4,6 +4,7 @@ import { BusEvent } from "@/bus/bus-event"
 import { createHash } from "node:crypto"
 import { createPreparedImageCache } from "@/util/prepared-image-cache"
 import { AsyncLruCache } from "@/util/lru-cache"
+import { joinAll } from "@/util/queue"
 import type { AttachmentStore } from "@/storage/attachment-store"
 import z from "zod"
 import {
@@ -1029,11 +1030,16 @@ export namespace Message {
 
   type VerifiedOriginal = Awaited<ReturnType<typeof AttachmentStore.readVerifiedReference>>
 
+  // Bound work across results. A single large result already has its own
+  // attachment batch and must never multiply that batch by another one.
+  const REPLAY_ATTACHMENT_WINDOW = 3
+
   // One snapshot per history projection. Track references while assembling
   // the tool calls so a one-off original never has to live past its result.
   function projectionImages() {
     const repeated = new Map<string, boolean>()
     const load = createPreparedImageCache<VerifiedOriginal>("tool", (original) => original.bytes.length)
+    const encoded = new WeakMap<Buffer, string>()
     return {
       observe(attachments: readonly ToolResultAttachment[]) {
         for (const { url, mime } of attachments) {
@@ -1043,6 +1049,13 @@ export namespace Message {
       },
       forAttachment({ url, mime }: ToolResultAttachment) {
         return repeated.get(url) && mediaInputModality(mime) === "image" ? load : undefined
+      },
+      encode(bytes: Buffer) {
+        const present = encoded.get(bytes)
+        if (present !== undefined) return present
+        const data = bytes.toString("base64")
+        encoded.set(bytes, data)
+        return data
       },
     }
   }
@@ -1138,9 +1151,11 @@ export namespace Message {
     return projectToolResult(args, model)
   }
 
+  const toolText = (value: string) => ({ type: "text" as const, value })
+
   async function projectToolResult(args: unknown, model: Provider.Model, replay?: ReturnType<typeof projectionImages>) {
     const output = unwrapToolModelOutputArgs(args)
-    if (typeof output === "string") return { type: "text" as const, value: output }
+    if (typeof output === "string") return toolText(output)
     if (!output || typeof output !== "object" || Array.isArray(output)) {
       return { type: "json" as const, value: output as never }
     }
@@ -1162,7 +1177,7 @@ export namespace Message {
     // repeated image reads across the results of this single projection.
     const originals = rawAttachments.length > 1 ? new AsyncLruCache<string, VerifiedOriginal>(rawAttachments.length) : undefined
     const batchLoad = originals?.load.bind(originals)
-    const verified = await Promise.all(rawAttachments.map(async (value, index) => ({
+    const verified = await joinAll(rawAttachments.map(async (value, index) => ({
       ...await resolveToolResultAttachment(value, replay?.forAttachment(value) ?? batchLoad),
       ordinal: index + 1,
       indexText: attachmentIndexText({ ...value, type: "file" }),
@@ -1205,7 +1220,7 @@ export namespace Message {
     // Every occurrence has passed verification. Within this result only,
     // address identical original image bytes by their first transport slot.
     const firstImage = new Map<string, number>()
-    const encodedAttachments = await Promise.all(
+    const encodedAttachments = await joinAll(
       transports.map(
         async ({ attachment, transport }, index): Promise<{
           parts: ToolResultAttachmentContentPart[]
@@ -1239,7 +1254,7 @@ export namespace Message {
             parts: images.map((image) => ({
               type: "image-data",
               mediaType: image.mime,
-              data: image.bytes.toString("base64"),
+              data: replay ? replay.encode(image.bytes) : image.bytes.toString("base64"),
             })),
             geometry: images[0]?.note,
           }
@@ -1364,20 +1379,11 @@ export namespace Message {
       }
     }
 
-    // AI SDK v6 invokes tool.toModelOutput with an args object
-    // ({ toolCallId, input, output }), not a raw output. v5 passed `output`
-    // directly. Reading the wrapped argument as if it were the output gave
-    // outputObject.text === undefined for every tool result, which the v6
-    // ToolModelOutput zod schema rejected ("expected string, received
-    // undefined" at value[0].text), surfacing as
-    // `Invalid prompt: The messages do not match the ModelMessage[] schema`
-    // and a hard orchestrator retry loop.
-    //
-    // toModelOutput is awaited by the AI SDK (see
-    // node_modules/ai/dist/index.js: `await tool2.toModelOutput(...)`),
-    // so reading attachment bytes from disk on demand is safe.
+    // The SDK awaits toModelOutput serially. Prepare independent historical
+    // results first, leaving ordering and error conversion to the SDK.
     const replay = projectionImages()
-    const toModelOutput = (args: unknown) => projectToolResult(args, model, replay)
+    const pending: { width: number; prepare: () => Promise<void> }[] = []
+    const toModelOutput = ({ output }: { output: ToolResultPart["output"] }) => output
 
     for (const msg of input) {
       const diagnostics = msg.info.role === "assistant" && !coveredDiagnostics.has(msg.info.id)
@@ -1537,23 +1543,27 @@ export namespace Message {
               replay.observe(attachments)
               const mcpResult = mcpToolResultMetadata(part.state.metadata)
 
-              const output =
-                attachments.length > 0 || mcpResult
-                  ? {
-                      text: outputText,
-                      attachments,
-                      ...(mcpResult ? { metadata: { [MCP_TOOL_RESULT_METADATA_FIELD]: mcpResult } } : {}),
-                    }
-                  : outputText
-
-              assistantMessage.parts.push({
+              const completed: UIMessage["parts"][number] = {
                 type: ("tool-" + part.tool) as `tool-${string}`,
                 state: "output-available",
                 toolCallId: part.callID,
                 input: replayToolInput(part.state.input),
-                output,
+                output: toolText(outputText),
                 ...(differentModel ? {} : { callProviderMetadata: part.metadata }),
-              })
+              }
+              if (attachments.length || mcpResult) {
+                pending.push({
+                  width: Math.max(1, attachments.length),
+                  async prepare() {
+                    completed.output = await projectToolResult({
+                      text: outputText,
+                      attachments,
+                      ...(mcpResult ? { metadata: { [MCP_TOOL_RESULT_METADATA_FIELD]: mcpResult } } : {}),
+                    }, model, replay)
+                  },
+                })
+              }
+              assistantMessage.parts.push(completed)
             }
             if (part.state.status === "error") {
               const errorText = toolFailureModelText(part, part.state, observedFileChanges(part))
@@ -1597,6 +1607,17 @@ export namespace Message {
       }
     }
 
+    for (let start = 0; start < pending.length;) {
+      let end = start + 1
+      let width = pending[start]!.width
+      while (end < pending.length && width + pending[end]!.width <= REPLAY_ATTACHMENT_WINDOW) {
+        width += pending[end++]!.width
+      }
+      const results = await Promise.allSettled(pending.slice(start, end).map(job => job.prepare()))
+      // A faster failure must not mask a preceding result's error.
+      for (const result of results) if (result.status === "rejected") throw result.reason
+      start = end
+    }
     const tools = Object.fromEntries(Array.from(toolNames).map((toolName) => [toolName, { toModelOutput }]))
 
     // Reasoning blocks intentionally pass through unchanged. An earlier

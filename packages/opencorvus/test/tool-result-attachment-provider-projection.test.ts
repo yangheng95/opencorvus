@@ -280,33 +280,37 @@ describe("tool-result attachment provider projection", () => {
     } })
   }, 30_000)
 
+  function imageHistory(entries: Array<{ filename: string; ref: AttachmentStore.Reference }>) {
+    const sessionID = Identifier.ascending("session")
+    const parentID = Identifier.ascending("message")
+    return entries.map(({ filename, ref }, index) => {
+      const messageID = Identifier.ascending("message")
+      return Message.WithParts.parse({
+        info: {
+          id: messageID, sessionID, parentID, role: "assistant", author: "chat", agent: "chat", time: { created: 1 },
+          modelID: openAIModel.id, providerID: openAIModel.providerID,
+          path: { cwd: Instance.directory, root: Instance.worktree }, cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+        },
+        parts: [{
+          id: Identifier.ascending("part"), messageID, sessionID, type: "tool", callID: "read-" + index, tool: "read",
+          state: {
+            status: "completed", input: { filePath: filename }, output: "read", title: filename, metadata: {},
+            time: { start: 1, end: 2 },
+            attachments: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "file", ...ref, filename }],
+          },
+        }],
+      })
+    })
+  }
+
   test("history verifies a repeated tool image once per projection and binds each result to its own name", async () => {
     await using project = await memoryProject("image-history")
     await Instance.provide({ directory: project.path, fn: async () => {
       const bytes = await sharp({ create: { width: 24, height: 16, channels: 3, background: "#316194" } }).png().toBuffer()
       const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "source.png")
-      const sessionID = Identifier.ascending("session")
-      const parentID = Identifier.ascending("message")
       const names = ["原稿.png", "copy.png"]
-      const history = names.map((filename, index) => {
-        const messageID = Identifier.ascending("message")
-        return Message.WithParts.parse({
-          info: {
-            id: messageID, sessionID, parentID, role: "assistant", author: "chat", agent: "chat", time: { created: 1 },
-            modelID: openAIModel.id, providerID: openAIModel.providerID,
-            path: { cwd: Instance.directory, root: Instance.worktree }, cost: 0,
-            tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-          },
-          parts: [{
-            id: Identifier.ascending("part"), messageID, sessionID, type: "tool", callID: "read-" + index, tool: "read",
-            state: {
-              status: "completed", input: { filePath: filename }, output: "read", title: filename, metadata: {},
-              time: { start: 1, end: 2 },
-              attachments: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "file", ...ref, filename }],
-            },
-          }],
-        })
-      })
+      const history = imageHistory(names.map(filename => ({ filename, ref })))
       const name = AttachmentStore.nameFromUrl(ref.url)!.name
       const checks: string[] = []
       const previous = AttachmentStore.TestHooks.afterVerifiedBlobStat
@@ -334,6 +338,55 @@ describe("tool-result attachment provider projection", () => {
       }
     } })
   }, 30_000)
+
+  test("independent historical images overlap while output and validation failures retain input order", async () => {
+    await using project = await memoryProject("concurrent-image-history")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const entries = await Promise.all(["#316194", "#c13d78", "#286128"].map(async (background, index) => {
+        const bytes = await sharp({ create: { width: 24, height: 16, channels: 3, background } }).png().toBuffer()
+        const filename = `asset-${index}.png`
+        const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", filename)
+        return { bytes, filename, ref, name: AttachmentStore.nameFromUrl(ref.url)!.name }
+      }))
+      const history = imageHistory(entries)
+      const previous = AttachmentStore.TestHooks.afterVerifiedBlobStat
+      try {
+        for (const fail of [false, true]) {
+          const release = Promise.withResolvers<void>()
+          const order: number[] = []
+          const timer = setTimeout(() => release.reject(new Error("The independent reader was not admitted")), 10_000)
+          try {
+            AttachmentStore.TestHooks.afterVerifiedBlobStat = async ({ name }) => {
+              const index = entries.findIndex(entry => entry.name === name)
+              if (index === 0) await release.promise
+              order.push(index)
+              if (index === 1) release.resolve()
+              if (fail && index < 2) throw new Error(`fault in ${entries[index]!.filename}`)
+            }
+            const projection = Message.toModelProjection(history, openAIModel)
+            if (fail) {
+              await expect(projection).rejects.toThrow("fault in asset-0.png")
+            } else {
+              const { toolResults } = await projection
+              expect([...toolResults.values()].map(({ result }) => result.output)).toMatchObject(entries.map(entry => ({
+                type: "content",
+                value: [
+                  { type: "text", text: expect.stringContaining(entry.filename) },
+                  { type: "image-data", data: entry.bytes.toString("base64") },
+                ],
+              })))
+            }
+            expect(order.filter(i => i < 2)).toEqual([1, 0])
+            expect(order.toSorted()).toEqual([0, 1, 2])
+          } finally {
+            clearTimeout(timer)
+          }
+        }
+      } finally {
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
+      }
+    } })
+  }, 60_000)
 
   test("binds shared decode failures to each current attachment name", async () => {
     await using tmp = await tmpdir({ git: true })
