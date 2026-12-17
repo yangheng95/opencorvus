@@ -93,7 +93,7 @@ async function resolveSupportingFile(dir: string, relativePath: string) {
   return { candidate }
 }
 
-const skillName = z.string().min(1).describe("Exact Skill name")
+const skillName = z.string().min(1)
 const SkillParameters = z.union([
   z.strictObject({ name: skillName }),
   z.strictObject({
@@ -104,7 +104,7 @@ const SkillParameters = z.union([
     limit: z.coerce.number().int().min(1).max(DEFAULT_TEXT_FILE_LIMIT).optional().describe("Max text lines"),
   }),
   z.strictObject({
-    query: z.string().optional().describe("Fuzzy search terms. Omit to list available Skills."),
+    query: z.string().optional().describe(`Fuzzy search. Omit to list. Top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}.`),
   }),
 ], {
   error: "Load the full SKILL.md with name alone. To page a supporting file, supply name and file with offset, column or limit. Search with query alone.",
@@ -119,7 +119,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
     const mounted = surface.skills
     const compatible = mounted.filter((skill) => skill.enabled).map((skill) => skill.skill)
 
-    const description = `Load an exact ${input.label} for missing or changed instructions or an explicit directive. Skip search when the exact Skill name is already visible in the request. Set only name for the full SKILL.md. Set name and file for a bundled file. Only supporting text files accept offset, column or limit. Search with query (top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}) or list with {}. Current agent: ${surface.agent}.`
+    const description = `Load an exact ${input.label} for missing or changed instructions or an explicit directive. Skip search when the exact Skill name is already visible in the request. Set only name for the full SKILL.md. Only supporting text files accept offset, column or limit. Current agent: ${surface.agent}.`
 
     return {
       description,
@@ -241,7 +241,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
             `<skill_content name="${escapeXml(skill.name)}">`,
             `# Skill: ${skill.name}`,
             "",
-            redactInlinePayloads(skill.content.trim()),
+            redactInlinePayloads(skill.content),
             "",
             ...bundledFileLines,
             "</skill_content>",

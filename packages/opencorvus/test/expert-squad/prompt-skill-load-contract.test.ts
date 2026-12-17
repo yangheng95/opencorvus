@@ -87,7 +87,7 @@ test("every explicit built-in Agent Skill instruction executes its granted loade
             const loaded = await loader.execute({ name }, context(agent))
             const original = skills.find((row) => row.name === name)!.skill
             expect(loaded.metadata).toMatchObject({ name, names: [name], agent, count: 1 })
-            expect(loaded.output).toContain(original.content.trim())
+            expect(loaded.output).toContain(original.content)
             loadedInstructions.push({ packageID: pkg.id, agent, name })
           }
         }
@@ -125,6 +125,7 @@ test("Dynamic production worker projections mount and load the exact Skill named
           skillProjection,
         })
         const loader = await SkillTool.init({ config, skillSurface: surface })
+        if (!workerCapability.promptOverlay) throw new Error(`Missing dynamic worker prompt for ${agentID}`)
         const [name] = loadNames(workerCapability.promptOverlay)
         const loaded = await loader.execute({ name }, context(agentID))
         expect(loaded.metadata).toMatchObject({

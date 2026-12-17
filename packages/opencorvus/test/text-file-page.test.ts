@@ -6,6 +6,7 @@ import path from "node:path"
 import { Instance } from "../src/project/instance"
 import type { Provider } from "../src/provider/provider"
 import { Skill } from "../src/skill/skill"
+import { MissionSkillCatalog } from "../src/mission-skill/catalog"
 import { prepareProviderTool } from "../src/tool/provider-tool"
 import { SkillTool, MissionSkillTool } from "../src/tool/skill"
 import { Tool } from "../src/tool/tool"
@@ -309,16 +310,15 @@ test.each(["production", "mission"] as const)(
     )
     await fs.mkdir(directory, { recursive: true })
     const location = path.join(directory, "SKILL.md")
-    await fs.writeFile(location, "---\nname: page-contract\ndescription: Text page contract\n---\nRead support.txt.\n")
+    const body = "    Read support.txt.\n\tKeep the final column.  \n"
+    await fs.writeFile(location, `---\nname: page-contract\ndescription: Text page contract\n---\n${body}`)
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const skill = Skill.Info.parse({
-          name: "page-contract",
-          description: "Text page contract",
-          location,
-          content: "Read support.txt.",
-        })
+        const catalog = family === "mission" ? MissionSkillCatalog : Skill
+        const skill = await catalog.get("page-contract")
+        if (!skill) throw new Error(`Missing ${family} skill at ${location}`)
+        expect(skill).toMatchObject({ location, content: body })
         const id = family === "mission" ? "mission_skill" : "skill"
         const base = {
           agent: family === "mission" ? "mission" : "work",
@@ -362,7 +362,7 @@ test.each(["production", "mission"] as const)(
         expect(validate.errors).toContainEqual(expect.objectContaining({
           keyword: "additionalProperties", instancePath: "/operation", params: { additionalProperty: "limit" },
         }))
-        const call = { toolCallId: "load-root", messages: [], abortSignal: context.abort }
+        const call = { toolCallId: "load-root", messages: [], context: {}, abortSignal: context.abort }
         for (const query of [null, "page"]) {
           const search = { operation: { query } }
           expect(validate(search), JSON.stringify(validate.errors)).toBe(true)
@@ -373,7 +373,7 @@ test.each(["production", "mission"] as const)(
         const root = await provider.execute!(rootInput, call)
         expect(root).toMatchObject({
           metadata: { name: skill.name, count: 1 },
-          output: expect.stringContaining(skill.content),
+          output: expect.stringContaining(`# Skill: ${skill.name}\n\n${body}\n\nBase directory for this skill:`),
         })
         await fs.writeFile(path.join(directory, "support.txt"), lines.join("\n"))
         await fs.writeFile(path.join(directory, "unicode.txt"), "a".repeat(1999) + "🙂tail")
