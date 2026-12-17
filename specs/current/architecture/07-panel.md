@@ -2022,7 +2022,10 @@ listed. Allow leading `./`
 on either side. Match equivalent percent encodings one path segment at a
 time while keeping query and fragment boundaries. A separate directory
 literal with a slash can qualify a declared image name, including a nested
-child path without parent traversal. A fixed directory followed by one template
+child path without parent traversal. A slash-joined array may also declare
+a directory through its leading literal segments, optionally mapped with
+`encodeURIComponent` and prefixed by a literal directory. Stop at the first
+variable segment. A fixed directory followed by one template
 substitution for a complete filename uses this same pairing. For example,
 `./art/${file.name}` pairs the directory with an independently declared
 image name. Index directories and files separately, giving
@@ -2062,7 +2065,10 @@ image link targeting the current frame or a new tab can show the already loaded 
 workbench image viewer. Static links to a loaded image match by project
 path and fragment. Script-selected images use their active resource key.
 Both keep the focused document and its selection in place without granting
-the sandbox popup access.
+the sandbox popup access. A script-created link to an indexed image needs
+no thumbnail. When there is no loaded binding, the parent resolves the
+same image key against the displayed document and opens the original
+in the ordinary project file reader with its document return chain.
 Static project page links and local links with a `download` attribute use
 the same private document channel. The workbench owns the indexed path
 and action. Keep the authored link address available to scripts. A trusted

@@ -130,14 +130,21 @@ export function WorkspaceHtmlPreview(props: {
         for (const index of requested.keys()) releaseImage(index)
       } else if (data?.textEdited === true) {
         textEdited = true
-      } else if (Number.isSafeInteger(data?.link) || requested.has(data?.preview)) {
+      } else if (Number.isSafeInteger(data?.link) || Number.isSafeInteger(data?.imageLink) || typeof data?.imageLink === "string") {
         const source = selectedFileTarget()
         const { authority, target } = props
         const current = () => channel === port && ready() && props.active && isApiAuthorityCurrent(authority) &&
           owner?.directory === target.directory && owner.path === target.path
         if (!current() || !frame?.isConnected || frame.ownerDocument.activeElement !== frame ||
             !source || source.path !== target.path || source.directory !== target.directory) return
-        const preview = (path: string, src: string) => {
+        const link = Number.isSafeInteger(data.link) ? displayed?.links?.[data.link] : undefined
+        const file = link ?? displayed?.images?.resolve(data.imageLink)
+        if (!file) return
+        const { path } = file
+        if (link?.download) return void props.download(path, current)
+        const image = link ? undefined : requested.get(data.imageLink)
+        const src = link?.original ?? (image?.error ? undefined : image?.value)
+        if (src) {
           const filename = path.split("/").at(-1)!
           openImagePreview({
             src, alt: path, filename,
@@ -146,23 +153,14 @@ export function WorkspaceHtmlPreview(props: {
               if (target === frame && current()) port.postMessage("returnToLink")
             },
           })
-        }
-        if (Number.isSafeInteger(data?.link)) {
-          const link = displayed?.links?.[data.link]
-          if (!link) return
-          if (link.download) void props.download(link.path, current)
-          else if (link.original) preview(link.path, link.original)
-          else void openFileReference(link.path, { directory: target.directory, authority }, undefined, { target: source })
+        } else {
+          void openFileReference(path, { directory: target.directory, authority }, undefined, { target: source })
             .then(opened => {
               if (!opened || channel !== port) return
               const entry = currentFileDocumentEntry(source)
               if (entry !== source) returnEntry = entry
             })
-            .catch(cause => { if (current()) setFailure({ names: [link.path], cause }) })
-        } else {
-          const image = requested.get(data.preview)
-          const file = displayed?.images?.resolve(data.preview)
-          if (image?.value && !image.error && file) preview(file.path, image.value)
+            .catch(cause => { if (current()) setFailure({ names: [path], cause }) })
         }
       } else if (requested.has(data?.release)) {
         const entry = requested.get(data.release)

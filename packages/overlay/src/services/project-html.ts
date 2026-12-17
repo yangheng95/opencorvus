@@ -136,8 +136,8 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
       const bindings = new WeakMap()
       const images = new Map()
       let returnLink
-      // The parent owns paths and actions. Keep the real href for page
-      // scripts and select only an unchanged link or a loaded original.
+      // A script can link to an indexed image without rendering it first.
+      // Keep the author's href. Only indices cross the document channel.
       document.addEventListener("click", event => {
         const link = event.target.closest?.("a")
         if (!link || event.defaultPrevented) return
@@ -145,22 +145,15 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         if (!href) return
         const index = Number(link.dataset.projectPage)
         const declared = links[index] === href
-        if (declared) event.preventDefault()
+        const image = !link.hasAttribute("download") &&
+          ["", "_self", "_blank"].includes((link.getAttribute("target") || "").toLowerCase())
+          ? imageIndex(href) : undefined
+        if (!declared && image === undefined) return
+        event.preventDefault()
         if (!event.isTrusted) return
-        if (images.size && !link.hasAttribute("download") &&
-            ["", "_self", "_blank"].includes((link.getAttribute("target") || "").toLowerCase())) {
-          const image = imageIndex(href)
-          if (images.get(image)?.value?.startsWith("data:image/")) {
-            event.preventDefault()
-            returnLink = { link, href }
-            port1.postMessage({ preview: image })
-            return
-          }
-        }
-        if (declared) {
-          returnLink = { link, href }
-          port1.postMessage({ link: index })
-        }
+        returnLink = { link, href }
+        if (declared && !images.get(image)?.value?.startsWith("data:image/")) port1.postMessage({ link: index })
+        else port1.postMessage({ imageLink: image })
       })
       let observer
       if (files.length || templates.length) {

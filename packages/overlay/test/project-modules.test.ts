@@ -2,6 +2,20 @@ import { expect, test } from "bun:test"
 import { parse } from "es-module-lexer/js"
 import { projectModules, projectScriptImages } from "../src/utils/project-modules"
 
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("joined literal segments qualify declared nested image paths in %s", async directory => {
+  const images = await projectScriptImages([
+    { sourceType: "json", source: JSON.stringify(["甲 #1/票面.jpg", "乙/票面.jpg"]) },
+    { sourceType: "script", source: "const locate = path => '../' + ['资料 #A', '本期', ...path.split('/')].map(encodeURIComponent).join('/')" },
+    { sourceType: "module", source: "export const lookup = file => ['archive', 'v2.0', file].join('/')" },
+  ], { directory, path: "review/index.html" })
+  const roots = images!.directories
+  expect(roots).toEqual(["../%E8%B5%84%E6%96%99%20%23A/%E6%9C%AC%E6%9C%9F/", "archive/v2.0/"])
+  expect(images!.names).toEqual(["乙/票面.jpg", "甲 %231/票面.jpg"])
+  expect(images!.resolve(2)).toEqual({ path: "资料 #A/本期/乙/票面.jpg", fragment: "" })
+  expect(images!.resolve(3)).toEqual({ path: "资料 #A/本期/甲 #1/票面.jpg", fragment: "" })
+  expect(images!.resolve(5)).toEqual({ path: "review/archive/v2.0/甲 #1/票面.jpg", fragment: "" })
+})
+
 test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("script image names resolve against the document in %s", async directory => {
   const scripts = [
     { sourceType: "script", source: "const records = ['图%20A.JPG', './图%20A.JPG', '../plan.svg?v=1#东', 'https://example.org/a.jpg']" },

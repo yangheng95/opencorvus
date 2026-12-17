@@ -1,4 +1,4 @@
-import type { Expression } from "acorn"
+import type { AnyNode, CallExpression, Expression } from "acorn"
 import { decodeMarkdownFilePath, projectWebResource } from "./server-path"
 import { IMAGE_EXTENSIONS, normalizedExtension } from "./file-extension"
 
@@ -38,6 +38,33 @@ function declaredImageName(value: string) {
   return value.replace(/[?#]/g, part => encodeURIComponent(part))
 }
 
+// In a slash-joined array only the leading literal segments are fixed.
+// Keep the dynamic tail on the same declared-name index as other galleries.
+function joinedImageDirectory(node: CallExpression, parent?: AnyNode) {
+  const { callee, arguments: args } = node
+  if (callee.type !== "MemberExpression" || callee.computed || callee.property.type !== "Identifier" ||
+      callee.property.name !== "join" || args[0]?.type !== "Literal" || args[0].value !== "/") return
+  const target = callee.object
+  const segments = target.type === "CallExpression" && target.callee.type === "MemberExpression" &&
+    !target.callee.computed && target.callee.property.type === "Identifier" && target.callee.property.name === "map" &&
+    target.arguments[0]?.type === "Identifier" && target.arguments[0].name === "encodeURIComponent"
+    ? target.callee.object : undefined
+  const array = segments ?? target
+  if (array.type !== "ArrayExpression") return
+  let root = ""
+  if (parent?.type === "BinaryExpression" && parent.operator === "+" && parent.right === node) {
+    if (parent.left.type !== "Literal" || typeof parent.left.value !== "string" || !parent.left.value.endsWith("/")) return
+    root = parent.left.value
+  }
+  for (let i = 0; i < array.elements.length - 1; i++) {
+    const part = array.elements[i]
+    if (part?.type !== "Literal" || typeof part.value !== "string") break
+    if (!part.value.isWellFormed()) return
+    root += (segments ? encodeURIComponent(part.value) : part.value) + "/"
+  }
+  return root
+}
+
 /** An image assigned through the DOM resolves from the page, even in an
  * external script. Index possible names only. The page chooses what to load. */
 export async function projectScriptImages(
@@ -57,7 +84,7 @@ export async function projectScriptImages(
       entries.set(href.trim().replace(/^(?:\.\/)+/, ""), { path, fragment })
     }
   }
-  const [{ parse }, { simple }] = await Promise.all([import("acorn"), import("acorn-walk")])
+  const [{ parse }, { ancestor }] = await Promise.all([import("acorn"), import("acorn-walk")])
   function datasetValues(value: Expression) {
     if (!attributes?.size || value.type !== "MemberExpression" ||
         value.object.type !== "MemberExpression" || value.object.computed ||
@@ -143,8 +170,11 @@ export async function projectScriptImages(
       }
       pendingDirectories.clear()
       const tree = parse(source, { ecmaVersion: "latest", sourceType, ranges: true })
-      simple(tree, {
+      ancestor(tree, {
         Literal(node) { collect(node.value) },
+        CallExpression(node, _, parents) {
+          collect(joinedImageDirectory(node, parents.at(-2)))
+        },
         MemberExpression(node) {
           // A full relative image path can be used directly or under a
           // declared gallery root. Only script literals can add roots.
