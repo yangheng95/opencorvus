@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { createOpenAI } from "@ai-sdk/openai"
 import { asSchema, InvalidToolInputError, tool, type Tool as AITool, type ToolSet } from "ai"
 import z from "zod"
@@ -9,6 +9,7 @@ import { Instance } from "../src/project/instance"
 import type { Provider } from "../src/provider/provider"
 import { ExtensionHost } from "../src/runtime/extension-host"
 import { Session } from "../src/session"
+import { MessageStore } from "../src/session/message-store"
 import {
   consumePersistedUserMessageReceipt,
   materializeUserMessage,
@@ -16,6 +17,7 @@ import {
   promptInputFingerprint,
 } from "../src/session/prompt/parts"
 import { PromptInput } from "../src/session/prompt/schema"
+import { Database } from "../src/storage/db"
 import { finalizeStandardToolResult } from "../src/tool/dispatcher"
 import { MemoryTool } from "../src/tool/memory"
 import { prepareProviderTool, providerBoundInputSchema } from "../src/tool/provider-tool"
@@ -189,7 +191,7 @@ describe("Harness Round 16: Safe Tool Repair, Provider Tool Bindings, Dispatcher
     })
   })
 
-  test("R16-4: capabilityRevealOccurrenceParts pushes role/parentID filter into SQLite for the exact occurrence", async () => {
+  test("R16-4: capability searches retain their occurrence and order in one batch across assistant steps", async () => {
     await using project = await memoryProject("r16-reveal-sql")
     await Instance.provide({
       directory: project.path,
@@ -197,8 +199,9 @@ describe("Harness Round 16: Safe Tool Repair, Provider Tool Bindings, Dispatcher
         const session = await Session.create({ kind: "assistant", title: "R16 Reveal SQL" })
         const sessionID = session.id
         const model = { providerID: "p", modelID: "m" }
-        const turns: { occurrenceID: string; messageID: string }[] = []
-        for (const text of ["Find the source", "Read the source"]) {
+        const turns: { occurrenceID: string; messageIDs: string[] }[] = []
+        for (const count of [1, 8]) {
+          const text = `Find ${count} sources`
           const occurrenceID = Identifier.ascending("message")
           await Session.persistMessage({
             info: {
@@ -206,22 +209,51 @@ describe("Harness Round 16: Safe Tool Repair, Provider Tool Bindings, Dispatcher
             },
             parts: [{ id: Identifier.ascending("part"), sessionID, messageID: occurrenceID, type: "text", text }],
           })
-          const messageID = Identifier.ascending("message")
-          await Session.persistMessage({
-            info: {
-              id: messageID, sessionID, parentID: occurrenceID, role: "assistant", author: "coding", agent: "coding", ...model,
-              path: { cwd: project.path, root: project.path }, cost: 0,
-              tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-              time: { created: Date.now(), completed: Date.now() }, finish: "stop",
-            },
-            parts: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "text", text: `Completed: ${text}` }],
-          })
-          turns.push({ occurrenceID, messageID })
+          const messageIDs: string[] = []
+          for (let index = 0; index < count; index++) {
+            const messageID = Identifier.ascending("message")
+            const now = Date.now()
+            const assistant = await Session.persistMessage({
+              info: {
+                id: messageID, sessionID, parentID: occurrenceID, role: "assistant", author: "coding", agent: "coding", ...model,
+                path: { cwd: project.path, root: project.path }, cost: 0,
+                tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+                time: { created: now },
+              },
+              parts: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "text", text }],
+            })
+            for (const tool of ["read", "capability_search"]) {
+              const query = `source-${count}-${index}`
+              const request = {
+                id: Identifier.ascending("part"), sessionID, messageID, type: "tool", tool, callID: `${tool}-${query}`,
+              } as const
+              const input = tool === "read" ? { filePath: query } : { query }
+              await Session.updatePart({ ...request, state: { status: "running", input, time: { start: now } } })
+              await Session.updatePart({ ...request, state: {
+                status: "completed", input, time: { start: now, end: now + 1 }, output: query, title: tool, metadata: {},
+              } })
+            }
+            if (assistant.info.role !== "assistant") throw new Error("Expected assistant tool step")
+            await Session.updateMessage({ ...assistant.info, time: { created: now, completed: now + 2 }, finish: "tool-calls" })
+            messageIDs.push(messageID)
+          }
+          turns.push({ occurrenceID, messageIDs })
         }
-        for (const { occurrenceID, messageID } of turns) {
-          const parts = await capabilityRevealOccurrenceParts({ sessionID, occurrenceID })
-          expect(parts.map(part => part.messageID)).toEqual([messageID])
+        await Database.awaitEffectIdle(10_000)
+        const counts: number[] = []
+        for (const { occurrenceID, messageIDs } of turns) {
+          using statements = spyOn(Database.Client().$client, "prepare")
+          const parts = capabilityRevealOccurrenceParts({ sessionID, occurrenceID })
+          counts.push(statements.mock.calls.length)
+          expect(parts).toMatchObject(messageIDs.map((messageID, index) => ({
+            messageID, tool: "capability_search", state: { status: "completed", output: `source-${messageIDs.length}-${index}` },
+          })))
+          const history = MessageStore.occurrenceToolParts({ sessionID, inputMessageID: occurrenceID })
+          expect(history.map(part => [part.messageID, part.tool])).toEqual(
+            messageIDs.flatMap(id => [[id, "read"], [id, "capability_search"]]),
+          )
         }
+        expect(counts).toEqual([2, 2])
       },
     })
   })

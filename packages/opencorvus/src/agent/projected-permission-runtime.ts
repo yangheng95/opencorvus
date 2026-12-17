@@ -11,7 +11,6 @@ import { bindInternalStageTool, materializeBoundStageTool } from "@/agent/stage-
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { deriveDispatchStageOccurrenceBindingsFromPayload } from "@/capability/catalog-binding"
 import { harnessGrantedRefs } from "@/capability/harness-projection"
-import { capabilityRevealOccurrenceParts } from "@/capability/reveal-owner"
 import type { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { requireTask } from "@/engine/store"
@@ -28,6 +27,7 @@ import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { Provider } from "@/provider/provider"
 import type { Session } from "@/session"
 import type { Message } from "@/session/message"
+import { MessageStore } from "@/session/message-store"
 import { SessionRuntimeContractStore, type SessionRuntimeContract } from "@/session/runtime-contract"
 import { bindRuntimeToolFactories, createRuntimeToolOwner } from "@/session/runtime-tool-owner"
 
@@ -133,9 +133,9 @@ export async function reconstructProjectedPermissionRuntime(
       occurrenceBinding: stageBindings[0]!,
       projectDirectory,
       toolDirectory: input.session.directory,
-      historyParts: await capabilityRevealOccurrenceParts({
+      historyParts: MessageStore.occurrenceToolParts({
         sessionID: input.session.id,
-        occurrenceID: input.assistant.parentID,
+        inputMessageID: input.assistant.parentID,
       }),
     })
     const persistedStageIDs = [...payload.tools.stageOwned].sort()

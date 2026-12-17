@@ -1216,7 +1216,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     : []
   const receipts = searchEnabled ? readCapabilityRevealReceipts({
     occurrenceID: input.occurrenceID,
-    parts: await capabilityRevealOccurrenceParts({ sessionID: input.session.id, occurrenceID: input.occurrenceID }),
+    parts: capabilityRevealOccurrenceParts({ sessionID: input.session.id, occurrenceID: input.occurrenceID }),
   }) : []
   const currentReveals = receipts
     .flatMap((receipt) => receipt.activated)

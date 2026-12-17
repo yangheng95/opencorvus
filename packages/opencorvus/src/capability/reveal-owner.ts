@@ -1,10 +1,9 @@
 import { asSchema, type Tool as AITool } from "ai"
-import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm"
+import { and, asc, eq, lt, or, sql } from "drizzle-orm"
 import { Database } from "@/storage/db"
 import { Message, Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { MessageTable, ToolPartOutcomeTable, ToolPartRequestTable } from "@/session/session.sql"
-import { projectToolPartInTransaction } from "@/session/tool-part-facts"
 import { EXACT_CAPABILITY_NAME_SCORE, projectCapabilityCatalogSearch } from "./catalog"
 import { CAPABILITY_SEARCH_MAX_ITEMS, CapabilitySearchInput, type CapabilityDescriptor } from "./descriptor"
 import type { LiveCapabilityCatalog } from "./catalog-binding"
@@ -232,47 +231,10 @@ function assertExecutableGrant(
   )
 }
 
-function occurrenceAssistantMessageIDsInTransaction(
-  db: Database.TxOrDb,
-  sessionID: string,
-  occurrenceID: string,
-): string[] {
-  return db
-    .select({ id: MessageTable.id })
-    .from(MessageTable)
-    .where(
-      and(
-        eq(MessageTable.session_id, sessionID),
-        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
-        sql`json_extract(${MessageTable.data}, '$.parentID') = ${occurrenceID}`,
-      ),
-    )
-    .all()
-    .map((row) => row.id)
-}
-
-function transactionParts(db: Database.TxOrDb, sessionID: string, occurrenceID: string): Message.ToolPart[] {
-  const messageIDs = occurrenceAssistantMessageIDsInTransaction(db, sessionID, occurrenceID)
-  if (messageIDs.length === 0) return []
-  return db
-    .select()
-    .from(ToolPartRequestTable)
-    .where(inArray(ToolPartRequestTable.message_id, messageIDs))
-    .all()
-    .flatMap((row) => {
-      const part = projectToolPartInTransaction(db, row)
-      return part ? [part] : []
-    })
-}
-
-export async function capabilityRevealOccurrenceParts(input: {
-  sessionID: string
-  occurrenceID: string
-}): Promise<Message.Part[]> {
-  const messageIDs = Database.use((db) =>
-    occurrenceAssistantMessageIDsInTransaction(db, input.sessionID, input.occurrenceID),
-  )
-  return (await Promise.all(messageIDs.map((messageID) => MessageStore.parts(messageID)))).flat()
+export function capabilityRevealOccurrenceParts(input: { sessionID: string; occurrenceID: string }) {
+  return MessageStore.occurrenceToolParts({
+    sessionID: input.sessionID, inputMessageID: input.occurrenceID, tool: "capability_search",
+  })
 }
 
 /**
@@ -333,17 +295,6 @@ export function persistedPriorSessionRevealedCapabilities(input: {
   })
 }
 
-function toolPartByID(db: Database.TxOrDb, messageID: string, partID: string): Message.ToolPart {
-  const row = db
-    .select()
-    .from(ToolPartRequestTable)
-    .where(and(eq(ToolPartRequestTable.id, partID), eq(ToolPartRequestTable.message_id, messageID)))
-    .get()
-  const part = row ? projectToolPartInTransaction(db, row) : undefined
-  if (!part) throw new CapabilityRevealConflictError(`Capability search ToolPart ${partID} disappeared.`)
-  return part
-}
-
 export function createCapabilityRevealOwner(input: {
   occurrenceID: string
   initialState: CapabilityRevealState
@@ -362,21 +313,14 @@ export function createCapabilityRevealOwner(input: {
       const params = CapabilitySearchInput.parse(rawInput)
       const callID = context.callID?.trim()
       if (!callID) throw new Error("capability_search requires a Provider Tool call identity.")
-      const assistant = await MessageStore.get({ sessionID: context.sessionID, messageID: context.messageID })
-      if (assistant.info.role !== "assistant" || assistant.info.parentID !== occurrenceID) {
-        throw new Error(`Capability search Message ${context.messageID} is outside occurrence ${occurrenceID}.`)
-      }
-      const parts = await capabilityRevealOccurrenceParts({
-        sessionID: context.sessionID,
-        occurrenceID,
+      const parts = Database.readSnapshot(() => {
+        const assistant = MessageStore.info({ sessionID: context.sessionID, messageID: context.messageID })
+        if (assistant.role !== "assistant" || assistant.parentID !== occurrenceID) {
+          throw new Error(`Capability search Message ${context.messageID} is outside occurrence ${occurrenceID}.`)
+        }
+        return capabilityRevealOccurrenceParts({ sessionID: context.sessionID, occurrenceID })
       })
-      const priorCalls = parts.filter(
-        (part): part is Message.ToolPart =>
-          part.type === "tool" &&
-          part.tool === "capability_search" &&
-          part.callID === callID &&
-          part.state.status === "completed",
-      )
+      const priorCalls = parts.filter(part => part.callID === callID && part.state.status === "completed")
       if (priorCalls.length > 1) {
         throw new CorruptCapabilityRevealError(`Capability search call ${callID} has multiple completed receipts.`)
       }
@@ -598,7 +542,9 @@ export function createCapabilityRevealOwner(input: {
         if (!message || messageData?.role !== "assistant" || messageData.parentID !== occurrenceID) {
           throw new CapabilityRevealConflictError(`Capability occurrence ${context.messageID} changed identity.`)
         }
-        const current = toolPartByID(db, context.messageID, context.toolPartID)
+        const currentParts = MessageStore.occurrenceToolParts({ sessionID: context.sessionID, inputMessageID: occurrenceID })
+        const current = currentParts.find(part => part.id === context.toolPartID && part.messageID === context.messageID)
+        if (!current) throw new CapabilityRevealConflictError(`Capability search ToolPart ${context.toolPartID} disappeared.`)
         if (current.tool !== "capability_search" || current.callID !== callID || current.state.status !== "running") {
           throw new CapabilityRevealConflictError(
             `Capability search ${callID} is ${current.state.status}; reveal commit requires its running request.`,
@@ -607,7 +553,6 @@ export function createCapabilityRevealOwner(input: {
         if (canonicalJSONValue(current.state.input) !== canonicalJSONValue(params)) {
           throw new CapabilityRevealConflictError(`Capability search ${callID} input changed before reveal commit.`)
         }
-        const currentParts = transactionParts(db, context.sessionID, occurrenceID)
         const openExecutions = currentParts.filter(
           (part) =>
             part.id !== context.toolPartID &&

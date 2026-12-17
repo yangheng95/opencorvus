@@ -1357,3 +1357,12 @@
 - 复查 R16 文件类型发现三个旧调用缺少第七版的 context，另有绕开正式持久层写入助手的旧测试使用 mode 且缺少作者和真实用户消息。核对 ToolExecutionOptions、Session.persistMessage、Session.beginAssistantReply、MessageTable 和 capabilityRevealOccurrenceParts。补充实际空上下文，用正式消息写入和真实父消息取代两张表的手工构造与强制类型转换，保留原先逐轮核对消息标识。
 
 - 补测两种登记顺序、精确匹配和唯一候选，七次实际本地流式请求逐项收到正确结果或原生 NoSuchToolError。处理器中保留原始 Lookup 名称、item 校验问题和独立 lookup 成功结果。回退过期测试数据构造后，按轮次正式读写、混合校验、空闲重试及工具绑定共 7 项 32 断言。首次类型复核还发现空数组推断为 never，明确实际消息标识结构后四文件零诊断。删除内存夹具已覆盖的重复实例释放。文档、路由、架构、租约、范围差异通过。第 128 轮已在上游。下一轮追查当前轮次工具事实的逐消息与逐请求读取。
+
+## 第一百三十一轮 Recall 与计划，2026-12-18 主循环按轮次批量读取工具事实
+
+- 续用户原要求与 40b25041b。核对 02-data 分表归属、03-control 能力发现、c5aba1477、255d3319f、50da5e4ab。全仓查 capabilityRevealOccurrenceParts、transactionParts、occurrenceAssistantMessageIDsInTransaction、toolPartByID、readCapabilityRevealReceipts、foldCapabilityRevealReceipts、historyParts、messageToolRequests、openToolParts、toolPartByCall 和 projectToolPartsInTransaction。已读 12 月 14 日工具查询与近期快照决策、消息读写、验证工具和回归。message-store.ts 的 toolPartByCall 已有另一项改动准备使用 readSnapshot，审查并保留。无委托。
+- 每步工具装配与能力搜索先选助手编号，再为每条消息开一次读取事务，投影正文及所有工具结果，可能把并发写入前后的状态拼到一起。搜索提交又逐请求读取，当前请求另读一次。搜索与回放只使用 capability_search，提交检查需所有在途工具，权限恢复收集器只消费已完成的工具。R16 仅核对两条文本，未覆盖工具、跨轮次或查询次数。任务、使命、会话及独立工作者复用此读取；同一输入可跨多个助手步骤，重开、权限恢复、并发提交及重试都要以 Session 和输入、请求与结果身份为准，保留不同项目、边界和并发修订校验。
+- 在实际数据库写入同一轮多个助手、文本、不同工具及另一轮，核对请求、进度、结果与真实语句数。若复现，复用消息仓库现有作用域、冲突检测和批量工具投影；搜索和主循环只取搜索工具，权限恢复与提交保留所有相关工具，在同一事务重用当前请求。删除独立逐消息与逐请求读取。测试单次投影、正式搜索、二次提交、跨进程竞争与权限恢复。无配置、数据格式、模型调用方式、用户界面或发布变更。
+
+- BLDpjO 和 ef0Xpy 先被消息完成后追加调用及结束时间必须晚于开始时间的真实契约拒绝。按执行顺序写入，53zhZD 在同会话两轮的 1 步和 8 步分别准备 5 和 33 条语句。复用 1beffe565 新增的 readSnapshot、原会话范围和两表冲突检查，搜索只读本轮搜索记录，提交同一事务读取全部工具并就地核对当前编号，权限恢复读取完整工具历史。删除重复的逐条查询，生产净减 41 行。
+- 两轮复测均为 2 条语句，每份结果按顺序核对。工具事实、真实搜索、并发和跨进程修订 11 项 102 断言，权限、收集器恢复和关停 8 项 30 断言；补测全部工具的原始顺序 1 项 5 断言。五文件类型、文档、路由、架构、租约、差异通过。message-store.ts 同期新增 matching 与 SQL 类型导入属于其他任务，排除。复核第 130 轮名称纠正时发现分支提示按首个匹配常量选取外层结构，下一轮核对共享常量的嵌套分支。

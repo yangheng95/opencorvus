@@ -589,18 +589,32 @@ export namespace MessageStore {
     })
   }
 
-  /** Pending drafts are transient. Only durable requests without outcomes need settlement. */
-  export function openToolParts(input: ToolRequestScope): Message.ToolPart[] {
-    return Database.transaction((db) => {
-      const requests = messageToolRequests(db, input)
-        .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
-        .where(isNull(ToolPartOutcomeTable.id))
+  function orderedToolParts(input: ToolRequestScope, selection: "open" | { tool?: string }) {
+    return Database.readSnapshot(db => {
+      const query = messageToolRequests(db, input)
+      const selected = selection === "open"
+        ? query.leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
+            .where(isNull(ToolPartOutcomeTable.id))
+        : query.where(and(
+            sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+            selection.tool === undefined ? undefined : sql`json_extract(${ToolPartRequestTable.data}, '$.tool') = ${selection.tool}`,
+          ))
+      const requests = selected
         .orderBy(MessageTable.time_created, MessageTable.id, ToolPartRequestTable.time_created, ToolPartRequestTable.id)
         .all().map(uniquePartRow)
       const owners = new Map(requests.map((request) => [request.message_id, input.sessionID]))
       const { parts: projected } = projectToolPartsInTransaction(db, requests, owners)
       return requests.map(row => orderedToolPart(row, projected.get(row.id)))
     })
+  }
+
+  /** Pending drafts are transient. Only durable requests without outcomes need settlement. */
+  export function openToolParts(input: ToolRequestScope): Message.ToolPart[] {
+    return orderedToolParts(input, "open")
+  }
+
+  export function occurrenceToolParts(input: { sessionID: string; inputMessageID: string; tool?: string }) {
+    return orderedToolParts(input, { tool: input.tool })
   }
 
   export const part = fn(
