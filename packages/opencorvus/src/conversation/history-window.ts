@@ -30,7 +30,7 @@ export const ConversationHistoryQuery = z.object({
   return { before, beforeOrderKey: query.before_order_key, limit: query.limit }
 })
 
-export function conversationItemTimestamp(item: any): number {
+function conversationItemTimestamp(item: any): number {
   const value =
     typeof item?.timestamp === "number"
       ? item.timestamp
@@ -40,7 +40,7 @@ export function conversationItemTimestamp(item: any): number {
   return Number.isFinite(value) ? value : 0
 }
 
-export function conversationItemID(item: any): string {
+function conversationItemID(item: any): string {
   return String(item?.info?.id || item?.id || "")
 }
 

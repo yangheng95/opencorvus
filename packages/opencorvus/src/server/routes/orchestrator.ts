@@ -18,8 +18,6 @@ import {
   ConversationHydrationQuery,
   ConversationHistoryQuery,
   compareConversationItems,
-  conversationItemID,
-  conversationItemTimestamp,
   conversationHistoryState,
   conversationHistoryBoundary,
 } from "@/conversation/history-window"
@@ -1065,46 +1063,24 @@ export const EngineRoutes = lazy(() =>
       validator("param", z.object({ taskID: Task.shape.id, sessionID: z.string().min(1) })),
       async (c) => {
         const { taskID, sessionID } = c.req.valid("param")
-        requireTask(taskID)
+        const task = requireTask(taskID)
         const rewindCursor = taskRewindCursor(taskID)
         const cursors = c.req.valid("query")
         const afterLiveSequence = Math.max(0, Number.parseInt(cursors.after_live_sequence ?? "0", 10) || 0)
         const afterLiveEpoch = Math.max(0, Number.parseInt(cursors.after_live_epoch ?? "0", 10) || 0)
-        const liveEpoch = ProtocolStore.currentTaskLiveEpoch()
-        const lastLiveSequence = ProtocolStore.currentTaskLiveSequence(taskID)
-        if (cursors.after_live_sequence !== undefined) {
-          const replay =
-            cursors.after_live_epoch === undefined || afterLiveSequence > lastLiveSequence
-              ? { expired: true as const }
-              : ProtocolStore.listTaskLiveEventsAfter(taskID, afterLiveSequence, { liveEpoch: afterLiveEpoch })
-          if (replay.expired) {
-            const transcript = await loadTaskSessionTranscript(taskID, sessionID, { scope: "task" })
-            const sessionTranscript = transcript.filter((item) => {
-              if (rewindCursor == null) return true
-              const created = typeof item?.info?.time?.created === "number" ? item.info.time.created : undefined
-              return created == null || created <= rewindCursor
-            })
-            const sessionEvents = conversationSessionEvents(taskID, sessionID, { rewindCursor })
-            return c.json({
-              transcript: projectConversationTransportTranscript(sessionTranscript),
-              removedMessageIDs: [],
-              lastLiveSequence,
-              liveEpoch,
-              transcriptMode: "snapshot",
-              events: sessionEvents,
-              view: projectConversationView({
-                transcript: sessionTranscript,
-                ledgerSessions: listTaskConversationAgentSessions(taskID),
-              }),
-              history: {
-                oldestTimestamp: sessionTranscript[0] ? conversationItemTimestamp(sessionTranscript[0]) : null,
-                oldestOrderKey: sessionTranscript[0]?.info?.orderKey ?? null,
-                oldestMessageID: sessionTranscript[0] ? conversationItemID(sessionTranscript[0]) || null : null,
-                hasMore: false,
-                limit: Math.max(1, sessionTranscript.length),
-              },
-            })
-          }
+        // Rewinding changes membership without producing live Message events.
+        // A historical snapshot has no live cursor to resume after a clear.
+        const liveEpoch = rewindCursor == null ? ProtocolStore.currentTaskLiveEpoch() : 0
+        const lastLiveSequence = rewindCursor == null ? ProtocolStore.currentTaskLiveSequence(taskID) : 0
+        const replay = rewindCursor == null && cursors.after_live_sequence !== undefined &&
+          cursors.after_live_epoch !== undefined && afterLiveSequence <= lastLiveSequence
+          ? ProtocolStore.listTaskLiveEventsAfter(taskID, afterLiveSequence, { liveEpoch: afterLiveEpoch })
+          : undefined
+        const delta = replay && !replay.expired
+        let transcript: Awaited<ReturnType<typeof loadTaskSessionTranscript>>
+        let removedMessageIDs: string[] = []
+        if (delta) {
+          if (!task.session_id) throw new Error(`task conversation ${taskID} missing root session`)
           const changedMessageIDs = new Set<string>()
           for (const event of replay.events) {
             const payload = event.payload && typeof event.payload === "object" ? event.payload : {}
@@ -1129,54 +1105,21 @@ export const EngineRoutes = lazy(() =>
             sessionID,
             messageIDs: [...changedMessageIDs],
           })
-          const rootSessionID = taskSession(taskID)
-          if (!rootSessionID) throw new Error(`task conversation ${taskID} missing root session`)
-          const transcript = changed.map((message) => projectPersistedTaskMessage(message, taskID))
-          const retainedMessageIDs = new Set(transcript.map((message) => message.info.id))
-          return c.json({
-            transcript: projectConversationTransportTranscript(transcript),
-            removedMessageIDs: [...changedMessageIDs].filter((messageID) => !retainedMessageIDs.has(messageID)),
-            lastLiveSequence,
-            liveEpoch,
-            transcriptMode: "delta",
-            events: [],
-            view: projectConversationView({
-              transcript,
-              ledgerSessions: listTaskConversationAgentSessions(taskID),
-            }),
-            history: {
-              oldestTimestamp: null,
-              oldestOrderKey: null,
-              oldestMessageID: null,
-              hasMore: false,
-              limit: Math.max(1, transcript.length),
-            },
-          })
+          transcript = changed.map((message) => projectPersistedTaskMessage(message, taskID))
+          for (const message of changed) changedMessageIDs.delete(message.info.id)
+          removedMessageIDs = [...changedMessageIDs]
+        } else {
+          transcript = await loadTaskSessionTranscript(taskID, sessionID, rewindCursor)
         }
-        const transcript = await loadTaskSessionTranscript(taskID, sessionID, { scope: "task" })
-        const sessionTranscript = transcript.filter((item) => {
-          if (rewindCursor == null) return true
-          const created = typeof item?.info?.time?.created === "number" ? item.info.time.created : undefined
-          return created == null || created <= rewindCursor
-        })
-        const sessionEvents = conversationSessionEvents(taskID, sessionID, { rewindCursor })
-        const agentSessions = listTaskConversationAgentSessions(taskID)
-        const oldestTimestamp = sessionTranscript.length > 0 ? conversationItemTimestamp(sessionTranscript[0]) : null
         return c.json({
-          transcript: projectConversationTransportTranscript(sessionTranscript),
-          removedMessageIDs: [],
+          transcript: projectConversationTransportTranscript(transcript),
+          removedMessageIDs,
           lastLiveSequence,
           liveEpoch,
-          transcriptMode: "snapshot",
-          events: sessionEvents,
-          view: projectConversationView({ transcript: sessionTranscript, ledgerSessions: agentSessions }),
-          history: {
-            oldestTimestamp: oldestTimestamp ?? sessionEvents[0]?.timestamp ?? null,
-            oldestOrderKey: sessionTranscript[0]?.info?.orderKey ?? sessionEvents[0]?.orderKey ?? null,
-            oldestMessageID: sessionTranscript[0] ? conversationItemID(sessionTranscript[0]) || null : null,
-            hasMore: false,
-            limit: Math.max(1, sessionTranscript.length),
-          },
+          transcriptMode: delta ? "delta" : "snapshot",
+          events: delta ? [] : conversationSessionEvents(taskID, sessionID, { rewindCursor }),
+          view: projectConversationView({ transcript, ledgerSessions: listTaskConversationAgentSessions(taskID) }),
+          history: conversationHistoryBoundary(delta ? null : transcript[0], false, Math.max(1, transcript.length)),
         })
       },
     )
@@ -2004,14 +1947,10 @@ async function taskSessionIDs(taskID: string, input: { scope?: TaskTranscriptSco
   return { task, rootSessionID, sessionIDs }
 }
 
-async function loadTaskSessionTranscript(
-  taskID: string,
-  sessionID: string,
-  input: { scope?: TaskTranscriptScope } = {},
-) {
-  const { rootSessionID, sessionIDs } = await taskSessionIDs(taskID, { scope: input.scope })
-  if (!rootSessionID || !sessionIDs.includes(sessionID)) return []
-  const messages = await Session.messages({ sessionID })
+async function loadTaskSessionTranscript(taskID: string, sessionID: string, beforeOrAt: number | null) {
+  const { sessionIDs } = await taskSessionIDs(taskID, { scope: "task" })
+  if (!sessionIDs.includes(sessionID)) return []
+  const messages = await Session.messages({ sessionID, beforeOrAt })
   return messages.map((message) => projectPersistedTaskMessage(message, taskID))
 }
 

@@ -22,7 +22,7 @@ afterEach(async () => {
 describe("Task rewind fact projection", () => {
   test.each(["orchestrator", "assistant"] as const)("a reopened Task pages from the rewind anchor before a full %s tail", async kind => {
     await using project = await memoryProject("rewind-history-cut")
-    const { taskID, sessionID, ids } = await Instance.provide({
+    const { taskID, sessionID, later, ids } = await Instance.provide({
       directory: project.path,
       fn: async () => {
         const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Rewind history" })
@@ -45,7 +45,7 @@ describe("Task rewind fact projection", () => {
           })
           ids.push(id)
         }
-        return { taskID, sessionID, ids }
+        return { taskID, sessionID, later, ids }
       },
     })
     const headers = { "x-opencorvus-directory": project.path, "content-type": "application/json" }
@@ -66,8 +66,20 @@ describe("Task rewind fact projection", () => {
       })
       expect(messageIDs(await request(`conversation/history?${previous}`))).toEqual(ids.slice(0, 8))
     }
+    const child = `conversation/session/${later}`
+    const resume = (page: { liveEpoch: number; lastLiveSequence: number }) =>
+      request(`${child}?after_live_epoch=${page.liveEpoch}&after_live_sequence=${page.lastLiveSequence}`)
+    const full = await request(child)
+    const all = kind === "assistant" ? ids.slice(5) : ids
+    expect(messageIDs(full)).toEqual(all)
     const rewind = await request("rewind", { anchor: { kind: "message", sessionID, messageID: ids[4] } })
     expect(rewind).toMatchObject({ taskID, anchorKind: "message", rewindCount: 1 })
+    const cut = await resume(full)
+    expect(cut).toMatchObject({ transcriptMode: "snapshot", liveEpoch: 0, lastLiveSequence: 0 })
+    const atAnchor = kind === "assistant" ? [] : ids.slice(0, 5)
+    expect(messageIDs(cut)).toEqual(atAnchor)
+    expect(cut.history).toMatchObject({ hasMore: false, oldestMessageID: atAnchor[0] ?? null })
+    expect(messageIDs(await resume(cut))).toEqual(atAnchor)
     await Database.awaitEffectIdle(10_000)
     await Instance.disposeAll()
     Server.resetProjectRoutesAppForTest()
@@ -106,6 +118,10 @@ describe("Task rewind fact projection", () => {
       }
     }
     expect(await request("rewind/clear", {})).toBe(true)
+    const reopened = await resume(cut)
+    expect(reopened.transcriptMode).toBe("snapshot")
+    expect(messageIDs(reopened)).toEqual(all)
+    expect(await resume(reopened)).toMatchObject({ transcriptMode: "delta", transcript: [] })
     const restored = await request("conversation?tail_limit=2")
     const expected = kind === "assistant" ? [...ids.slice(3, 5), ...ids.slice(-2)] : ids.slice(-2)
     expect(messageIDs(restored)).toEqual(expected)

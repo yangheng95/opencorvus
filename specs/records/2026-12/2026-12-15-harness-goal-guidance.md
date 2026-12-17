@@ -1330,3 +1330,17 @@
 - 聚焦类型检查发现测试原有四处把写入返回的消息和部件联合类型直接当成助手、工具或文本，以及新增键断言未处理可选类型。用实际类型收窄后合并到原有输出断言，精确比对工具及文本的写入键，3 文件类型零诊断，单跑工具事实 47 断言再次通过。
 
 - 正式回归 bun test --timeout 180000 ./test/tool-part-fact-storage.test.ts ./test/session/execution-actor-identity.test.ts ./test/mission-caller-receipt-identity.test.ts ./test/mission-message-origin-projection.test.ts ./test/task-message-atomic-acceptance.test.ts ./test/task-rewind-fact.test.ts ./test/session/message-store-conversation-activity.test.ts ./test/server/session-conversation-history.test.ts，38 项 280 断言，312.72 秒通过。覆盖任务原子输入与附件、使命收件、两个项目、回退、关闭重开、委派身份、工具和空白混排。路由首跑命中并行改动中的 evaluateVisual 导出差异，等待其定义与引用一致后按原命令重跑，37 个路由文件、390 项操作文档、20 篇架构索引及范围差异通过。复核另见子会话初读、过期快照和实时增量对回退的处理分歧，下轮先追消息可见性，再核查历史事件加载量。
+
+## 第一百二十七轮 Recall 与方案，子会话回退与刷新
+
+- 续总 Recall，用户要求修实际执行缺陷、轻量等价、持续验证，不做演示。125、126 轮为 4b3b5876f、a601da445，已获取主线并核对待推送集合，前述使命提交已经在上游，其并行后续修复继续关注。重读 03-control、07-panel-reactivity、123、125、126 轮、回退事实、跨项目实时观察、任务输入移动和窗口保留测试。全仓查 loadTaskSessionTranscript、after_live_epoch、after_live_sequence、lastLiveSequence、listTaskLiveEventsAfter、retireTaskLiveReplay、taskRewindCursor、TaskRewound、清除各调用方、Session.messages、MessageStore.stream、subagent-conversation 和调用方。无委托。
+- 子会话首次读取和游标失效时分别遍历完整消息、投影再过滤，两份快照对仅有事件时的历史边界不一。有效增量只看变更编号，既不查询回退也不能移除客户端已加载但没有再更新的消息。回退和清除是持久 task.rewound 事件，不等于进程内的消息更新。客户端拿上页游标续读，快照替换成员，增量只合并变更。因而即使增量为空，也可能继续显示回退后的内容，或清除后缺失恢复的消息。仅过滤已变更消息不能收敛。普通会话与使命独立读口不使用此任务游标，使命接回、操作员输入和显式清除共用持久清除入口；跨进程、重开、终态、两项目与同一轮次重放都必须由当前可见性决定。
+- 用真任务、两个会话和 88 条消息，保留回退前的游标重读，验证锚点、完全位于锚点之后的委派会话、相同位置重复请求、显式清除和恢复后的再次增量。若复现，历史窗口不参与当前实时增量，沿用协议中无实时轮次的零值标明历史快照，清除后旧游标进入同一快照重取。保留正常实时序号与进程轮次，不生成事件、影子状态或第二套版本号。合并重复快照，按时间上界在存储查询过滤后读取部件并投影压缩回执，空白历史沿用持久消息边界。检查接口、文档、类型、任务重放、委派、项目隔离和压缩流。风险是持续回退下重复快照的读取成本、重放窗口过期、消息移动及清除漏恢复。不改数据格式、执行调度、产品界面或发布。
+
+- 同一进程真实回退，读前实时轮次 1797523013942、序号 0。编排会话已见 88 条，委派会话已见 83 条。以各自游标续读均返回相同游标和零条增量，两个快照断言均失败；按实际合并契约客户端会保留 88 和 83 条，预期为 5 和 0 条。全仓核对两个时间与编号辅助函数在合并路径后仅供 history-window 内部调用，去掉多余导出。
+
+- 真实回退两类快照和清除后第一次、第二次续读均已通过。复审仍有两份独立响应组装，增量按查到的消息新建集合，再从旧集合反查删除，另按任务编号重复查询入口 requireTask 已返回的根会话。已核对 taskSession 与该入口均读取 engine_task.session_id，增量只需要当前任务的根归属校验。合并响应并直接在原变更集合移除仍存在的编号，继续验证移动、删除、过期、重放与空历史。
+
+- 合并响应后运行 bun test --timeout 180000 ./test/task-rewind-fact.test.ts ./test/inspect-task-live-observation.test.ts ./test/orchestrator-mission-root-message-read.test.ts ./test/task-live-replay-retention.test.ts，13 项 107 断言通过，137.43 秒。两种回退快照各为前五条和空，跨库重开并清除后恢复全部 88 条、83 条，再次续读进入增量。终态退休后接回、移动和删除、活跃推理、跨项目、待处理工具和真实过期重放通过。5 个后端文件类型检查零诊断，37 个路由文件、390 项文档、20 篇架构与范围通过。生产代码净减 60 行。已核对并行使命修复 945e6096a，原关闭与重启扩展路径等 27 项 160 断言通过。
+
+- 改完存储与快照后启动的上述四文件加 compaction-user-chronology 共 43 项 288 断言，332.54 秒通过。覆盖压缩时队列、后续输入、停止前后接回、重开收件、跨项目与同毫秒排序。合并返回对象之后再次跑了上述四文件，两个组有重叠。回退期间每次请求读取截至锚点的完整可见会话；后续跟进事件选择成本。

@@ -445,15 +445,15 @@ export namespace MessageStore {
     })
   }
 
-  export const stream = fn(Identifier.schema("session"), async function* (sessionID): AsyncGenerator<Message.WithParts> {
-    const size = 50
+  export async function* stream(sessionID: string, beforeOrAt?: number | null): AsyncGenerator<Message.WithParts> {
+    const id = Identifier.schema("session").parse(sessionID)
     let cursor: MessagePosition | undefined
     do {
-      const page = readPage([sessionID], size, cursor)
+      const page = readPage([id], 50, cursor, beforeOrAt)
       yield* page.messages
       cursor = page.cursor
     } while (cursor)
-  })
+  }
 
   export const pageAcrossSessions = fn(
     z.object({

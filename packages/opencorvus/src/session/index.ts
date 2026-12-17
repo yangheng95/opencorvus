@@ -1593,11 +1593,12 @@ export namespace Session {
     z.object({
       sessionID: Identifier.schema("session"),
       limit: z.number().int().positive().optional(),
+      beforeOrAt: z.number().int().nonnegative().nullish(),
     }),
-    async ({ sessionID, limit }) => {
+    async ({ sessionID, limit, beforeOrAt }) => {
       const messages = limit === undefined
-        ? (await Array.fromAsync(MessageStore.stream(sessionID))).reverse()
-        : (await MessageStore.pageAcrossSessions({ sessionIDs: [sessionID], limit })).messages
+        ? (await Array.fromAsync(MessageStore.stream(sessionID, beforeOrAt))).reverse()
+        : (await MessageStore.pageAcrossSessions({ sessionIDs: [sessionID], limit, beforeOrAt })).messages
       return SessionObservationMicroCompactor.projectLatchedReceipts(sessionID, messages)
     },
   )
