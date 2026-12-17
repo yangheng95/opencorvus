@@ -58,7 +58,7 @@ import {
   currentControlLeaseInTransaction,
   renewControlLeaseInTransaction,
 } from "./control-lease"
-import { exactDueTaskWaitForIngressInTransaction, supersedeCurrentTaskWaitsForIngressInTransaction } from "./task-wait"
+import { exactDueTaskWaitForIngressInTransaction, settleTaskWaitsForIngressInTransaction } from "./task-wait"
 import {
   taskRootIngressDispositionInTransaction,
   taskRootIngressReconciliationPageInTransaction,
@@ -267,13 +267,7 @@ export function acceptTaskRootIngressInTransaction(
     })
     .returning()
     .get()
-  supersedeCurrentTaskWaitsForIngressInTransaction(db, {
-    taskID: accepted.task_id,
-    executionEpoch: accepted.execution_epoch,
-    ingressID: accepted.id,
-    ...(dueWaitID ? { exceptWaitID: dueWaitID } : {}),
-    now: input.now,
-  })
+  settleTaskWaitsForIngressInTransaction(db, accepted, dueWaitID)
   return accepted
 }
 

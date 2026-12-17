@@ -415,6 +415,18 @@ describe("native Task wait occurrence", () => {
         }
         expect(rejected).toBeInstanceOf(TaskWaitIngressLineageError)
         expect(rejected).toMatchObject({ code: "malformed_due_identity", waitID: wait.id })
+        const due = {
+          taskID: task.taskID,
+          event: { note: "Explicitly dispatched deadline", taskWaitWake: { jobID: wait.id, fireID: wait.id, dueAt: wait.dueAt } },
+        }
+        const interrupted = new Error("Delivery interrupted after acceptance")
+        await expect(dispatchTaskLoop({ ...due, beforeAcceptedWake() { throw interrupted } })).rejects.toBe(interrupted)
+        const accepted = Database.use(db => db.select().from(EngineTaskRootIngressTable)
+          .where(eq(EngineTaskRootIngressTable.source_id, wait.id)).get()!)
+        expect(listTaskWaits(task.taskID)).toMatchObject([{
+          id: wait.id, status: "due_ingress_accepted", ingressID: accepted.id,
+        }])
+        expect(await dispatchTaskLoop(due)).toBe("accepted")
         await reconcileTaskControlPlane(task.taskID)
         await waitForIngressDeliveryHooksForTest()
         const settlements = Database.use((db) =>
@@ -453,8 +465,8 @@ describe("native Task wait occurrence", () => {
           reason: "epoch one only",
           occurrence,
         })
-        Database.immediateTransaction(() => {
-          const stopReq = EngineProtocol.emitInTransaction(
+        const stopReq = Database.immediateTransaction(() =>
+          EngineProtocol.emitInTransaction(
             Event.TaskStopRequested,
             {
               taskID: task.taskID,
@@ -466,7 +478,17 @@ describe("native Task wait occurrence", () => {
               summary: "Stop requested: stop wave one",
             },
             { source: "task.cancel", correlationID: "wait-stop-1", emittedAt: Date.now() },
-          )
+          ),
+        )
+        await Bun.sleep(Math.max(0, wait.dueAt - Date.now() + 1))
+        const dispatch = () => dispatchTaskLoop({
+          taskID: task.taskID,
+          event: { taskWaitWake: { jobID: wait.id, fireID: wait.id, dueAt: wait.dueAt } },
+          beforeAcceptedWake() { throw new Error("Unexpected acceptance of a stopped deadline") },
+        })
+        const stopped = { name: "TaskWaitIngressLineageError", code: "stopped_wait", waitID: wait.id }
+        await expect(dispatch()).rejects.toMatchObject(stopped)
+        Database.immediateTransaction(() => {
           EngineProtocol.emitInTransaction(
             Event.TaskStopSettled,
             {
@@ -484,6 +506,7 @@ describe("native Task wait occurrence", () => {
             },
           )
         })
+        await expect(dispatch()).rejects.toMatchObject(stopped)
         expect(listTaskWaits(task.taskID)).toMatchObject([
           { id: wait.id, executionEpoch: 1, status: "terminal_inapplicable" },
         ])

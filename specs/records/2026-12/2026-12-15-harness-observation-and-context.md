@@ -1556,3 +1556,18 @@
 - 8RpY5N 正式历史中最早两项已经 due，截止 1797488171376。模型基线只含 enabled、固定失败计数和重复时间等信息，与实际等待状态不一致。在原查询上取第六项作为截断依据，投影复用 TaskWaitProjection 的必要字段，文本从同一组事实直接生成。
 
 - Task 真实历史、首次模型基线、旧基线应用增量后的恢复和任务文本 1 项 9 断言，到期接收、更新输入、错配、重开、外层回放和 Session 事务接收 6 项 17 断言，共 7 项 26 断言通过。收窄期望状态后原用例再次 9 断言通过，两文件类型诊断为零，生产净减 42 行。文档、架构索引、路由和范围差异通过。上次较早编号推送遇到并发更新，重新合并确认 932b42afd 已包含至第 124 轮。横查发现显式 dispatchTaskLoop 到期事件与自动到期的结算写入位置不同，优先验证这一正确性风险后再处理读放大。
+
+## 第 127 轮　任务到期唤醒与接收同事务结算
+
+### Recall
+
+- 承接第 126 轮的共同调度审计。读 03-control、02-data、task-control-plane 的等待和停止、9c4f592ca，task-root-ingress-delivery、task-root-fact-store、task-wait、task-stop-fence、orchestrator-event、scheduler/tool-occurrence、engine.sql、storage/ddl 的注册及结算约束、wait 工具、持续目标、task-wait-fire-identity 与 task-wait-current-prompt。全仓搜索 taskWaitWake、waitJobID、dispatchTaskLoop、persistTaskRootIngressInTransaction、acceptTaskRootIngressInTransaction、exactDueTaskWaitForIngressInTransaction、settleTaskWaitForIngressInTransaction、supersedeCurrentTaskWaitsForIngressInTransaction、到期与下一唤醒读取。无委托。
+- 自动调度在调用通用接收器之后另写到期结算。显式事件走同一通用接收器，只跳过精确登记的覆盖，直到下一轮调度才尝试补写。若在提交后、通知前中断，甚至用不同说明重建同一身份，可能留下已接收但仍显示到期的等待。精确事件验证还只看登记、期限和结算，不看停止，可能重新激活已停止的轮次。旧错配测试只向显式入口提交错误身份。
+- 横查所有生产入口。Task 直接、显式派发、项目重扫和下一截止点按登记及执行轮次定位；任务消息、使命修复、基础设施、生命周期与普通接收统一覆盖其他登记，重放必须返回已存接收，自动长目标只观察等待。用户停止及停止结算覆盖按创建输入的执行轮次和序号计算，新输入同 epoch 也有独立后续序号。Task 删除与 Project 清理走原状态和级联。Mission 和 Session 单次延迟走 Automation 和助手接收事务，保留其竞态、恢复与停止回归。
+- 先在显式入口的真实提交后回调内读取登记、接收和结算，在停止波中和停止后提交精确到期事件，分别核查异常、重放和恢复。若复现，将到期和其他等待的结算统一由接收事务完成，拒绝停止所覆盖的唤醒。保留已有身份重放、错误优先级、迟到登记遇更新输入立即覆盖及现有数据库约束。不改 schema、历史迁移、权限或外部发布。
+
+- N0ox7J 使用正式 dispatchTaskLoop 中断在提交与唤醒之间，art_hrh3TfZK1yjdkwfifhFt 已入库，等待仍为 due。另一条 atm_hbNsQdB5wViq86WUoMrJ 在停止请求后越过了接收边界。把当前 Task 与同轮未结算等待按一条 INSERT SELECT 写入结果，精确到期项记为 due_ingress_accepted，其余按原规则 superseded。数据库触发器继续校验接收、顺序、时间与具体身份。迟到创建等待只对刚插入的登记绑定最早后继输入，去掉已知记录的重复查询。停止中及已覆盖的登记返回 stopped_wait。旧库可能已有孤立接收，下一轮单独验证其恢复，保留历史接收载荷一致性检查。
+
+- 第一版 7 项原生等待、1 项提示回归均通过。工程类型在 Drizzle 的 insert.select 构造器发现选择类型重载不匹配。复核本地声明，使用数据库现有参数化语句显式列出四个结算字段，避免对输入构造器做类型断言，重跑相同验收。
+
+- 最终版正式等待检查 13 项 42 断言，含显式中断和精确重放、自动接收、重开、停止、项目清理、并发与独立会话延迟；当前编排提示 1 项 9 断言。共 14 项 51 断言通过。四文件类型、文档、路由、架构和差异通过，生产净减 73 行。已归档的旧事件不会由此修订自动获得过往结算，接续核查历史修复。

@@ -1,5 +1,5 @@
 import { Identifier } from "@/id/id"
-import { Database, and, asc, eq, gt, isNull, lte } from "@/storage/db"
+import { Database, and, asc, eq, gt, isNull, lte, sql } from "@/storage/db"
 import { MessageTable } from "@/session/session.sql"
 import {
   assertScheduledToolOccurrenceInTransaction,
@@ -29,7 +29,7 @@ export class TaskWaitIngressLineageError extends Error {
 
   constructor(
     message: string,
-    readonly code: "malformed_due_identity" | "unknown_due_wait" | "not_due" | "already_settled",
+    readonly code: "malformed_due_identity" | "unknown_due_wait" | "not_due" | "already_settled" | "stopped_wait",
     readonly waitID?: string,
   ) {
     super(message)
@@ -132,7 +132,7 @@ export function createTaskWait(input: {
       throw new Error(`Task wait Tool occurrence ${input.occurrence.toolPartID} lost its exact Task-root frontier`)
     }
     const id = Identifier.deterministic("automation", `task-wait-v1\0${input.occurrence.toolPartID}`)
-    db.insert(EngineTaskWaitRegistrationTable)
+    const row = db.insert(EngineTaskWaitRegistrationTable)
       .values({
         id,
         task_id: input.taskID,
@@ -146,12 +146,8 @@ export function createTaskWait(input: {
         input_digest: digest,
         time_created: now,
       })
-      .run()
-    const row = db
-      .select()
-      .from(EngineTaskWaitRegistrationTable)
-      .where(eq(EngineTaskWaitRegistrationTable.id, id))
-      .get()!
+      .returning()
+      .get()
     const newerIngress = db
       .select()
       .from(EngineTaskRootIngressTable)
@@ -165,12 +161,12 @@ export function createTaskWait(input: {
       .orderBy(asc(EngineTaskRootIngressTable.sequence), asc(EngineTaskRootIngressTable.id))
       .get()
     if (newerIngress) {
-      settleTaskWaitForIngressInTransaction(db, {
-        waitID: row.id,
-        ingressID: newerIngress.id,
+      db.insert(EngineTaskWaitSettlementTable).values({
+        wait_id: row.id,
+        ingress_id: newerIngress.id,
         disposition: "superseded",
-        now,
-      })
+        time_created: now,
+      }).run()
     }
     return projectTaskWaitInTransaction(db, row, now)
   })
@@ -375,6 +371,9 @@ export function exactDueTaskWaitForIngressInTransaction(
   if (settlement) {
     throw new TaskWaitIngressLineageError(`Task wait wake ${jobID} is already settled`, "already_settled", jobID)
   }
+  if (isTaskStoppingInTransaction(db, input.taskID) || taskWaitCoveredByStopInTransaction(db, wait)) {
+    throw new TaskWaitIngressLineageError(`Task wait wake ${jobID} is stopped`, "stopped_wait", jobID)
+  }
   return jobID
 }
 
@@ -402,77 +401,23 @@ export function nextTaskWaitDueAtInTransaction(
   return rows.find(({ registration }) => !taskWaitCoveredByStopInTransaction(db, registration))?.registration.due_at
 }
 
-export function settleTaskWaitForIngressInTransaction(
+/** Every new ingress consumes the outstanding waits of its own epoch in the acceptance transaction. */
+export function settleTaskWaitsForIngressInTransaction(
   db: Database.TxOrDb,
-  input: {
-    waitID: string
-    ingressID: string
-    disposition: "due_ingress_accepted" | "superseded"
-    now: number
-  },
+  ingress: typeof EngineTaskRootIngressTable.$inferSelect,
+  dueWaitID: string | undefined,
 ): void {
-  const wait = db
-    .select()
-    .from(EngineTaskWaitRegistrationTable)
-    .where(eq(EngineTaskWaitRegistrationTable.id, input.waitID))
-    .get()
-  const ingress = db
-    .select()
-    .from(EngineTaskRootIngressTable)
-    .where(eq(EngineTaskRootIngressTable.id, input.ingressID))
-    .get()
-  if (!wait || !ingress || wait.task_id !== ingress.task_id || wait.execution_epoch !== ingress.execution_epoch) {
-    throw new Error(`Task wait ${input.waitID} cannot settle against unrelated ingress ${input.ingressID}`)
-  }
-  const existing = db
-    .select()
-    .from(EngineTaskWaitSettlementTable)
-    .where(eq(EngineTaskWaitSettlementTable.wait_id, input.waitID))
-    .get()
-  if (existing) {
-    if (existing.ingress_id !== input.ingressID || existing.disposition !== input.disposition) {
-      throw new Error(`Task wait ${input.waitID} already has a conflicting settlement`)
-    }
-    return
-  }
-  db.insert(EngineTaskWaitSettlementTable)
-    .values({
-      wait_id: input.waitID,
-      ingress_id: input.ingressID,
-      disposition: input.disposition,
-      time_created: input.now,
-    })
-    .run()
-}
-
-export function supersedeCurrentTaskWaitsForIngressInTransaction(
-  db: Database.TxOrDb,
-  input: { taskID: string; executionEpoch: number; ingressID: string; exceptWaitID?: string; now: number },
-): string[] {
-  const rows = db
-    .select({ registration: EngineTaskWaitRegistrationTable })
-    .from(EngineTaskWaitRegistrationTable)
-    .leftJoin(
-      EngineTaskWaitSettlementTable,
-      eq(EngineTaskWaitSettlementTable.wait_id, EngineTaskWaitRegistrationTable.id),
-    )
-    .where(
-      and(
-        eq(EngineTaskWaitRegistrationTable.task_id, input.taskID),
-        eq(EngineTaskWaitRegistrationTable.execution_epoch, input.executionEpoch),
-        isNull(EngineTaskWaitSettlementTable.wait_id),
-      ),
-    )
-    .all()
-    .map((row) => row.registration)
-    .filter((row) => row.id !== input.exceptWaitID)
-  for (const row of rows) {
-    settleTaskWaitForIngressInTransaction(db, {
-      waitID: row.id,
-      ingressID: input.ingressID,
-      disposition: "superseded",
-      now: input.now,
-    })
-  }
-  return rows.map((row) => row.id)
+  const wait = EngineTaskWaitRegistrationTable
+  const settlement = EngineTaskWaitSettlementTable
+  db.run(sql`
+    INSERT INTO ${settlement} (wait_id, ingress_id, disposition, time_created)
+    SELECT ${wait.id}, ${ingress.id},
+           CASE WHEN ${wait.id} = ${dueWaitID ?? null} THEN 'due_ingress_accepted' ELSE 'superseded' END,
+           ${ingress.time_accepted}
+    FROM ${wait}
+    LEFT JOIN ${settlement} ON ${settlement.wait_id} = ${wait.id}
+    WHERE ${wait.task_id} = ${ingress.task_id}
+      AND ${wait.execution_epoch} = ${ingress.execution_epoch}
+      AND ${settlement.wait_id} IS NULL
+  `)
 }

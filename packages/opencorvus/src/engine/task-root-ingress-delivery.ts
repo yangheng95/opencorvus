@@ -146,7 +146,6 @@ import {
 import {
   dueTaskWaitsInTransaction,
   nextTaskWaitDueAtInTransaction,
-  settleTaskWaitForIngressInTransaction,
 } from "./task-wait"
 import {
   recordTaskRootIngressDispositionInTransaction,
@@ -332,27 +331,16 @@ function materializeDueTaskWaitInTransaction(
     now: input.now,
   })[0]
   if (!wait) return undefined
-  // A Task wait is already the immutable logical occurrence. Reusing that
-  // identity for its one due Fire avoids a second derivation that SQLite could
-  // not independently validate at the settlement boundary.
-  const fireID = wait.id
-  const ingressID = persistTaskRootIngressInTransaction(
+  return persistTaskRootIngressInTransaction(
     db,
     input.task,
     {
       note: `Task wait ${wait.id} became due`,
-      taskWaitWake: { jobID: wait.id, fireID, dueAt: wait.due_at },
+      taskWaitWake: { jobID: wait.id, fireID: wait.id, dueAt: wait.due_at },
     },
     { waitJobID: wait.id },
     input.now,
   )
-  settleTaskWaitForIngressInTransaction(db, {
-    waitID: wait.id,
-    ingressID,
-    disposition: "due_ingress_accepted",
-    now: input.now,
-  })
-  return ingressID
 }
 
 export function persistCoordinationIngressInTransaction(
