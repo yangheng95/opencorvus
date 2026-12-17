@@ -6,6 +6,7 @@ import { PlatformCapabilitySetRegistry } from "../../src/agent/platform-capabili
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
 import { AgentToolPool } from "../../src/agent/tool-pool-contract"
+import { encodeVisualDiff, evaluateVisual } from "../../src/browser-preview/visual/evaluate"
 import { Config } from "../../src/config/config"
 import { ConversationCapability } from "../../src/conversation/capability"
 import { resolveSessionExecutionAuthority } from "../../src/engine/task-session-lineage"
@@ -106,6 +107,24 @@ afterEach(async () => {
 })
 
 describe("builtin:vision-toolkit and flagship built-in skills", () => {
+  test("the comparison API accepts complete four-channel samples and encodes a reusable heatmap", async () => {
+    const originalImage = { width: 4, height: 3, data: Buffer.alloc(48, 255) }
+    const renderedImage = { width: 2, height: 2, data: Buffer.alloc(16, 255) }
+    const report = await evaluateVisual({ originalImage, renderedImage })
+    expect(report).toMatchObject({
+      dimensionsMatch: false, comparisonDimensions: { width: 4, height: 3 }, totalPixels: 12, ssimScore: 1,
+    })
+    const encoded = await encodeVisualDiff(report.diffImage)
+    expect(await getSharp()(encoded).metadata()).toMatchObject({ width: 4, height: 3, format: "png", channels: 4 })
+    await expect(evaluateVisual({ originalImage, renderedImage: { ...renderedImage, data: Buffer.alloc(12) } }))
+      .rejects.toMatchObject({ name: "VisualEvaluateError", data: { reason: expect.stringContaining("four channels") } })
+    await expect(evaluateVisual({ originalImage, renderedImage, threshold: Number.NaN }))
+      .rejects.toMatchObject({ name: "VisualEvaluateError", data: { reason: expect.stringContaining("threshold") } })
+    const reason = new Error("Stop comparison")
+    await expect(evaluateVisual({ originalImage, renderedImage, signal: AbortSignal.abort(reason) })).rejects.toBe(reason)
+    await expect(encodeVisualDiff(report.diffImage, AbortSignal.abort(reason))).rejects.toBe(reason)
+  })
+
   test("regional summaries count all components and retain stable top entries at the reporting limit", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

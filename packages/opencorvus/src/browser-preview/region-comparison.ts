@@ -6,8 +6,9 @@ import { Identifier } from "@/id/id"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { readTaskArtifactRef } from "@/task-artifact/store"
-import { decodePNGBuffer, pixelStatistics } from "@/util/pixel-stats"
+import { decodePNGBuffer, pixelStatistics, type DecodedPNG } from "@/util/pixel-stats"
 import {
+  encodeVisualDiff,
   evaluateVisual,
   isEvaluationReportPassing,
   WEBPAGE_REFERENCE_COMPARISON_SSIM_PASS_THRESHOLD,
@@ -176,7 +177,7 @@ type TrueSizeRegionVisualReport = {
   dimensionsMatch: boolean
   mismatchedPixels: number
   totalPixels: number
-  diffImageDataUrl?: string
+  diffImage?: DecodedPNG
   sourceSize: BrowserPreviewImageSizeValue
   implementationSize: BrowserPreviewImageSizeValue
 }
@@ -296,6 +297,7 @@ export async function compareBrowserPreviewRegions(
             implementationScreenshotPath: region.screenshotPath,
             routeDiagnostics: region.routeDiagnostics,
             includeDiff: input.includeDiff === true,
+            signal: input.signal,
           }),
         )
       } catch (error) {
@@ -375,6 +377,7 @@ export async function compareBrowserPreviewRegions(
     }
     const publicResult = normalizeRuntimePathRefs(projectRoot, result) as BrowserPreviewRegionComparisonResult
     await fs.writeFile(manifestPath, JSON.stringify(publicResult, null, 2), "utf8")
+    input.signal?.throwIfAborted()
     await persistBrowserPreviewEvidenceBatch(
       evidenceEntries.map(({ id, input: evidenceInput }) => ({ id, input: evidenceInput })),
     )
@@ -417,7 +420,9 @@ async function materializeRegionComparison(input: {
   implementationScreenshotPath: string
   routeDiagnostics?: z.infer<typeof BrowserPreviewRegionRouteDiagnosticsSchema>
   includeDiff: boolean
+  signal?: AbortSignal
 }): Promise<BrowserPreviewRegionComparisonResult["regions"][number]> {
+  input.signal?.throwIfAborted()
   const dir = path.join(input.outDir, "regions", input.binding.viewport_id, regionDirectoryKey(input.binding))
   await fs.mkdir(dir, { recursive: true })
   const sourceCrop = path.join(dir, "source.png")
@@ -441,13 +446,20 @@ async function materializeRegionComparison(input: {
     implementation_crop: implementationCrop,
     side_by_side: sideBySide,
   }
+  input.signal?.throwIfAborted()
+  const [sourceCropImage, implementationCropImage] = await Promise.all([
+    decodePNGBuffer(sourceCropBytes),
+    decodePNGBuffer(implementationCropBytes),
+  ])
+  input.signal?.throwIfAborted()
   const visualReport = await evaluateTrueSizeRegionVisual({
-    sourceCrop: sourceCropBytes,
-    implementationCrop: implementationCropBytes,
+    sourceCrop: sourceCropImage,
+    implementationCrop: implementationCropImage,
+    signal: input.signal,
   })
-  if (input.includeDiff && visualReport.diffImageDataUrl) {
+  if (input.includeDiff && visualReport.diffImage) {
     const diff = path.join(dir, "diff.png")
-    await writeDataUrlPng(visualReport.diffImageDataUrl, diff)
+    await fs.writeFile(diff, await encodeVisualDiff(visualReport.diffImage, input.signal))
     artifacts.diff = diff
   }
   const visual = {
@@ -471,8 +483,8 @@ async function materializeRegionComparison(input: {
       visualReport.implementationSize.height === visualReport.sourceSize.height,
   }
   const content = {
-    source: await measureRegionContent(sourceCropBytes),
-    implementation: await measureRegionContent(implementationCropBytes),
+    source: measureRegionContent(sourceCropImage),
+    implementation: measureRegionContent(implementationCropImage),
   }
   const visualPassed = isEvaluationReportPassing({ ssimScore: visualReport.ssimScore })
   const completed = coverage.implementation_matches_source_size && visualPassed
@@ -510,8 +522,8 @@ async function materializeRegionComparison(input: {
   }
 }
 
-async function measureRegionContent(bytes: Buffer): Promise<RegionContentMetrics> {
-  const stats = pixelStatistics(await decodePNGBuffer(bytes))
+function measureRegionContent(image: DecodedPNG): RegionContentMetrics {
+  const stats = pixelStatistics(image)
   return {
     content_pixel_ratio: stats.contentPixelRatio,
     unique_color_count: stats.colors.length,
@@ -519,17 +531,17 @@ async function measureRegionContent(bytes: Buffer): Promise<RegionContentMetrics
 }
 
 async function evaluateTrueSizeRegionVisual(input: {
-  sourceCrop: Buffer
-  implementationCrop: Buffer
+  sourceCrop: DecodedPNG
+  implementationCrop: DecodedPNG
+  signal?: AbortSignal
 }): Promise<TrueSizeRegionVisualReport> {
-  const [sourceSize, implementationSize] = await Promise.all([
-    readPngSize(input.sourceCrop),
-    readPngSize(input.implementationCrop),
-  ])
+  const sourceSize = { width: input.sourceCrop.width, height: input.sourceCrop.height }
+  const implementationSize = { width: input.implementationCrop.width, height: input.implementationCrop.height }
   if (sourceSize.width === implementationSize.width && sourceSize.height === implementationSize.height) {
     const report = await evaluateVisual({
-      originalImage: pngDataUrl(input.sourceCrop),
-      renderedImage: pngDataUrl(input.implementationCrop),
+      originalImage: input.sourceCrop,
+      renderedImage: input.implementationCrop,
+      signal: input.signal,
     })
     return {
       overallScore: report.overallScore,
@@ -538,7 +550,7 @@ async function evaluateTrueSizeRegionVisual(input: {
       dimensionsMatch: report.dimensionsMatch,
       mismatchedPixels: report.mismatchedPixels,
       totalPixels: report.totalPixels,
-      diffImageDataUrl: report.diffImageDataUrl,
+      diffImage: report.diffImage,
       sourceSize,
       implementationSize,
     }
@@ -658,18 +670,6 @@ async function makeSideBySide(input: {
     .png()
     .toBuffer()
   await fs.writeFile(input.outputPath, output)
-}
-
-function pngDataUrl(bytes: Uint8Array): string {
-  return `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`
-}
-
-async function writeDataUrlPng(input: string, outputPath: string): Promise<void> {
-  const prefix = "data:image/png;base64,"
-  if (!input.startsWith(prefix)) {
-    throw new Error("Visual comparison diff must be a PNG data URL.")
-  }
-  await fs.writeFile(outputPath, Buffer.from(input.slice(prefix.length), "base64"))
 }
 
 function bindingKey(binding: BrowserPreviewRegionBinding): string {

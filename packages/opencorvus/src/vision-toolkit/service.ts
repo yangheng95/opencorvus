@@ -1,7 +1,7 @@
 import * as nativeFs from "node:fs/promises"
 import path from "node:path"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
-import { evaluateVisual } from "@/browser-preview/visual/evaluate"
+import { encodeVisualDiff, evaluateVisual } from "@/browser-preview/visual/evaluate"
 import { File } from "@/file"
 import type { Message } from "@/session/message"
 import { Instance } from "@/project/instance"
@@ -14,7 +14,7 @@ import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
 import { isRasterFormat, normalizedImageInterval, rasterSourceKind } from "@/util/image-region"
 import { LruCache } from "@/util/lru-cache"
-import { decodePNGBuffer, pixelStatistics, type DecodedPNG } from "@/util/pixel-stats"
+import { pixelStatistics, type DecodedPNG } from "@/util/pixel-stats"
 import { MAX_PREPARED_IMAGES } from "@/util/prepared-image-cache"
 import {
   MAX_VISION_COLORS,
@@ -76,8 +76,7 @@ async function decodeRasterImage(bytes: Buffer, displayName: string, output: "rg
     }
 
     pipeline.autoOrient()
-    // Inspection consumes pixels directly. Grid and comparison only need an
-    // upright PNG and its size, without retaining a second decoded canvas.
+    // Inspection and comparison consume pixels. Only the grid compositor needs an upright PNG.
     const image = output === "rgba"
       ? pipeline.toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" })
       : pipeline.png()
@@ -124,8 +123,12 @@ function preparePng(input: RasterInput) {
   return decodeRasterImage(input.bytes, input.displayName, "png", input.signal)
 }
 
+function preparePixels(input: RasterInput) {
+  return decodeRasterImage(input.bytes, input.displayName, "rgba", input.signal)
+}
+
 async function measureImage(input: RasterInput) {
-  const { width, height, format, hasAlpha, bytes } = await decodeRasterImage(input.bytes, input.displayName, "rgba", input.signal)
+  const { width, height, format, hasAlpha, bytes } = await preparePixels(input)
   const analysis = analyzeDecodedImage({ width, height, data: bytes }, MAX_VISION_COLORS)
   return { width, height, format, hasAlpha, analysis }
 }
@@ -492,7 +495,7 @@ export class VisionToolkitService {
       }
     }
 
-    const primary = await loadRasterImage(ctx, params.filePath, preparePng)
+    const primary = await loadRasterImage(ctx, params.filePath, params.action === "grid" ? preparePng : preparePixels)
     const snapshots = [{ index: 0, ...primary.snapshot }]
     const projectID = Tool.requireExecutionAuthority(ctx).projectID
     if (params.action === "grid") {
@@ -529,20 +532,19 @@ export class VisionToolkitService {
       }
     }
 
-    const candidate = await loadRasterImage(ctx, params.comparePath!, preparePng)
+    const candidate = await loadRasterImage(ctx, params.comparePath!, preparePixels)
     snapshots.push({ index: 1, ...candidate.snapshot })
     const threshold = params.threshold ?? 0.1
     const report = await evaluateVisual({
-      originalImage: `data:image/png;base64,${primary.bytes.toString("base64")}`,
-      renderedImage: `data:image/png;base64,${candidate.bytes.toString("base64")}`,
+      originalImage: { width: primary.width, height: primary.height, data: primary.bytes },
+      renderedImage: { width: candidate.width, height: candidate.height, data: candidate.bytes },
       threshold,
+      signal: ctx.abort,
     })
     ctx.abort.throwIfAborted()
 
-    const diffBase64 = report.diffImageDataUrl.slice("data:image/png;base64,".length)
-    const diffBuffer = Buffer.from(diffBase64, "base64")
-    const decodedDiff = await decodePNGBuffer(diffBuffer)
-    const regions = summarizeDiffRegions(decodedDiff)
+    const regions = summarizeDiffRegions(report.diffImage)
+    const diffBuffer = await encodeVisualDiff(report.diffImage, ctx.abort)
 
     const baseStem = path.parse(primary.displayName).name || "baseline"
     const candStem = path.parse(candidate.displayName).name || "candidate"

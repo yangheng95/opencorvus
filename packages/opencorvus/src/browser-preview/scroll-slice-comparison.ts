@@ -8,7 +8,10 @@ import { Identifier } from "@/id/id"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { readTaskArtifactRef } from "@/task-artifact/store"
+import { decodePNGBuffer } from "@/util/pixel-stats"
 import {
+  encodeVisualDiff,
+  evaluateVisual,
   isEvaluationReportPassing,
   WEBPAGE_REFERENCE_COMPARISON_SSIM_PASS_THRESHOLD,
 } from "@/browser-preview/visual/evaluate"
@@ -196,7 +199,12 @@ export async function compareBrowserPreviewScrollSlice(
 
     const implementationCropBytes = await sharp(implementation.screenshotBytes).png().toBuffer()
     await fs.writeFile(preparedImplementationCrop, implementationCropBytes)
-    const visual = await evaluateSliceVisual(sourceCropBytes, implementationCropBytes)
+    input.signal?.throwIfAborted()
+    const [originalImage, renderedImage] = await Promise.all([
+      decodePNGBuffer(sourceCropBytes),
+      decodePNGBuffer(implementationCropBytes),
+    ])
+    const visual = await evaluateVisual({ originalImage, renderedImage, signal: input.signal })
     const ssimPassed = isEvaluationReportPassing({ ssimScore: visual.ssimScore })
     const lowSsimWarning = buildLowSsimLayoutWarning(visual.ssimScore)
     await makeScrollSliceSideBySide({
@@ -207,8 +215,9 @@ export async function compareBrowserPreviewScrollSlice(
       warning: lowSsimWarning ? "Low SSIM: screenshots may not match; calibrate whole page layout first." : undefined,
     })
     if (input.includeDiff === true) {
-      await writeDataUrlPng(visual.diffImageDataUrl, path.join(preparedDir, "diff.png"))
+      await fs.writeFile(path.join(preparedDir, "diff.png"), await encodeVisualDiff(visual.diffImage, input.signal))
     }
+    input.signal?.throwIfAborted()
     await fs.unlink(preparedImplementationCapture)
     await fs.mkdir(jobParent, { recursive: true })
     await fs.rename(preparedDir, outDir)
@@ -292,6 +301,7 @@ export async function compareBrowserPreviewScrollSlice(
     }
     const publicResult = normalizeRuntimePathRefs(projectRoot, result) as BrowserPreviewScrollSliceComparisonResult
     await fs.writeFile(result.manifestPath, JSON.stringify(publicResult, null, 2), "utf8")
+    input.signal?.throwIfAborted()
     await persistBrowserPreviewEvidenceBatch([{ id: evidenceID, input: evidenceInput }])
     return publicResult
   } catch (error) {
@@ -406,11 +416,6 @@ function assertSliceWithinSource(input: {
   }
 }
 
-async function evaluateSliceVisual(originalImage: Uint8Array, renderedImage: Uint8Array) {
-  const { evaluateVisual } = await import("@/browser-preview/visual/evaluate")
-  return evaluateVisual({ originalImage: pngDataUrl(originalImage), renderedImage: pngDataUrl(renderedImage) })
-}
-
 async function makeScrollSliceSideBySide(input: {
   leftBytes: Buffer
   rightBytes: Buffer
@@ -460,24 +465,12 @@ async function makeScrollSliceSideBySide(input: {
   await fs.writeFile(input.outputPath, output)
 }
 
-function pngDataUrl(bytes: Uint8Array): string {
-  return `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`
-}
-
 function buildLowSsimLayoutWarning(ssimScore: number): string | undefined {
   if (ssimScore >= LOW_SSIM_LAYOUT_WARNING_THRESHOLD) return undefined
   return (
     `Low SSIM precheck (${ssimScore.toFixed(3)} < ${LOW_SSIM_LAYOUT_WARNING_THRESHOLD.toFixed(2)}): ` +
     "screenshots may not match, the page's overall layout may be misaligned, and the page should be calibrated as a whole before local component tuning."
   )
-}
-
-async function writeDataUrlPng(input: string, outputPath: string): Promise<void> {
-  const prefix = "data:image/png;base64,"
-  if (!input.startsWith(prefix)) {
-    throw new Error("Scroll-slice visual diff must be a PNG data URL.")
-  }
-  await fs.writeFile(outputPath, Buffer.from(input.slice(prefix.length), "base64"))
 }
 
 function escapeXml(input: string): string {

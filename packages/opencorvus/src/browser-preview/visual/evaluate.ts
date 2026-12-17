@@ -1,53 +1,26 @@
-/**
- * Visual evaluation — quantitative similarity between a design reference and
- * a rendered screenshot.
- *
- * This module is an atomic tool: it takes two images (data URL or file path),
- * produces a score and a diff-image data URL. No chaining, no context, no side
- * effects beyond reading the input files when paths are supplied.
- *
- * Scoring:
- *   overallScore = round(ssim * 50 + (100 - pixelDiff%) * 0.5)
- *   – SSIM on ITU-R BT.709 grayscale
- *   – pixelmatch with threshold 0.1
- *   – dimension mismatch penalty proportional to area-ratio (min 5)
- *
- * The rendered image is always resized to the design's dimensions so that
- * missing or extra rendered area is penalised, not silently cropped.
- */
-
-import { readFileSync, existsSync } from "node:fs"
-import { PNG } from "pngjs"
 import pixelmatch from "pixelmatch"
 import { getOptions, ssim } from "ssim.js"
-import z from "zod"
 import { requireRuntimePackage } from "@/runtime/package-require"
-
+import type { DecodedPNG } from "@/util/pixel-stats"
 import { EvaluateError } from "./errors"
 
-// ─── Boundary schemas ────────────────────────────────────────────────────
+export type EvaluateInput = {
+  originalImage: DecodedPNG
+  renderedImage: DecodedPNG
+  threshold?: number
+  signal?: AbortSignal
+}
 
-const EvaluateInputSchema = z.object({
-  /** Design reference — data URL or file path. */
-  originalImage: z.string(),
-  /** Rendered screenshot — data URL or file path. */
-  renderedImage: z.string(),
-  /** Optional pixelmatch per-channel sensitivity in [0, 1] (default 0.1). */
-  threshold: z.number().min(0).max(1).optional(),
-})
-export type EvaluateInput = z.infer<typeof EvaluateInputSchema>
-
-const EvaluationReportSchema = z.object({
-  overallScore: z.number(),
-  ssimScore: z.number(),
-  pixelDiffPercent: z.number(),
-  dimensionsMatch: z.boolean(),
-  comparisonDimensions: z.object({ width: z.number(), height: z.number() }),
-  diffImageDataUrl: z.string(),
-  mismatchedPixels: z.number(),
-  totalPixels: z.number(),
-})
-export type EvaluationReport = z.infer<typeof EvaluationReportSchema>
+export type EvaluationReport = {
+  overallScore: number
+  ssimScore: number
+  pixelDiffPercent: number
+  dimensionsMatch: boolean
+  comparisonDimensions: { width: number; height: number }
+  diffImage: DecodedPNG
+  mismatchedPixels: number
+  totalPixels: number
+}
 
 // SSIM means Structural Similarity Index Measure. Frontend replica visual
 // comparison tool results pass only above this threshold; equality is failure.
@@ -62,30 +35,24 @@ export function isEvaluationReportPassing(
 
 // ─── Internal helpers ────────────────────────────────────────────────────
 
-/** Decode a PNG from data URL or file path. */
-function decodePng(input: string): PNG {
-  let buffer: Buffer
-
-  if (input.startsWith("data:image/png;base64,")) {
-    buffer = Buffer.from(input.slice("data:image/png;base64,".length), "base64")
-  } else if (input.startsWith("data:image/")) {
-    const commaIdx = input.indexOf(",")
-    if (commaIdx === -1) throw new EvaluateError({ reason: "invalid data URL format" })
-    buffer = Buffer.from(input.slice(commaIdx + 1), "base64")
-  } else if (existsSync(input)) {
-    buffer = readFileSync(input) as Buffer
-  } else {
-    throw new EvaluateError({
-      reason: `cannot decode image: not a data URL or valid file path (${input.slice(0, 60)}…)`,
-    })
+function checkRaster({ width, height, data }: DecodedPNG) {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 ||
+    data.byteLength !== width * height * 4) {
+    throw new EvaluateError({ reason: "Visual comparison requires four channels per pixel and positive integer dimensions." })
   }
-
-  return PNG.sync.read(buffer)
 }
 
-type Raster = Pick<PNG, "data" | "width" | "height">
+export async function encodeVisualDiff(image: DecodedPNG, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+  const bytes = await sharp(image.data, { raw: { width: image.width, height: image.height, channels: 4 } })
+    .png()
+    .toBuffer()
+  signal?.throwIfAborted()
+  return bytes
+}
 
-async function resizePng(src: Raster, width: number, height: number): Promise<Raster> {
+async function resizePng(src: DecodedPNG, width: number, height: number): Promise<DecodedPNG> {
   const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
   const data = await sharp(src.data, { raw: { width: src.width, height: src.height, channels: 4 } })
     .resize(width, height, { fit: "fill", kernel: "linear" })
@@ -104,7 +71,7 @@ function reflected(index: number, length: number) {
  * centers at multiples of the stride survive the library's downsampling.
  * Round each luminance before the mean, then round the mean for Weber SSIM.
  */
-function luminanceImage(src: Raster, stride: number) {
+function luminanceImage(src: DecodedPNG, stride: number) {
   const width = Math.ceil(src.width / stride)
   const height = Math.ceil(src.height / stride)
   const data = new Uint8ClampedArray(width * height * 4)
@@ -132,14 +99,16 @@ function luminanceImage(src: Raster, stride: number) {
   return { width, height, data }
 }
 
-// ─── Public API ──────────────────────────────────────────────────────────
-
-/** Compare a design screenshot to a rendered screenshot — returns an `EvaluationReport`. */
+/** Compare oriented color samples at the reference size. Only the publisher encodes a heatmap. */
 export async function evaluateVisual(input: EvaluateInput): Promise<EvaluationReport> {
-  const parsed = EvaluateInputSchema.parse(input)
-
-  const original = decodePng(parsed.originalImage)
-  let rendered: Raster = decodePng(parsed.renderedImage)
+  const { originalImage: original, threshold = 0.1, signal } = input
+  let rendered = input.renderedImage
+  signal?.throwIfAborted()
+  checkRaster(original)
+  checkRaster(rendered)
+  if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
+    throw new EvaluateError({ reason: "Visual comparison threshold must be in [0, 1]." })
+  }
 
   const dimensionsMatch = original.width === rendered.width && original.height === rendered.height
   const originalRenderedArea = rendered.width * rendered.height
@@ -148,22 +117,20 @@ export async function evaluateVisual(input: EvaluateInput): Promise<EvaluationRe
 
   if (!dimensionsMatch) {
     rendered = await resizePng(rendered, compWidth, compHeight)
+    signal?.throwIfAborted()
   }
 
   const totalPixels = compWidth * compHeight
-  const diffPng = new PNG({ width: compWidth, height: compHeight })
+  const diffImage = { width: compWidth, height: compHeight, data: Buffer.alloc(totalPixels * 4) }
   const mismatchedPixels = pixelmatch(
-    original.data as unknown as Uint8Array,
-    rendered.data as unknown as Uint8Array,
-    diffPng.data as unknown as Uint8Array,
+    original.data,
+    rendered.data,
+    diffImage.data,
     compWidth,
     compHeight,
-    { threshold: parsed.threshold ?? 0.1 },
+    { threshold },
   )
   const pixelDiffPercent = totalPixels > 0 ? (mismatchedPixels / totalPixels) * 100 : 100
-
-  const diffBuffer = PNG.sync.write(diffPng)
-  const diffImageDataUrl = `data:image/png;base64,${diffBuffer.toString("base64")}`
 
   const defaults = getOptions()
   const stride = Math.max(1, Math.round(Math.min(compWidth, compHeight) / defaults.maxSize!))
@@ -189,7 +156,7 @@ export async function evaluateVisual(input: EvaluateInput): Promise<EvaluationRe
     pixelDiffPercent,
     dimensionsMatch,
     comparisonDimensions: { width: compWidth, height: compHeight },
-    diffImageDataUrl,
+    diffImage,
     mismatchedPixels,
     totalPixels,
   }
