@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import type { TextStreamPart, ToolSet } from "ai"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { Config } from "../../src/config/config"
@@ -7,7 +8,7 @@ import { DefaultLLMActivityPolicy } from "../../src/llm/activity"
 import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
 import { Session } from "../../src/session"
-import { LLM } from "../../src/session/llm"
+import type { LLM } from "../../src/session/llm"
 import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionProcessor } from "../../src/session/processor"
@@ -34,13 +35,53 @@ function providerModel(): Provider.Model {
   } as Provider.Model
 }
 
+async function createTurn(title: string) {
+  const model = providerModel()
+  const config = await Config.get()
+  const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding", { config }))
+  const session = await Session.create({ kind: "assistant", title })
+  const user = Message.User.parse(await Session.updateMessage({
+    id: Identifier.ascending("message"), sessionID: session.id,
+    role: "user", author: "coding", agent: "coding", time: { created: Date.now() },
+    model: { providerID: model.providerID, modelID: model.id },
+  }))
+  return { model, agent, session, user }
+}
+
+function interruptedToolStream(
+  call: { toolCallId: string; toolName: string; input: object },
+  title: string,
+  output: string,
+  partial?: string,
+): LLM.StreamResult {
+  const chunks: TextStreamPart<ToolSet>[] = [
+    { type: "start" },
+    { type: "tool-call", ...call },
+    { type: "tool-result", ...call, output: { title, output, metadata: {} } },
+  ]
+  if (partial) chunks.push(
+    { type: "text-start", id: "partial-text" },
+    { type: "text-delta", id: "partial-text", text: partial },
+  )
+  const stream = new ReadableStream<TextStreamPart<ToolSet>>({
+    pull(controller) {
+      const next = chunks.shift()
+      if (next) controller.enqueue(next)
+      else controller.error(Object.assign(new Error("Cannot connect to API: The socket connection was closed unexpectedly"), {
+        code: "ECONNRESET",
+      }))
+    },
+  }, { highWaterMark: 0 })
+  return { stream } as LLM.StreamResult
+}
+
 async function createAssistantMessage(input: {
   sessionID: string
   parentID: string
   directory: string
   model: Provider.Model
 }) {
-  return Session.updateMessage({
+  return Message.Assistant.parse(await Session.updateMessage({
     id: Identifier.ascending("message"),
     parentID: input.parentID,
     sessionID: input.sessionID,
@@ -53,7 +94,7 @@ async function createAssistantMessage(input: {
     modelID: input.model.id,
     providerID: input.model.providerID,
     time: { created: Date.now() },
-  })
+  }))
 }
 
 afterEach(async () => {
@@ -67,20 +108,7 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const model = providerModel()
-        const config = await Config.get()
-        const nativeAgent = await PrimaryAssistantRegistry.get("coding", { config })
-        const agent = sessionRuntimeFromNativeAgent(nativeAgent)
-        const session = await Session.create({ kind: "assistant", title: "Midstream transient resume" })
-        const user = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "coding",
-          agent: "coding",
-          time: { created: Date.now() },
-          model: { providerID: model.providerID, modelID: model.id },
-        })
+        const { model, agent, session, user } = await createTurn("Midstream transient resume")
         const assistant = await createAssistantMessage({
           sessionID: session.id,
           parentID: user.id,
@@ -99,23 +127,10 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
         let streamAttempts = 0
         const streamSpy = mockPreparedStream(async () => {
           streamAttempts += 1
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              yield { type: "tool-call", toolCallId: "call_committed_1", toolName: "write_once", input: { value: 1 } }
-              yield {
-                type: "tool-result",
-                toolCallId: "call_committed_1",
-                input: { value: 1 },
-                output: { title: "Wrote once", output: "persisted-value-1", metadata: {} },
-              }
-              yield { type: "text-start", id: "partial-text" }
-              yield { type: "text-delta", id: "partial-text", text: "Halfway before socket reset" }
-              throw Object.assign(new Error("Cannot connect to API: The socket connection was closed unexpectedly"), {
-                code: "ECONNRESET",
-              })
-            })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+          return interruptedToolStream(
+            { toolCallId: "call_committed_1", toolName: "write_once", input: { value: 1 } },
+            "Wrote once", "persisted-value-1", "Halfway before socket reset",
+          )
         })
         try {
           const outcome = await processor.process({
@@ -156,20 +171,7 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const model = providerModel()
-        const config = await Config.get()
-        const nativeAgent = await PrimaryAssistantRegistry.get("coding", { config })
-        const agent = sessionRuntimeFromNativeAgent(nativeAgent)
-        const session = await Session.create({ kind: "assistant", title: "Task-root midstream resume" })
-        const user = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "coding",
-          agent: "coding",
-          time: { created: Date.now() },
-          model: { providerID: model.providerID, modelID: model.id },
-        })
+        const { model, agent, session, user } = await createTurn("Task-root midstream resume")
         const assistant = await createAssistantMessage({
           sessionID: session.id,
           parentID: user.id,
@@ -187,21 +189,10 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
           allowMidStreamToolContinuation: true,
         })
         const backoffSpy = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
-        const streamSpy = mockPreparedStream(async () => ({
-          stream: (async function* () {
-            yield { type: "start" }
-            yield { type: "tool-call", toolCallId: "call_root_1", toolName: "dispatch_agent", input: { target: "a" } }
-            yield {
-              type: "tool-result",
-              toolCallId: "call_root_1",
-              input: { target: "a" },
-              output: { title: "Dispatched", output: "accepted", metadata: {} },
-            }
-            throw Object.assign(new Error("Cannot connect to API: The socket connection was closed unexpectedly"), {
-              code: "ECONNRESET",
-            })
-          })(),
-        }) as Awaited<ReturnType<typeof LLM.stream>>)
+        const streamSpy = mockPreparedStream(async () => interruptedToolStream(
+          { toolCallId: "call_root_1", toolName: "dispatch_agent", input: { target: "a" } },
+          "Dispatched", "accepted",
+        ))
         try {
           const outcome = await processor.process({
             user,
@@ -230,20 +221,7 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const model = providerModel()
-        const config = await Config.get()
-        const nativeAgent = await PrimaryAssistantRegistry.get("coding", { config })
-        const agent = sessionRuntimeFromNativeAgent(nativeAgent)
-        const session = await Session.create({ kind: "assistant", title: "Midstream cap" })
-        const user = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "coding",
-          agent: "coding",
-          time: { created: Date.now() },
-          model: { providerID: model.providerID, modelID: model.id },
-        })
+        const { model, agent, session, user } = await createTurn("Midstream cap")
         const previous = new AbortController()
         const current = new AbortController()
         const backoffSpy = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
@@ -251,21 +229,7 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
         const streamSpy = mockPreparedStream(async () => {
           callIndex += 1
           const id = `call_cap_${callIndex}`
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              yield { type: "tool-call", toolCallId: id, toolName: "ping", input: {} }
-              yield {
-                type: "tool-result",
-                toolCallId: id,
-                input: {},
-                output: { title: "Ping", output: `ok-${callIndex}`, metadata: {} },
-              }
-              throw Object.assign(new Error("Cannot connect to API: The socket connection was closed unexpectedly"), {
-                code: "ECONNRESET",
-              })
-            })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+          return interruptedToolStream({ toolCallId: id, toolName: "ping", input: {} }, "Ping", `ok-${callIndex}`)
         })
         try {
           const cap = SessionProcessor.MidStreamContinuationTestHooks.MAX_MID_STREAM_TOOL_CONTINUATIONS
@@ -303,7 +267,8 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
                 model,
               }),
             )
-            lastError = (await MessageStore.get({ sessionID: session.id, messageID: assistant.id })).info.error
+            const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
+            lastError = Message.Assistant.parse(persisted.info).error
           }
           expect(results).toEqual(["continue", ...Array(cap).fill("continue"), "stop"])
           expect(lastError).toMatchObject({
@@ -318,25 +283,12 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
     })
   })
 
-  test("honors an external abort arriving during mid-stream continuation backoff", async () => {
+  test.each(["cleanup", "backoff"] as const)("honors an external abort arriving during mid-stream continuation %s", async phase => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const model = providerModel()
-        const config = await Config.get()
-        const nativeAgent = await PrimaryAssistantRegistry.get("coding", { config })
-        const agent = sessionRuntimeFromNativeAgent(nativeAgent)
-        const session = await Session.create({ kind: "assistant", title: "Midstream abort during backoff" })
-        const user = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "coding",
-          agent: "coding",
-          time: { created: Date.now() },
-          model: { providerID: model.providerID, modelID: model.id },
-        })
+        const { model, agent, session, user } = await createTurn(`Midstream abort during ${phase}`)
         const assistant = await createAssistantMessage({
           sessionID: session.id,
           parentID: user.id,
@@ -351,23 +303,15 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
           abort: controller.signal,
           allowMidStreamToolContinuation: true,
         })
-        const backoffSpy = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(5_000)
-        const streamSpy = mockPreparedStream(async () => ({
-          stream: (async function* () {
-            yield { type: "start" }
-            yield { type: "tool-call", toolCallId: "call_abort_backoff", toolName: "ping", input: {} }
-            yield {
-              type: "tool-result",
-              toolCallId: "call_abort_backoff",
-              input: {},
-              output: { title: "Ping", output: "ok", metadata: {} },
-            }
-            setTimeout(() => controller.abort(new DOMException("User cancelled", "AbortError")), 40)
-            throw Object.assign(new Error("Cannot connect to API: The socket connection was closed unexpectedly"), {
-              code: "ECONNRESET",
-            })
-          })(),
-        }) as Awaited<ReturnType<typeof LLM.stream>>)
+        const cancel = () => controller.abort(new DOMException("User cancelled", "AbortError"))
+        const backoffSpy = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockImplementation(() => {
+          if (phase === "cleanup") queueMicrotask(cancel)
+          else setTimeout(cancel, 40)
+          return 5_000
+        })
+        const streamSpy = mockPreparedStream(async () => interruptedToolStream(
+          { toolCallId: "call_abort_backoff", toolName: "ping", input: {} }, "Ping", "ok",
+        ))
         try {
           const startedAt = Date.now()
           const outcome = await processor.process({
@@ -387,8 +331,11 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
           expect(elapsedMs).toBeLessThan(1_500)
           expect(persisted.info).toMatchObject({
             finish: "error",
-            error: { name: "MessageAbortedError" },
+            error: { name: "MessageAbortedError", data: { message: "User cancelled" } },
           })
+          expect(persisted.parts.filter(part => part.type === "tool")).toMatchObject([
+            { callID: "call_abort_backoff", state: { status: "completed", output: "ok" } },
+          ])
         } finally {
           streamSpy.mockRestore()
           backoffSpy.mockRestore()

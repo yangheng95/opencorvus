@@ -604,6 +604,11 @@ export async function withLLMActivity<T>(
     })
   }
 
+  const abortActivity = (index = attempt, cls: ErrorClass = "external_abort"): never => {
+    emitTerminal("aborted", cls, external.reason)
+    throw new LLMActivityAbortedError(index, external.reason)
+  }
+
   emitStarted()
 
   // Total deadline — single timer across the whole activity's active LLM time.
@@ -660,11 +665,7 @@ export async function withLLMActivity<T>(
       // Pre-attempt deadline check — covers the case where the prior attempt
       // returned but a deadline has since fired and we shouldn't start a new
       // attempt.
-      if (external.aborted) {
-        const cause = readAbortCause(external.reason) ?? "external_abort"
-        emitTerminal("aborted", cause, external.reason)
-        throw new LLMActivityAbortedError(attempt, external.reason)
-      }
+      if (external.aborted) abortActivity(attempt, readAbortCause(external.reason) ?? "external_abort")
       if (totalCtrl.signal.aborted) {
         emitTerminal("failed", "total_timeout", totalCtrl.signal.reason)
         throw new LLMActivityError("total_timeout", attempt, totalCtrl.signal.reason)
@@ -786,10 +787,7 @@ export async function withLLMActivity<T>(
         closePauseWindow()
         clearTimeout(firstByteTimer)
         disposeIdleMonitor()
-        if (external.aborted) {
-          emitTerminal("aborted", "external_abort", external.reason)
-          throw new LLMActivityAbortedError(attempt, external.reason)
-        }
+        external.throwIfAborted()
         if (totalCtrl.signal.aborted || remainingTotalMs() <= 0) {
           const reason =
             totalCtrl.signal.reason ??
@@ -808,10 +806,7 @@ export async function withLLMActivity<T>(
         // External takes priority over everything else — even if the throw
         // looks like a different class, an external abort means the caller
         // wants the activity stopped, not retried.
-        if (external.aborted) {
-          emitTerminal("aborted", "external_abort", external.reason)
-          throw new LLMActivityAbortedError(attempt, external.reason)
-        }
+        if (external.aborted) abortActivity()
 
         // Determine cause. Priority: composed.reason marker > APICallError
         // status > thrown error message.
@@ -864,19 +859,18 @@ export async function withLLMActivity<T>(
           try {
             await options.beforeRetry({ event: retryEvent, error: err })
           } catch (retryBoundaryError) {
+            if (external.aborted) abortActivity()
             emitTerminal("failed", cls, retryBoundaryError)
             throw new LLMActivityError(cls, attempt, retryBoundaryError)
           }
         }
 
+        if (external.aborted) abortActivity()
         sink(retryEvent)
 
         await sleepAbortable(wait, lifetime)
 
-        if (external.aborted) {
-          emitTerminal("aborted", "external_abort", external.reason)
-          throw new LLMActivityAbortedError(attempt + 1, external.reason)
-        }
+        if (external.aborted) abortActivity(attempt + 1)
         if (totalCtrl.signal.aborted) {
           emitTerminal("failed", "total_timeout", err)
           throw new LLMActivityError("total_timeout", attempt + 1, err)

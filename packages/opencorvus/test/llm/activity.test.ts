@@ -51,6 +51,32 @@ describe("LLM semantic activity", () => {
     expect(events.at(-1)).toMatchObject({ type: "terminal", outcome: "aborted" })
   })
 
+  test.each(["cleaned", "rejected"] as const)("a stop during retry cleanup owns the %s boundary", async boundary => {
+    const owner = new AbortController()
+    const reason = new DOMException("Stop before scheduling another stream", "AbortError")
+    const events: LLMActivityEvent[] = []
+    const failure = await withLLMActivity(
+      { sessionID: "cleanup-cancel", provider: "test", model: "waiting" },
+      { ...policy, maxRetries: { default: 1 } },
+      owner.signal,
+      async () => { throw new Error("The socket connection was closed unexpectedly") },
+      event => events.push(event),
+      {
+        beforeRetry: async () => {
+          await Promise.resolve()
+          owner.abort(reason)
+          if (boundary === "rejected") throw new Error("Committed tools prevent replay")
+        },
+      },
+    ).catch(error => error)
+    expect(events).toMatchObject([
+      { type: "started" },
+      { type: "terminal", outcome: "aborted", cls: "external_abort", attempts: 1 },
+    ])
+    expect(failure).toMatchObject({ name: "LLMActivityAbortedError", cls: "external_abort", attempts: 0 })
+    expect(failure.cause).toBe(reason)
+  })
+
   test("cancellation during retry backoff settles the scheduled attempt with the original reason", async () => {
     const owner = new AbortController()
     const reason = new Error("Stop waiting for a replacement stream")
