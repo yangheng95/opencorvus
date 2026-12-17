@@ -604,11 +604,6 @@ export async function withLLMActivity<T>(
     })
   }
 
-  const abortActivity = (index = attempt, cls: ErrorClass = "external_abort"): never => {
-    emitTerminal("aborted", cls, external.reason)
-    throw new LLMActivityAbortedError(index, external.reason)
-  }
-
   emitStarted()
 
   // Total deadline — single timer across the whole activity's active LLM time.
@@ -617,18 +612,29 @@ export async function withLLMActivity<T>(
   // consume totalMs. Retry backoff is not a pause and remains counted.
   const totalCtrl = new AbortController()
   const lifetime = AbortSignal.any([external, totalCtrl.signal])
+  const expire = () => totalCtrl.abort(makeAbortReason("total_timeout", `LLMActivity total deadline ${policy.totalMs}ms exceeded`))
+
+  // A timer can be queued behind the very work it bounds. Check elapsed
+  // active time as well as the signal at each handoff.
+  const requireBudget = (index = attempt, abortClass: ErrorClass = "external_abort") => {
+    if (external.aborted) {
+      emitTerminal("aborted", abortClass, external.reason)
+      throw new LLMActivityAbortedError(index, external.reason)
+    }
+    const remain = remainingTotalMs()
+    if (remain > 0 && !totalCtrl.signal.aborted) return remain
+    if (!totalCtrl.signal.aborted) expire()
+    emitTerminal("failed", "total_timeout", totalCtrl.signal.reason)
+    throw new LLMActivityError("total_timeout", index, totalCtrl.signal.reason)
+  }
+
   const armTotalTimer = () => {
     if (totalTimer) clearTimeout(totalTimer)
     totalTimer = undefined
     if (totalCtrl.signal.aborted || pauseOwners.size > 0) return
     const remain = remainingTotalMs()
-    if (remain <= 0) {
-      totalCtrl.abort(makeAbortReason("total_timeout", `LLMActivity total deadline ${policy.totalMs}ms exceeded`))
-      return
-    }
-    totalTimer = setTimeout(() => {
-      totalCtrl.abort(makeAbortReason("total_timeout", `LLMActivity total deadline ${policy.totalMs}ms exceeded`))
-    }, remain)
+    if (remain <= 0) return expire()
+    totalTimer = setTimeout(expire, remain)
   }
   const beginPause = (owner: string) => {
     if (pauseOwners.has(owner)) return false
@@ -662,20 +668,7 @@ export async function withLLMActivity<T>(
 
   try {
     while (true) {
-      // Pre-attempt deadline check — covers the case where the prior attempt
-      // returned but a deadline has since fired and we shouldn't start a new
-      // attempt.
-      if (external.aborted) abortActivity(attempt, readAbortCause(external.reason) ?? "external_abort")
-      if (totalCtrl.signal.aborted) {
-        emitTerminal("failed", "total_timeout", totalCtrl.signal.reason)
-        throw new LLMActivityError("total_timeout", attempt, totalCtrl.signal.reason)
-      }
-      if (remainingTotalMs() <= 0) {
-        const reason = makeAbortReason("total_timeout", `LLMActivity total deadline ${policy.totalMs}ms exceeded`)
-        totalCtrl.abort(reason)
-        emitTerminal("failed", "total_timeout", reason)
-        throw new LLMActivityError("total_timeout", attempt, reason)
-      }
+      requireBudget(attempt, readAbortCause(external.reason))
 
       // Per-attempt: first-byte timer + lazy idle monitor.
       const firstByteCtrl = new AbortController()
@@ -782,31 +775,17 @@ export async function withLLMActivity<T>(
         },
       }
 
+      const finishAttempt = () => {
+        closePauseWindow()
+        clearTimeout(firstByteTimer)
+        disposeIdleMonitor()
+      }
+      let value: T
       try {
-        const value = await attemptFn(run)
-        closePauseWindow()
-        clearTimeout(firstByteTimer)
-        disposeIdleMonitor()
-        external.throwIfAborted()
-        if (totalCtrl.signal.aborted || remainingTotalMs() <= 0) {
-          const reason =
-            totalCtrl.signal.reason ??
-            makeAbortReason("total_timeout", `LLMActivity total deadline ${policy.totalMs}ms exceeded`)
-          if (!totalCtrl.signal.aborted) totalCtrl.abort(reason)
-          emitTerminal("failed", "total_timeout", reason)
-          throw new LLMActivityError("total_timeout", attempt, reason)
-        }
-        emitTerminal("done")
-        return value
+        value = await attemptFn(run)
       } catch (err) {
-        closePauseWindow()
-        clearTimeout(firstByteTimer)
-        disposeIdleMonitor()
-
-        // External takes priority over everything else — even if the throw
-        // looks like a different class, an external abort means the caller
-        // wants the activity stopped, not retried.
-        if (external.aborted) abortActivity()
+        finishAttempt()
+        const remain = requireBudget()
 
         // Determine cause. Priority: composed.reason marker > APICallError
         // status > thrown error message.
@@ -819,27 +798,14 @@ export async function withLLMActivity<T>(
           replayUnsafe,
         })
 
-        const remain = remainingTotalMs()
-        // Three independent reasons NOT to retry, in priority order:
-        //   1. cls was never granted retryability (client_4xx, context_overflow, unknown, …)
-        //   2. we've exhausted maxRetries[cls] / .default
-        //   3. total deadline has 0 budget left → upgrade cls to total_timeout
-        if (!policy.isRetryable(cls)) {
-          emitTerminal("failed", cls, err)
-          throw new LLMActivityError(cls, attempt, err)
-        }
         const configuredCap = policy.maxRetries[cls] ?? policy.maxRetries.default
         const cap =
           cls === "idle" && lastHeartbeat?.kind === "first-byte"
             ? (policy.maxRetries.first_byte ?? configuredCap)
             : configuredCap
-        if (attempt >= cap) {
+        if (!policy.isRetryable(cls) || attempt >= cap) {
           emitTerminal("failed", cls, err)
           throw new LLMActivityError(cls, attempt, err)
-        }
-        if (remain <= 0) {
-          emitTerminal("failed", "total_timeout", err)
-          throw new LLMActivityError("total_timeout", attempt, err)
         }
 
         const retryAfterMs = parseRetryAfterMs(apiErr?.responseHeaders)
@@ -859,25 +825,24 @@ export async function withLLMActivity<T>(
           try {
             await options.beforeRetry({ event: retryEvent, error: err })
           } catch (retryBoundaryError) {
-            if (external.aborted) abortActivity()
+            requireBudget()
             emitTerminal("failed", cls, retryBoundaryError)
             throw new LLMActivityError(cls, attempt, retryBoundaryError)
           }
         }
 
-        if (external.aborted) abortActivity()
+        requireBudget()
         sink(retryEvent)
 
         await sleepAbortable(wait, lifetime)
-
-        if (external.aborted) abortActivity(attempt + 1)
-        if (totalCtrl.signal.aborted) {
-          emitTerminal("failed", "total_timeout", err)
-          throw new LLMActivityError("total_timeout", attempt + 1, err)
-        }
-
+        requireBudget(attempt + 1)
         attempt++
+        continue
       }
+      finishAttempt()
+      requireBudget()
+      emitTerminal("done")
+      return value
     }
   } finally {
     if (totalTimer) clearTimeout(totalTimer)
