@@ -477,6 +477,17 @@ test("an approved command after process exit owns its deadline and reaches the n
           const recovered = surfaces.mock.calls.find(([input]) => input.processor.message.id === request.messageID)?.[0]
           expect(recovered?.messages.map(message => message.info.id)).toEqual([Message.Assistant.parse(info).parentID, request.messageID])
           expect(await SessionLoop.resumePermissionContinuation(request)).toBe("resumed")
+          const later = await SessionPrompt.loop({ sessionID: request.sessionID, reply_to_message_id: state.queuedID })
+          expect(later.info).toMatchObject({ parentID: state.queuedID, acceptedInputMessageIDs: [state.queuedID], finish: "stop" })
+          const laterIndex = surfaces.mock.calls.findIndex(([input]) => input.processor.message.id === later.info.id)
+          const surface = surfaces.mock.results[laterIndex]!
+          if (surface.type !== "return") throw surface.value
+          expect(ToolSurface.skillSurfaceForResolvedTools(await surface.value)).toMatchObject({
+            agent: "coding", family: "production", skills: [],
+          })
+          const followUp = provider.promptRequests()[2]!.body as { messages: { role: string; content: unknown }[] }
+          expect(JSON.stringify(followUp.messages.findLast(msg => msg.role === "user")?.content))
+            .toContain("later-review")
           expect(await fs.readFile(path.join(project.path, "approval.txt"), "utf8")).toBe("approved")
         } finally {
           await SessionPrompt.cancel(request.sessionID, project.path, createExecutionCancellationOrigin({

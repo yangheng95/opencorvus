@@ -300,7 +300,7 @@ async function resolveSkillTool(input: {
   runtimeContract?: SessionRuntimeContract
   availableToolNames: Iterable<string>
   explicitSkillNames?: Iterable<string>
-  activeSkillNames?: Iterable<string>
+  activeSkillNames: readonly string[]
 }) {
   const skillRuntime = input.agent
   let surface: ResolvedSkillSurface
@@ -346,7 +346,7 @@ async function resolveSkillTool(input: {
       activeSkillNames: input.activeSkillNames,
     })
   } else {
-    if ([...(input.activeSkillNames ?? []), ...(input.explicitSkillNames ?? [])].length) {
+    if (input.activeSkillNames.length) {
       throw new Error(`Native ${input.agentID} has no Skill catalog owner for the requested Skill scope.`)
     }
     surface = {
@@ -1177,7 +1177,9 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   }
 
   // Phase A: Immutable permanent base tools in deterministic canonical order.
-  const explicitProductionSkillNames = visibleChatSkillNames(input.messages)
+  const explicitProductionSkillNames = runtimeContract?.identity || ConversationCapability.isAgentID(input.agentID)
+    ? visibleChatSkillNames(input.messages)
+    : []
   const runtimeProfile = Plugin.activeRuntimeProfile()
   const permanentRefs = routineToolRefs({
     harness: executionHarnessProjection,
