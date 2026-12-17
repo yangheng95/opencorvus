@@ -14497,6 +14497,324 @@
           }
         ]
       },
+      "McpDiscoveryDismissInput": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprints": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 256,
+            "type": "array"
+          },
+          "restore": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "fingerprints"
+        ],
+        "type": "object"
+      },
+      "McpDiscoveryDismissResult": {
+        "additionalProperties": false,
+        "properties": {
+          "dismissedCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "const": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "dismissedCount"
+        ],
+        "type": "object"
+      },
+      "McpDiscoveryEcosystem": {
+        "enum": [
+          "claude",
+          "codex",
+          "dsh",
+          "cursor"
+        ],
+        "type": "string"
+      },
+      "McpDiscoveryImportInput": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/McpDiscoveryImportRequestItem"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "type": "array"
+          },
+          "targetScope": {
+            "$ref": "#/components/schemas/McpDiscoveryScope"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "McpDiscoveryImportRequestItem": {
+        "additionalProperties": false,
+        "properties": {
+          "targetID": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "targetName": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetID"
+        ],
+        "type": "object"
+      },
+      "McpDiscoveryImportResult": {
+        "additionalProperties": false,
+        "properties": {
+          "imported": {
+            "items": {
+              "$ref": "#/components/schemas/McpDiscoveryImportedEntry"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "targetID": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "targetID",
+                "reason"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "imported",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "McpDiscoveryImportedEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "targetID": {
+            "type": "string"
+          },
+          "targetScope": {
+            "$ref": "#/components/schemas/McpDiscoveryScope"
+          }
+        },
+        "required": [
+          "targetID",
+          "name",
+          "targetScope"
+        ],
+        "type": "object"
+      },
+      "McpDiscoveryIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "sourcePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourcePath",
+          "message"
+        ],
+        "type": "object"
+      },
+      "McpDiscoveryItem": {
+        "additionalProperties": false,
+        "properties": {
+          "dismissed": {
+            "type": "boolean"
+          },
+          "ecosystem": {
+            "$ref": "#/components/schemas/McpDiscoveryEcosystem"
+          },
+          "envVarNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "missingEnvVars": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nativeEquivalent": {
+            "$ref": "#/components/schemas/McpDiscoveryNativeEquivalent"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "recommendedTargetScope": {
+            "$ref": "#/components/schemas/McpDiscoveryScope"
+          },
+          "sourceLabel": {
+            "type": "string"
+          },
+          "sourcePath": {
+            "type": "string"
+          },
+          "sourceScope": {
+            "$ref": "#/components/schemas/McpDiscoveryScope"
+          },
+          "status": {
+            "$ref": "#/components/schemas/McpDiscoveryStatus"
+          },
+          "suggestedTargetName": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "transport": {
+            "$ref": "#/components/schemas/McpDiscoveryTransport"
+          }
+        },
+        "required": [
+          "id",
+          "fingerprint",
+          "name",
+          "suggestedTargetName",
+          "ecosystem",
+          "sourceScope",
+          "sourceLabel",
+          "sourcePath",
+          "transport",
+          "summary",
+          "envVarNames",
+          "missingEnvVars",
+          "status",
+          "recommendedTargetScope",
+          "dismissed"
+        ],
+        "type": "object"
+      },
+      "McpDiscoveryNativeEquivalent": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "tool",
+              "skill"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "McpDiscoveryReport": {
+        "additionalProperties": false,
+        "properties": {
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/McpDiscoveryIssue"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/McpDiscoveryItem"
+            },
+            "type": "array"
+          },
+          "scannedAt": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/McpDiscoveryScope"
+          }
+        },
+        "required": [
+          "scannedAt",
+          "scope",
+          "items",
+          "issues"
+        ],
+        "type": "object"
+      },
+      "McpDiscoveryScope": {
+        "enum": [
+          "project",
+          "global"
+        ],
+        "type": "string"
+      },
+      "McpDiscoveryStatus": {
+        "enum": [
+          "importable",
+          "name_conflict",
+          "already_configured",
+          "native_equivalent",
+          "unsupported"
+        ],
+        "type": "string"
+      },
+      "McpDiscoveryTransport": {
+        "enum": [
+          "stdio",
+          "streamable-http",
+          "sse",
+          "unknown"
+        ],
+        "type": "string"
+      },
       "McpLocalConfig": {
         "additionalProperties": false,
         "properties": {
@@ -22320,6 +22638,29 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "SkillBatchMountInput": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultSkillRef": {
+            "type": "string"
+          },
+          "expertSquadID": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "override": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "defaultSkillRef",
+          "override"
+        ],
         "type": "object"
       },
       "SkillLocalSourceError": {
@@ -86143,6 +86484,168 @@
         ]
       }
     },
+    "/global/mcp/discovery": {
+      "get": {
+        "description": "Read-only static scan of user-global Claude Code, OpenAI Codex, DeepSeek Harness (DSH), and Cursor MCP configurations without requiring an active project.",
+        "operationId": "global.mcp.discovery.scan",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpDiscoveryReport"
+                }
+              }
+            },
+            "description": "Global external MCP discovery report"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          }
+        },
+        "summary": "Scan global external MCP server configurations",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.mcp.discovery.scan({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/mcp/discovery/dismiss": {
+      "post": {
+        "description": "Persist or restore dismissed external MCP discovery fingerprints in user-global state without requiring an active project.",
+        "operationId": "global.mcp.discovery.dismiss",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpDiscoveryDismissInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpDiscoveryDismissResult"
+                }
+              }
+            },
+            "description": "Updated dismissed fingerprint count"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          }
+        },
+        "summary": "Dismiss global external MCP discovery prompt fingerprints",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.mcp.discovery.dismiss({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/mcp/discovery/import": {
+      "post": {
+        "description": "Commit operator-confirmed external MCP server definitions into user-global OpenCorvus configuration without requiring an active project.",
+        "operationId": "global.mcp.discovery.import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpDiscoveryImportInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpDiscoveryImportResult"
+                }
+              }
+            },
+            "description": "Global external MCP import receipt"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "McpDiscoveryTargetNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Invalid external MCP import request or unavailable target"
+          }
+        },
+        "summary": "Import discovered external MCP servers into global configuration",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.mcp.discovery.import({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/global/projects/anonymous": {
       "post": {
         "description": "Create a dated anonymous Git project under the server-owned OpenCorvus application-data directory for a connected UI without an explicit project.",
@@ -94024,6 +94527,199 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.mcp.disconnect({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/mcp/discovery": {
+      "get": {
+        "description": "Read-only static scan of Claude Code, OpenAI Codex, DeepSeek Harness (DSH), and Cursor MCP configurations, including built-in native capability equivalence matching. Never exposes raw secret values.",
+        "operationId": "mcp.discovery.scan",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpDiscoveryReport"
+                }
+              }
+            },
+            "description": "Project-scoped external MCP discovery report"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          }
+        },
+        "summary": "Scan external MCP server configurations",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.mcp.discovery.scan({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/mcp/discovery/dismiss": {
+      "post": {
+        "description": "Persist or restore dismissed external MCP discovery fingerprints in user-global state.",
+        "operationId": "mcp.discovery.dismiss",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpDiscoveryDismissInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpDiscoveryDismissResult"
+                }
+              }
+            },
+            "description": "Updated dismissed fingerprint count"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          }
+        },
+        "summary": "Dismiss external MCP discovery prompt fingerprints",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.mcp.discovery.dismiss({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/mcp/discovery/import": {
+      "post": {
+        "description": "Commit operator-confirmed external MCP server definitions into canonical OpenCorvus global or project configuration without writing literal remote credentials into project files.",
+        "operationId": "mcp.discovery.import",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpDiscoveryImportInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpDiscoveryImportResult"
+                }
+              }
+            },
+            "description": "External MCP import receipt"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "McpDiscoveryTargetNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Invalid external MCP import request or unavailable target"
+          }
+        },
+        "summary": "Import discovered external MCP servers",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.mcp.discovery.import({\n  ...\n})"
           }
         ]
       }
@@ -119597,11 +120293,26 @@
                       "expires_at": {
                         "type": "string"
                       },
+                      "external_ecosystem": {
+                        "enum": [
+                          "agents",
+                          "claude",
+                          "codex",
+                          "dsh"
+                        ],
+                        "type": "string"
+                      },
                       "license": {
                         "type": "string"
                       },
                       "location": {
                         "type": "string"
+                      },
+                      "merged_locations": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
                       },
                       "metadata": {
                         "additionalProperties": {
@@ -120089,6 +120800,15 @@
                       "expires_at": {
                         "type": "string"
                       },
+                      "external_ecosystem": {
+                        "enum": [
+                          "agents",
+                          "claude",
+                          "codex",
+                          "dsh"
+                        ],
+                        "type": "string"
+                      },
                       "license": {
                         "type": "string"
                       },
@@ -120104,6 +120824,12 @@
                       },
                       "market_id": {
                         "type": "string"
+                      },
+                      "merged_locations": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
                       },
                       "metadata": {
                         "additionalProperties": {
@@ -121377,6 +122103,15 @@
                           "expires_at": {
                             "type": "string"
                           },
+                          "external_ecosystem": {
+                            "enum": [
+                              "agents",
+                              "claude",
+                              "codex",
+                              "dsh"
+                            ],
+                            "type": "string"
+                          },
                           "license": {
                             "type": "string"
                           },
@@ -121392,6 +122127,12 @@
                           },
                           "market_id": {
                             "type": "string"
+                          },
+                          "merged_locations": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           },
                           "metadata": {
                             "additionalProperties": {
@@ -121657,6 +122398,671 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.skill.setMountOverride({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/skill/mount/batch": {
+      "post": {
+        "description": "Apply or clear a project-scoped default Skill mount override across all compatible skill-mountable agents of the target or currently active Expert Squad.",
+        "operationId": "skill.batchMountOverride",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillBatchMountInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "active_profile": {
+                      "type": "string"
+                    },
+                    "agents": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent_id": {
+                            "type": "string"
+                          },
+                          "base_role": {
+                            "type": "string"
+                          },
+                          "capability_owner": {
+                            "enum": [
+                              "package",
+                              "platform"
+                            ],
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "projected_tool_ids": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "skill_mountable": {
+                            "type": "boolean"
+                          },
+                          "skill_tool_available": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "agent_id",
+                          "base_role",
+                          "label",
+                          "capability_owner",
+                          "skill_mountable",
+                          "skill_tool_available",
+                          "projected_tool_ids"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "disabled_default_mcp_servers": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "matrix": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent_id": {
+                            "type": "string"
+                          },
+                          "base_role": {
+                            "type": "string"
+                          },
+                          "grants": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "agent_id": {
+                                  "type": "string"
+                                },
+                                "base_role": {
+                                  "type": "string"
+                                },
+                                "effective": {
+                                  "type": "boolean"
+                                },
+                                "enabled": {
+                                  "type": [
+                                    "boolean",
+                                    "null"
+                                  ]
+                                },
+                                "expert_squad_id": {
+                                  "type": "string"
+                                },
+                                "manifest_grant": {
+                                  "type": "boolean"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "project_override": {
+                                  "type": [
+                                    "boolean",
+                                    "null"
+                                  ]
+                                },
+                                "reason": {
+                                  "enum": [
+                                    "skill_tool_unavailable",
+                                    "permission_denied",
+                                    "platform_incompatible",
+                                    "missing_required_tool"
+                                  ],
+                                  "type": "string"
+                                },
+                                "ref": {
+                                  "type": "string"
+                                },
+                                "session_override": {
+                                  "type": [
+                                    "boolean",
+                                    "null"
+                                  ]
+                                },
+                                "source": {
+                                  "enum": [
+                                    "default",
+                                    "package"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "expert_squad_id",
+                                "agent_id",
+                                "base_role",
+                                "ref",
+                                "source",
+                                "name",
+                                "manifest_grant",
+                                "project_override",
+                                "session_override",
+                                "effective",
+                                "enabled"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "agent_id",
+                          "base_role",
+                          "grants"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "production_skill_names": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "projected_agents": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "projected_skill_names": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "projected_tool_ids": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "projection_hash": {
+                      "type": "string"
+                    },
+                    "scope": {
+                      "enum": [
+                        "project",
+                        "session"
+                      ],
+                      "type": "string"
+                    },
+                    "selector_skill_names": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "skills": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "aliases": {
+                            "default": [],
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "auto_detect": {
+                            "properties": {
+                              "deps": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "files": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "task_signals": {
+                                "properties": {
+                                  "has_attachment_image": {
+                                    "description": "True when the task carries a reference image attachment.",
+                                    "type": "boolean"
+                                  },
+                                  "package_has_script": {
+                                    "description": "Any of the listed npm/bun scripts exists in the project's package.json.",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "request_contains_url": {
+                                    "description": "True when the task request text contains an HTTP(S) URL, independent of provider.",
+                                    "type": "boolean"
+                                  },
+                                  "request_text_any": {
+                                    "description": "Any listed case-insensitive substring must appear in the task request text.",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "builtin": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "bundle": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "files": {
+                                "additionalProperties": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "content": {
+                                          "type": "string"
+                                        },
+                                        "encoding": {
+                                          "enum": [
+                                            "utf8",
+                                            "base64"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "encoding",
+                                        "content"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  ]
+                                },
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "key": {
+                                "pattern": "^[a-f0-9]{64}$",
+                                "type": "string"
+                              },
+                              "skill": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "skill",
+                              "files"
+                            ],
+                            "type": "object"
+                          },
+                          "compatibility": {
+                            "maxLength": 500,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "content": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "dir": {
+                            "type": "string"
+                          },
+                          "expires_at": {
+                            "type": "string"
+                          },
+                          "external_ecosystem": {
+                            "enum": [
+                              "agents",
+                              "claude",
+                              "codex",
+                              "dsh"
+                            ],
+                            "type": "string"
+                          },
+                          "license": {
+                            "type": "string"
+                          },
+                          "location": {
+                            "type": "string"
+                          },
+                          "managed": {
+                            "type": "boolean"
+                          },
+                          "market_hash": {
+                            "pattern": "^[a-f0-9]{64}$",
+                            "type": "string"
+                          },
+                          "market_id": {
+                            "type": "string"
+                          },
+                          "merged_locations": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "metadata": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "pattern": "^[^/\\\\\\r\\n]+$",
+                            "type": "string"
+                          },
+                          "platforms": {
+                            "default": [],
+                            "items": {
+                              "enum": [
+                                "windows",
+                                "macos",
+                                "linux"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "policy": {
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ],
+                            "type": "string"
+                          },
+                          "priority": {
+                            "default": 0,
+                            "type": "number"
+                          },
+                          "projection_source": {
+                            "enum": [
+                              "default",
+                              "package"
+                            ],
+                            "type": "string"
+                          },
+                          "recommended_policy": {
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ],
+                            "type": "string"
+                          },
+                          "ref": {
+                            "type": "string"
+                          },
+                          "required_tools": {
+                            "default": [],
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "risk": {
+                            "properties": {
+                              "has_agents": {
+                                "type": "boolean"
+                              },
+                              "has_references": {
+                                "type": "boolean"
+                              },
+                              "has_scripts": {
+                                "type": "boolean"
+                              },
+                              "has_templates": {
+                                "type": "boolean"
+                              },
+                              "level": {
+                                "enum": [
+                                  "low",
+                                  "medium",
+                                  "high"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "level",
+                              "has_scripts",
+                              "has_agents",
+                              "has_references",
+                              "has_templates"
+                            ],
+                            "type": "object"
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "source_type": {
+                            "enum": [
+                              "builtin",
+                              "managed_market",
+                              "managed_git",
+                              "config_path",
+                              "config_url",
+                              "external",
+                              "unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "trust": {
+                            "enum": [
+                              "builtin",
+                              "official",
+                              "curated",
+                              "community",
+                              "local",
+                              "external",
+                              "unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "writable": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "description",
+                          "location",
+                          "content",
+                          "source_type",
+                          "trust",
+                          "risk",
+                          "recommended_policy",
+                          "policy",
+                          "managed",
+                          "writable",
+                          "ref",
+                          "projection_source"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "unmounted_count": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "virtual_workflows": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "guidance": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "label": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "nodes": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "agent_id": {
+                                  "maxLength": 64,
+                                  "minLength": 1,
+                                  "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                                  "type": "string"
+                                },
+                                "depends_on": {
+                                  "items": {
+                                    "maxLength": 64,
+                                    "minLength": 1,
+                                    "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "description": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "repeat_until": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "when": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "agent_id",
+                                "description",
+                                "depends_on"
+                              ],
+                              "type": "object"
+                            },
+                            "default": {},
+                            "propertyNames": {
+                              "maxLength": 64,
+                              "minLength": 1,
+                              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "strategy": {
+                            "enum": [
+                              "adaptive",
+                              "dag",
+                              "loop",
+                              "choice"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "description"
+                        ],
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "scope",
+                    "active_profile",
+                    "projection_hash",
+                    "projected_tool_ids",
+                    "projected_agents",
+                    "virtual_workflows",
+                    "selector_skill_names",
+                    "production_skill_names",
+                    "projected_skill_names",
+                    "skills",
+                    "agents",
+                    "matrix",
+                    "unmounted_count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Updated agent skill mount matrix"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          }
+        },
+        "summary": "Batch mount or unmount a default Skill across compatible Expert Squad agents",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.skill.batchMountOverride({\n  ...\n})"
           }
         ]
       }
@@ -122030,6 +123436,15 @@
                           "expires_at": {
                             "type": "string"
                           },
+                          "external_ecosystem": {
+                            "enum": [
+                              "agents",
+                              "claude",
+                              "codex",
+                              "dsh"
+                            ],
+                            "type": "string"
+                          },
                           "license": {
                             "type": "string"
                           },
@@ -122045,6 +123460,12 @@
                           },
                           "market_id": {
                             "type": "string"
+                          },
+                          "merged_locations": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           },
                           "metadata": {
                             "additionalProperties": {

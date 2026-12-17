@@ -304,7 +304,9 @@ function skillSearchFields(skill: Skill.Info): DiscoverySearchField[] {
     ...skill.aliases.map((alias) => ({ text: alias, weight: 0.94 })),
     ...(skill.aliases.length > 1 ? [{ text: skill.aliases.join(" "), weight: 0.92 }] : []),
     { text: skillSearchTitle(skill), weight: 0.9 },
+    ...(skill.metadata?.when_to_use ? [{ text: skill.metadata.when_to_use, weight: 0.82 }] : []),
     { text: skill.description, weight: 0.78 },
+    ...(skill.metadata?.argument_hint ? [{ text: skill.metadata.argument_hint, weight: 0.72 }] : []),
     ...(skill.required_tools ?? []).map((tool) => ({ text: tool, weight: 0.7 })),
     { text: skill.content, weight: 0.62 },
   ]

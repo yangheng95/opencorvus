@@ -18,6 +18,7 @@ import { Process } from "@/util/process"
 import { Discovery } from "./discovery"
 import { SkillNameSchema } from "./name"
 import { Skill } from "./skill"
+import { isExternalSkillLocation } from "@/util/external-homes"
 import { which } from "@/util/which"
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js"
 import { PackageUpdateClient } from "@/package-update/client"
@@ -347,14 +348,14 @@ export namespace SkillManager {
               return {
                 ...skill,
                 dir,
-                ...installationSource(dir, configuredPaths, manifest, remoteSource),
+                ...installationSource(skill, dir, configuredPaths, manifest, remoteSource),
                 market_id: manifest?.kind === "market" ? manifest.market_id : undefined,
                 market_hash: manifest?.kind === "market" ? manifest.hash : undefined,
                 trust,
                 risk,
                 recommended_policy: recommendedPolicy(trust, risk),
                 managed: !!dir && Filesystem.contains(root, dir),
-                writable: !remoteSource && !!dir && (await Filesystem.isDir(dir)),
+                writable: skill.external_ecosystem === undefined && !remoteSource && !!dir && (await Filesystem.isDir(dir)),
               }
             }),
           ),
@@ -917,6 +918,7 @@ function applyPolicyToConfig(
 }
 
 function installationSource(
+  skill: Skill.Info,
   dir: string | undefined,
   configuredPaths: string[],
   manifest: Awaited<ReturnType<typeof readManifest>>,
@@ -931,27 +933,16 @@ function installationSource(
   if (Filesystem.contains(SkillManager.managedRoot(), dir)) return { source_type: "managed_git", source }
   const configured = configuredPaths.find((item) => Filesystem.contains(item, dir))
   if (configured) return { source_type: "config_path", source: configured }
-  if (
-    dir.includes(`${path.sep}.claude${path.sep}`) ||
-    dir.includes(`${path.sep}.agents${path.sep}`) ||
-    dir.includes(`${path.sep}.codex${path.sep}`) ||
-    dir.includes(`${path.sep}.opencorvus${path.sep}skill${path.sep}`) ||
-    dir.includes(`${path.sep}.opencorvus${path.sep}skills${path.sep}`)
-  )
+  if (skill.external_ecosystem !== undefined || isExternalSkillLocation(dir)) {
     return { source_type: "external", source }
+  }
   return { source_type: "unknown", source }
 }
 
 function trustFor(skill: Skill.Info, source?: string) {
   if (skill.builtin) return "builtin" as const
   if (source !== undefined) return trustForSource(source)
-  if (
-    skill.location.includes(`${path.sep}.claude${path.sep}`) ||
-    skill.location.includes(`${path.sep}.agents${path.sep}`) ||
-    skill.location.includes(`${path.sep}.codex${path.sep}`) ||
-    skill.location.includes(`${path.sep}.opencorvus${path.sep}skill${path.sep}`) ||
-    skill.location.includes(`${path.sep}.opencorvus${path.sep}skills${path.sep}`)
-  ) {
+  if (skill.external_ecosystem !== undefined || isExternalSkillLocation(skill.location)) {
     return "external" as const
   }
   if (skill.location !== "builtin") return "local" as const

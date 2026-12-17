@@ -45,6 +45,7 @@ import {
 import { listOwnedPromptSessionsForTask } from "./runtime"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { AgentRoleContract } from "@/agent/role-contract"
+import { workerReplyBindings } from "@/agent/persisted-execution-identity"
 import { MessageTable, SessionTable } from "@/session/session.sql"
 import { taskSessionTreeSql } from "./task-session-tree"
 import { ProtocolEventTable, protocolEventBelongsToTask } from "@/protocol/protocol.sql"
@@ -508,17 +509,7 @@ function listCompletedToolCallRefs(task: TaskRow): CompletedToolCallRefDesc[] {
 function listAgentMessageRefs(task: TaskRow): AgentMessageRefDesc[] {
   if (!task.session_id) return []
   const messages = Database.use((db) =>
-    db.all<{
-      time_completed: number
-      finish: string | null
-      session_id: string
-      session_kind: string
-      message_id: string
-      parent_message_id: string | null
-      agent_id: string | null
-      worker_turn_descriptor_id: string | null
-      worker_turn_descriptor_hash: string | null
-    }>(sql`
+    db.all<AgentMessageRefDesc & { accepted_inputs: string | null }>(sql`
       ${taskSessionTreeSql(task.id)}
       SELECT
         CAST(json_extract(m.data, '$.time.completed') AS INTEGER) AS time_completed,
@@ -528,47 +519,35 @@ function listAgentMessageRefs(task: TaskRow): AgentMessageRefDesc[] {
         m.id AS message_id,
         json_extract(m.data, '$.parentID') AS parent_message_id,
         json_extract(m.data, '$.agent') AS agent_id,
-        json_extract(parent.data, '$.extra.workerTurnDescriptor.id') AS worker_turn_descriptor_id,
-        json_extract(parent.data, '$.extra.workerTurnDescriptor.hash') AS worker_turn_descriptor_hash
+        json_extract(m.data, '$.acceptedInputMessageIDs') AS accepted_inputs
       FROM message m
       JOIN session_tree tree ON tree.id = m.session_id
       JOIN session st ON st.id = tree.id
-      LEFT JOIN message parent
-        ON parent.id = json_extract(m.data, '$.parentID')
-       AND parent.session_id = m.session_id
       WHERE st.kind NOT IN ('root', 'orchestrator', 'mission', 'system')
         AND json_extract(m.data, '$.role') = 'assistant'
         AND json_extract(m.data, '$.time.completed') IS NOT NULL
+        AND json_extract(m.data, '$.parentID') <> ''
+        AND json_extract(m.data, '$.agent') <> ''
       ORDER BY CAST(json_extract(m.data, '$.time.completed') AS INTEGER), m.id
     `),
   )
-  return messages.flatMap((message) => {
-    if (!message.parent_message_id || !message.agent_id) return []
-    let descriptorError: string | undefined
-    if (message.worker_turn_descriptor_id) {
-      try {
-        const descriptor = WorkerTurnDescriptor.get({
-          id: message.worker_turn_descriptor_id,
-          sessionID: message.session_id,
-        })
-        if (!descriptor) {
-          throw new Error(
-            `descriptor ${message.worker_turn_descriptor_id} is missing from Session ${message.session_id}`,
-          )
-        }
-        if (descriptor.hash !== message.worker_turn_descriptor_hash) {
-          throw new Error(`descriptor ${descriptor.id} hash does not match parent message ${message.parent_message_id}`)
-        }
-        const fixedRole = AgentRoleContract.isRoleID(message.agent_id)
-          ? AgentRoleContract.get(message.agent_id)
-          : undefined
-        if (fixedRole?.controlSurface !== "helper" && descriptor.payload.identity.agentID !== message.agent_id) {
-          throw new Error(
-            `descriptor ${descriptor.id} agent ${descriptor.payload.identity.agentID} does not match assistant ${message.agent_id}`,
-          )
-        }
-      } catch (error) {
-        descriptorError = error instanceof Error ? error.message : String(error)
+  const bindings = workerReplyBindings(messages.map(message => ({
+    sessionID: message.session_id,
+    parentID: message.parent_message_id,
+    acceptedInputMessageIDs: message.accepted_inputs === null ? undefined : JSON.parse(message.accepted_inputs),
+  })))
+  return messages.flatMap(({ accepted_inputs, ...message }, index) => {
+    const binding = bindings[index]!
+    let descriptorError = "error" in binding ? binding.error : undefined
+    let descriptorID = "descriptorID" in binding ? binding.descriptorID : undefined
+    if ("descriptor" in binding) {
+      const { descriptor } = binding
+      descriptorID = descriptor.id
+      const fixedRole = AgentRoleContract.isRoleID(message.agent_id) ? AgentRoleContract.get(message.agent_id) : undefined
+      if (descriptor.payload.lifecycle.taskID !== task.id) {
+        descriptorError = `descriptor ${descriptor.id} does not belong to task ${task.id}`
+      } else if (fixedRole?.controlSurface !== "helper" && descriptor.payload.identity.agentID !== message.agent_id) {
+        descriptorError = `descriptor ${descriptor.id} agent ${descriptor.payload.identity.agentID} does not match assistant ${message.agent_id}`
       }
     }
     // Intermediate `finish === "tool-calls"` assistant steps can number in the
@@ -579,14 +558,8 @@ function listAgentMessageRefs(task: TaskRow): AgentMessageRefDesc[] {
     if (message.finish === "tool-calls" && !descriptorError) return []
     return [
       {
-        time_completed: message.time_completed,
-        finish: message.finish,
-        session_id: message.session_id,
-        session_kind: message.session_kind,
-        message_id: message.message_id,
-        parent_message_id: message.parent_message_id,
-        agent_id: message.agent_id,
-        ...(message.worker_turn_descriptor_id ? { worker_turn_descriptor_id: message.worker_turn_descriptor_id } : {}),
+        ...message,
+        ...(descriptorID ? { worker_turn_descriptor_id: descriptorID } : {}),
         ...(descriptorError ? { worker_turn_descriptor_error: descriptorError } : {}),
       },
     ]

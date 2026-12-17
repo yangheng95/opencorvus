@@ -1,9 +1,78 @@
-import { Database, eq } from "@/storage/db"
+import { Database, and, eq, sql } from "@/storage/db"
 import { MessageStore } from "@/session/message-store"
-import { SessionTable } from "@/session/session.sql"
+import { Message } from "@/session/message"
+import { MessageTable, SessionTable, WorkerTurnDescriptorTable } from "@/session/session.sql"
+import { workerTurnDescriptorInfoFromRow } from "./worker-turn-descriptor-facts"
 import { persistedSessionAgentID } from "./persisted-session-identity"
 import { WorkerTurnDescriptor } from "./worker-turn-descriptor"
 import { RuntimeTemplateRegistry } from "./runtime-template-registry"
+
+type Reply = Pick<Message.Assistant, "sessionID" | "parentID" | "acceptedInputMessageIDs">
+type ReplyBinding =
+  | { descriptor: WorkerTurnDescriptor.Info }
+  | { reason: "assistant_parent_missing" | "assistant_input_missing" | "worker_descriptor_reference_missing" }
+  | { reason: "worker_descriptor_invalid" | "worker_descriptor_ambiguous"; error: string; descriptorID?: string }
+
+/** The dispatch may precede the tail input. Verify its message-bound reference once per input. */
+export function workerReplyBindings(replies: readonly Reply[]): ReplyBinding[] {
+  if (!replies.length) return []
+  const batches = replies.map(Message.acceptedInputMessageIDs)
+  const ids = [...new Set(batches.flat())]
+  const ref = sql`json_extract(${MessageTable.data}, '$.extra.workerTurnDescriptor.id')`
+  const rows = Database.use(db => db.select({
+    id: MessageTable.id,
+    sessionID: MessageTable.session_id,
+    hasRef: sql<number>`json_type(${MessageTable.data}, '$.extra.workerTurnDescriptor') IS NOT NULL`,
+    descriptorID: ref,
+    hash: sql`json_extract(${MessageTable.data}, '$.extra.workerTurnDescriptor.hash')`,
+    descriptor: WorkerTurnDescriptorTable,
+  }).from(MessageTable)
+    .leftJoin(WorkerTurnDescriptorTable, and(
+      eq(WorkerTurnDescriptorTable.id, ref),
+      eq(WorkerTurnDescriptorTable.session_id, MessageTable.session_id),
+    ))
+    .where(and(
+      sql`${MessageTable.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
+      sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+    )).all())
+  type Input = { sessionID: string; binding?: ReplyBinding }
+  const inputs = new Map<string, Input>()
+  for (const row of rows) {
+    const input: Input = { sessionID: row.sessionID }
+    inputs.set(row.id, input)
+    if (!row.hasRef) continue
+    const descriptorID = typeof row.descriptorID === "string" ? row.descriptorID : undefined
+    try {
+      if (!descriptorID || !row.descriptor) throw new Error(`Missing worker descriptor for input ${row.id}`)
+      const descriptor = workerTurnDescriptorInfoFromRow(row.descriptor)
+      if (descriptor.hash !== row.hash) throw new Error(`descriptor ${descriptor.id} hash does not match input ${row.id}`)
+      if (descriptor.payload.messageAuthority.user_message_id !== row.id) {
+        throw new Error(`descriptor ${descriptor.id} does not belong to input ${row.id}`)
+      }
+      input.binding = { descriptor }
+    } catch (error) {
+      input.binding = {
+        reason: "worker_descriptor_invalid",
+        descriptorID,
+        error: error instanceof Error ? error.message : String(error),
+      }
+    }
+  }
+  return batches.map((batch, index) => {
+    const reply = replies[index]!
+    let binding: ReplyBinding | undefined
+    for (const id of batch) {
+      const input = inputs.get(id)
+      if (input?.sessionID !== reply.sessionID) {
+        return { reason: id === reply.parentID ? "assistant_parent_missing" : "assistant_input_missing" }
+      }
+      if (!input.binding) continue
+      if (binding) return { reason: "worker_descriptor_ambiguous", error: "Multiple accepted inputs carry worker descriptors" }
+      binding = input.binding
+    }
+    return binding ?? { reason: "worker_descriptor_reference_missing" }
+  })
+}
 
 export function readExecutionSession(sessionID: string) {
   return Database.use((db) =>

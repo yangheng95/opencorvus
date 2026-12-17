@@ -118,6 +118,31 @@ export function SkillRoutes() {
         return c.json(await SkillMount.setOverride(input))
       },
     )
+    .post(
+      "/mount/batch",
+      describeRoute({
+        summary: "Batch mount or unmount a default Skill across compatible Expert Squad agents",
+        description:
+          "Apply or clear a project-scoped default Skill mount override across all compatible skill-mountable agents of the target or currently active Expert Squad.",
+        operationId: "skill.batchMountOverride",
+        responses: {
+          200: {
+            description: "Updated agent skill mount matrix",
+            content: {
+              "application/json": {
+                schema: resolver(SkillMount.Matrix),
+              },
+            },
+          },
+          ...errors(400),
+        },
+      }),
+      validator("json", SkillMount.BatchMountInput),
+      async (c) => {
+        const input = c.req.valid("json")
+        return c.json(await SkillMount.mountDefaultSkillToSquad(input))
+      },
+    )
     .get(
       "/installed",
       describeRoute({

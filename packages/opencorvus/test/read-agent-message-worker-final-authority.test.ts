@@ -4,6 +4,7 @@ import { EffectiveConfig } from "@/config/effective"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
 import { createAgentCoordinationRequest, createAgentCoordinationResponse } from "@/engine/agent-coordination"
+import { describeTask } from "@/engine/describe"
 import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
 import { recordDispatchSettlement } from "@/engine/dispatch-settlement"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
@@ -96,6 +97,7 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
           model: { providerID: "fixture", modelID: "metadata-only" },
           time: { created: Date.now() },
         })
+        if (input.role !== "user") throw new Error("Expected the dispatch input")
         const control = await Session.updatePart({
           id: Identifier.ascending("part"),
           sessionID: worker.id,
@@ -164,8 +166,7 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
             },
           },
         })
-        if (mode === "completed") {
-          if (input.role !== "user") throw new Error("Expected the dispatch input")
+        if (mode === "completed" || mode === "corrected") {
           await Session.updateMessage({ ...input, extra: { workerTurnDescriptor: { id: descriptor.id, hash: descriptor.hash } } })
         }
         const narration = async (body: string, parentID = input.id, agent = cap.identity.agentID) => {
@@ -354,10 +355,19 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
         const event = ProtocolStore.latestSessionOccurrenceEvent(worker.id, "agent.execution.lifecycle", input.id)
         expect(event).toMatchObject({ taskID, sessionID: worker.id, payload: { inputMessageID: input.id, status } })
         const sources = [{ kind: "dispatch_result", message_id: final.id }]
-        if (mode === "completed") {
+        if (mode === "completed" || mode === "corrected") {
           const target = await Session.snapshotAssistantMessage({ sessionID: worker.id, messageID: final.id })
+          const description = await describeTask(taskID)
+          const reference = description.agent_message_refs?.find(entry => entry.message_id === final.id)
+          expect({ target, reference }).toMatchObject({
+            target: {
+              finished: true, messageID: final.id, agentID: cap.identity.agentID,
+              workerTurnDescriptor: { id: descriptor.id, hash: descriptor.hash },
+            },
+            reference: { parent_message_id: correction?.id ?? input.id, worker_turn_descriptor_id: descriptor.id },
+          })
           const earlierTarget = await Session.snapshotAssistantMessage({ sessionID: worker.id, messageID: earlier.message.id })
-          if (!target.contentHash || !earlierTarget.contentHash) throw new Error("Expected two completed worker snapshots")
+          if (!target.finished || !earlierTarget.finished) throw new Error("Expected two completed worker snapshots")
           using reads = spyOn(MessageStore, "byIDs")
           expect(await loadTargetMessageText(worker.id, final.id, target.contentHash)).toBe(body)
           expect(reads.mock.calls).toEqual([[{ sessionID: worker.id, messageIDs: [final.id] }]])
@@ -685,6 +695,33 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
               })
             },
           })
+        }
+        if (correction) {
+          const copied = await Session.updateMessage({
+            ...otherInputFields, id: Identifier.ascending("message"), time: { created: Date.now() },
+            extra: { workerTurnDescriptor: { id: descriptor.id, hash: descriptor.hash } },
+          })
+          const invalid = await narration("Misplaced reference.", copied.id)
+          const { orderKey, ...step } = invalid.message
+          const mixed = await Session.beginAssistantReply({
+            ...step, id: Identifier.ascending("message"), time: { created: Date.now() },
+            acceptedInputMessageIDs: [input.id, copied.id],
+          })
+          if (mixed.role !== "assistant") throw new Error("Expected a reply to both accepted inputs")
+          for (const reply of [invalid.message, mixed]) {
+            await Session.updateMessage({ ...reply, time: { ...reply.time, completed: Date.now() }, finish: "tool-calls" })
+          }
+          const misplaced = `descriptor ${descriptor.id} does not belong to input ${copied.id}`
+          const ambiguous = "Multiple accepted inputs carry worker descriptors"
+          expect(await Session.snapshotAssistantMessage({ sessionID: worker.id, messageID: invalid.message.id }))
+            .toMatchObject({ finished: false, reason: "worker_descriptor_invalid", error: misplaced })
+          expect(await Session.snapshotAssistantMessage({ sessionID: worker.id, messageID: mixed.id }))
+            .toMatchObject({ finished: false, reason: "worker_descriptor_ambiguous", error: ambiguous })
+          const refs = (await describeTask(taskID)).agent_message_refs
+          expect(refs?.find(entry => entry.message_id === invalid.message.id))
+            .toMatchObject({ worker_turn_descriptor_id: descriptor.id, worker_turn_descriptor_error: misplaced })
+          expect(refs?.find(entry => entry.message_id === mixed.id))
+            .toMatchObject({ parent_message_id: copied.id, worker_turn_descriptor_error: ambiguous })
         }
       },
     })

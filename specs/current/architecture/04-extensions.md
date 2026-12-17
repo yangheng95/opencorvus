@@ -1214,7 +1214,16 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
 - command registry 不把 `Skill.all()` 自动注册成 slash command，因此不存在绕过 active profile
   或 agent grant 的第二条执行路径；
 - built-in risk 根据描述符中的真实 script、agent、reference、template 和 asset 文件计算，不能把
-  带可执行辅助文件的 Skill 宣告为 low-risk / script-free。
+  带可执行辅助文件的 Skill 宣告为 low-risk / script-free；
+- 外部生态 Skill 兼容扫描（`src/skill/external.ts`）在未禁用 `OPENCORVUS_DISABLE_EXTERNAL_SKILLS` 时，
+  以只读投影方式扫描项目级与全局级的 `.agents`（含 `$DSH_AGENTS_HOME`）、`.claude`、`.codex`（含 `$CODEX_HOME`）、
+  `.dsh`（含 `$DSH_HOME` 及 DSH 配置中的 `customSkillDirs`）。外部文件经 `parseExternalSkillFile` 做有界宽容归一化
+  （推断缺省目录名 `name` 与正文单行摘要 `description`、修复已知标量单行未转义冒号、融合 DSH `whenToUse`、Claude
+  `argument-hint`/`allowed-tools` 与 Codex `agents/openai.yaml` 元数据，并将外部基础工具名映射为标准核心工具 ID，
+  未映射提示记入 `compatibility`），内置与 `.opencorvus` 显式目录保持严格 Schema 与最高权威；
+- 外部 Skill 执行三级同源去重：同作用域内 `realpath` 相同（软链接/目录联接）或规范化内容与附属文件列表 SHA-256 相同的条目自动合并为单一条目并记录 `merged_locations` 与 `external_ecosystem`（`writable: false`，严禁向外部工具目录回写），异构同名冲突才触发 `duplicate_external_skill` 隔离；跨作用域由项目级外部定义覆盖全局级外部定义并记录 `external_skill_shadowed`；
+- 全局指令（`InstructionPrompt`）在 `~/.claude/CLAUDE.md` 之后按序兼容 `$CODEX_HOME/AGENTS.md` 与 `$DSH_HOME/AGENTS.md`；命令注册表（`Command.definitions`）在最低优先级只读投影 `$CODEX_HOME/prompts/**/*.md`、`~/.claude/commands/**/*.md` 与项目 `.claude/commands/**/*.md`，不污染 `Config.Info.command`；`<available_skills>` 目录快照对单条描述执行单行 240 字符有界截断；
+- `POST /skill/mount/batch`（`SkillMount.mountDefaultSkillToSquad`）在保持 `PromptProfileResolver` 默认静态 `projectionHash` 不变的前提下，支持将任意已安装默认/外部 Skill 一次性原子写入当前（或指定）专家团全部 `skill_mountable` 且工具兼容角色的 `skill_mounts` 覆盖。
 
 Personal Codex skills, local checklists, or historical task records may describe
 how a developer once edited these packages, but they are not runtime authority
@@ -1559,6 +1568,12 @@ Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/ex
 Conversation capability catalog 由唯一 `mcp-config` owner 一次发布外部 configured server 与当前精确投影的 MCP tool 完整集合，重复 owner 继续失败关闭。`tool` 与 `mcp_tool` 是不同 canonical kind；跨类型搜索使用 `next_owner_kinds:["call_tool"]`，禁止 generic source merge、kind alias 或隐藏扩展。
 
 浏览器和桌面工具抛出的协议错误以命名错误进入共用工具失败链路。原始说明保留在 `message`，`data.canonical_error_metadata.code` 保存协议错误码。工作进程、宿主、持久化与模型重放使用同一条失败事实，原生调试上下文不进入错误元数据。已返回的动作批次按其 `completed_actions` 和 `failed_action` 分辨各步结果。
+
+### 跨生态外部 MCP 静态发现与受控导入
+
+`McpDiscovery`（`src/mcp/discovery.ts`）提供宿主中立、纯静态有界（单文件 `<= 256 KiB`、零子进程调用、零动态代码求值）的外部生态 MCP 发现与受控导入通道，覆盖 Claude Code（`~/.claude.json`、`~/.claude/settings.json`、`<project>/.mcp.json`）、OpenAI Codex（纯 TypeScript TOML 解析器读取 `$CODEX_HOME/config.toml` 与 `<project>/.codex/config.toml`）、DeepSeek Harness（安全自定义 YAML 标量提取器读取 `$DSH_HOME/profiles/*/cordis.patch.yml` 与 `<project>/.dsh/cordis.patch.yml`，将 `!!js process.env.VAR` 只读提取为环境变量引用）及 Cursor（`~/.cursor/mcp.json`、`<project>/.cursor/mcp.json`）。
+
+扫描报告（`GET /mcp/discovery`、`GET /global/mcp/discovery`、`opencorvus mcp scan`）严格剥离远端 URL 查询凭据与命令行敏感参数，仅返回脱敏 `summary`、`envVarNames` 与 `missingEnvVars`；对已被原生内置工具或内置旗舰 Skill 覆盖的外部插件（如 `dsh-vision-toolkit` → `vision_inspect`、Playwright/Browser MCP → `browser`、Computer Use MCP → `computer`、`archify`/`open-design`/`nuwa`）直接标记 `status: "native_equivalent"`；忽略与已导入指纹持久化于 `Global.Path.data/external-asset-discovery-state.json`。用户显式确认导入（`POST /mcp/discovery/import`、`POST /global/mcp/discovery/import`）后，统一通过既有 `updateGlobalConfigPatchAtomic`、`Config.updateProjectPatchAtomic` 与 `MCP.configure`（项目级静态远端密钥自动拆入 `McpAuth` 凭据仓，缺省未就绪环境变量项默认 `enabled: false`）写入唯一权威配置 `opencorvus.jsonc`，不建立第二套运行时 MCP 配置源。
 
 ### Browser / Computer 按需操作指南
 

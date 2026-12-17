@@ -450,8 +450,6 @@ const FactCheckStageInputSchema = z
   })
   .strict()
 
-type FactCheckStageInput = z.infer<typeof FactCheckStageInputSchema>
-
 async function resolveFactCheckTargetScope(input: {
   taskID: string
   targetSessionID: string
@@ -476,30 +474,12 @@ async function resolveFactCheckTargetScope(input: {
     return {
       error:
         `target_message_id ${input.targetMessageID} is not a completed assistant message in ` +
-        `${input.targetSessionID} (reason=${snapshot.reason ?? "unknown"}).`,
+        `${input.targetSessionID} (reason=${snapshot.reason}).` + ("error" in snapshot ? ` ${snapshot.error}` : ""),
     }
   }
-  if (!snapshot.messageID || !snapshot.contentHash || !snapshot.agentID) {
-    return {
-      error: "target session has no completed assistant message with an exact agent identity.",
-    }
-  }
-  const descriptorRef = snapshot.workerTurnDescriptor
-  if (!descriptorRef) {
-    return { error: `target_session_id ${input.targetSessionID} has no message-bound worker descriptor reference.` }
-  }
-  const descriptor = WorkerTurnDescriptor.get({ id: descriptorRef.id, sessionID: input.targetSessionID })
-  if (!descriptor) {
-    return {
-      error: `target_session_id ${input.targetSessionID} has no message-bound projected worker descriptor ${descriptorRef.id}.`,
-    }
-  }
-  if (descriptor.hash !== descriptorRef.hash) {
-    return {
-      error:
-        `target message descriptor hash mismatch for ${input.targetSessionID}: message ${descriptorRef.hash}, ` +
-        `descriptor ${descriptor.hash}.`,
-    }
+  const descriptor = snapshot.workerTurnDescriptor
+  if (descriptor.payload.lifecycle.taskID !== input.taskID) {
+    return { error: `target message descriptor ${descriptor.id} does not belong to task ${input.taskID}.` }
   }
   const targetAgent = snapshot.agentID
   if (descriptor.payload.identity.agentID !== targetAgent) {

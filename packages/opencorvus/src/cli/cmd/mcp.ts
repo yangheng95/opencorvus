@@ -2,6 +2,7 @@ import { cmd } from "./cmd"
 import * as prompts from "@clack/prompts"
 import { UI } from "../ui"
 import { MCP } from "../../mcp"
+import { McpDiscovery } from "../../mcp/discovery"
 import { McpAuth } from "../../mcp/auth"
 import { Config } from "../../config/config"
 import { Instance } from "../../project/instance"
@@ -70,6 +71,7 @@ export const McpCommand = cmd({
     yargs
       .command(McpAddCommand)
       .command(McpListCommand)
+      .command(McpScanCommand)
       .command(McpAuthCommand)
       .command(McpLogoutCommand)
       .command(McpDebugCommand)
@@ -739,6 +741,103 @@ export const McpDebugCommand = cmd({
         }
 
         prompts.outro("Debug complete")
+      },
+    })
+  },
+})
+
+const McpScanCommand = cmd({
+  command: "scan",
+  aliases: ["discover"],
+  describe: "scan external Claude Code, Codex, DeepSeek Harness (DSH), and Cursor MCP configurations",
+  builder: (yargs) =>
+    yargs
+      .option("json", {
+        type: "boolean",
+        default: false,
+        describe: "output structured JSON discovery report",
+      })
+      .option("import-all", {
+        type: "boolean",
+        default: false,
+        describe: "automatically import all discovered importable external MCP servers",
+      })
+      .option("scope", {
+        type: "string",
+        choices: ["global", "project"] as const,
+        describe: "target configuration scope when importing (defaults to source recommendation)",
+      }),
+  async handler(args) {
+    await Instance.provide({
+      directory: process.cwd(),
+      async fn() {
+        const report = await McpDiscovery.scan({ scope: "project", refresh: true })
+        const importableItems = report.items.filter(
+          (item) => item.status === "importable" || item.status === "name_conflict",
+        )
+
+        if (args.json) {
+          if (args.importAll && importableItems.length > 0) {
+            const receipt = await McpDiscovery.importItems({
+              scope: "project",
+              request: {
+                items: importableItems.map((item) => ({
+                  targetID: item.id,
+                  targetName: item.status === "name_conflict" ? item.suggestedTargetName : item.name,
+                })),
+                ...(args.scope ? { targetScope: args.scope } : {}),
+              },
+            })
+            process.stdout.write(`${JSON.stringify({ report, importReceipt: receipt }, null, 2)}\n`)
+            return
+          }
+          process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
+          return
+        }
+
+        UI.empty()
+        prompts.intro("External MCP Discovery")
+
+        if (report.items.length === 0) {
+          prompts.log.info("No external MCP configurations detected in Claude Code, Codex, DSH, or Cursor.")
+          prompts.outro("Done")
+          return
+        }
+
+        for (const item of report.items) {
+          const badge =
+            item.status === "importable"
+              ? "✓ importable"
+              : item.status === "name_conflict"
+                ? `⚠ conflict → ${item.suggestedTargetName}`
+                : item.status === "native_equivalent"
+                  ? `★ native (${item.nativeEquivalent?.id ?? "built-in"})`
+                  : item.status === "already_configured"
+                    ? "● configured"
+                    : "○ skipped"
+          const envNote = item.envVarNames.length > 0 ? ` [env: ${item.envVarNames.join(", ")}]` : ""
+          prompts.log.message(`${badge}  ${item.name} (${item.sourceLabel})\n  ${item.summary}${envNote}`)
+        }
+
+        if (args.importAll && importableItems.length > 0) {
+          const receipt = await McpDiscovery.importItems({
+            scope: "project",
+            request: {
+              items: importableItems.map((item) => ({
+                targetID: item.id,
+                targetName: item.status === "name_conflict" ? item.suggestedTargetName : item.name,
+              })),
+              ...(args.scope ? { targetScope: args.scope } : {}),
+            },
+          })
+          prompts.log.success(
+            `Imported ${receipt.imported.length} external MCP server(s): ${receipt.imported.map((entry) => `${entry.name} (${entry.targetScope})`).join(", ")}`,
+          )
+        } else if (importableItems.length > 0) {
+          prompts.log.info(`Run 'opencorvus mcp scan --import-all' to import ${importableItems.length} server(s).`)
+        }
+
+        prompts.outro("Scan complete")
       },
     })
   },

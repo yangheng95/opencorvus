@@ -24,7 +24,7 @@ import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { MessageTable, SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Database, and, eq, inArray, isNull, sql } from "@/storage/db"
-import { rightSidebarConversationExperience } from "@/chat/session"
+import { rightSidebarConversationExperience } from "@/chat/identity"
 import { sessionForkLineage } from "@/session/fork-lineage"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 

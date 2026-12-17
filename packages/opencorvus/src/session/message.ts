@@ -876,7 +876,7 @@ export namespace Message {
    * One durable reply-acceptance authority. Historical assistant Messages
    * predate delivery batching and therefore accept exactly their parent.
    */
-  export function acceptedInputMessageIDs(message: Assistant): readonly string[] {
+  export function acceptedInputMessageIDs(message: Pick<Assistant, "acceptedInputMessageIDs" | "parentID">): readonly string[] {
     return message.acceptedInputMessageIDs ?? [message.parentID]
   }
 

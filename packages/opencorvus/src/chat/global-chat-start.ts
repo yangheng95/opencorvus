@@ -11,7 +11,7 @@ import { MessageStore } from "@/session/message-store"
 import { SessionWake } from "@/session/wake"
 import { Database, NotFoundError, and, eq, isSqliteIdentityConstraintError } from "@/storage/db"
 import { GlobalConversationService } from "@/chat/global-chat-service"
-import { rightSidebarConversationExperience } from "@/chat/session"
+import { rightSidebarConversationExperience } from "./identity"
 import {
   GlobalCreationAllocation,
   GlobalCreationAcceptedTargetUnavailableError,

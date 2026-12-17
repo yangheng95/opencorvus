@@ -135,6 +135,16 @@ export namespace SkillMount {
     z.object({ scope: z.literal("session"), sessionID: z.string().min(1), ...MutationFields }).strict(),
   ])
 
+  export const BatchMountInput = z
+    .object({
+      expertSquadID: z.string().trim().min(1).optional(),
+      defaultSkillRef: DefaultSkillRefSchema,
+      override: z.boolean().nullable(),
+    })
+    .strict()
+    .meta({ ref: "SkillBatchMountInput" })
+  export type BatchMountInput = z.infer<typeof BatchMountInput>
+
   export type ResolvedSkill = MountedSkill & {
     skill: Skill.Info
   }
@@ -639,6 +649,45 @@ export namespace SkillMount {
         ),
       })
     }
+    return validated
+  }
+
+  export async function mountDefaultSkillToSquad(raw: z.input<typeof BatchMountInput>): Promise<Matrix> {
+    const input = BatchMountInput.parse(raw)
+    const current = await matrix({ expertSquadID: input.expertSquadID })
+    const targetSquadID = input.expertSquadID ?? current.active_profile
+    const targetSkill = current.skills.find(
+      (skill) => skill.ref === input.defaultSkillRef && skill.projection_source === "default",
+    )
+    if (!targetSkill) {
+      throw new Error(`Default Skill ${input.defaultSkillRef} is not installed in this project.`)
+    }
+    const eligibleAgents = current.agents.filter((agent) => {
+      if (!agent.skill_mountable) return false
+      if (input.override !== true) return true
+      if (!agent.skill_tool_available) return false
+      const toolSet = new Set(agent.projected_tool_ids)
+      return targetSkill.required_tools.every((toolID) => toolSet.has(toolID))
+    })
+    if (eligibleAgents.length === 0) {
+      return current
+    }
+    const agentPatches: Record<string, Record<string, boolean | null>> = {}
+    for (const agent of eligibleAgents) {
+      agentPatches[agent.agent_id] = { [input.defaultSkillRef]: input.override }
+    }
+    const patch = {
+      skill_mounts: {
+        [targetSquadID]: agentPatches,
+      },
+    }
+    let validated!: Matrix
+    await Config.updateProjectPatch(patch, async (projectConfig, effectiveConfig = projectConfig) => {
+      validated = await projectMatrix(
+        { projectConfig, effectiveConfig, sessionOverlay: undefined, projectDirectory: Instance.project.worktree },
+        { expertSquadID: targetSquadID },
+      )
+    })
     return validated
   }
 }

@@ -1,13 +1,20 @@
 import { BusEvent } from "@/bus/bus-event"
+import path from "node:path"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Config } from "../config/config"
+import { ConfigMarkdown } from "../config/markdown"
 import { Instance } from "../project/instance"
 import { Identifier } from "../id/id"
 import PROMPT_INITIALIZE from "./template/initialize.txt"
 import PROMPT_REVIEW from "./template/review.txt"
 import { MCP } from "../mcp"
 import { NotFoundError } from "../storage/db"
+import { Flag } from "@/flag/flag"
+import { claudeHome, codexHome } from "@/util/external-homes"
+import { Filesystem } from "@/util/filesystem"
+import { Glob } from "@/util/glob"
+import { Log } from "@/util/log"
 import { entries, values as objectValues } from "@/util/object"
 
 export namespace Command {
@@ -79,10 +86,91 @@ export namespace Command {
     REVIEW: "review",
   } as const
 
+  const log = Log.create({ service: "command" })
+
+  async function loadExternalCommandDirectory(rootDir: string, target: Record<string, Definition>) {
+    if (!(await Filesystem.isDir(rootDir))) return
+    let matches: string[]
+    try {
+      matches = await Glob.scan("**/*.md", {
+        cwd: rootDir,
+        absolute: true,
+        include: "file",
+        dot: true,
+        symlink: true,
+      })
+    } catch (error) {
+      log.warn("failed to scan external command directory", {
+        rootDir,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return
+    }
+    for (const item of matches.sort()) {
+      try {
+        const raw = await Filesystem.readText(item)
+        const stripped = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw
+        const parsed = /^---[ \t]*\r?\n/.test(stripped)
+          ? ConfigMarkdown.parseText(stripped, item)
+          : { data: {} as Record<string, unknown>, content: stripped }
+        const template = parsed.content.trim()
+        if (!template) continue
+        const relative = path.relative(rootDir, item).replaceAll("\\", "/")
+        const ext = path.posix.extname(relative)
+        const name = (ext ? relative.slice(0, -ext.length) : relative).trim()
+        if (!name) continue
+        const data =
+          parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data)
+            ? (parsed.data as Record<string, unknown>)
+            : {}
+        const description =
+          typeof data.description === "string" && data.description.trim()
+            ? data.description.trim()
+            : typeof data["argument-hint"] === "string" && data["argument-hint"].trim()
+              ? data["argument-hint"].trim()
+              : undefined
+        target[name] = {
+          name,
+          ...(description ? { description } : {}),
+          source: "command",
+          get template() {
+            return template
+          },
+          hints: hints(template),
+        }
+      } catch (error) {
+        log.warn("ignored invalid external command template", {
+          path: item,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+  }
+
+  async function loadExternalCommands(target: Record<string, Definition>) {
+    if (Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS) return
+    await loadExternalCommandDirectory(path.join(codexHome(), "prompts"), target)
+    await loadExternalCommandDirectory(path.join(claudeHome(), "commands"), target)
+    const current = Instance.current()
+    if (current && !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) {
+      const projectClaudeRoots = await Array.fromAsync(
+        Filesystem.up({
+          targets: [".claude"],
+          start: current.directory,
+          stop: current.worktree,
+        }),
+      )
+      for (const dotClaude of projectClaudeRoots.toReversed()) {
+        await loadExternalCommandDirectory(path.join(dotClaude, "commands"), target)
+      }
+    }
+  }
+
   async function definitions() {
     const cfg = await Config.getForProjectRuntime()
 
     const result: Record<string, Definition> = Object.create(null)
+    await loadExternalCommands(result)
     result[Default.INIT] = {
       name: Default.INIT,
       description: "create/update AGENTS.md",

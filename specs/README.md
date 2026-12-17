@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [全生态外部 Skill、指令、命令与 MCP 资产自动扫描及受控集成方案](records/2026-12/2026-12-17-external-skill-and-asset-auto-discovery.md)
+
 - [基于 OpenCorvus（`builtin/game-development` + `openai/gpt-6.3-astra`）研发原创餐厅经营养成游戏《星火食肆：万味烟火录》调研、产品需求文档（PRD）与全链路除错方案](records/2026-12/2026-12-17-ember-bistro-restaurant-sim-prd-and-opencorvus-plan.md)
 
 - [基于 OpenCorvus（`builtin/game-development` + `openai/gpt-6.3-astra`）全自动复刻经典日式角色扮演游戏《吞食天地：诸葛孔明传》全八章工程方案](records/2026-12/2026-12-17-tenchi-wo-kurau-jrpg-full-remake.md)

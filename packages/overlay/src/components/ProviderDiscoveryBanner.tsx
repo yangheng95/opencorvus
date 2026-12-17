@@ -15,6 +15,15 @@ import {
   type BannerDiscoveryEntry,
   type ProviderDiscoveryItem,
 } from "../services/provider-discovery"
+import {
+  clearExternalMcpError,
+  currentExternalMcpDiscoveryReport,
+  currentExternalMcpError,
+  dismissExternalMcpFingerprints,
+  importDiscoveredExternalMcp,
+  isExternalMcpTargetBusy,
+  selectBannerExternalMcpSummary,
+} from "../services/external-mcp-discovery"
 import { t, tc } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -110,14 +119,32 @@ export function ProviderDiscoveryBanner() {
     })
   })
 
-  const hasEntries = () => bannerView().visible.length > 0
+  const mcpSummary = createMemo(() => {
+    if (!appStore.connected) return null
+    return selectBannerExternalMcpSummary(currentExternalMcpDiscoveryReport())
+  })
+
+  const totalBannerCount = () => bannerView().totalCount + (mcpSummary() ? 1 : 0)
+  const hasEntries = () => bannerView().visible.length > 0 || Boolean(mcpSummary())
+  const combinedError = () => currentDiscoveryError() || currentExternalMcpError()
 
   function handleDismissAll(): void {
     const view = bannerView()
     const receiptProviders = Array.from(currentActivationReceipts().keys())
-    void dismissDiscoveryFingerprints(view.allFingerprints, {
-      clearReceiptProviders: receiptProviders,
-    })
+    if (view.allFingerprints.length > 0 || receiptProviders.length > 0) {
+      void dismissDiscoveryFingerprints(view.allFingerprints, {
+        clearReceiptProviders: receiptProviders,
+      })
+    }
+    const mcp = mcpSummary()
+    if (mcp && mcp.fingerprints.length > 0) {
+      void dismissExternalMcpFingerprints(mcp.fingerprints)
+    }
+  }
+
+  function handleClearCombinedError(): void {
+    clearDiscoveryError()
+    clearExternalMcpError()
   }
 
   return (
@@ -132,7 +159,7 @@ export function ProviderDiscoveryBanner() {
             <div class="discovery-banner__heading">
               <Icon name="inspect" size="standard" />
               <strong class="discovery-banner__title">{t("discovery.banner.title")}</strong>
-              <Badge tone="neutral">{bannerView().totalCount}</Badge>
+              <Badge tone="neutral">{totalBannerCount()}</Badge>
             </div>
             <div class="discovery-banner__header-actions">
               <Show when={bannerView().overflowCount > 0}>
@@ -334,10 +361,95 @@ export function ProviderDiscoveryBanner() {
                 )
               }}
             </For>
+
+            <Show when={mcpSummary()}>
+              {(mcp) => {
+                const busy = () => isExternalMcpTargetBusy()
+                return (
+                  <div
+                    class="discovery-banner__row"
+                    role="listitem"
+                    data-ui="external-mcp-discovery-row"
+                    data-entry-kind="external_mcp"
+                  >
+                    <div class="discovery-banner__row-main">
+                      <span class="discovery-banner__row-icon" data-tone="activatable">
+                        <Icon name="config-mcp" size="standard" />
+                      </span>
+                      <div class="discovery-banner__row-copy">
+                        <div class="discovery-banner__row-title-line">
+                          <strong class="discovery-banner__provider-name">
+                            {t("discovery.mcp.banner_title", { ecosystems: mcp().ecosystemsLabel })}
+                          </strong>
+                          <Badge tone="accent">
+                            {t("discovery.mcp.banner_badge", { count: String(mcp().items.length) })}
+                          </Badge>
+                        </div>
+                        <span class="discovery-banner__row-detail">
+                          {t("discovery.mcp.banner_detail", { samples: mcp().sampleNames })}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div class="discovery-banner__row-actions">
+                      <Button
+                        type="button"
+                        variant="solid"
+                        size="sm"
+                        tone="accent"
+                        disabled={busy()}
+                        data-ui="external-mcp-discovery-import-all"
+                        onClick={() =>
+                          void importDiscoveredExternalMcp({
+                            items: mcp().items.map((item) => ({
+                              targetID: item.id,
+                              ...(item.status === "name_conflict"
+                                ? { targetName: item.suggestedTargetName }
+                                : {}),
+                            })),
+                          })
+                        }
+                      >
+                        <Icon name={busy() ? "loading" : "plus"} size="compact" />
+                        {busy()
+                          ? t("discovery.mcp.action_importing")
+                          : t("discovery.mcp.action_import_all", { count: String(mcp().items.length) })}
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        tone="neutral"
+                        disabled={busy()}
+                        data-ui="external-mcp-discovery-manage"
+                        onClick={() => void openConfigDialog("mcp")}
+                      >
+                        {t("discovery.mcp.action_manage")}
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        tone="neutral"
+                        data-chrome="icon-action"
+                        data-ui="external-mcp-discovery-dismiss"
+                        aria-label={t("discovery.mcp.action_dismiss")}
+                        title={t("discovery.action.dismiss")}
+                        onClick={() => void dismissExternalMcpFingerprints(mcp().fingerprints)}
+                      >
+                        <Icon name="close" size="compact" />
+                      </Button>
+                    </div>
+                  </div>
+                )
+              }}
+            </Show>
           </div>
         </div>
 
-        <Show when={currentDiscoveryError()}>
+        <Show when={combinedError()}>
           {(err) => (
             <Feedback
               tone="error"
@@ -349,7 +461,7 @@ export function ProviderDiscoveryBanner() {
                   variant="ghost"
                   size="sm"
                   tone="neutral"
-                  onClick={clearDiscoveryError}
+                  onClick={handleClearCombinedError}
                 >
                   {t("discovery.action.dismiss")}
                 </Button>

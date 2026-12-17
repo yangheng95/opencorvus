@@ -1610,63 +1610,32 @@ export namespace Session {
    *
    * Completion belongs to the addressed Message. The snapshot digest binds
    * its stored text and reasoning. Review prompts quote the visible text.
-   * The parent user message supplies the worker-turn descriptor reference
-   * that authored this response.
+   * The accepted dispatch input supplies the verified worker descriptor.
    */
   export const snapshotAssistantMessage = fn(
     z.object({
       sessionID: Identifier.schema("session"),
       messageID: Identifier.schema("message"),
     }),
-    async (
-      input,
-    ): Promise<{
-      finished: boolean
-      messageID?: string
-      contentHash?: string
-      agentID?: string
-      workerTurnDescriptor?: { id: string; hash: string }
-      reason?:
-        | "message_missing"
-        | "message_not_assistant"
-        | "assistant_incomplete"
-        | "assistant_parent_missing"
-        | "worker_descriptor_reference_missing"
-    }> => {
+    async input => {
       const message = await MessageStore.get(input).catch((error) => {
         if (NotFoundError.isInstance(error as Error)) return undefined
         throw error
       })
-      if (!message) return { finished: false, reason: "message_missing" }
+      if (!message) return { finished: false as const, reason: "message_missing" }
       const assistant = message.info
-      if (assistant.role !== "assistant") return { finished: false, reason: "message_not_assistant" }
-      if (assistant.time.completed === undefined) {
-        return { finished: false, reason: "assistant_incomplete" }
-      }
-      if (!assistant.parentID) return { finished: false, reason: "assistant_parent_missing" }
-      const source = await MessageStore.get({ sessionID: input.sessionID, messageID: assistant.parentID }).catch(
-        (error) => {
-          if (NotFoundError.isInstance(error as Error)) return undefined
-          throw error
-        },
-      )
-      if (!source) return { finished: false, reason: "assistant_parent_missing" }
-      if (source.info.role !== "user") return { finished: false, reason: "assistant_parent_missing" }
-      const descriptorValue = source.info.extra?.workerTurnDescriptor
-      if (!descriptorValue || typeof descriptorValue !== "object" || Array.isArray(descriptorValue)) {
-        return { finished: false, reason: "worker_descriptor_reference_missing" }
-      }
-      const descriptor = descriptorValue as { id?: unknown; hash?: unknown }
-      if (typeof descriptor.id !== "string" || typeof descriptor.hash !== "string") {
-        return { finished: false, reason: "worker_descriptor_reference_missing" }
-      }
+      if (assistant.role !== "assistant") return { finished: false as const, reason: "message_not_assistant" }
+      if (assistant.time.completed === undefined) return { finished: false as const, reason: "assistant_incomplete" }
+      const { workerReplyBindings } = await import("@/agent/persisted-execution-identity")
+      const binding = workerReplyBindings([assistant])[0]!
+      if ("reason" in binding) return { finished: false as const, ...binding }
       const { assistantMessageContentHash } = await import("./assistant-message-content")
       return {
-        finished: true,
+        finished: true as const,
         messageID: assistant.id,
         contentHash: assistantMessageContentHash(message.parts),
         agentID: assistant.agent,
-        workerTurnDescriptor: { id: descriptor.id, hash: descriptor.hash },
+        workerTurnDescriptor: binding.descriptor,
       }
     },
   )

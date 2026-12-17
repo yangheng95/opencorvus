@@ -19,6 +19,7 @@ import { AsyncLruCache, LruCache } from "../util/lru-cache"
 import { defer } from "../util/defer"
 import type { Message } from "./message"
 import { ConfigMarkdown } from "@/config/markdown"
+import { claudeHome, codexHome, dshHome } from "@/util/external-homes"
 
 const log = Log.create({ service: "instruction" })
 
@@ -76,7 +77,11 @@ async function firstGlobalInstructionFile(): Promise<string | undefined> {
   if (Flag.OPENCORVUS_CONFIG_DIR) roots.push({ dir: Flag.OPENCORVUS_CONFIG_DIR })
   roots.push({ dir: Global.Path.config })
   if (!Flag.OPENCORVUS_DISABLE_CLAUDE_CODE_PROMPT) {
-    roots.push({ dir: path.join(os.homedir(), ".claude"), files: ["CLAUDE.md"] })
+    roots.push({ dir: claudeHome(), files: ["CLAUDE.md"] })
+    if (!Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS) {
+      roots.push({ dir: codexHome(), files: ["AGENTS.md", "AGENT.md"] })
+      roots.push({ dir: dshHome(), files: ["AGENTS.md", "AGENT.md"] })
+    }
   }
   for (const root of roots) {
     const match = await findNamedFile(root.dir, root.files)

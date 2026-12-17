@@ -1,0 +1,299 @@
+import { batch, createSignal } from "solid-js"
+import { appStore } from "../store/app"
+import { settingsStore } from "../store/settings"
+import {
+  apiJson,
+  captureApiAuthority,
+  isApiAuthorityCurrent,
+  type ApiAuthority,
+} from "./api"
+import { loadMcpStatus, loadProjectMcpStatus } from "./extensions"
+import { activeDirectory } from "./workspace"
+import { formatErrorDetails } from "../utils/error-details"
+import { AppLog } from "../utils/log"
+
+export type ExternalMcpEcosystem = "claude" | "codex" | "dsh" | "cursor"
+
+export type ExternalMcpDiscoveryStatus =
+  | "importable"
+  | "name_conflict"
+  | "already_configured"
+  | "native_equivalent"
+  | "unsupported"
+
+export interface ExternalMcpNativeEquivalent {
+  kind: "tool" | "skill"
+  id: string
+  title: string
+}
+
+export interface ExternalMcpDiscoveryItem {
+  id: string
+  fingerprint: string
+  name: string
+  suggestedTargetName: string
+  ecosystem: ExternalMcpEcosystem
+  sourceScope: "global" | "project"
+  sourceLabel: string
+  sourcePath: string
+  transport: "stdio" | "streamable-http" | "sse" | "unknown"
+  summary: string
+  envVarNames: string[]
+  missingEnvVars: string[]
+  status: ExternalMcpDiscoveryStatus
+  reason?: string
+  nativeEquivalent?: ExternalMcpNativeEquivalent
+  recommendedTargetScope: "global" | "project"
+  dismissed: boolean
+}
+
+export interface ExternalMcpDiscoveryReport {
+  scannedAt: number
+  scope: "project" | "global"
+  items: ExternalMcpDiscoveryItem[]
+  issues: Array<{ sourcePath: string; message: string }>
+}
+
+export interface ExternalMcpImportResult {
+  imported: Array<{ targetID: string; name: string; targetScope: "global" | "project" }>
+  skipped: Array<{ targetID: string; reason: string }>
+}
+
+interface ExternalMcpSnapshot {
+  authorityRevision: number
+  directory: string
+  directoryEpoch: number
+  report: ExternalMcpDiscoveryReport
+}
+
+const [mcpDiscoverySnapshot, setMcpDiscoverySnapshot] = createSignal<ExternalMcpSnapshot | null>(null)
+const [scanningExternalMcp, setScanningExternalMcp] = createSignal(false)
+const [busyExternalMcpIDs, setBusyExternalMcpIDs] = createSignal<Set<string>>(new Set())
+const [importingAllExternalMcp, setImportingAllExternalMcp] = createSignal(false)
+const [externalMcpError, setExternalMcpError] = createSignal<string | null>(null)
+
+let mcpScanSequence = 0
+
+function mcpDiscoveryScopedPath(subpath: string, directory: string): string {
+  const trimmed = directory.trim()
+  if (trimmed) {
+    return `mcp/${subpath}?directory=${encodeURIComponent(trimmed)}`
+  }
+  return `global/mcp/${subpath}`
+}
+
+export function ecosystemDisplayLabel(ecosystem: ExternalMcpEcosystem | "agents"): string {
+  switch (ecosystem) {
+    case "claude":
+      return "Claude"
+    case "codex":
+      return "Codex"
+    case "dsh":
+      return "DSH"
+    case "cursor":
+      return "Cursor"
+    case "agents":
+      return "Agents"
+  }
+}
+
+export function currentExternalMcpDiscoveryReport(directoryOverride?: string): ExternalMcpDiscoveryReport | null {
+  const snap = mcpDiscoverySnapshot()
+  if (!snap || !appStore.connected) return null
+  const authority = captureApiAuthority()
+  const expectedDir = (directoryOverride ?? activeDirectory()).trim()
+  if (snap.authorityRevision !== authority.revision || snap.directory !== expectedDir) {
+    return null
+  }
+  return snap.report
+}
+
+export function isExternalMcpScanning(): boolean {
+  return scanningExternalMcp()
+}
+
+export function isExternalMcpTargetBusy(targetID?: string): boolean {
+  if (importingAllExternalMcp()) return true
+  return targetID ? busyExternalMcpIDs().has(targetID) : busyExternalMcpIDs().size > 0
+}
+
+export function currentExternalMcpError(): string | null {
+  return externalMcpError()
+}
+
+export function clearExternalMcpError(): void {
+  setExternalMcpError(null)
+}
+
+export interface BannerExternalMcpSummary {
+  items: ExternalMcpDiscoveryItem[]
+  fingerprints: string[]
+  ecosystemsLabel: string
+  sampleNames: string
+}
+
+export function selectBannerExternalMcpSummary(
+  report: ExternalMcpDiscoveryReport | null,
+): BannerExternalMcpSummary | null {
+  if (!report) return null
+  const actionable = report.items.filter(
+    (item) => !item.dismissed && (item.status === "importable" || item.status === "name_conflict"),
+  )
+  if (actionable.length === 0) return null
+
+  const ecosystems = Array.from(new Set(actionable.map((item) => ecosystemDisplayLabel(item.ecosystem))))
+  const sampleList = actionable.slice(0, 3).map((item) => item.name)
+  const sampleNames =
+    actionable.length > 3 ? `${sampleList.join(", ")} +${actionable.length - 3}` : sampleList.join(", ")
+
+  return {
+    items: actionable,
+    fingerprints: Array.from(new Set(actionable.map((item) => item.fingerprint))),
+    ecosystemsLabel: ecosystems.join(" / "),
+    sampleNames,
+  }
+}
+
+export async function scanExternalMcp(options?: {
+  refresh?: boolean
+  directory?: string
+  authority?: ApiAuthority
+}): Promise<ExternalMcpDiscoveryReport | null> {
+  if (!appStore.connected) return null
+  const authority = options?.authority ?? captureApiAuthority()
+  const directory = (options?.directory ?? activeDirectory()).trim()
+  const directoryEpoch = settingsStore.directoryEpoch
+  const sequence = ++mcpScanSequence
+  const owns = () =>
+    sequence === mcpScanSequence &&
+    isApiAuthorityCurrent(authority) &&
+    (options?.directory !== undefined ? options.directory.trim() === directory : activeDirectory().trim() === directory)
+
+  setScanningExternalMcp(true)
+  try {
+    const base = mcpDiscoveryScopedPath("discovery", directory)
+    const separator = base.includes("?") ? "&" : "?"
+    const urlPath = options?.refresh ? `${base}${separator}refresh=true` : base
+    const report = (await apiJson(urlPath, { authority })) as ExternalMcpDiscoveryReport
+    if (!owns()) return null
+
+    batch(() => {
+      setMcpDiscoverySnapshot({
+        authorityRevision: authority.revision,
+        directory,
+        directoryEpoch,
+        report,
+      })
+      setExternalMcpError(null)
+    })
+    return report
+  } catch (error) {
+    if (owns()) {
+      AppLog.warn("external-mcp-discovery", "external MCP scan failed", {
+        error: formatErrorDetails(error),
+      })
+    }
+    return null
+  } finally {
+    if (sequence === mcpScanSequence) setScanningExternalMcp(false)
+  }
+}
+
+export async function dismissExternalMcpFingerprints(
+  fingerprints: readonly string[],
+  options?: { restore?: boolean; directory?: string; authority?: ApiAuthority },
+): Promise<void> {
+  const clean = Array.from(new Set(fingerprints.map((fp) => fp.trim()).filter(Boolean)))
+  if (clean.length === 0) return
+
+  const authority = options?.authority ?? captureApiAuthority()
+  const directory = (options?.directory ?? activeDirectory()).trim()
+
+  setMcpDiscoverySnapshot((prev) => {
+    if (!prev) return prev
+    const fpSet = new Set(clean)
+    return {
+      ...prev,
+      report: {
+        ...prev.report,
+        items: prev.report.items.map((item) =>
+          fpSet.has(item.fingerprint) ? { ...item, dismissed: !options?.restore } : item,
+        ),
+      },
+    }
+  })
+
+  try {
+    await apiJson(mcpDiscoveryScopedPath("discovery/dismiss", directory), {
+      authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fingerprints: clean,
+        ...(options?.restore ? { restore: true } : {}),
+      }),
+    })
+  } catch (error) {
+    if (isApiAuthorityCurrent(authority)) {
+      setExternalMcpError(formatErrorDetails(error))
+    }
+  }
+}
+
+export async function importDiscoveredExternalMcp(input: {
+  items: ReadonlyArray<{ targetID: string; targetName?: string }>
+  targetScope?: "global" | "project"
+  directory?: string
+  authority?: ApiAuthority
+}): Promise<ExternalMcpImportResult | null> {
+  if (input.items.length === 0) return null
+  const isBatch = input.items.length > 1
+  const singleID = input.items[0]!.targetID
+  if (isExternalMcpTargetBusy(isBatch ? undefined : singleID)) return null
+
+  const authority = input.authority ?? captureApiAuthority()
+  const directory = (input.directory ?? activeDirectory()).trim()
+
+  setExternalMcpError(null)
+  if (isBatch) {
+    setImportingAllExternalMcp(true)
+  } else {
+    setBusyExternalMcpIDs((prev) => new Set(prev).add(singleID))
+  }
+
+  try {
+    const result = (await apiJson(mcpDiscoveryScopedPath("discovery/import", directory), {
+      authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: input.items,
+        ...(input.targetScope ? { targetScope: input.targetScope } : {}),
+      }),
+    })) as ExternalMcpImportResult
+
+    await Promise.allSettled([
+      ...(directory
+        ? [loadProjectMcpStatus({ directory, authority }), loadMcpStatus({ directory, authority })]
+        : []),
+      scanExternalMcp({ refresh: true, directory, authority }),
+    ])
+
+    return result
+  } catch (error) {
+    if (isApiAuthorityCurrent(authority)) {
+      setExternalMcpError(formatErrorDetails(error))
+    }
+    return null
+  } finally {
+    if (isBatch) {
+      setImportingAllExternalMcp(false)
+    } else {
+      setBusyExternalMcpIDs((prev) => {
+        const next = new Set(prev)
+        next.delete(singleID)
+        return next
+      })
+    }
+  }
+}

@@ -24,6 +24,20 @@ import type { BuiltinSkillFile } from "./builtin-source"
 import { SkillPlatform } from "./platform"
 import { MissionSkillRoots } from "@/mission-skill/roots"
 import { SkillReadDiagnostics } from "./read-diagnostics"
+import {
+  EXTERNAL_PROJECT_DIRS,
+  ExternalSkillEcosystem,
+  claudeHome,
+  codexHome,
+  computeExternalSkillFingerprints,
+  deduplicateExternalScopeCandidates,
+  dshAgentsHome,
+  dshHome,
+  ecosystemForDirectoryName,
+  globalExternalSkillScanTargets,
+  parseExternalSkillFile,
+  type ExternalSkillCandidate,
+} from "./external"
 
 export namespace Skill {
   const log = Log.create({ service: "skill" })
@@ -83,6 +97,8 @@ export namespace Skill {
     metadata: DescriptiveMetadata.optional(),
     platforms: z.array(SkillPlatform.Schema).optional().default([]),
     builtin: z.boolean().optional().default(false),
+    external_ecosystem: ExternalSkillEcosystem.optional(),
+    merged_locations: z.array(z.string()).optional(),
     location: z.string(),
     content: z.string(),
     bundle: Bundle.optional(),
@@ -195,9 +211,6 @@ export namespace Skill {
     )
   }
 
-  // External skill directories to search for (project-level and global)
-  // These follow the directory layout used by Claude Code, Codex, OpenCorvus, and other agents.
-  const EXTERNAL_DIRS = [".claude", ".agents", ".codex"]
   const EXTERNAL_SKILL_PATTERN = "skills/**/SKILL.md"
   const OPENCORVUS_SKILL_PATTERN = "{skill,skills}/**/SKILL.md"
   const SKILL_PATTERN = "**/SKILL.md"
@@ -453,15 +466,26 @@ export namespace Skill {
   }
 
   function catalogSources(config: Config.Info, discovery = ConfigPaths.discovery()) {
-    return { skills: config.skills, discovery, external: !Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS }
+    const external = !Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS
+    return {
+      skills: config.skills,
+      discovery,
+      external,
+      externalHomes: external
+        ? {
+            agents: dshAgentsHome(),
+            claude: claudeHome(),
+            codex: codexHome(),
+            dsh: dshHome(),
+          }
+        : undefined,
+    }
   }
 
   async function loadCatalogState(config: ReturnType<typeof catalogSources>, projectScope?: CatalogProjectScope) {
     const skills: Record<string, Info> = {}
     const dirs = new Set<string>()
     const warnings: Warning[] = []
-    const externalLocations = new Map<string, string>()
-    const quarantinedExternalLocations = new Map<string, string[]>()
     const explicitLocations = new Map<string, string>()
     const quarantinedExplicitLocations = new Map<string, string[]>()
 
@@ -545,18 +569,6 @@ export namespace Skill {
         return
       }
       if (!skill) return
-      const externalLocation = externalLocations.get(skill.name)
-      if (externalLocation) {
-        delete skills[skill.name]
-        externalLocations.delete(skill.name)
-        if (externalLocation !== skill.location) {
-          warn({
-            kind: "external_skill_shadowed",
-            path: externalLocation,
-            message: `Automatically discovered Skill ${JSON.stringify(skill.name)} at ${externalLocation} was ignored because explicit Skill source ${skill.location} is authoritative.`,
-          })
-        }
-      }
       const duplicateLocations = quarantinedExplicitLocations.get(skill.name)
       if (duplicateLocations) {
         duplicateLocations.push(skill.location)
@@ -593,10 +605,41 @@ export namespace Skill {
       explicitLocations.set(skill.name, skill.location)
     }
 
-    const addExternalSkill = async (match: string) => {
-      let skill: Info | undefined
+    const readExternalCandidate = async (
+      match: string,
+      ecosystem: ExternalSkillEcosystem,
+      scope: "project" | "global",
+    ): Promise<ExternalSkillCandidate<Info> | undefined> => {
+      if (isMissionSkillLocation(match, projectScope?.directory)) return undefined
       try {
-        skill = await readSkill(match)
+        const parsed = await SkillReadDiagnostics.aggregate("skill.parse", () => parseExternalSkillFile(match))
+        if (isExpired(parsed)) return undefined
+        const { realKey, contentDigest } = await computeExternalSkillFingerprints(match, parsed)
+        const info: Info = {
+          name: parsed.name,
+          description: parsed.description,
+          aliases: [...parsed.aliases],
+          license: parsed.license,
+          compatibility: parsed.compatibility,
+          metadata: parsed.metadata,
+          platforms: parsed.platforms,
+          builtin: false,
+          external_ecosystem: ecosystem,
+          location: match,
+          content: parsed.content,
+          priority: parsed.priority,
+          required_tools: parsed.required_tools,
+          expires_at: parsed.expires_at,
+        }
+        return {
+          name: info.name,
+          location: match,
+          ecosystem,
+          scope,
+          realKey,
+          contentDigest,
+          skill: info,
+        }
       } catch (error) {
         const invalidPath = Skill.InvalidError.isInstance(error) ? error.data.path : match
         const detail =
@@ -610,54 +653,20 @@ export namespace Skill {
           path: invalidPath,
           message: `Automatically discovered Skill at ${invalidPath} was ignored: ${detail}`,
         })
-        return
+        return undefined
       }
-      if (!skill) return
-
-      const duplicateLocations = quarantinedExternalLocations.get(skill.name)
-      if (duplicateLocations) {
-        duplicateLocations.push(skill.location)
-        warn({
-          kind: "duplicate_external_skill",
-          path: skill.location,
-          message: `Automatically discovered Skill name ${JSON.stringify(skill.name)} is duplicated by ${duplicateLocations.join(" and ")}. Every automatic definition was ignored.`,
-        })
-        return
-      }
-
-      const previousLocation = externalLocations.get(skill.name)
-      if (previousLocation) {
-        if (previousLocation === skill.location) return
-        delete skills[skill.name]
-        externalLocations.delete(skill.name)
-        const locations = [previousLocation, skill.location]
-        quarantinedExternalLocations.set(skill.name, locations)
-        warn({
-          kind: "duplicate_external_skill",
-          path: skill.location,
-          message: `Automatically discovered Skill name ${JSON.stringify(skill.name)} is duplicated by ${locations.join(" and ")}. Every automatic definition was ignored.`,
-        })
-        return
-      }
-
-      const canonical = skills[skill.name]
-      if (canonical) {
-        warn({
-          kind: "external_skill_shadowed",
-          path: skill.location,
-          message: `Automatically discovered Skill ${JSON.stringify(skill.name)} at ${skill.location} was ignored because canonical Skill ${canonical.location} is authoritative.`,
-        })
-        return
-      }
-
-      skills[skill.name] = skill
-      externalLocations.set(skill.name, skill.location)
     }
 
-    const scanExternal = async (root: string, scope: "global" | "project") => {
+    const collectExternalRootCandidates = async (
+      root: string,
+      pattern: string,
+      ecosystem: ExternalSkillEcosystem,
+      scope: "global" | "project",
+      out: ExternalSkillCandidate<Info>[],
+    ) => {
       let matches: string[]
       try {
-        matches = await Glob.scan(EXTERNAL_SKILL_PATTERN, {
+        matches = await Glob.scan(pattern, {
           cwd: root,
           absolute: true,
           include: "file",
@@ -673,26 +682,9 @@ export namespace Skill {
         })
         return
       }
-      for (const match of matches.sort()) await addExternalSkill(match)
-    }
-
-    // Scan compatibility directories owned by other agents. They are optional inputs:
-    // invalid or ambiguous definitions remain warnings and never become catalog authority.
-    if (config.external) {
-      for (const dir of EXTERNAL_DIRS) {
-        const root = path.join(Global.Path.home, dir)
-        if (!(await Filesystem.isDir(root))) continue
-        await SkillReadDiagnostics.phase("skill.external-global", () => scanExternal(root, "global"))
-      }
-
-      if (projectScope) {
-        for await (const root of Filesystem.up({
-          targets: EXTERNAL_DIRS,
-          start: projectScope.directory,
-          stop: projectScope.worktree,
-        })) {
-          await SkillReadDiagnostics.phase("skill.external-project", () => scanExternal(root, "project"))
-        }
+      for (const match of matches.sort()) {
+        const candidate = await readExternalCandidate(match, ecosystem, scope)
+        if (candidate) out.push(candidate)
       }
     }
 
@@ -806,6 +798,116 @@ export namespace Skill {
         }
         for (const match of matches) {
           await addSkill(match)
+        }
+      }
+    }
+
+    // Scan compatibility directories owned by Claude Code, Codex, DeepSeek Harness (DSH), and .agents.
+    // Built-in and explicit OpenCorvus sources remain authoritative; identical symlinked or mirrored
+    // external copies are merged cleanly, and project-scoped external definitions take precedence over global ones.
+    if (config.external) {
+      const projectCandidates: ExternalSkillCandidate<Info>[] = []
+      if (projectScope) {
+        for await (const root of Filesystem.up({
+          targets: [...EXTERNAL_PROJECT_DIRS],
+          start: projectScope.directory,
+          stop: projectScope.worktree,
+        })) {
+          const ecosystem = ecosystemForDirectoryName(path.basename(root)) ?? "agents"
+          await SkillReadDiagnostics.phase("skill.external-project", () =>
+            collectExternalRootCandidates(root, EXTERNAL_SKILL_PATTERN, ecosystem, "project", projectCandidates),
+          )
+        }
+      }
+
+      const globalCandidates: ExternalSkillCandidate<Info>[] = []
+      const globalTargets = await globalExternalSkillScanTargets()
+      for (const target of globalTargets) {
+        if (!(await Filesystem.isDir(target.root))) continue
+        await SkillReadDiagnostics.phase("skill.external-global", () =>
+          collectExternalRootCandidates(target.root, target.pattern, target.ecosystem, "global", globalCandidates),
+        )
+      }
+
+      const emitDuplicateWarning = ({ name, location, locations }: { name: string; location: string; locations: string[] }) => {
+        warn({
+          kind: "duplicate_external_skill",
+          path: location,
+          message: `Automatically discovered Skill name ${JSON.stringify(name)} is duplicated by ${locations.join(" and ")}. Every automatic definition in that scope was ignored.`,
+        })
+      }
+
+      const resolvedProject = deduplicateExternalScopeCandidates(projectCandidates, emitDuplicateWarning)
+      const resolvedGlobal = deduplicateExternalScopeCandidates(globalCandidates, emitDuplicateWarning)
+
+      const canonicalAuthoritativeLocation = (name: string): string | undefined => {
+        return skills[name]?.location ?? quarantinedExplicitLocations.get(name)?.[0]
+      }
+
+      const admittedProject = new Map<string, (typeof resolvedProject extends Map<string, infer V> ? V : never)>()
+      for (const [name, entry] of resolvedProject) {
+        const canonicalLocation = canonicalAuthoritativeLocation(name)
+        if (canonicalLocation) {
+          if (Filesystem.normalizeForCompare(canonicalLocation) !== Filesystem.normalizeForCompare(entry.candidate.location)) {
+            warn({
+              kind: "external_skill_shadowed",
+              path: entry.candidate.location,
+              message: `Automatically discovered Skill ${JSON.stringify(name)} at ${entry.candidate.location} was ignored because canonical Skill ${canonicalLocation} is authoritative.`,
+            })
+          }
+          continue
+        }
+        skills[name] = {
+          ...entry.candidate.skill,
+          ...(entry.mergedLocations.length > 0 ? { merged_locations: entry.mergedLocations } : {}),
+        }
+        admittedProject.set(name, entry)
+      }
+
+      for (const [name, entry] of resolvedGlobal) {
+        const projectEntry = admittedProject.get(name)
+        if (projectEntry) {
+          const sameOrigin =
+            entry.candidate.realKey === projectEntry.candidate.realKey ||
+            entry.candidate.contentDigest === projectEntry.candidate.contentDigest
+          if (sameOrigin) {
+            const existingSkill = skills[name]!
+            const primaryNorm = Filesystem.normalizeForCompare(existingSkill.location)
+            const merged = new Map<string, string>(
+              (existingSkill.merged_locations ?? []).map((loc) => [Filesystem.normalizeForCompare(loc), loc]),
+            )
+            for (const loc of [entry.candidate.location, ...entry.mergedLocations]) {
+              const norm = Filesystem.normalizeForCompare(loc)
+              if (norm !== primaryNorm && !merged.has(norm)) merged.set(norm, loc)
+            }
+            if (merged.size > 0) {
+              skills[name] = { ...existingSkill, merged_locations: [...merged.values()] }
+            }
+          } else {
+            warn({
+              kind: "external_skill_shadowed",
+              path: entry.candidate.location,
+              message: `Automatically discovered Skill ${JSON.stringify(name)} at ${entry.candidate.location} was ignored because project Skill ${projectEntry.candidate.location} is authoritative.`,
+            })
+          }
+          continue
+        }
+
+        const canonicalLocation = canonicalAuthoritativeLocation(name)
+        if (canonicalLocation) {
+          if (Filesystem.normalizeForCompare(canonicalLocation) !== Filesystem.normalizeForCompare(entry.candidate.location)) {
+            warn({
+              kind: "external_skill_shadowed",
+              path: entry.candidate.location,
+              message: `Automatically discovered Skill ${JSON.stringify(name)} at ${entry.candidate.location} was ignored because canonical Skill ${canonicalLocation} is authoritative.`,
+            })
+          }
+          continue
+        }
+
+        skills[name] = {
+          ...entry.candidate.skill,
+          ...(entry.mergedLocations.length > 0 ? { merged_locations: entry.mergedLocations } : {}),
         }
       }
     }

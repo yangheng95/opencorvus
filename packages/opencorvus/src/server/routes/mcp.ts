@@ -3,6 +3,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { MCP } from "../../mcp"
+import { McpDiscovery } from "../../mcp/discovery"
 import { oauthPageLocale } from "../../mcp/oauth-callback"
 import { Config } from "../../config/config"
 import { badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
@@ -325,6 +326,88 @@ export const McpRoutes = lazy(() => {
           const { name } = c.req.valid("json")
           await MCP.disconnect(name)
           return c.json(true)
+        },
+      )
+      .get(
+        "/discovery",
+        describeRoute({
+          summary: "Scan external MCP server configurations",
+          description:
+            "Read-only static scan of Claude Code, OpenAI Codex, DeepSeek Harness (DSH), and Cursor MCP configurations, including built-in native capability equivalence matching. Never exposes raw secret values.",
+          operationId: "mcp.discovery.scan",
+          responses: {
+            200: {
+              description: "Project-scoped external MCP discovery report",
+              content: {
+                "application/json": {
+                  schema: resolver(McpDiscovery.Report),
+                },
+              },
+            },
+            ...errors(400),
+          },
+        }),
+        validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() })),
+        async (c) => {
+          const { refresh } = c.req.valid("query")
+          return c.json(await McpDiscovery.scan({ scope: "project", refresh: refresh === "true" }))
+        },
+      )
+      .post(
+        "/discovery/import",
+        describeRoute({
+          summary: "Import discovered external MCP servers",
+          description:
+            "Commit operator-confirmed external MCP server definitions into canonical OpenCorvus global or project configuration without writing literal remote credentials into project files.",
+          operationId: "mcp.discovery.import",
+          responses: {
+            200: {
+              description: "External MCP import receipt",
+              content: {
+                "application/json": {
+                  schema: resolver(McpDiscovery.ImportResult),
+                },
+              },
+            },
+            400: badRequestOrNamedErrorResponse(
+              "Invalid external MCP import request or unavailable target",
+              "McpDiscoveryTargetNotFoundError",
+            ),
+          },
+        }),
+        validator("json", McpDiscovery.ImportInput),
+        async (c) => {
+          try {
+            return c.json(await McpDiscovery.importItems({ scope: "project", request: c.req.valid("json") }))
+          } catch (error) {
+            if (McpDiscovery.TargetNotFoundError.isInstance(error)) {
+              return c.json(error.toObject(), 400)
+            }
+            throw error
+          }
+        },
+      )
+      .post(
+        "/discovery/dismiss",
+        describeRoute({
+          summary: "Dismiss external MCP discovery prompt fingerprints",
+          description: "Persist or restore dismissed external MCP discovery fingerprints in user-global state.",
+          operationId: "mcp.discovery.dismiss",
+          responses: {
+            200: {
+              description: "Updated dismissed fingerprint count",
+              content: {
+                "application/json": {
+                  schema: resolver(McpDiscovery.DismissResult),
+                },
+              },
+            },
+            ...errors(400),
+          },
+        }),
+        validator("json", McpDiscovery.DismissInput),
+        async (c) => {
+          return c.json(await McpDiscovery.dismiss(c.req.valid("json")))
         },
       )
   )

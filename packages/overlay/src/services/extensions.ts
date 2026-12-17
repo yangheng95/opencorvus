@@ -260,6 +260,25 @@ export async function setSkillMountOverride(
   return options.commit === false ? matrix : commitOwnedSkillMountMatrix(matrix, options)
 }
 
+export async function batchMountSkillToSquad(
+  input: { skillName: string; expertSquadID?: string; override?: boolean | null },
+  options: DirectoryOwnedRequestOptions & { commit?: boolean } = {},
+): Promise<AgentSkillMountMatrix> {
+  options = { ...options, authority: options.authority ?? captureApiAuthority() }
+  const defaultSkillRef = `default/skill/${input.skillName.trim()}`
+  const matrix = await apiJson<AgentSkillMountMatrix>(directoryOwnedPath("skill/mount/batch", options), {
+    authority: options.authority,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      defaultSkillRef,
+      ...(input.expertSquadID ? { expertSquadID: input.expertSquadID } : {}),
+      override: input.override === undefined ? true : input.override,
+    }),
+  })
+  return options.commit === false ? matrix : commitOwnedSkillMountMatrix(matrix, options)
+}
+
 export async function loadMcpStatus(options: DirectoryOwnedRequestOptions = {}): Promise<Record<string, any>> {
   options = { ...options, authority: options.authority ?? captureApiAuthority() }
   const mcp = await apiJson(directoryOwnedPath("mcp", options), { authority: options.authority })

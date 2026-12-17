@@ -37,6 +37,9 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/dispose` | Dispose instance 错误: `OwnedPromptControllersError`. | `global.dispose` |
 | GET | `/global/event` | Get global events | `global.event` |
 | GET | `/global/health` | Get health | `global.health` |
+| GET | `/global/mcp/discovery` | Scan global external MCP server configurations 错误: `BadRequestError`. | `global.mcp.discovery.scan` |
+| POST | `/global/mcp/discovery/dismiss` | Dismiss global external MCP discovery prompt fingerprints 错误: `BadRequestError`. | `global.mcp.discovery.dismiss` |
+| POST | `/global/mcp/discovery/import` | Import discovered external MCP servers into global configuration 错误: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `global.mcp.discovery.import` |
 | POST | `/global/projects/anonymous` | Create an anonymous project | `global.projects.anonymous` |
 | GET | `/global/projects/check-directory` | Check an existing workspace directory 错误: `BadRequestError`, `InvalidDirectoryError`, `ProjectDirectoryIntegrityError`, `UnknownError`. | `global.projects.checkDirectory` |
 | GET | `/global/projects/discover` | Discover local OpenCorvus projects 错误: `BadRequestError`, `UnknownError`. | `global.projects.discover` |
@@ -382,6 +385,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/skill/market/install` | Install an inspected Skill Market candidate 请求体: `expected_hash`, `id`, `policy`; 错误: `BadRequestError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `skill.market.install` |
 | GET | `/skill/market/search` | Search the Skill Market 错误: `BadRequestError`, `SkillMarketUpstreamError`. | `skill.market.search` |
 | PATCH | `/skill/mount` | Set a qualified skill mount override 请求体: `agentID`, `defaultSkillRef`, `expertSquadID`, `override`, `scope`, `sessionID`. | `skill.setMountOverride` |
+| POST | `/skill/mount/batch` | Batch mount or unmount a default Skill across compatible Expert Squad agents 错误: `BadRequestError`. | `skill.batchMountOverride` |
 | GET | `/skill/mounts` | List agent skill mounts | `skill.mounts` |
 | POST | `/skill/policy` | Set skill permission policy 请求体: `action`, `name`. | `skill.policy` |
 | POST | `/skill/remove` | Remove a skill source 请求体: `kind`, `source`; 错误: `BadRequestError`, `SkillMarketSourceUnavailableError`. | `skill.remove` |
@@ -430,6 +434,9 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/mcp/auth/callback` | Complete MCP OAuth 请求体: `code`, `name`, `state`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MCPOAuthStateError`, `NotFoundError`, `UnknownError`. | `mcp.auth.callback` |
 | POST | `/mcp/connect` | （无说明） 请求体: `name`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MCPAuthorizationRequiredError`, `MCPConnectionConfigurationChangedError`, `MCPExecutionConnectionRequiredError`, `NotFoundError`, `UnknownError`. | `mcp.connect` |
 | POST | `/mcp/disconnect` | （无说明） 请求体: `name`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MCPConnectionConfigurationChangedError`, `MCPExecutionConnectionRequiredError`, `NotFoundError`. | `mcp.disconnect` |
+| GET | `/mcp/discovery` | Scan external MCP server configurations 错误: `BadRequestError`. | `mcp.discovery.scan` |
+| POST | `/mcp/discovery/dismiss` | Dismiss external MCP discovery prompt fingerprints 错误: `BadRequestError`. | `mcp.discovery.dismiss` |
+| POST | `/mcp/discovery/import` | Import discovered external MCP servers 错误: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `mcp.discovery.import` |
 | GET | `/mcp/project` | Get project-owned MCP status | `mcp.project.status` |
 
 ### Permission

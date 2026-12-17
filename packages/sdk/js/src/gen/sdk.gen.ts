@@ -265,6 +265,12 @@ import type {
   GlobalEventResponse,
   GlobalEventResponses,
   GlobalHealthResponses,
+  GlobalMcpDiscoveryDismissErrors,
+  GlobalMcpDiscoveryDismissResponses,
+  GlobalMcpDiscoveryImportErrors,
+  GlobalMcpDiscoveryImportResponses,
+  GlobalMcpDiscoveryScanErrors,
+  GlobalMcpDiscoveryScanResponses,
   GlobalPrepareStreamErrors,
   GlobalPrepareStreamResponses,
   GlobalProjectsAnonymousResponses,
@@ -365,6 +371,14 @@ import type {
   McpConnectResponses,
   McpDisconnectErrors,
   McpDisconnectResponses,
+  McpDiscoveryDismissErrors,
+  McpDiscoveryDismissInput,
+  McpDiscoveryDismissResponses,
+  McpDiscoveryImportErrors,
+  McpDiscoveryImportInput,
+  McpDiscoveryImportResponses,
+  McpDiscoveryScanErrors,
+  McpDiscoveryScanResponses,
   McpLocalConfig,
   McpProjectStatusResponses,
   McpRemoteConfig,
@@ -587,6 +601,9 @@ import type {
   SessionTurnArtifactsResponses,
   SessionUpdateErrors,
   SessionUpdateResponses,
+  SkillBatchMountInput,
+  SkillBatchMountOverrideErrors,
+  SkillBatchMountOverrideResponses,
   SkillDirectoriesResponses,
   SkillImportFileResponses,
   SkillInstalledResponses,
@@ -6938,6 +6955,94 @@ export class Config2 extends HeyApiClient {
   }
 }
 
+export class Discovery extends HeyApiClient {
+  /**
+   * Scan global external MCP server configurations
+   *
+   * Read-only static scan of user-global Claude Code, OpenAI Codex, DeepSeek Harness (DSH), and Cursor MCP configurations without requiring an active project.
+   */
+  public scan<ThrowOnError extends boolean = false>(
+    parameters?: {
+      refresh?: "true" | "false"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "refresh" }] }])
+    return (options?.client ?? this.client).get<
+      GlobalMcpDiscoveryScanResponses,
+      GlobalMcpDiscoveryScanErrors,
+      ThrowOnError
+    >({
+      url: "/global/mcp/discovery",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Dismiss global external MCP discovery prompt fingerprints
+   *
+   * Persist or restore dismissed external MCP discovery fingerprints in user-global state without requiring an active project.
+   */
+  public dismiss<ThrowOnError extends boolean = false>(
+    parameters: {
+      mcpDiscoveryDismissInput: McpDiscoveryDismissInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ key: "mcpDiscoveryDismissInput", map: "body" }] }])
+    return (options?.client ?? this.client).post<
+      GlobalMcpDiscoveryDismissResponses,
+      GlobalMcpDiscoveryDismissErrors,
+      ThrowOnError
+    >({
+      url: "/global/mcp/discovery/dismiss",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Import discovered external MCP servers into global configuration
+   *
+   * Commit operator-confirmed external MCP server definitions into user-global OpenCorvus configuration without requiring an active project.
+   */
+  public import<ThrowOnError extends boolean = false>(
+    parameters: {
+      mcpDiscoveryImportInput: McpDiscoveryImportInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ key: "mcpDiscoveryImportInput", map: "body" }] }])
+    return (options?.client ?? this.client).post<
+      GlobalMcpDiscoveryImportResponses,
+      GlobalMcpDiscoveryImportErrors,
+      ThrowOnError
+    >({
+      url: "/global/mcp/discovery/import",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
+export class Mcp extends HeyApiClient {
+  private _discovery?: Discovery
+  get discovery(): Discovery {
+    return (this._discovery ??= new Discovery({ client: this.client }))
+  }
+}
+
 export class Projects extends HeyApiClient {
   /**
    * Create an anonymous project
@@ -7033,7 +7138,7 @@ export class Discover extends HeyApiClient {
   }
 }
 
-export class Discovery extends HeyApiClient {
+export class Discovery2 extends HeyApiClient {
   /**
    * Scan global Provider credentials, CLIs, and local model runtimes
    *
@@ -7484,9 +7589,9 @@ export class Providers extends HeyApiClient {
     return (this._discover ??= new Discover({ client: this.client }))
   }
 
-  private _discovery?: Discovery
-  get discovery(): Discovery {
-    return (this._discovery ??= new Discovery({ client: this.client }))
+  private _discovery?: Discovery2
+  get discovery(): Discovery2 {
+    return (this._discovery ??= new Discovery2({ client: this.client }))
   }
 
   private _models?: Models
@@ -7958,6 +8063,11 @@ export class Global extends HeyApiClient {
   private _config?: Config2
   get config(): Config2 {
     return (this._config ??= new Config2({ client: this.client }))
+  }
+
+  private _mcp?: Mcp
+  get mcp(): Mcp {
+    return (this._mcp ??= new Mcp({ client: this.client }))
   }
 
   private _projects?: Projects
@@ -10143,6 +10253,110 @@ export class Auth3 extends HeyApiClient {
   }
 }
 
+export class Discovery3 extends HeyApiClient {
+  /**
+   * Scan external MCP server configurations
+   *
+   * Read-only static scan of Claude Code, OpenAI Codex, DeepSeek Harness (DSH), and Cursor MCP configurations, including built-in native capability equivalence matching. Never exposes raw secret values.
+   */
+  public scan<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      refresh?: "true" | "false"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "refresh" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<McpDiscoveryScanResponses, McpDiscoveryScanErrors, ThrowOnError>({
+      url: "/mcp/discovery",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Dismiss external MCP discovery prompt fingerprints
+   *
+   * Persist or restore dismissed external MCP discovery fingerprints in user-global state.
+   */
+  public dismiss<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      mcpDiscoveryDismissInput: McpDiscoveryDismissInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { key: "mcpDiscoveryDismissInput", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<McpDiscoveryDismissResponses, McpDiscoveryDismissErrors, ThrowOnError>(
+      {
+        url: "/mcp/discovery/dismiss",
+        ...options,
+        ...params,
+        headers: {
+          "Content-Type": "application/json",
+          ...options?.headers,
+          ...params.headers,
+        },
+      },
+    )
+  }
+
+  /**
+   * Import discovered external MCP servers
+   *
+   * Commit operator-confirmed external MCP server definitions into canonical OpenCorvus global or project configuration without writing literal remote credentials into project files.
+   */
+  public import<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      mcpDiscoveryImportInput: McpDiscoveryImportInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { key: "mcpDiscoveryImportInput", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<McpDiscoveryImportResponses, McpDiscoveryImportErrors, ThrowOnError>({
+      url: "/mcp/discovery/import",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class Project extends HeyApiClient {
   /**
    * Get project-owned MCP status
@@ -10164,7 +10378,7 @@ export class Project extends HeyApiClient {
   }
 }
 
-export class Mcp extends HeyApiClient {
+export class Mcp2 extends HeyApiClient {
   /**
    * Remove project MCP servers
    *
@@ -10327,6 +10541,11 @@ export class Mcp extends HeyApiClient {
   private _auth?: Auth3
   get auth(): Auth3 {
     return (this._auth ??= new Auth3({ client: this.client }))
+  }
+
+  private _discovery?: Discovery3
+  get discovery(): Discovery3 {
+    return (this._discovery ??= new Discovery3({ client: this.client }))
   }
 
   private _project?: Project
@@ -11855,7 +12074,7 @@ export class Discover2 extends HeyApiClient {
   }
 }
 
-export class Discovery2 extends HeyApiClient {
+export class Discovery4 extends HeyApiClient {
   /**
    * Scan local Provider credentials, CLIs, and local model runtimes
    *
@@ -12383,9 +12602,9 @@ export class Provider extends HeyApiClient {
     return (this._discover ??= new Discover2({ client: this.client }))
   }
 
-  private _discovery?: Discovery2
-  get discovery(): Discovery2 {
-    return (this._discovery ??= new Discovery2({ client: this.client }))
+  private _discovery?: Discovery4
+  get discovery(): Discovery4 {
+    return (this._discovery ??= new Discovery4({ client: this.client }))
   }
 
   private _models?: Models2
@@ -14871,6 +15090,45 @@ export class Skill2 extends HeyApiClient {
   }
 
   /**
+   * Batch mount or unmount a default Skill across compatible Expert Squad agents
+   *
+   * Apply or clear a project-scoped default Skill mount override across all compatible skill-mountable agents of the target or currently active Expert Squad.
+   */
+  public batchMountOverride<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      skillBatchMountInput: SkillBatchMountInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { key: "skillBatchMountInput", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SkillBatchMountOverrideResponses,
+      SkillBatchMountOverrideErrors,
+      ThrowOnError
+    >({
+      url: "/skill/mount/batch",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
    * List agent skill mounts
    *
    * Get the skill pool, known agents, effective per-agent mounts, and unmounted warnings.
@@ -16079,9 +16337,9 @@ export class OpenCorvusClient extends HeyApiClient {
     return (this._mailbox ??= new Mailbox({ client: this.client }))
   }
 
-  private _mcp?: Mcp
-  get mcp(): Mcp {
-    return (this._mcp ??= new Mcp({ client: this.client }))
+  private _mcp?: Mcp2
+  get mcp(): Mcp2 {
+    return (this._mcp ??= new Mcp2({ client: this.client }))
   }
 
   private _mission?: Mission

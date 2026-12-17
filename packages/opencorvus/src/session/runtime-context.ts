@@ -146,13 +146,25 @@ export namespace SessionRuntimeContext {
     readonly updated: readonly string[]
   }
 
+  export const MAX_AVAILABLE_SKILL_DESCRIPTION_CHARS = 240
+
+  export function formatSkillCatalogSummary(description: string): string {
+    const singleLine = description.replace(/\s+/g, " ").trim()
+    const chars = Array.from(singleLine)
+    if (chars.length <= MAX_AVAILABLE_SKILL_DESCRIPTION_CHARS) return singleLine
+    return `${chars.slice(0, MAX_AVAILABLE_SKILL_DESCRIPTION_CHARS - 1).join("").trimEnd()}…`
+  }
+
   export function normalizeSkillCatalogEntries(
     entries: readonly SkillCatalogSnapshotEntry[],
   ): SkillCatalogSnapshotEntry[] {
     const byName = new Map<string, SkillCatalogSnapshotEntry>()
     for (const entry of entries) {
       if (!entry.name) continue
-      byName.set(entry.name, { name: entry.name, description: entry.description ?? "" })
+      byName.set(entry.name, {
+        name: entry.name,
+        description: formatSkillCatalogSummary(entry.description ?? ""),
+      })
     }
     return [...byName.values()].sort((left, right) => left.name.localeCompare(right.name))
   }

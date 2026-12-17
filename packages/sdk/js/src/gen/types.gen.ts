@@ -4015,6 +4015,91 @@ export type McpAppHostRequest =
       }
     }
 
+export type McpDiscoveryDismissInput = {
+  fingerprints: Array<string>
+  restore?: boolean
+}
+
+export type McpDiscoveryDismissResult = {
+  dismissedCount: number
+  ok: true
+}
+
+export type McpDiscoveryEcosystem = "claude" | "codex" | "dsh" | "cursor"
+
+export type McpDiscoveryImportInput = {
+  items: Array<McpDiscoveryImportRequestItem>
+  targetScope?: McpDiscoveryScope
+}
+
+export type McpDiscoveryImportRequestItem = {
+  targetID: string
+  targetName?: string
+}
+
+export type McpDiscoveryImportResult = {
+  imported: Array<McpDiscoveryImportedEntry>
+  skipped: Array<{
+    reason: string
+    targetID: string
+  }>
+}
+
+export type McpDiscoveryImportedEntry = {
+  name: string
+  targetID: string
+  targetScope: McpDiscoveryScope
+}
+
+export type McpDiscoveryIssue = {
+  message: string
+  sourcePath: string
+}
+
+export type McpDiscoveryItem = {
+  dismissed: boolean
+  ecosystem: McpDiscoveryEcosystem
+  envVarNames: Array<string>
+  fingerprint: string
+  id: string
+  missingEnvVars: Array<string>
+  name: string
+  nativeEquivalent?: McpDiscoveryNativeEquivalent
+  reason?: string
+  recommendedTargetScope: McpDiscoveryScope
+  sourceLabel: string
+  sourcePath: string
+  sourceScope: McpDiscoveryScope
+  status: McpDiscoveryStatus
+  suggestedTargetName: string
+  summary: string
+  transport: McpDiscoveryTransport
+}
+
+export type McpDiscoveryNativeEquivalent = {
+  id: string
+  kind: "tool" | "skill"
+  title: string
+}
+
+export type McpDiscoveryReport = {
+  issues: Array<McpDiscoveryIssue>
+  items: Array<McpDiscoveryItem>
+  scannedAt: number
+  scope: McpDiscoveryScope
+}
+
+export type McpDiscoveryScope = "project" | "global"
+
+export type McpDiscoveryStatus =
+  | "importable"
+  | "name_conflict"
+  | "already_configured"
+  | "native_equivalent"
+  | "unsupported"
+
+export type McpDiscoveryTransport = "stdio" | "streamable-http" | "sse" | "unknown"
+
 export type McpLocalConfig = {
   /**
    * Command and arguments to run the MCP server
@@ -6331,6 +6416,12 @@ export type SignalChannelConfig = {
    * Signal service URL
    */
   service?: string
+}
+
+export type SkillBatchMountInput = {
+  defaultSkillRef: string
+  expertSquadID?: string
+  override: boolean | null
 }
 
 export type SkillLocalSourceError = {
@@ -23355,6 +23446,92 @@ export type GlobalHealthResponses = {
 
 export type GlobalHealthResponse = GlobalHealthResponses[keyof GlobalHealthResponses]
 
+export type GlobalMcpDiscoveryScanData = {
+  body?: never
+  path?: never
+  query?: {
+    refresh?: "true" | "false"
+  }
+  url: "/global/mcp/discovery"
+}
+
+export type GlobalMcpDiscoveryScanErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type GlobalMcpDiscoveryScanError = GlobalMcpDiscoveryScanErrors[keyof GlobalMcpDiscoveryScanErrors]
+
+export type GlobalMcpDiscoveryScanResponses = {
+  /**
+   * Global external MCP discovery report
+   */
+  200: McpDiscoveryReport
+}
+
+export type GlobalMcpDiscoveryScanResponse = GlobalMcpDiscoveryScanResponses[keyof GlobalMcpDiscoveryScanResponses]
+
+export type GlobalMcpDiscoveryDismissData = {
+  body: McpDiscoveryDismissInput
+  path?: never
+  query?: never
+  url: "/global/mcp/discovery/dismiss"
+}
+
+export type GlobalMcpDiscoveryDismissErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type GlobalMcpDiscoveryDismissError = GlobalMcpDiscoveryDismissErrors[keyof GlobalMcpDiscoveryDismissErrors]
+
+export type GlobalMcpDiscoveryDismissResponses = {
+  /**
+   * Updated dismissed fingerprint count
+   */
+  200: McpDiscoveryDismissResult
+}
+
+export type GlobalMcpDiscoveryDismissResponse =
+  GlobalMcpDiscoveryDismissResponses[keyof GlobalMcpDiscoveryDismissResponses]
+
+export type GlobalMcpDiscoveryImportData = {
+  body: McpDiscoveryImportInput
+  path?: never
+  query?: never
+  url: "/global/mcp/discovery/import"
+}
+
+export type GlobalMcpDiscoveryImportErrors = {
+  /**
+   * Invalid external MCP import request or unavailable target
+   */
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "McpDiscoveryTargetNotFoundError"
+      }
+}
+
+export type GlobalMcpDiscoveryImportError = GlobalMcpDiscoveryImportErrors[keyof GlobalMcpDiscoveryImportErrors]
+
+export type GlobalMcpDiscoveryImportResponses = {
+  /**
+   * Global external MCP import receipt
+   */
+  200: McpDiscoveryImportResult
+}
+
+export type GlobalMcpDiscoveryImportResponse =
+  GlobalMcpDiscoveryImportResponses[keyof GlobalMcpDiscoveryImportResponses]
+
 export type GlobalProjectsAnonymousData = {
   body?: never
   path?: never
@@ -26217,6 +26394,104 @@ export type McpDisconnectResponses = {
 }
 
 export type McpDisconnectResponse = McpDisconnectResponses[keyof McpDisconnectResponses]
+
+export type McpDiscoveryScanData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+    refresh?: "true" | "false"
+  }
+  url: "/mcp/discovery"
+}
+
+export type McpDiscoveryScanErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type McpDiscoveryScanError = McpDiscoveryScanErrors[keyof McpDiscoveryScanErrors]
+
+export type McpDiscoveryScanResponses = {
+  /**
+   * Project-scoped external MCP discovery report
+   */
+  200: McpDiscoveryReport
+}
+
+export type McpDiscoveryScanResponse = McpDiscoveryScanResponses[keyof McpDiscoveryScanResponses]
+
+export type McpDiscoveryDismissData = {
+  body: McpDiscoveryDismissInput
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/mcp/discovery/dismiss"
+}
+
+export type McpDiscoveryDismissErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type McpDiscoveryDismissError = McpDiscoveryDismissErrors[keyof McpDiscoveryDismissErrors]
+
+export type McpDiscoveryDismissResponses = {
+  /**
+   * Updated dismissed fingerprint count
+   */
+  200: McpDiscoveryDismissResult
+}
+
+export type McpDiscoveryDismissResponse = McpDiscoveryDismissResponses[keyof McpDiscoveryDismissResponses]
+
+export type McpDiscoveryImportData = {
+  body: McpDiscoveryImportInput
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/mcp/discovery/import"
+}
+
+export type McpDiscoveryImportErrors = {
+  /**
+   * Invalid external MCP import request or unavailable target
+   */
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "McpDiscoveryTargetNotFoundError"
+      }
+}
+
+export type McpDiscoveryImportError = McpDiscoveryImportErrors[keyof McpDiscoveryImportErrors]
+
+export type McpDiscoveryImportResponses = {
+  /**
+   * External MCP import receipt
+   */
+  200: McpDiscoveryImportResult
+}
+
+export type McpDiscoveryImportResponse = McpDiscoveryImportResponses[keyof McpDiscoveryImportResponses]
 
 export type McpProjectStatusData = {
   body?: never
@@ -34585,8 +34860,10 @@ export type AppSkillsResponses = {
     content: string
     description: string
     expires_at?: string
+    external_ecosystem?: "agents" | "claude" | "codex" | "dsh"
     license?: string
     location: string
+    merged_locations?: Array<string>
     metadata?: {
       [key: string]: string
     }
@@ -34758,11 +35035,13 @@ export type SkillInstalledResponses = {
     description: string
     dir?: string
     expires_at?: string
+    external_ecosystem?: "agents" | "claude" | "codex" | "dsh"
     license?: string
     location: string
     managed: boolean
     market_hash?: string
     market_id?: string
+    merged_locations?: Array<string>
     metadata?: {
       [key: string]: string
     }
@@ -35128,11 +35407,13 @@ export type SkillSetMountOverrideResponses = {
       description: string
       dir?: string
       expires_at?: string
+      external_ecosystem?: "agents" | "claude" | "codex" | "dsh"
       license?: string
       location: string
       managed: boolean
       market_hash?: string
       market_id?: string
+      merged_locations?: Array<string>
       metadata?: {
         [key: string]: string
       }
@@ -35178,6 +35459,164 @@ export type SkillSetMountOverrideResponses = {
 }
 
 export type SkillSetMountOverrideResponse = SkillSetMountOverrideResponses[keyof SkillSetMountOverrideResponses]
+
+export type SkillBatchMountOverrideData = {
+  body: SkillBatchMountInput
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/skill/mount/batch"
+}
+
+export type SkillBatchMountOverrideErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type SkillBatchMountOverrideError = SkillBatchMountOverrideErrors[keyof SkillBatchMountOverrideErrors]
+
+export type SkillBatchMountOverrideResponses = {
+  /**
+   * Updated agent skill mount matrix
+   */
+  200: {
+    active_profile: string
+    agents: Array<{
+      agent_id: string
+      base_role: string
+      capability_owner: "package" | "platform"
+      description?: string
+      label: string
+      projected_tool_ids: Array<string>
+      skill_mountable: boolean
+      skill_tool_available: boolean
+    }>
+    disabled_default_mcp_servers?: Array<string>
+    matrix: Array<{
+      agent_id: string
+      base_role: string
+      grants: Array<{
+        agent_id: string
+        base_role: string
+        effective: boolean
+        enabled: boolean | null
+        expert_squad_id: string
+        manifest_grant: boolean
+        name: string
+        project_override: boolean | null
+        reason?: "skill_tool_unavailable" | "permission_denied" | "platform_incompatible" | "missing_required_tool"
+        ref: string
+        session_override: boolean | null
+        source: "default" | "package"
+      }>
+    }>
+    production_skill_names: Array<string>
+    projected_agents: Array<string>
+    projected_skill_names: Array<string>
+    projected_tool_ids: Array<string>
+    projection_hash: string
+    scope: "project" | "session"
+    selector_skill_names: Array<string>
+    skills: Array<{
+      aliases?: Array<string>
+      auto_detect?: {
+        deps?: Array<string>
+        files?: Array<string>
+        task_signals?: {
+          /**
+           * True when the task carries a reference image attachment.
+           */
+          has_attachment_image?: boolean
+          /**
+           * Any of the listed npm/bun scripts exists in the project's package.json.
+           */
+          package_has_script?: Array<string>
+          /**
+           * True when the task request text contains an HTTP(S) URL, independent of provider.
+           */
+          request_contains_url?: boolean
+          /**
+           * Any listed case-insensitive substring must appear in the task request text.
+           */
+          request_text_any?: Array<string>
+        }
+      }
+      builtin?: boolean
+      bundle?: {
+        files: {
+          [key: string]:
+            | string
+            | {
+                content: string
+                encoding: "utf8" | "base64"
+              }
+        }
+        key: string
+        skill: string
+      }
+      compatibility?: string
+      content: string
+      description: string
+      dir?: string
+      expires_at?: string
+      external_ecosystem?: "agents" | "claude" | "codex" | "dsh"
+      license?: string
+      location: string
+      managed: boolean
+      market_hash?: string
+      market_id?: string
+      merged_locations?: Array<string>
+      metadata?: {
+        [key: string]: string
+      }
+      name: string
+      platforms?: Array<"windows" | "macos" | "linux">
+      policy: "allow" | "deny"
+      priority?: number
+      projection_source: "default" | "package"
+      recommended_policy: "allow" | "deny"
+      ref: string
+      required_tools?: Array<string>
+      risk: {
+        has_agents: boolean
+        has_references: boolean
+        has_scripts: boolean
+        has_templates: boolean
+        level: "low" | "medium" | "high"
+      }
+      source?: string
+      source_type: "builtin" | "managed_market" | "managed_git" | "config_path" | "config_url" | "external" | "unknown"
+      trust: "builtin" | "official" | "curated" | "community" | "local" | "external" | "unknown"
+      writable: boolean
+    }>
+    unmounted_count: number
+    virtual_workflows: {
+      [key: string]: {
+        description: string
+        guidance?: string
+        label: string
+        nodes?: {
+          [key: string]: {
+            agent_id: string
+            depends_on: Array<string>
+            description: string
+            repeat_until?: string
+            when?: string
+          }
+        }
+        strategy?: "adaptive" | "dag" | "loop" | "choice"
+      }
+    }
+  }
+}
+
+export type SkillBatchMountOverrideResponse = SkillBatchMountOverrideResponses[keyof SkillBatchMountOverrideResponses]
 
 export type SkillMountsData = {
   body?: never
@@ -35278,11 +35717,13 @@ export type SkillMountsResponses = {
       description: string
       dir?: string
       expires_at?: string
+      external_ecosystem?: "agents" | "claude" | "codex" | "dsh"
       license?: string
       location: string
       managed: boolean
       market_hash?: string
       market_id?: string
+      merged_locations?: Array<string>
       metadata?: {
         [key: string]: string
       }

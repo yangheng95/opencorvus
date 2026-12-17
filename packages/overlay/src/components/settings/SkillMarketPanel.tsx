@@ -27,8 +27,10 @@ import { nativeConfirm, nativeOpen } from "../../utils/native"
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { createVisibilityInterval } from "../../utils/visibility-interval"
 import {
+  batchMountSkillToSquad,
   loadInstalledSkills,
   loadSkillIssues,
+  loadSkillMountMatrix,
   loadProjectMcpStatus,
   deleteSkill,
   installSkill,
@@ -45,6 +47,16 @@ import {
   type SkillMarketCandidate,
   type SkillMarketDetail,
 } from "../../services/extensions"
+import {
+  currentExternalMcpDiscoveryReport,
+  ecosystemDisplayLabel,
+  importDiscoveredExternalMcp,
+  isExternalMcpScanning,
+  isExternalMcpTargetBusy,
+  scanExternalMcp,
+  type ExternalMcpDiscoveryItem,
+  type ExternalMcpDiscoveryStatus,
+} from "../../services/external-mcp-discovery"
 import { displayMcpName } from "@opencorvus-ai/util/mcp-name"
 import {
   addMcpServer,
@@ -128,6 +140,36 @@ function mcpConnectionAction(connection: ProjectMcpConnection | undefined): "mcp
       return "mcp.disconnect"
     case "needs_auth":
       return "mcp.authorize"
+  }
+}
+
+function skillSourceBadge(item: SkillItem): { label: string; tone: "muted" | "neutral" | "accent" } {
+  if (item.builtin) return { label: t("skill.builtin"), tone: "muted" }
+  const eco = (item as SkillItem & { external_ecosystem?: string }).external_ecosystem
+  if (eco === "claude") return { label: t("skill.source_badge.claude"), tone: "accent" }
+  if (eco === "codex") return { label: t("skill.source_badge.codex"), tone: "accent" }
+  if (eco === "dsh") return { label: t("skill.source_badge.dsh"), tone: "accent" }
+  if (eco === "agents") return { label: t("skill.source_badge.agents"), tone: "accent" }
+  if (String(item.source_type) === "managed_market") return { label: t("skill.source_badge.market"), tone: "neutral" }
+  if (item.source_type === "managed_git") return { label: t("skill.source_badge.git"), tone: "neutral" }
+  if (item.source_type === "config_url") return { label: t("skill.source_badge.url"), tone: "neutral" }
+  if (item.source_type === "config_path" || item.source_type === "external") {
+    return { label: t("skill.source_badge.local"), tone: "muted" }
+  }
+  return { label: t("common.loaded"), tone: "muted" }
+}
+
+function externalMcpStatusBadgeTone(status: ExternalMcpDiscoveryStatus): "accent" | "warn" | "ok" | "muted" {
+  switch (status) {
+    case "importable":
+      return "accent"
+    case "name_conflict":
+      return "warn"
+    case "native_equivalent":
+    case "already_configured":
+      return "ok"
+    case "unsupported":
+      return "muted"
   }
 }
 
@@ -415,10 +457,20 @@ function SharedResourceManagementPanel(props: {
   }
   const poolSkills = createMemo(() => (skillInventoryCurrent() ? (appStore.skills as SkillItem[]) : []))
   const [installedSkillQuery, setInstalledSkillQuery] = createSignal("")
+  const [mountingSkillNames, setMountingSkillNames] = createSignal<Set<string>>(new Set())
   const matchingInstalledSkills = createMemo(() => {
     const skills = poolSkills()
     const query = installedSkillQuery().trim()
-    return query ? skills.filter((skill) => matchesSearchTerms(query, [skill.name, skill.description])) : skills
+    return query
+      ? skills.filter((skill) =>
+          matchesSearchTerms(query, [
+            skill.name,
+            skill.description,
+            (skill as SkillItem & { external_ecosystem?: string }).external_ecosystem,
+            skill.compatibility,
+          ]),
+        )
+      : skills
   })
   let installedSkillList: HTMLDivElement | undefined
   let installedSkillSearchInput: HTMLInputElement | undefined
@@ -552,8 +604,77 @@ function SharedResourceManagementPanel(props: {
         })
       }
     }
-    await Promise.all([inventory(), discovery()])
+    await Promise.all([
+      inventory(),
+      discovery(),
+      loadSkillMountMatrix(options).catch(() => undefined),
+    ])
     if (skillReadRequest === owner) skillReadRequest = undefined
+  }
+
+  const externalMcpReport = createMemo(() =>
+    mcpPanelActive() ? currentExternalMcpDiscoveryReport(selectedDirectory()) : null,
+  )
+  const externalMcpItems = createMemo(() => externalMcpReport()?.items ?? [])
+  const actionableExternalMcpItems = createMemo(() =>
+    externalMcpItems().filter((item) => item.status === "importable" || item.status === "name_conflict"),
+  )
+
+  function isSkillMountedInActiveSquad(skillName: string): boolean {
+    return Boolean(appStore.skillMounts?.projected_skill_names?.includes(skillName))
+  }
+
+  async function handleMountSkillToActiveSquad(item: SkillItem) {
+    const directory = currentDirectory()
+    if (!directory || mountingSkillNames().has(item.name)) return
+    setMountingSkillNames((prev) => new Set(prev).add(item.name))
+    setNotice(undefined)
+    try {
+      const matrix = await batchMountSkillToSquad(
+        { skillName: item.name, override: true },
+        { directory, isCurrentDirectory: sourceMatchesDirectory },
+      )
+      if (sourceMatchesDirectory(directory)) {
+        setPanelNotice("skill.mount_to_squad_success", {
+          tone: "success",
+          vars: () => ({ name: item.name, squad: matrix.active_profile }),
+        })
+        notifyResourceChange()
+      }
+    } catch (error) {
+      if (sourceMatchesDirectory(directory)) setPanelError(error)
+    } finally {
+      setMountingSkillNames((prev) => {
+        const next = new Set(prev)
+        next.delete(item.name)
+        return next
+      })
+    }
+  }
+
+  async function handleImportDiscoveredMcp(items: readonly ExternalMcpDiscoveryItem[]) {
+    if (items.length === 0) return
+    const directory = currentDirectory()
+    setNotice(undefined)
+    const result = await importDiscoveredExternalMcp({
+      directory,
+      targetScope: directory ? "project" : "global",
+      items: items.map((item) => ({
+        targetID: item.id,
+        ...(item.status === "name_conflict" ? { targetName: item.suggestedTargetName } : {}),
+      })),
+    })
+    if (result && result.imported.length > 0 && sourceMatchesDirectory(directory)) {
+      await refreshMcpStatus({ directory })
+      setPanelNotice("mcp.discovery.import_success", {
+        tone: "success",
+        vars: () => ({
+          count: String(result.imported.length),
+          names: result.imported.map((entry) => entry.name).join(", "),
+        }),
+      })
+      notifyResourceChange()
+    }
   }
 
   async function reloadCurrentPanel(options: { directory?: string } = {}) {
@@ -570,6 +691,7 @@ function SharedResourceManagementPanel(props: {
     setLoading(true)
     setNotice(undefined)
     const owner = { directory, authority: captureApiAuthority() }
+    void scanExternalMcp({ directory, authority: owner.authority })
     try {
       await refreshMcpStatus({ directory })
     } catch (e) {
@@ -1758,8 +1880,19 @@ function SharedResourceManagementPanel(props: {
                 <Show when={matchingInstalledSkills().length > 0}>
                   <SettingsSurface class="skill-installed-list">
                     <For each={matchingInstalledSkills()}>
-                  {(item) => (
-                    <Disclosure.Root class="skill-installed-item">
+                  {(item) => {
+                    const badge = () => skillSourceBadge(item)
+                    const mergedLocations = () =>
+                      ((item as SkillItem & { merged_locations?: string[] }).merged_locations ?? [])
+                    const mounting = () => mountingSkillNames().has(item.name)
+                    const mounted = () => isSkillMountedInActiveSquad(item.name)
+                    return (
+                    <Disclosure.Root
+                      class="skill-installed-item"
+                      data-ui="skill-installed-item"
+                      data-skill-name={item.name}
+                      data-skill-ecosystem={(item as SkillItem & { external_ecosystem?: string }).external_ecosystem || (item.builtin ? "builtin" : "custom")}
+                    >
                       <Disclosure.Trigger
                         indicatorPosition="end"
                         aria-keyshortcuts={hasInstalledSkillQuery()
@@ -1771,15 +1904,56 @@ function SharedResourceManagementPanel(props: {
                           <strong>{item.name}</strong>
                           <span class="skill-installed-preview">{item.description}</span>
                         </span>
-                        <Badge tone="muted">{item.builtin ? t("skill.builtin") : t("common.loaded")}</Badge>
+                        <Badge tone={badge().tone}>{badge().label}</Badge>
                       </Disclosure.Trigger>
                       <Disclosure.Content>
                         <SettingsRow
                           class="extension-settings-row"
-                          desc={item.description || ""}
-                          meta={<small>{item.location || ""}</small>}
+                          desc={
+                            <div class="skill-detail-desc-stack">
+                              <span>{item.description || ""}</span>
+                              <Show when={item.compatibility}>
+                                {(note) => (
+                                  <span class="skill-compatibility-note">
+                                    {t("skill.compatibility_label", { note: note() })}
+                                  </span>
+                                )}
+                              </Show>
+                            </div>
+                          }
+                          meta={
+                            <div class="skill-location-stack">
+                              <small>{item.location || ""}</small>
+                              <Show when={mergedLocations().length > 0}>
+                                <span class="skill-merged-locations-caption">
+                                  {t("skill.merged_locations_label", { count: String(mergedLocations().length) })}
+                                </span>
+                                <For each={mergedLocations()}>
+                                  {(loc) => <small>{loc}</small>}
+                                </For>
+                              </Show>
+                            </div>
+                          }
                           actions={
                             <div class="extension-settings-actions">
+                              <Show when={!item.builtin && selectedDirectory()}>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  tone={mounted() ? "neutral" : "accent"}
+                                  data-ui="skill-mount-to-squad"
+                                  disabled={loading() || mounting() || mounted()}
+                                  onClick={() => void handleMountSkillToActiveSquad(item)}
+                                >
+                                  <Icon name={mounting() ? "loading" : mounted() ? "check" : "expert-squad"} size="compact" />
+                                  {mounting()
+                                    ? t("skill.mounting_to_squad")
+                                    : mounted()
+                                      ? t("skill.mounted_to_squad")
+                                      : t("skill.mount_to_squad")}
+                                </Button>
+                              </Show>
                               <Show when={item.builtin}>
                                 <Button
                                   type="button"
@@ -1843,7 +2017,8 @@ function SharedResourceManagementPanel(props: {
                         />
                       </Disclosure.Content>
                     </Disclosure.Root>
-                  )}
+                    )
+                  }}
                 </For>
                   </SettingsSurface>
                 </Show>
@@ -1902,6 +2077,22 @@ function SharedResourceManagementPanel(props: {
           contentInset
           actions={
             <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                data-ui="mcp-scan-external"
+                title={t("mcp.discovery.scan_title")}
+                aria-label={t("mcp.discovery.scan_title")}
+                disabled={isExternalMcpScanning()}
+                onClick={() => void scanExternalMcp({ refresh: true, directory: selectedDirectory() })}
+              >
+                <Icon name={isExternalMcpScanning() ? "loading" : "inspect"} />
+                <span class="tool-panel-action-label">
+                  {t(isExternalMcpScanning() ? "mcp.discovery.scanning" : "mcp.discovery.scan_button")}
+                </span>
+              </Button>
               <Button
                 type="button"
                 variant="solid"
@@ -2096,6 +2287,107 @@ function SharedResourceManagementPanel(props: {
                   </Button>
                 </div>
               </form>
+            </Show>
+            <Show when={externalMcpItems().length > 0}>
+              <SettingsDetailSection
+                class="extension-list mcp-external-discovery-section"
+                data-ui="mcp-external-discovery-section"
+                title={t("mcp.discovery.section_title")}
+                description={t("mcp.discovery.section_description", { count: String(externalMcpItems().length) })}
+                actions={
+                  <Show
+                    when={actionableExternalMcpItems().length > 1}
+                    fallback={<Badge tone="neutral">{externalMcpItems().length}</Badge>}
+                  >
+                    <Button
+                      type="button"
+                      variant="solid"
+                      size="sm"
+                      tone="accent"
+                      data-ui="mcp-discovery-import-all"
+                      disabled={isExternalMcpTargetBusy()}
+                      onClick={() => void handleImportDiscoveredMcp(actionableExternalMcpItems())}
+                    >
+                      <Icon name={isExternalMcpTargetBusy() ? "loading" : "plus"} size="compact" />
+                      {isExternalMcpTargetBusy()
+                        ? t("discovery.mcp.action_importing")
+                        : t("mcp.discovery.import_all", { count: String(actionableExternalMcpItems().length) })}
+                    </Button>
+                  </Show>
+                }
+              >
+                <div class="mcp-external-discovery-list" data-ui="mcp-external-discovery-list">
+                  <For each={externalMcpItems()}>
+                    {(item) => {
+                      const busy = () => isExternalMcpTargetBusy(item.id)
+                      const actionable = () => item.status === "importable" || item.status === "name_conflict"
+                      return (
+                        <SettingsRow
+                          class="extension-settings-row mcp-external-discovery-row"
+                          data-ui="mcp-external-discovery-row"
+                          data-discovery-status={item.status}
+                          data-ecosystem={item.ecosystem}
+                          title={
+                            <span class="mcp-discovery-title-line">
+                              <span class="mcp-connection-name">{item.name}</span>
+                              <Badge size="sm" tone="neutral">{ecosystemDisplayLabel(item.ecosystem)}</Badge>
+                              <Badge size="sm" tone="muted">
+                                {t(item.sourceScope === "project" ? "mcp.discovery.scope_project" : "mcp.discovery.scope_global")}
+                              </Badge>
+                            </span>
+                          }
+                          desc={
+                            <div class="mcp-discovery-desc-stack">
+                              <code class="skill-market-code">{item.summary}</code>
+                              <Show when={item.status === "native_equivalent" && item.nativeEquivalent}>
+                                <span class="mcp-discovery-native-note">
+                                  {t("mcp.discovery.native_covered_by", { target: item.nativeEquivalent!.title })}
+                                </span>
+                              </Show>
+                              <Show when={item.missingEnvVars.length > 0}>
+                                <span class="mcp-discovery-env-note">
+                                  {t("mcp.discovery.missing_env_vars", { vars: item.missingEnvVars.join(", ") })}
+                                </span>
+                              </Show>
+                              <Show when={item.missingEnvVars.length === 0 && item.envVarNames.length > 0}>
+                                <span class="mcp-discovery-env-note">
+                                  {t("mcp.discovery.env_vars", { vars: item.envVarNames.join(", ") })}
+                                </span>
+                              </Show>
+                            </div>
+                          }
+                          meta={<small>{item.sourceLabel}</small>}
+                          actions={
+                            <div class="extension-settings-actions">
+                              <Badge tone={externalMcpStatusBadgeTone(item.status)}>
+                                {t(`mcp.discovery.status.${item.status}`)}
+                              </Badge>
+                              <Show when={actionable()}>
+                                <Button
+                                  type="button"
+                                  variant={item.status === "importable" ? "solid" : "outline"}
+                                  size="sm"
+                                  tone={item.status === "importable" ? "accent" : "neutral"}
+                                  disabled={busy()}
+                                  data-ui="mcp-discovery-import-item"
+                                  onClick={() => void handleImportDiscoveredMcp([item])}
+                                >
+                                  <Icon name={busy() ? "loading" : "plus"} size="compact" />
+                                  {busy()
+                                    ? t("discovery.mcp.action_importing")
+                                    : item.status === "name_conflict"
+                                      ? t("mcp.discovery.import_as_alias", { name: item.suggestedTargetName })
+                                      : t("mcp.discovery.import_one")}
+                                </Button>
+                              </Show>
+                            </div>
+                          }
+                        />
+                      )
+                    }}
+                  </For>
+                </div>
+              </SettingsDetailSection>
             </Show>
             <SettingsDetailSection
               class="extension-list"

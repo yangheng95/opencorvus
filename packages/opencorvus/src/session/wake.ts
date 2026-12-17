@@ -16,7 +16,7 @@ import { PanelSurface } from "@/panel/capability"
 import {
   applyRightSidebarConversationPromptOverlay,
   rightSidebarConversationExperience,
-} from "@/chat/session"
+} from "@/chat/identity"
 import z from "zod"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { type ExecutionCancellationOrigin, isExecutionCancellationError } from "./prompt/cancellation"

@@ -1,4 +1,6 @@
 import type { Session } from "@/session"
+import type { SessionPrompt } from "@/session/prompt"
+import { RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS } from "@/panel/action-ids"
 import z from "zod"
 
 export const RIGHT_SIDEBAR_CHAT_DEFAULT_TITLE = "Chat"
@@ -61,4 +63,46 @@ export function rightSidebarConversationSelectedTaskID(
 
 export function rightSidebarConversationDefaultTitle(experience: ConversationExperience): string {
   return experience === "work" ? RIGHT_SIDEBAR_WORK_DEFAULT_TITLE : RIGHT_SIDEBAR_CHAT_DEFAULT_TITLE
+}
+
+/** Canonical runtime source shared by right-sidebar Chat and Work conversations. */
+export const RIGHT_SIDEBAR_CONVERSATION_SOURCE = "right-sidebar-conversation"
+
+const RIGHT_SIDEBAR_CONVERSATION_REQUIRED_TOOLS = [
+  "delegate_agent",
+  ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS,
+  "question",
+  "bash",
+  "read",
+  "glob",
+  "search_code",
+  "edit",
+  "write",
+  "apply_patch",
+  "todo",
+  "schedule",
+] as const
+
+export function applyRightSidebarConversationPromptOverlay<T extends Omit<SessionPrompt.PromptInput, "sessionID">>(
+  prompt: T,
+  context: { experience: ConversationExperience; taskID?: string },
+): T {
+  const { tools, ...rest } = prompt
+  const { taskID: _requestedTaskID, ...extra } = prompt.extra ?? {}
+  const forcedTools = Object.fromEntries(RIGHT_SIDEBAR_CONVERSATION_REQUIRED_TOOLS.map((tool) => [tool, true]))
+  return {
+    ...rest,
+    agent: context.experience,
+    tools: {
+      ...(tools ?? {}),
+      ...forcedTools,
+    },
+    extra: {
+      ...extra,
+      surface: "right-sidebar",
+      source: RIGHT_SIDEBAR_CONVERSATION_SOURCE,
+      experience: context.experience,
+      ...(context.taskID ? { taskID: context.taskID } : {}),
+    },
+  } as unknown as T
 }

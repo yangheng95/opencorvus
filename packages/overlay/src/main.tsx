@@ -222,6 +222,7 @@ import { openGoalDialog } from "./services/dialog"
 import { closeConfigDialog, openConfigDialog } from "./services/config-dialog-control"
 import { installClipboardApiKeyPrompt } from "./services/clipboard-api-key-prompt"
 import { scanLocalProviders } from "./services/provider-discovery"
+import { scanExternalMcp } from "./services/external-mcp-discovery"
 import { cardTreeStore } from "./store/card-tree"
 import {
   workspaceComposerDraftKey,
@@ -4008,6 +4009,7 @@ disposers.push(
         ([connected, directory]) => {
           if (!connected) return
           void scanLocalProviders({ directory })
+          void scanExternalMcp({ directory })
         },
       ),
     )

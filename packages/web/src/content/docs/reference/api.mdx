@@ -37,6 +37,9 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/global/dispose` | Dispose instance Errors: `OwnedPromptControllersError`. | `global.dispose` |
 | GET | `/global/event` | Get global events | `global.event` |
 | GET | `/global/health` | Get health | `global.health` |
+| GET | `/global/mcp/discovery` | Scan global external MCP server configurations Errors: `BadRequestError`. | `global.mcp.discovery.scan` |
+| POST | `/global/mcp/discovery/dismiss` | Dismiss global external MCP discovery prompt fingerprints Errors: `BadRequestError`. | `global.mcp.discovery.dismiss` |
+| POST | `/global/mcp/discovery/import` | Import discovered external MCP servers into global configuration Errors: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `global.mcp.discovery.import` |
 | POST | `/global/projects/anonymous` | Create an anonymous project | `global.projects.anonymous` |
 | GET | `/global/projects/check-directory` | Check an existing workspace directory Errors: `BadRequestError`, `InvalidDirectoryError`, `ProjectDirectoryIntegrityError`, `UnknownError`. | `global.projects.checkDirectory` |
 | GET | `/global/projects/discover` | Discover local OpenCorvus projects Errors: `BadRequestError`, `UnknownError`. | `global.projects.discover` |
@@ -382,6 +385,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/skill/market/install` | Install an inspected Skill Market candidate Body: `expected_hash`, `id`, `policy`; Errors: `BadRequestError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `skill.market.install` |
 | GET | `/skill/market/search` | Search the Skill Market Errors: `BadRequestError`, `SkillMarketUpstreamError`. | `skill.market.search` |
 | PATCH | `/skill/mount` | Set a qualified skill mount override Body: `agentID`, `defaultSkillRef`, `expertSquadID`, `override`, `scope`, `sessionID`. | `skill.setMountOverride` |
+| POST | `/skill/mount/batch` | Batch mount or unmount a default Skill across compatible Expert Squad agents Errors: `BadRequestError`. | `skill.batchMountOverride` |
 | GET | `/skill/mounts` | List agent skill mounts | `skill.mounts` |
 | POST | `/skill/policy` | Set skill permission policy Body: `action`, `name`. | `skill.policy` |
 | POST | `/skill/remove` | Remove a skill source Body: `kind`, `source`; Errors: `BadRequestError`, `SkillMarketSourceUnavailableError`. | `skill.remove` |
@@ -430,6 +434,9 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/mcp/auth/callback` | Complete MCP OAuth Body: `code`, `name`, `state`; Errors: `BadRequestError`, `LogFileNotFoundError`, `MCPOAuthStateError`, `NotFoundError`, `UnknownError`. | `mcp.auth.callback` |
 | POST | `/mcp/connect` | (no summary) Body: `name`; Errors: `BadRequestError`, `LogFileNotFoundError`, `MCPAuthorizationRequiredError`, `MCPConnectionConfigurationChangedError`, `MCPExecutionConnectionRequiredError`, `NotFoundError`, `UnknownError`. | `mcp.connect` |
 | POST | `/mcp/disconnect` | (no summary) Body: `name`; Errors: `BadRequestError`, `LogFileNotFoundError`, `MCPConnectionConfigurationChangedError`, `MCPExecutionConnectionRequiredError`, `NotFoundError`. | `mcp.disconnect` |
+| GET | `/mcp/discovery` | Scan external MCP server configurations Errors: `BadRequestError`. | `mcp.discovery.scan` |
+| POST | `/mcp/discovery/dismiss` | Dismiss external MCP discovery prompt fingerprints Errors: `BadRequestError`. | `mcp.discovery.dismiss` |
+| POST | `/mcp/discovery/import` | Import discovered external MCP servers Errors: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `mcp.discovery.import` |
 | GET | `/mcp/project` | Get project-owned MCP status | `mcp.project.status` |
 
 ### Permission

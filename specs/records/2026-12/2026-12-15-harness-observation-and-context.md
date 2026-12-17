@@ -1422,3 +1422,15 @@
 - Vo5F5U 读取真实早期助手消息时返回了正文后另加一个 reasoning 部件，与 read_agent_message 的可见报告不一致。调用链从 loadTargetMessageText 直接进入核查代理的用户提示，内部推理可能占用核查篇幅并被当作报告结论。复核 agent/runner、fact-check 的 schema、persist、orchestrator/fact-check-tool 和 session/assistant-message-content，全仓只有两处消费规范内容。持久评审用原始快照指纹核对同一份证据，继续按原消息文本和推理部件计算，保留老评审身份。把指纹函数收窄成仅返回校验值，给核查者的摘录限可见文本。另以真实部件不含推理的最终报告计数定向查询，保留同会话另一消息内容不同的拒绝和跨会话错误。
 
 - ALktHU 工作最终正文相同，但目标 msg_g0Ve21rRc00wI8L09lP1 实测走历史流，定向查询 0 次。改为按会话、消息号一次命中，身份仍采用原快照规则。正式测试工作者完成与补充输入 2 项 37 断言，事实核查真实评审与目标错配结算 2 项 2 断言通过。当前四文件类型、文档、架构索引、路由与范围差异通过。上次正常推送在共享工作区的后端类型检查失败，追踪中，未绕过检查。
+
+## 第 117 轮　补充输入后的核查与任务消息身份
+
+### Recall
+
+- 继续修复 OpenCorvus，承接第 114、116 轮。复核 03-control、04-extensions、task-control-plane，65d0bfc98、35157d2ee、c186a082d，agent/runner、persisted-execution-identity、worker-turn-descriptor 及其 facts，session 的消息定义、存储、接收和快照，engine/describe、task-worker-terminal-facts、orchestrator/tools 与 fact-check-tool，工作者、压缩、Light 及领域核查测试。全仓查 snapshotAssistantMessage、assistant_parent_missing、worker_descriptor_reference_missing、agent_message_refs、worker_turn_descriptor_error、workerTurnDescriptor、acceptedInputMessageIDs、FactCheckStageInput。无委托。
+- 派发时将描述编号与指纹写入其输入。若工作者接受原输入和补充说明，最后输入才是 parentID，获准参与的输入以 acceptedInputMessageIDs 为准。报告读取已核对接受关系，但核查快照和任务提示仍各查一次父消息。前者可能拒绝真实目标，后者可能缺失原派发编号，还按每一步重复解析同一描述。二者均未核对引用所在输入与描述声明的 user_message_id。旧测试仅查最终引用、结算或注入核查目标，未验证同一条回复的两种身份读取。tools 中本地 FactCheckStageInput 无消费者，真实类型由 fact-check-tool 持有，触及时删除前者。
+- 先在同一任务的已完成回复及追加输入回复上比较持久事实、任务提示和核查快照。若复现，按回复的已接收输入批量解析唯一的消息绑定，保留真实 parentID，按输入核对会话、原描述身份和指纹，明确诊断错绑和歧义。无描述的普通消息、辅助角色及历史单输入仍按原契约处理。任务投影避免按步骤读描述，单条核查避免加载输入部件。复用当前接收主语义，删除重复解析。仅限读取，不改变 Task、Mission、Session 调度、终态、恢复、持久格式或工具参数。各会话在原所属任务下核对，不按时间或最新派发推断身份。
+
+- LFotY2 普通工作者通过，补充输入失败。回复 msg_g0Ve23l9t00EWgUMrlLt 在任务引用中有真实的末输入 msg_g0Ve23l9d00LfQrrqUhF，却缺派发 wtd_g0Ve23l7S00VB1UPVBCF，核查同时返回 worker_descriptor_reference_missing。作为同一读取契约，批量查询按接收输入的主键联接同会话描述，每个输入校验一次，单条和任务共用结果。核查内部直接消费已验证的描述，不再二次回库。推送 53df05701 在原钩子的后端类型检查再次被并行任务的发现、记忆和技能等未提交改动阻止，尚未推送。
+
+- 3QdJZt 尝试事后改写被引用输入得到 immutable_message，符合会话不可变约束。改为在新建时记录错绑，再用独立完成步骤和二者同批的完成步骤核查错误，保留正确的原输入及终态。工作者 7 项 117 断言、任务投影 1 项 2 断言、事实核查领域结算 5 项 5 断言通过。收紧测试的消息角色类型后，M5Nehd 在启动期遇到共享图像缓存参数尚未同步，确认调用点已同步后原命令重跑 2 项 49 断言通过。六文件类型通过。并行会话历史的 400 响应补齐生成文档后，原文档、架构和路由检查重跑通过。只提交 message.ts 中接受输入函数的参数类型收窄，保留并行图像缓存及其他暂存改动。
