@@ -2335,3 +2335,15 @@
 - FMhEtY 在真实数据库分别写入 1 与 8 条未完助手、压缩后追加正文，分叉并重开。透明计数仅读取实库快照首条的原编号，8 次与 15 次。身份重绑与逐项晚到内容已正确。另查 interactive-artifact/persist 的首行即跳过空映射，分叉收集时只保留非空项，减少无效映射长期持有。
 
 - 第 185 轮复核。每条消息生成时分配分片身份，保留当前消息内工具绑定验证，删除全量局部表和额外遍历，按需为同序副本建立位置表。compaction-user-chronology 两项 19 断言中，1 与 8 条覆盖的前缀访问数相同，重开后逐项对应新的消息和分片，后续正文各自独立。compaction-fork-lifecycle 6 项 29 断言，compaction-open-message 普通会话 2 项 52 断言，session/fork-interactive-artifact 持久化、失败回滚与重试 2 项 4 断言，共 12 项 104 断言。两文件类型、文档、架构、路由、租约与差异通过。第 184 轮首推钩子遇到并行修改中 Filesystem.isEnoent 尚未导出，核对 521231170 已包含对应导出和导入命令验证，按原流程重新拉取、检查和推送。
+
+## 第 186 轮　历史结束原因与分叉的物理边界
+
+### Recall
+
+- 按总 Recall 承接 bd6725252。重读 02-data 未完成助手、03-control、07-panel、12 月 14 日分叉、上文第 44、182、183 轮。全仓查 finish 与 unknown、time.completed、unfinishedLocalAssistantSql、Session.fork、IncompleteSessionForkError、fork_session、isSettledReplyToUserMessage、completedReplyPredicateSql、settledRecoveryReplyPredicateSql、throughMessageID、selectSettledHistory、closeSettledHelperDependencies 和相关测试。核对 processor、run-error、completed-reply、prompt/owner、session.sql、rewind、harness-driver、panel、路由、子代理、sota-session-fork、侧聊、使命与任务准入。无委托。
+- 正常流式适配器会将未知原因规范成 other，未发现其输出原始 unknown 的证据。现有消息结构与快照可保存 finish 为 unknown 且含完成时间的助手。此类消息已不可再变。数据库、执行占用、工具回执、会话与目标结清、Task 观察、Mission 恢复、唤醒和长期记忆均按物理完成事实与实际结果分别处理。分叉四处却把这个字符串当作继续执行的证据，可能阻断含末消息的复制，过滤已结算历史，或在执行子代理时截断后面的新工作。与模型成功交接不同，允许复制一条有缺陷的回复不能让执行成功。
+- 复现历史结算、后继正常工作、本地在途执行在重开后的分叉与工具边界。以完成时间判断物理步骤，已结算选择继续复用实际回复、控制和有效摘要契约；把含末消息与已结算两段相同的输入及辅助依赖选择合一。工具内只查实际调用消息的元信息并减少重复分支。核对普通分叉、侧聊、子代理、自身工具、错误和未完成边界、重试重开、串并行项目与归属。无更改执行调度、重试结算、业务错误分类、权限、界面、外部模型、协议与存储结构。
+
+- 16YNOw 首次用右侧聊天执行工具，被其现有权限准确拒绝。换成有权的 control 和 panel 上下文，jhgmZO 揭示当前消息另外带日历事实，改以各消息原始首片逐行核实。xUACKI 真实导入、追加并重开后未完成列表只有当轮助手，工具分叉保留前三条。显式含末分叉却对历史回复抛 IncompleteSessionForkError，已结算和侧聊均为空，子代理仅剩最初请求，丢失部分笔记和新指令。第 184、185 轮已核对是上游祖先。
+
+- 第 186 轮复核。完成的历史快照与正在进行的工具步现按实际完成时间区分，控制角色只读工具调用头，移除忽略任意读取异常后默认全量分叉的路径。控制工具与子代理保留当前请求，侧聊、含末和已结算保留两条历史，真正未结束的仍返回指定消息未完成。sota-session-fork 5 项 26 断言，side-chat-compaction-boundary 10 项 28 断言，历史引导 1 项 4 断言，Task 根与工作会话 4 项 28 断言、使命 1 项 7 断言。合计 21 项 93 断言。三文件类型、文档、架构、路由、租约与差异通过，生产净减 21 行。下一轮追查分叉后的已受理输入在检查点重建时是否仍可见。

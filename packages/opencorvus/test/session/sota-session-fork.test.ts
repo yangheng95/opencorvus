@@ -37,6 +37,7 @@ import { Global } from "../../src/global"
 import { snapshotStep } from "../fixture/snapshot-step"
 import { Database, eq } from "../../src/storage/db"
 import { EngineService } from "../../src/task-api"
+import { PanelTool } from "../../src/tool/panel"
 import { Tool } from "../../src/tool/tool"
 import { Truncate } from "../../src/tool/truncation"
 import { listWorkLedger, readWorkLedgerSelection } from "../../src/work-ledger/projection"
@@ -150,6 +151,52 @@ function makeAssistantMessage(
 }
 
 describe("SOTA Session Fork contracts", () => {
+  test("a completed snapshot with an unknown finish remains available before the next live step", async () => {
+    await using project = await memoryProject("fork-finish-reason")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const source = await Session.create({ kind: "assistant", title: "Recovered conversation" })
+      const sessionID = source.id
+      const user = makeUserMessage(sessionID, "Recover my notes.", 100)
+      const reply = makeAssistantMessage(sessionID, user.info.id, "Partial notes.", {
+        created: 110, completed: 120, finish: "unknown",
+      })
+      await Session.importSnapshot({ info: source, messages: [user, reply] })
+      const next = makeUserMessage(sessionID, "Fork these notes.", 130)
+      const pending = makeAssistantMessage(sessionID, next.info.id, "Starting a fork.", {
+        created: 140, finish: "unknown",
+      })
+      next.info.agent = "control"
+      pending.info.agent = "control"
+      pending.info.author = "control"
+      await Session.persistMessage(next)
+      await Session.persistMessage(pending)
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      expect(SessionPromptOwner.unfinishedAssistantMessageIDs(sessionID)).toEqual([pending.info.id])
+      const texts = async (id: string) => (await Session.messages({ sessionID: id }))
+        .map(row => row.parts[0]?.type === "text" && row.parts[0].text)
+      const panel = await PanelTool.init({ agentID: "control" })
+      const result = await panel.execute({ action: "fork_session", sessionID }, {
+        sessionID, messageID: pending.info.id, agent: "control", abort: new AbortController().signal,
+        messages: [], executionSurface: Tool.executionSurface(["panel_fork_session"], []),
+        extra: { controlPromptContext: { surface: "panel", allowCreate: false } }, metadata() {},
+      })
+      const settled = ["Recover my notes.", "Partial notes."]
+      const current = [...settled, "Fork these notes."]
+      expect(await texts(JSON.parse(result.output).session_id)).toEqual(current)
+      const through = await Session.fork({ sessionID, throughMessageID: reply.info.id })
+      expect({
+        through: await texts(through.id),
+        settled: await texts((await Session.fork({ sessionID, settledOnly: true })).id),
+        side: await texts((await Session.fork({ sessionID, purpose: "side-chat" })).id),
+        child: await texts((await Session.fork({ sessionID, purpose: "subagent" })).id),
+      }).toEqual({ through: settled, settled, side: settled, child: current })
+      await expect(Session.fork({ sessionID, throughMessageID: pending.info.id })).rejects.toMatchObject({
+        name: "IncompleteSessionForkError", data: { sessionID, messageID: pending.info.id },
+      })
+    } })
+  })
+
   test.each(["running tool", "empty assistant"])("a full fork retains its source snapshot through local recovery (%s)", async mode => {
     await using project = await memoryProject("fork-incomplete-history")
     await Instance.provide({ directory: project.path, fn: async () => {

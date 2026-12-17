@@ -318,8 +318,7 @@ export namespace Session {
         selectedIDs.has(message.info.id) ||
         message.info.role !== "assistant" ||
         !HelperAgentRegistry.isID(message.info.agent) ||
-        message.info.time.completed === undefined ||
-        message.info.finish === "unknown"
+        message.info.time.completed === undefined
       )
         continue
       const markers = message.parts.filter((part): part is Message.CompactionPart => part.type === "compaction")
@@ -351,11 +350,14 @@ export namespace Session {
       (message) =>
         message.info.role === "assistant" &&
         !HelperAgentRegistry.isID(message.info.agent) &&
-        message.info.finish !== "unknown" &&
         isSettledReplyToUserMessage(message, message.info.parentID),
     )
+    return historyThrough(msgs, lastComplete)
+  }
+
+  function historyThrough(msgs: readonly Message.WithParts[], end: number) {
     const acceptedInputs = new Set(
-      msgs.slice(0, lastComplete + 1).flatMap((msg) =>
+      msgs.slice(0, end + 1).flatMap((msg) =>
         msg.info.role === "assistant" ? Message.acceptedInputMessageIDs(msg.info) : [],
       ),
     )
@@ -363,7 +365,7 @@ export namespace Session {
     // and still belong to its completed reply. Preserve that exact accepted
     // batch, rather than cutting it off at the assistant's creation order.
     const completedHistory = msgs.filter(
-      (msg, index) => index <= lastComplete || (msg.info.role === "user" && acceptedInputs.has(msg.info.id)),
+      (msg, index) => index <= end || (msg.info.role === "user" && acceptedInputs.has(msg.info.id)),
     )
     return closeSettledHelperDependencies(
       msgs,
@@ -601,25 +603,14 @@ export namespace Session {
           })
         }
         const targetMsg = msgs[targetIndex]!
-        if (
-          targetMsg.info.role === "assistant" &&
-          (targetMsg.info.finish === "unknown" || targetMsg.info.time.completed === undefined)
-        ) {
+        if (targetMsg.info.role === "assistant" && targetMsg.info.time.completed === undefined) {
           throw new IncompleteSessionForkError({
             sessionID: input.sessionID,
             messageID: input.throughMessageID,
             message: `Assistant message ${input.throughMessageID} is incomplete. Wait for completion, abort the turn, or fork before its user message.`,
           })
         }
-        const acceptedInputs = new Set(
-          msgs.slice(0, targetIndex + 1).flatMap((msg) =>
-            msg.info.role === "assistant" ? Message.acceptedInputMessageIDs(msg.info) : [],
-          ),
-        )
-        const selected = msgs.filter(
-          (msg, index) => index <= targetIndex || (msg.info.role === "user" && acceptedInputs.has(msg.info.id)),
-        )
-        msgs = closeSettledHelperDependencies(msgs, new Set(selected.map((m) => m.info.id)))
+        msgs = historyThrough(msgs, targetIndex)
         boundaryMode = "through_message"
         forkPointMessageID = input.throughMessageID
       } else if (input.messageID) {
@@ -637,8 +628,7 @@ export namespace Session {
         // contain an unfinished snapshot followed by newer local work.
         const incompleteIndex = msgs.findIndex(
           (msg) =>
-            msg.info.role === "assistant" && msg.info.copySources === undefined &&
-            (msg.info.finish === "unknown" || msg.info.time.completed === undefined),
+            msg.info.role === "assistant" && msg.info.copySources === undefined && msg.info.time.completed === undefined,
         )
         if (incompleteIndex >= 0) {
           forkPointMessageID = msgs[incompleteIndex]!.info.id
