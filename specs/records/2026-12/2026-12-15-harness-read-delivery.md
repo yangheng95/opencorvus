@@ -1620,3 +1620,14 @@
 
 - vF1u3e 的收件箱保存了同一编号的 West 41 与 East 42；hMh4Xx 在普通消息、命令与队列均收到 200，普通消息回读仅有 East 42。复审普通及命令提交共享数组规则，内部入队沿用该规则附加非空约束，公开入队引用内部结构。原始读取和既有回复重放路径不变。
 - 在 packages/opencorvus 经监督器执行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts test/session/session-inbox.test.ts -t "duplicate submitted part|public Session replay|identified resource|public command keeps|text edits keep ordered originals|enforces requestID idempotency|file-only messages accept"，7 项 82 断言通过。补充相同消息编号改正第二个部件再提交，-t "duplicate submitted part" 1 项 12 断言通过。三条错误都指向 parts[1].id，改正后流式完成并按序存储两段。四文件类型、文档、架构、路由、租约及差异通过。下一轮核对输入校验后消息扩展可能重新带来的重复。
+
+## 第一百五十六轮 Recall 与计划，2026-12-18 扩展改写和快照导入后的部件完整性
+
+- 续原要求和 01b2d575d。已查 e06d696a6、2c74630e8、02-data、03-control、插件声明、输入准备、批量收件、Task、Mission 和 Session 执行与恢复、消息束写入和导入。全仓搜 chat.message、PersistMessageInput、writeMessageContent、Message.WithParts、Message.Part 数组、importSnapshot、persistMessage、事务提交、分叉和代理客户端的回复解析。未委托。
+- 用户输入数组在接收时验证。chat.message 可以在其后替换整个数组，交给旧 PersistMessageInput 的仍是未校验的数组。importSnapshot 也重写同一消息结构，重复文字编号会依次命中流式更新。分叉克隆基于已持久化独立部件，普通流式写入每次只有一个部件，不能拦截同一身份在多次提交之间的正常变更。
+- 在真实插件接口注入重复编号的两段文字，分别经物化后的提交和完整快照导入检查具体校验路径。修正编号后同一消息仍须按序落库并重读。若复现，提取前轮数组检查供原始输入和整条消息复用，删除持久化与导入场景的重复结构。代理客户端读正式回复时同样应要求每项身份唯一。验证普通助手终态、跨轮次重放、扩展和公开提交路径。无新调度、存量更新、迁移、界面或发布。
+
+- qRcqus 的两笔扩展改写均意外成功。共用整条消息定义后两条明确拒绝。Ta08zj 暴露旧完成写入测试把同一文本分片编号和错误归属同时放入一个数组，第二个错误以前到事务中才发现；现在两个入口先报重复，导入还在进入异步处理前抛出。查 assertPartOwner、writeMessageContent、accepted-input-part-immutability 与所有相关错误预期，原用例目的是先写入正确流式值再因错误归属回滚。改用第二个独立编号触发归属错误，保留原始错误、草稿回读、正常完成、重开导入、内容漂移及历史对比；新用例独立覆盖重复编号。
+
+- 经监督器在 packages/opencorvus 执行 bun test --timeout 90000 test/server/session-command-idempotency.test.ts test/session/completed-failure-write.test.ts test/acp-prompt-response.test.ts test/accepted-input-part-immutability.test.ts，24 项 75 断言。另复跑公开输入重复编号与改正提交 1 项 12 断言。5 文件类型、文档、架构、路由、租约与差异通过。完整消息解析仅维护一处定义，生产净减 4 行，单独的流式更新不经过数组校验。下一轮核对导入时同号消息是否合并及命令行重复解析。
+- 01b2d575d 的推送检查在 secret-scan 读取远端清单时遇到 github.com:443 的 SSL_ERROR_SYSCALL，保留原钩子并重新拉取、合并、核对和推送。

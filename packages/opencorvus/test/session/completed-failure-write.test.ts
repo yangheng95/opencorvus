@@ -70,8 +70,8 @@ for (const entry of ["import", "persist"] as const) {
       const write = (parts: Message.Part[]) => entry === "import"
         ? Session.importSnapshot({ info: session, messages: [{ info, parts }] })
         : Session.persistMessage({ info, parts })
-      const mismatch = { ...part, messageID: user.id }
-      await expect(write([part, mismatch])).rejects.toThrow(`Part ${part.id} does not belong to Message ${id}`)
+      const mismatch = { ...part, id: Identifier.ascending("part"), orderKey: undefined, messageID: user.id }
+      await expect(write([part, mismatch])).rejects.toThrow(`Part ${mismatch.id} does not belong to Message ${id}`)
       expect((await Session.messages({ sessionID }))[1]).toMatchObject({ info: draft, parts: [text] })
       await write([part])
       const saved = await Session.messages({ sessionID })

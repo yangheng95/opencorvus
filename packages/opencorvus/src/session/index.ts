@@ -2411,9 +2411,7 @@ export namespace Session {
    * `message.part.updated` is guaranteed to read the fully durable message
    * bundle from SQLite.
    */
-  const PersistMessageInput = z.object({
-    info: Message.Info,
-    parts: z.array(Message.Part),
+  const PersistMessageInput = Message.WithParts.extend({
     controls: z.array(SessionControl.CreateInput).optional(),
     metadataPatches: z.array(MetadataPatchInput).optional(),
     touchSessionID: Identifier.schema("session").optional(),
@@ -3285,12 +3283,7 @@ export namespace Session {
   export const importSnapshot = fn(
     z.object({
       info: Info,
-      messages: z.array(
-        z.object({
-          info: Message.Info,
-          parts: z.array(Message.Part),
-        }),
-      ),
+      messages: z.array(Message.WithParts),
     }),
     async (input) => {
       Database.immediateTransaction((db) => {

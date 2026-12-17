@@ -44,17 +44,7 @@ export const PromptInput = z
             ref: "FilePartInput",
           }),
       ]),
-    ).superRefine((parts, ctx) => {
-      if (parts.length < 2) return
-      const submitted = new Set<string>()
-      for (const [index, { id }] of parts.entries()) {
-        if (id === undefined) continue
-        if (submitted.has(id)) {
-          ctx.addIssue({ code: "custom", path: [index, "id"], message: "Duplicate part ID in submitted input" })
-        }
-        submitted.add(id)
-      }
-    }),
+    ).superRefine(Message.checkPartIdentities),
   })
   .strict()
 export type PromptInput = z.infer<typeof PromptInput>

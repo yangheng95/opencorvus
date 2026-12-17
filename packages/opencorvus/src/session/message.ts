@@ -970,9 +970,22 @@ export namespace Message {
     ),
   }
 
+  /** A bundle describes one state. Streaming edits reuse identities across separate writes. */
+  export function checkPartIdentities(parts: readonly { id?: string }[], ctx: z.RefinementCtx) {
+    if (parts.length < 2) return
+    const submitted = new Set<string>()
+    for (const [index, { id }] of parts.entries()) {
+      if (id === undefined) continue
+      if (submitted.has(id)) {
+        ctx.addIssue({ code: "custom", path: [index, "id"], message: "Duplicate part ID in submitted input" })
+      }
+      submitted.add(id)
+    }
+  }
+
   export const WithParts = z.object({
     info: Info,
-    parts: z.array(Part),
+    parts: z.array(Part).superRefine(checkPartIdentities),
   })
   export type WithParts = z.infer<typeof WithParts>
 

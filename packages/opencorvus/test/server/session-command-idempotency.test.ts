@@ -10,7 +10,8 @@ import { serverErrorResponse } from "../../src/server/error-handler"
 import { SessionRoutes } from "../../src/server/routes/session"
 import { Session } from "../../src/session"
 import { Message } from "../../src/session/message"
-import { materializeUserMessage } from "../../src/session/prompt/parts"
+import { materializeUserMessage, persistMaterializedUserMessage } from "../../src/session/prompt/parts"
+import { MessageStore } from "../../src/session/message-store"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -149,6 +150,42 @@ describe("public Session command identity", () => {
       }
     })
   })
+
+  test.each(["persist", "import"])("a hook's repeated part ID is diagnosed before %s", async (entry) => {
+    await withCommandProject(async () => {
+      const session = await Session.create({ kind: "assistant", title: "Hook part identity" })
+      const messageID = Identifier.ascending("message")
+      const id = Identifier.ascending("part")
+      let secondID = id
+      await (await Plugin.extensionHost()).register({
+        id: "test:part-identity", kind: "js-plugin",
+        register(ctx) {
+          ctx.registerHook("chat.message", (_, _input, output) => {
+            const draft = output as { parts: Message.Part[] }
+            const first = draft.parts[0]!
+            if (first.type === "text") draft.parts.push({ ...first, id: secondID, text: "East 42" })
+          })
+        },
+      })
+      const publish = async () => {
+        const prepared = await materializeUserMessage({
+          sessionID: session.id, author: "user", agent: "chat", model, messageID,
+          parts: [{ type: "text", text: "West 41", id }],
+        })
+        if (entry === "persist") await persistMaterializedUserMessage(prepared)
+        else await Session.importSnapshot({ info: session, messages: [prepared] })
+      }
+      const path = entry === "persist" ? ["parts", 1, "id"] : ["messages", 0, "parts", 1, "id"]
+      await expect(publish()).rejects.toMatchObject({
+        issues: [{ path, code: "custom", message: "Duplicate part ID in submitted input" }],
+      })
+      secondID = Identifier.ascending("part")
+      await publish()
+      expect((await MessageStore.get({ sessionID: session.id, messageID })).parts).toMatchObject([
+        { id, text: "West 41" }, { id: secondID, text: "East 42" },
+      ])
+    })
+  }, 60_000)
 
   test("a replayed init converges on the first occurrence's Turn", async () => {
     await withCommandProject(async provider => {
