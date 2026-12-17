@@ -481,31 +481,32 @@ test("a user queued during compaction retains its separate pending delivery", as
   })
 })
 
+async function arrangeOwners(history: History, count: number) {
+  const { id: sessionID } = await Session.create({ kind: "assistant" })
+  const initial = await history.user(sessionID, "Record each observation.")
+  const messageIDs: string[] = []
+  for (let i = 0; i < count; i++) {
+    const owner = await history.assistant(sessionID, initial.id, "Observation " + i, false)
+    messageIDs.push(owner.id)
+  }
+  const rows = await MessageStore.byIDs({ sessionID, messageIDs })
+  const coverage = CompactionCoverage.snapshot(rows)!
+  expect(coverage.map(entry => entry.messageID)).toEqual(messageIDs)
+  const { info, part } = await prepareCheckpoint(history, sessionID, initial.id, initial.id)
+  const publish = (covered_parts = coverage) => Session.publishCompactionCheckpoint({
+    info, part: { ...part, covered_parts },
+  })
+  return { info, coverage, publish }
+}
+
 test("checkpoint publication validates each captured owner in the same session with one batch of reads", async () => {
   await using project = await memoryProject("chronology-coverage")
   await Instance.provide({
     directory: project.path,
     fn: async () => {
       const history = await CompactionPolicyCase.history({ target, project: project.path })
-      const arrangeOwners = async (count: number) => {
-        const { id: sessionID } = await Session.create({ kind: "assistant" })
-        const initial = await history.user(sessionID, "Record each observation.")
-        const messageIDs: string[] = []
-        for (let i = 0; i < count; i++) {
-          const owner = await history.assistant(sessionID, initial.id, "Observation " + i, false)
-          messageIDs.push(owner.id)
-        }
-        const rows = await MessageStore.byIDs({ sessionID, messageIDs })
-        const coverage = CompactionCoverage.snapshot(rows)!
-        expect(coverage.map(entry => entry.messageID)).toEqual(messageIDs)
-        const { info, part } = await prepareCheckpoint(history, sessionID, initial.id, initial.id)
-        const publish = (covered_parts = coverage) => Session.publishCompactionCheckpoint({
-          info, part: { ...part, covered_parts },
-        })
-        return { info, coverage, publish }
-      }
-      const one = await arrangeOwners(1)
-      const batch = await arrangeOwners(8)
+      const one = await arrangeOwners(history, 1)
+      const batch = await arrangeOwners(history, 8)
       const reads = async (sample: typeof one) => {
         using statements = spyOn(Database.Client().$client, "prepare")
         const published = await sample.publish()
@@ -526,6 +527,50 @@ test("checkpoint publication validates each captured owner in the same session w
       Database.close()
       const reloaded = await MessageStore.get({ sessionID: batch.info.sessionID, messageID: batch.info.id })
       expect(reloaded.parts.find(part => part.type === "compaction")?.covered_parts).toEqual(batch.coverage)
+    },
+  })
+})
+
+test("fork rebinds each checkpoint owner and preserves later text in one pass over the prefix", async () => {
+  await using project = await memoryProject("chronology-copy")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const history = await CompactionPolicyCase.history({ target, project: project.path })
+      const copy = async (count: number) => {
+        const { info, coverage, publish } = await arrangeOwners(history, count)
+        await publish()
+        for (const [index, entry] of coverage.entries()) {
+          await Session.updatePart({
+            id: Identifier.ascending("part"), sessionID: info.sessionID, messageID: entry.messageID,
+            type: "text", text: "Later " + index,
+          })
+        }
+        let reads = 0
+        const snapshot = MessageStore.forkSnapshot
+        using observer = spyOn(MessageStore, "forkSnapshot").mockImplementation((db, sessionID) => {
+          const result = snapshot(db, sessionID)
+          const first = result.messages[0]!.info
+          const id = first.id
+          Object.defineProperty(first, "id", { enumerable: true, get() { reads++; return id } })
+          return result
+        })
+        const fork = await Session.fork({ sessionID: info.sessionID })
+        Database.close()
+        const rows = await Session.messages({ sessionID: fork.id })
+        const marker = rows.flatMap(row => row.parts).find(part => part.type === "compaction")!
+        const owners = rows.slice(1, -1)
+        expect(owners).toHaveLength(count)
+        expect(marker.covered_parts?.map(entry => [entry.messageID, entry.parts.map(part => part.partID)]))
+          .toEqual(owners.map(owner => [owner.info.id, [owner.parts[0]!.id]]))
+        const projected = await Message.filterCompacted(MessageStore.stream(fork.id))
+        expect(projected.slice(2).map(row => row.parts.map(part => part.type === "text" && part.text)))
+          .toEqual(coverage.map((_, index) => ["Later " + index]))
+        return reads
+      }
+      const single = await copy(1)
+      expect(single).toBeGreaterThan(0)
+      expect(await copy(8)).toEqual(single)
     },
   })
 })

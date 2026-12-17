@@ -2323,3 +2323,15 @@
 - X9IME8 实测用另一个真实会话的覆盖发布返回 NotFoundError，跳过来源错误契约。LlMwVv 合法发布用 1 和 8 条绑定，数据库 select 分别 29 和 50，每条增加 3 次。两次错属分片都能定位本应所属消息及实际给出的分片。
 
 - 第 184 轮复核。compaction-user-chronology 按 checkpoint publication、covered input、independent Projects、checkpoint separates、identical creation、queued during 聚焦 9 项 47 断言，compaction-open-message 6 项 108 断言。改后同一批次 1 与 8 条读取数相同，跨会话返回确切覆盖来源错误，错属分片包含两种编号，重试发布后重新开库可逐项读回。普通及使命执行中与结束后都保留晚到事实。修正新测试的空数组类型并只收集编号，单项复跑 9 断言。两文件类型、文档、架构、路由、租约与差异通过。第 183 轮已成功推送至 main。
+
+## 第 185 轮　分叉重映射覆盖时按编号定位消息
+
+### Recall
+
+- 按总 Recall 承接 eeca104c0。复读 project-memory、02-data、03-control、07-panel 分叉边界、12 月 14 日分叉设计与覆盖导入决策，检索 Session.fork、forkSnapshot、partIDMaps、allPartIDMap、copiedMessageID、CompactionCoverage.copy、MessageCopyEvidence.copy、prepareInteractiveArtifactCopies、ToolContextPruning.copiedReceipts、outside the copied history 及测试。对照 event-log 的按编号复制、sota-session-fork 和 compaction-fork-lifecycle。无委托。
+- 独立分叉、重绕、侧聊和子代理在同一快照选取后重绑覆盖。旧路径保留所有消息的局部分片映射，再拷到全局，并为每个覆盖项各遍历一次源和副本。前缀越长、连续检查点残留的覆盖越多，比较次数越大。事件重放已按编号查找。分片工具归属仍须在原消息内校验，不能用全会话身份取代本地关联校验。显式排他边界碰到依赖在后方的历史引导仍按既有错误拒绝，当前执行输入在助手创建时已锁定。
+- 量测真实分叉对首条输入的访问，一条与多条覆盖应只为共同前缀付相同读取代价。生成副本时当场分配局部分片并填充全局映射，用后即释放局部表，仅在遇到覆盖时一次建立消息位置索引。复用 CompactionCoverage.copy 校验源归属和目标归属。核查持久化重开每个覆盖项的新身份和晚到正文、工具结果，检查边界报错、分叉与侧聊来源链。无迁移、权限、协议、界面、外部模型或发布改动，保留 Task、Mission、普通会话与跨项目准入、已有事务和复原策略。
+
+- FMhEtY 在真实数据库分别写入 1 与 8 条未完助手、压缩后追加正文，分叉并重开。透明计数仅读取实库快照首条的原编号，8 次与 15 次。身份重绑与逐项晚到内容已正确。另查 interactive-artifact/persist 的首行即跳过空映射，分叉收集时只保留非空项，减少无效映射长期持有。
+
+- 第 185 轮复核。每条消息生成时分配分片身份，保留当前消息内工具绑定验证，删除全量局部表和额外遍历，按需为同序副本建立位置表。compaction-user-chronology 两项 19 断言中，1 与 8 条覆盖的前缀访问数相同，重开后逐项对应新的消息和分片，后续正文各自独立。compaction-fork-lifecycle 6 项 29 断言，compaction-open-message 普通会话 2 项 52 断言，session/fork-interactive-artifact 持久化、失败回滚与重试 2 项 4 断言，共 12 项 104 断言。两文件类型、文档、架构、路由、租约与差异通过。第 184 轮首推钩子遇到并行修改中 Filesystem.isEnoent 尚未导出，核对 521231170 已包含对应导出和导入命令验证，按原流程重新拉取、检查和推送。

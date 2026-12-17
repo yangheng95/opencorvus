@@ -731,18 +731,8 @@ export namespace Session {
         })
 
         const idMap = new Map(msgs.map((msg) => [msg.info.id, Identifier.ascending("message")]))
-        const partIDMaps = new Map(msgs.map((msg) => [msg.info.id,
-          new Map(msg.parts.map((part) => [part.id, Identifier.ascending("part")])),
-        ]))
         const allPartIDMap = new Map<string, string>()
         const copiedTools = new Map<string, CopiedToolFacts>()
-        for (const map of partIDMaps.values()) {
-          for (const [oldPartID, newPartID] of map) {
-            allPartIDMap.set(oldPartID, newPartID)
-            const tool = snapshot.tools.get(oldPartID)
-            if (tool) copiedTools.set(newPartID, tool)
-          }
-        }
         const copiedMessageID = (messageID: string, owner: string) => {
           const copied = idMap.get(messageID)
           if (!copied) {
@@ -755,10 +745,17 @@ export namespace Session {
 
         for (const msg of msgs) {
           const newID = idMap.get(msg.info.id)!
-          const partIDs = partIDMaps.get(msg.info.id)!
+          const partIDs = new Map<string, string>()
+          for (const part of msg.parts) {
+            const id = Identifier.ascending("part")
+            partIDs.set(part.id, id)
+            allPartIDMap.set(part.id, id)
+            const tool = snapshot.tools.get(part.id)
+            if (tool) copiedTools.set(id, tool)
+          }
           const artifacts = prepareInteractiveArtifactCopies(msg.parts.flatMap(part =>
             part.type === "interactive-artifact" ? [part.artifactID] : []))
-          artifactCopies.push({ sourceMessageID: msg.info.id, messageID: newID, artifacts })
+          if (artifacts.size) artifactCopies.push({ sourceMessageID: msg.info.id, messageID: newID, artifacts })
 
           const parentID =
             msg.info.role === "assistant" ? copiedMessageID(msg.info.parentID, `Message ${msg.info.id}`) : undefined
@@ -824,13 +821,16 @@ export namespace Session {
           })
           clones.push({ info: clonedInfo, parts: clonedParts })
         }
+        // The two arrays share the snapshot order. Index only forks that carry coverage.
+        let positions: Map<string, number> | undefined
         for (const clone of clones) {
           for (const part of clone.parts) {
-            if (part.type !== "compaction" || !part.covered_parts) continue
+            if (part.type !== "compaction" || !part.covered_parts?.length) continue
             part.covered_parts = part.covered_parts.map((entry) => {
               const targetID = copiedMessageID(entry.messageID, `Compaction Part ${part.id}`)
-              return CompactionCoverage.copy(entry, msgs.find((msg) => msg.info.id === entry.messageID),
-                clones.find((msg) => msg.info.id === targetID)!, partIDMaps.get(entry.messageID)!)
+              positions ??= new Map(clones.map((target, index) => [target.info.id, index]))
+              const index = positions.get(targetID)!
+              return CompactionCoverage.copy(entry, msgs[index], clones[index]!, allPartIDMap)
             })
           }
         }
