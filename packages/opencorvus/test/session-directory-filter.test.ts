@@ -8,13 +8,14 @@ import { Session } from "@/session"
 import { ensureMissionSession, listGlobalMissionSessions, listMissionSessions } from "@/mission/session"
 import { findTask, listGlobalTasks, listProjectTasks } from "@/engine/store"
 import { setEngineTaskArchived } from "@/engine/task"
-import { Database } from "@/storage/db"
+import { Database, inArray } from "@/storage/db"
+import { SessionTable } from "@/session/session.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { Filesystem } from "@/util/filesystem"
 import { Server } from "@/server/server"
 import { Log } from "@/util/log"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
-import { persistEstablishedTask } from "./fixture/engine-task"
+import { persistEstablishedTask, settleEstablishedTaskIdle } from "./fixture/engine-task"
 
 afterEach(async () => {
   Server.resetProjectRoutesAppForTest()
@@ -27,14 +28,15 @@ const packageRevision = {
   version: "2026.08.06.1", packageDigest: "a".repeat(64),
 }
 
-async function records(directory: string, label: string, count: number) {
+async function records(directory: string, label: string, count: number | string[]) {
   return Instance.provide({ directory, fn: async () => {
     const mission = await ensureMissionSession({ missionID: `directory-${label}`, defaultCwd: directory,
       productPillar: "code", heldExpertSquadIDs: ["base"] })
     const roots: Session.Info[] = []
     const tasks: string[] = []
-    for (let index = 0; index < count; index++) {
-      const now = Date.now(), taskID = Identifier.ascending("task")
+    const size = typeof count === "number" ? count : count.length
+    for (let index = 0; index < size; index++) {
+      const now = Date.now(), taskID = typeof count === "number" ? Identifier.ascending("task") : count[index]!
       const root = Session.prepareRootNext({ kind: "root", directory: Instance.directory, title: `Directory ${label}-${index}` })
       persistEstablishedTask({ taskID, rootSession: root, now, title: `Directory ${label}-${index}`,
         request: "Owned directory filter contract", productPillar: "code", source: "api", priority: "normal",
@@ -145,12 +147,39 @@ test.skipIf(process.platform !== "win32")("Windows lexical filters preserve real
   const page2 = [...Session.listGlobal({ directory: spellings[2], limit: 2,
     cursorUpdated: page1[0].time.updated, cursorSessionID: page1[0].id })]
   expect(page2.map((item) => item.id)).toEqual(expectedPage.slice(1).map((item) => item.id))
-  const taskRows = a.tasks.map((id) => findTask(id)!).sort((left, right) => right.time_updated - left.time_updated || right.id.localeCompare(left.id))
+  const taskRows = a.tasks.map((id) => findTask(id)!).sort((left, right) => right.time_updated - left.time_updated || (left.id < right.id ? 1 : left.id > right.id ? -1 : 0))
   expect(listGlobalTasks({ directory: spellings[1], limit: 1 }).map((item) => item.task.id)).toEqual([taskRows[0].id])
   expect(listGlobalTasks({ directory: spellings[2], cursor: taskRows[0].time_updated, cursorTaskID: taskRows[0].id, limit: 1 }).map((item) => item.task.id)).toEqual([taskRows[1].id])
   expect(listGlobalTasks({ directory: spellings[1], query: "a-0" }).map((item) => item.task.id)).toEqual([a.tasks[0]])
-  expect(listGlobalTasks({ directory: spellings[1], status: taskRows[0].lifecycle_status }).map((item) => item.task.id).sort()).toEqual([...a.tasks].sort())
+  expect(listGlobalTasks({ directory: spellings[1], status: taskRows[0].activity_status }).map((item) => item.task.id).sort()).toEqual([...a.tasks].sort())
 }, 90_000)
+
+test("Task pages use the same order as their cursor for mixed-case IDs updated together", async () => {
+  await using project = await memoryProject()
+  const tasks = ["tsk_PageA", "tsk_PageZ", "tsk_Pagea"]
+  const group = await records(project.path, "page", tasks)
+  settleEstablishedTaskIdle("tsk_Pagea")
+  const updated = Date.now() + 1
+  Database.immediateTransaction(db => db.update(SessionTable).set({ time_updated: updated })
+    .where(inArray(SessionTable.id, group.roots.map(row => row.id))).run())
+  const pages: string[][] = []
+  let cursor: Record<string, string> = {}
+  for (let index = 0; index < tasks.length; index++) {
+    const page = await get("/global/tasks", group.directory, { limit: "1", ...cursor })
+    expect(page.status).toBe(200)
+    pages.push(page.body.tasks.map((item: any) => item.task.id))
+    const last = page.body.tasks.at(-1)
+    if (!last) break
+    expect(last.updated_at).toBe(updated)
+    cursor = { cursor: String(last.updated_at), cursorTaskID: last.task.id }
+  }
+  expect(pages).toEqual([["tsk_Pagea"], ["tsk_PageZ"], ["tsk_PageA"]])
+  expect(listProjectTasks(group.projectID, { limit: Number.MAX_SAFE_INTEGER }).map(row => row.id))
+    .toEqual(["tsk_Pagea", "tsk_PageZ", "tsk_PageA"])
+  expect(listProjectTasks(group.projectID, { status: "running", limit: 1 }).map(row => row.id)).toEqual(["tsk_PageZ"])
+  const match = await get("/global/tasks", group.directory, { q: "PAGE-1", status: "running", limit: "1" })
+  expect(match.body.tasks.map((item: any) => item.task.id)).toEqual(["tsk_PageZ"])
+}, 60_000)
 
 test("exact global Task identity resolves its owning directory before pagination limits", async () => {
   await using project = await memoryProject()

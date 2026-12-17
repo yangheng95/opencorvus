@@ -229,6 +229,8 @@ function taskDeletionCondition(taskID: string | SQL) {
   )
 }
 
+const taskNotDeleted = sql`NOT EXISTS (SELECT 1 FROM ${ProtocolEventTable} WHERE ${taskDeletionCondition(sql`${EngineTaskTable.id}`)})`
+
 export function taskDeletedInTransaction(db: Database.TxOrDb, taskID: string): boolean {
   return Boolean(db.select({ id: ProtocolEventTable.id }).from(ProtocolEventTable).where(taskDeletionCondition(taskID)).get())
 }
@@ -264,10 +266,14 @@ export function projectTaskRowInTransaction(db: Database.TxOrDb, row: PersistedT
     WHERE ${EngineTaskTable.id} = ${row.id}
   `)
   if (!activity) throw new Error(`Task activity requires a persisted row for ${row.id}`)
+  return taskWithActivity(db, row, activity.updated)
+}
+
+function taskWithActivity(db: Database.TxOrDb, row: PersistedTaskRow, updated: number): TaskRow {
   return {
     ...row,
     time_started: row.time_created,
-    time_updated: activity.updated,
+    time_updated: updated,
     ...taskActivityInTransaction(db, row.id),
   }
 }
@@ -359,7 +365,7 @@ export function listMissionTaskRoots(input: { projectID: string; missionID: stri
     .from(EngineTaskTable)
     .where(and(
       ...missionTaskConditions(input),
-      sql`NOT EXISTS (SELECT 1 FROM ${ProtocolEventTable} WHERE ${taskDeletionCondition(sql`${EngineTaskTable.id}`)})`,
+      taskNotDeleted,
     ))
     .orderBy(desc(EngineTaskTable.time_created), desc(EngineTaskTable.id))
     .all())
@@ -976,7 +982,7 @@ export function assertCurrentDeliverySliceRevisionIDs(input: {
   return [...input.deliverySliceRevisionIDs]
 }
 
-function taskRows(rows: TaskRow[]) {
+export function listTaskRows(rows: TaskRow[]) {
   const sessionIDs = [...new Set(rows.map((row) => row.session_id).filter((item): item is string => !!item))]
   const projectIDs = [...new Set(rows.map((row) => row.project_id))]
   const sessions = new Map<string, string>()
@@ -1022,20 +1028,48 @@ function taskRows(rows: TaskRow[]) {
   })
 }
 
-export function listTaskRows(rows: TaskRow[]) {
-  return taskRows(rows)
+type TaskListFilter = { query?: string; status?: string; limit?: number }
+type GlobalTaskListFilter = TaskListFilter & {
+  taskID?: string
+  directory?: string
+  cursor?: number
+  cursorTaskID?: string
 }
 
-export function listProjectTasks(projectID: string, limit = 50): TaskRow[] {
-  return Database.use((db) =>
-    projectTaskRowsInTransaction(
-      db,
-      db.select().from(EngineTaskTable)
-        .where(and(eq(EngineTaskTable.project_id, projectID), isNull(EngineTaskTable.time_archived)))
-        .orderBy(desc(EngineTaskTable.time_created), desc(EngineTaskTable.id))
-        .all(),
-    ).toSorted((a, b) => b.time_updated - a.time_updated || b.id.localeCompare(a.id)).slice(0, limit),
-  )
+function readTaskPage(input: GlobalTaskListFilter, limit: number, projectID?: string): TaskRow[] {
+  return Database.transaction((db) => {
+    const query = input.query?.toLocaleLowerCase()
+    const rows = db.select({ task: EngineTaskTable, updated: taskUpdatedTimeSql })
+      .from(EngineTaskTable)
+      .leftJoin(SessionTable, eq(EngineTaskTable.session_id, SessionTable.id))
+      .where(and(
+        projectID === undefined ? undefined : eq(EngineTaskTable.project_id, projectID),
+        input.taskID ? eq(EngineTaskTable.id, input.taskID) : isNull(EngineTaskTable.time_archived),
+        taskNotDeleted,
+        sessionDirectoryFilterCondition(db, input.directory, projectID),
+        input.cursor === undefined ? undefined : sql`(${taskUpdatedTimeSql}, ${EngineTaskTable.id}) < (${input.cursor}, ${input.cursorTaskID ?? ""})`,
+      ))
+      .orderBy(desc(taskUpdatedTimeSql), desc(EngineTaskTable.id))
+
+    // Locale-aware title matching and live activity must precede the page limit.
+    if (!query && !input.status && Number.isSafeInteger(limit) && limit >= 0) rows.limit(limit)
+    const result: TaskRow[] = []
+    for (const { task, updated } of rows.all()) {
+      if (result.length === limit) break
+      if (query && !task.title.toLocaleLowerCase().includes(query)) continue
+      const row = taskWithActivity(db, task, updated)
+      if (!input.status || row.activity_status === input.status) result.push(row)
+    }
+    return result.slice(0, limit)
+  })
+}
+
+export function listProjectTasks(projectID: string, filter: TaskListFilter = {}): TaskRow[] {
+  return readTaskPage(filter, filter.limit ?? 50, projectID)
+}
+
+export function listGlobalTasks(filter: GlobalTaskListFilter = {}) {
+  return listTaskRows(readTaskPage(filter, filter.limit ?? 100))
 }
 
 export function listRecoverableTaskIDs(input?: { projectID?: string }): string[] {
@@ -1049,54 +1083,6 @@ export function listRecoverableTaskIDs(input?: { projectID?: string }): string[]
       .filter((row) => !taskDeletedInTransaction(db, row.id) && taskHasRecoverableWorkInTransaction(db, row.id))
       .map((row) => row.id)
   })
-}
-
-function matchesTaskStatus(task: TaskRow, status: string): boolean {
-  return task.activity_status === status
-}
-
-/** 按关键词和/或状态搜索 project 内的 task. */
-export function searchProjectTasks(projectID: string, opts: { query?: string; status?: string; limit?: number }): TaskRow[] {
-  const query = opts.query?.toLocaleLowerCase()
-  return listProjectTasks(projectID, Number.MAX_SAFE_INTEGER)
-    .filter((task) => !opts.status || matchesTaskStatus(task, opts.status))
-    .filter((task) => !query || task.title.toLocaleLowerCase().includes(query))
-    .slice(0, opts.limit ?? 50)
-}
-
-export function listGlobalTasks(input?: {
-  taskID?: string
-  directory?: string
-  cursor?: number
-  cursorTaskID?: string
-  query?: string
-  status?: string
-  limit?: number
-}) {
-  const rows = Database.transaction((db) => {
-    const persisted = db.select({ task: EngineTaskTable, directory: SessionTable.directory })
-      .from(EngineTaskTable)
-      .leftJoin(SessionTable, eq(EngineTaskTable.session_id, SessionTable.id))
-      .where(and(
-        input?.taskID ? eq(EngineTaskTable.id, input.taskID) : isNull(EngineTaskTable.time_archived),
-        sessionDirectoryFilterCondition(db, input?.directory),
-      ))
-      .all()
-      .filter((item) => !taskDeletedInTransaction(db, item.task.id))
-      .map((item) => projectTaskRowInTransaction(db, item.task))
-    const query = input?.query?.toLocaleLowerCase()
-    return persisted
-      .filter((task) => !input?.status || matchesTaskStatus(task, input.status))
-      .filter((task) => !query || task.title.toLocaleLowerCase().includes(query))
-      .filter((task) => {
-        if (input?.cursor === undefined) return true
-        if (task.time_updated < input.cursor) return true
-        return task.time_updated === input.cursor && Boolean(input.cursorTaskID && task.id < input.cursorTaskID)
-      })
-      .toSorted((a, b) => b.time_updated - a.time_updated || b.id.localeCompare(a.id))
-      .slice(0, input?.limit ?? 100)
-  })
-  return taskRows(rows)
 }
 
 export function listInteractions(taskID: string) {

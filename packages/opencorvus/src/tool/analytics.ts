@@ -1,7 +1,7 @@
 import { Instance } from "@/project/instance"
 import { Database, eq } from "@/storage/db"
 import { EngineTaskTable, EngineGoalTable } from "@/engine"
-import { listProjectTasks, searchProjectTasks } from "@/engine/store"
+import { listProjectTasks } from "@/engine/store"
 import { Tool } from "./tool"
 import z from "zod"
 
@@ -37,7 +37,7 @@ export const AnalyticsTool = Tool.define("analytics", {
     const projectID = Instance.project.id
 
     if (args.action === "summary") {
-      const tasks = listProjectTasks(projectID, Number.MAX_SAFE_INTEGER)
+      const tasks = listProjectTasks(projectID, { limit: Number.MAX_SAFE_INTEGER })
       const total = tasks.length
       const running = tasks.filter((t) => t.activity_status === "running").length
       const inactive = total - running
@@ -58,7 +58,7 @@ export const AnalyticsTool = Tool.define("analytics", {
     }
 
     if (args.action === "search") {
-      const tasks = searchProjectTasks(projectID, {
+      const tasks = listProjectTasks(projectID, {
         query: args.query,
         status: args.status,
         limit: args.limit,

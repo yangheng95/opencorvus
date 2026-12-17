@@ -243,7 +243,6 @@ import {
   listGlobalTasks,
   listProjectTasks,
   listTaskRows,
-  searchProjectTasks,
   listCurrentGoals,
   listInteractions,
   listSnapshots,
@@ -2188,11 +2187,7 @@ export namespace EngineService {
 
   export async function getProjectBoard(opts?: { limit?: number; query?: string; status?: string }) {
     const project = Project.get(Instance.project.id) ?? Instance.project
-    const limit = opts?.limit ?? 50
-    const rows =
-      opts?.query || opts?.status
-        ? searchProjectTasks(Instance.project.id, { query: opts.query, status: opts.status, limit })
-        : listProjectTasks(Instance.project.id, limit)
+    const rows = listProjectTasks(Instance.project.id, opts)
     const tasks = taskItems(listTaskRows(rows))
 
     return {
@@ -2215,15 +2210,7 @@ export namespace EngineService {
     cursor?: number
     cursorTaskID?: string
   }) {
-    const rows = listGlobalTasks({
-      taskID: opts?.taskID,
-      directory: opts?.directory,
-      cursor: opts?.cursor,
-      cursorTaskID: opts?.cursorTaskID,
-      query: opts?.query,
-      status: opts?.status,
-      limit: opts?.limit ?? 100,
-    })
+    const rows = listGlobalTasks(opts)
     return {
       summary: taskSummary(rows.map((item) => item.task)),
       tasks: taskItems(rows),
@@ -2834,7 +2821,7 @@ export namespace EngineService {
   }
 
   export async function reconcilePendingTaskCancellations(): Promise<number> {
-    const rows = listProjectTasks(Instance.project.id, Number.MAX_SAFE_INTEGER)
+    const rows = listProjectTasks(Instance.project.id, { limit: Number.MAX_SAFE_INTEGER })
     const operations: Promise<void>[] = []
     let recovered = 0
     for (const row of rows) {
