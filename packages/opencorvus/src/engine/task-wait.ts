@@ -1,5 +1,5 @@
 import { Identifier } from "@/id/id"
-import { Database, and, asc, eq, gt, isNull, lte, sql } from "@/storage/db"
+import { Database, and, asc, eq, gt, isNull, sql } from "@/storage/db"
 import { MessageTable } from "@/session/session.sql"
 import {
   assertScheduledToolOccurrenceInTransaction,
@@ -238,74 +238,60 @@ export function listTaskWaits(taskID: string, now = Date.now()): TaskWaitProject
   )
 }
 
-/**
- * Bounded prompt-facing projection for the active execution epoch. Unlike
- * `listTaskWaits`, this deliberately excludes immutable history and settled
- * registrations. The lifecycle is projected once, then the current rows are
- * selected, ordered and capped by one SQL query without per-wait reads.
- */
 export function listCurrentTaskWaits(input: { taskID: string; limit: number; now?: number }): TaskWaitProjection[] {
+  return Database.transaction((db) =>
+    listCurrentTaskWaitsInTransaction(db, {
+      ...input,
+      executionEpoch: currentTaskIngressEpochInTransaction(db, input.taskID),
+      now: input.now ?? Date.now(),
+    }),
+  )
+}
+
+export function listCurrentTaskWaitsInTransaction(
+  db: Database.TxOrDb,
+  input: { taskID: string; executionEpoch: number; limit: number; now: number },
+): TaskWaitProjection[] {
   if (!Number.isSafeInteger(input.limit) || input.limit <= 0) {
     throw new Error("Current Task wait query limit must be a positive safe integer")
   }
-  const now = input.now ?? Date.now()
-  return Database.use((db) => {
-    if (taskDeletedInTransaction(db, input.taskID) || isTaskStoppingInTransaction(db, input.taskID)) return []
-    const epoch = currentTaskIngressEpochInTransaction(db, input.taskID)
-    return db
-      .select({ registration: EngineTaskWaitRegistrationTable })
-      .from(EngineTaskWaitRegistrationTable)
-      .leftJoin(
-        EngineTaskWaitSettlementTable,
-        eq(EngineTaskWaitSettlementTable.wait_id, EngineTaskWaitRegistrationTable.id),
-      )
-      .where(
-        and(
-          eq(EngineTaskWaitRegistrationTable.task_id, input.taskID),
-          eq(EngineTaskWaitRegistrationTable.execution_epoch, epoch),
-          isNull(EngineTaskWaitSettlementTable.wait_id),
-        ),
-      )
-      .orderBy(asc(EngineTaskWaitRegistrationTable.due_at), asc(EngineTaskWaitRegistrationTable.id))
-      .all()
-      .filter(({ registration }) => !taskWaitCoveredByStopInTransaction(db, registration))
-      .slice(0, input.limit)
-      .map(({ registration }) => ({
-        id: registration.id,
-        taskID: registration.task_id,
-        executionEpoch: registration.execution_epoch,
-        dueAt: registration.due_at,
-        reason: registration.reason,
-        status: registration.due_at <= now ? ("due" as const) : ("scheduled" as const),
-        timeCreated: registration.time_created,
-      }))
-  })
-}
-
-export function dueTaskWaitsInTransaction(
-  db: Database.TxOrDb,
-  input: { taskID: string; executionEpoch: number; now: number },
-): Array<typeof EngineTaskWaitRegistrationTable.$inferSelect> {
-  if (taskDeletedInTransaction(db, input.taskID) || isTaskStoppingInTransaction(db, input.taskID)) return []
+  if (taskDeletedInTransaction(db, input.taskID)) return []
+  // Registration binds the creator to this epoch. The union of settled
+  // stops within it is a prefix, even if their receipts arrive out of order.
+  let stoppedThrough = 0
+  for (const stop of listTaskStopWavesInTransaction(db, input.taskID)) {
+    if (!stop.settledEventID || stop.stoppedThroughEpoch > input.executionEpoch) return []
+    if (stop.stoppedThroughEpoch === input.executionEpoch) {
+      stoppedThrough = Math.max(stoppedThrough, stop.stoppedThroughSequence)
+    }
+  }
+  const wait = EngineTaskWaitRegistrationTable
+  const creator = EngineTaskRootIngressTable
+  const settlement = EngineTaskWaitSettlementTable
   return db
-    .select({ registration: EngineTaskWaitRegistrationTable })
-    .from(EngineTaskWaitRegistrationTable)
-    .leftJoin(
-      EngineTaskWaitSettlementTable,
-      eq(EngineTaskWaitSettlementTable.wait_id, EngineTaskWaitRegistrationTable.id),
-    )
+    .select({
+      id: wait.id,
+      taskID: wait.task_id,
+      executionEpoch: wait.execution_epoch,
+      dueAt: wait.due_at,
+      reason: wait.reason,
+      timeCreated: wait.time_created,
+    })
+    .from(wait)
+    .innerJoin(creator, eq(creator.id, wait.creator_ingress_id))
+    .leftJoin(settlement, eq(settlement.wait_id, wait.id))
     .where(
       and(
-        eq(EngineTaskWaitRegistrationTable.task_id, input.taskID),
-        eq(EngineTaskWaitRegistrationTable.execution_epoch, input.executionEpoch),
-        lte(EngineTaskWaitRegistrationTable.due_at, input.now),
-        isNull(EngineTaskWaitSettlementTable.wait_id),
+        eq(wait.task_id, input.taskID),
+        eq(wait.execution_epoch, input.executionEpoch),
+        gt(creator.sequence, stoppedThrough),
+        isNull(settlement.wait_id),
       ),
     )
-    .orderBy(asc(EngineTaskWaitRegistrationTable.due_at), asc(EngineTaskWaitRegistrationTable.id))
+    .orderBy(asc(wait.due_at), asc(wait.id))
+    .limit(input.limit)
     .all()
-    .map((row) => row.registration)
-    .filter((registration) => !taskWaitCoveredByStopInTransaction(db, registration))
+    .map((row) => ({ ...row, status: row.dueAt <= input.now ? "due" : "scheduled" }))
 }
 
 /**
@@ -375,30 +361,6 @@ export function exactDueTaskWaitForIngressInTransaction(
     throw new TaskWaitIngressLineageError(`Task wait wake ${jobID} is stopped`, "stopped_wait", jobID)
   }
   return jobID
-}
-
-export function nextTaskWaitDueAtInTransaction(
-  db: Database.TxOrDb,
-  input: { taskID: string; executionEpoch: number },
-): number | undefined {
-  if (taskDeletedInTransaction(db, input.taskID) || isTaskStoppingInTransaction(db, input.taskID)) return undefined
-  const rows = db
-    .select({ registration: EngineTaskWaitRegistrationTable })
-    .from(EngineTaskWaitRegistrationTable)
-    .leftJoin(
-      EngineTaskWaitSettlementTable,
-      eq(EngineTaskWaitSettlementTable.wait_id, EngineTaskWaitRegistrationTable.id),
-    )
-    .where(
-      and(
-        eq(EngineTaskWaitRegistrationTable.task_id, input.taskID),
-        eq(EngineTaskWaitRegistrationTable.execution_epoch, input.executionEpoch),
-        isNull(EngineTaskWaitSettlementTable.wait_id),
-      ),
-    )
-    .orderBy(asc(EngineTaskWaitRegistrationTable.due_at), asc(EngineTaskWaitRegistrationTable.id))
-    .all()
-  return rows.find(({ registration }) => !taskWaitCoveredByStopInTransaction(db, registration))?.registration.due_at
 }
 
 /** Every new ingress consumes the outstanding waits of its own epoch in the acceptance transaction. */

@@ -1,11 +1,11 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { describeTask, renderTaskDescription } from "@/engine/describe"
 import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease } from "@/engine/task-root-fact-store"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
-import { createTaskWait, listTaskWaits, type TaskWaitProjection } from "@/engine/task-wait"
+import { createTaskWait, listCurrentTaskWaits, listTaskWaits, type TaskWaitProjection } from "@/engine/task-wait"
 import { Identifier } from "@/id/id"
 import { applyTaskProjectionDelta, currentOrchestratorControlMessage, renderTaskProjectionContext } from "@/orchestrator/agent"
 import { Instance } from "@/project/instance"
@@ -263,6 +263,11 @@ test("Task prompt renders the five earliest active waits after a stop and follow
       )
       await Bun.sleep(Math.max(0, ordered[0]!.dueAt - Date.now() + 1))
       const current = ordered.map<TaskWaitProjection>((row, index) => ({ ...row, status: index < 2 ? "due" : "scheduled" }))
+      Database.use((db) => {
+        using reads = spyOn(db, "select")
+        expect(listCurrentTaskWaits({ taskID: task.taskID, limit: 1 })).toEqual(current.slice(0, 1))
+        expect(reads.mock.calls.length).toBe(4)
+      })
       const history = listTaskWaits(task.taskID)
       expect(history.map(({ id, executionEpoch, status, ingressID }) => ({ id, executionEpoch, status, ingressID })))
         .toEqual([

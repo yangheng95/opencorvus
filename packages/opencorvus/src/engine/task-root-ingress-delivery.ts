@@ -143,10 +143,7 @@ import {
   type DispatchCollectionWakeSource,
   type DispatchRecoveryFrontierCursor,
 } from "./dispatch-delivery-disposition"
-import {
-  dueTaskWaitsInTransaction,
-  nextTaskWaitDueAtInTransaction,
-} from "./task-wait"
+import { listCurrentTaskWaitsInTransaction } from "./task-wait"
 import {
   recordTaskRootIngressDispositionInTransaction,
   restartTaskControlProjectFrontier,
@@ -319,28 +316,6 @@ export function persistMissionAcceptanceResumeIngressInTransaction(
   const resume = input.event.missionAcceptanceResume
   if (!resume) throw new Error("Mission acceptance resume has no exact Message source")
   return persistTaskRootIngressInTransaction(db, input.task, input.event, { messageID: resume.messageID }, input.now)
-}
-
-function materializeDueTaskWaitInTransaction(
-  db: Database.TxOrDb,
-  input: { task: Pick<TaskRow, "id" | "session_id">; executionEpoch: number; now: number },
-): string | undefined {
-  const wait = dueTaskWaitsInTransaction(db, {
-    taskID: input.task.id,
-    executionEpoch: input.executionEpoch,
-    now: input.now,
-  })[0]
-  if (!wait) return undefined
-  return persistTaskRootIngressInTransaction(
-    db,
-    input.task,
-    {
-      note: `Task wait ${wait.id} became due`,
-      taskWaitWake: { jobID: wait.id, fireID: wait.id, dueAt: wait.due_at },
-    },
-    { waitJobID: wait.id },
-    input.now,
-  )
 }
 
 export function persistCoordinationIngressInTransaction(
@@ -1895,22 +1870,27 @@ async function scanTaskRuntimeControlPlane(taskID: string, context: TaskControlS
     return { activated: 0, wakeAt: Date.now() + CANCELLATION_RECONCILE_WAKE_MS }
   }
   await IntentBundle.ensure(taskID)
-  const epoch = Database.use((db) => currentTaskIngressEpochInTransaction(db, taskID))
-  Database.immediateTransaction((db) => {
-    if (isTaskStoppingInTransaction(db, taskID) || taskDeletedInTransaction(db, taskID)) return
+  const { epoch, taskWaitWakeAt } = Database.immediateTransaction((db) => {
+    const epoch = currentTaskIngressEpochInTransaction(db, taskID)
+    const now = Date.now()
+    const [wait] = listCurrentTaskWaitsInTransaction(db, { taskID, executionEpoch: epoch, now, limit: 1 })
+    if (!wait || wait.status === "scheduled") return { epoch, taskWaitWakeAt: wait?.dueAt }
     const task = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
-    if (!task) return
-    materializeDueTaskWaitInTransaction(db, {
-      task,
-      executionEpoch: currentTaskIngressEpochInTransaction(db, taskID),
-      now: Date.now(),
-    })
+    if (task) {
+      // Acceptance settles every outstanding wait in this epoch atomically.
+      persistTaskRootIngressInTransaction(
+        db,
+        task,
+        {
+          note: `Task wait ${wait.id} became due`,
+          taskWaitWake: { jobID: wait.id, fireID: wait.id, dueAt: wait.dueAt },
+        },
+        { waitJobID: wait.id },
+        now,
+      )
+    }
+    return { epoch, taskWaitWakeAt: undefined }
   })
-  const taskWaitWakeAt = Database.use((db) =>
-    isTaskStoppingInTransaction(db, taskID)
-      ? undefined
-      : nextTaskWaitDueAtInTransaction(db, { taskID, executionEpoch: epoch }),
-  )
   // Worker completion is delivered by an in-process callback owned by the
   // dispatching runtime. That owner can vanish (crash, kill, OOM) after the
   // dispatch decision resolved its ingress, leaving the Task with an empty
