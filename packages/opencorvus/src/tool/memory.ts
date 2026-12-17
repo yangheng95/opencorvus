@@ -13,18 +13,18 @@ import { Tool } from "./tool"
 
 const MemoryKinds = ["note", "episode", "fact", "lesson", "profile"] as const
 const historySessionFilter = z.string().min(1).optional().describe(
-  "Optional filter for one exact session. For project-wide lookup, omit this field or use null when the schema requires the key.",
+  "Exact session. For project-wide history omit, or use null if the key is required.",
 )
 
-const DESCRIPTION = `Session/Project MEMORY.MD, Global USER_MEMORY.MD, session rollout handoff summaries, semantic notes, and redacted history search. Never store secrets (rules belong in AGENTS.md); verify \`authority="historical_evidence_only"\` against current files.
-Organizer updates Project MEMORY.MD automatically; \`write\` saves a separate semantic note; \`rollout_read\` inspects verified cross-session rollout details; \`global_note\` records cross-project user preferences.
-Actions: \`session_read\`, \`project_read\`, \`project_organize\`, \`rollout_list\`, \`rollout_search\`, \`rollout_read\`, \`global_read\`, \`global_note\`, \`search\`, \`get\`, \`write\`, \`list\`, \`delete\`, \`history_search\`, \`history_context\`.`
+const DESCRIPTION = `Read session or project MEMORY.MD, global USER_MEMORY.MD, rollout handoffs, semantic notes and redacted history. Never store secrets. Put rules in AGENTS.md. Verify \`authority="historical_evidence_only"\` against current files.
+The Organizer updates Project MEMORY.MD automatically. \`write\` saves a separate semantic note. Use \`global_note\` for cross-project preferences or habits without repository paths.
+For history_context attachmentRefs, match partID, role and zero-based fileIndex. Pass locator to read.filePath, write.attachmentUrl or expectedAttachmentUrl. Use url for links. imageRegion gives oriented source pixels, crop and output dimensions.`
 
 export const MemoryTool = Tool.define("memory", {
   description: DESCRIPTION,
   parameters: z.discriminatedUnion("action", [
     z.object({
-      action: z.literal("session_read"),
+      action: z.enum(["session_read", "project_organize", "global_read", "list"]),
     }),
     z.object({
       action: z.literal("project_read"),
@@ -32,9 +32,6 @@ export const MemoryTool = Tool.define("memory", {
       recoveryOccurrenceID: z.string().min(1).optional(),
       offset: z.coerce.number().int().nonnegative().optional(),
       limit: z.coerce.number().int().min(1).max(4000).optional(),
-    }),
-    z.object({
-      action: z.literal("project_organize"),
     }),
     z.object({
       action: z.literal("rollout_list"),
@@ -55,14 +52,8 @@ export const MemoryTool = Tool.define("memory", {
       limit: z.coerce.number().int().min(200).max(20000).optional(),
     }),
     z.object({
-      action: z.literal("global_read"),
-    }),
-    z.object({
       action: z.literal("global_note"),
-      content: z
-        .string()
-        .min(1)
-        .describe("Reusable cross-project user preference or workflow habit (never repo-specific paths or secrets)"),
+      content: z.string().min(1),
     }),
     z.object({
       action: z.literal("search"),
@@ -71,7 +62,7 @@ export const MemoryTool = Tool.define("memory", {
       minScore: z.coerce.number().min(0).max(1).optional(),
     }),
     z.object({
-      action: z.literal("get"),
+      action: z.enum(["get", "delete"]),
       fileId: z.string(),
     }),
     z.object({
@@ -81,13 +72,6 @@ export const MemoryTool = Tool.define("memory", {
       kind: z.enum(MemoryKinds).optional(),
       key: z.string().optional(),
       workspace_markdown: z.boolean().optional().describe("Also append .opencorvus/MEMORY.md"),
-    }),
-    z.object({
-      action: z.literal("list"),
-    }),
-    z.object({
-      action: z.literal("delete"),
-      fileId: z.string(),
     }),
     z.object({
       action: z.literal("history_search"),
@@ -104,7 +88,7 @@ export const MemoryTool = Tool.define("memory", {
       sessionID: historySessionFilter,
       targetOffset: z.coerce.number().int().optional(),
       attachmentOffset: z.coerce.number().int().nonnegative().optional().describe(
-        "history_context returns project attachmentRefs. Match partID, role and zero-based fileIndex. A region's imageRegion gives oriented source pixels, crop rectangle and actual output dimensions. Use locator directly for read.filePath and write.attachmentUrl or expectedAttachmentUrl. Use url for links. Continue with nextAttachmentOffset.",
+        "Continue attachmentRefs with nextAttachmentOffset.",
       ),
       before: z.coerce.number().int().min(0).max(10).optional(),
       after: z.coerce.number().int().min(0).max(10).optional(),

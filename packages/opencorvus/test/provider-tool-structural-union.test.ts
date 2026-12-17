@@ -164,6 +164,23 @@ test("flat workspace reads accept both shapes and report the batch window correc
   })
 })
 
+test("shared memory input shapes keep exact actions on strict and flat provider calls", async () => {
+  const { parameters } = await MemoryTool.init()
+  for (const model of [
+    { id: "gpt-6.2-sol", providerID: "openai", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" } },
+    { id: "other", providerID: "other", api: { id: "other", npm: "@ai-sdk/openai-compatible" } },
+  ] as Provider.Model[]) {
+    const prepared = asSchema(ProviderSchema.input(model, parameters))
+    const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
+    for (const action of ["session_read", "project_organize", "global_read", "list", "get", "delete"]) {
+      const input = action === "get" || action === "delete" ? { action, fileId: "note-1" } : { action }
+      const wire = model.providerID === "openai" ? { operation: input } : input
+      expect(validate(wire), JSON.stringify(validate.errors)).toBe(true)
+      expect(await prepared.validate!(wire)).toEqual({ success: true, value: input })
+    }
+  }
+})
+
 test("strict history requests distinguish project citations from exact session filters", async () => {
   const model = {
     id: "gpt-6.2-sol",
@@ -179,7 +196,8 @@ test("strict history requests distinguish project citations from exact session f
       expect.objectContaining({ type: "null" }),
     ]),
   })
-  expect(prepared.jsonSchema).toMatchObject({
+  // Bun's nested asymmetric matcher replaces the array that Ajv reads for enums.
+  expect(structuredClone(prepared.jsonSchema)).toMatchObject({
     properties: { operation: { anyOf: expect.arrayContaining([
       expect.objectContaining({ properties: expect.objectContaining({
         messageID: expect.objectContaining({ description: expect.stringContaining("alone locates its owning session") }),
@@ -219,10 +237,10 @@ test("Office source tools materialize named and unnamed flat inputs from the str
       { profile: "office.document@1", source_url: "/attachment/project/report.docx" },
       { profile: "office.spreadsheet@1", source_url: "/attachment/project/records.xlsx" },
       { profile: "office.presentation@1", source_url: "/attachment/project/briefing.pptx" },
-    ]) {
+    ] as const) {
       for (const source_filename of [null, value.source_url.split("/").at(-1)!]) {
         const wire = { ...value, source_filename }
-        const canonical = source_filename === null ? value : wire
+        const canonical = source_filename === null ? value : { ...value, source_filename }
         expect(validate(wire), JSON.stringify(validate.errors)).toBe(true)
         expect(await prepared.validate!(wire)).toEqual({ success: true, value: canonical })
         expect(parameters.parse(canonical)).toEqual(canonical)
