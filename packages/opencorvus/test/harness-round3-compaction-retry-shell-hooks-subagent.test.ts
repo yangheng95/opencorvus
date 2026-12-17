@@ -331,7 +331,7 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
         const protocol = SessionHarnessDriver.open(parent.id).submit({
           type: "subagent", action: "wait", sessionID: slowChild.id,
         })
-        const cancelled = await SubagentRuntime.cancelManagedRun({
+        const { snapshot: cancelled } = await SubagentRuntime.cancelManagedRun({
           parentSessionID: parent.id,
           sessionID: slowChild.id,
           reason: "operator cancelled",

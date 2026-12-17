@@ -1182,7 +1182,7 @@ test("older live and settled children keep their exact status beyond the recent 
     }
     const collected: string = (await record({ instruction: "Review the meal claim.", background: true })).session_id
     await request(2)
-    const settled = await SubagentRuntime.cancelManagedRun({ parentSessionID: parentID, sessionID: collected })
+    const { snapshot: settled } = await SubagentRuntime.cancelManagedRun({ parentSessionID: parentID, sessionID: collected })
     const immediate = {
       single: SubagentRuntime.getManagedRun(parentID, collected),
       listed: SubagentRuntime.listManagedRuns(parentID).find(run => run.sessionID === collected),
@@ -1199,7 +1199,7 @@ test("older live and settled children keep their exact status beyond the recent 
       parts,
     })
     const stopped = await SubagentRuntime.cancelManagedRun({ parentSessionID: parentID, sessionID: cancelled })
-    expect(stopped.status).toBe("aborted")
+    expect(stopped).toMatchObject({ cancelled: true, snapshot: { sessionID: cancelled, status: "aborted" } })
     for (let i = 0; i < 32; i++) {
       await Session.createNext({
         kind: "assistant", parentID, directory, title: `Later child ${i}`,
@@ -1238,7 +1238,7 @@ test("older live and settled children keep their exact status beyond the recent 
       [running, cancelled].map(id => receipt.subagents.find(run => run.sessionID === id)?.title)
     const liveTitles = {
       listed: titles(listed), pending: titles(pending), outsideWindow: active[0]?.title,
-      completed: completed.title, cancelled: stopped.title,
+      completed: completed.title, cancelled: stopped.snapshot.title,
       stored: (await Session.get(running)).title,
     }
     return { parentID, running, cancelled, collected, liveTitles }
@@ -1741,7 +1741,7 @@ test.each([false, true])("delegation retains read-only restrictions after reload
       const target = { parentSessionID: parentID, sessionID: childID }
       const waited = await SubagentRuntime.waitManagedRuns({ parentSessionID: parentID, sessionIDs: [childID], waitMs: 500 })
       expect(waited).toMatchObject({ allSettled: true, timedOut: false, snapshots: listed })
-      expect(await SubagentRuntime.cancelManagedRun(target)).toEqual(listed[0])
+      expect(await SubagentRuntime.cancelManagedRun(target)).toEqual({ snapshot: listed[0], cancelled: false })
       expect(await run(parentID, childID)).toBe(childID)
       expect(await run(parentID, childID, false)).toBe(childID)
       const child = await Session.get(childID)

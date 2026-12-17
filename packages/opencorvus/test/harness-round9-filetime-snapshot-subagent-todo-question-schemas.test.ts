@@ -91,7 +91,7 @@ describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude,
       for (let index = 1; index < FileTime.MAX_FILE_TIME_SESSIONS; index++) {
         FileTime.read(`ses_old_${index}`, file, bytes)
       }
-      const children = []
+      const children: Session.Info[] = []
       for (let index = 0; index < 3; index++) children.push(await Session.fork({ sessionID: source.id }))
       expect(FileTime.state().read.size).toBe(FileTime.MAX_FILE_TIME_SESSIONS)
       expect(children.map((child) => FileTime.get(child.id, file))).toEqual([revision, revision, revision])
@@ -289,12 +289,13 @@ describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude,
           },
           parts: [{ id: Identifier.ascending("part"), sessionID: child.id, messageID: id, type: "text", text: "Check again." }],
         })
-        const resumed = SubagentRuntime.getManagedRun(parent.id, child.id)
+        const resumed = SubagentRuntime.getManagedRun(parent.id, child.id)!
         expect(resumed).toMatchObject({
           sessionID: child.id, status: "aborted", agent: "chat", model, startedAt: baseTs + 400,
           error: "Subagent run interrupted before completion",
         })
-        expect(await SubagentRuntime.cancelManagedRun({ parentSessionID: parent.id, sessionID: child.id })).toEqual(resumed)
+        expect(await SubagentRuntime.cancelManagedRun({ parentSessionID: parent.id, sessionID: child.id }))
+          .toEqual({ snapshot: resumed, cancelled: false })
       },
     })
   })
@@ -342,6 +343,7 @@ describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude,
         const fakePng = "data:image/png;base64," + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ".repeat(4)
         const tool = await TodoTool.init()
         const ctx: Tool.Context = {
+          executionSurface: Tool.executionSurface(["todo"], []),
           sessionID: session.id,
           messageID: Identifier.ascending("message"),
           callID: Identifier.ascending("part"),

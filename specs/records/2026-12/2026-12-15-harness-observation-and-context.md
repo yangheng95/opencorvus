@@ -2395,3 +2395,17 @@
 - b079rS 的控制服务让第二个子代理在流式请求中等待，首项已有完成回执。批次等待开始后通过正式会话协议丢弃首项临时工作树，返回 hadWorktree 与 worktreeCleanedUp 均为真；第二项释放后，交接均正确但首项状态 missing，重开同一记录是 discarded。先按持久隔离类别收窄，再按已结算编号一次复查。
 
 - 第 190 轮复核。等待开始按输入顺序校验项目、父级和会话状态，只取隔离标志。交付时对本批快照中已结算的隔离子会话一次重新读取当前记录并再次校验。模型、会话协议共用，等待期间工作树丢弃后即时领取与实例重开均返回 discarded、cleaned_up 为真。tool/delegate-agent-isolation-and-lifecycle 中 wait 目标纠正、过期、冷批次、并发取消、批次内丢弃和检查失败重试 6 项 53 断言。三文件类型、文档、架构、路由、租约与差异通过。
+
+## 第 191 轮　取消回执与执行决定使用同一次定位
+
+### Recall
+
+- 按总 Recall 接续 43ec4b6be，独立调查，无委托。读过 03-control 归属、领取与取消、02-data、12 月 14 日迟到回执、12 月 15 日第 29、59、75 轮。全仓搜 cancelManagedRun、cancelManagedSubagent、cancelManagedRunsForParent、discardManagedSubagent、resolveManagedRuns、getManagedRun、already_settled、alreadySettled、markManagedRunConsumed，核对全部生产入口和 R3-6、R9-3、runtime/subagent-runtime、tool/delegate-agent-isolation-and-lifecycle、server/session-diff-stream、session/subagent-worktree 等回归。
+- 模型工具与协议取消先 getManagedRun 读取状态，再调用 cancelManagedRun 重新解析同一执行。已结束子代理在重开后完整读取两次最终交接，前后还可能属于不同轮次。当前重复读取可实测，跨进程先后切换尚无发生频率证据。直接丢弃和父级统一取消原本只解析一次。已完成/中断、本地运行、对端仍运行、强制结算、迟到回执、重开后新受理、父级及项目隔离、Task 与 Mission 独立执行路径均保持原有约束。
+- 在真实纠正和流式结算后重开，量测会话协议取消的最终正文读取与回执。由运行时执行定位处随快照一同返回是否对运行中句柄发起取消，删除工作树层预读和重复构造参数。内部调用和相关测试一次迁移；外部协议、模型工具、确认领取、工作树状态、跨进程忙错误和父级取消计数均保持原义。无数据迁移、发布、界面、授权或外部模型变化。
+
+- wdFSSg 受控流式工具纠正并完成后重开，单次状态读回最终正文一次。通过 SessionHarnessDriver 取消同一已完成子代理，外部回执为已结算且快照正确，驱动却解码 msg_g0Ve6i3HT007v7ockmLh 的同一正文两次。
+
+- 第 191 轮复审补充。首次类型检查中，新的取消快照标题须改读 snapshot.title，重开状态查询有可能返回 undefined，按实际断言收窄。R9 同一文件另暴露原有的子会话数组推断为 never[]、Todo 工具上下文缺 executionSurface。读过 Session.fork、FileTime.prepareFork、Tool.Context、TodoTool 与 consolidated-tools 用例，只给该文件的子会话列表声明 Session.Info[]，按已有 todo 工具创建运行面并重跑 FileTime、Todo 与 R9-3，无生产兼容。
+
+- 第 191 轮复核。取消时用运行时同一次决定返回状态和快照，删除上层重复读取。单次协议取消只解码最终正文一次，已结束回执与原快照一致；对端活跃仍抛 BusyError，旧结果、重开后的限制、标题、工作树与迟到结算保持一致。runtime/subagent-runtime 4 项 45 断言，R3-6 一项 8 断言，R9 文件与上下文修正后 3 项 18 断言，delegate-agent-isolation-and-lifecycle 6 项 92 断言，session-diff-stream 对端完成和续跑 2 项 27 断言，共 16 项 190 断言。六文件类型、文档、架构、路由、租约与差异通过，生产净减 5 行。并行先推 6288b2b3d，拉取合并后确认第 188 轮在上游。

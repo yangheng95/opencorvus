@@ -1152,15 +1152,16 @@ export namespace SubagentRuntime {
     readonly parentSessionID: string
     readonly sessionID: string
     readonly reason?: string
-  }): Promise<ManagedSubagentRunSnapshot> {
+  }): Promise<{ snapshot: ManagedSubagentRunSnapshot; cancelled: boolean }> {
     const store = managedSubagentStore()
     const entry = resolveManagedRuns(store, input.parentSessionID, new Set([input.sessionID])).get(input.sessionID)
     if (!entry) throw new Error(`Managed subagent '${input.sessionID}' was not found under parent session ${input.parentSessionID}`)
     if (!("handle" in entry)) {
       if (entry.status === "running") throw new Session.BusyError(input.sessionID)
-      return entry
+      return { snapshot: entry, cancelled: false }
     }
-    if (entry.status === "running") {
+    const cancelled = entry.status === "running"
+    if (cancelled) {
       const reason = input.reason ?? `Cancelled by parent session ${input.parentSessionID}`
       await entry.handle.cancel({ reason })
       try {
@@ -1174,7 +1175,7 @@ export namespace SubagentRuntime {
         }
       }
     }
-    return snapshotsOf([entry])[0]!
+    return { snapshot: snapshotsOf([entry])[0]!, cancelled }
   }
 
   export async function cancelManagedRunsForParent(parentSessionID: string, reason?: string): Promise<number> {

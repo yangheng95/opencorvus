@@ -142,6 +142,12 @@ describe("SubagentRuntime unified seam", () => {
           const run = SubagentRuntime.getManagedRun(expected.parentSessionID, expected.sessionID)
           expect(run).toMatchObject({ finalMessageID: expected.finalMessageID, handoff: "provider reply 2" })
           expect(owners.mock.calls).toEqual([[expected.finalMessageID]])
+          owners.mockClear()
+          const receipt = await SessionHarnessDriver.open(expected.parentSessionID).submit({
+            type: "subagent", action: "cancel", sessionID: expected.sessionID,
+          })
+          expect(receipt.detail).toEqual({ snapshot: run, cancelled: false, alreadySettled: true })
+          expect(owners.mock.calls).toEqual([[expected.finalMessageID]])
         }
         const restored = await SubagentRuntime.waitManagedRuns({
           parentSessionID: expected.parentSessionID, sessionIDs: [expected.sessionID], waitMs: 0,
@@ -205,7 +211,9 @@ describe("SubagentRuntime unified seam", () => {
         SubagentRuntime.registerManagedRun(original)
         await entered.promise
         const stopped = await SubagentRuntime.cancelManagedRun({ parentSessionID, sessionID, reason: "Review superseded" })
-        expect(stopped).toMatchObject({ sessionID, status: "aborted", error: "Review superseded" })
+        expect(stopped).toMatchObject({
+          cancelled: true, snapshot: { sessionID, status: "aborted", error: "Review superseded" },
+        })
 
         const next = await SubagentRuntime.resume({ ...turn, sessionID, promptText: "Review the replacement." })
         SubagentRuntime.registerManagedRun(next)

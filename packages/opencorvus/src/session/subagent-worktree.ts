@@ -695,21 +695,15 @@ export async function cancelManagedSubagent(input: {
   readonly reason?: string
 }): Promise<SubagentCancelReceipt> {
   const { delegation } = await assertOwnedChildSession(input.parentSessionID, input.sessionID)
-  const before = SubagentRuntime.getManagedRun(input.parentSessionID, input.sessionID)
-  const wasRunning = before?.status === "running"
-  const snapshot = await SubagentRuntime.cancelManagedRun({
-    parentSessionID: input.parentSessionID,
-    sessionID: input.sessionID,
-    reason: input.reason,
-  })
+  const { snapshot, cancelled } = await SubagentRuntime.cancelManagedRun(input)
   const worktree = await inspectSubagentWorktree(delegation)
   consumeActionResult(snapshot)
   return {
     kind: "cancelled",
     session_id: snapshot.sessionID,
     status: snapshot.status,
-    cancelled: wasRunning,
-    already_settled: !wasRunning,
+    cancelled,
+    already_settled: !cancelled,
     snapshot,
     ...(worktree ? { worktree } : {}),
   }
@@ -728,7 +722,7 @@ export async function discardManagedSubagent(input: {
   readonly reason?: string
 }): Promise<SubagentDiscardReceipt> {
   const { child, delegation } = await assertOwnedChildSession(input.parentSessionID, input.sessionID)
-  const snapshot = await SubagentRuntime.cancelManagedRun({
+  const { snapshot } = await SubagentRuntime.cancelManagedRun({
     parentSessionID: input.parentSessionID,
     sessionID: input.sessionID,
     reason: input.reason ?? `Discarded by parent session ${input.parentSessionID}`,
