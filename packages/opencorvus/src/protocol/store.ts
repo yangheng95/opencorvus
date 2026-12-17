@@ -76,10 +76,15 @@ type ProjectionRow = Pick<
   "id" | "type" | "aggregate_type" | "aggregate_id" | "session_id" | "seq" | "emitted_at" | "payload"
 >
 
+function executionSessionID(row: ProjectionRow) {
+  const sessionID = row.aggregate_type === "session" ? row.aggregate_id : row.session_id
+  if (!sessionID) throw new Error(`Protocol event ${row.id} (${row.type}) has no Session identity`)
+  return sessionID
+}
+
 function projectProtocolContent(row: ProjectionRow): { orderKey: string; payload: Payload | null } {
   if (ProtocolStore.sessionExecutionEventTypes.has(row.type)) {
-    const sessionID = row.aggregate_type === "session" ? row.aggregate_id : row.session_id
-    if (!sessionID) throw new Error(`Protocol event ${row.id} (${row.type}) has no Session identity`)
+    const sessionID = executionSessionID(row)
     return row.type === "agent.execution.lifecycle"
       ? projectLifecycleEvent(row.payload ?? {}, sessionID)
       : projectSessionErrorEvent(row.payload ?? {}, sessionID)
@@ -229,11 +234,7 @@ async function dispatchEvent(event: EventView) {
   }
 }
 
-function eventView(row: EventRow) {
-  return projectedEventView(row, projectProtocolContent(row))
-}
-
-function projectedEventView(row: EventRow, { orderKey, payload }: ReturnType<typeof projectProtocolContent>) {
+function eventView(row: EventRow, { orderKey, payload } = projectProtocolContent(row)) {
   const sessionID = row.aggregate_type === "session" ? row.aggregate_id : row.session_id
   const taskID = row.aggregate_type === "task" ? row.aggregate_id : (row.task_id ?? undefined)
   const projectedPayload: Payload | null | undefined = (() => {
@@ -409,10 +410,24 @@ export namespace ProtocolStore {
     return eventView(row)
   }
 
-  function readLatestSessionEvents(sessionID: string, type: string, inputs?: string[]) {
-    if (inputs?.length === 0) return []
+  function readEventWindow(select: (db: Database.TxOrDb) => EventRow[]) {
     const read = Database.hasActiveTransaction() ? Database.use : Database.transaction
     return read((db) => {
+      const rows = select(db)
+      // Group only the identity reads. Delivery follows the caller's original event order.
+      const lifecycle = rows.filter(row => row.type === "agent.execution.lifecycle")
+      const content = new Map<EventRow, ReturnType<typeof projectLifecycleEvent>>()
+      for (const [sessionID, group] of Map.groupBy(lifecycle, executionSessionID)) {
+        const projected = projectLifecycleEvents(group.map(row => row.payload ?? {}), sessionID)
+        group.forEach((row, index) => content.set(row, projected[index]!))
+      }
+      return rows.map(row => eventView(row, content.get(row)))
+    })
+  }
+
+  function readLatestSessionEvents(sessionID: string, type: string, inputs?: string[]) {
+    if (inputs?.length === 0) return []
+    return readEventWindow((db) => {
       const events = ProtocolEventTable
       const inputID = sql<string>`json_extract(${events.payload}, '$.inputMessageID')`
       const matches = and(eq(events.type, type), inputs && inArray(inputID, inputs))
@@ -438,12 +453,9 @@ export namespace ProtocolStore {
           eq(events.seq, heads.seq),
         ))
         .orderBy(desc(events.emitted_at), desc(events.id))
-      if (!batch) return query.limit(1).all().map(({ event }) => eventView(event))
+      if (!batch) return query.limit(1).all().map(({ event }) => event)
       const byInput = Map.groupBy(query.all(), ({ event }) => event.payload?.inputMessageID)
-      const latest = Array.from(byInput.values(), ([head]) => head!.event)
-      if (!latest.length || type !== "agent.execution.lifecycle") return latest.map(eventView)
-      const projected = projectLifecycleEvents(latest.map(row => row.payload ?? {}), sessionID)
-      return latest.map((row, index) => projectedEventView(row, projected[index]!))
+      return Array.from(byInput.values(), ([head]) => head!.event)
     })
   }
 
@@ -489,14 +501,14 @@ export namespace ProtocolStore {
     if (typeof opts?.until === "number") {
       conditions.push(lte(ProtocolEventTable.seq, opts.until))
     }
-    return Database.use((db) => {
+    return readEventWindow((db) => {
       const query = db
         .select()
         .from(ProtocolEventTable)
         .where(and(...conditions))
         .orderBy(asc(ProtocolEventTable.seq), asc(ProtocolEventTable.id))
       return typeof opts?.limit === "number" ? query.limit(opts.limit).all() : query.all()
-    }).map(eventView)
+    })
   }
 
   export function listTaskEvents(taskID: string) {
@@ -520,10 +532,9 @@ export namespace ProtocolStore {
       if (end === position) return []
       // Filtering by aggregate in this query can make SQLite scan the
       // aggregate index for the complete history of every Task.
-      const rows = Database.use((db) =>
-        db.select().from(ProtocolEventTable).where(and(gt(row, position), lte(row, end))).orderBy(asc(row)).all(),
+      const events = readEventWindow((db) =>
+        db.select().from(ProtocolEventTable).where(and(gt(row, position), lte(row, end))).orderBy(asc(row)).all().filter(accept),
       )
-      const events = rows.filter(accept).map(eventView)
       position = end
       return events
     }

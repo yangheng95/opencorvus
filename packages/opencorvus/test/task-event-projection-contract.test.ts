@@ -255,10 +255,10 @@ test("projects each reused Session lifecycle event from its exact occurrence des
           },
         },
       })
-      const appendOccurrence = async (agentID: string, offset: number) => {
+      const appendOccurrence = async (agentID: string, offset: number, sessionID = worker.id) => {
         const message = await Session.updateMessage({
           id: Identifier.ascending("message"),
-          sessionID: worker.id,
+          sessionID,
           role: "user",
           author: agentID,
           time: { created: now + offset },
@@ -267,7 +267,7 @@ test("projects each reused Session lifecycle event from its exact occurrence des
         })
         const control = await Session.updatePart({
           id: Identifier.ascending("part"),
-          sessionID: worker.id,
+          sessionID,
           messageID: message.id,
           type: "text",
           text: `Execute ${agentID}`,
@@ -292,10 +292,10 @@ test("projects each reused Session lifecycle event from its exact occurrence des
             workflowNodeID: null,
             adapterInput: { reason: `Execute ${agentID}` },
           }),
-          childSessionID: worker.id,
+          childSessionID: sessionID,
         })
         WorkerTurnDescriptor.create({
-          sessionID: worker.id,
+          sessionID,
           payload: descriptor,
         })
         return Database.transaction((db) => ProtocolStore.appendEventInTransaction({
@@ -304,7 +304,7 @@ test("projects each reused Session lifecycle event from its exact occurrence des
           aggregate: "task",
           aggregate_id: taskID,
           task_id: null,
-          session_id: worker.id,
+          session_id: sessionID,
           source: "test.exact-lifecycle-occurrence",
           emitted_at: now + offset + 1,
           order_key: timelineOrderKey({ domain: "session", time: message.time.created, id: message.id }),
@@ -387,13 +387,35 @@ test("projects each reused Session lifecycle event from its exact occurrence des
       })
       expect(ProtocolStore.listTaskEventsAfter(taskID, second.sequence)).toEqual([diagnostic])
       expect(diagnostic.sequence).toBe(second.sequence + 1)
+      const sibling = await Session.create({ kind: "delegated-worker", parentID: root.id, title: "Sibling worker" })
+      const committed = ProtocolStore.createTaskEventReader()
+      const connected = ProtocolStore.createSessionExecutionReader(id => id === worker.id || id === sibling.id)
+      const observe = (after: number, expected: typeof first[]) => {
+        const replay = () => ProtocolStore.listTaskEventsAfter(taskID, after)
+        return [replay, committed, connected].map(read => Database.use(db => {
+          using queries = spyOn(db, "select")
+          const results = read().filter(event => event.taskID === taskID && event.type === "agent.execution.lifecycle")
+          const identity = (event: typeof first) => [event.id, event.sessionID, event.payload?.agentID, event.orderKey]
+          expect(results.map(identity)).toEqual(expected.map(identity))
+          return queries.mock.calls.length
+        }))
+      }
       const history = [first, second]
-      for (let i = 2; i < 16; i++) {
+      const third = await appendOccurrence("occurrence-one", 40)
+      history.push(third)
+      const early = observe(diagnostic.sequence, [third])
+      for (let i = 3; i < 16; i++) {
         history.push(await appendOccurrence(i % 2 ? "occurrence-two" : "occurrence-one", i * 10 + 20))
       }
+      expect(observe(third.sequence, history.slice(3))).toEqual(early)
       const page = window(history.map(event => String(event.payload?.inputMessageID)))
       expect(page.reads).toBe(single.reads)
       expect(page.actors).toEqual(history.map((event, i) => [event.id, i % 2 ? "occurrence-two" : "occurrence-one"]).reverse())
+      observe(history.at(-1)!.sequence, [
+        await appendOccurrence("occurrence-one", 200),
+        await appendOccurrence("occurrence-two", 201, sibling.id),
+        await appendOccurrence("occurrence-one", 202),
+      ])
     },
   })
 })
