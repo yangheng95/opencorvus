@@ -587,8 +587,15 @@ describe("Phase 2: independent capability configuration & live replacement skill
     }
   }, 90_000)
 
-  test.each(["together", "after first commit", "after rollback"] as const)("attaches <available_skills_update> once when reads settle %s", async timing => {
+  test.each(["together", "after first commit", "after rollback", "after uninstall"] as const)("attaches <available_skills_update> once when reads settle %s", async timing => {
     await using project = await memoryProject("p0-4-mid-turn-skill-update")
+    const uninstall = timing === "after uninstall"
+    const changedName = uninstall ? "temporary-audit" : "research-report"
+    const skillFile = path.join(project.path, ".opencorvus", "skills", changedName, "SKILL.md")
+    if (uninstall) {
+      await fs.mkdir(path.dirname(skillFile), { recursive: true })
+      await fs.writeFile(skillFile, `---\nname: ${changedName}\ndescription: Check this batch.\n---\nInspect the records.\n`)
+    }
     const noteFile = path.join(project.path, "note.txt")
     await fs.writeFile(noteFile, "hello mid-turn\n", "utf8")
 
@@ -654,7 +661,15 @@ describe("Phase 2: independent capability configuration & live replacement skill
               BEGIN SELECT RAISE(ABORT, 'first catalog result rejected'); END
             `))
           }
-          let change: ReturnType<typeof ConversationCapability.update> | undefined
+          const changeCatalog = async () => {
+            if (uninstall) {
+              await fs.rename(skillFile, path.join(path.dirname(skillFile), "retired.md"))
+              await SkillManager.refreshDiscoveryState()
+            } else {
+              await ConversationCapability.update("work", { kind: "skill", ref: changedName, state: "disabled" })
+            }
+          }
+          let change: Promise<void> | undefined
           using checks = spyOn(SessionRuntimeContext, "skillCatalogUpdate")
           const { ReadTool } = await import("@/tool/read")
           const origInit = ReadTool.init
@@ -670,11 +685,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
                     if (!rollback) return res
                   } else await withTimeout(first.promise, 30_000, "first read settlement")
                 }
-                await (change ??= ConversationCapability.update("work", {
-                  kind: "skill",
-                  ref: "research-report",
-                  state: "disabled",
-                }))
+                await (change ??= changeCatalog())
                 return res
               },
             }
@@ -687,7 +698,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
               author: "user",
               agent: "work",
               model: { providerID: "local-mid-turn", modelID: "mid-turn-model" },
-              parts: [{ type: "text", text: "Read note.txt and next.txt and finish." }],
+              parts: [{ type: "text", text: `${uninstall ? `@skill("${changedName}") ` : ""}Read note.txt and next.txt and finish.` }],
             })
 
             expect(providerServer.requests).toHaveLength(2)
@@ -708,7 +719,8 @@ describe("Phase 2: independent capability configuration & live replacement skill
             const notices = results.flatMap(part => part.state.status === "completed" &&
               SessionRuntimeContext.readAllMetadata(part.state.metadata).some(entry => entry.kind === "skills_catalog")
               ? [part.state.output] : [])
-            expect(notices).toEqual([expect.stringContaining("removed: research-report")])
+            expect(notices).toEqual([expect.stringContaining(`removed: ${changedName}`)])
+            if (uninstall) expect(notices[0]).toContain("next note")
             const wire = JSON.stringify(providerServer.requests[1]!.messages)
             expect(wire.match(/<available_skills_update>/g)).toHaveLength(1)
             if (rollback) {
@@ -716,8 +728,8 @@ describe("Phase 2: independent capability configuration & live replacement skill
               expect(wire.match(/<current_time_reminder>/g)).toHaveLength(1)
             }
             expect(checks.mock.calls.map(([input]) => [
-              input.previous.some(entry => entry.name === "research-report"),
-              input.entries.some(entry => entry.name === "research-report"),
+              input.previous.some(entry => entry.name === changedName),
+              input.entries.some(entry => entry.name === changedName),
             ])).toEqual(timing === "together"
               ? [[true, true], [true, false]]
               : [[true, true], [true, !rollback], [true, false]])

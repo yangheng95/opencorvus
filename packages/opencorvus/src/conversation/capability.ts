@@ -386,21 +386,21 @@ export namespace ConversationCapability {
       })
       const installed = await SkillManager.installed()
       const installedByName = new Map(installed.map((skill) => [skill.name, skill]))
-      const explicitSkillNames = unique([...(input.explicitSkillNames ?? [])], `${input.agentID} explicit Skill names`)
-      const activeSkillNames = input.activeSkillNames
+      // Mentions are turn-local. A skill can leave the live inventory while
+      // other tools are still settling. Persisted grants must still resolve.
+      const mentioned = unique([...(input.explicitSkillNames ?? [])], `${input.agentID} explicit Skill names`)
+        .filter(name => installedByName.has(name))
+      const granted = input.activeSkillNames
         ? unique([...input.activeSkillNames], `${input.agentID} active Skill names`)
-        : undefined
-      const effectiveBaseSkills = resolveEffectiveSkills({
-        config: input.config,
-        agentID: input.agentID,
-        runtime: input.runtime,
-        allowedToolIDs,
-        availableToolNames,
-        installed,
-      }).effective_refs
-      const effectiveSkillNames = activeSkillNames
-        ? [...new Set([...activeSkillNames, ...explicitSkillNames])]
-        : [...new Set([...effectiveBaseSkills, ...explicitSkillNames])]
+        : resolveEffectiveSkills({
+            config: input.config,
+            agentID: input.agentID,
+            runtime: input.runtime,
+            allowedToolIDs,
+            availableToolNames,
+            installed,
+          }).effective_refs
+      const effectiveSkillNames = [...new Set([...granted, ...mentioned])]
       const skills = effectiveSkillNames.map((ref) => {
         const skill = installedByName.get(ref)
         if (!skill) {

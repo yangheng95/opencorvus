@@ -1870,3 +1870,11 @@
 - 承接 179 轮类型检查，未委托。复查综合后端测试 2C、5、6，12 月 13 日记录及后续结果级重复调用策略。全仓检索 evaluateRepeatedToolCall、recordCompletion、CanonicalToolResult、grant_key、sandbox_escalated、permissionDescriptor、Bash 返回、真实审批与 ExtensionHost.getService 及同类测试。原测试在可选完成回调、缺 title、命令结果多种元数据分支及未指定服务类型处有四项诊断。生产执行和异常合同按原实现验证。
 - 先跑三个受影响用例，核对重复时间、真实单次本地 echo 的审批和持久事件、服务注册及收件箱重放。以当前可执行分支和真实返回值断言，不给生产接口加测试兼容，不改用户设置、工具权限、调度、持久格式或界面。去掉重复且只按差异断言的步骤，用完整输入和输出形状确认事实。
 - 修前执行可过 3 项 37 断言，但类型诊断 4 项。改用带标题的正式回执，核对前三次动作、第四次执行与完成后实际警告，命令按联合结果的成功分支验证退出码和批准标记，扩展服务按注册类型读取。删除两份重复的收件箱请求构造，复发请求绑定首次返回的同一队列编号。监督器下 `bun test --timeout 180000 ./test/sota-harness-unified-shell-ptc-escalation.test.ts -t "Pillar 2C|Pillar 5:|Pillar 6:"` 3 项 32 断言通过。该文件类型诊断归零，路由、文档、架构、租约和差异通过。仅测试净减 26 行。
+
+## 第一百八十二轮 Recall 与方案，点名的技能在工具运行中卸载
+
+- 延续第 179、180 轮明确的剩余风险，未委托。重读 04-extensions 827–836、05-config、skill loader 与 02-data 的完整结果合同。全仓查 ConversationCapability.resolveSkillSurface、assertConfig、settings、harnessGrants、explicitSkillNames、activeSkillNames、SkillManager.installed 与 refreshDiscoveryState、授权重建、工具结算、权限成功收尾与错误类型。仅处理原生 Chat、Work 的临时点名。
+- 入口和工具完成时都复查安装状态。临时点名与正式授权合并后强制查找，若用户在两次调用之间移除被点名技能，读取成功后处理器可能在写工具结果前报配置错，下一步也会重读同一引用。当前配置引用缺失、实际授权与目录矛盾、专家团投影越界依旧应报明确错误。文本引用不修改配置，也不应把卸载后的技能继续展示为已安装。测试与分析覆盖并行、工具顺序、首次成功后再变更、重试与消息重开、角色隔离和审批路径，未改任务与使命的独立技能合同。
+- 向原双读取测试添加一次真实目录变更。若确认，原生临时点名只取安装清单交集，与授权使用同一份已读清单。保留对当前持久引用、配置、真实投影完整性的校验，同时去掉提供既定执行范围后仍计算并丢弃的默认技能表。检查两个实际结果、一份移除通知、下一次本机流式请求，以及默认与显式配置回归。无数据库、调度、界面、工具授权或发布变更。
+- 修前两次在 Work 工具中途移走隔离项目内的 temporary-audit 文件并刷新实际安装清单。两次均抛出 ConversationCapabilityInvalidAssignmentError。第二次在抛出点回查正式消息，模型请求仅 1 次，首个 read 为 completed，第二个 read 在其真实执行函数已成功返回后被标为 error。已检视 resolveEffectiveSkills，只读配置和计算默认候选；确有 activeSkillNames 的输入已绑定执行范围，之前的默认结果被直接丢弃。
+- 回验。仅在临时点名处取安装交集，具名执行集合仍严格解析，省去已给执行范围时重复计算默认清单。相同中途卸载两项读取均 completed，第二项保留 next note 及一次移除通知，下一请求只见一份通知。监督器下 `bun test --timeout 180000 ./test/conversation/capability-and-live-skills.test.ts` 12 项 105 断言通过。work-artifact/review-skill-access、config-candidate-skill-catalog、session/permission-message-recovery 按 `an explicitly requested Work artifact|a removed sole Skill source|a global source removal|an approved command after process exit` 4 项 17 断言通过。两文件类型、路由、文档、架构、租约和差异通过。上一普通推送遇远端并发更新，已重拉与合并，提交集合重新复核。
