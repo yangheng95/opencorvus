@@ -10,10 +10,10 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Session } from "@/session"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { createHarnessGrantSet, bindHarnessProjection } from "@/capability/harness-projection"
-import { createToolExecutionSurface, visibleExecutionToolIDs } from "@/tool/execution-surface"
+import { bindSurfaceTools, createToolExecutionSurface, visibleExecutionToolIDs } from "@/tool/execution-surface"
 import { platformToolRef } from "./fixture/capability-occurrence"
 import { ReadTool } from "@/tool/read"
-import { describeUnboundScriptTool, RunScriptTool } from "@/tool/run-script"
+import { describeUnboundScriptTool, MAX_PTC_RPC_RESPONSE_CHARS, RunScriptTool, serializePtcRpcResponse } from "@/tool/run-script"
 import { compiledScriptModule } from "@/tool/run-script-module"
 import { TodoTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
@@ -177,6 +177,69 @@ test("script text pages keep file content and input positions across mixed reads
     expect(result.attachments?.map(file => file.filename)).toEqual(["map.png"])
   })
 }, 30_000)
+
+test("script RPC previews bound encoded code and report the exact source prefix", () => {
+  for (const unit of ['{"path":"C:\\图标"}\n', "\u0001\t", "🧭"]) {
+    const output = unit.repeat(1024)
+    const wire = serializePtcRpcResponse({ title: "source", output, metadata: {} }, 1024)
+    expect(wire.length).toBeLessThanOrEqual(1024)
+    const preview: string = JSON.parse(wire).output
+    const prefix = preview.slice(0, preview.indexOf("\n[... "))
+    expect(prefix.startsWith(unit)).toBe(true)
+    expect(prefix).toBe(output.slice(0, prefix.length))
+    expect(Buffer.from(prefix).toString()).toBe(prefix)
+    expect(preview).toBe(prefix + "\n[... " + (output.length - prefix.length) + " chars truncated from PTC tool RPC response ...]")
+  }
+  const tight = serializePtcRpcResponse({ title: "t".repeat(500), output: "x".repeat(500), metadata: {} }, 120)
+  expect(tight.length).toBeLessThanOrEqual(120)
+  expect(JSON.parse(tight).output).toContain("chars truncated from PTC tool RPC response")
+  expect(() => serializePtcRpcResponse({ title: "t", output: "data", metadata: {} }, 16)).toThrow(RangeError)
+})
+
+test("a bounded script receipt preserves complete text ranges among mixed items", () => {
+  const output = "1: const n = 42"
+  const textRanges: ([number, number] | null)[] = [null, [0, output.length], null]
+  const metadata = { records: "x".repeat(2048) }
+  for (const title of ["map.png", "📊\n".repeat(800)]) {
+    const wire = serializePtcRpcResponse({ title, output, metadata, textRanges }, 1024)
+    expect(wire.length).toBeLessThanOrEqual(1024)
+    const receipt = JSON.parse(wire)
+    expect(receipt).toMatchObject({
+      output, textRanges,
+      metadata: { _ptcMetadataTruncated: true, originalMetadataChars: JSON.stringify(metadata).length },
+    })
+    expect(receipt.title).toBe(title.length > 1024 ? title.slice(0, receipt.title.length - 1) + "…" : title)
+    expect(Buffer.from(receipt.title).toString()).toBe(receipt.title)
+  }
+})
+
+test("the script worker consumes a bounded extension result alongside a code page and an image", async () => {
+  await inProject(async (tool, ctx) => {
+    const row = '  "path": "C:\\icons\\map.png",\n'
+    const output = row.repeat(16000)
+    const executionSurface = Tool.executionSurface(["read", "run_script", "source_index"], [])
+    bindSurfaceTools(executionSurface, [{
+      name: "source_index", source: "extension", readonly: true,
+      async invoke() { return { title: "icon index", output, metadata: { rows: 16000 } } },
+    }])
+    await fs.writeFile(path.join(Instance.directory, "icon.ts"), "export const size = 128")
+    await fs.copyFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons/128x128.png"), path.join(Instance.directory, "map.png"))
+    const result = await tool.execute({
+      code: `const [index, files] = await Promise.all([
+        tools.source_index({}), tools.read({files:["map.png","icon.ts"]})
+      ])
+      return [index.metadata.rows, index.output.split("\\n")[0], index.output.split("\\n").pop(),
+        JSON.stringify(index).length, files.textPages]`,
+    }, { ...ctx, executionSurface })
+    const [rows, first, notice, size, pages] = JSON.parse(result.output.slice("Result:\n".length))
+    expect(rows).toBe(16000)
+    expect(first).toBe(row.trimEnd())
+    expect(notice).toMatch(/^\[\.\.\. \d+ chars truncated from PTC tool RPC response \.\.\.\]$/)
+    expect(size).toBeLessThanOrEqual(MAX_PTC_RPC_RESPONSE_CHARS)
+    expect(pages).toEqual([null, "export const size = 128"])
+    expect(result.attachments?.map(file => file.filename)).toEqual(["map.png"])
+  })
+}, 60_000)
 
 test("script text pages join at the actual column boundary of a long JSON record", async () => {
   await inProject(async (tool, ctx) => {

@@ -24,6 +24,7 @@ import { getBuiltinToolManifest } from "./tool-manifest"
 import { LIVE_PROGRESS_MIN_INTERVAL_MS, liveOutputPreview } from "./live-metadata-sink"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { safeStringify } from "@/util/log-safety"
+import { sliceUtf16 } from "@/util/utf8"
 import { joinAll } from "@/util/queue"
 import { compiledScriptModule } from "./run-script-module"
 
@@ -41,28 +42,51 @@ const MAX_TIMEOUT_MS = 120_000
 export const MAX_PTC_LOG_CHARS = 256 * 1024
 export const MAX_PTC_RPC_RESPONSE_CHARS = 512 * 1024
 
+function rpcStringChars(text: string) {
+  return JSON.stringify(text).length - 2
+}
+
+// Measure disjoint accepted chunks and progressively halve the probe. This
+// bounds the total work even for strings consisting entirely of JSON escapes.
+function rpcPreview(text: string, budget: number, suffix: (omitted: number) => string) {
+  if (text.length <= budget && rpcStringChars(text) <= budget) return text
+  let remaining = budget - rpcStringChars(suffix(text.length))
+  if (remaining < 0) throw new RangeError("Script RPC budget cannot fit the truncation notice")
+  let end = 0
+  for (let step = Math.min(text.length, remaining); step > 0 && remaining > 0; step = Math.floor(step / 2)) {
+    const chunk = sliceUtf16(text, end, end + Math.min(step, remaining))
+    const cost = rpcStringChars(chunk)
+    if (cost > remaining) continue
+    end += chunk.length
+    remaining -= cost
+  }
+  return text.slice(0, end) + suffix(text.length - end)
+}
+
 export function serializePtcRpcResponse(
   payload: { title: string; output: string; metadata: Record<string, unknown>; textRanges?: ([number, number] | null)[] },
   maxChars = MAX_PTC_RPC_RESPONSE_CHARS,
 ): string {
-  const full = safeStringify(payload)
-  if (full.length <= maxChars) return full
+  if (payload.title.length + payload.output.length <= maxChars) {
+    const full = safeStringify(payload)
+    if (full.length <= maxChars) return full
+  }
   const metadataJson = safeStringify(payload.metadata)
-  const boundedMetadata =
+  const metadata =
     metadataJson.length <= Math.floor(maxChars / 4)
-      ? payload.metadata
+      ? JSON.parse(metadataJson)
       : { _ptcMetadataTruncated: true, originalMetadataChars: metadataJson.length }
-  const overhead = safeStringify({ title: payload.title, output: "", metadata: boundedMetadata }).length + 128
-  const outputBudget = Math.max(256, maxChars - overhead)
-  const truncatedOutput =
-    payload.output.length > outputBudget
-      ? `${payload.output.slice(0, outputBudget)}\n[... ${payload.output.length - outputBudget} chars truncated from PTC tool RPC response ...]`
-      : payload.output
-  return safeStringify({
-    title: payload.title,
-    output: truncatedOutput,
-    metadata: boundedMetadata,
-  })
+  const available = maxChars - JSON.stringify({ title: "", output: "", metadata }).length
+  const notice = (omitted: number) => `\n[... ${omitted} chars truncated from PTC tool RPC response ...]`
+  const noticeChars = rpcStringChars(notice(payload.output.length))
+  const reserve = payload.output.length < noticeChars ? Math.min(rpcStringChars(payload.output), noticeChars) : noticeChars
+  const title = rpcPreview(payload.title, Math.min(Math.floor(available / 2), available - reserve), () => "…")
+  const output = rpcPreview(payload.output, available - rpcStringChars(title), notice)
+  if (output === payload.output && payload.textRanges) {
+    const complete = JSON.stringify({ title, output, metadata, textRanges: payload.textRanges })
+    if (complete.length <= maxChars) return complete
+  }
+  return JSON.stringify({ title, output, metadata })
 }
 
 function createBoundedLogBuffer(maxChars = MAX_PTC_LOG_CHARS) {
@@ -467,8 +491,8 @@ export const RunScriptTool = Tool.define("run_script", {
             if (exited || outcome) return
             const { title, output, metadata, attachments, sources } = result
             const read = isRegistryBinding(binding) && binding.source === "builtin" ? result.read : undefined
-            // Index only the final, post-hook receipt. Send its text once. The
-            // bounded RPC preview intentionally drops ranges when clipping it.
+            // Index only the final, post-hook receipt. Send its text once.
+            // Worker offsets are valid only while the output itself is intact.
             const textRead = message.tool === "read" ? read : undefined
             const sections = textRead && decodeReadOutput(output, metadata)?.sections
             const textRanges = textRead?.paths.map((_, index) => sections?.[index]?.textRange ?? null)
