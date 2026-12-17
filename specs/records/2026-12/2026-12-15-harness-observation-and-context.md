@@ -2311,3 +2311,15 @@
 - pIVx72 真实父级调用 read 并在第二步委派，子会话 ses_-zULtUod5zzJo5Or8B6K 正常结算，受控服务按实际收到的子请求检查文件标记，交接却为 Child verified MISSING_FACT。定位是首个复制助手的 time.completed 缺失提前截断。补查父子真实读取回执和分叉点，保持本地正在委派的助手仍为排他边界。
 
 - 第 183 轮复核。子代理默认截断只匹配本地助手，删除按全部历史截断的长注释。新建和继承两类父会话中的子请求都收到 SPECTRUM_FACT_7419；父子数据库均有 call_parent_read_1 的完成输出，嵌套复制链保留两代来源，事件准确指向正在委派的父级回复。实际委派与重开队列 4 项 33 断言，完整快照及显式边界 4 项 19 断言，共 8 项 52 断言。两文件类型、文档、架构、路由、租约与差异通过。生产净减 4 行。上游 f5f6d9a17 已确认包含第 180 至 182 轮。
+
+## 第 184 轮　压缩发布按本次覆盖批量核实消息与分片
+
+### Recall
+
+- 按总 Recall 延续 5d58192c4，仍只改 OpenCorvus。读过 project-memory 的覆盖、02-data 消息写入与事件流、03-control、12 月 14 日导入修复第 44 轮和本记录。全仓检索 publishCompactionCheckpoint、CompactionCoverage、covered_parts、MessageStore.matching、getInTransaction、readSnapshot、forkSnapshot 及同类错误与调用，核对 compaction、message、event-log、message-store、工具投影、compaction-user-chronology、open-message、fork-lifecycle、integrity 与脚本。无委托。
+- 自动、主动和溢出压缩在 SessionCompaction.process 进入同一个立即写事务。历史检查点会传递之前的覆盖，旧发布每条都读完整消息、普通和工具分片及工具结果。校验只需要助手身份和被绑定的分片归属。源助手缺失或属于另一会话时，单查先抛 NotFoundError，越过 project-memory 约定的 CompactionCoverageIntegrityError。回读和重放已有按来源校验。复制分叉另有逐项双扫描，留待下一轮单独验证。
+- 用正式写入和读取测多条覆盖时的查询，验证跨会话来源、错属分片、失败后重试、关闭重开后的投影。复用 MessageStore.matching 按本会话、原消息和已绑定分片批取，保留底层冲突检查，按覆盖原序调用既有 assertSource，空覆盖沿用空选择。摘要正文仍需检查完整最后一步。保持不可变覆盖、运行中工具晚结算和新追加内容语义、并发事务及 Task、Mission、普通会话的归属授权与恢复不变，无调度、持久化结构、界面、外部模型或发布变动。
+
+- X9IME8 实测用另一个真实会话的覆盖发布返回 NotFoundError，跳过来源错误契约。LlMwVv 合法发布用 1 和 8 条绑定，数据库 select 分别 29 和 50，每条增加 3 次。两次错属分片都能定位本应所属消息及实际给出的分片。
+
+- 第 184 轮复核。compaction-user-chronology 按 checkpoint publication、covered input、independent Projects、checkpoint separates、identical creation、queued during 聚焦 9 项 47 断言，compaction-open-message 6 项 108 断言。改后同一批次 1 与 8 条读取数相同，跨会话返回确切覆盖来源错误，错属分片包含两种编号，重试发布后重新开库可逐项读回。普通及使命执行中与结束后都保留晚到事实。修正新测试的空数组类型并只收集编号，单项复跑 9 断言。两文件类型、文档、架构、路由、租约与差异通过。第 183 轮已成功推送至 main。

@@ -28,7 +28,7 @@ afterEach(resetMemoryDatabase)
 const target = { providerID: "chronology-contract", modelID: "continuation" }
 type History = Awaited<ReturnType<typeof CompactionPolicyCase.history>>
 
-async function checkpoint(history: History, sessionID: string, parentID: string, anchorID: string, tailID?: string) {
+async function prepareCheckpoint(history: History, sessionID: string, parentID: string, anchorID: string, tailID?: string) {
   const created = await history.assistant(
     sessionID,
     parentID,
@@ -44,19 +44,24 @@ async function checkpoint(history: History, sessionID: string, parentID: string,
       time: { ...created.time, completed: Date.now() },
     }),
   )
-  await Session.publishCompactionCheckpoint({
+  return {
     info,
     part: {
       id: Identifier.ascending("part"),
       messageID: info.id,
       sessionID,
-      type: "compaction",
+      type: "compaction" as const,
       auto: true,
       anchor_id: anchorID,
       ...(tailID ? { tail_start_id: tailID } : {}),
     },
-  })
-  return info
+  }
+}
+
+async function checkpoint(...args: Parameters<typeof prepareCheckpoint>) {
+  const input = await prepareCheckpoint(...args)
+  await Session.publishCompactionCheckpoint(input)
+  return input.info
 }
 
 async function tail(history: History, sessionID: string, parentID: string) {
@@ -472,6 +477,55 @@ test("a user queued during compaction retains its separate pending delivery", as
         role: "user",
         pendingDelivery: true,
       })
+    },
+  })
+})
+
+test("checkpoint publication validates each captured owner in the same session with one batch of reads", async () => {
+  await using project = await memoryProject("chronology-coverage")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const history = await CompactionPolicyCase.history({ target, project: project.path })
+      const arrangeOwners = async (count: number) => {
+        const { id: sessionID } = await Session.create({ kind: "assistant" })
+        const initial = await history.user(sessionID, "Record each observation.")
+        const messageIDs: string[] = []
+        for (let i = 0; i < count; i++) {
+          const owner = await history.assistant(sessionID, initial.id, "Observation " + i, false)
+          messageIDs.push(owner.id)
+        }
+        const rows = await MessageStore.byIDs({ sessionID, messageIDs })
+        const coverage = CompactionCoverage.snapshot(rows)!
+        expect(coverage.map(entry => entry.messageID)).toEqual(messageIDs)
+        const { info, part } = await prepareCheckpoint(history, sessionID, initial.id, initial.id)
+        const publish = (covered_parts = coverage) => Session.publishCompactionCheckpoint({
+          info, part: { ...part, covered_parts },
+        })
+        return { info, coverage, publish }
+      }
+      const one = await arrangeOwners(1)
+      const batch = await arrangeOwners(8)
+      const reads = async (sample: typeof one) => {
+        using statements = spyOn(Database.Client().$client, "prepare")
+        const published = await sample.publish()
+        expect(published.part.covered_parts).toEqual(sample.coverage)
+        return statements.mock.calls.filter(([query]) => /^select /i.test(query)).length
+      }
+      const baseline = await reads(one)
+      const first = batch.coverage[0]!
+      const misplaced = batch.coverage[1]!.parts[0]!
+      await expect(batch.publish([{ ...first, parts: [misplaced] }])).rejects.toMatchObject({
+        name: "CompactionCoverageIntegrityError", data: { messageID: first.messageID, partID: misplaced.partID },
+      })
+      await expect(batch.publish(one.coverage)).rejects.toMatchObject({
+        name: "CompactionCoverageIntegrityError", data: { messageID: one.coverage[0]!.messageID },
+      })
+      expect(baseline).toBeGreaterThan(0)
+      expect(await reads(batch)).toEqual(baseline)
+      Database.close()
+      const reloaded = await MessageStore.get({ sessionID: batch.info.sessionID, messageID: batch.info.id })
+      expect(reloaded.parts.find(part => part.type === "compaction")?.covered_parts).toEqual(batch.coverage)
     },
   })
 })

@@ -2366,11 +2366,14 @@ export namespace Session {
       if (!continuation.trim()) {
         throw new Error(`Compaction checkpoint assistant ${input.info.id} must contain final-step visible text`)
       }
-      for (const entry of input.part.covered_parts ?? []) {
-        CompactionCoverage.assertSource(entry, MessageStore.getInTransaction(db, {
-          sessionID: input.info.sessionID, messageID: entry.messageID,
-        }))
-      }
+      const coverage = input.part.covered_parts ?? []
+      const sources = MessageStore.matching({
+        sessionID: input.info.sessionID,
+        messageIDs: coverage.map(entry => entry.messageID),
+        partIDs: coverage.flatMap(entry => entry.parts.map(part => part.partID)),
+      })
+      const byID = new Map(sources.map(source => [source.info.id, source]))
+      for (const entry of coverage) CompactionCoverage.assertSource(entry, byID.get(entry.messageID))
       info = upsertMessageRow(input.info, { publishCreated: false, publishUpdated: true })
       part = updatePartRow(input.part, { publish: true, completedCompactionCheckpoint: true }, db)
         .outputPart as Message.CompactionPart
