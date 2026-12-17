@@ -1,6 +1,7 @@
 import { Session } from "@/session"
 import { NamedError } from "@opencorvus-ai/util/error"
 import type { Message } from "@/session/message"
+import { rawToolResultOutput } from "@/session/tool-result-normalization"
 import { WORK_ARTIFACT_VALIDATE_TOOL_ID } from "./profile-registry"
 import z from "zod"
 import { WORK_ARTIFACT_VALIDATION_RECEIPT_MIME, WorkArtifactValidationReceiptPayload } from "./presentation"
@@ -47,7 +48,7 @@ function requireWorkArtifactValidationAuthorityFromFacts(input: {
       if (part.state.status !== "completed") continue
       let decoded: unknown
       try {
-        decoded = JSON.parse(part.state.output)
+        decoded = JSON.parse(rawToolResultOutput(part.state.output, part.state.metadata))
       } catch {
         continue
       }

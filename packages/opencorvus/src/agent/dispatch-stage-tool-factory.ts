@@ -7,7 +7,7 @@ import { durableToolkitInputRefs } from "@/capability/catalog-binding"
 import { canonicalDigestSource, canonicalJSONValue, compareCanonicalStrings } from "@/util/canonical-digest"
 import { CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
 import type { Message } from "@/session/message"
-import { normalizeToolResult } from "@/session/tool-result-normalization"
+import { normalizeToolResult, rawToolResultOutput } from "@/session/tool-result-normalization"
 import { compareTimelineOrderKeys } from "@/timeline/order"
 import { PermissionAuthority } from "@/permission/authority"
 
@@ -128,7 +128,7 @@ export function createRecoveredDispatchStageToolFactory(input: {
         abortSignal: new AbortController().signal,
       })
       const output = normalizeToolResult(replayed)
-      if (output.output !== part.state.output) {
+      if (output.output !== rawToolResultOutput(part.state.output, part.state.metadata)) {
         recoveryAuthorityError(
           `Dispatch-stage collector ${adapterID}:${part.tool} reducer output changed for ${part.callID}.`,
         )

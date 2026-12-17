@@ -7,7 +7,7 @@ import { DispatchOutcomeSchema } from "@/agent/dispatch-outcome"
 import { isAgentCoordinationDecision } from "./agent-coordination-decision"
 import { DispatchCollectionMemberResultSchema } from "@/engine/dispatch-collection-contract"
 import { toolResultControl } from "@/session/tool-result-control"
-import { normalizeToolResult } from "@/session/tool-result-normalization"
+import { normalizeToolResult, rawToolResultOutput } from "@/session/tool-result-normalization"
 
 export const ORCHESTRATOR_DECISION_TOOL_NAMES = [
   "dispatch_agent",
@@ -58,7 +58,7 @@ export function orchestratorDecisionToolCompletionEffect(input: {
   }
   if (input.tool === "dispatch_agent" || input.tool === "dispatch_agents") {
     if (input.stateOutput === undefined) return "inspect_tool_outcome"
-    const output = JSON.parse(input.stateOutput)
+    const output = JSON.parse(rawToolResultOutput(input.stateOutput, input.stateMetadata))
     const committed =
       input.tool === "dispatch_agent"
         ? DispatchOutcomeSchema.parse(output).kind !== "infrastructure_failure"

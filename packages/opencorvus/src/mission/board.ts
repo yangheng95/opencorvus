@@ -4,6 +4,7 @@ import { Database, and, desc, eq } from "@/storage/db"
 import { MessageTable, ToolPartRequestTable as PartTable } from "@/session/session.sql"
 import { projectToolPartInTransaction } from "@/session/tool-part-facts"
 import { Message } from "@/session/message"
+import { rawToolResultOutput } from "@/session/tool-result-normalization"
 import { SessionWakeReason } from "@/session/wake-reason"
 import { listMissionTasks } from "@/engine/store"
 import { currentTaskObservationAnchor } from "@/engine/task-observation"
@@ -128,7 +129,7 @@ function currentMissionOutcome(session: MissionSession): MissionOutcomeFactValue
       continue
     let decoded: unknown
     try {
-      decoded = JSON.parse(part.data.state.output)
+      decoded = JSON.parse(rawToolResultOutput(part.data.state.output, part.data.state.metadata))
     } catch {
       continue
     }

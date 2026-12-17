@@ -33,6 +33,7 @@ import { Session } from "./index"
 import { SessionEventLog } from "./event-log"
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
+import { rawToolResultOutput } from "./tool-result-normalization"
 import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { RequestBudget } from "./request-budget"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
@@ -629,7 +630,7 @@ function resolveSubagentTargetsForToolPart(input: {
   }
 
   if (part.state.status === "completed") {
-    const outputRec = parseJsonRecord(part.state.output)
+    const outputRec = parseJsonRecord(rawToolResultOutput(part.state.output, part.state.metadata))
     if (outputRec) {
       pushCandidate(outputRec.session_id)
       pushCandidate(outputRec.sessionID)

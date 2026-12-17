@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises"
 import type { Message } from "./message"
+import { rawToolResultOutput } from "./tool-result-normalization"
 
 export type CompletedToolPart = Message.ToolPart & {
   state: Extract<Message.ToolPart["state"], { status: "completed" }>
@@ -11,9 +12,9 @@ export function toolOutputRecoveryHint(file: string) {
 
 // Generic text previews can contain fragments of JSON. Only a complete
 // producer receipt identifies observed children or an embedded output path.
-export function readSubagentReport(output: string) {
+export function readSubagentReport(output: string, metadata?: unknown) {
   try {
-    const receipt = JSON.parse(output)
+    const receipt = JSON.parse(rawToolResultOutput(output, metadata))
     if (typeof receipt?.session_id === "string" &&
         ((receipt.kind === "terminal_success" && typeof receipt.final_message_id === "string") ||
           receipt.kind === "cancelled" || receipt.kind === "discarded" || receipt.kind === "applied" || receipt.kind === "apply_conflict")) {

@@ -11,6 +11,7 @@ import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { ToolPartProgressTable } from "@/session/session.sql"
 import { Database, asc, eq } from "@/storage/db"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
+import { rawToolResultOutput } from "@/session/tool-result-normalization"
 import { bindToolDecisionDeclaration } from "@/tool/execution-mode"
 import { orchestratorDecisionToolResultCommits } from "@/engine/decision-tool-names"
 import { jsonSchema, tool } from "ai"
@@ -141,7 +142,7 @@ function createDispatchAgentsToolWithRuntime(
       if (persistedPart.state.status === "completed") {
         return {
           title: persistedPart.state.title,
-          output: persistedPart.state.output,
+          output: rawToolResultOutput(persistedPart.state.output, persistedPart.state.metadata),
           metadata: persistedPart.state.metadata,
         }
       }

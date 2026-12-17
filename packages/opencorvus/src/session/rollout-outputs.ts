@@ -10,6 +10,7 @@ import { Glob } from "@/util/glob"
 import type { RolloutHydrationMessage } from "./event-log"
 import { invalidRollout } from "./rollout-resources"
 import { materializedToolOutputPath, readSubagentReport, toolOutputRecoveryHint } from "./tool-output-authority"
+import { rawToolResultOutput, SESSION_TOOL_RAW_OUTPUT_CHARS } from "./tool-result-normalization"
 
 export const RolloutOutputs = z.array(z.object({
   path: z.string().min(1),
@@ -141,13 +142,21 @@ export function rebindRolloutOutput(
   // paths using the source platform's spelling even on a different host.
   const windows = path.win32.isAbsolute(previous) && !path.posix.isAbsolute(previous)
   const same = (text: string) => windows ? text.replaceAll("\\", "/").toLowerCase() : text
-  let output = data.output
+  const rawOutput = rawToolResultOutput(data.output, data.metadata)
+  const noticeSuffix = data.output.slice(rawOutput.length)
+  const withOutputPath = (nextRawOutput: string) => ({
+    metadata: noticeSuffix
+      ? { ...data.metadata, outputPath, [SESSION_TOOL_RAW_OUTPUT_CHARS]: nextRawOutput.length }
+      : { ...data.metadata, outputPath },
+    output: nextRawOutput + noticeSuffix,
+  })
+  let output = rawOutput
   const receipt = tool === "delegate_agent" ? readSubagentReport(output) : undefined
   if (receipt?.truncated === true) {
     if (typeof receipt.full_output_path !== "string" || same(receipt.full_output_path) !== same(previous)) {
       invalidRollout("Subagent result path does not match the tool output binding")
     }
-    return { metadata: { ...data.metadata, outputPath }, output: JSON.stringify({ ...receipt, full_output_path: outputPath }) }
+    return withOutputPath(JSON.stringify({ ...receipt, full_output_path: outputPath }))
   }
   const hint = toolOutputRecoveryHint(previous)
   const first = output.indexOf("\n\n")
@@ -159,5 +168,5 @@ export function rebindRolloutOutput(
     output = output.slice(0, offset) + toolOutputRecoveryHint(outputPath) + output.slice(end)
     break
   }
-  return { metadata: { ...data.metadata, outputPath }, output }
+  return withOutputPath(output)
 }

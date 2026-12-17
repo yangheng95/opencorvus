@@ -18,6 +18,7 @@ import { ProjectMemory } from "@/memory/project-memory"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { isCompletedReplyToUserMessage } from "@/session/completed-reply"
+import { rawToolResultOutput } from "@/session/tool-result-normalization"
 
 const log = Log.create({ service: "control-message" })
 
@@ -404,7 +405,9 @@ function buildResult(input: {
         tool_name: part.tool,
       })
       try {
-        const parsed = PanelToolObservation.safeParse(JSON.parse(part.state.output))
+        const parsed = PanelToolObservation.safeParse(
+          JSON.parse(rawToolResultOutput(part.state.output, part.state.metadata)),
+        )
         if (parsed.success) observation = parsed.data
       } catch {
         // The durable tool part remains the fact even when its output is not a

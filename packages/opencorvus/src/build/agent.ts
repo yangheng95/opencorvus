@@ -51,6 +51,7 @@ import { Session } from "@/session"
 import { SessionRuntimeContractStore, type SessionRuntimeContract } from "@/session/runtime-contract"
 import { SessionStatus } from "@/session/status"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
+import { rawToolResultOutput } from "@/session/tool-result-normalization"
 import { Worktree } from "@/worktree"
 import { gitCeilingEnvForWorktree } from "@/worktree/git-ceiling"
 import { requireTask } from "@/engine/store"
@@ -107,7 +108,7 @@ type RetryEvidence = { file: EvidenceFile; paths: Set<string> }
 
 function artifactPaths(state: Message.ToolStateCompleted) {
   const paths = collectRuntimePathRefs(state.metadata)
-  const text = state.output.trimStart()
+  const text = rawToolResultOutput(state.output, state.metadata).trimStart()
   if (text.startsWith("{") || text.startsWith("[")) {
     try {
       paths.push(...collectRuntimePathRefs(JSON.parse(text)))

@@ -1,5 +1,6 @@
 import { Session } from "@/session"
 import { Message } from "@/session/message"
+import { rawToolResultOutput } from "@/session/tool-result-normalization"
 import {
   SessionRuntimeContractStore,
   sessionRuntimeToolOwner,
@@ -87,7 +88,7 @@ function latestMergeBackOutputBeforeTool(
   }
   let decoded: unknown
   try {
-    decoded = JSON.parse(latest.state.output)
+    decoded = JSON.parse(rawToolResultOutput(latest.state.output, latest.state.metadata))
   } catch (cause) {
     throw new Error("artifact_snapshot: latest merge_back output is not valid JSON", { cause })
   }

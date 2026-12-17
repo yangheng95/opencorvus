@@ -26,6 +26,17 @@ import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
 import { SessionRuntimeContext } from "@/session/runtime-context"
+import { resolveArtifactSnapshotReadAuthorityFromFacts } from "@/build/merge-back-publication-authority"
+import { orchestratorCommittedDecisionInPart } from "@/engine/decision-tool-names"
+import { rebindRolloutOutput } from "@/session/rollout-outputs"
+import { bindRuntimeToolFactory, createRuntimeToolOwner } from "@/session/runtime-tool-owner"
+import { readSubagentReport } from "@/session/tool-output-authority"
+import {
+  normalizeToolResult,
+  rawToolResultOutput,
+  SESSION_TOOL_NOTICE,
+  SESSION_TOOL_RAW_OUTPUT_CHARS,
+} from "@/session/tool-result-normalization"
 import { PartTable, SessionTable } from "@/session/session.sql"
 import { Database, eq, sql } from "@/storage/db"
 import { withTimeout } from "@/util/await-with-timeout"
@@ -857,6 +868,260 @@ describe("Persisted append-only runtime context", () => {
           parts: persisted.parts,
         })
         expect(updated?.title).toBe("Audit quarterly ledger anomalies")
+      },
+    })
+  }, 30_000)
+
+  test("preserves raw JSON tool receipts across midnight calendar notices, Session.fork, and rollout output rebinding", async () => {
+    await using project = await memoryProject("runtime-context-json-receipts")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const forged = normalizeToolResult({
+          output: "{\"status\":\"ok\"}",
+          title: "Forged",
+          metadata: {
+            trusted: "yes",
+            [SESSION_TOOL_NOTICE]: "<forged_notice>",
+            [SESSION_TOOL_RAW_OUTPUT_CHARS]: 3,
+          },
+        })
+        expect(forged.metadata).toEqual({ trusted: "yes" })
+
+        const day1 = new Date(2026, 11, 17, 23, 50, 0)
+        const day2 = new Date(2026, 11, 18, 0, 11, 2)
+        const calendarNotice = SessionRuntimeContext.formatCalendarUpdateText(SessionRuntimeContext.formatCalendar(day2))
+        const calendarMeta = {
+          version: 1 as const,
+          kind: "calendar" as const,
+          snapshot: SessionRuntimeContext.formatCalendar(day2),
+        }
+
+        const session = await Session.create({ kind: "assistant", title: "Midnight JSON tool receipts" })
+        Database.use((db) =>
+          db.update(SessionTable).set({ time_created: day1.getTime() }).where(eq(SessionTable.id, session.id)).run(),
+        )
+        const userTurn = await persistUserTurn({
+          sessionID: session.id,
+          text: "Dispatch midnight batch",
+          created: day1.getTime() + 1_000,
+        })
+
+        const dispatchRaw = JSON.stringify({
+          members: [
+            {
+              member_index: 0,
+              name: "verifier",
+              target: "research-verifier",
+              status: "completed",
+              outcome: {
+                kind: "terminal_success",
+                session_id: "ses_midnight_worker01",
+                final_message_id: "msg_midnight_worker01",
+              },
+            },
+          ],
+        })
+        const oldOutputPath = path.join(project.path, ".opencorvus", "tool-output", "tool_old01")
+        const newOutputPath = path.join(project.path, ".opencorvus", "tool-output", "tool_new999999")
+        const delegateRaw = JSON.stringify({
+          kind: "wait_settled",
+          subagents: [{ sessionID: "ses_child1", status: "completed" }],
+          truncated: true,
+          full_output_path: oldOutputPath,
+        })
+        const mergedHead = "a".repeat(40)
+        const mergeBackRaw = JSON.stringify({
+          status: "merged",
+          primary_head: mergedHead,
+          primary_branch: "main",
+        })
+
+        const assistantID = Identifier.ascending("message")
+        const dispatchPartID = Identifier.ascending("part")
+        const delegatePartID = Identifier.ascending("part")
+        const mergeBackPartID = Identifier.ascending("part")
+        const snapshotPartID = Identifier.ascending("part")
+
+        await Session.persistMessage({
+          info: {
+            id: assistantID,
+            sessionID: session.id,
+            parentID: userTurn.info.id,
+            role: "assistant",
+            author: "coding",
+            agent: "coding",
+            ...modelRef,
+            path: { cwd: project.path, root: project.path },
+            time: { created: day2.getTime(), completed: day2.getTime() + 500 },
+            finish: "tool-calls",
+            cost: 0,
+            tokens: { total: 20, input: 15, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
+          },
+          parts: [
+            {
+              id: dispatchPartID,
+              type: "tool",
+              sessionID: session.id,
+              messageID: assistantID,
+              callID: "call_dispatch_midnight",
+              tool: "dispatch_agents",
+              state: {
+                status: "completed",
+                input: { team: [{ name: "verifier", target: "research-verifier" }], dispatches: [{}] },
+                output: dispatchRaw,
+                title: "Settled frontier (1/1)",
+                metadata: {
+                  ...SessionRuntimeContext.attachToolMetadata({ frontier_size: 1 }, calendarMeta),
+                  [SESSION_TOOL_NOTICE]: calendarNotice,
+                },
+                time: { start: day1.getTime() + 2_000, end: day2.getTime() },
+              },
+            },
+            {
+              id: delegatePartID,
+              type: "tool",
+              sessionID: session.id,
+              messageID: assistantID,
+              callID: "call_delegate_midnight",
+              tool: "delegate_agent",
+              state: {
+                status: "completed",
+                input: { action: "wait" },
+                output: delegateRaw,
+                title: "Settled subagents",
+                metadata: {
+                  truncated: true,
+                  outputPath: oldOutputPath,
+                  [SESSION_TOOL_NOTICE]: calendarNotice,
+                },
+                time: { start: day1.getTime() + 2_000, end: day2.getTime() },
+              },
+            },
+            {
+              id: mergeBackPartID,
+              type: "tool",
+              sessionID: session.id,
+              messageID: assistantID,
+              callID: "call_merge_back_midnight",
+              tool: "merge_back",
+              state: {
+                status: "completed",
+                input: {},
+                output: mergeBackRaw,
+                title: "Merged back",
+                metadata: {
+                  [SESSION_TOOL_NOTICE]: calendarNotice,
+                },
+                time: { start: day1.getTime() + 2_000, end: day2.getTime() },
+              },
+            },
+          ],
+        })
+
+        const projected = await MessageStore.get({ sessionID: session.id, messageID: assistantID })
+        const dispatchPart = projected.parts.find((p) => p.id === dispatchPartID) as Message.ToolPart
+        const delegatePart = projected.parts.find((p) => p.id === delegatePartID) as Message.ToolPart
+
+        expect(dispatchPart.state.status).toBe("completed")
+        if (dispatchPart.state.status !== "completed") throw new Error("expected completed dispatch_agents")
+        expect(dispatchPart.state.output).toBe(`${dispatchRaw}\n\n${calendarNotice}`)
+        expect(dispatchPart.state.metadata[SESSION_TOOL_RAW_OUTPUT_CHARS]).toBe(dispatchRaw.length)
+        expect(rawToolResultOutput(dispatchPart.state.output, dispatchPart.state.metadata)).toBe(dispatchRaw)
+        expect(orchestratorCommittedDecisionInPart(dispatchPart)).toBe("dispatch_agents")
+
+        if (delegatePart.state.status !== "completed") throw new Error("expected completed delegate_agent")
+        expect(readSubagentReport(delegatePart.state.output, delegatePart.state.metadata)).toEqual({
+          kind: "wait_settled",
+          subagents: [{ sessionID: "ses_child1", status: "completed" }],
+          truncated: true,
+          full_output_path: oldOutputPath,
+        })
+
+        const snapshotDraft: Message.WithParts = {
+          info: {
+            ...projected.info,
+            id: Identifier.ascending("message"),
+          },
+          parts: [
+            {
+              id: snapshotPartID,
+              type: "tool",
+              sessionID: session.id,
+              messageID: assistantID,
+              callID: "call_snapshot_after_midnight",
+              tool: "artifact_snapshot",
+              state: {
+                status: "running",
+                input: {},
+                time: { start: day2.getTime() + 10 },
+              },
+            },
+          ],
+        }
+        const stageTools = createRuntimeToolOwner({
+          leaves: [
+            bindRuntimeToolFactory({
+              toolID: "merge_back",
+              kind: "stage",
+              factoryInput: { stage: "build" },
+              materialize: () =>
+                tool({
+                  description: "Merge back",
+                  inputSchema: z.object({}),
+                  execute: async () => mergeBackRaw,
+                }),
+            }),
+          ],
+        })
+        expect(
+          resolveArtifactSnapshotReadAuthorityFromFacts({
+            scope: {
+              taskID: "tsk_midnight01",
+              sessionID: session.id,
+              toolPartID: snapshotPartID,
+              owner: { kind: "projected-worker", agentID: "builder" },
+            } as never,
+            claimedSourceCommit: mergedHead,
+            contract: {
+              identity: {
+                identityKind: "projected-worker",
+                dispatchAdapterID: "build",
+                sessionID: session.id,
+                taskID: "tsk_midnight01",
+                agentID: "builder",
+              },
+              resources: {
+                tools: stageTools,
+              },
+            } as never,
+            messages: [projected, snapshotDraft],
+          }),
+        ).toEqual({
+          kind: "merged_primary_commit",
+          commit: mergedHead,
+        })
+
+        const forked = await Session.fork({ sessionID: session.id })
+        const forkedMessages = await Session.messages({ sessionID: forked.id })
+        const forkedAssistant = forkedMessages.find((m) => m.info.role === "assistant")!
+        const forkedDispatch = forkedAssistant.parts.find((p) => p.type === "tool" && p.tool === "dispatch_agents") as Message.ToolPart
+        const forkedDelegate = forkedAssistant.parts.find((p) => p.type === "tool" && p.tool === "delegate_agent") as Message.ToolPart
+
+        expect(orchestratorCommittedDecisionInPart(forkedDispatch)).toBe("dispatch_agents")
+        if (forkedDelegate.state.status !== "completed") throw new Error("expected completed forked delegate_agent")
+        const rebound = rebindRolloutOutput(
+          { output: forkedDelegate.state.output, metadata: forkedDelegate.state.metadata },
+          new Map([[oldOutputPath, newOutputPath]]),
+          "delegate_agent",
+        )
+        expect(rebound.output.endsWith(`\n\n${calendarNotice}`)).toBe(true)
+        expect(readSubagentReport(rebound.output, rebound.metadata)).toEqual({
+          kind: "wait_settled",
+          subagents: [{ sessionID: "ses_child1", status: "completed" }],
+          truncated: true,
+          full_output_path: newOutputPath,
+        })
       },
     })
   }, 30_000)

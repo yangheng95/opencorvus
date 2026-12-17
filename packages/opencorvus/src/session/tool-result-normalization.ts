@@ -5,12 +5,31 @@ export const RUNTIME_CONTEXT_UPDATES_METADATA_KEY = "runtime_context_updates"
 // The receipt owns the raw tool output. Session notices belong to the
 // completed outcome, including when that outcome refers to a receipt.
 export const SESSION_TOOL_NOTICE = "session_tool_notice_v1"
+export const SESSION_TOOL_RAW_OUTPUT_CHARS = "session_tool_raw_output_chars_v1"
 
 export function visibleToolResult(output: string, metadata: Record<string, unknown>) {
   const notice = metadata[SESSION_TOOL_NOTICE]
   if (typeof notice !== "string" || !notice) return { output, metadata }
   const { [SESSION_TOOL_NOTICE]: _, ...visible } = metadata
-  return { output: output ? `${output}\n\n${notice}` : notice, metadata: visible }
+  return {
+    output: output ? `${output}\n\n${notice}` : notice,
+    metadata: { ...visible, [SESSION_TOOL_RAW_OUTPUT_CHARS]: output.length },
+  }
+}
+
+export function rawToolResultOutput(output: string, metadata?: unknown): string {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return output
+  const rawChars = (metadata as Record<string, unknown>)[SESSION_TOOL_RAW_OUTPUT_CHARS]
+  if (
+    typeof rawChars === "number" &&
+    Number.isInteger(rawChars) &&
+    rawChars >= 0 &&
+    rawChars <= output.length &&
+    (rawChars === 0 || rawChars === output.length || output.startsWith("\n\n", rawChars))
+  ) {
+    return output.slice(0, rawChars)
+  }
+  return output
 }
 
 export type CanonicalToolResult = {
@@ -52,12 +71,14 @@ function toolMetadata(value: unknown): Record<string, unknown> {
   if (
     !(RUNTIME_CONTEXT_METADATA_KEY in metadata) &&
     !(RUNTIME_CONTEXT_UPDATES_METADATA_KEY in metadata) &&
-    !(SESSION_TOOL_NOTICE in metadata)
+    !(SESSION_TOOL_NOTICE in metadata) &&
+    !(SESSION_TOOL_RAW_OUTPUT_CHARS in metadata)
   ) return metadata
   const copy = { ...metadata }
   delete copy[RUNTIME_CONTEXT_METADATA_KEY]
   delete copy[RUNTIME_CONTEXT_UPDATES_METADATA_KEY]
   delete copy[SESSION_TOOL_NOTICE]
+  delete copy[SESSION_TOOL_RAW_OUTPUT_CHARS]
   return copy
 }
 

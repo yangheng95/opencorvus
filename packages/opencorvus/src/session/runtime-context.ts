@@ -849,7 +849,7 @@ export namespace SessionRuntimeContext {
           }
           // The receipt names the children actually observed after argument
           // normalization and deduplication, including fully settled waits.
-          const receipt = readSubagentReport(part.state.output)
+          const receipt = readSubagentReport(part.state.output, part.state.metadata)
           if (!receipt || !("subagents" in receipt)) continue
           if (meta.truncated === true && receipt.truncated !== true) continue
           // A retained observation can outlive the launch. Lists are bounded,

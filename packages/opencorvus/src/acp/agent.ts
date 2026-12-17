@@ -44,6 +44,7 @@ import { AgentRoleContract } from "@/agent/role-contract"
 import { rightSidebarConversationAgentID } from "@/chat/identity"
 import { Installation } from "@/installation"
 import { Message, Todo } from "@/session"
+import { rawToolResultOutput } from "@/session/tool-result-normalization"
 import { Command } from "@/command"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
@@ -536,7 +537,13 @@ export namespace ACP {
                   part.tool === "todo" &&
                   z.object({ action: z.literal("write") }).safeParse(part.state.input).success
                 ) {
-                  const parsedTodos = z.array(Todo.Info).safeParse(JSON.parse(part.state.output))
+                  let rawTodos: unknown
+                  try {
+                    rawTodos = JSON.parse(rawToolResultOutput(part.state.output, part.state.metadata))
+                  } catch {
+                    rawTodos = undefined
+                  }
+                  const parsedTodos = z.array(Todo.Info).safeParse(rawTodos)
                   if (parsedTodos.success) {
                     await this.connection
                       .sessionUpdate({
@@ -1119,7 +1126,13 @@ export namespace ACP {
                 toolPart.tool === "todo" &&
                 z.object({ action: z.literal("write") }).safeParse(toolPart.state.input).success
               ) {
-                const parsedTodos = z.array(Todo.Info).safeParse(JSON.parse(toolPart.state.output))
+                let rawTodos: unknown
+                try {
+                  rawTodos = JSON.parse(rawToolResultOutput(toolPart.state.output, toolPart.state.metadata))
+                } catch {
+                  rawTodos = undefined
+                }
+                const parsedTodos = z.array(Todo.Info).safeParse(rawTodos)
                 if (parsedTodos.success) {
                   await this.connection
                     .sessionUpdate({
