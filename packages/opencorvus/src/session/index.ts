@@ -37,7 +37,7 @@ import { MessageCopyEvidence } from "./copy-evidence"
 import { prepareInteractiveArtifactCopies } from "@/interactive-artifact/copy"
 import { copyMessageInteractiveArtifactsInTransaction } from "@/interactive-artifact/persist"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
-import { isSettledReplyToUserMessage } from "./completed-reply"
+import { assistantAcceptsInputSql, isSettledReplyToUserMessage } from "./completed-reply"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import {
   REPEAT_CALL_GUARD_METADATA_KEY,
@@ -2109,7 +2109,7 @@ export namespace Session {
         ) {
           throw new Error(`Invalid runtime context Part ${part.id} for assistant Message ${persistedMessage.id}`)
         }
-        writePartInTransaction(db, part, { publish: true, insertOnly: true })
+        updatePartRow(part, { publish: true, operation: "appendContext" }, db)
       }
       persisted = persistedMessage
       const time_created = persistedMessage.time.created
@@ -2809,14 +2809,17 @@ export namespace Session {
   type TransactionPartWriteOptions = {
     publish: boolean
     copiedTool?: CopiedToolFacts
-    insertOnly?: true
     /** Provider definitions actually added by the committing capability owner. */
     addedProviderTools?: number
   }
 
   function updatePartRow(
     part: Message.Part,
-    options: TransactionPartWriteOptions & { completedCompactionCheckpoint?: boolean; settledToolPartID?: string },
+    options: TransactionPartWriteOptions & {
+      completedCompactionCheckpoint?: boolean
+      settledToolPartID?: string
+      operation?: "appendContext"
+    },
     transaction?: Database.TxOrDb,
   ): { outputPart: Message.Part; wrotePart: boolean } {
     const { id, messageID, sessionID, orderKey: providedOrderKey, ...data } = part
@@ -2881,7 +2884,7 @@ export namespace Session {
         .where(eq(PartTable.id, id))
         .get()
       const existingToolRequest = db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, id)).get()
-      if (options.insertOnly && (existingPart || existingToolRequest)) {
+      if (options.operation === "appendContext" && (existingPart || existingToolRequest)) {
         throw new HostProcessingFaultError(`Part ${id} already exists`)
       }
       if (existingPart && existingPart.messageID !== messageID) {
@@ -3049,7 +3052,7 @@ export namespace Session {
       } as Message.Part
       if (existingPart && jsonEquivalent(existingPart.data, data)) return
       const parent = message.data as { role?: string; time?: { completed?: number } }
-      if (parent.role === "user") assertTaskRootMessageMutable(db, messageID)
+      if (parent.role === "user") assertTaskRootMessageMutable(db, messageID, options.operation)
       if (parent.role === "assistant" && parent.time?.completed !== undefined) {
         const isCheckpointAppend =
           options.completedCompactionCheckpoint === true &&
@@ -3429,8 +3432,8 @@ export namespace Session {
    * successor turn. Its persisted Parts are then frozen: continuation appends
    * new occurrences and never removes or rewrites what other facts cite.
    */
-  export function isTaskRootCausalMessage(messageID: string): boolean {
-    return Database.use((db) => taskRootMessageIsImmutable(db, messageID))
+  export function isTaskRootCausalMessage(messageID: string, operation?: "appendContext"): boolean {
+    return Database.use((db) => taskRootMessageIsImmutable(db, messageID, operation))
   }
 
   export class BusyError extends Error {
@@ -3453,27 +3456,27 @@ export { SessionStatus } from "./status"
       .where(eq(sql`json_extract(${ProtocolEventTable.payload}, '$.inputMessageID')`, messageID)).get())
   }
 
-  function taskRootMessageIsImmutable(db: Database.TxOrDb, messageID: string): boolean {
+  function taskRootMessageIsImmutable(db: Database.TxOrDb, messageID: string, operation?: "appendContext"): boolean {
     if (acceptedIngressMessage(db, messageID) || protocolCausalMessage(db, messageID)) return true
-    const row = db.select({ data: MessageTable.data }).from(MessageTable).where(eq(MessageTable.id, messageID)).get()
-    const data = row?.data as { activationID?: unknown } | undefined
-    if (typeof data?.activationID === "string" && data.activationID) return true
+    const row = db.select({
+      sessionID: MessageTable.session_id,
+      activationID: sql<string | null>`json_extract(${MessageTable.data}, '$.activationID')`,
+      copied: sql<number>`json_type(${MessageTable.data}, '$.copySources') IS NOT NULL`,
+    }).from(MessageTable).where(eq(MessageTable.id, messageID)).get()
+    if (row?.activationID) return true
+    // A summary freezes the source text but does not admit a turn. Only a
+    // prepared append to the original input may ignore that reference.
+    const preparing = operation === "appendContext" && row && !row.copied
     return Boolean(db.select({ id: MessageTable.id }).from(MessageTable)
-      .where(sql`
-        json_extract(${MessageTable.data}, '$.role') = 'assistant'
-        AND (
-          json_extract(${MessageTable.data}, '$.parentID') = ${messageID}
-          OR EXISTS (
-            SELECT 1
-            FROM json_each(json_extract(${MessageTable.data}, '$.acceptedInputMessageIDs')) AS accepted
-            WHERE accepted.value = ${messageID}
-          )
-        )
-      `).get())
+      .where(and(
+        preparing ? eq(MessageTable.session_id, row.sessionID) : undefined,
+        preparing ? sql`json_extract(${MessageTable.data}, '$.summary') IS NOT 1` : undefined,
+        assistantAcceptsInputSql({ data: sql`${MessageTable.data}`, userMessageID: sql`${messageID}` }),
+      )).limit(1).get())
   }
 
-  function assertTaskRootMessageMutable(db: Database.TxOrDb, messageID: string): void {
-    if (taskRootMessageIsImmutable(db, messageID)) {
+  function assertTaskRootMessageMutable(db: Database.TxOrDb, messageID: string, operation?: "appendContext"): void {
+    if (taskRootMessageIsImmutable(db, messageID, operation)) {
       throw new Session.ImmutableContentError(`Task-root causal Message ${messageID} is immutable`, "immutable_message")
     }
   }

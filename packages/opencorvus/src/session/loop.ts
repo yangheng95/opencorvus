@@ -1031,10 +1031,7 @@ export namespace SessionLoop {
                   kind, snapshot, text,
                 }))
               }
-              const lastUserHasAssistantReply = messages.some(
-                (msg) => msg.info.role === "assistant" && msg.info.parentID === stepInput.lastUser.id,
-              )
-              if (lastUserWithParts && !lastUserHasAssistantReply && !Session.isTaskRootCausalMessage(stepInput.lastUser.id)) {
+              if (lastUserWithParts && !Session.isTaskRootCausalMessage(stepInput.lastUser.id, "appendContext")) {
                 const pendingCalendar = SessionRuntimeContext.promptCalendarUpdate(messages, calendar.text)
                 if (pendingCalendar) prepareContext("calendar", pendingCalendar.metadata.snapshot, pendingCalendar.text)
                 if (memoryToolAvailable && config.experimental?.memory?.enabled !== false) {

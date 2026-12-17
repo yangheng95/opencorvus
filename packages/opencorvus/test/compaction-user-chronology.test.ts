@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import path from "node:path"
 import { writeFile } from "node:fs/promises"
 import { startControlledStreamingProvider, writeControlledProject } from "./fixture/controlled-streaming-provider"
@@ -20,6 +20,7 @@ import { SessionCompaction } from "../src/session/compaction"
 import { CompactionCoverage } from "../src/session/compaction-coverage"
 import { Message } from "../src/session/message"
 import { MessageStore } from "../src/session/message-store"
+import { SessionRuntimeContext } from "../src/session/runtime-context"
 import { Database } from "../src/storage/db"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -270,7 +271,12 @@ test.each([
   const provider = startControlledStreamingProvider({ autoRelease: true })
   try {
     await writeControlledProject(directory, target, provider.apiURL)
+    const acrossMidnight = mode === "plain" || mode === "before reply" || mode === "after tool"
     const batch = await Instance.provide({ directory, fn: async () => {
+      const now = Date.now.bind(Date)
+      using yesterday = acrossMidnight
+        ? spyOn(Date, "now").mockImplementation(() => now() - 86_400_000)
+        : undefined
       const { id: sessionID } = await Session.create({ kind: "assistant", title: "Stock review" })
       const history = await CompactionPolicyCase.history({ target, project: directory })
       const anchor = await history.user(sessionID, "Verify the inventory.")
@@ -308,6 +314,11 @@ test.each([
         })
       }
       if (mode !== "plain" && mode !== "queued") await checkpoint(history, sessionID, source, anchor.id)
+      if (mode === "before reply") {
+        const original = Message.TextPart.parse(inputs.at(-1)!.parts[0])
+        await expect(Session.updatePart({ ...original, text: "Edited after compaction." }))
+          .rejects.toMatchObject({ code: "immutable_message" })
+      }
       let queued: string | undefined
       if (queueAfterTool) {
         using owner = holdPromptOwner(sessionID)
@@ -376,6 +387,16 @@ test.each([
         expect(replies.map(row => [row.parentID, row.finish, row.acceptedInputMessageIDs]))
           .toEqual(expected.map(inputs => [inputs.at(-1), "stop", inputs]))
         expect(replies.at(-1)?.id).toBe(result.info.id)
+        if (acrossMidnight) {
+          const input = await MessageStore.get({ sessionID, messageID: source })
+          const text = input.parts.flatMap(p => p.type === "text" ? [p.text] : [])
+          const reminder = SessionRuntimeContext.formatCalendarUpdateText(SessionRuntimeContext.formatCalendar())
+          const wire = JSON.stringify(provider.promptRequests()[0]!.body)
+          expect({ text, dates: wire.match(/<current_time_reminder>/g)?.length ?? 0 }).toEqual({
+            text: mode === "after tool" ? ["Use the April statement."] : ["Use the April statement.", reminder],
+            dates: mode === "after tool" ? 0 : 1,
+          })
+        }
         if (batch.done) expect((await completedReplyToUserMessage(sessionID, batch.anchor, false))?.info.id).toBe(batch.done)
         for (const [index, inputs] of expected.entries()) {
           for (const id of inputs) expect((await completedReplyToUserMessage(sessionID, id, false))?.info.id).toBe(replies[index]!.id)
