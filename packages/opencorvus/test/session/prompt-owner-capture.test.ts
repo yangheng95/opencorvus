@@ -30,6 +30,9 @@ test("prompt owner capture maps concurrent async Session starts to their exact t
         const unrelated = await Session.create({ kind: "assistant", title: "Unrelated prompt owner" })
         const targetCaptures: AbortSignal[] = []
         const unrelatedCaptures: AbortSignal[] = []
+        const checked: Array<string | undefined> = []
+        const bound: AbortSignal[] = []
+        const released: AbortSignal[] = []
         let targetOwner: AbortSignal | undefined
         let unrelatedOwner: AbortSignal | undefined
 
@@ -43,6 +46,11 @@ test("prompt owner capture maps concurrent async Session starts to their exact t
               await Promise.resolve()
               targetOwner = SessionPromptState.start(target.id, project.path)
             },
+            db => { checked.push(SessionPromptOwner.currentInTransaction(db, unrelated.id)?.generation) },
+            owner => {
+              bound.push(owner)
+              return { [Symbol.dispose]() { released.push(owner) } }
+            },
           )
 
           SessionPromptState.withPromptOwnerCapture(
@@ -51,13 +59,19 @@ test("prompt owner capture maps concurrent async Session starts to their exact t
             () => SessionPromptState.capturePromptOwner(unrelated.id, project.path),
           )
 
+          if (!targetOwner || !unrelatedOwner) throw new Error("Expected both prompt owners to start")
           expect({ targetCaptures, unrelatedCaptures }).toEqual({
             targetCaptures: [targetOwner],
             unrelatedCaptures: [unrelatedOwner],
           })
+          expect(checked).toEqual([SessionPromptOwner.current(unrelated.id)!.generation])
         } finally {
           await SessionPromptState.release(target.id)
           await SessionPromptState.release(unrelated.id)
+        }
+        for (const owners of [bound, released]) {
+          expect(owners).toHaveLength(1)
+          expect(owners[0]).toBe(targetOwner)
         }
       },
     })
@@ -113,6 +127,7 @@ test("one prompt generation keeps its exact input across steps, standby, handoff
         expect(SessionPromptOwner.activeExecution(sessionID)).toMatchObject({
           assistantMessageID: assistant.id, inputMessageID: first.id,
         })
+        if (assistant.role !== "assistant") throw new Error("Expected a persisted assistant step")
         assistant.finish = "tool-calls"
         assistant.time.completed = Date.now()
         await Session.updateMessage(assistant)

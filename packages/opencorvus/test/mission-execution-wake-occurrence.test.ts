@@ -5,6 +5,7 @@ import {
   closeMissionExecutionOperation,
   currentMissionExecutionClosure,
   missionOperatorWakeReason,
+  type MissionOperatorWakeAdmission,
   MissionExecutionClosureTestHooks,
   MissionExecutionWakeClosedError,
   MissionExecutionWakeInputConflictError,
@@ -15,6 +16,7 @@ import { Instance } from "@/project/instance"
 import { provideInitializedProjectExecution } from "@/project/independent-project-owner"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Session } from "@/session"
+import { SessionPromptState } from "@/session/prompt/state"
 import { SessionWake } from "@/session/wake"
 import { serverErrorResponse } from "@/server/error-handler"
 import { MissionRoutes } from "@/server/routes/mission"
@@ -149,6 +151,7 @@ describe("Mission operator wake occurrence", () => {
           heldExpertSquadIDs: ["base"],
         })
         const activated: string[] = []
+        const admissions: MissionOperatorWakeAdmission[] = []
         using _loop = SessionWake.TestHooks.installWakeLoopExecutor(async ({ messageID }) => {
           activated.push(messageID)
         })
@@ -165,8 +168,9 @@ describe("Mission operator wake occurrence", () => {
               configPatch: {},
               context: { surface: "test.operator-wake" },
             },
-            wake: (admission) =>
-              SessionWake.wakeWithReceipt({
+            wake: (admission) => {
+              admissions.push(admission)
+              return SessionWake.wakeWithReceipt({
                 sessionID: mission.id,
                 messageID: admission.messageID,
                 textPartID: admission.textPartID,
@@ -181,7 +185,8 @@ describe("Mission operator wake occurrence", () => {
                 preflightBundle: admission.preflightBundle,
                 ownerPreflight: admission.ownerPreflight,
                 ownerLifecycle: admission.ownerLifecycle,
-              }),
+              })
+            },
           })
 
         const first = await wake("operator-request-1", "First exact operator request")
@@ -208,9 +213,8 @@ describe("Mission operator wake occurrence", () => {
             )
             .all(),
         )
-        const userMessages = (await Session.messages({ sessionID: mission.id })).filter(
-          (message) => message.info.role === "user",
-        )
+        const userMessages = (await Session.messages({ sessionID: mission.id })).flatMap(({ info }) =>
+          info.role === "user" ? [{ id: info.id, reason: info.extra?.wake_reason }] : [])
 
         expect({
           closure,
@@ -218,10 +222,7 @@ describe("Mission operator wake occurrence", () => {
           firstMessageID: first.messageID,
           replayMessageID: replay.messageID,
           secondMessageID: second.messageID,
-          persistedMessages: userMessages.map((message) => ({
-            id: message.info.id,
-            reason: message.info.extra?.wake_reason,
-          })),
+          persistedMessages: userMessages,
           activated,
           drift,
         }).toEqual({
@@ -268,6 +269,18 @@ describe("Mission operator wake occurrence", () => {
           },
           signal: AbortSignal.timeout(20_000),
         })
+        const other = await Session.create({ kind: "assistant", title: "Independent prompt" })
+        const closedWake = admissions[0]!
+        await SessionPromptState.withPromptOwnerCapture(mission.id, () => {}, async () => {
+          try {
+            const owner = SessionPromptState.start(other.id, project.path)
+            expect(owner).toBeInstanceOf(AbortSignal)
+            expect(SessionPromptState.promptOwner(other.id)).toBe(owner)
+            expect(() => SessionPromptState.start(mission.id, project.path)).toThrow(MissionExecutionWakeClosedError)
+          } finally {
+            await SessionPromptState.release(other.id, project.path)
+          }
+        }, closedWake.ownerPreflight, closedWake.ownerLifecycle)
         const reopened = await wake("operator-request-3", "Open the next explicit operator occurrence")
         let oldRequestTerminal: ReturnType<InstanceType<typeof MissionExecutionWakeClosedError>["toObject"]> | undefined
         try {
@@ -398,7 +411,7 @@ describe("Mission operator wake occurrence", () => {
           response: { status: response.status, body: await response.json() },
           closure: currentMissionExecutionClosure(mission.id),
           closed,
-          message: message && {
+          message: message?.info.role === "user" && {
             id: message.info.id,
             reason: message.info.extra?.wake_reason,
           },

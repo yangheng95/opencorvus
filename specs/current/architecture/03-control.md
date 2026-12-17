@@ -611,6 +611,8 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 
 内部宿主使用 `SessionWake.wakeWithReceipt` 时，必须传入所属项目已经建立的会话编号。各入口负责创建或选定会话。唤醒沿用实际角色和会话体验，返回持有者启动与对应回复的回执。重启后按原会话和消息编号恢复。
 
+持有者启动检查、生命周期资源和取得执行权的回调均绑定到被唤醒的会话。同一异步调用内启动其他会话时，各自按本会话的权属和执行轮次准入，原使命关闭只影响绑定它的执行。
+
 普通交互会话（`assistant`）与开放中的 `mission` 会话通过唯一持久化的 `SessionInbox`（`src/session/inbox.ts`、`src/session/inbox-admission.ts`、`src/session/inbox-runner.ts`）承接运行期提交的未准入消息，不再把运行期排队输入提前写入 `MessageTable` 的可变 `pendingDelivery` 行（内部宿主预物化唤醒如调度器 `SessionWake` 与 Task 根消息迁移保持原预绑定身份契约不变）：
 
 - **双车道模型**：`next_turn`（按一次发送一轮 `one-send-one-turn` 顺序排队）与 `next_step`（安全步边界中途引导，不强杀在途 LLM 流或运行中工具，在最近 `SessionLoop` 步边界原子认领并物化为带 `deliveryLane: "next_step"` 标记的规范用户消息）。

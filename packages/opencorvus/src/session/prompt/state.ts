@@ -152,9 +152,13 @@ export namespace SessionPromptState {
     return promptOwnerCapture.run({ sessionID, capture, preflight, lifecycle }, run)
   }
 
-  function publishPromptOwnerCapture(sessionID: string, entry: PromptState[string], startedOwner: boolean): void {
+  function captureFor(sessionID: string) {
     const target = promptOwnerCapture.getStore()
-    if (target?.sessionID === sessionID) target.capture(entry.abort.signal, startedOwner, entry.durableOwner.generation)
+    return target?.sessionID === sessionID ? target : undefined
+  }
+
+  function publishPromptOwnerCapture(sessionID: string, entry: PromptState[string], startedOwner: boolean): void {
+    captureFor(sessionID)?.capture(entry.abort.signal, startedOwner, entry.durableOwner.generation)
   }
 
   function directoryKey(directory?: string) {
@@ -231,12 +235,13 @@ export namespace SessionPromptState {
       throw new BusyError(sessionID)
     }
     const key = directoryKey(directory)
+    const capture = captureFor(sessionID)
     const durableAdmission = SessionPromptOwner.acquire({
       sessionID,
       projectID: Instance.project.id,
       directory: key,
       inboxWake,
-      preflight: promptOwnerCapture.getStore()?.preflight,
+      preflight: capture?.preflight,
     })
     if (!durableAdmission.acquired) return { type: "peer", authority: durableAdmission.authority }
     const s = state(key)
@@ -287,7 +292,7 @@ export namespace SessionPromptState {
     messageOwnersBySession.set(sessionID, { owners: new Map() })
     try {
       SessionStatus.beginPromptGeneration(sessionID, controller.signal)
-      s[sessionID]!.ownerLifecycle = promptOwnerCapture.getStore()?.lifecycle?.(controller.signal)
+      s[sessionID]!.ownerLifecycle = capture?.lifecycle?.(controller.signal)
     } catch (error) {
       const cleanupErrors: unknown[] = [error]
       try {
