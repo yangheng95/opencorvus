@@ -217,7 +217,7 @@ interface BridgedInvocationOutcome {
   title: string
   output: string
   observedFiles?: string[]
-  read?: { paths: ReturnType<typeof readInputPaths>; snapshots: ReadSnapshot[] }
+  read?: { tool: string; paths: ReturnType<typeof readInputPaths>; snapshots: ReadSnapshot[] }
   metadata: Record<string, unknown>
   attachments?: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[]
   sources?: Message.SourcePayload[]
@@ -308,7 +308,7 @@ async function invokeBridgedTool(
       index: 0, source, imageRegion,
       ...(executed.attachments?.length ? { attachmentIndex: 0 } : {}),
     })
-    return { ...executed, read: { paths, snapshots: records } }
+    return { ...executed, read: { tool: builtinName, paths, snapshots: records } }
   } catch (error) {
     throw await dispatchPostToolFailureHook({
       tool: builtinName,
@@ -567,7 +567,7 @@ export const RunScriptTool = Tool.define("run_script", {
     }
     const observedFiles = evidence.flatMap((result) => result.observedFiles ?? [])
     const attachments: NonNullable<BridgedInvocationOutcome["attachments"]> = []
-    const snapshots: (ReadSnapshot & { filePath?: string })[] = []
+    const snapshots: (ReadSnapshot & { tool: string; filePath?: string })[] = []
     let readOffset = 0
     // Read slots include missing entries, directories and text. Media slots
     // include attachments from other tools. Both follow invocation order.
@@ -576,7 +576,7 @@ export const RunScriptTool = Tool.define("run_script", {
       if (item.read) {
         for (const { index, attachmentIndex, source, imageRegion } of item.read.snapshots) {
           snapshots.push({
-            index: readOffset + index, filePath: item.read.paths[index], source,
+            tool: item.read.tool, index: readOffset + index, filePath: item.read.paths[index], source,
             ...(imageRegion ? { imageRegion } : {}),
             ...(attachmentIndex !== undefined ? { attachmentIndex: attachments.length + attachmentIndex } : {}),
           })

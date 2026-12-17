@@ -5,6 +5,7 @@ import { attachmentNameFromUrl, conversationAttachmentWriteChange, recordedAttac
 import { attachmentLocator, attachmentLocatorPattern } from "@/session/attachment-index"
 import { recordedAttachmentWrites } from "@/session/tool-attachment-facts"
 import { readInputPaths } from "@/session/tool-input-norm"
+import { inspectedImageRead } from "@/util/image-region"
 import {
   MessageTable,
   PartTable,
@@ -56,6 +57,7 @@ export namespace ConversationHistory {
   export type AttachmentRef = {
     partID: string
     locator?: string
+    read?: ReturnType<typeof inspectedImageRead>
     url: string
     filename?: string
     tool?: string
@@ -68,7 +70,9 @@ export namespace ConversationHistory {
 
   type AttachmentScope = { projectID: string; directory: string; toolPartID?: string }
   type AttachmentSource = Pick<AttachmentRef, "url" | "filename" | "locator">
-  type Observation = Pick<AttachmentRef, "role" | "fileIndex" | "filePath" | "bytes" | "imageRegion">
+  type Observation = Pick<AttachmentRef, "role" | "fileIndex" | "filePath" | "bytes" | "imageRegion"> & {
+    inspectedMime?: string
+  }
 
   export type ContextMessage = {
     messageID: string
@@ -392,13 +396,16 @@ export namespace ConversationHistory {
       // responses retain their redacted, bounded display labels.
       const label = scope.toolPartID ? source.filename
         : truncateUtf16Safe(sanitizeMemoryText(source.filename?.trim() ?? ""), MAX_METADATA_PREVIEW_CHARS).text
+      const { inspectedMime, ...facts } = observation ?? {}
       refs.push({
         partID,
         ...(source.locator ? { locator: source.locator } : {}),
+        ...(!scope.toolPartID && source.locator && inspectedMime
+          ? { read: inspectedImageRead(source.locator, inspectedMime) } : {}),
         url: source.url,
         ...(label ? { filename: label } : {}),
         ...(tool ? { tool: truncateUtf16Safe(sanitizeMemoryText(tool), MAX_METADATA_PREVIEW_CHARS).text } : {}),
-        ...observation,
+        ...facts,
       })
     }
     for (const part of parts) {
@@ -463,6 +470,8 @@ export namespace ConversationHistory {
           const source = recordedAttachmentEndpoint(snapshot?.source)
           if (!Number.isSafeInteger(fileIndex) || fileIndex < 0 || source?.projectID !== scope.projectID) continue
           const detail = recordedAttachmentEndpoint(snapshot.imageRegion?.detail)
+          const region = detail?.projectID === scope.projectID && !scope.toolPartID
+            ? recordedRegion.safeParse(snapshot.imageRegion) : undefined
           const returned = detail ?? source
           // Only a standalone read can match a source by URL. Script siblings
           // and generated visualizations have independent media slots.
@@ -474,13 +483,17 @@ export namespace ConversationHistory {
           if (delivered) {
             const role = detail ? "region" : snapshot.single ? undefined : "original"
             const observation: Observation = { role, fileIndex, filePath, bytes: returned.bytes }
-            if (detail && !scope.toolPartID) {
-              const region = recordedRegion.safeParse(snapshot.imageRegion)
-              if (region.success) observation.imageRegion = region.data
-            }
+            if (region?.success) observation.imageRegion = region.data
             matched.set(at, observation)
           }
-          if (detail || !delivered) extra.push({ file: source, observation: { role: "original", fileIndex, filePath, bytes: source.bytes } })
+          if (detail || !delivered) {
+            // A script can mix inspected images with arbitrary binary snapshots.
+            // Only the producing operation can establish that decoding succeeded.
+            const producer = request.tool === "run_script" ? snapshot.tool : request.tool
+            const inspected = producer === "vision_inspect" || region?.success
+            const inspectedMime = inspected && typeof snapshot.source.mime === "string" ? snapshot.source.mime : undefined
+            extra.push({ file: source, observation: { role: "original", fileIndex, filePath, bytes: source.bytes, inspectedMime } })
+          }
         }
         if (Array.isArray(writes)) for (const [index, row] of writes.entries()) {
           const change = conversationAttachmentWriteChange(row)

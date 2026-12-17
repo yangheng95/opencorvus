@@ -18,7 +18,7 @@ test("a second coding session can reuse the inspected original after a same-path
   const directory = project.path
   const model = { providerID: "local-vision-history", modelID: "session-prompt-owner-model" }
   const filePath = "source/图标.png"
-  const comparison = "candidate/图标.png"
+  const comparison = "candidate/图标.dat"
   const target = path.join(directory, filePath)
   const original = await fs.readFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"))
   const revised = await fs.readFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/64x64.png"))
@@ -83,6 +83,7 @@ test("a second coding session can reuse the inspected original after a same-path
     } })
     await Instance.disposeAll()
     await fs.writeFile(target, revised)
+    await fs.writeFile(path.join(directory, comparison), original)
     await Instance.provide({ directory, fn: async () => {
       const projectId = Instance.project.id
       const page = ConversationHistory.readContext({ projectId, messageID, before: 0, after: 0 })
@@ -90,6 +91,7 @@ test("a second coding session can reuse the inspected original after a same-path
       expect(refs).toMatchObject([{ tool: "vision_inspect", role: "original", fileIndex: 0, filePath, bytes: original.length }])
       const ref = refs![0]!
       expect(ref.locator).toBe(`attachment:${ref.partID}/original/0`)
+      expect(ref.read).toEqual({ filePath: ref.locator! })
       expect((await AttachmentStore.readVerifiedReference({ projectID: projectId, url: ref.url })).bytes).toEqual(original)
       expect(measured).toMatchObject({
         width: 128, height: 128, snapshots: [{ index: 0, filePath, source: { url: ref.url, size: original.length } }],
@@ -101,10 +103,23 @@ test("a second coding session can reuse the inspected original after a same-path
         { tool: "run_script", role: "original", fileIndex: 3, filePath: comparison, bytes: revised.length },
       ])
       expect(snapshots![1]!.locator).toBe(`attachment:${snapshots![1]!.partID}/original/3`)
-      calls[provider.promptRequests().length] = {
+      expect(snapshots![0]!.read).toEqual({ filePath: snapshots![0]!.locator! })
+      expect(snapshots![1]!.read).toEqual({
+        filePath: snapshots![1]!.locator!, imageRegion: { x1: 0, y1: 0, x2: 1000, y2: 1000 },
+      })
+      const next = provider.promptRequests().length
+      calls[next] = {
+        id: "read_originals", name: "read", arguments: { files: [snapshots![1]!.read, "notes.txt", ref.read] },
+      }
+      calls[next + 1] = {
         id: "reuse", name: "write", arguments: { filePath: "deliverable/icon.png", attachmentUrl: ref.locator },
       }
       const history = await submit("Save the originally inspected icon for the deliverable")
+      expect(history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "read_originals"))
+        .toMatchObject({ state: { status: "completed", metadata: { snapshots: [
+          { index: 0, attachmentIndex: 0, source: { url: snapshots![1]!.url }, imageRegion: { width: 64, height: 64 } },
+          { index: 2, attachmentIndex: 1, source: { url: ref.url } },
+        ] } } })
       expect(history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "reuse"))
         .toMatchObject({ state: { status: "completed" } })
       expect(await fs.readFile(path.join(directory, "deliverable/icon.png"))).toEqual(original)

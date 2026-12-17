@@ -12,7 +12,7 @@ import { assertExternalDirectory, isSessionOwnedToolOutputTarget } from "@/tool/
 import { fileSource } from "@/tool/source"
 import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
-import { IMAGE_REGION_SCALE, isRasterFormat, normalizedImageInterval, rasterSourceKind } from "@/util/image-region"
+import { inspectedImageRead, isRasterFormat, normalizedImageInterval, rasterSourceKind } from "@/util/image-region"
 import { LruCache } from "@/util/lru-cache"
 import { pixelStatistics, type DecodedPNG } from "@/util/pixel-stats"
 import { MAX_PREPARED_IMAGES } from "@/util/prepared-image-cache"
@@ -206,14 +206,9 @@ async function publishRaster(input: RasterInput) {
   const source = original && sourceProjectID === projectID
     ? { ...original, filename }
     : await AttachmentStore.write(projectID, input.bytes, declaredMime, filename, input.signal)
-  // A generic original keeps its declared media type. Only an explicit
-  // region requests raster decoding from read, even for the complete image.
-  const read = rasterSourceKind(baseMediaType(source.mime)) === "binary"
-    ? { filePath: source.url, imageRegion: { x1: 0, y1: 0, x2: IMAGE_REGION_SCALE, y2: IMAGE_REGION_SCALE } }
-    : { filePath: source.url }
   return {
     displayName,
-    snapshot: { filePath: rawPath, source, read },
+    snapshot: { filePath: rawPath, source, read: inspectedImageRead(source.url, source.mime) },
     sourcePayload: fileSource({
       path: filepath,
       title: displayName,

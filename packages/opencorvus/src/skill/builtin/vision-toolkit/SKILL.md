@@ -55,7 +55,7 @@ OpenCorvus splits visual engineering cleanly across two complementary tools — 
    - Composites a high-contrast dual-halo coordinate grid over the image (`0..1000` normalized ticks on top/left, exact `px` ticks on bottom/right) and returns the annotated image attachment so you can read exact target bounding boxes without guessing coordinates.
 3. **`read({ filePath, imageRegion: { x1, y1, x2, y2, zoom? } })`** (or batch `read({ files: [...] })`) — **Precision Cropping & Magnification**:
    - Crops and optionally zooms (`zoom: 2` or `3`) any `0..1000` normalized region identified via `vision_inspect(inspect/grid/diff)`.
-   - Match each region to the image you measured. Use `snapshots[0].source.url` as `filePath` to read that version after a file changes. In a comparison, index 0 is the baseline and index 1 is the candidate. The grid and heatmap are separate derived images.
+   - Pass `snapshots[i].read` directly to `read` or as a `files` entry to view the measured version after a file changes. For an inspected original in `memory.history_context`, use the corresponding `attachmentRefs[i].read` when provided. Set `imageRegion` on those arguments for a crop. In a comparison, snapshot 0 is the baseline and snapshot 1 is the candidate. The grid and heatmap are separate derived images.
 4. **`vision_inspect({ action: "diff", filePath, comparePath, threshold? })`** — **SSIM + Pixel-Diff Heatmap & Changed Regions**:
    - Compares `filePath` (reference/before) against `comparePath` (candidate/after), returning `overallScore`, `ssimScore`, `pixelDiffPercent`, `mismatchedPixels`, top clustered `diffRegions` (each with `pixels` and `normalized1000` bounding boxes), and the visual diff heatmap image attachment.
 

@@ -1,3 +1,5 @@
+import { baseMediaType } from "@opencorvus-ai/util/mime"
+
 export const IMAGE_REGION_SCALE = 1000
 
 /** A generic binary can be probed on an explicit raster request, never inferred as a model image. */
@@ -6,6 +8,14 @@ export function rasterSourceKind(mediaType: string) {
   // SVG and FlatBuffers schemas (.fbs) retain their text windows.
   if (mediaType.startsWith("image/") && mediaType !== "image/svg+xml" && mediaType !== "image/vnd.fastbidsheet")
     return "image"
+}
+
+/** For a previously decoded raster. A generic original keeps its declared
+ * media type and needs an explicit region even to view the complete image. */
+export function inspectedImageRead(filePath: string, mime: string) {
+  return rasterSourceKind(baseMediaType(mime)) === "binary"
+    ? { filePath, imageRegion: { x1: 0, y1: 0, x2: IMAGE_REGION_SCALE, y2: IMAGE_REGION_SCALE } }
+    : { filePath }
 }
 
 /** Some image decoders can also rasterize vector documents. */

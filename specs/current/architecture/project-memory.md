@@ -849,6 +849,13 @@ For `vision_inspect`, recorded input snapshots identify the original
 heatmap keeps its own result position. A subsequent read or write can use
 the original locator even after a workspace replacement. Older results
 without recorded originals supply only the references they actually contain.
+An inspected original or the original behind a verified crop can expose
+`attachmentRefs[i].read` as a complete single read or batch entry. Its
+`filePath` is the occurrence locator. Generic binary images also include
+an explicit whole-image region. For script observations the recorded inner
+tool identifies inspections. The history query derives these arguments from
+the recorded operation, media type and locator without reopening the file.
+An ordinary binary snapshot alone does not establish a raster observation.
 Attachment writes use the same verified receipt shape as Review. Creations
 contribute the `after` reference. Replacements contribute `before` then `after`.
 Script writes retain their original comparison index, including intervening text

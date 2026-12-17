@@ -18,7 +18,7 @@ const historySessionFilter = z.string().min(1).optional().describe(
 
 const DESCRIPTION = `Read session or project MEMORY.MD, global USER_MEMORY.MD, rollout handoffs, semantic notes and redacted history. Never store secrets. Put rules in AGENTS.md. Verify \`authority="historical_evidence_only"\` against current files.
 The Organizer updates Project MEMORY.MD automatically. \`write\` saves a separate semantic note. Use \`global_note\` for cross-project preferences or habits without repository paths.
-For history_context attachmentRefs, match partID, role and zero-based fileIndex. Pass locator to read.filePath, write.attachmentUrl or expectedAttachmentUrl. Use url for links. imageRegion gives oriented source pixels, crop and output dimensions.`
+For history_context attachmentRefs, match partID, role and zero-based fileIndex. For inspected originals, pass ref.read directly to read or as a files entry. Use locator for other read.filePath values, write.attachmentUrl or expectedAttachmentUrl. Use url for links. imageRegion gives oriented source pixels, crop and output dimensions.`
 
 export const MemoryTool = Tool.define("memory", {
   description: DESCRIPTION,

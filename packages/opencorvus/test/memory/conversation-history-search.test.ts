@@ -593,7 +593,7 @@ test("history associates a crop with its original and preserves the input index 
     const single = await read.execute(region, ctx)
     const adjacent = { filePath, imageRegion: { x1: 249, y1: 126, x2: 748, y2: 501, zoom: 2 } }
     const batch = await read.execute({ files: [filePath, "missing.txt", region, adjacent] }, ctx)
-    const turns = []
+    const turns: string[] = []
     for (const result of [full, single, batch]) {
       turns.push(await persistAssistantTurn({
         sessionID: session.id, parentID: user.messageID, text: "", created: 501 + turns.length,
@@ -619,9 +619,10 @@ test("history associates a crop with its original and preserves the input index 
     ])
     const [fullRef, crop, , original] = page!.messages[2]!.attachmentRefs!
     expect(crop!.imageRegion).toEqual(pixels)
-    const reread = await read.execute({ files: [crop!.locator!, { filePath: original!.locator! }, fullRef!.locator!] }, ctx)
+    expect(original!.read).toEqual({ filePath: original!.locator! })
+    const reread = await read.execute({ files: [crop!.locator!, original!.read!, fullRef!.locator!] }, ctx)
     expect(decodeReadOutput(reread.output, reread.metadata)?.sections.map(section => section.path))
-      .toEqual([crop!.locator, original!.locator, fullRef!.locator])
+      .toEqual([crop!.locator!, original!.locator!, fullRef!.locator!])
     expect(reread.attachments!.map(item => item.url)).toEqual([detailUrl, url, url])
     expect(() => ConversationHistory.resolveAttachmentLocator(`attachment:${crop!.partID}/original/1`, projectID))
       .toThrow("Historical attachment unavailable in this project")
@@ -823,7 +824,7 @@ test("both history windows use message identity to resolve equal timestamps", as
     directory: project.path,
     fn: async () => {
       const source = await Session.create({ kind: "assistant", title: "同刻交接" })
-      const turns = []
+      const turns: { messageID: string; text: string }[] = []
       for (const text of ["first-note", "second-note", "third-note"]) {
         const { messageID } = await persistUserTurn({ sessionID: source.id, created: 1200, text })
         turns.push({ messageID, text })
@@ -1488,7 +1489,7 @@ test("history context reserves final false flags at the exact page boundary and 
     directory: project.path,
     fn: async () => {
       const session = await Session.create({ kind: "assistant", title: "final flags budget" })
-      const turns = []
+      const turns: Awaited<ReturnType<typeof persistUserTurn>>[] = []
       for (let index = 0; index < 9; index++)
         turns.push(
           await persistUserTurn({
