@@ -1676,3 +1676,11 @@
 - 用原排队场景在真实权限批准中省略两个默认字段，检查发布事件，同时以带默认值和转换的结构核对调用、回调、预解析直调和明确错误。先取运行与类型证据。复现后按 Zod 本地类型契约区分输入和输出，删除压缩的手写重复路径。执行聚焦测试、相关类型以及包全量类型检查，保留库内配置、权限约束、同步解析及持久结构。
 - 修前正式权限队列及转换测试 2 项 24 断言通过，权限事件使用 local-operator 与 autoReply=false。相同四文件类型诊断 3 处，权限调用缺两项已有默认值，字符串入参被要求为数字。保留运行时 schema.parse 与回调入口；仅约束普通调用为输入、回调及 force 为输出。回归中第 156 轮临时显式手填默认值改回实际省略，并断言正式事件。
 - 修后原四文件类型零诊断，packages/opencorvus 下 bun run typecheck 通过。进程监督器下 `bun test --timeout 180000 ./test/util/fn.test.ts ./test/session/runtime-context-persistence.test.ts ./test/compaction-retained-tail-recovery.test.ts ./test/session/session-loop-tool-deadline.test.ts -t "validated calls parse|a queued prompt leaves the current tool step|canonical event order distinguishes|reopening the actual database|two projects retain independent control|real SessionLoop and Bash executor"` 6 项 37 断言通过，含真实批准回执、跨日排队与分叉、双项目压缩重开、同毫秒重试及实际工具期限。路由、文档、架构、租约与范围差异通过。生产净减 9 行，未引入权限和压缩各自的解析规则。
+
+## 第一百五十八轮 Recall 与方案，已发布检查点保留的日期
+
+- 继续用户指定的 Harness 修复，未委托。已读 02-data 861–885、06-provider 132–135、12 月 13 日日历原方案及第 156–157 轮。全仓查 latestActiveCalendarInTransaction、promptCalendarUpdate、pendingCalendarUpdate、buildUserMessagePartsInTransaction、compactedHistory、isCompactionTailBoundary、CompactionRetainedUsers、anchor_id、tail_start_id、covered_parts、检查点发布、分叉及回放。正式压缩固定保留来源用户，并在选定时保留原始锚点，覆盖分片只处理助手。工作会话锚点在校验授权后仍保留宿主运行时上下文。
+- 旧测试把没有连续尾部的来源当作被删掉，直接检查下一次写入两个分片。回放实际上保留来源，锚点也可以在尾部之前。库内查询只看摘要之后或尾部起点之后，可能把仍可见的日期退回会话基线。排队提示使用本轮模型历史，预写输入、工具结算共用数据库逻辑，因此有两类用户体验。正常、重试、重开、分叉及 Task、Mission 和独立对话共享同一 Session 投影，按消息归属隔离，调度、授权、终态及控制消费不改。
+- 将旧重复构造改为实际发布检查点后关闭再读，覆盖来源、原始锚点、连续尾部和确实被折叠的日期。比对模型投影、工具结算、实际后续写入及最终提醒次数。若复现，将确定保留的用户身份与原有连续区间合并到同一查询条件，消除冗余边界类型与条件组装，保持同毫秒排序、待交付排除、有效标记校验和静态基线。中间输入受数量、文件和文本预算影响，不能按整个时间段放行，将单独以预算两侧的运行证据复查。无格式或界面变更。
+- 首次构造错误地提前完成助手，实际发布按不可变性合同拒绝。改为先持久化进行中正文再原子发布。修前四案 8 断言，两案失败。跨日来源、锚点在重开投影中都已有一条 18 日提醒，结算却读成 17 日，工具请求补发，新增输入使模型投影包含两次提醒。连续尾部与确实折叠的对照通过。
+- 修后查询同一条有序记录同时取来源、锚点和同会话早于摘要的尾部，按时间与编号二元组筛选，不再做第二次取尾部或重建布尔边界。四案最终投影都恰有一次提醒，真实折叠场景从基线补写，其他场景维持当前日期。进程监督器下 `bun test --timeout 180000 ./test/session/runtime-context-persistence.test.ts ./test/compaction-user-chronology.test.ts ./test/compaction-retained-tail-recovery.test.ts` 53 项 279 断言通过，含跨日执行、回滚、重开、分叉、并发项目、受理前后队列和同毫秒压缩重试。两文件类型、文档、路由、架构、租约和差异通过。生产净减 25 行，测试净减 52 行。上游并发更新至 31b682f4d 后已重新拉取、合并、复核并重推第 156–157 轮。

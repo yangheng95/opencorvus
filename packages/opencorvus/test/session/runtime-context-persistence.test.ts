@@ -340,122 +340,70 @@ describe("Persisted append-only runtime context", () => {
     })
   }
 
-  test("re-records calendar after compaction drops an older calendar update, and skips duplication when retained in compaction tail", async () => {
-    await using project = await memoryProject("runtime-context-compaction")
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const day1 = new Date(2026, 11, 13, 9, 0, 0)
-        const day2T1 = new Date(2026, 11, 14, 9, 0, 0)
-        const day2T2 = new Date(2026, 11, 14, 10, 0, 0)
-        const day2T3 = new Date(2026, 11, 14, 11, 0, 0)
-        const day2T4 = new Date(2026, 11, 14, 12, 0, 0)
-
+  for (const position of ["source", "anchor", "tail", "folded"] as const) {
+    test(`calendar after checkpoint publication with the day change on the ${position} input`, async () => {
+      await using project = await memoryProject()
+      await Instance.provide({ directory: project.path, fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Compaction calendar" })
-        Database.use((db) =>
-          db.update(SessionTable).set({ time_created: day1.getTime() }).where(eq(SessionTable.id, session.id)).run(),
-        )
-
-        // Day 2 turn 1 records Day 2 calendar.
-        const u2 = await persistUserTurn({ sessionID: session.id, text: "Day 2 turn 1", created: day2T1.getTime() })
-        expect(u2.parts).toHaveLength(2)
-
-        // Compaction summary WITHOUT tail_start_id compacts u2 away -> post-compaction active history
-        // only has session.time_created (Day 1) in system[0].
-        const summary1ID = Identifier.ascending("message")
+        const sessionID = session.id
+        const day = new Date(session.time.created)
+        day.setDate(day.getDate() + 1)
+        day.setHours(12, 0, 0, 0)
+        const created = day.getTime()
+        const calendar = SessionRuntimeContext.formatCalendar(day)
+        const original = SessionRuntimeContext.formatCalendar(new Date(session.time.created))
+        const anchor = await persistUserTurn({
+          sessionID, text: "Start", created: position === "anchor" ? created : session.time.created,
+        })
+        const change = position === "anchor" ? anchor :
+          await persistUserTurn({ sessionID, text: "Change the plan", created })
+        const source = position === "source" ? change :
+          await persistUserTurn({ sessionID, text: "Continue", created: created + 1 })
+        const messageID = Identifier.ascending("message")
+        const info: Message.Assistant = {
+          id: messageID, sessionID, role: "assistant", author: "compaction", agent: "compaction",
+          parentID: source.info.id, summary: true, finish: "stop",
+          time: { created: created + 2, completed: created + 3 },
+          ...modelRef, path: { cwd: project.path, root: project.path }, cost: 0,
+          tokens: { input: 1, output: 1, reasoning: 0, total: 2, cache: { read: 0, write: 0 } },
+        }
         await Session.persistMessage({
-          info: {
-            id: summary1ID,
-            sessionID: session.id,
-            parentID: u2.info.id,
-            role: "assistant",
-            author: "compaction",
-            agent: "compaction",
-            summary: true,
-            modelID: deepseekModel.id,
-            providerID: deepseekModel.providerID,
-            path: { cwd: project.path, root: project.path },
-            cost: 0,
-            tokens: { total: 10, input: 8, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
-            finish: "stop",
-            time: { created: day2T1.getTime() + 5000, completed: day2T1.getTime() + 6000 },
+          info: { ...info, time: { created: info.time.created }, summary: false, finish: undefined },
+          parts: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "text", text: "Plan revised." }],
+        })
+        await Session.publishCompactionCheckpoint({
+          info,
+          part: {
+            id: Identifier.ascending("part"), sessionID, messageID, type: "compaction", auto: true,
+            anchor_id: position === "anchor" || position === "tail" ? anchor.info.id : undefined,
+            tail_start_id: position === "tail" ? change.info.id : undefined,
           },
-          parts: [
-            {
-              id: Identifier.ascending("part"),
-              sessionID: session.id,
-              messageID: summary1ID,
-              type: "text",
-              text: "Compacted summary.",
-            },
-            {
-              id: Identifier.ascending("part"),
-              sessionID: session.id,
-              messageID: summary1ID,
-              type: "compaction",
-              auto: true,
-            },
-          ],
         })
+        await Database.awaitEffectIdle(30_000)
+        Database.close()
 
-        // Next Day 2 message re-records Day 2 once after compaction.
-        const u2Post = await persistUserTurn({ sessionID: session.id, text: "After compaction", created: day2T2.getTime() })
-        expect(u2Post.parts).toHaveLength(2)
-        expect(u2Post.parts[1]).toMatchObject({
-          type: "text",
-          kind: "context",
-          source: "system",
+        const projected = async () => {
+          const history = await Message.filterCompacted(MessageStore.stream(sessionID))
+          const messages = await Message.toModelMessages(history, deepseekModel)
+          return JSON.stringify(messages).match(/<current_time_reminder>/g)?.length ?? 0
+        }
+        const folded = position === "folded"
+        expect(await projected()).toBe(folded ? 0 : 1)
+        const recovered = Database.transaction(db =>
+          SessionRuntimeContext.latestActiveCalendarInTransaction(db, sessionID, session.time.created))
+        const tool = SessionRuntimeContext.pendingCalendarUpdate(sessionID, day)
+        const next = await persistUserTurn({ sessionID, text: "Next step", created: created + 4 })
+        const reminder = SessionRuntimeContext.formatCalendarUpdateText(calendar)
+        expect({
+          recovered, tool: tool?.text, parts: next.parts.map(part => part.type === "text" ? part.text : part.type),
+          projected: await projected(),
+        }).toEqual({
+          recovered: folded ? original : calendar, tool: folded ? reminder : undefined,
+          parts: folded ? ["Next step", reminder] : ["Next step"], projected: 1,
         })
-        expect((u2Post.parts[1] as Message.TextPart).text).toContain(SessionRuntimeContext.formatCalendar(day2T2))
-
-        // Second compaction summary RETAINING u2Post via tail_start_id -> Day 2 calendar stays visible in active tail!
-        const summary2ID = Identifier.ascending("message")
-        await Session.persistMessage({
-          info: {
-            id: summary2ID,
-            sessionID: session.id,
-            parentID: u2Post.info.id,
-            role: "assistant",
-            author: "compaction",
-            agent: "compaction",
-            summary: true,
-            modelID: deepseekModel.id,
-            providerID: deepseekModel.providerID,
-            path: { cwd: project.path, root: project.path },
-            cost: 0,
-            tokens: { total: 10, input: 8, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
-            finish: "stop",
-            time: { created: day2T3.getTime(), completed: day2T3.getTime() + 1000 },
-          },
-          parts: [
-            {
-              id: Identifier.ascending("part"),
-              sessionID: session.id,
-              messageID: summary2ID,
-              type: "text",
-              text: "Second compacted summary.",
-            },
-            {
-              id: Identifier.ascending("part"),
-              sessionID: session.id,
-              messageID: summary2ID,
-              type: "compaction",
-              auto: true,
-              tail_start_id: u2Post.info.id,
-            },
-          ],
-        })
-
-        // Next Day 2 message sees u2Post in the retained tail and does NOT duplicate calendar context.
-        const u2AfterRetained = await persistUserTurn({
-          sessionID: session.id,
-          text: "After tail-retaining compaction",
-          created: day2T4.getTime(),
-        })
-        expect(u2AfterRetained.parts).toHaveLength(1)
-      },
-    })
-  }, 30_000)
+      } })
+    }, 30_000)
+  }
 
   test("mid-turn midnight crossing during tool execution persists <current_time_reminder> once on the settled ToolPart", async () => {
     const target = { providerID: "cal-tool-local", modelID: "runner" }

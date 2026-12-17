@@ -8,7 +8,7 @@ import { alias } from "drizzle-orm/sqlite-core"
 import { Identifier } from "@/id/id"
 import { skillCatalogSummary } from "@/skill/catalog-summary"
 import { ProjectMemory } from "@/memory/project-memory"
-import { Database, and, desc, eq, gt, gte, or, sql } from "@/storage/db"
+import { Database, and, desc, eq, or, sql } from "@/storage/db"
 import { CompactionHandoff } from "./compaction-handoff"
 import { SessionEventLog, type SessionEventRecord } from "./event-log"
 import type { Message } from "./message"
@@ -355,24 +355,19 @@ export namespace SessionRuntimeContext {
     }
   }
 
-  type ActiveWindowBoundary = {
-    timeCreated: number
-    messageID: string
-    inclusive: boolean
-  }
-
-  function activeCompactionWindowInTransaction(
-    db: Database.TxOrDb,
-    sessionID: string,
-  ): ActiveWindowBoundary | undefined {
+  function activeCompactionWindowInTransaction(db: Database.TxOrDb, sessionID: string) {
     // Match compactedHistory: a summary is a boundary only when its marker
     // and the earlier user input it covers are both in this Session.
     const source = alias(MessageTable, "source")
+    const tail = alias(MessageTable, "tail")
     const latestSummary = db.select({
       id: MessageTable.id,
       timeCreated: MessageTable.time_created,
       data: MessageTable.data,
-      tailStartID: sql<unknown>`json_extract(${PartTable.data}, '$.tail_start_id')`,
+      sourceID: source.id,
+      anchorID: sql<unknown>`json_extract(${PartTable.data}, '$.anchor_id')`,
+      tailID: tail.id,
+      tailTime: tail.time_created,
     }).from(MessageTable)
       .crossJoin(PartTable)
       .innerJoin(source, and(
@@ -380,6 +375,11 @@ export namespace SessionRuntimeContext {
         eq(source.session_id, MessageTable.session_id),
         sql`json_extract(${source.data}, '$.role') = 'user'`,
         sql`(${source.time_created}, ${source.id}) < (${MessageTable.time_created}, ${MessageTable.id})`,
+      ))
+      .leftJoin(tail, and(
+        eq(tail.id, sql`json_extract(${PartTable.data}, '$.tail_start_id')`),
+        eq(tail.session_id, MessageTable.session_id),
+        sql`(${tail.time_created}, ${tail.id}) < (${MessageTable.time_created}, ${MessageTable.id})`,
       ))
       .where(and(
         eq(MessageTable.session_id, sessionID),
@@ -393,38 +393,13 @@ export namespace SessionRuntimeContext {
       .find(({ data }) => CompactionHandoff.isValidSummaryMessage({ ...data, summary: data.summary === true }))
     if (!latestSummary) return undefined
 
-    const { tailStartID } = latestSummary
-    if (typeof tailStartID === "string" && tailStartID) {
-      const tailRow = db
-        .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
-        .from(MessageTable)
-        .where(and(eq(MessageTable.session_id, sessionID), eq(MessageTable.id, tailStartID)))
-        .get()
-      if (tailRow) {
-        return {
-          timeCreated: tailRow.timeCreated,
-          messageID: tailRow.id,
-          inclusive: true,
-        }
-      }
-    }
-    return {
-      timeCreated: latestSummary.timeCreated,
-      messageID: latestSummary.id,
-      inclusive: false,
-    }
-  }
-
-  function messageAfterBoundaryCondition(boundary: ActiveWindowBoundary | undefined) {
-    if (!boundary) return undefined
+    // The source and original anchor survive even when there is no continuous tail.
+    const { sourceID, anchorID, tailID, tailTime, id, timeCreated } = latestSummary
+    const position = sql`(${MessageTable.time_created}, ${MessageTable.id})`
     return or(
-      gt(MessageTable.time_created, boundary.timeCreated),
-      and(
-        eq(MessageTable.time_created, boundary.timeCreated),
-        boundary.inclusive
-          ? gte(MessageTable.id, boundary.messageID)
-          : gt(MessageTable.id, boundary.messageID),
-      ),
+      eq(MessageTable.id, sourceID),
+      typeof anchorID === "string" ? and(eq(MessageTable.id, anchorID), sql`json_extract(${MessageTable.data}, '$.role') = 'user'`) : undefined,
+      tailID ? sql`${position} >= (${tailTime}, ${tailID})` : sql`${position} > (${timeCreated}, ${id})`,
     )
   }
 
@@ -439,7 +414,7 @@ export namespace SessionRuntimeContext {
   ): string {
     const active = and(
       eq(MessageTable.session_id, sessionID),
-      messageAfterBoundaryCondition(activeCompactionWindowInTransaction(db, sessionID)),
+      activeCompactionWindowInTransaction(db, sessionID),
     )
     // Match MessageStore's timeline. A tool's position belongs to its request,
     // not the independently identified outcome or the time the tool finished.
