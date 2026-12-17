@@ -29,6 +29,7 @@ import {
   type LLMActivityEvent,
   type LLMActivityPolicy,
 } from "@/llm/activity"
+import { toolInputIssues } from "@/llm/repair-hint"
 import type { ToolExecutionDeadline } from "@/tool/execution-deadline"
 import { isSelfCommittedCompletionTool, isSelfCommittedToolMetadata } from "@/tool/execution-mode"
 import {
@@ -1688,9 +1689,9 @@ export namespace SessionProcessor {
                       recordObservation("settled")
                     },
                   }
-                  // The SDK stringifies input errors before tool-error. Preserve the
-                  // preceding validation fact; dynamic alone also describes MCP execution.
-                  const invalidToolCalls = new Set<string>()
+                  // The SDK stringifies errors with a second copy of the input.
+                  // Keep the field issues while the structured call is available.
+                  const invalidToolCalls = new Map<string, string | undefined>()
                   const providerCalls = new Map<string, RepeatedToolCallDecision>()
                   type PreparedStepState = {
                     stepKey: string
@@ -1925,7 +1926,10 @@ export namespace SessionProcessor {
                             )
                           }
                           const isInvalidToolCall = Boolean(value.dynamic && value.invalid === true)
-                          if (isInvalidToolCall) invalidToolCalls.add(value.toolCallId)
+                          if (isInvalidToolCall) {
+                            const issues = toolInputIssues(value.error)
+                            invalidToolCalls.set(value.toolCallId, issues && safeStringify(issues))
+                          }
                           const hasLocalExecutor = typeof streamInput.tools[value.toolName]?.execute === "function"
                           const deferToPhase2Batch = hasLocalExecutor && !isInvalidToolCall
                           // Provider-executed tools (no local `.execute`) and Phase-1 SDK-rejected
@@ -2166,6 +2170,7 @@ export namespace SessionProcessor {
                           pendingBatchToolCalls.delete(value.toolCallId)
                           markToolExecutionStarted(run.attempt)
                           run.resume(toolPauseOwner(value.toolCallId))
+                          const error = invalidToolCalls.get(value.toolCallId) ?? value.error
                           const classification = invalidToolCalls.delete(value.toolCallId)
                             ? "tool-input-invalid"
                             : "tool-execution"
@@ -2173,9 +2178,9 @@ export namespace SessionProcessor {
                             toolCallId: value.toolCallId,
                             toolName: value.toolName,
                             input: value.input,
-                            error: value.error,
+                            error,
                             classification,
-                            ...repeatFailure(providerCalls.get(value.toolCallId), value.error),
+                            ...repeatFailure(providerCalls.get(value.toolCallId), error),
                             signal: run.signal,
                           })
                           semanticChunkAccepted = toolErrorAccepted

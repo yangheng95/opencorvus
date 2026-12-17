@@ -307,11 +307,12 @@ test("a model can correct conflicting wait targets in the same turn and collect 
   const target = { providerID: "local-p1", modelID: "coder" }
   let session_id: string
   const delivered: string[] = []
+  const instruction = "Review the original receipt.\n".repeat(400)
   const handoff = "    ticket: checked\n    balance: 0  \n"
   const stream = startControlledStreamingServer((body, step) => {
     if (step === 1) return { text: handoff }
     if (step === 2) return { toolCalls: [{
-      id: "ambiguous", name: "delegate_agent", args: { action: "wait", session_id, session_ids: [session_id] },
+      id: "ambiguous", name: "delegate_agent", args: { action: "wait", session_id, session_ids: [session_id], instruction },
     }] }
     const messages = body.messages as { role: string; content: string }[]
     delivered.push(messages.findLast(message => message.role === "tool")?.content ?? "")
@@ -330,7 +331,18 @@ test("a model can correct conflicting wait targets in the same turn and collect 
       await SessionPrompt.prompt({
         sessionID, agent: "coding", author: "user", model: target, parts: [{ type: "text", text: "Collect the review." }],
       })
-      expect(delivered[0]).toContain("Specify exactly one of session_id or session_ids for wait")
+      const invalid = (await Session.messages({ sessionID })).flatMap(turn => turn.parts)
+        .find(part => part.type === "tool" && part.callID === "ambiguous")
+      if (invalid?.type !== "tool" || invalid.state.status !== "error") throw new Error("Expected rejected wait")
+      expect(invalid.state.input).toEqual({ action: "wait", session_id, session_ids: [session_id], instruction })
+      const issues = [
+        { code: "custom", path: ["session_ids"], message: "Specify exactly one of session_id or session_ids for wait" },
+        { code: "custom", path: ["instruction"], message: "instruction can only be specified when action is 'spawn' or 'resume'" },
+      ]
+      const detail = JSON.stringify(issues)
+      expect(invalid.state.failure.message.length).toBe(detail.length)
+      expect(JSON.parse(invalid.state.failure.message)).toEqual(issues)
+      expect(delivered[0]).toBe(`tool-input-invalid/tool-input-invalid at session.processor.tool-error: ${detail}; data={"toolCallId":"ambiguous","toolName":"delegate_agent"}`)
       expect(child.handoff).toBe(handoff)
       expect(JSON.parse(delivered[1]!)).toEqual(child)
       const port = SessionHarnessDriver.open(sessionID)

@@ -1,39 +1,18 @@
-/**
- * Tool-call repair: discriminated-union legal-value enumeration.
- *
- * zod4 `z.discriminatedUnion` rejection produces a single issue
- * `{ code:"invalid_union", note:"No matching discriminator", discriminator,
- *   path }` that does NOT carry the legal discriminator values. The AI SDK
- * relays that opaque JSON verbatim, so the model cannot self-correct and
- * loops byte-for-byte (session repair-hint loop record
- * 2026-05-19-goal-contract-tool-schema-single-source §6; observed in architect `register_contract`,
- * task tsk_e3f3a5e13001sIKjGs1nVHLkBD: 9 failures, last 6 byte-identical,
- * task wedged).
- *
- * These helpers pull the legal values straight from the tool's own JSON
- * Schema — the single source (CLAUDE.md rule 8) — so the repair channel can
- * throw a self-correcting tool-error (rule 6.1: the schema stays the only
- * data gate; the host merely translates the gate's rejection into the
- * allowed values). They are extracted from `session/llm.ts` so the behaviour
- * is unit-testable (rule 36) without driving a live stream.
- *
- * IR = intermediate representation; disc = discriminator.
- */
+/** Recover the accepted discriminator values from the same schema that rejected the tool call. */
 import { InvalidToolInputError } from "ai"
 import type { ToolCallRepairFunction, ToolSet } from "ai"
 
 export type JsonSchemaNode = Record<string, any>
 
-/** Walk the error `cause` chain to the first object exposing Zod `issues[]`.
- *  Chain-shape tolerant (InvalidToolInputError → TypeValidationError →
- *  ZodError) so it survives AI-SDK minor-version drift. */
-function zodIssuesFromError(err: unknown): any[] | undefined {
-  let e: any = err
+/** Keep validation issues available for both schema repair and the streamed failure receipt. */
+export function toolInputIssues(err: unknown): any[] | undefined {
+  if (!InvalidToolInputError.isInstance(err)) return
+  let e: unknown = err
   const seen = new Set<unknown>()
   while (e && typeof e === "object" && !seen.has(e)) {
     seen.add(e)
-    if (Array.isArray(e.issues)) return e.issues
-    e = e.cause
+    if ("issues" in e && Array.isArray(e.issues) && e.issues.length) return e.issues
+    e = "cause" in e ? e.cause : undefined
   }
   return undefined
 }
@@ -130,35 +109,8 @@ export function discriminatorRepairHint(
   return { at: path.join("."), field: disc, values: unique, supplied: valueAtPath(input, path) }
 }
 
-/**
- * The single tool-call repair function for every `streamText` call.
- *
- * Installed once at the `@/llm/api` streamText wrapper so EVERY agent and
- * direct LLM call with tools (architect, orchestrator, build, integrity, …)
- * gets identical behaviour. Per-call injection
- * was the structural cause of the rule-35 gap: any new `streamText` caller
- * that forgot to wire repair silently reverted to the opaque-`invalid_union`
- * death loop. A wrapper-level
- * single source (rule 8) makes that omission structurally impossible.
- *
- * Two — and only two — repairs:
- *  1. Case-normalize a model-emitted tool name ("Register_X" → "register_x").
- *     Any other mismatch must surface to the model as a real tool-error so it
- *     can retry; rewriting to a sentinel "invalid" tool was a fallback
- *     (rule 1) that hid the error and trapped the model with no feedback path.
- *  2. Discriminated-union rejection: zod4's `invalid_union` issue carries no
- *     legal values, and returning null relays that opaque JSON verbatim — the
- *     model then guesses schema-external values forever (architect
- *     register_contract: 9 failures, last 6 byte-identical, task wedged; spec
- *     session repair-hint loop record §6). The schema stays the sole data gate
- *     (rule 6.1); we only translate the gate's rejection into the allowed
- *     values, pulled live from the tool's own JSON Schema (rule 8 — no second
- *     source). Thrown here → SDK wraps it as ToolCallRepairError whose message
- *     reaches the model as a readable tool-error, so it self-corrects.
- *
- * Plain Zod errors (min/length/type) already carry enough text — they fall
- * through to `return null` and keep the native SDK tool-error behaviour.
- */
+/** The shared stream wrapper can correct tool name casing or report the allowed
+ * discriminator values. Other input errors retain their structured issues. */
 export function createToolCallRepair(
   tools: ToolSet,
   log?: { info: (message: string, extra?: Record<string, unknown>) => void },
@@ -179,9 +131,9 @@ export function createToolCallRepair(
       log?.info("repairing tool call", { tool: rawName, repaired: canonical })
       return { ...failed.toolCall, toolName: canonical }
     }
-    if (InvalidToolInputError.isInstance(failed.error)) {
-      const issues = zodIssuesFromError(failed.error)
-      const union = issues?.find((it) => it && typeof it === "object" && it.code === "invalid_union")
+    const issues = toolInputIssues(failed.error)
+    if (issues) {
+      const union = issues.find((it) => it && typeof it === "object" && it.code === "invalid_union")
       if (union && Array.isArray(union.path) && union.path.length > 0) {
         let jsonSchema: JsonSchemaNode | undefined
         try {

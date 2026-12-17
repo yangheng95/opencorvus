@@ -49,7 +49,7 @@ afterEach(async () => {
 
 test("real SDK input rejection and dynamic execution failures persist their actual failure stage", async () => {
   await processorFixture(async ({ process, processor }) => {
-    const names = ["dynamic-execution", "static-input", "dynamic-input", "static-execution", "successful"]
+    const names = ["dynamic-execution", "static-input", "dynamic-input", "static-execution", "branch-input", "successful"]
     using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(names))
     await process({
       "dynamic-execution": dynamicTool({
@@ -61,8 +61,15 @@ test("real SDK input rejection and dynamic execution failures persist their actu
         execute: async ({ filename }) => ({ title: filename, output: filename, metadata: {} }),
       }),
       "dynamic-input": dynamicTool({
-        inputSchema: z.object({ filename: z.string() }),
+        inputSchema: z.object({ query: z.string() }),
         execute: async (input) => ({ title: "Source", output: JSON.stringify(input), metadata: {} }),
+      }),
+      "branch-input": tool({
+        inputSchema: z.discriminatedUnion("action", [
+          z.object({ action: z.literal("open") }),
+          z.object({ action: z.literal("close") }),
+        ]),
+        execute: async ({ action }) => ({ title: action, output: action, metadata: {} }),
       }),
       "static-execution": tool({
         inputSchema: z.object({}),
@@ -74,7 +81,8 @@ test("real SDK input rejection and dynamic execution failures persist their actu
       }),
     })
     const parts = (await MessageStore.parts(processor.message.id)).filter((part) => part.type === "tool")
-    for (const name of names.slice(0, 4)) {
+    const outcomes = Database.use((db) => db.select().from(ToolPartOutcomeTable).all())
+    for (const name of names.slice(0, -1)) {
       const classification = name.endsWith("input") ? "tool-input-invalid" : "tool-execution"
       const part = parts.find((part) => part.tool === name)!
       expect(part).toMatchObject({
@@ -84,9 +92,16 @@ test("real SDK input rejection and dynamic execution failures persist their actu
           data: { toolCallId: `${name}-call`, toolName: name },
         } },
       })
-      const outcome = Database.use((db) => db.select().from(ToolPartOutcomeTable).all())
-        .find((row) => row.request_part_id === part.id)
-      expect(outcome?.data).toMatchObject({ outcome: "failed", failure: part.state.status === "error" ? part.state.failure : undefined })
+      if (part.state.status !== "error") throw new Error(`Expected a failure for ${name}`)
+      const outcome = outcomes.find((row) => row.request_part_id === part.id)
+      expect(outcome?.data).toMatchObject({ outcome: "failed", failure: part.state.failure })
+      if (name === "branch-input") {
+        expect(part.state.failure.message).toContain('discriminator field "action" must be exactly one of "open" | "close"')
+      } else if (classification === "tool-input-invalid") {
+        expect(JSON.parse(part.state.failure.message)).toMatchObject([{
+          code: "invalid_type", path: [name === "static-input" ? "filename" : "query"], expected: "string",
+        }])
+      }
     }
     expect(parts.find((part) => part.tool === "dynamic-execution")).toMatchObject({
       state: { failure: { name: "Error", message: "Actual dynamic source execution failed" } },

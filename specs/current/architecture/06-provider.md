@@ -762,7 +762,10 @@ Session processor 通过统一流式调用的 `prepareStep` 在每个 Provider �
 Tool failure classification follows the actual streamed validation fact: within
 one processor attempt, `tool-call.invalid === true` identifies the exact call
 whose subsequent `tool-error` is `tool-input-invalid`. The SDK stringifies that
-error at the latter boundary. Its `dynamic` flag alone identifies runtime Tool
+error at the latter boundary. When the rejected input has structured validation
+issues, the processor records those issues as the diagnostic. The full submitted
+arguments remain in the tool input. Other errors retain their original message.
+The `dynamic` flag alone identifies runtime Tool
 typing and also accompanies valid MCP executions that throw; those failures
 are `tool-execution`. This call-scoped observation expires with its attempt and
 does not alter execution, retry, settlement or historical persisted failures.
