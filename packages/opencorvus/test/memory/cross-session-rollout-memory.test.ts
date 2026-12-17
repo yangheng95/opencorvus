@@ -37,6 +37,7 @@ import { MemoryTool } from "../../src/tool/memory"
 import { Tool } from "../../src/tool/tool"
 import { BUILTIN_TOOL_MANIFEST } from "../../src/tool/tool-manifest"
 import { missionOwner, taskOwner } from "../fixture/continuous-goal-owner"
+import { Token } from "../../src/util/token"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
@@ -639,6 +640,72 @@ describe("Codex V2 progressive cross-session memory", () => {
           expect(request).toContain(`rollout:${second.id} (prior-review) | outcome=completed | uses=5`)
           await CrossSessionMemoryCoordinator.syncProject({ projectID })
           expect(provider.requests.map(r => r.kind)).toEqual(["memory", "memory"])
+        },
+      })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
+  test("a dense first rollout fits the organizer with its detailed evidence and exact pointers", async () => {
+    await using project = await memoryProject()
+    const fields = (width: number, label: string) =>
+      Array.from({ length: 24 }, (_, index) => `${label}${index}末`.padEnd(width, "证"))
+    const review = {
+      title: "交接记录".padEnd(200, "文"), slug: "dense-review", outcome: "completed",
+      handoffSummary: "保留原始证据".padEnd(600, "据"), rolloutSummary: "复查结果".repeat(600),
+      keywords: fields(120, "关键词"), pointers: fields(300, "材料"),
+    }
+    let extraction = true
+    const provider = startControlledStreamingProvider({
+      memoryReply: () => JSON.stringify(extraction ? review : { baseRevision: 0, coveredOccurrenceIDs: [], disposition: "unchanged" }),
+    })
+    try {
+      await configurePermissionProject(project.path, { providerID: "rollout-budget", modelID: "session-prompt-owner-model" }, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          await Config.updateProjectPatch({ experimental: { memory: {
+            document_token_limit: 9000, organizer_input_token_budget: 12000,
+          } } })
+          const projectID = Instance.project.id
+          const addSession = async () => {
+            const session = await Session.create({ kind: "assistant", title: "Dense review" })
+            const user = makeUserMessage(session.id, "Record the verification evidence", Date.now())
+            if (user.info.role === "user") delete user.info.extra
+            await Session.persistMessage(user)
+            await Session.persistMessage(makeCompletedAssistantMessage(session.id, user.info.id, Instance.directory, "Verified", Date.now()))
+            return session.id
+          }
+          const sessionID = await addSession()
+          const extracted = await SessionRolloutMemory.extractEligibleForProject({ projectID, minIdleMs: 0 })
+          expect(extracted).toMatchObject({ ready: 1 })
+          extraction = false
+          const result = await CrossSessionMemoryCoordinator.syncProject({ projectID })
+          expect(result.projectMemory.status).toBe("idle")
+          const request = provider.requests[1]!.body as { messages: { role: string; content: string }[] }
+          const section = request.messages.at(-1)!.content
+          expect(section).toContain(`rollout:${sessionID}`)
+          expect(section).toContain("复查结果")
+          expect(section).toContain(review.keywords.at(-1)!)
+          for (const pointer of review.pointers) expect(section.split(pointer)).toHaveLength(2)
+          expect(Token.estimate(section)).toBeLessThanOrEqual(10_000)
+          await Database.awaitEffectIdle(10_000)
+          Database.close()
+          const snapshot = () => ProjectMemory.readForOrganization(projectID).snapshot
+          expect(snapshot().consolidatedRollouts).toMatchObject([{ sessionID }])
+          await CrossSessionMemoryCoordinator.syncProject({ projectID })
+          expect(provider.requests.map(r => r.kind)).toEqual(["memory", "memory"])
+
+          extraction = true
+          for (let i = 0; i < 6; i++) await addSession()
+          expect(await SessionRolloutMemory.extractEligibleForProject({ projectID, minIdleMs: 0, maxClaimed: 6 }))
+            .toMatchObject({ ready: 6 })
+          await CrossSessionMemoryCoordinator.syncProject({ projectID })
+          expect(snapshot()).toMatchObject({
+            consolidatedRollouts: [{ sessionID }],
+            notice: { status: "evidence_too_large", message: expect.stringContaining("session rollout index") },
+          })
         },
       })
     } finally {

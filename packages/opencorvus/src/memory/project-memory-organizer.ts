@@ -114,6 +114,8 @@ function toConsolidatedRolloutRefs(
   }))
 }
 
+const RANKED_POINTER_COUNT = 6
+
 function formatDetailedRolloutBlock(
   item: SessionRolloutMemory.ConsolidationSnapshotItem,
   maxSummaryBytes: number,
@@ -122,12 +124,10 @@ function formatDetailedRolloutBlock(
     Buffer.byteLength(item.rolloutSummary, "utf8") <= maxSummaryBytes
       ? item.rolloutSummary
       : `${decodeUtf8Prefix(Buffer.from(item.rolloutSummary, "utf8"), maxSummaryBytes).trimEnd()}\n[... summary truncated ...]`
+  const otherPointers = item.pointers.slice(RANKED_POINTER_COUNT)
   const lines = [
-    `### rollout:${item.sessionID} (${item.slug})`,
-    `- Date: ${formatUtcDate(item.sourceUpdatedAt)} | Outcome: ${item.outcome} | Usage count: ${item.usageCount}`,
-    `- Title: ${item.title}`,
-    `- Handoff trigger: ${item.handoffSummary}`,
-    ...(item.pointers.length > 0 ? [`- Pointers: ${item.pointers.join(", ")}`] : []),
+    `### rollout:${item.sessionID}`,
+    ...(otherPointers.length ? [`- Additional pointers: ${otherPointers.join(", ")}`] : []),
     ...(item.keywords.length > 0 ? [`- Keywords: ${item.keywords.join(", ")}`] : []),
     `- Summary:\n${truncatedSummary}`,
   ]
@@ -160,7 +160,7 @@ function formatRolloutConsolidationSection(input: {
     parts.push("(none)")
   } else {
     for (const item of input.activeRollouts) {
-      const refs = item.pointers.length > 0 ? ` | refs: ${item.pointers.slice(0, 6).join(", ")}` : ""
+      const refs = item.pointers.length > 0 ? ` | refs: ${item.pointers.slice(0, RANKED_POINTER_COUNT).join(", ")}` : ""
       parts.push(
         `- [${formatUtcDate(item.sourceUpdatedAt)}] rollout:${item.sessionID} (${item.slug}) | outcome=${item.outcome} | uses=${item.usageCount} | ${item.title} — ${item.handoffSummary}${refs}`,
       )
@@ -176,17 +176,15 @@ function formatRolloutConsolidationSection(input: {
   ]
 
   if (changedItems.length > 0 && remainingBudget > 250) {
-    const detailBlocks: string[] = ["\nCHANGED SESSION ROLLOUT DETAILS:"]
+    let header = "\n\nCHANGED SESSION ROLLOUT DETAILS:"
     const perItemBytes = Math.max(800, Math.min(6_000, Math.floor((remainingBudget * 3) / changedItems.length)))
-    for (const entry of changedItems) {
-      const block = `[${entry.kind}]\n${formatDetailedRolloutBlock(entry.item, perItemBytes)}`
-      const weight = evidenceWeight(block) + 4
-      if (weight > remainingBudget && detailBlocks.length > 1) break
-      detailBlocks.push(block)
-      remainingBudget = Math.max(0, remainingBudget - weight)
-    }
-    if (detailBlocks.length > 1) {
-      currentText = `${currentText}\n${detailBlocks.join("\n\n")}`
+    for (const { kind, item } of changedItems) {
+      const block = `${header}\n\n[${kind}]\n${formatDetailedRolloutBlock(item, perItemBytes)}`
+      const weight = evidenceWeight(block)
+      if (weight > remainingBudget) continue
+      currentText += block
+      remainingBudget -= weight
+      header = ""
     }
   }
 
@@ -655,7 +653,9 @@ export namespace ProjectMemoryOrganizer {
         const message =
           selected.kind === "model_context_incompatible"
             ? "The configured Memory Organizer model cannot fit the complete current MEMORY.MD plus one pending input. Configure a model with a larger context window or organize MEMORY.MD."
-            : "The oldest pending input cannot fit the Memory Organizer input budget. Organize MEMORY.MD or increase the configured Organizer input budget."
+            : pending.length
+              ? "The oldest pending input cannot fit the Memory Organizer input budget. Organize MEMORY.MD or increase the configured Organizer input budget."
+              : "The session rollout index exceeds the Memory Organizer input budget. Reduce the rollout limit or increase the input budget."
         checkpoint()
         const applied = Database.immediateTransaction((db) =>
           ProjectMemory.setStatusInTransaction(db, {
