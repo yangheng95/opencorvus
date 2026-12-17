@@ -17,6 +17,7 @@ import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
 import { Session } from "@/session"
+import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
 import { SessionEventLog } from "@/session/event-log"
 import { completedToolExecutionResult } from "@/session/tool-outcome-facts"
 import { setSessionTitleFromFirstUserMessage } from "@/session/first-message-title"
@@ -74,6 +75,7 @@ async function persistUserTurn(input: {
   created: number
   author?: string
   deliveryLane?: "next_turn" | "next_step"
+  pendingDelivery?: boolean
 }) {
   const id = Identifier.ascending("message")
   return Session.persistMessage({
@@ -85,6 +87,7 @@ async function persistUserTurn(input: {
       agent: "coding",
       model: modelRef,
       ...(input.deliveryLane ? { deliveryLane: input.deliveryLane } : {}),
+      ...(input.pendingDelivery ? { pendingDelivery: true } : {}),
       time: { created: input.created },
     },
     parts: [
@@ -340,7 +343,7 @@ describe("Persisted append-only runtime context", () => {
     })
   }
 
-  for (const position of ["source", "anchor", "tail", "folded"] as const) {
+  for (const position of ["source", "anchor", "tail", "folded", "middle", "expired", "sliced", "admitted"] as const) {
     test(`calendar after checkpoint publication with the day change on the ${position} input`, async () => {
       await using project = await memoryProject()
       await Instance.provide({ directory: project.path, fn: async () => {
@@ -355,10 +358,27 @@ describe("Persisted append-only runtime context", () => {
         const anchor = await persistUserTurn({
           sessionID, text: "Start", created: position === "anchor" ? created : session.time.created,
         })
+        const reminder = SessionRuntimeContext.formatCalendarUpdateText(calendar)
+        const admitted = position === "admitted"
+        const earlier = admitted
+          ? await persistUserTurn({ sessionID, text: "Continue", created: session.time.created + 1 })
+          : undefined
         const change = position === "anchor" ? anchor :
-          await persistUserTurn({ sessionID, text: "Change the plan", created })
-        const source = position === "source" ? change :
-          await persistUserTurn({ sessionID, text: "Continue", created: created + 1 })
+          await persistUserTurn({ sessionID, text: "Change the plan", created, pendingDelivery: admitted })
+        if (position === "expired") {
+          for (let i = 0; i < CompactionRetainedUsers.MAX_MESSAGES; i++) {
+            await persistUserTurn({ sessionID, text: `More details ${i}`, created })
+          }
+        }
+        if (position === "sliced") {
+          // Leave room for the user's actual words, but not both the words and the reminder.
+          const { MAX_MESSAGE_CHARS, MAX_TOTAL_CHARS } = CompactionRetainedUsers
+          for (let left = MAX_TOTAL_CHARS - reminder.length; left > 0; left -= MAX_MESSAGE_CHARS) {
+            await persistUserTurn({ sessionID, text: "a".repeat(Math.min(left, MAX_MESSAGE_CHARS)), created })
+          }
+        }
+        const source = earlier ?? (position === "source" ? change :
+          await persistUserTurn({ sessionID, text: "Continue", created: created + 1 }))
         const messageID = Identifier.ascending("message")
         const info: Message.Assistant = {
           id: messageID, sessionID, role: "assistant", author: "compaction", agent: "compaction",
@@ -375,25 +395,38 @@ describe("Persisted append-only runtime context", () => {
           info,
           part: {
             id: Identifier.ascending("part"), sessionID, messageID, type: "compaction", auto: true,
-            anchor_id: position === "anchor" || position === "tail" ? anchor.info.id : undefined,
+            anchor_id: position === "source" || position === "folded" ? undefined : anchor.info.id,
             tail_start_id: position === "tail" ? change.info.id : undefined,
           },
         })
+        if (admitted) {
+          await Session.beginAssistantReplyWithCommit({
+            id: Identifier.ascending("message"), sessionID, role: "assistant", agent: "coding", author: "coding",
+            parentID: change.info.id, acceptedInputMessageIDs: [change.info.id], ...modelRef,
+            time: { created: created + 4 }, path: info.path, cost: 0, tokens: info.tokens,
+          }, () => {}, [SessionRuntimeContext.buildContextPart({
+            sessionID, messageID: change.info.id, kind: "calendar", snapshot: calendar, text: reminder,
+          })])
+        }
         await Database.awaitEffectIdle(30_000)
         Database.close()
 
         const projected = async () => {
           const history = await Message.filterCompacted(MessageStore.stream(sessionID))
+          if (position === "sliced") {
+            expect(history.find(m => m.info.id === change.info.id)?.parts).toMatchObject([
+              { type: "text", text: "Change the plan" },
+            ])
+          }
           const messages = await Message.toModelMessages(history, deepseekModel)
           return JSON.stringify(messages).match(/<current_time_reminder>/g)?.length ?? 0
         }
-        const folded = position === "folded"
+        const folded = position === "folded" || position === "expired" || position === "sliced"
         expect(await projected()).toBe(folded ? 0 : 1)
         const recovered = Database.transaction(db =>
           SessionRuntimeContext.latestActiveCalendarInTransaction(db, sessionID, session.time.created))
         const tool = SessionRuntimeContext.pendingCalendarUpdate(sessionID, day)
-        const next = await persistUserTurn({ sessionID, text: "Next step", created: created + 4 })
-        const reminder = SessionRuntimeContext.formatCalendarUpdateText(calendar)
+        const next = await persistUserTurn({ sessionID, text: "Next step", created: created + 5 })
         expect({
           recovered, tool: tool?.text, parts: next.parts.map(part => part.type === "text" ? part.text : part.type),
           projected: await projected(),

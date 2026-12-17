@@ -1696,6 +1696,35 @@ export namespace Message {
     )
   }
 
+  // A checkpoint cannot replace input delivered after it. Local replies consume
+  // pendingDelivery atomically, so both states need the original message.
+  export function retainedUserInputs(input: {
+    before: readonly WithParts[]
+    after: readonly WithParts[]
+    anchorID?: string
+    cutoffMessageID: string
+    included: Iterable<string>
+  }) {
+    const existing = new Set(input.included)
+    const deliveredAfter = new Set<string>()
+    for (const { info } of input.after) {
+      if (info.role !== "assistant" || info.summary || info.copySources) continue
+      for (const id of acceptedInputMessageIDs(info)) deliveredAfter.add(id)
+    }
+    const originals = input.before.filter(source => {
+      if (source.info.role !== "user" || existing.has(source.info.id)) return false
+      if (!isPendingInput(source) && !deliveredAfter.has(source.info.id)) return false
+      existing.add(source.info.id)
+      return true
+    })
+    return originals.concat(CompactionRetainedUsers.select({
+      chronological: input.before,
+      anchorID: input.anchorID,
+      cutoffMessageID: input.cutoffMessageID,
+      alreadyIncludedIDs: existing,
+    }))
+  }
+
   /** Project newest-first durable input into chronological model history. */
   export async function filterCompacted(stream: AsyncIterable<Message.WithParts> | Iterable<Message.WithParts>) {
     return (await compactedHistory(stream)).messages
@@ -1845,31 +1874,15 @@ export namespace Message {
         )
       }
       const positions = new Map(chronological.map((message, index) => [message.info.id, index]))
-      const existing = new Set(result.map((message) => message.info.id))
-      // An input is still needed verbatim when the checkpoint predates its
-      // delivery. The first tool step consumes pendingDelivery atomically.
       const checkpointPosition = positions.get(marker.info.id)!
-      const deliveredAfter = new Set<string>()
-      const originals: WithParts[] = []
-      for (let i = checkpointPosition + 1; i < chronological.length; i++) {
-        const { info } = chronological[i]!
-        if (info.role !== "assistant" || info.summary || info.copySources) continue
-        for (const id of acceptedInputMessageIDs(info)) deliveredAfter.add(id)
-      }
-      for (let i = 0; i < checkpointPosition; i++) {
-        const source = chronological[i]!
-        if (source.info.role !== "user" || existing.has(source.info.id)) continue
-        if (!isPendingInput(source) && !deliveredAfter.has(source.info.id)) continue
-        originals.push(source)
-        existing.add(source.info.id)
-      }
-      const selected = CompactionRetainedUsers.select({
-        chronological,
+      const retained = retainedUserInputs({
+        before: chronological.slice(0, checkpointPosition),
+        after: chronological.slice(checkpointPosition + 1),
         anchorID: part?.anchor_id,
         cutoffMessageID: marker.info.role === "assistant" ? marker.info.parentID : marker.info.id,
-        alreadyIncludedIDs: existing,
+        included: result.map(message => message.info.id),
       })
-      for (const source of [...originals, ...selected]) {
+      for (const source of retained) {
         const sourcePosition = positions.get(source.info.id)!
         const summaryPosition = result.findIndex((message) => message.info.id === marker.info.id)
         const next = result.findIndex(

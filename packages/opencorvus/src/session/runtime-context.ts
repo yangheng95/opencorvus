@@ -11,7 +11,8 @@ import { ProjectMemory } from "@/memory/project-memory"
 import { Database, and, desc, eq, or, sql } from "@/storage/db"
 import { CompactionHandoff } from "./compaction-handoff"
 import { SessionEventLog, type SessionEventRecord } from "./event-log"
-import type { Message } from "./message"
+import { Message } from "./message"
+import { MessageStore } from "./message-store"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { readSubagentReport } from "./tool-output-authority"
 import { RUNTIME_CONTEXT_UPDATES_METADATA_KEY } from "./tool-result-normalization"
@@ -359,15 +360,18 @@ export namespace SessionRuntimeContext {
     // Match compactedHistory: a summary is a boundary only when its marker
     // and the earlier user input it covers are both in this Session.
     const source = alias(MessageTable, "source")
-    const tail = alias(MessageTable, "tail")
+    const anchor = alias(MessageTable, "anchor")
+    const tailRow = alias(MessageTable, "tail")
     const latestSummary = db.select({
       id: MessageTable.id,
       timeCreated: MessageTable.time_created,
       data: MessageTable.data,
       sourceID: source.id,
-      anchorID: sql<unknown>`json_extract(${PartTable.data}, '$.anchor_id')`,
-      tailID: tail.id,
-      tailTime: tail.time_created,
+      sourceTime: source.time_created,
+      anchorID: anchor.id,
+      anchorTime: anchor.time_created,
+      tailID: tailRow.id,
+      tailTime: tailRow.time_created,
     }).from(MessageTable)
       .crossJoin(PartTable)
       .innerJoin(source, and(
@@ -376,10 +380,16 @@ export namespace SessionRuntimeContext {
         sql`json_extract(${source.data}, '$.role') = 'user'`,
         sql`(${source.time_created}, ${source.id}) < (${MessageTable.time_created}, ${MessageTable.id})`,
       ))
-      .leftJoin(tail, and(
-        eq(tail.id, sql`json_extract(${PartTable.data}, '$.tail_start_id')`),
-        eq(tail.session_id, MessageTable.session_id),
-        sql`(${tail.time_created}, ${tail.id}) < (${MessageTable.time_created}, ${MessageTable.id})`,
+      .leftJoin(anchor, and(
+        eq(anchor.id, sql`json_extract(${PartTable.data}, '$.anchor_id')`),
+        eq(anchor.session_id, MessageTable.session_id),
+        sql`json_extract(${anchor.data}, '$.role') = 'user'`,
+        sql`(${anchor.time_created}, ${anchor.id}) <= (${source.time_created}, ${source.id})`,
+      ))
+      .leftJoin(tailRow, and(
+        eq(tailRow.id, sql`json_extract(${PartTable.data}, '$.tail_start_id')`),
+        eq(tailRow.session_id, MessageTable.session_id),
+        sql`(${tailRow.time_created}, ${tailRow.id}) < (${MessageTable.time_created}, ${MessageTable.id})`,
       ))
       .where(and(
         eq(MessageTable.session_id, sessionID),
@@ -393,14 +403,35 @@ export namespace SessionRuntimeContext {
       .find(({ data }) => CompactionHandoff.isValidSummaryMessage({ ...data, summary: data.summary === true }))
     if (!latestSummary) return undefined
 
-    // The source and original anchor survive even when there is no continuous tail.
-    const { sourceID, anchorID, tailID, tailTime, id, timeCreated } = latestSummary
+    const { sourceID, sourceTime, anchorID, anchorTime, tailID, tailTime, id, timeCreated } = latestSummary
     const position = sql`(${MessageTable.time_created}, ${MessageTable.id})`
-    return or(
-      eq(MessageTable.id, sourceID),
-      typeof anchorID === "string" ? and(eq(MessageTable.id, anchorID), sql`json_extract(${MessageTable.data}, '$.role') = 'user'`) : undefined,
-      tailID ? sql`${position} >= (${tailTime}, ${tailID})` : sql`${position} > (${timeCreated}, ${id})`,
-    )
+    const tail = tailID
+      ? sql`${position} >= (${tailTime}, ${tailID})`
+      : MessageStore.afterPosition(latestSummary)
+    const whole = or(eq(MessageTable.id, sourceID), anchorID ? eq(MessageTable.id, anchorID) : undefined, tail)!
+    const users = anchorID
+      ? sql`${position} >= (${anchorTime}, ${anchorID})`
+      : tailID
+        ? sql`(${position} >= (${tailTime}, ${tailID}) OR (${tailTime}, ${tailID}) >= (${sourceTime}, ${sourceID}))`
+        : sql`${position} >= (${sourceTime}, ${sourceID})`
+
+    // Only a calendar outside the intact inputs needs the bounded user projection.
+    // Keep assistant tool bodies out of this read, including on the first step after restart.
+    function retainedParts() {
+      const before = MessageStore.matching({
+        sessionID,
+        condition: and(users, sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+          or(eq(MessageTable.id, sourceID), sql`NOT ${whole}`))!,
+      })
+      const after = MessageStore.matching({
+        sessionID, partIDs: [],
+        condition: and(MessageStore.afterPosition({ id, timeCreated }), sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`)!,
+      })
+      return new Set(Message.retainedUserInputs({
+        before, after, cutoffMessageID: sourceID, included: [sourceID],
+      }).flatMap(message => message.parts.map(part => part.id)))
+    }
+    return { whole, users, tail, retainedParts }
   }
 
   /**
@@ -412,19 +443,17 @@ export namespace SessionRuntimeContext {
     sessionID: string,
     sessionCreatedAt: number,
   ): string {
-    const active = and(
-      eq(MessageTable.session_id, sessionID),
-      activeCompactionWindowInTransaction(db, sessionID),
-    )
+    const window = activeCompactionWindowInTransaction(db, sessionID)
+    const session = eq(MessageTable.session_id, sessionID)
     // Match MessageStore's timeline. A tool's position belongs to its request,
     // not the independently identified outcome or the time the tool finished.
     // CROSS JOIN keeps the session index first instead of scanning all text parts.
-    const updates = db.all<{ entry: string }>(sql`
+    const updates = db.all<{ entry: string; part_key: string; whole: number }>(sql`
       SELECT ${MessageTable.time_created} AS message_time, ${MessageTable.id} AS message_key,
              ${PartTable.time_created} AS part_time, ${PartTable.id} AS part_key,
-             json_extract(${PartTable.data}, '$.metadata.runtime_context') AS entry
+             json_extract(${PartTable.data}, '$.metadata.runtime_context') AS entry, ${window?.whole ?? sql`1`} AS whole
       FROM ${MessageTable} CROSS JOIN ${PartTable} ON ${PartTable.message_id} = ${MessageTable.id}
-      WHERE ${active} AND json_extract(${MessageTable.data}, '$.role') = 'user'
+      WHERE ${and(session, window?.users)} AND json_extract(${MessageTable.data}, '$.role') = 'user'
         AND json_extract(${MessageTable.data}, '$.pendingDelivery') IS NOT 1
         AND json_extract(${PartTable.data}, '$.metadata.runtime_context.kind') = 'calendar'
         AND json_extract(${PartTable.data}, '$.type') = 'text'
@@ -434,15 +463,20 @@ export namespace SessionRuntimeContext {
       UNION ALL
       SELECT ${MessageTable.time_created}, ${MessageTable.id},
              ${ToolPartRequestTable.time_created}, ${ToolPartRequestTable.id},
-             json_extract(${ToolPartOutcomeTable.data}, '$.metadata.runtime_context')
+             json_extract(${ToolPartOutcomeTable.data}, '$.metadata.runtime_context'), 1
       FROM ${MessageTable} JOIN ${ToolPartRequestTable} ON ${ToolPartRequestTable.message_id} = ${MessageTable.id}
       JOIN ${ToolPartOutcomeTable} ON ${ToolPartOutcomeTable.request_part_id} = ${ToolPartRequestTable.id}
-      WHERE ${active} AND json_extract(${MessageTable.data}, '$.role') = 'assistant'
+      WHERE ${and(session, window?.tail)} AND json_extract(${MessageTable.data}, '$.role') = 'assistant'
         AND json_extract(${ToolPartOutcomeTable.data}, '$.metadata.runtime_context.kind') = 'calendar'
         AND json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'
       ORDER BY message_time DESC, message_key DESC, part_time DESC, part_key DESC
     `)
-    for (const { entry } of updates) {
+    let retained: Set<string> | undefined
+    for (const { entry, part_key, whole } of updates) {
+      if (window && !whole) {
+        retained ??= window.retainedParts()
+        if (!retained.has(part_key)) continue
+      }
       const parsed = RuntimeContextMetadataSchema.safeParse(JSON.parse(entry))
       if (parsed.success) return parsed.data.snapshot
     }
