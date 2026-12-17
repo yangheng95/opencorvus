@@ -10,11 +10,11 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
-async function runImport(directory: string, file: string) {
+async function runSnapshot(directory: string, command: "import" | "export", target: string) {
   const child = Bun.spawn([
     process.execPath, "run", "--no-env-file",
     `--tsconfig-override=${path.resolve(import.meta.dir, "../../tsconfig.json")}`,
-    path.resolve(import.meta.dir, "../../src/index.ts"), "import", file,
+    path.resolve(import.meta.dir, "../../src/index.ts"), command, target,
   ], { cwd: directory, env: currentTestChildEnvironment(), stdin: "ignore", stdout: "pipe", stderr: "pipe" })
   const [exit, stdout, stderr] = await Promise.all([
     child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
@@ -40,7 +40,7 @@ test("a snapshot keeps distinct messages and diagnoses a repeated identity befor
   const load = async (secondID: string) => {
     const messages = [first, message(secondID, "East 42", info.time.created + 1)]
     await writeFile(file, JSON.stringify({ info, messages }))
-    return runImport(project.path, file)
+    return runSnapshot(project.path, "import", file)
   }
   const rejected = await load(first.info.id)
   expect(rejected.exit, rejected.stderr || rejected.stdout).toBe(1)
@@ -49,20 +49,47 @@ test("a snapshot keeps distinct messages and diagnoses a repeated identity befor
   const accepted = await load(secondID)
   expect(accepted, accepted.stderr).toMatchObject({ exit: 0, stdout: `Imported session: ${info.id}` })
   Database.close()
-  expect(await Session.messages({ sessionID: info.id })).toMatchObject([
+  const messages = await Session.messages({ sessionID: info.id })
+  expect(messages).toMatchObject([
     { info: { id: first.info.id }, parts: [{ text: "West 41" }] },
     { info: { id: secondID }, parts: [{ text: "East 42" }] },
   ])
+  const exported = await runSnapshot(project.path, "export", info.id)
+  expect(exported.exit, exported.stderr).toBe(0)
+  expect(JSON.parse(exported.stdout)).toEqual(JSON.parse(JSON.stringify({ info, messages })))
+}, 120_000)
+
+test("session export distinguishes an invalid identifier from an unavailable session", async () => {
+  await using project = await memoryProject()
+  const invalid = await runSnapshot(project.path, "export", "invalid")
+  expect(invalid.exit).toBe(1)
+  expect(invalid.stderr).toContain("Invalid canonical session identifier")
+  const id = Identifier.ascending("session")
+  const missing = await runSnapshot(project.path, "export", id)
+  expect(missing.exit).toBe(1)
+  expect(missing.stderr).toContain(`Session not found: ${id}`)
+}, 120_000)
+
+test("session export resolves the requested identity in the active project", async () => {
+  await using owner = await memoryProject("export-owner")
+  await using peer = await memoryProject("export-peer")
+  const session = await Instance.provide({
+    directory: owner.path,
+    fn: () => Session.create({ kind: "assistant", title: "Inspection" }),
+  })
+  const result = await runSnapshot(peer.path, "export", session.id)
+  expect(result.exit, result.stderr).toBe(1)
+  expect(result.stderr).toContain(`Session not found: ${session.id}`)
 }, 120_000)
 
 test("session import reports the file that is missing or malformed", async () => {
   await using project = await memoryProject()
   const file = path.join(project.path, "bad.json")
-  const missing = await runImport(project.path, file)
+  const missing = await runSnapshot(project.path, "import", file)
   expect(missing.exit).toBe(1)
   expect(missing.stderr).toContain(`Import file not found: ${file}`)
   await writeFile(file, "{")
-  const malformed = await runImport(project.path, file)
+  const malformed = await runSnapshot(project.path, "import", file)
   expect(malformed.exit).toBe(1)
   expect(malformed.stderr).toContain(`Import file is not valid JSON: ${file}`)
 }, 120_000)

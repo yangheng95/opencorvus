@@ -1,5 +1,8 @@
 import type { Argv } from "yargs"
 import { Session } from "../../session"
+import { getActiveProjectSession } from "../../server/active-project-session"
+import { NotFoundError } from "../../storage/db"
+import { ZodError } from "zod"
 import { cmd } from "./cmd"
 import { bootstrap } from "../bootstrap"
 import { UI } from "../ui"
@@ -18,7 +21,6 @@ export const ExportCommand = cmd({
   handler: async (args) => {
     await bootstrap(process.cwd(), async () => {
       let sessionID = args.sessionID
-      process.stderr.write(`Exporting session: ${sessionID ?? "latest"}\n`)
 
       if (!sessionID) {
         UI.empty()
@@ -26,10 +28,7 @@ export const ExportCommand = cmd({
           output: process.stderr,
         })
 
-        const sessions: Session.Info[] = []
-        for await (const session of Session.list()) {
-          sessions.push(session)
-        }
+        const sessions = [...Session.list()]
 
         if (sessions.length === 0) {
           prompts.log.error("No sessions found", {
@@ -40,8 +39,6 @@ export const ExportCommand = cmd({
           })
           return
         }
-
-        sessions.sort((a, b) => b.time.updated - a.time.updated)
 
         const selectedSession = await prompts.autocomplete({
           message: "Select session to export",
@@ -65,24 +62,19 @@ export const ExportCommand = cmd({
         })
       }
 
+      process.stderr.write(`Exporting session: ${sessionID}${EOL}`)
+      let info: Session.Info
       try {
-        const sessionInfo = await Session.get(sessionID!)
-        const messages = await Session.messages({ sessionID: sessionID! })
-
-        const exportData = {
-          info: sessionInfo,
-          messages: messages.map((msg) => ({
-            info: msg.info,
-            parts: msg.parts,
-          })),
-        }
-
-        process.stdout.write(JSON.stringify(exportData, null, 2))
-        process.stdout.write(EOL)
+        info = await getActiveProjectSession(sessionID)
       } catch (error) {
-        UI.error(`Session not found: ${sessionID!}`)
-        process.exit(1)
+        if (NotFoundError.isInstance(error)) UI.error(error.data.message)
+        else if (error instanceof ZodError) UI.error(error.issues.map((issue) => issue.message).join(EOL))
+        else throw error
+        process.exitCode = 1
+        return
       }
+      const messages = await Session.messages({ sessionID })
+      process.stdout.write(JSON.stringify({ info, messages }, null, 2) + EOL)
     })
   },
 })
