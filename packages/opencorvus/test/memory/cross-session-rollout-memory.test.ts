@@ -422,6 +422,56 @@ describe("Codex V2 progressive cross-session memory", () => {
     }
   }, 90_000)
 
+  test.each([
+    ["summary", JSON.stringify({
+      title: "Delayed review", slug: "late-review", outcome: "completed",
+      handoffSummary: "Delayed publication", rolloutSummary: "Late results",
+      globalPreferenceSignals: ["Prefer delayed responses"],
+    })],
+    ["noop", JSON.stringify({ noop: true })],
+    ["error", "invalid extraction"],
+  ] as const)("a late %s yields the existing handoff to a fresh extraction", async (_, response) => {
+    await using project = await memoryProject()
+    const reply = Promise.withResolvers<string>()
+    let count = 0
+    const provider = startControlledStreamingProvider({
+      memoryReply: () => ++count === 1 ? reply.promise : JSON.stringify({ noop: true }),
+    })
+    try {
+      await configurePermissionProject(project.path, { providerID: "rollout-expiry", modelID: "session-prompt-owner-model" }, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const sessionID = await reviewSession("assistant", true)
+          const run = () => SessionRolloutMemory.extractEligibleForProject({ sessionID, minIdleMs: 0 })
+          const late = run()
+          try {
+            await waitFor(() => provider.requests.length === 1, "Expected an in-flight extraction", 30_000)
+            const table = MemoryRolloutSummaryTable
+            Database.immediateTransaction(db => db.update(table).set({ lease_expires_at: Date.now() })
+              .where(eq(table.session_id, sessionID)).run())
+          } finally {
+            reply.resolve(response)
+          }
+          const settled = await late
+          await Database.awaitEffectIdle(10_000)
+          Database.close()
+          const retained = SessionRolloutMemory.read(Instance.project.id, { sessionID })
+          const retry = await run()
+          expect({ settled, retained, retry }).toMatchObject({
+            settled: { claimed: 1, ready: 0, noop: 0, failed: 0, hasGlobalSignals: false },
+            retained: { sessionID, sourceUpdatedAt: 1, usageCount: 3, content: "已完成交接复核" },
+            retry: { claimed: 1, noop: 1 },
+          })
+          expect(provider.requests.map(r => r.kind)).toEqual(["memory", "memory"])
+        },
+      })
+    } finally {
+      reply.resolve(response)
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
   test("reads a full page of ranked handoffs and indexed evidence in one statement", async () => {
     await using project = await memoryProject()
     await Instance.provide({

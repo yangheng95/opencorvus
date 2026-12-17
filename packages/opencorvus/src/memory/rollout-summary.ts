@@ -2,15 +2,14 @@ import { randomUUID } from "node:crypto"
 import z from "zod"
 import type { ModelMessage } from "ai"
 import { Config } from "@/config/config"
-import { EngineTaskTable } from "@/engine/engine.sql"
 import { Instance } from "@/project/instance"
 import type { Provider } from "@/provider/provider"
 import type { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
-import { MessageTable, SessionPromptOwnerTable, SessionTable } from "@/session/session.sql"
-import { Database, and, asc, desc, eq, lt, or, sql } from "@/storage/db"
+import { MessageTable, SessionPromptOwnerTable } from "@/session/session.sql"
+import { Database, and, asc, desc, eq, gt, or, sql } from "@/storage/db"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Log } from "@/util/log"
 import { mapBounded } from "@/util/queue"
@@ -933,26 +932,33 @@ export namespace SessionRolloutMemory {
     leaseID: string,
     abort?: AbortSignal,
   ): Promise<{ outcome: "ready" | "noop" | "failed" | "skipped"; hasGlobalSignals: boolean }> {
-    const failLease = (reason: string) => {
-      const now = Date.now()
-      Database.immediateTransaction((db) => {
-        const current = db
-          .select()
-          .from(MemoryRolloutSummaryTable)
-          .where(eq(MemoryRolloutSummaryTable.session_id, candidate.sessionID))
-          .get()
-        if (!current || current.lease_id !== leaseID) return
-        db.update(MemoryRolloutSummaryTable)
+    const table = MemoryRolloutSummaryTable
+    const owned = and(
+      eq(table.project_id, candidate.projectID),
+      eq(table.session_id, candidate.sessionID),
+      eq(table.lease_id, leaseID),
+    )
+    const active = (now: number) => and(owned, gt(table.lease_expires_at, now), sessionNotDeletedSql(table.session_id))
+    const released = { lease_id: null, lease_expires_at: null }
+    const release = () => Database.immediateTransaction(db => db.update(table).set(released).where(owned).run())
+
+    function finishWithoutSummary(error?: string) {
+      const outcome = error === undefined ? "noop" : "failed"
+      const committed = Database.immediateTransaction(db => {
+        const now = Date.now()
+        return db.update(table)
           .set({
-            lease_id: null,
-            lease_expires_at: null,
-            last_error: sanitizeMemoryText(reason).slice(0, 800),
-            retry_after: now + EXTRACTION_RETRY_DELAY_MS,
-            extraction_status: current.extraction_status === "ready" ? "ready" : "failed",
+            ...released,
+            last_error: error === undefined ? null : sliceUtf16(sanitizeMemoryText(error), 0, 800),
+            retry_after: error === undefined ? null : now + EXTRACTION_RETRY_DELAY_MS,
+            source_updated_at: error === undefined ? candidate.latestActivityAt : undefined,
+            extraction_status: sql`CASE WHEN ${table.extraction_status} = 'ready' THEN 'ready' ELSE ${outcome} END`,
           })
-          .where(eq(MemoryRolloutSummaryTable.session_id, candidate.sessionID))
-          .run()
+          .where(active(now))
+          .returning({ id: table.session_id })
+          .get()
       })
+      return { outcome: committed ? outcome : "skipped", hasGlobalSignals: false } as const
     }
 
     try {
@@ -977,17 +983,7 @@ export namespace SessionRolloutMemory {
       const scope = candidate.taskID ? { taskID: candidate.taskID } : { sessionID: candidate.sessionID }
       const config = await EffectiveConfig.effective(scope)
       if (config.experimental?.memory?.enabled === false || config.experimental?.memory?.rollout_extraction === false) {
-        Database.immediateTransaction((db) => {
-          db.update(MemoryRolloutSummaryTable)
-            .set({ lease_id: null, lease_expires_at: null })
-            .where(
-              and(
-                eq(MemoryRolloutSummaryTable.session_id, candidate.sessionID),
-                eq(MemoryRolloutSummaryTable.lease_id, leaseID),
-              ),
-            )
-            .run()
-        })
+        release()
         return { outcome: "skipped", hasGlobalSignals: false }
       }
 
@@ -1007,26 +1003,7 @@ export namespace SessionRolloutMemory {
       })
 
       if (serialized.userTurnCount === 0 || serialized.completedAssistantCount === 0 || !serialized.rendered) {
-        const now = Date.now()
-        Database.immediateTransaction((db) => {
-          const current = db
-            .select()
-            .from(MemoryRolloutSummaryTable)
-            .where(eq(MemoryRolloutSummaryTable.session_id, candidate.sessionID))
-            .get()
-          if (!current || current.lease_id !== leaseID) return
-          db.update(MemoryRolloutSummaryTable)
-            .set({
-              lease_id: null,
-              lease_expires_at: null,
-              source_updated_at: candidate.latestActivityAt,
-              extraction_status: current.extraction_status === "ready" ? "ready" : "noop",
-              time_updated: now,
-            })
-            .where(eq(MemoryRolloutSummaryTable.session_id, candidate.sessionID))
-            .run()
-        })
-        return { outcome: "noop", hasGlobalSignals: false }
+        return finishWithoutSummary()
       }
 
       const promptMessages: ModelMessage[] = [
@@ -1060,31 +1037,7 @@ export namespace SessionRolloutMemory {
       abort?.throwIfAborted()
 
       const decision = parseExtractionDecision(rawResponse)
-      const now = Date.now()
-
-      if (decision.noop === true) {
-        Database.immediateTransaction((db) => {
-          const current = db
-            .select()
-            .from(MemoryRolloutSummaryTable)
-            .where(eq(MemoryRolloutSummaryTable.session_id, candidate.sessionID))
-            .get()
-          if (!current || current.lease_id !== leaseID) return
-          db.update(MemoryRolloutSummaryTable)
-            .set({
-              lease_id: null,
-              lease_expires_at: null,
-              last_error: null,
-              retry_after: null,
-              source_updated_at: candidate.latestActivityAt,
-              extraction_status: current.extraction_status === "ready" ? "ready" : "noop",
-              time_updated: now,
-            })
-            .where(eq(MemoryRolloutSummaryTable.session_id, candidate.sessionID))
-            .run()
-        })
-        return { outcome: "noop", hasGlobalSignals: false }
-      }
+      if (decision.noop) return finishWithoutSummary()
 
       const slug = normalizeSlug(decision.slug, decision.title || candidate.title)
       const safeTitle = sanitizeMemoryText(decision.title).replace(/[\r\n\t]+/g, " ").trim() || candidate.title
@@ -1097,15 +1050,11 @@ export namespace SessionRolloutMemory {
       ]
       const tokenCount = Token.estimate(`${safeTitle}\n${safeHandoff}\n${safeSummary}`)
 
-      const committed = Database.immediateTransaction((db) => {
-        const current = db
-          .select()
-          .from(MemoryRolloutSummaryTable)
-          .where(eq(MemoryRolloutSummaryTable.session_id, candidate.sessionID))
-          .get()
-        if (!current || current.lease_id !== leaseID) return false
-        db.update(MemoryRolloutSummaryTable)
+      const committed = Database.immediateTransaction(db => {
+        const now = Date.now()
+        const updated = db.update(table)
           .set({
+            ...released,
             directory: candidate.directory,
             slug,
             title: safeTitle,
@@ -1120,12 +1069,12 @@ export namespace SessionRolloutMemory {
             extraction_status: "ready",
             last_error: null,
             retry_after: null,
-            lease_id: null,
-            lease_expires_at: null,
             time_updated: now,
           })
-          .where(eq(MemoryRolloutSummaryTable.session_id, candidate.sessionID))
-          .run()
+          .where(active(now))
+          .returning({ id: table.session_id })
+          .get()
+        if (!updated) return false
         syncFtsInTransaction(db, {
           sessionID: candidate.sessionID,
           projectID: candidate.projectID,
@@ -1152,27 +1101,17 @@ export namespace SessionRolloutMemory {
       return { outcome: "ready", hasGlobalSignals: safeGlobalSignals.length > 0 }
     } catch (error) {
       if (abort?.aborted) {
-        Database.immediateTransaction((db) => {
-          db.update(MemoryRolloutSummaryTable)
-            .set({ lease_id: null, lease_expires_at: null })
-            .where(
-              and(
-                eq(MemoryRolloutSummaryTable.session_id, candidate.sessionID),
-                eq(MemoryRolloutSummaryTable.lease_id, leaseID),
-              ),
-            )
-            .run()
-        })
+        release()
         throw error
       }
       const message = error instanceof Error ? error.message : String(error)
-      log.warn("session rollout extraction failed", {
+      const result = finishWithoutSummary(message)
+      if (result.outcome === "failed") log.warn("session rollout extraction failed", {
         projectID: candidate.projectID,
         sessionID: candidate.sessionID,
         error: message,
       })
-      failLease(message)
-      return { outcome: "failed", hasGlobalSignals: false }
+      return result
     }
   }
 
