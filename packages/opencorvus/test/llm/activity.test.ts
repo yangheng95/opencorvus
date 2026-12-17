@@ -12,6 +12,8 @@ import { abortableIterable } from "@/util/stream-activity"
 import { ProviderAuthRequiredError } from "@/provider/auth-required-error"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { Message } from "@/session/message"
+import { SessionStatus } from "@/session/status"
+import { Identifier } from "@/id/id"
 
 const policy = {
   ...DefaultLLMActivityPolicy,
@@ -31,6 +33,38 @@ function waitForAbort(signal: AbortSignal): Promise<never> {
 }
 
 describe("LLM semantic activity", () => {
+  test.each(["publish", "active", "release"] as const)("the Session monitor reaches the current model attempt during %s", async phase => {
+    const sessionID = Identifier.ascending("session")
+    const stop = new Error("Stop this Session request")
+    const events: LLMActivityEvent[] = []
+    let transport!: AbortSignal
+    const result = await withLLMActivity(
+      { sessionID, provider: "test", model: "stream" },
+      { ...policy, idleMs: 5_000, totalMs: 10_000 },
+      new AbortController().signal,
+      async run => {
+        transport = run.signal
+        run.bump("first-byte")
+        if (phase === "active") SessionStatus.abortActivityMonitor(sessionID, stop)
+        if (phase === "release") SessionStatus.release(sessionID)
+        return "ended"
+      },
+      event => events.push(event),
+      {
+        publishActivityMonitor(monitor) {
+          const unregister = SessionStatus.registerActivityMonitor(sessionID, monitor)
+          if (phase === "publish") SessionStatus.abortActivityMonitor(sessionID, stop)
+          return unregister
+        },
+      },
+    ).catch(error => error)
+    if (phase === "release") expect(transport.reason).toMatchObject({ name: "AbortError", message: "session deleted" })
+    else expect(transport.reason).toBe(stop)
+    expect(result).toMatchObject({ name: "LLMActivityAbortedError", cls: "external_abort" })
+    expect(result.cause).toBe(transport.reason)
+    expect(events.filter(event => event.type === "terminal")).toMatchObject([{ outcome: "aborted", attempts: 1 }])
+  })
+
   test.each(["return", "replace"] as const)("a stalled transport that chooses to %s preserves the activity timeout", async exit => {
     const events: LLMActivityEvent[] = []
     let deadline: unknown

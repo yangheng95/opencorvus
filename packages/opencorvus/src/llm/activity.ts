@@ -549,7 +549,7 @@ export function activityTimeout(error: unknown) {
 export async function withLLMActivity<T>(
   ctx: LLMActivityContext,
   policy: LLMActivityPolicy,
-  external: AbortSignal,
+  caller: AbortSignal,
   attemptFn: (run: LLMActivityRun) => Promise<T>,
   sink: (event: LLMActivityEvent) => void,
   options: LLMActivityOptions = {},
@@ -613,6 +613,9 @@ export async function withLLMActivity<T>(
   // `run.pause()` marks periods where the provider stream is waiting for a
   // tool/sub-agent and no LLM inactivity has occurred; those periods do not
   // consume totalMs. Retry backoff is not a pause and remains counted.
+  // A Session stop owns the whole activity. Idle expiry owns one attempt.
+  const monitorStop = new AbortController()
+  const external = AbortSignal.any([caller, monitorStop.signal])
   const totalCtrl = new AbortController()
   const lifetime = AbortSignal.any([external, totalCtrl.signal])
   const expire = () => totalCtrl.abort(makeAbortReason("total_timeout", `LLMActivity total deadline ${policy.totalMs}ms exceeded`))
@@ -681,12 +684,7 @@ export async function withLLMActivity<T>(
       let firstByteSeen = false
       let replayUnsafe = false
 
-      // Held in a 1-element holder so TypeScript narrowing inside the inner
-      // closures (bump/pause/resume) doesn't collapse the type to null after
-      // the synchronous initialiser. With `let idleMonitor: T | null = null`
-      // the compiler narrows `idleMonitor` to `never` when it sees `idleMonitor?.x`
-      // because no in-scope assignment widens it back.
-      const idleHolder: { monitor: StreamActivityMonitor | null } = { monitor: null }
+      let idleMonitor: StreamActivityMonitor | undefined
       let unregisterActivityMonitor: (() => void) | undefined
       const idleCtrl = new AbortController()
       let lastHeartbeat: { kind: HeartbeatKind; ts: number } | undefined
@@ -695,34 +693,31 @@ export async function withLLMActivity<T>(
       const composed = AbortSignal.any([lifetime, firstByteCtrl.signal, idleCtrl.signal])
 
       const startIdleMonitor = () => {
-        if (idleHolder.monitor) return
+        if (idleMonitor) return
         const monitor = withStreamActivity({
           idleMs: policy.idleMs,
           maxPauseMs: policy.maxPauseMs,
           label: `act:${id}`,
           describePause: () => Array.from(pauseOwners).join(", "),
         })
-        idleHolder.monitor = monitor
+        idleMonitor = monitor
         for (const _owner of pauseOwners) monitor.pause()
         for (const hold of executionHolds.values()) hold.release = monitor.holdPauseUntil(hold.deadlineAt)
-        unregisterActivityMonitor = options.publishActivityMonitor?.(monitor)
         monitor.signal.addEventListener("abort", () => {
-          if (monitor.timedOut() && !idleCtrl.signal.aborted) {
-            const reason = makeAbortReason(
-              "idle",
-              monitor.signal.reason instanceof Error ? monitor.signal.reason.message : String(monitor.signal.reason),
-            )
-            Object.defineProperty(reason, "cause", { value: monitor.signal.reason })
-            idleCtrl.abort(reason)
-          }
-        })
+          const cause = monitor.signal.reason
+          if (!monitor.timedOut()) return monitorStop.abort(cause)
+          const reason = makeAbortReason("idle", cause instanceof Error ? cause.message : String(cause))
+          Object.defineProperty(reason, "cause", { value: cause })
+          idleCtrl.abort(reason)
+        }, { once: true })
+        unregisterActivityMonitor = options.publishActivityMonitor?.(monitor)
       }
       const disposeIdleMonitor = () => {
         unregisterActivityMonitor?.()
         unregisterActivityMonitor = undefined
-        idleHolder.monitor?.dispose()
+        idleMonitor?.dispose()
         executionHolds.clear()
-        idleHolder.monitor = null
+        idleMonitor = undefined
       }
 
       const run: LLMActivityRun = {
@@ -746,7 +741,7 @@ export async function withLLMActivity<T>(
             // explicitly bumped "first-byte" (in which case we already did).
             if (kind === "first-byte") return
           }
-          idleHolder.monitor?.observe()
+          idleMonitor?.observe()
           const ts = Date.now()
           lastHeartbeat = { kind, ts }
           sink({ type: "heartbeat", id, ts, kind })
@@ -754,13 +749,13 @@ export async function withLLMActivity<T>(
         pause: (owner: string) => {
           if (terminalEmitted) return
           if (!beginPause(owner)) return
-          idleHolder.monitor?.pause()
+          idleMonitor?.pause()
           sink({ type: "paused", id, ts: Date.now(), reason: owner })
         },
         resume: (owner: string) => {
           if (terminalEmitted) return
           if (!endPause(owner)) return
-          idleHolder.monitor?.resume()
+          idleMonitor?.resume()
           sink({ type: "resumed", id, ts: Date.now(), reason: owner })
         },
         holdPauseUntil: (deadlineAt) => {
@@ -768,7 +763,7 @@ export async function withLLMActivity<T>(
             throw new Error("Execution handoff requires a finite deadline")
           if (terminalEmitted) return { [Symbol.dispose]() {} }
           const owner = Symbol("execution-deadline")
-          executionHolds.set(owner, { deadlineAt, release: idleHolder.monitor?.holdPauseUntil(deadlineAt) })
+          executionHolds.set(owner, { deadlineAt, release: idleMonitor?.holdPauseUntil(deadlineAt) })
           return {
             [Symbol.dispose]() {
               executionHolds.get(owner)?.release?.[Symbol.dispose]()
