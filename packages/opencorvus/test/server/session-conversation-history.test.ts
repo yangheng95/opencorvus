@@ -54,6 +54,13 @@ describe("session conversation history", () => {
     await Instance.disposeAll()
     Database.close()
     const headers = { "x-opencorvus-directory": project.path }
+    for (const limit of [1, 50, 51]) {
+      const response = await Server.App().request(`/session/${sessionID}/message?limit=${limit}`, { headers })
+      expect(response.status).toBe(200)
+      const messages = await response.json()
+      expect(messages.map((row: { info: { id: string } }) => row.info.id)).toEqual(ids.slice(-limit))
+      expect(messages.at(-1).parts).toMatchObject([{ type: "text", text: ids.at(-1) }])
+    }
     const url = `/session/${sessionID}/conversation`
     const tail = await Server.App().request(`${url}?tail_limit=1`, { headers })
     expect(tail.status).toBe(200)

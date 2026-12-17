@@ -1592,16 +1592,13 @@ export namespace Session {
   export const messages = fn(
     z.object({
       sessionID: Identifier.schema("session"),
-      limit: z.number().optional(),
+      limit: z.number().int().positive().optional(),
     }),
-    async (input) => {
-      const result = [] as Message.WithParts[]
-      for await (const msg of MessageStore.stream(input.sessionID)) {
-        if (input.limit && result.length >= input.limit) break
-        result.push(msg)
-      }
-      result.reverse()
-      return SessionObservationMicroCompactor.projectLatchedReceipts(input.sessionID, result)
+    async ({ sessionID, limit }) => {
+      const messages = limit === undefined
+        ? (await Array.fromAsync(MessageStore.stream(sessionID))).reverse()
+        : await MessageStore.latestAcrossSessions({ sessionIDs: [sessionID], limit })
+      return SessionObservationMicroCompactor.projectLatchedReceipts(sessionID, messages)
     },
   )
 
