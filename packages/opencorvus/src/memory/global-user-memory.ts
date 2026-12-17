@@ -464,42 +464,56 @@ export namespace GlobalUserMemory {
       }
     })
 
-    if (!diff.hasChanges) {
-      return { status: "idle", revision: snapshot.revision }
-    }
+    if (!diff.hasChanges && snapshot.status === "idle") return { status: snapshot.status, revision: snapshot.revision }
 
     const leaseID = randomUUID()
-    const now = Date.now()
-    const claimed = Database.immediateTransaction((db) => {
-      const envelope = ensureEnvelopeInTransaction(db)
-      if (envelope.revision !== snapshot.revision) return false
-      if (envelope.organizerLease && envelope.organizerLease.expiresAt > now) return false
+    const occupied = Database.immediateTransaction(db => {
+      const current = ensureEnvelopeInTransaction(db)
+      const now = Date.now()
+      if (current.revision !== snapshot.revision || (current.organizerLease && current.organizerLease.expiresAt > now)) {
+        return { status: current.status, revision: current.revision }
+      }
+      if (!diff.hasChanges) {
+        writeGlobalEnvelope(db, { ...current, status: "idle", organizerLease: undefined, timeUpdated: now })
+        return { status: "idle" as const, revision: current.revision }
+      }
       writeGlobalEnvelope(db, {
-        ...envelope,
+        ...current,
         status: "organizing",
-        organizerLease: {
-          id: leaseID,
-          revision: envelope.revision,
-          expiresAt: now + GLOBAL_LEASE_TTL_MS,
-        },
+        organizerLease: { id: leaseID, revision: current.revision, expiresAt: now + GLOBAL_LEASE_TTL_MS },
         timeUpdated: now,
       })
-      return true
     })
-    if (!claimed) {
-      return { status: "organizing", revision: snapshot.revision }
-    }
+    if (occupied) return occupied
 
-    const releaseLease = (status: z.infer<typeof GlobalUserMemoryStatusSchema> = "retry_wait") => {
-      Database.immediateTransaction((db) => {
-        const envelope = ensureEnvelopeInTransaction(db)
-        if (envelope.organizerLease?.id !== leaseID) return
+    function settle(status: GlobalEnvelope["status"], document?: Pick<GlobalEnvelope, "markdown" | "tokenCount">) {
+      return Database.immediateTransaction(db => {
+        const current = ensureEnvelopeInTransaction(db)
+        const lease = current.organizerLease
+        if (lease?.id !== leaseID || lease.revision !== snapshot.revision || current.revision !== snapshot.revision) {
+          return { status: current.status, revision: current.revision }
+        }
+        const now = Date.now()
+        if (document || status === "capacity_reached" || lease.expiresAt <= now) {
+          const { sources: live } = collectActiveGlobalSources(db)
+          // New notes can wait for the next diff. A revoked, changed or
+          // reinstated source invalidates the evidence sent to this attempt.
+          const drift = diffGlobalSources(sources, live)
+          const removed = new Set(diff.removed.map(item => item.sourceKey))
+          const restored = drift.added.some(item => removed.has(item.sourceKey))
+          if (lease.expiresAt <= now || drift.removed.length || drift.updated.length || restored) {
+            status = diffGlobalSources(current.consolidatedSources, live).hasChanges ? "retry_wait" : "idle"
+            document = undefined
+          }
+        }
+        const revision = current.revision + (document ? 1 : 0)
         writeGlobalEnvelope(db, {
-          ...envelope,
-          status,
-          organizerLease: undefined,
-          timeUpdated: Date.now(),
+          ...current, ...document, status, revision, organizerLease: undefined, timeUpdated: now,
+          consolidatedSources: document
+            ? sources.map(({ sourceKey, label, digest }) => ({ sourceKey, label, digest }))
+            : current.consolidatedSources,
         })
+        return { status, revision }
       })
     }
 
@@ -542,16 +556,14 @@ export namespace GlobalUserMemory {
       try {
         config = await EffectiveConfig.effective(scope)
         if (config.experimental?.memory?.enabled === false || config.experimental?.memory?.global_enabled === false) {
-          releaseLease("idle")
-          return { status: "idle", revision: snapshot.revision }
+          return settle("idle")
         }
         helper = await HelperAgentRegistry.get("memory", { config })
         const modelRef = configuredDefaultModelRef(config)
         model = await Provider.getModel(modelRef.providerID, modelRef.modelID, { config })
       } catch (error) {
         if (error instanceof MissingModelConfigError) {
-          releaseLease("unavailable")
-          return { status: "unavailable", revision: snapshot.revision }
+          return settle("unavailable")
         }
         throw error
       }
@@ -653,44 +665,14 @@ export namespace GlobalUserMemory {
       }
 
       const nextTokens = nextMarkdown ? Token.estimate(nextMarkdown) : 0
-      if (nextTokens > tokenLimit) {
-        releaseLease("capacity_reached")
-        return { status: "capacity_reached", revision: snapshot.revision }
-      }
-
-      const nextConsolidated = sources.map((item) => ({
-        sourceKey: item.sourceKey,
-        label: item.label,
-        digest: item.digest,
-      }))
-
-      const committedRevision = Database.immediateTransaction((db) => {
-        const current = ensureEnvelopeInTransaction(db)
-        if (current.organizerLease?.id !== leaseID || current.revision !== snapshot.revision) {
-          throw new Error("Global USER_MEMORY.MD lease lost before commit")
-        }
-        const nextRev = current.revision + 1
-        writeGlobalEnvelope(db, {
-          ...current,
-          revision: nextRev,
-          markdown: nextMarkdown,
-          tokenCount: nextTokens,
-          status: "idle",
-          consolidatedSources: nextConsolidated,
-          organizerLease: undefined,
-          timeUpdated: Date.now(),
-        })
-        return nextRev
+      if (nextTokens > tokenLimit) return settle("capacity_reached")
+      const result = settle("idle", { markdown: nextMarkdown, tokenCount: nextTokens })
+      log.info("Global USER_MEMORY.MD organization settled", {
+        ...result, candidateTokens: nextTokens, disposition: candidate.disposition,
       })
-
-      log.info("Global USER_MEMORY.MD organized", {
-        revision: committedRevision,
-        tokenCount: nextTokens,
-        disposition: candidate.disposition,
-      })
-      return { status: "idle", revision: committedRevision }
+      return result
     } catch (error) {
-      releaseLease("retry_wait")
+      settle("retry_wait")
       throw error
     }
   }

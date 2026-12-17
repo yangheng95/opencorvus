@@ -11,7 +11,7 @@ import { LLMActivityAbortedError } from "../../src/llm/activity"
 import { CrossSessionMemoryCoordinator } from "../../src/memory/cross-session-coordinator"
 import { GLOBAL_CONSOLIDATION_PROMPT, GlobalUserMemory } from "../../src/memory/global-user-memory"
 import { MemoryInjection } from "../../src/memory/injection"
-import { GlobalUserMemoryNoteTable, MemoryRolloutSummaryTable } from "../../src/memory/memory.sql"
+import { GlobalUserMemoryNoteTable, GlobalUserMemoryTable, MemoryRolloutSummaryTable } from "../../src/memory/memory.sql"
 import { ProjectMemory } from "../../src/memory/project-memory"
 import {
   STAGE_ONE_SYSTEM_PROMPT,
@@ -713,6 +713,71 @@ describe("Codex V2 progressive cross-session memory", () => {
       await provider.server.stop(true)
     }
   }, 90_000)
+
+  test.each(["expiry", "withdrawal", "successor", "addition", "cancellation", "last note removal"])(
+    "global consolidation settles against live sources and lease ownership after %s",
+    async change => {
+      await using project = await memoryProject()
+      const response = Promise.withResolvers<string>()
+      let first = true
+      const addition = change === "addition"
+      const emptied = change === "last note removal"
+      const provider = startControlledStreamingProvider({ memoryReply: () => first ? response.promise : JSON.stringify({
+        baseRevision: addition ? 1 : 0, disposition: "organized", markdown: "Current preferences",
+      }) })
+      try {
+        await configurePermissionProject(project.path, { providerID: "global-settlement", modelID: "session-prompt-owner-model" }, provider.apiURL)
+        await Instance.provide({
+          directory: project.path,
+          fn: async () => {
+            const session = await Session.create({ kind: "assistant", title: "User preferences" })
+            const note = GlobalUserMemory.addNote({ content: "Original preference", sourceSessionID: session.id })
+            const run = (abort?: AbortSignal) => GlobalUserMemory.organize({ sessionID: session.id, abort })
+            const table = GlobalUserMemoryTable
+            const expire = () => Database.immediateTransaction(db => db.update(table)
+              .set({ content: sql`json_set(${table.content}, '$.organizerLease.expiresAt', ${Date.now()})` }).run())
+            const owner = new AbortController()
+            const pending = run(owner.signal)
+            try {
+              await waitFor(() => provider.requests.length === 1, "Expected global organization", 30_000)
+              if (change === "cancellation") owner.abort(new Error("Cancel preference organization"))
+              if (change === "expiry") expire()
+              if (change === "successor") {
+                Database.immediateTransaction(db => db.update(table)
+                  .set({ content: sql`json_set(${table.content}, '$.organizerLease.id', 'successor')` }).run())
+              }
+              if (change === "withdrawal" || emptied) expect(GlobalUserMemory.removeNote(note.id)).toBe(true)
+              if (change === "withdrawal" || addition) GlobalUserMemory.addNote({ content: "New preference" })
+            } finally {
+              first = false
+              response.resolve(JSON.stringify({ baseRevision: 0, disposition: "organized", markdown: "Original preference" }))
+            }
+            const receipt = {
+              status: addition || emptied ? "idle" : change === "successor" ? "organizing" : "retry_wait",
+              revision: addition ? 1 : 0,
+            } as const
+            if (change === "cancellation") await expect(pending).rejects.toBeInstanceOf(LLMActivityAbortedError)
+            else expect(await pending).toEqual(receipt)
+            await Database.awaitEffectIdle(10_000)
+            Database.close()
+            expect(GlobalUserMemory.read()).toMatchObject({
+              ...receipt, pendingChanges: emptied ? 0 : 1, content: addition ? "Original preference\n" : "",
+            })
+            if (emptied) GlobalUserMemory.addNote({ content: "New preference" })
+            if (change === "successor") expire()
+            expect(await run()).toEqual({ status: "idle", revision: receipt.revision + 1 })
+            expect(GlobalUserMemory.read()).toMatchObject({
+              status: "idle", revision: receipt.revision + 1, content: "Current preferences\n", pendingChanges: 0,
+            })
+          },
+        })
+      } finally {
+        response.resolve("{}")
+        await provider.server.stop(true)
+      }
+    },
+    90_000,
+  )
 
   test("global notes retain every pending source and show the latest hundred in stable order", () => {
     const entries = Array.from({ length: 104 }, (_, i) => ({
