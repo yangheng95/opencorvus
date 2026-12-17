@@ -28,6 +28,7 @@ import { completedToolOutcomeOutput } from "@/session/tool-outcome-facts"
 import { PermissionExecutionResultTable } from "@/permission/permission.sql"
 import type { Database } from "@/storage/db"
 import { and, asc, desc, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm"
+import { isDeepStrictEqual } from "node:util"
 import z from "zod"
 import {
   TaskArtifactObservationFields,
@@ -232,6 +233,21 @@ function decodeArtifactOutput(
   } catch (cause) {
     throw new Error(`${label()} output is not JSON.`, { cause })
   }
+}
+
+/** Match the recorded tool input within the producer's accepted input chain. */
+export function completedToolIdentityForTurnInTransaction(
+  db: Database.TxOrDb,
+  input: { sessionID: string; finalMessageID: string; tool: string; args: unknown },
+) {
+  const scope = assistantTurnFactScopeInTransaction(db, input.sessionID, input.finalMessageID)
+  const row = completedArtifactTools(db, input.sessionID, scope, [input.tool])
+    .all()
+    .findLast(row => isDeepStrictEqual(row.request.input, input.args))
+  if (!row) {
+    throw new Error(`No matching completed ${input.tool} in the Turn of ${input.finalMessageID}`)
+  }
+  return { message_id: row.messageID, part_id: row.id, call_id: row.request.callID }
 }
 
 export function completedToolOutputsBeforeActionInTransaction(

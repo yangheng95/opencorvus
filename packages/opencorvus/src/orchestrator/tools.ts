@@ -1074,7 +1074,6 @@ export function createOrchestratorTools(input: {
   const dispatchVisualQaStage = createVisualQaStageDispatcher({
     taskID,
     parentSessionID: input.agentSessionID,
-    signal: input.signal,
   })
 
   const dispatchRequirementsStage = createRequirementsStageDispatcher({

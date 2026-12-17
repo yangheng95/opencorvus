@@ -7,7 +7,6 @@ import { normalizeVisualQaDispatchContext, renderVisualQaDispatchContext } from 
 import { persistVisualReview } from "@/visual-qa/persist"
 import { VisualQaAgent } from "@/visual-qa/agent"
 import { recordTaskInfrastructureErrorBestEffort } from "./infrastructure-observation"
-import { artifactProvenanceForAgentTurn } from "@/agent/artifact-read-facts"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 
 const log = Log.create({ service: "visual-qa-stage" })
@@ -15,9 +14,6 @@ const log = Log.create({ service: "visual-qa-stage" })
 type VisualQaStageDependencies = {
   taskID: string
   parentSessionID: string
-  signal?: AbortSignal
-  analyze?: typeof VisualQaAgent.analyze
-  persistReview?: typeof persistVisualReview
 }
 
 export function createVisualQaStageDispatcher(dependencies: VisualQaStageDependencies) {
@@ -59,8 +55,7 @@ export function createVisualQaStageDispatcher(dependencies: VisualQaStageDepende
     const dispatchSection = renderVisualQaDispatchContext(visualQaDispatchContext)
     if (dispatchSection) contextSections.push(dispatchSection)
     try {
-      const analyze = dependencies.analyze ?? VisualQaAgent.analyze
-      const result = await analyze({
+      const result = await VisualQaAgent.analyze({
         agentID: dispatch.agentID,
         packageRevision: dispatch.packageRevision,
         workScope: dispatch.workScope,
@@ -91,18 +86,13 @@ export function createVisualQaStageDispatcher(dependencies: VisualQaStageDepende
       const finalMessageID = result.finalMessageID
 
       try {
-        const provenance = artifactProvenanceForAgentTurn(result.sessionID, finalMessageID)
-        await (dependencies.persistReview ?? persistVisualReview)({
+        await persistVisualReview({
           taskID: dependencies.taskID,
           sessionID: result.sessionID,
           finalMessageID,
           goalIDs: selectedGoalIDs,
-          evidenceArtifactLocators: provenance.sourceArtifactLocators,
-          observedArtifactLocators: provenance.observedArtifactLocators,
-          sourceArtifactLocators: provenance.sourceArtifactLocators,
           review,
           completenessFindings: result.completenessFindings,
-          judgmentTool: result.judgmentTool,
         })
         return DispatchOutcome.terminal({
           sessionID: result.sessionID,

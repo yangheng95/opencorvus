@@ -2060,3 +2060,17 @@
 - 修复后换版的全过期和新旧混选均按既有成员错误返回原任务、旧编号，重开后历史、有效当前与显式空选择的编号为 1、2、3。继续核查来源。已阅第 143、144 轮、artifact-provider-reference-flow 的分页与二次选用和生产查询的轮次、顺序及读取完整度。将既有分页测试中的真实根任务和工具归属分开，工具归属放在合法评审子会话内，延伸断言已完成轮次入库的三种来源字段。既有分页、重复选用、按工具位置发布等断言均保留。
 
 - 第 164 轮验收。实际 recordIntegrityReview 在同一事务取精确助手轮次、完整已读与重复选用的去重结果，真实分页证据写入 observed、source、evidence 各一份。领域负载保持当前结构，生产代码净减 115 行。分页来源 1 项 8 断言，评审并发与同一次重试 2 项 4 断言，目标换版与未生效候选、五种选取方式共 8 项 52 断言，总计 11 项 64 断言，五文件类型、文档、路由、架构、租约与差异通过。实测为真实数据库依序交错两个版本，未声称统计到生产竞态频率。后续查视觉评审复用同一子会话时，当前轮判断是否误挂历史工具编号。
+
+## 第 165 轮　复用评审会话时判断记录与当前轮次一致
+
+### Recall
+
+- 承接总 Recall，继续修 OpenCorvus 后端的子会话、证据、并行与续作。第 164 轮 c6bbad80e。复读 02-data、task-control-plane、04-extensions、143、144、164 轮，查 visual-qa 的 agent、collector、schema、output-tools、persist、dispatch-adapter-contract、orchestrator 入口、visual-feedback-verification、workbench/board 数据读取、artifact-catalog、producer-turn、成员校验、数据库事务、工具输入与结算存储、surface-resolver、task-tool-invocation、artifact-provenance-facts 和 visual-qa-turn-graph-commit 后端收集器测试。全仓检索 latestVisualQaJudgmentTool、judgment_tool、update_visual_qa_judgment、VisualQaAgent、createVisualQaStageDispatcher、persistVisualReview、VisualReviewArtifactPayloadSchema、createVisualQaOutputTools、artifactProvenanceForAgentTurn、completedArtifactTools、assertTaskAssistantProducerMessage 及历史。无委托。
+- 根因是每次调用新建收集器，accepted 和 summary 由本轮工具赋值，编号却从 Session.messages 全量装配并按结束时间倒排取第一条。未做判断的续作可能继承旧编号，当前多次判断同毫秒或前轮迟到会把本次结论绑到不同输入。仅靠时间或相同布尔值均无法证明来源。另有原样传入原始目标后先查再单独写入的窗口。视觉评审只通过角色派发入口，单独、集合和续作均走此处，协调移交不写评审，异常返回已有部分结果，重启沿既有派发记录恢复。Mission 经 Task、真实子会话、当前输入链和答复进入。读端按同一任务与记录的三项编号核对。现存测试只测同轮并行工具注册，没有跨轮存储证明。
+- 先用临时调用旧私有查询的方式观测真实任务下两个输入轮次与相同毫秒的已完成判断，再删除临时入口。删除整会话读取和按时排序，以完成的最终助手消息、首条接收输入、代理、会话、具体工具和本轮收集器返回的判断内容定位持久化事实。无判断时保持可选，声称判断却无对应完成事实时显式报错。聚合和写入端沿用当前来源与成员检查，保留逐项真实材料可读性校验，异步读取在写事务之外，最终检查生产者、目录归属与目标并写入同一事务。删除没有生产和测试注入点的重复传参。重开后验证多轮相同时间、判断原文、明确未作判断、任务隔离和历史留存。无协议、发布、界面、权限或调度改动。只验收后端收集器、真实数据库与工具回执，不生成页面或运行界面自动化。
+
+- 第一次测试在助手完成后才写分片，触发现有 immutable_part，调整回真实先后顺序。XpcJy6 重开数据库后，同毫秒两次 accepted=false 判断保留正确的 Revised assessment 文本却带着不同的三个工具标识，下一轮空收集器又持有 prt_g0Ve5uOuQ005lKLraKjy。还看到未判断时出现 accepted=false 提示，且同一检查缺失被重复列出，留待下一轮独立追查。远端推进到 682e980b6，重新合并核对已含第 163 和 164 轮。
+
+- 复核 createVisualQaStageDispatcher 的唯一创建点只传父任务、会话与 signal，实际已从每次 dispatch 显式传 signal。analyze 与 persistReview 均无注入调用，删除分支和重复信号。用精确范围内已完成的工具请求原参数匹配，内容重复时按持久化分片顺序取最后一条，沿用任务工具完成事实。首轮运行 2 项 8 断言通过，类型检查发现旧测试自造签名断言、消息角色未收窄和空数组推断，按实际工具与消息类型整理。
+
+- 第 165 轮验收。后端收集器同轮并发与重开后 3 次评审 2 项 8 断言，真实保存的修订值与三个工具编号一致，无判断的整份产物与空收集器一致，借用上一轮判断和另一个任务分别得到具体来源错误。相邻同助手定位及分页来源 2 项 15 断言，完整性评审目标换版 1 项 4 断言，共 5 项 27 断言。6 文件类型、文档、架构、路由、租约、差异通过，生产净减 43 行。本轮仅测非界面代码，未执行产品页面交互。下一轮追查显式拒绝和未判断混淆及重复边界反馈。

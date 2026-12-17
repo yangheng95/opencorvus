@@ -15,7 +15,6 @@ import type { VisualReview } from "./schema"
 import { renderVisualQaProductDesignPrinciples } from "./product-design-principles"
 import { renderPromptSections } from "@/agent/prompt-projection"
 import type { VisualQaDispatchContext } from "./context"
-import { Session } from "@/session"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { createStageToolMaterializerBinding } from "@/agent/stage-tool-materializer"
 
@@ -54,11 +53,6 @@ export namespace VisualQaAgent {
     advisories: string[]
     sessionID: string
     finalMessageID: string
-    judgmentTool?: {
-      messageID: string
-      partID: string
-      callID: string
-    }
   }
 
   export async function analyze(input: AnalyzeInput): Promise<AnalyzeResult | AgentCoordinationHandoffResult> {
@@ -123,7 +117,6 @@ export namespace VisualQaAgent {
     if (coordinationHandoff) return coordinationHandoff
 
     const snapshot = await outputToolKit.snapshotReview()
-    const judgmentTool = await latestVisualQaJudgmentTool(out.session.id)
 
     log.info("visual QA finished", {
       sessionID: out.session.id,
@@ -140,41 +133,8 @@ export namespace VisualQaAgent {
       advisories: snapshot.advisories,
       sessionID: out.session.id,
       finalMessageID: out.finalMessage.info.id,
-      judgmentTool,
     }
   }
-}
-
-async function latestVisualQaJudgmentTool(sessionID: string): Promise<
-  | {
-      messageID: string
-      partID: string
-      callID: string
-    }
-  | undefined
-> {
-  const candidates = (await Session.messages({ sessionID })).flatMap((message) =>
-    message.parts.flatMap((part) =>
-      part.type === "tool" && part.tool === "update_visual_qa_judgment" && part.state.status === "completed"
-        ? [
-            {
-              messageID: message.info.id,
-              partID: part.id,
-              callID: part.callID,
-              timeCompleted: part.state.time.end,
-            },
-          ]
-        : [],
-    ),
-  )
-  const latest = candidates.sort((left, right) => right.timeCompleted - left.timeCompleted)[0]
-  return latest
-    ? {
-        messageID: latest.messageID,
-        partID: latest.partID,
-        callID: latest.callID,
-      }
-    : undefined
 }
 
 function buildVisualQaUserPrompt(
