@@ -1658,3 +1658,12 @@
 
 - nOGaKp 空列表退出 0 而输出为空字符串，含会话的项目指向不可用模型后两条命令均报 Model not found 并退出 1。修后 bootstrap 沿用同一结算，仅列表和会话导出选择已有项目身份作用域，结构化空数组由原格式化方法输出。表格保留原行为，移除最大宽度内必无变化的码点展开。生产净减 6 行。
 - packages/opencorvus 经监督器执行 bun test --timeout 90000 test/cli/import.test.ts test/server/session-export-identity.test.ts，9 项 34 断言通过，含冷项目两个命令、空列表、可重开导出、项目隔离、普通导入及两个超过一页的完整对话。四文件类型零诊断，文档、架构、路由、租约和差异通过。未操作交互分页。下一轮核验轨迹导出的空记录和项目边界。
+
+## 第一百六十轮 Recall 与计划，2026-12-18 轨迹只读入口与零事件
+
+- 续原要求与 4d0fbb57a。已读 02-data、04-extensions、07-panel、session rollout、完整与摘要导出、共享项目作用域、SessionEventLog.list、exportJsonl、projectSummary、projectTimeline、evaluateHarnessScorecard、upsertMessageRow 以及事件轨迹和助手执行回归。全仓搜入口、导出、项目边界、轨迹与评分调用；未委托。
+- 会话事件列表底层按编号读取，无记录时为空。命令行将结果直接投影为摘要、时间线或分数，缺失会话可能等价于合法空会话。另一条完整轨迹出口亦在无事件时返回空流。已有事件的只读命令仍依赖完整执行配置，而实际导出材料是数据库中的事件、原始消息、工具产物及项目附件。静默导入仍由消息写入产生用户输入事件，不以命令名称推断空记录。
+- 在独立项目测试缺失身份、正常空会话、实际保存消息后模型不可用的轨迹。若复现，共用 export 已验证的项目身份与错误处理，四种轨迹输出共用一次查询入口，保留现有持久记录读取、轨迹数据格式及评分语义，完成身份与输出结算。实时事件、提交、命令参数与任务/使命执行不动。无界面、发布、外部模型或迁移。
+
+- i7VuxR 未修改时，缺失、无事件、已有真实用户输入而模型不可用三种情况分别退出 0、0、1；第一项给出伪零计数，末项报 Model not found。修后为 1、0、0。共用当前项目会话查询及错误投影，读取空会话为 0，已保存输入的计数与最新序号均为 1，保留所有者、原件与收尾。
+- 监督器下在 packages/opencorvus 运行 bun test --timeout 90000 test/cli/import.test.ts test/session/fork-interactive-artifact.test.ts test/session/p2-harness-telemetry.test.ts -t "rollout summary|session export|a portable rollout restores|cache attribution follows|rollout retains one owned snapshot"，6 项 50 断言通过。实际命令覆盖摘要、普通导出与跨项目身份，底层另测重开、并行导入、跨项目原件及归属计分。三文件类型零诊断，文档、架构、路由、租约和差异通过。远端已包含 9804880d1。下一轮核对时间线助手完成没有结束原因时的展示。

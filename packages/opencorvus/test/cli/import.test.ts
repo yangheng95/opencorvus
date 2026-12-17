@@ -30,20 +30,46 @@ test("an empty session list is a complete JSON array", async () => {
   expect(result.stdout).toBe("[]")
 }, 60_000)
 
+async function configureUnavailableModel(directory: string) {
+  const config = ConfigPaths.projectFile(directory)
+  await mkdir(path.dirname(config), { recursive: true })
+  await writeFile(config, JSON.stringify({ model: "export-unavailable/model", small_model: "export-unavailable/model" }))
+}
+
 test("cold history commands read the same project when the configured model is unavailable", async () => {
   await using project = await memoryProject("cold-history")
   const info = await Instance.provideProjectIdentity({
     directory: project.path,
     fn: () => Session.create({ kind: "assistant", title: "Inspection" }),
   })
-  const config = ConfigPaths.projectFile(project.path)
-  await mkdir(path.dirname(config), { recursive: true })
-  await writeFile(config, JSON.stringify({ model: "export-unavailable/model", small_model: "export-unavailable/model" }))
+  await configureUnavailableModel(project.path)
   const listed = await runSnapshot(project.path, "session", "list", "--format", "json")
   const exported = await runSnapshot(project.path, "export", info.id)
   expect([listed.exit, exported.exit], listed.stderr + exported.stderr).toEqual([0, 0])
   expect(JSON.parse(listed.stdout)).toMatchObject([{ id: info.id, title: info.title, projectId: info.projectID }])
   expect(JSON.parse(exported.stdout)).toMatchObject({ info: { id: info.id, title: info.title }, messages: [] })
+}, 120_000)
+
+test("rollout summary distinguishes a missing session from zero events and a saved input", async () => {
+  await using project = await memoryProject("rollout-summary")
+  const session = await Instance.provideProjectIdentity({
+    directory: project.path,
+    fn: () => Session.create({ kind: "assistant", title: "Inspection" }),
+  })
+  const summary = (id: string) => runSnapshot(project.path, "session", "rollout", id, "--summary", "--json")
+  const missingID = Identifier.ascending("session")
+  const missing = await summary(missingID)
+  const empty = await summary(session.id)
+  await Instance.provideProjectIdentity({ directory: project.path, fn: () => Session.updateMessage({
+    id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "user", agent: "chat",
+    model: { providerID: "local", modelID: "retained" }, time: { created: Date.now() },
+  }) })
+  await configureUnavailableModel(project.path)
+  const saved = await summary(session.id)
+  expect([missing.exit, empty.exit, saved.exit], missing.stdout + empty.stderr + saved.stderr).toEqual([1, 0, 0])
+  expect(missing.stderr).toContain(`Session not found: ${missingID}`)
+  expect(JSON.parse(empty.stdout)).toMatchObject({ sessionID: session.id, totalEvents: 0, latestSeq: 0 })
+  expect(JSON.parse(saved.stdout)).toMatchObject({ sessionID: session.id, totalEvents: 1, latestSeq: 1, counts: { user_input: 1 } })
 }, 120_000)
 
 test("a snapshot keeps distinct messages and diagnoses a repeated identity before import", async () => {

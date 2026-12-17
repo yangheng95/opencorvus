@@ -1,5 +1,6 @@
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
+import { sessionForExport } from "./export"
 import { Session } from "../../session"
 import { SessionContextDiagnostics } from "../../session/context-diagnostics"
 import { SessionEventLog } from "../../session/event-log"
@@ -102,6 +103,7 @@ const SessionRolloutCommand = cmd({
       }),
   handler: async (args) => {
     await bootstrap(process.cwd(), async () => {
+      if (!(await sessionForExport(args.sessionID))) return
       let rendered: string
       if (args.benchmark) {
         const scorecard = SessionEventLog.evaluateHarnessScorecard(args.sessionID)
@@ -153,7 +155,7 @@ const SessionRolloutCommand = cmd({
       } else {
         process.stdout.write(rendered)
       }
-    })
+    }, "identity")
   },
 })
 

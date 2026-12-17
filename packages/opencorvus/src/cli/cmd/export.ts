@@ -9,6 +9,17 @@ import { UI } from "../ui"
 import * as prompts from "@clack/prompts"
 import { EOL } from "os"
 
+export async function sessionForExport(sessionID: string) {
+  try {
+    return await getActiveProjectSession(sessionID)
+  } catch (error) {
+    if (NotFoundError.isInstance(error)) UI.error(error.data.message)
+    else if (error instanceof ZodError) UI.error(error.issues.map((issue) => issue.message).join(EOL))
+    else throw error
+    process.exitCode = 1
+  }
+}
+
 export const ExportCommand = cmd({
   command: "export [sessionID]",
   describe: "export session data as JSON",
@@ -63,16 +74,8 @@ export const ExportCommand = cmd({
       }
 
       process.stderr.write(`Exporting session: ${sessionID}${EOL}`)
-      let info: Session.Info
-      try {
-        info = await getActiveProjectSession(sessionID)
-      } catch (error) {
-        if (NotFoundError.isInstance(error)) UI.error(error.data.message)
-        else if (error instanceof ZodError) UI.error(error.issues.map((issue) => issue.message).join(EOL))
-        else throw error
-        process.exitCode = 1
-        return
-      }
+      const info = await sessionForExport(sessionID)
+      if (!info) return
       const messages = await Session.messages({ sessionID })
       process.stdout.write(JSON.stringify({ info, messages }, null, 2) + EOL)
     }, "identity")
