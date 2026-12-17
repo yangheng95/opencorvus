@@ -26,7 +26,7 @@ import { SessionWake } from "@/session/wake"
 import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
 import { currentOrchestratorControlMessage, renderWakeProvenanceNotice } from "@/orchestrator/agent"
-import type { OrchestratorEvent } from "@/orchestrator/event"
+import type { OrchestratorEvent } from "@/engine/orchestrator-event"
 import { taskOrchestratorSession } from "@/orchestrator/task-session"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { openMissionThroughRealWake } from "./fixture/mission-opened"
@@ -82,6 +82,7 @@ async function settleScriptedStatusInput(input: {
     tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
     activationID,
   })
+  if (assistant.role !== "assistant") throw new Error("Expected the persisted scheduler reply")
   await Session.updatePart({
     id: Identifier.ascending("part"),
     sessionID: scheduler.id,
@@ -130,14 +131,15 @@ for (const recoverLostActivation of [false, true] as const)
         void runnerFailure.promise.catch(() => undefined)
         const awaitParticipant = <T>(completion: Promise<T>) => Promise.race([completion, runnerFailure.promise])
         let extensionActivations = 0
-        const cancellationStarted = Promise.withResolvers<void>()
-        const releaseCancellation = Promise.withResolvers<void>()
+        let cancellationStarted = Promise.withResolvers<void>()
+        let releaseCancellation = Promise.withResolvers<void>()
         let holdCancellation = false
         let normalLeaseMilliseconds: number | undefined
         using _loop = TestHooks.replaceTaskIngressRunner({
           runner: async (input) => {
             const { taskID, event, wakeID, activationID, predecessorID } = input
             try {
+              if (!event) throw new Error("Expected the admitted Mission ingress event")
               trace("runner:start", {
                 taskID, wakeID, activationID,
                 resume: Boolean(event.missionAcceptanceResume),
@@ -387,6 +389,7 @@ for (const recoverLostActivation of [false, true] as const)
               tool: id,
               state: { status: "running", input, time: { start: Date.now() } },
             })
+            if (part.type !== "tool" || part.state.status !== "running") throw new Error(`Expected a running ${id} call`)
             const result = await leaf.execute(input, {
               sessionID: mission.id,
               messageID: caller.id,
@@ -397,7 +400,6 @@ for (const recoverLostActivation of [false, true] as const)
               executionSurface: Tool.executionSurface([id], []),
               extra: { surface: "panel" },
               metadata() {},
-              async ask() {},
             })
             await Session.updatePart({
               ...part,
@@ -608,6 +610,33 @@ for (const recoverLostActivation of [false, true] as const)
           ).toMatchObject({
             state: "terminal_inapplicable",
           })
+          if (recoverLostActivation) {
+            // Completed applications are immutable even if a later revision is unreadable.
+            recordEngineArtifact({ taskID, kind: "task_acceptance_ledger", label: "incomplete", payload: { revision: 4 } })
+            expect((await EngineService.extendMissionTaskAcceptance(request)).application).toEqual(replay.application)
+            expect((await EngineService.extendMissionTaskAcceptance(competingInput)).application).toEqual({
+              ...rejected.outcome.result, outcome_artifact_id: rejected.artifactID,
+            })
+          } else {
+            cancellationStarted = Promise.withResolvers<void>()
+            releaseCancellation = Promise.withResolvers<void>()
+            const afterStop = currentTaskObservationAnchor(taskID)
+            await EngineService.resumeMissionTask({
+              taskID,
+              importer: { ...importer, toolCallID: "local-resume-after-stop" },
+              toolPartID: "prt_local_resume_after_stop",
+              reviewedTaskObservation: afterStop,
+              expectedAcceptanceLedgerArtifactID: preCancelLedger.artifactID,
+              acceptanceGap: materialize([reopened, b, b2, c], "local-resume-after-stop", afterStop),
+              completeEvidenceLocators: [...locators.values()],
+            })
+            await awaitParticipant(cancellationStarted.promise)
+            expect(requireTask(taskID).activity_status).toBe("running")
+            const old = await EngineService.extendMissionTaskAcceptance(cancelledRequest)
+            expect([old.request_artifact_id, old.application]).toEqual([
+              queued.request_artifact_id, { kind: "inapplicable", status: "running" },
+            ])
+          }
         } finally {
           trace("cleanup")
           clearInterval(diagnostic)

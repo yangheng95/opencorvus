@@ -126,7 +126,10 @@ import {
   taskIngressWithoutDisposition,
   taskStopCoversIngress,
 } from "@/engine/task-stop-fence"
-import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
+import {
+  recordTaskRootIngressDispositionInTransaction,
+  taskRootIngressDispositionInTransaction,
+} from "@/engine/task-root-ingress-disposition"
 import { OperatorSteerRequestConflictError } from "@/engine/agent-coordination-errors"
 import { insertEngineArtifact } from "@/engine/artifact"
 import { buildObservationCleanupRowsForTask, settleBuildObservationCleanup } from "@/engine/build-observation-cleanup"
@@ -276,8 +279,8 @@ import {
 } from "@/mission/acceptance-gap"
 import {
   appendTaskAcceptanceLedgerRevisionInTransaction,
-  currentTaskAcceptanceRepair,
-  readLatestTaskAcceptanceLedger,
+  currentTaskAcceptanceRepairInTransaction,
+  readLatestTaskAcceptanceLedgerInTransaction,
   MissionAcceptanceLedgerConflictError,
 } from "@/mission/acceptance-ledger"
 import { MissionTaskResumeReceiptSchema, readMissionTaskResumeReceipt } from "@/mission/acceptance-resume-receipt"
@@ -3792,44 +3795,44 @@ export namespace EngineService {
         canonicalJSONValue(r.acceptance_gap) !== canonicalJSONValue(gap)
       )
         throw new Error("Mission extension replay identity changed")
-      const outcome = Database.use((db) => readMissionAcceptanceExtensionOutcome(db, task.id, r.ingress_artifact_id))
-      const activeRepair = currentTaskAcceptanceRepair(task.id)
-      const running = Database.use((db) => taskWorkInTransaction(db, task.id) === "unsettled")
-      return {
-        kind: "accepted" as const,
-        request_artifact_id: recorded.artifactID,
-        ...r,
-        application: outcome
-          ? { ...outcome.outcome.result, outcome_artifact_id: outcome.artifactID }
-          : !running || !activeRepair
-            ? { kind: "inapplicable" as const, status: running ? ("running" as const) : ("inactive" as const) }
-            : { kind: "pending" as const },
-      }
+      const application = Database.transaction(db => {
+        const ingressID = r.ingress_artifact_id
+        const outcome = readMissionAcceptanceExtensionOutcome(db, task.id, ingressID)
+        if (outcome) return { ...outcome.outcome.result, outcome_artifact_id: outcome.artifactID }
+
+        // A later repair can run on the same Task after this ingress was stopped.
+        const running = taskWorkInTransaction(db, task.id) === "unsettled"
+        if (
+          running &&
+          !taskRootIngressDispositionInTransaction(db, { taskID: task.id, ingressID }) &&
+          currentTaskAcceptanceRepairInTransaction(db, task.id)
+        ) {
+          return { kind: "pending" } as const
+        }
+        return { kind: "inapplicable", status: running ? "running" : "inactive" } as const
+      })
+      return { kind: "accepted" as const, request_artifact_id: recorded.artifactID, ...r, application }
     }
     const previousRequest = find()
     if (previousRequest) return response(previousRequest)
-    const validate = () => {
+    const validate = (db: Database.TxOrDb) => {
       const current = assertCurrentTaskObservationAnchor(task.id, observedAnchor, "Mission acceptance extension")
       if (current.settled) {
         throw new Error("Mission extension requires a running Task repair wave, received settled idle Task")
       }
-      const activeRepair = currentTaskAcceptanceRepair(task.id)
-      const previous = readLatestTaskAcceptanceLedger(task.id)
-      if (
-        !activeRepair ||
-        !previous ||
-        previous.artifactID !== input.expectedAcceptanceLedgerArtifactID ||
-        activeRepair.artifactID !== input.expectedAcceptanceLedgerArtifactID
-      )
+      const activeRepair = currentTaskAcceptanceRepairInTransaction(db, task.id)
+      if (!activeRepair || activeRepair.artifactID !== input.expectedAcceptanceLedgerArtifactID) {
+        const latest = activeRepair ?? readLatestTaskAcceptanceLedgerInTransaction(db, task.id)
         throw new MissionAcceptanceLedgerConflictError(
           task.id,
           input.expectedAcceptanceLedgerArtifactID,
-          previous?.artifactID ?? null,
+          latest?.artifactID ?? null,
           "Mission extension requires the active repair wave's exact current ledger.",
         )
-      requireAcceptanceScopeExtension(previous, gap)
+      }
+      requireAcceptanceScopeExtension(activeRepair, gap)
     }
-    validate()
+    Database.transaction(validate)
     const complete = new Set(input.completeEvidenceLocators.map(artifactReadLocatorKey))
     const unreadEvidenceLocators = acceptanceGapEvidenceLocators(gap).filter(
       (locator) => !complete.has(artifactReadLocatorKey(locator)),
@@ -3849,7 +3852,7 @@ export namespace EngineService {
     try {
       await Session.persistMessageWithCommit(bundle, () =>
         Database.use((db) => {
-          validate()
+          validate(db)
           const now = Date.now()
           const ingressID = persistTaskRootMessageIngressInTransaction(db, {
             task,
