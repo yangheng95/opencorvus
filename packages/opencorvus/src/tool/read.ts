@@ -34,6 +34,17 @@ function renderReadTextBlock(filepath: string, page: TextFilePage): string {
   return [`<path>${filepath}</path>`, "<type>file</type>", "<content>", renderTextFilePage(page), "</content>"].join("\n")
 }
 
+type ReadCursor = { offset: number; column?: number }
+
+function nextTextPage(page: TextFilePage): ReadCursor | null {
+  if (!page.truncated) return null
+  return page.lineContinues ? { offset: page.nextOffset, column: page.nextColumn } : { offset: page.nextOffset }
+}
+
+function pagination(nextPages: (ReadCursor | null)[]) {
+  return { truncated: nextPages.some(Boolean), nextPages }
+}
+
 async function readDirectoryPage(
   files: ReturnType<typeof executionFiles>, filepath: string, offset: number, limit: number,
 ) {
@@ -71,14 +82,14 @@ function renderDirectoryPage(page: DirectoryPage, limit = page.sliced.length) {
   const { filepath, offset, total } = page
   const sliced = limit === page.sliced.length ? page.sliced : page.sliced.slice(0, limit)
   const last = offset - 1 + sliced.length
-  const truncated = last < total
+  const nextPage = last < total ? { offset: last + 1 } : null
   const range = sliced.length === 0 ? "0 entries" : sliced.length === 1 ? `entry ${offset}` : `entries ${offset}-${last}`
-  const next = truncated ? ` Use offset=${last + 1} to continue.` : ""
+  const next = nextPage ? ` Use offset=${nextPage.offset} to continue.` : ""
   const output = [
     `<path>${filepath}</path>`, "<type>directory</type>", "<entries>", sliced.join("\n"),
     `\n(Showing ${range} of ${total}.${next})`, "</entries>",
   ].join("\n")
-  return { output, sliced, total, truncated }
+  return { output, sliced, total, nextPage }
 }
 
 // Allocate only after every bounded page has been observed. A later short
@@ -549,7 +560,9 @@ export const ReadTool = Tool.define("read", {
       const sources: ReturnType<typeof fileSource>[] = []
       let totalReadLines = 0
       let totalSourceLines = 0
-      let anyTruncated = false
+      // A cursor belongs to the delivered window, including repeated paths.
+      // Keep fixed entries in place so indices match script textPages.
+      const nextPages = Array<ReadCursor | null>(items.length).fill(null)
       const windows = batchReadWindows(items.map(item =>
         item.kind === "directory" ? item.page.sliced : item.kind === "text" ? item.page.raw : [],
       ))
@@ -566,7 +579,7 @@ export const ReadTool = Tool.define("read", {
             throw new Error(`Byte limit ${window.bytes} cannot fit directory entry ${item.page.offset}`)
           }
           const page = renderDirectoryPage(item.page, window.lines)
-          anyTruncated ||= page.truncated
+          nextPages[idx] = page.nextPage
           totalReadLines += page.sliced.length
           totalSourceLines += page.total
           sections.push(page.output)
@@ -574,11 +587,14 @@ export const ReadTool = Tool.define("read", {
           continue
         }
         const page = limitTextFilePage(item.page, window)
-        anyTruncated ||= page.truncated
+        nextPages[idx] = nextTextPage(page)
         totalReadLines += page.lines
         totalSourceLines += page.totalLines
         sections.push(renderReadTextBlock(item.filepath, page))
-        previewParts.push(`${item.title} (${page.lines}/${page.totalLines} lines)`)
+        const range = page.lineContinues || page.column > 1
+          ? `L${page.offset}:${page.column}–L${page.lastReadLine}:${page.lastReadColumn}`
+          : `${page.lines}/${page.totalLines} lines`
+        previewParts.push(`${item.title} (${range})`)
         sources.push(fileSource({
           path: item.filepath, title: item.title, provider: "opencorvus-read",
           ...(item.attachment ? { origin: "attachment" as const } : {}),
@@ -599,7 +615,7 @@ export const ReadTool = Tool.define("read", {
         observedRevisions: observations,
         metadata: {
           preview,
-          truncated: anyTruncated,
+          ...pagination(nextPages),
           batchCount: entries.length,
           ...(missing.length ? { missingIndexes: missing.map((item) => item.index) } : {}),
           ...(snapshots.length ? { snapshots } : {}),
@@ -649,7 +665,7 @@ export const ReadTool = Tool.define("read", {
       if (params.imageRegion) throw new Error("imageRegion requires a raster image file.")
       if (params.column !== undefined) throw new Error("Column is only available for text files")
       const offset = params.offset ?? 1
-      const { output, sliced, total, truncated } = renderDirectoryPage(
+      const { output, sliced, total, nextPage } = renderDirectoryPage(
         await readDirectoryPage(files, filepath, offset, params.limit ?? DEFAULT_TEXT_FILE_LIMIT),
       )
 
@@ -659,7 +675,7 @@ export const ReadTool = Tool.define("read", {
         observedFiles: [],
         metadata: {
           preview: sliced.slice(0, 20).join("\n"),
-          truncated,
+          ...pagination([nextPage]),
           ...ReadToolResultFacts.parse({ readType: "directory", offset, lines: sliced.length, totalLines: total }),
         },
       }
@@ -681,7 +697,7 @@ export const ReadTool = Tool.define("read", {
         observedFiles: [filepath],
         metadata: {
           preview: snapshot.preview,
-          truncated: false,
+          ...pagination([null]),
           ...snapshot.facts,
           ...ReadToolResultFacts.parse({ readType: "binary", lines: 0, totalLines: 0 }),
         },
@@ -708,7 +724,7 @@ export const ReadTool = Tool.define("read", {
       observedRevisions: [{ key, revision }],
       metadata: {
         preview,
-        truncated: page.truncated,
+        ...pagination([nextTextPage(page)]),
         ...ReadToolResultFacts.parse({
           readType: "text", offset: page.offset, lines: page.lines, totalLines: page.totalLines,
           ...((page.lineContinues || page.column > 1) ? { startColumn: page.column, endColumn: page.lastReadColumn } : {}),

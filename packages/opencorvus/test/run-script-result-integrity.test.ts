@@ -182,11 +182,35 @@ test("script text pages join at the actual column boundary of a long JSON record
     await fs.writeFile(path.join(Instance.directory, filePath), JSON.stringify({ label, amounts: [24, 28] }))
     const result = await tool.execute({
       code: `const first = await tools.read({filePath:"record.json"})
-      const tail = await tools.read({filePath:"record.json", column:first.metadata.endColumn + 1})
+      const tail = await tools.read({filePath:"record.json", ...first.metadata.nextPages[0]})
       const record = JSON.parse(first.textPages[0] + tail.textPages[0])
       return [first.metadata.endColumn, tail.metadata.startColumn, record.label, record.amounts[1] - record.amounts[0]]`,
     }, ctx)
     expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([1999, 2000, label, 4])
+  })
+}, 30_000)
+
+test("script continues mixed text windows from the same line, then the next line, in input order", async () => {
+  await inProject(async (tool, ctx) => {
+    const label = "格".repeat(1999) + "🧭东"
+    const rows = ["站点", label, "", "终点"]
+    await fs.writeFile(path.join(Instance.directory, "rows.txt"), rows.join("\r\n"))
+    await fs.copyFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons/128x128.png"), path.join(Instance.directory, "map.png"))
+    const result = await tool.execute({
+      code: `const first = await tools.read({files:["map.png","rows.txt","missing.txt",
+        {filePath:"rows.txt", offset:2, column:1999}, {filePath:"rows.txt", offset:4}]})
+      const cursors = first.metadata.nextPages
+      const second = await tools.read({files:[{filePath:"rows.txt",...cursors[3]},{filePath:"rows.txt",...cursors[1]}]})
+      const last = await tools.read({filePath:"rows.txt", ...second.metadata.nextPages[1]})
+      return [cursors, second.metadata.nextPages, last.metadata.truncated, last.metadata.nextPages[0],
+        first.textPages[1]+second.textPages[1]+"\\n"+last.textPages[0],
+        first.textPages[3]+"\\n"+second.textPages[0]]`,
+    }, ctx)
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([
+      [null, { offset: 2, column: 2000 }, null, { offset: 3 }, null],
+      [null, { offset: 3 }], false, null, rows.join("\n"), "格🧭东\n\n终点",
+    ])
+    expect(result.metadata).toMatchObject({ rpcCalls: 3, snapshots: [{ index: 0, attachmentIndex: 0 }] })
   })
 }, 30_000)
 
@@ -205,7 +229,8 @@ test("script snapshots keep original source order across Office, text and strict
       ])
       const originals = [office.metadata.source, note.metadata.source, batch.metadata.snapshots[0].source]
       return {files: originals.map(({filename, size}) => [filename, size]), page: batch.output,
-        pages: [office.textPages, note.textPages, batch.textPages]}`,
+        pages: [office.textPages, note.textPages, batch.textPages],
+        next: [office.metadata.nextPages, note.metadata.nextPages, batch.metadata.nextPages]}`,
     }, {
       ...ctx,
       extra: { model: { id: "gpt-6.2-sol", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" } } },
@@ -219,6 +244,7 @@ test("script snapshots keep original source order across Office, text and strict
     expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual({
       files: [["原始.xlsx", workbook.length], ["note.txt", 6], ["汇总.xlsx", workbook.length]],
       pages: [[null], [null], [null, "B"]],
+      next: [[null], [null], [null, { offset: 3 }]],
       page: expect.stringContaining("<content>\n2: B\n\n(Showing lines 2-2 of 3. Use offset=3 to continue.)"),
     })
     expect(result.sources?.map((item) => item.type === "source-file" && item.path)).toEqual(paths)

@@ -298,7 +298,7 @@ export const RunScriptTool = Tool.define("run_script", {
     "Run parallel/chained host tools in an isolated QuickJS WASM sandbox (no ambient fs/shell/env/network; call `tools.available()`, `tools.schema(name)`, or `tools.describe(name)` for mounted `tools.<name>` bindings; `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa` are built in).",
     "Read-only by default. Set allow_mutations: true for mounted file editors, todo/memory writes, browser/computer actions, work artifacts, and non-readonly MCP/extension tools under the same permissions.",
     `Awaited calls return {title, output, metadata}; host attaches snapshot media/sources in order. Supports at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches.`,
-    "When read is mounted, compute from source data directly with (await tools.read({filePath})).textPages[0]. For batches, textPages[i] follows input order. Pages omit line numbers and footers. Non-text slots are null. Check metadata.truncated and follow output cursors.",
+    "When read is mounted, use (await tools.read({filePath})).textPages[0] for plain page text. Batch textPages[i] follows input order, null for non-text. metadata.nextPages[i] is null if done, otherwise spread it into the same file's next read. A column continues the same line. Join other text pages with a newline.",
   ].join("\n"),
   parameters: RunScriptParams,
   async execute(params, ctx) {

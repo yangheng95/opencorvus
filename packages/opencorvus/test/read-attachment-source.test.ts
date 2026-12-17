@@ -591,10 +591,11 @@ test("read results describe actual text and directory windows, including empty a
     ])
     for (const page of [middle, batch]) {
       expect(page.output).toContain("b.txt\n\n(Showing entry 2 of 3. Use offset=3 to continue.)")
-      const next = Number(/Use offset=(\d+)/.exec(page.output)?.[1])
-      const tail = await reader.execute({ ...window, offset: next }, ctx)
+      const next = page.metadata.nextPages[0]
+      expect(next).toEqual({ offset: 3 })
+      const tail = await reader.execute({ ...window, ...next }, ctx)
       expect(tail.output).toContain("c.txt\n\n(Showing entry 3 of 3.)")
-      expect(tail.metadata).toMatchObject({ offset: 3, lines: 1, totalLines: 3, truncated: false })
+      expect(tail.metadata).toMatchObject({ offset: 3, lines: 1, totalLines: 3, truncated: false, nextPages: [null] })
     }
   } })
 }, 30_000)
@@ -613,7 +614,8 @@ test("batch reads give spare text capacity to a long source in either order with
       const result = await reader.execute({ files }, ctx)
       const sections = decodeReadOutput(result.output, result.metadata)!.sections
       expect(result.metadata).toMatchObject({
-        lines: 1304, totalLines: 1304, truncated: false, missingIndexes: [files.indexOf("missing.md")],
+        lines: 1304, totalLines: 1304, truncated: false, nextPages: [null, null, null, null, null],
+        missingIndexes: [files.indexOf("missing.md")],
         snapshots: [{ index: 2, source: { filename: "chart.png" } }],
       })
       expect(sections[files.indexOf("chart.js")]).toMatchObject({
@@ -635,7 +637,9 @@ test("batch reads divide the remaining rows fairly after explicit windows and re
     const result = await reader.execute({ files: [
       "ticks.txt", { filePath: "ticks.txt", offset: 1501 }, { filePath: "ticks.txt", offset: 2999, limit: 2 },
     ] }, ctx)
-    expect(result.metadata).toMatchObject({ lines: 2000, totalLines: 9000, truncated: true })
+    expect(result.metadata).toMatchObject({
+      lines: 2000, totalLines: 9000, truncated: true, nextPages: [{ offset: 1000 }, { offset: 2500 }, null],
+    })
     expect(result.sources).toMatchObject([
       { range: { startLine: 1, endLine: 999 } },
       { range: { startLine: 1501, endLine: 2499 } },
@@ -655,7 +659,9 @@ test("batch reads redistribute spare bytes to complete lines and keep an offset 
     await fs.writeFile(path.join(project.path, "key.txt"), "a".repeat(100) + "\n" + "b".repeat(100))
     const result = await reader.execute({ files: ["rows.txt", { filePath: "rows.txt", offset: 60 }, "key.txt"] }, ctx)
     // 25,999 + 24,999 + 201 = 51,199 bytes including the within-page separators.
-    expect(result.metadata).toMatchObject({ lines: 53, totalLines: 200, truncated: true })
+    expect(result.metadata).toMatchObject({
+      lines: 53, totalLines: 200, truncated: true, nextPages: [{ offset: 27 }, { offset: 85 }, null],
+    })
     expect(result.sources).toMatchObject([
       { range: { startLine: 1, endLine: 26 } },
       { range: { startLine: 60, endLine: 84 } },
@@ -678,6 +684,7 @@ test("batch reads preserve complete Unicode characters when the first rows toget
     const result = await reader.execute({ files: Array.from({ length: 16 }, () => ({ filePath, column: 2 })) }, ctx)
     const sections = decodeReadOutput(result.output, result.metadata)!.sections
     expect(result.metadata).toMatchObject({ lines: 16, totalLines: 32, truncated: true })
+    expect(result.metadata.nextPages).toEqual(Array.from({ length: 16 }, () => ({ offset: 1, column: 1068 })))
     expect(sections).toHaveLength(16)
     for (const section of sections) {
       expect(section).toMatchObject({
