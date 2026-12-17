@@ -613,6 +613,8 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 
 持有者启动检查、生命周期资源和取得执行权的回调均绑定到被唤醒的会话。同一异步调用内启动其他会话时，各自按本会话的权属和执行轮次准入，原使命关闭只影响绑定它的执行。
 
+带有业务轮次检查的持久唤醒附着到已有本地持有者时，在登记待回复消息和确认激活前，以同一事务核对当前持有者代次及本次唤醒的业务轮次。附着沿用已有生命周期，旧轮次的唤醒不能加入重开后的待回复列表。
+
 普通交互会话（`assistant`）与开放中的 `mission` 会话通过唯一持久化的 `SessionInbox`（`src/session/inbox.ts`、`src/session/inbox-admission.ts`、`src/session/inbox-runner.ts`）承接运行期提交的未准入消息，不再把运行期排队输入提前写入 `MessageTable` 的可变 `pendingDelivery` 行（内部宿主预物化唤醒如调度器 `SessionWake` 与 Task 根消息迁移保持原预绑定身份契约不变）：
 
 - **双车道模型**：`next_turn`（按一次发送一轮 `one-send-one-turn` 顺序排队）与 `next_step`（安全步边界中途引导，不强杀在途 LLM 流或运行中工具，在最近 `SessionLoop` 步边界原子认领并物化为带 `deliveryLane: "next_step"` 标记的规范用户消息）。

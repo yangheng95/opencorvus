@@ -19,7 +19,7 @@ import {
 } from "@/worktree/managed-session-owner"
 import { awaitWithAbort } from "@/util/abort"
 import { SessionPromptOwner } from "./owner"
-import type { Database } from "@/storage/db"
+import { Database } from "@/storage/db"
 import type { RuntimeExecutionReservation } from "@/runtime/execution-settlement"
 
 export class SessionPromptLoopFinishedError extends Error {
@@ -524,6 +524,15 @@ export namespace SessionPromptState {
         const admission = admitStart(input.sessionID, input.directory, input.inboxWake)
         if (admission.type === "peer" || (input.inboxWake && admission.type === "local")) {
           return { existingOwner: admission.authority }
+        }
+        // A local attachment skips acquire(). Check its own wake before
+        // acknowledging activation, without rebinding the owner's lifecycle.
+        const preflight = captureFor(input.sessionID)?.preflight
+        if (admission.type === "local" && preflight) {
+          Database.immediateTransaction(db => {
+            SessionPromptOwner.requireGenerationInTransaction(db, input.sessionID, admission.authority.generation)
+            preflight(db)
+          })
         }
         const abort = admission.type === "owner" ? admission.abort : undefined
         return {

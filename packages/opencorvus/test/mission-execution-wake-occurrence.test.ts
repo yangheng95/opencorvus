@@ -323,6 +323,33 @@ describe("Mission operator wake occurrence", () => {
             },
           },
         })
+
+        // Replay through the production wake loop while the reopened Mission
+        // already has a local owner. Only its own input can attach to it.
+        _loop[Symbol.dispose]()
+        const current = admissions.find(entry => entry.messageID === reopened.messageID)!
+        const owner = SessionPromptState.withPromptOwnerCapture(
+          mission.id, () => {}, () => SessionPromptState.start(mission.id, project.path),
+          current.ownerPreflight, current.ownerLifecycle,
+        )
+        if (!owner) throw new Error("Expected the reopened Mission to own its prompt")
+        const restore = (entry: MissionOperatorWakeAdmission) => SessionWake.resumePersistedWakeWithReceipt({
+          directory: project.path, sessionID: mission.id, messageID: entry.messageID,
+          ownerPreflight: entry.ownerPreflight, ownerLifecycle: entry.ownerLifecycle,
+        })
+        const stale = restore(closedWake)
+        const valid = restore(current)
+        try {
+          const detail = `Mission ${mission.missionID} wake occurrence changed before durable admission`
+          await Promise.allSettled([stale.activation, valid.activation])
+          expect(SessionPromptState.attachedReplyTargets(mission.id, project.path)).toEqual([reopened.messageID])
+          await expect(stale.activation).rejects.toThrow(detail)
+          expect(await stale.completion).toEqual({ ok: false, error: detail })
+          expect(await valid.activation).toEqual({ owner })
+        } finally {
+          await SessionPromptState.release(mission.id, project.path)
+          await Promise.all([stale.completion, valid.completion])
+        }
       },
     })
   }, 60_000)
