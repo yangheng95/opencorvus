@@ -2371,3 +2371,15 @@
 - Gd6kHY 正式任务侧聊、普通分叉和子代理均已写入；重开后第一条独立身份断言通过，普通分叉 ses_-zULtMO8uzzlmOMrIYJN 的锚点 msg_g0Ve6dbr500OUIMR6IQn 重建触发 CompactionTaskAuthorityError，理由为无当前执行描述。此会话没有新的任务调派，旧判定把复制来源绑定在首代侧聊名单。dispatchLineage 仅在有 taskID 时才查询，无任务时重复布尔判断可删除。
 
 - 第 188 轮复核。原任务连作三次检查点仍可回读原件，独立侧聊、侧聊的分叉及该分叉的子代理逐代核实锚点原文、检查点、描述引用和两代、三代来源，执行仍归原任务。compaction-task-authority 7 项 57 断言，compaction-fork-lifecycle 历史声明、原会话错误和多代副本 3 项 19 断言。两文件类型、文档、架构、路由、租约与差异通过，生产净减 7 行。bf4bd1755 推送完整检查通过后远端先更新至 9804880d1，已重新拉取合并并逐笔复查至 b49d5b3b5 后按原钩子重推。
+
+## 第 189 轮　子代理状态读取按需取委派字段
+
+### Recall
+
+- 承接总 Recall 与 dba680c06，未委托。已读 03-control 委派、只读与工作树、02-data、连续目标、12 月 15 日目标记录第 57、73 至 75、91 至 92 轮。全仓检索 readPersistedManagedRuns、listManagedRuns、getManagedRun、waitManagedRuns、resolveManagedRuns、delegationFlags、parseDelegationModel、worktreeBaselineDigests、worktreeParentBaselineDigests、readOwnedChildDelegations 和工作树所有权，核对 delegate-agent、subagent-runtime、subagent-wait、harness-driver、loop、compaction、context-diagnostics、runtime-context 及重开、排队、截断与接收测试。
+- 列表、轮询、压缩、上下文与父级核对会重新读取历史子代理。查询把每条 Session.metadata 整体送回运行时，含两份逐文件的工作树初始状态和其他配置。身份重建只需 parentAgent、model、readOnly、forked。完整基线仍归工作树检查、应用和回收使用。真实影响取决于基线体积和轮询频率，目标是减少传输、解析和分配，不预设耗时比例。
+- 用持久化子会话，比较随额外元数据增大后交给运行时的实际数据量，保持按父级和项目过滤、在途与重开、工具列表与等待的准确状态和原回复。仅投影用到的委派字段，保留实际用户和回复的模型优先级、布尔类型和缺省行为。用流式纠正、首轮前中断、重开后恢复等共同验收。无更改真实工作树、委派授权、Task/Mission/Session 执行归属、调度、重试、终态、协议或持久化格式，无界面、发布及外部模型。
+
+- UdNSfg 真实列表读同一委派子会话，在添加 4096 段无关会话备注前后，运行时解析含指定模型的记录分别为 128、86155 字节。身份、分叉、只读和首条输入前中断均正确。用 SQLite 多路径 json_extract 一次取委派四字段，保留 JSON 布尔与字符串的区别，不更改工作树原数据。
+
+- 第 189 轮复核。加备注前后解码的委派记录各一次且字节数相同。runtime/subagent-runtime 的定量对照、工具步骤纠正和取消后重开共 5 项 47 断言。tool/delegate-agent-isolation-and-lifecycle 的排队、冷批次、跨窗口和首次输入前中断共 4 项 30 断言。两文件类型、文档、架构、路由、租约与差异通过。前次正常推送因并行已推至相同 b49d5b3b5 被拒绝，重取并合并确认 bf4bd1755 与 0b8d3aa4a 已在上游。后续复核工作树情况在等待开始和实际领取之间发生变化时是否如实交付。

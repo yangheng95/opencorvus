@@ -27,6 +27,33 @@ import { memoryDirectory, memoryProject } from "../fixture/memory"
 afterEach(resetHookProjects)
 
 describe("SubagentRuntime unified seam", () => {
+  test("persisted run summaries decode a fixed delegation projection regardless of session metadata size", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const parent = await Session.create({ kind: "assistant" })
+      const model = "review-provider/notes/model"
+      const child = await Session.create({
+        kind: "assistant", parentID: parent.id, title: "Review notes",
+        metadata: { delegation: { kind: "session-local", parentAgent: "work", model, forked: true, readOnly: true } },
+      })
+      const read = () => {
+        using decoded = spyOn(JSON, "parse")
+        const runs = SubagentRuntime.listManagedRuns(parent.id)
+        const sizes = decoded.mock.calls.flatMap(([value]) =>
+          typeof value === "string" && value.includes(model) ? [Buffer.byteLength(value)] : [])
+        expect(runs).toMatchObject([{
+          parentSessionID: parent.id, sessionID: child.id, agent: "work", status: "aborted",
+          model: { providerID: "review-provider", modelID: "notes/model" }, forked: true, readOnly: true,
+        }])
+        return sizes
+      }
+      const before = read()
+      expect(before).toHaveLength(1)
+      await Session.mergeMetadata({ sessionID: child.id, patch: { notes: "Review observations. ".repeat(4096) } })
+      expect(read()).toEqual(before)
+    } })
+  })
+
   test.each(["stop", "content_filter"] as const)("a tool-step correction preserves delegated handoff identity on %s", async finish => {
     await using project = await memoryDirectory()
     const directory = project.path

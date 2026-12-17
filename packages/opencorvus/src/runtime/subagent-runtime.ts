@@ -850,7 +850,13 @@ export namespace SubagentRuntime {
           id: SessionTable.id,
           title: SessionTable.title,
           kind: SessionTable.kind,
-          metadata: SessionTable.metadata,
+          // Keep per-file worktree baselines out of the run list and wait polls.
+          delegation: sql`json_extract(${SessionTable.metadata},
+            '$.delegation.parentAgent', '$.delegation.model', '$.delegation.readOnly', '$.delegation.forked'
+          )`.mapWith((raw: string) => {
+            const [parentAgent, model, readOnly, forked]: unknown[] = JSON.parse(raw)
+            return { parentAgent, model, readOnly, forked }
+          }),
           updatedAt: SessionTable.time_updated,
           startedAt,
           inputID: delegatedInput.id,
@@ -945,7 +951,7 @@ export namespace SubagentRuntime {
       }
 
       return rows.map((row): ManagedSubagentRunSnapshot => {
-        const delegation = (row.metadata?.delegation ?? {}) as Record<string, unknown>
+        const { delegation } = row
         const user = row.input as Omit<Message.User, "id" | "sessionID"> | null
         const reply = replyOf(row)
         const agent = reply?.agent ?? user?.agent ??
