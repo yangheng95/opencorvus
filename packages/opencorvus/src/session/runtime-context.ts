@@ -5,6 +5,7 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { shellTermination } from "@opencorvus-ai/util/shell-result"
 import { Identifier } from "@/id/id"
+import { skillCatalogSummary } from "@/skill/catalog-summary"
 import { ProjectMemory } from "@/memory/project-memory"
 import { Database, and, desc, eq, gt, gte, or, sql } from "@/storage/db"
 import { CompactionHandoff } from "./compaction-handoff"
@@ -145,15 +146,6 @@ export namespace SessionRuntimeContext {
     readonly updated: readonly string[]
   }
 
-  export const MAX_AVAILABLE_SKILL_DESCRIPTION_CHARS = 240
-
-  export function formatSkillCatalogSummary(description: string): string {
-    const singleLine = description.replace(/\s+/g, " ").trim()
-    const chars = Array.from(singleLine)
-    if (chars.length <= MAX_AVAILABLE_SKILL_DESCRIPTION_CHARS) return singleLine
-    return `${chars.slice(0, MAX_AVAILABLE_SKILL_DESCRIPTION_CHARS - 1).join("").trimEnd()}…`
-  }
-
   export function normalizeSkillCatalogEntries(
     entries: readonly SkillCatalogSnapshotEntry[],
   ): SkillCatalogSnapshotEntry[] {
@@ -162,7 +154,7 @@ export namespace SessionRuntimeContext {
       if (!entry.name) continue
       byName.set(entry.name, {
         name: entry.name,
-        description: formatSkillCatalogSummary(entry.description ?? ""),
+        description: skillCatalogSummary(entry.description ?? ""),
       })
     }
     return [...byName.values()].sort((left, right) => left.name.localeCompare(right.name))
@@ -178,6 +170,16 @@ export namespace SessionRuntimeContext {
     })
   }
 
+  /** Persisted entries describe exactly what was delivered, even when today's preview limit differs. */
+  function deliveredSkillEntries(values: unknown[]): SkillCatalogSnapshotEntry[] {
+    return values.flatMap(entry => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return []
+      const { name, description } = entry as { name?: unknown; description?: unknown }
+      if (typeof name !== "string" || !name) return []
+      return [{ name, description: typeof description === "string" ? description : "" }]
+    })
+  }
+
   export function parseSkillCatalogSnapshot(
     raw: string,
   ): { toolID: string; entries: SkillCatalogSnapshotEntry[] } | undefined {
@@ -186,18 +188,7 @@ export namespace SessionRuntimeContext {
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
       const rec = parsed as { tool_id?: unknown; entries?: unknown }
       if (typeof rec.tool_id !== "string" || !rec.tool_id || !Array.isArray(rec.entries)) return undefined
-      const entries: SkillCatalogSnapshotEntry[] = []
-      for (const item of rec.entries) {
-        if (!item || typeof item !== "object" || Array.isArray(item)) continue
-        const obj = item as { name?: unknown; description?: unknown }
-        if (typeof obj.name === "string" && obj.name.length > 0) {
-          entries.push({
-            name: obj.name,
-            description: typeof obj.description === "string" ? obj.description : "",
-          })
-        }
-      }
-      return { toolID: rec.tool_id, entries: normalizeSkillCatalogEntries(entries) }
+      return { toolID: rec.tool_id, entries: deliveredSkillEntries(rec.entries) }
     } catch {
       return undefined
     }
@@ -207,25 +198,15 @@ export namespace SessionRuntimeContext {
     previous: readonly SkillCatalogSnapshotEntry[],
     current: readonly SkillCatalogSnapshotEntry[],
   ): SkillCatalogDiff {
-    const prevNorm = normalizeSkillCatalogEntries(previous)
-    const currNorm = normalizeSkillCatalogEntries(current)
-    const prevMap = new Map(prevNorm.map((item) => [item.name, item.description]))
-    const currMap = new Map(currNorm.map((item) => [item.name, item.description]))
+    const remaining = new Map(previous.map(item => [item.name, item.description]))
     const added: string[] = []
-    const removed: string[] = []
     const updated: string[] = []
-    for (const item of currNorm) {
-      if (!prevMap.has(item.name)) {
-        added.push(item.name)
-      } else if (prevMap.get(item.name) !== item.description) {
-        updated.push(item.name)
-      }
+    for (const { name, description } of current) {
+      if (!remaining.has(name)) added.push(name)
+      else if (remaining.get(name) !== description) updated.push(name)
+      remaining.delete(name)
     }
-    for (const item of prevNorm) {
-      if (!currMap.has(item.name)) {
-        removed.push(item.name)
-      }
-    }
+    const removed = [...remaining.keys()]
     return {
       changed: added.length > 0 || removed.length > 0 || updated.length > 0,
       added,
@@ -615,7 +596,7 @@ export namespace SessionRuntimeContext {
       const parsed = parseSkillCatalogSnapshot(meta.snapshot)
       if (parsed?.toolID === input.toolID) return parsed.entries
     }
-    return normalizeSkillCatalogEntries(input.baselineEntries)
+    return [...input.baselineEntries]
   }
 
   export interface PersistedSkillSurfaceBaseline {
@@ -644,14 +625,7 @@ export namespace SessionRuntimeContext {
       if (baseline?.kind !== SKILL_BASELINE_CONTROL_KIND || baseline.agent !== agent || baseline.toolID !== toolID) continue
       const { names, stable, rawEntries } = baseline
       const baselineEntries = Array.isArray(rawEntries)
-        ? normalizeSkillCatalogEntries(
-            rawEntries.flatMap((entry) => {
-              if (!entry || typeof entry !== "object" || Array.isArray(entry)) return []
-              const obj = entry as { name?: unknown; description?: unknown }
-              if (typeof obj.name !== "string" || !obj.name) return []
-              return [{ name: obj.name, description: typeof obj.description === "string" ? obj.description : "" }]
-            }),
-          )
+        ? deliveredSkillEntries(rawEntries)
         : normalizeSkillCatalogEntries(names.flatMap((name) => typeof name === "string" ? [{ name, description: "" }] : []))
       return {
         stableSection: stable,

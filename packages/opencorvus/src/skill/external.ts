@@ -22,6 +22,7 @@ import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { lazy } from "@/util/lazy"
 import { parseSafeCordisYaml } from "@/util/safe-cordis-yaml"
 import { sliceUtf16 } from "@/util/utf8"
+import { skillCatalogSummary } from "./catalog-summary"
 import { SkillNameSchema } from "./name"
 import { SkillPlatform } from "./platform"
 
@@ -41,7 +42,6 @@ export {
 
 export const MAX_EXTERNAL_SKILL_FILE_BYTES = 256 * 1024
 const MAX_EXTERNAL_COMPANION_YAML_BYTES = 64 * 1024
-export const MAX_EXTERNAL_SKILL_DESCRIPTION_CHARS = 240
 const MAX_COMPATIBILITY_CHARS = 500
 
 const ECOSYSTEM_PRIORITY: Readonly<Record<ExternalSkillEcosystem, number>> = {
@@ -296,12 +296,6 @@ function parseExternalMarkdown(rawText: string, filePath: string): { data: Recor
   }
 }
 
-function cleanSingleLineSummary(raw: string, maxChars = MAX_EXTERNAL_SKILL_DESCRIPTION_CHARS): string {
-  const collapsed = raw.replace(/\s+/g, " ").trim()
-  if (collapsed.length <= maxChars) return collapsed
-  return `${sliceUtf16(collapsed, 0, maxChars - 1).trimEnd()}…`
-}
-
 function inferDescriptionFromBody(markdownBody: string): string | undefined {
   const lines = markdownBody.split(/\r?\n/)
   let inFence = false
@@ -335,7 +329,7 @@ function inferDescriptionFromBody(markdownBody: string): string | undefined {
 
   const candidate = paragraphLines.length > 0 ? paragraphLines.join(" ") : firstHeading
   if (!candidate) return undefined
-  const summary = cleanSingleLineSummary(candidate)
+  const summary = skillCatalogSummary(candidate)
   return summary || undefined
 }
 
@@ -468,8 +462,8 @@ export async function parseExternalSkillFile(filePath: string): Promise<Normaliz
 
   const authoredDescription = typeof data.description === "string" ? data.description.trim() : ""
   const description =
-    (authoredDescription ? cleanSingleLineSummary(authoredDescription) : undefined) ??
-    (companion?.shortDescription ? cleanSingleLineSummary(companion.shortDescription) : undefined) ??
+    (authoredDescription ? skillCatalogSummary(authoredDescription) : undefined) ??
+    (companion?.shortDescription ? skillCatalogSummary(companion.shortDescription) : undefined) ??
     inferDescriptionFromBody(content) ??
     `External Skill ${name}`
 
@@ -497,7 +491,7 @@ export async function parseExternalSkillFile(filePath: string): Promise<Normaliz
       : typeof data.when_to_use === "string"
         ? data.when_to_use.trim()
         : ""
-  if (whenToUse) metadata.when_to_use = cleanSingleLineSummary(whenToUse, 360)
+  if (whenToUse) metadata.when_to_use = skillCatalogSummary(whenToUse, 360)
 
   const argumentHint =
     typeof data["argument-hint"] === "string"
@@ -505,7 +499,7 @@ export async function parseExternalSkillFile(filePath: string): Promise<Normaliz
       : typeof data.argument_hint === "string"
         ? data.argument_hint.trim()
         : ""
-  if (argumentHint) metadata.argument_hint = cleanSingleLineSummary(argumentHint, 200)
+  if (argumentHint) metadata.argument_hint = skillCatalogSummary(argumentHint, 200)
 
   const rawToolTokens = [
     ...parseRawToolList(data.required_tools),

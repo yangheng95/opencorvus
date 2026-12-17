@@ -9,6 +9,7 @@ import { ConfigPaths } from "@/config/paths"
 import { ConversationCapability } from "@/conversation/capability"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { Database } from "@/storage/db"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { Skill } from "@/skill/skill"
@@ -250,6 +251,34 @@ describe("Phase 2: independent capability configuration & live replacement skill
     })
   }, 60_000)
 
+  test("a previously delivered catalog retains its exact visible boundary after reopening", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Stored skill catalog" })
+      const descriptor = { name: "audit", description: "a".repeat(238) + "🪶x" }
+      const baselineEntries = [descriptor]
+      const stableSection = "- audit: " + descriptor.description
+      Database.immediateTransaction(db => SessionRuntimeContext.commitSkillSurfaceBaseline(db, {
+        sessionID, agent: "work", toolID: "skill", baselineEntries, stableSection,
+      }))
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      const stored = SessionRuntimeContext.loadSkillSurfaceBaseline(sessionID, "work", "skill")!
+      expect(stored).toEqual({ stableSection, baselineEntries })
+      const previous = SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
+        messages: [], toolID: "skill", baselineEntries: stored.baselineEntries,
+      })
+      const current = SessionRuntimeContext.normalizeSkillCatalogEntries(baselineEntries)
+      expect(previous).toEqual(baselineEntries)
+      expect(SessionRuntimeContext.parseSkillCatalogSnapshot(JSON.stringify({
+        tool_id: "skill", entries: baselineEntries,
+      }))).toEqual({ toolID: "skill", entries: baselineEntries })
+      expect(current).toEqual([{ name: "audit", description: "a".repeat(238) + "…" }])
+      expect(SessionRuntimeContext.diffSkillCatalog(previous, current))
+        .toEqual({ changed: true, added: [], removed: [], updated: ["audit"] })
+    } })
+  })
+
   test("preserves byte-identical system[0] while persisting full-replacement <available_skills_update> across disable, no-op, description update, empty, re-enable, and mid-turn updates", async () => {
     await using project = await memoryProject("p0-4-live-skills-streaming")
     const customSkillDir = path.join(project.path, ".opencorvus", "skills", "custom-audit")
@@ -266,6 +295,16 @@ describe("Phase 2: independent capability configuration & live replacement skill
       "---\nname: custom-audit\ndescription: Custom audit version one.\n---\n\nAudit instructions v1.\n",
       "utf8",
     )
+
+    const boundary = "b".repeat(238)
+    const pair = [[".codex", "external-boundary"], [".opencorvus", "native-boundary"]] as const
+    for (const [root, name] of pair) {
+      const dir = path.join(project.path, root, "skills", name)
+      await fs.mkdir(dir, { recursive: true })
+      await fs.writeFile(path.join(dir, "SKILL.md"), [
+        "---", "name: " + name, "description: " + boundary + "🪶x", "---", "Review the report.",
+      ].join("\n"))
+    }
 
     let requestCounter = 0
     const providerServer = createLocalStreamingProviderServer(() => {
@@ -324,6 +363,9 @@ describe("Phase 2: independent capability configuration & live replacement skill
           expect(turn1System).toContain("- research-report:")
           expect(turn1System).toContain("- custom-audit: Custom audit version one.")
           expect(turn1System).toContain(`- worker-audit: ${externalDescription}`)
+          for (const [, name] of pair) {
+            expect(turn1System.split("\n").find(line => line.startsWith(`- ${name}: `))).toBe(`- ${name}: ${boundary}…`)
+          }
 
           // Disable research-report before Turn 2
           await ConversationCapability.update("work", {
@@ -360,6 +402,9 @@ describe("Phase 2: independent capability configuration & live replacement skill
             ).snapshot,
           )
           expect(turn2Snap?.entries.find(entry => entry.name === "worker-audit")?.description).toBe(externalDescription)
+          for (const [, name] of pair) {
+            expect(turn2Snap?.entries.find(entry => entry.name === name)?.description).toBe(boundary + "…")
+          }
           expect(turn2Snap?.entries.map((entry) => entry.name)).toEqual(
             initialEffectiveSkills.filter((name) => name !== "research-report").sort(),
           )

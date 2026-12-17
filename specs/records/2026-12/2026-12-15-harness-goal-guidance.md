@@ -1642,3 +1642,12 @@
 - 在隔离 Codex 与 DeepSeek 来源和项目目录写真实定义，核对发现、同名冲突和本机流式工作会话请求、持久更新。若复现删除有损标点剥离，只做既有空白和长度处理；以逐字标识、目录变化与实际请求为证，不凭摘要哈希判断。独立检查运行时与外部预算差异，不为清理标点改写已交付会话。
 - 修前两个文件三项均失败。实际本地流式系统目录收到 “Use readagentmessage on /.reports//check.json and workerids”，工具名、主目录、递归和通配、链接与文件名全变。安装元数据的参数及触发条件也不匹配，另一份仅描述中标识多下划线的同名定义被合并，预期冲突路径少一项。原始匹配、模板和技能文件均为隔离项目人工定义。
 - 删除三处有损标记替换，保留空白归一、原长度边界和工具权限。修后工具、路径、链接及触发条件在发现、首轮请求与后续持久 skills_catalog 更新中按原文字面出现，两个等内容而描述不同的同名定义返回准确冲突位置。进程监督器下聚焦 3 项 35 断言通过，`bun test --timeout 180000 ./test/skill/external-skill-discovery.test.ts ./test/conversation/capability-and-live-skills.test.ts ./test/capability/skill-reveal.test.ts` 三文件 11 项 110 断言通过，含本机受控流式请求和回执重建。三文件零诊断、路由、文档、架构、租约与范围通过。生产净减 5 行。后续分开核对两种来源长度单位与重复规范化。
+
+## 第一百五十四轮 Recall 与方案，技能目录同一预算与历史回读
+
+- 延续用户轻量化和前轮模型实测，未委托。已读 04-extensions、12 月 17 日外部技能 240 个 UTF-16 安全字符约定、153 轮、现有 sliceUtf16、技能发现、首轮系统、会话切换与工具执行中更新、基线写入、会话事件与活跃目录测试。全仓搜 cleanSingleLineSummary、formatSkillCatalogSummary、两个 MAX_*_SKILL_DESCRIPTION_CHARS、normalizeSkillCatalogEntries、serialize/parseSkillCatalogSnapshot、load/commitSkillSurfaceBaseline、latestVisibleSkillCatalogFromMessages、diffSkillCatalog、formatSkillCatalogUpdateText 和 fork 读者。
+- 外部发现按 240 个 UTF-16 码元限制，保留完整代理对；原生目录用 Array.from 数码点，同样内容可能占 480 个码元。两份规则还会重复整理空白、排序、去重。首轮与更新均由实时目录提供已规范化条目。已发布目录是当时的可见事实，旧消息和基线重开若重新裁剪会把从未发给模型的短版当成已交付，漏掉必要的变更通知。会话事件、工具和文本快照、受控流式请求必须保持一致。不改持久字段、已写入内容、角色、加载权限与技能文件。
+- 先用项目原生和外部两份相同描述，对照请求、持久更新和旧基线重开。若不一致，将当前目录与外部默认描述统一到原外部预算与已有代理对安全切片，保留参数及触发文本的独立限额。存储回读保留原可见描述，差异比较、更新文本只消费已选条目；检查旧会话到新目录的更新、重开和压缩，避免用新规则重写历史。
+- 修前两项均失败。相同 238 个基本字符加 🪶x，外部请求按边界显示 238 个字符与省略号，原生请求包含完整的 🪶x，长 241 码元。已有基线重开得到旧原文，当前目录也产出超限结果。将历史解析和当前目录格式化分离，避免重新解释先前交付，比较只用实际两版的名称与描述。
+- 现行描述共用 skillCatalogSummary。历史回执只按实际字段解析，当前目录按原名字去重和排序，比较用一份旧目录映射，不重复裁剪、排序。真实请求中两种来源均保持完整码点，238 个字符后以省略号结尾，后续可见目录一致。旧基线在库重开后保留 241 码元原文，旧快照解析相同，当前目录差异精确报告 audit 更新。
+- 进程监督器下聚焦 2 项 30 断言，`bun test --timeout 180000 ./test/skill/external-skill-discovery.test.ts ./test/conversation/capability-and-live-skills.test.ts` 11 项 101 断言，`bun test --timeout 180000 ./test/session/session-event-log.test.ts ./test/session/sota-session-fork.test.ts ./test/harness-logic-coherence-and-subtraction.test.ts ./test/harness-round14-runscript-ls-runtime-context-system-patch-diagnostics.test.ts -t "one statement reads the first matching baseline|imported baselines use the first valid entry|KV cache continuity|Pillar 7: Composed|R14-3: SessionRuntimeContext"` 5 项 33 断言，含跨检查点、分叉、日历与工具目录并存。六文件类型、路由、文档、架构、租约与差异通过。生产净减 25 行。远端 682e980b6 已含第 153 轮。复查当前目录变更时仍在输出文本、构建快照各自整理相同目录。
