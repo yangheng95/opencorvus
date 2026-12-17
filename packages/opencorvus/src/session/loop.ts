@@ -587,9 +587,13 @@ export namespace SessionLoop {
     if (input.control.sessionID !== input.summary.info.sessionID || !marker) {
       throw new Error("Compaction control and checkpoint must belong to the same Session")
     }
-    const events = SessionEventLog.list(input.control.sessionID, { kinds: ["session_control", "compaction_checkpoint"] })
-    const control = events.find((event) => event.kind === "session_control" && event.ref_id === input.control.id)
-    const checkpoint = events.find((event) => event.kind === "compaction_checkpoint" && event.ref_id === marker.id)
+    // Settlement appends another event under the same control ID. Compare creation
+    // with publication in one snapshot, independent of later receipts.
+    const { sessionID, id } = input.control
+    const [control, checkpoint] = Database.readSnapshot(() => [
+      SessionEventLog.list(sessionID, { kinds: ["session_control"], refID: id, limit: 1 })[0],
+      SessionEventLog.list(sessionID, { kinds: ["compaction_checkpoint"], refID: marker.id, limit: 1 })[0],
+    ])
     if (!control || !checkpoint) throw new Error("Compaction control and checkpoint require canonical event identities")
     return control.seq > checkpoint.seq ? "compact" : "reuse"
   }

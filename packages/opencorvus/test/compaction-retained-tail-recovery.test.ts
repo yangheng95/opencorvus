@@ -14,6 +14,7 @@ import { SessionEventLog } from "@/session/event-log"
 import { SessionLoop } from "@/session/loop"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { SessionEventTable } from "@/session/session.sql"
 import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -180,8 +181,28 @@ test("canonical event order distinguishes recovered control from a renewed contr
       const checkpointSeq = events.find((e) => e.kind === "compaction_checkpoint")!.seq
       const newSeq = events.find((e) => e.kind === "session_control" && e.ref_id === renewed.id)!.seq
       expect([oldSeq < checkpointSeq, checkpointSeq < newSeq]).toEqual([true, true])
+      const sessionID = seed.session.id
+      const settled = SessionControl.consume({ sessionID, id: seed.originalControl.id })
+      expect(settled?.status).toBe("consumed")
+      for (let i = 0; i < 24; i++) {
+        SessionControl.create({ sessionID, kind: "wake_reason", payload: { reason: `notice ${i}` } })
+      }
+      const column = SessionEventTable.payload
+      const decode = column.mapFromDriverValue.bind(column)
+      const decoded: unknown[] = []
+      using read = spyOn(column, "mapFromDriverValue").mockImplementation(value => {
+        const event = decode(value)
+        decoded.push(event)
+        return event
+      })
       expect(await disposition(seed, seed.originalControl)).toBe("reuse")
       expect(await disposition(seed, renewed)).toBe("compact")
+      const checkpoint = { message_id: seed.summary.id }
+      expect(decoded).toHaveLength(4)
+      expect(decoded).toMatchObject([
+        { control_id: seed.originalControl.id, action: "created" }, checkpoint,
+        { control_id: renewed.id, action: "created" }, checkpoint,
+      ])
     },
   })
 })
