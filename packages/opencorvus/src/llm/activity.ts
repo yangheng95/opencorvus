@@ -786,20 +786,22 @@ export async function withLLMActivity<T>(
       let value: T
       try {
         value = await attemptFn(run)
-      } catch (err) {
+        // A transport may end the iterator instead of throwing on abort.
+        composed.throwIfAborted()
+      } catch (error) {
         finishAttempt()
         const remain = requireBudget()
 
         // Determine cause. Priority: composed.reason marker > APICallError
         // status > thrown error message.
-        const composedReason = composed.aborted ? composed.reason : undefined
-        const apiErr = APICallError.isInstance(err) ? err : undefined
-        const cls = policy.classify(err, {
+        const apiErr = APICallError.isInstance(error) ? error : undefined
+        const cls = policy.classify(error, {
           httpStatus: apiErr?.statusCode,
           bodyHead: typeof apiErr?.responseBody === "string" ? apiErr.responseBody.slice(0, 1024) : undefined,
-          abortReason: composedReason,
+          abortReason: composed.reason,
           replayUnsafe,
         })
+        const err = readAbortCause(composed.reason) === cls ? composed.reason : error
 
         const configuredCap = policy.maxRetries[cls] ?? policy.maxRetries.default
         const cap =

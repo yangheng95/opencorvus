@@ -31,6 +31,55 @@ function waitForAbort(signal: AbortSignal): Promise<never> {
 }
 
 describe("LLM semantic activity", () => {
+  test.each(["return", "replace"] as const)("a stalled transport that chooses to %s preserves the activity timeout", async exit => {
+    const events: LLMActivityEvent[] = []
+    let deadline: unknown
+    const failure = await collectLLMText({
+      context: { sessionID: "transport-end", provider: "test", model: "partial" },
+      policy: { ...NonReplayableLLMActivityPolicy, idleMs: 50, totalMs: 5_000 },
+      external: new AbortController().signal,
+      sink: event => events.push(event),
+      start: run => ({
+        stream: (async function* () {
+          yield { type: "text-delta", text: "Partial answer" }
+          deadline = await waitForAbort(run.signal).catch(reason => reason)
+          if (exit === "replace") throw new DOMException("Transport closed", "AbortError")
+        })(),
+      }),
+    }).catch(error => error)
+    expect(deadline).toMatchObject({ _activity_cause: "idle" })
+    expect(events.at(-1)).toMatchObject({ type: "terminal", outcome: "failed", cls: "idle" })
+    expect(failure.cause).toBe(deadline)
+    expect(Message.fromError(failure, { providerID: "test" })).toMatchObject({
+      name: "APIError", data: { metadata: { code: "idle" } },
+    })
+  })
+
+  test("a silent first attempt that ends on timeout retries with its actual deadline", async () => {
+    const events: LLMActivityEvent[] = []
+    let deadline: unknown
+    const result = await collectLLMText({
+      context: { sessionID: "silent-end", provider: "test", model: "silent" },
+      policy: { ...policy, firstByteMs: 50, totalMs: 5_000, maxRetries: { default: 1 } },
+      external: new AbortController().signal,
+      sink: event => events.push(event),
+      start: run => ({
+        stream: (async function* () {
+          if (run.attempt === 0) {
+            deadline = await waitForAbort(run.signal).catch(reason => reason)
+            return
+          }
+          yield { type: "text-delta", text: "Recovered answer" }
+          yield { type: "finish-step", finishReason: "stop" }
+        })(),
+      }),
+    })
+    expect(result).toBe("Recovered answer")
+    expect(deadline).toMatchObject({ _activity_cause: "first_byte" })
+    expect(events.filter(event => event.type === "retry")).toMatchObject([{ attempt: 1, cls: "first_byte" }])
+    expect(events.at(-1)).toMatchObject({ type: "terminal", outcome: "done", attempts: 2 })
+  })
+
   test.each(["first_byte", "idle", "total_timeout"] as const)("the %s deadline reaches both message consumers as a Provider failure", async cls => {
     const error = await withLLMActivity(
       { sessionID: "deadline-message", provider: "test", model: "stalled" },
