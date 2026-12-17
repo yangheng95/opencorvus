@@ -64,6 +64,8 @@ type SubjectCallbackScope = {
 export async function digestFilesystemTree(root: string): Promise<string> {
   const hash = createHash("sha256")
   const absoluteRoot = path.resolve(root)
+  const chunkSize = 8 * 1024 * 1024
+  let buffer: Buffer | undefined
 
   async function visit(absolute: string, relative: string): Promise<void> {
     const stat = await lstat(absolute)
@@ -78,7 +80,25 @@ export async function digestFilesystemTree(root: string): Promise<string> {
     }
     if (stat.isFile()) {
       hash.update(`f\0${relative}\0${stat.mode & 0o777}\0${stat.size}\0`)
-      hash.update(await readFile(absolute))
+      if (stat.size <= chunkSize) {
+        hash.update(await readFile(absolute))
+        return
+      }
+      // Large resources share one buffer across this serial tree walk.
+      const file = await open(absolute, "r")
+      try {
+        buffer ??= Buffer.allocUnsafe(chunkSize)
+        let total = 0
+        while (total <= stat.size) {
+          const { bytesRead } = await file.read(buffer)
+          if (!bytesRead) break
+          hash.update(buffer.subarray(0, bytesRead))
+          total += bytesRead
+        }
+        if (total !== stat.size) throw new Error(`File size changed while reading ${absolute}`)
+      } finally {
+        await file.close()
+      }
       return
     }
     if (stat.isSymbolicLink()) {

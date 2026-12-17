@@ -328,6 +328,14 @@ describe.serial("External cross-ecosystem Skill, instruction, and command discov
       }
       conflicts.push(b.filepath)
     }
+    const large = Buffer.alloc(8 * 1024 * 1024 + 1)
+    const original = await writeSkillFile(first, "binary-identity", source("binary-identity"))
+    const changed = await writeSkillFile(second, "binary-identity", source("binary-identity"))
+    await writeFile(path.join(original.dir, "reference.bin"), large)
+    large[large.length - 1] = 1
+    await writeFile(path.join(changed.dir, "reference.bin"), large)
+    conflicts.push(changed.filepath)
+
     const local = await writeSkillFile(first, "scoped-method", source("scoped-method"))
     const remote = await writeSkillFile(global, "scoped-method", source("scoped-method", "write"))
     const copy = await writeSkillFile(first, "matching-copy", source("matching-copy"))
