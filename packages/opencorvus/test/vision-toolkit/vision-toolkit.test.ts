@@ -107,6 +107,25 @@ afterEach(async () => {
 })
 
 describe("builtin:vision-toolkit and flagship built-in skills", () => {
+  test("cancelling one active comparison preserves the peer result and permits retry on the same samples", async () => {
+    const width = 129, height = 73
+    const bytes = width * height * 4
+    const backing = Buffer.alloc(bytes * 2, 255)
+    backing.fill(Buffer.from([0, 0, 0, 255]), bytes)
+    const originalImage = { width, height, data: backing.subarray(0, bytes) }
+    const renderedImage = { width, height, data: backing.subarray(bytes) }
+    const controller = new AbortController()
+    const reason = new Error("Cancel just this comparison")
+    const pending = evaluateVisual({ originalImage, renderedImage, signal: controller.signal })
+    const peer = evaluateVisual({ originalImage, renderedImage: originalImage })
+    controller.abort(reason)
+    await expect(pending).rejects.toBe(reason)
+    expect(await peer).toMatchObject({ ssimScore: 1, totalPixels: width * height })
+    const retry = await evaluateVisual({ originalImage, renderedImage })
+    expect(retry.ssimScore).toBeCloseTo(0.00009999, 8)
+    expect(retry.diffImage.data.byteLength).toBe(bytes)
+  }, 30_000)
+
   test("the comparison API accepts complete four-channel samples and encodes a reusable heatmap", async () => {
     const originalImage = { width: 4, height: 3, data: Buffer.alloc(48, 255) }
     const renderedImage = { width: 2, height: 2, data: Buffer.alloc(16, 255) }

@@ -1,7 +1,8 @@
-import pixelmatch from "pixelmatch"
-import { getOptions, ssim } from "ssim.js"
+import { Worker } from "node:worker_threads"
+import { workerURL } from "@/runtime/compiled-binary"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import type { DecodedPNG } from "@/util/pixel-stats"
+import type { ComparisonInput, ComparisonResult } from "./compare-worker"
 import { EvaluateError } from "./errors"
 
 export type EvaluateInput = {
@@ -61,42 +62,77 @@ async function resizePng(src: DecodedPNG, width: number, height: number): Promis
   return { width, height, data }
 }
 
-function reflected(index: number, length: number) {
-  if (index < 0) return -index - 1
-  return index < length ? index : 2 * length - index - 1
+// Keep at most one idle thread for repeated measurements. No thread owns
+// two requests at once, so cancelling a comparison cannot cancel a peer.
+let idleWorker: Worker | undefined
+
+function acquireComparisonWorker() {
+  if (idleWorker) {
+    const worker = idleWorker
+    idleWorker = undefined
+    worker.ref()
+    return worker
+  }
+  const worker = new Worker(workerURL("visualComparison"), { env: {} })
+  const forget = () => {
+    if (idleWorker === worker) idleWorker = undefined
+  }
+  worker.on("error", forget)
+  worker.once("exit", forget)
+  return worker
 }
 
-/**
- * Fuse BT.709 over white with the ssim.js symmetric box filter. Only the
- * centers at multiples of the stride survive the library's downsampling.
- * Round each luminance before the mean, then round the mean for Weber SSIM.
- */
-function luminanceImage(src: DecodedPNG, stride: number) {
-  const width = Math.ceil(src.width / stride)
-  const height = Math.ceil(src.height / stride)
-  const data = new Uint8ClampedArray(width * height * 4)
-  const offset = Math.floor(stride / 2)
-  const weight = 1 / (stride * stride)
-  const pixels = src.data
-  let out = 0
-  for (let y = 0; y < src.height; y += stride) {
-    for (let x = 0; x < src.width; x += stride) {
-      let sum = 0
-      for (let dy = 0; dy < stride; dy++) {
-        const row = reflected(y + dy - offset, src.height) * src.width
-        for (let dx = 0; dx < stride; dx++) {
-          const i = 4 * (row + reflected(x + dx - offset, src.width))
-          const gray = 0.2126 * pixels[i]! + 0.7152 * pixels[i + 1]! + 0.0722 * pixels[i + 2]!
-          sum += Math.round(255 + (gray - 255) * (pixels[i + 3]! / 255))
-        }
-      }
-      // The public comparison API reads RGBA even for a gray image.
-      data[out] = data[out + 1] = data[out + 2] = Math.round(sum * weight)
-      data[out + 3] = 255
-      out += 4
+async function compareSamples(original: DecodedPNG, rendered: DecodedPNG, threshold: number, signal?: AbortSignal) {
+  // Native decoder buffers can be non-transferable. Their callers still
+  // own them for content measurements, including views into shared storage.
+  const left = new Uint8Array(original.data)
+  const right = new Uint8Array(rendered.data)
+  const worker = acquireComparisonWorker()
+  const result = await new Promise<ComparisonResult>((resolve, reject) => {
+    let failure: unknown
+    const stop = () => {
+      void worker.terminate().catch(error => { failure = error })
     }
+    const fail = (error: unknown) => {
+      failure = error
+      stop()
+    }
+    const cleanup = () => {
+      signal?.removeEventListener("abort", stop)
+      worker.off("message", complete)
+      worker.off("error", fail)
+      worker.off("exit", exit)
+    }
+    const complete = (message: ComparisonResult) => {
+      if (signal?.aborted || failure) return
+      cleanup()
+      resolve(message)
+    }
+    const exit = (code: number) => {
+      cleanup()
+      reject(signal?.aborted ? signal.reason : failure ?? new EvaluateError({
+        reason: `Image comparison worker exited before returning a result (code ${code}).`,
+      }))
+    }
+    worker.once("message", complete)
+    worker.once("exit", exit)
+    worker.once("error", fail)
+    signal?.addEventListener("abort", stop, { once: true })
+    try {
+      worker.postMessage({
+        width: original.width, height: original.height, original: left, rendered: right, threshold,
+      } satisfies ComparisonInput, [left.buffer, right.buffer])
+    } catch (error) {
+      fail(error)
+    }
+  })
+  if (idleWorker) await worker.terminate()
+  else {
+    idleWorker = worker
+    worker.unref()
   }
-  return { width, height, data }
+  signal?.throwIfAborted()
+  return result
 }
 
 /** Compare oriented color samples at the reference size. Only the publisher encodes a heatmap. */
@@ -121,23 +157,9 @@ export async function evaluateVisual(input: EvaluateInput): Promise<EvaluationRe
   }
 
   const totalPixels = compWidth * compHeight
-  const diffImage = { width: compWidth, height: compHeight, data: Buffer.alloc(totalPixels * 4) }
-  const mismatchedPixels = pixelmatch(
-    original.data,
-    rendered.data,
-    diffImage.data,
-    compWidth,
-    compHeight,
-    { threshold },
-  )
-  const pixelDiffPercent = totalPixels > 0 ? (mismatchedPixels / totalPixels) * 100 : 100
-
-  const defaults = getOptions()
-  const stride = Math.max(1, Math.round(Math.min(compWidth, compHeight) / defaults.maxSize!))
-  const reference = luminanceImage(original, stride)
-  const candidate = luminanceImage(rendered, stride)
-  const windowSize = Math.min(defaults.windowSize, reference.width, reference.height)
-  const ssimScore = ssim(reference, candidate, { windowSize, downsample: false }).mssim
+  const { mismatchedPixels, ssimScore, diff } = await compareSamples(original, rendered, threshold, signal)
+  const diffImage = { width: compWidth, height: compHeight, data: Buffer.from(diff.buffer) }
+  const pixelDiffPercent = (mismatchedPixels / totalPixels) * 100
 
   let overallScore = Math.round(ssimScore * 50 + (100 - pixelDiffPercent) * 0.5)
 

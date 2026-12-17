@@ -9,6 +9,7 @@ export function isCompiledBinaryRuntime(): boolean {
 export const workerModules = {
   script: "tool/run-script-worker",
   executableLookup: "util/which-worker",
+  visualComparison: "browser-preview/visual/compare-worker",
 } as const
 
 export function workerURL(name: keyof typeof workerModules) {

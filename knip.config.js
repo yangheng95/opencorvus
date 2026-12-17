@@ -61,6 +61,7 @@ export default {
         // Worker thread entrypoints resolved dynamically via resolvePackagedWorker.
         "src/tool/run-script-worker.ts!",
         "src/util/which-worker.ts!",
+        "src/browser-preview/visual/compare-worker.ts!",
         // Entry point loaded by `script/check-work-artifact-profile.ts` (`check:work-artifact-profile`).
         "src/work-artifact/qualification-registry.ts!",
       ],

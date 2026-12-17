@@ -37,37 +37,47 @@ test("artifact builds project one shared compiled execution identity", async () 
   }
 })
 
-test("both standalone launchers embed the script and executable lookup workers", () => {
+test("both standalone launchers embed the script, lookup and comparison workers", () => {
+  const workers = ["./src/tool/run-script-worker.ts", "./src/util/which-worker.ts", "./src/browser-preview/visual/compare-worker.ts"]
   expect({
     cli: artifactEntrypoints("cli"),
     overlay: artifactEntrypoints("overlay-server"),
   }).toEqual({
-    cli: ["./src/launcher.ts", "./src/tool/run-script-worker.ts", "./src/util/which-worker.ts"],
-    overlay: ["./src/overlay-launcher.ts", "./src/tool/run-script-worker.ts", "./src/util/which-worker.ts"],
+    cli: ["./src/launcher.ts", ...workers],
+    overlay: ["./src/overlay-launcher.ts", ...workers],
   })
 })
 
-test.skipIf(process.platform !== "win32")("the standalone Windows lookup worker resolves a system executable", async () => {
+test.each(["cli", "overlay-server"] as const)("standalone %s resolves a system executable and runs a comparison", async flavor => {
   const root = path.resolve(import.meta.dir, "../..")
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-worker-"))
-  const outfile = path.join(directory, "lookup.exe")
+  const windows = process.platform === "win32"
+  const system = windows ? path.join(process.env.SystemRoot!, "System32") : "/bin"
+  const program = windows ? "cmd.exe" : "sh"
+  const outfile = path.join(directory, windows ? "probe.exe" : "probe")
   try {
     await Bun.build({
-      entrypoints: artifactEntrypoints("cli").map(entry => path.resolve(root, entry)),
+      entrypoints: artifactEntrypoints(flavor).map(entry => path.resolve(root, entry)),
       compile: { outfile, autoloadBunfig: false, autoloadDotenv: false },
       tsconfig: path.join(root, "tsconfig.json"),
       define: artifactCompileDefines({ version: "1.0.0", channel: "test", libc: "", embeddedEnv: "undefined" }),
       plugins: [{
-        name: "lookup-probe",
+        name: "standalone-worker-probe",
         setup(build) {
-          build.onLoad({ filter: /[\\/]src[\\/]launcher\.ts$/ }, () => ({
+          build.onLoad({ filter: /[\\/]src[\\/](overlay-)?launcher\.ts$/ }, () => ({
             loader: "ts",
-            contents: 'import { whichAsync } from "./util/which"; console.log(await whichAsync("cmd.exe"))',
+            contents: `
+              import { whichAsync } from "./util/which"
+              import { evaluateVisual } from "./browser-preview/visual/evaluate"
+              const found = await whichAsync(${JSON.stringify(program)})
+              const sample = { width: 2, height: 3, data: Buffer.alloc(24, 255) }
+              const report = await evaluateVisual({ originalImage: sample, renderedImage: sample })
+              console.log(JSON.stringify([found.toLowerCase(), report.ssimScore, report.diffImage.data.length]))
+            `,
           }))
         },
       }],
     })
-    const system = path.join(process.env.SystemRoot!, "System32")
     const probe = Bun.spawn([outfile], {
       cwd: directory,
       env: { ...process.env, PATH: system },
@@ -78,7 +88,7 @@ test.skipIf(process.platform !== "win32")("the standalone Windows lookup worker 
       probe.exited, new Response(probe.stdout).text(), new Response(probe.stderr).text(),
     ])
     expect(code, stderr).toBe(0)
-    expect(stdout.trim().toLowerCase()).toBe(path.join(system, "cmd.exe").toLowerCase())
+    expect(JSON.parse(stdout)).toEqual([path.join(system, program).toLowerCase(), 1, 24])
   } finally {
     await fs.rm(directory, { recursive: true, force: true })
   }
@@ -196,7 +206,7 @@ test.skipIf(process.platform === "win32")(
         kind: "executable" as const,
         mode: 0o755,
       })),
-      { path: "native/renderer.node", kind: "shared_library", mode: 0o644 },
+      { path: "native/renderer.node", kind: "shared_library" as const, mode: 0o644 },
     ].sort((left, right) => left.path.localeCompare(right.path)))
     expect({
       root: (await fs.stat(root)).mode & 0o777,
