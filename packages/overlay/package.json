@@ -1,6 +1,6 @@
 {
   "name": "@opencorvus-ai/overlay",
-  "version": "0.2.2-beta",
+  "version": "0.2.3-beta",
   "private": true,
   "type": "module",
   "scripts": {
@@ -27,7 +27,7 @@
     "@tauri-apps/cli": "^2",
     "@types/css-tree": "3.2.0",
     "@types/d3-dsv": "3.0.7",
-    "vite": "6.4.5",
+    "vite": "6.4.6",
     "vite-plugin-solid": "^2"
   },
   "dependencies": {

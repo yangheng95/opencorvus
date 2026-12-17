@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [OpenCorvus 0.2.3beta 发布](records/2026-12/2026-12-17-release-0.2.3beta.md)
+
 - [全生态外部 Skill、指令、命令与 MCP 资产自动扫描及受控集成方案](records/2026-12/2026-12-17-external-skill-and-asset-auto-discovery.md)
 
 - [对标 Codex V2 的两阶段渐进式跨会话记忆与近实时接力架构方案](records/2026-12/2026-12-17-codex-progressive-cross-session-memory.md)

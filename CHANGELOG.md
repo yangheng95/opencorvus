@@ -4,6 +4,54 @@
 
 ## 未发布
 
+## 0.2.3beta - 2026-12-17
+
+### zh-CN
+
+#### 升级前请读
+
+- 从 0.2.2beta 升级时，应用会备份并迁移现有的第二代数据库（OCV2），保留会话。**从 0.2.0beta 或更早版本直接升级时，历史会话不会自动导入。** 请先备份数据目录并保留旧版。应用会把旧库快照存入数据库旁的 `legacy-backups/`，再创建空库。
+
+#### 新增
+
+- 新会话可以从项目内的会话摘要接续工作。全局记忆可在不同项目间沿用语言、工作方式等用户偏好，设置中可分别管理。
+- 可发现 Claude、Codex、DeepSeek Harness 等工具目录中的技能和命令。发现外部模型上下文协议（MCP）服务后，可查看配置并选择导入到项目或全局。
+- 从历史消息打开图片时，可检查当时读取的版本。新增 `vision_inspect` 图像检查工具，以及 `archify`、`open-design`、`nuwa` 和 `vision-toolkit` 内置技能。
+
+#### 调整
+
+- 长会话按消息位置分页加载，压缩时减少重复保存的工具报告。图片对比复用已解码的内容，减少重复处理。
+- 服务商设置页重新整理了分组和对齐。项目预览中打开原图再返回时，保留原页面和链接位置。
+
+#### 修复
+
+- 修正任务到期唤醒已被接收、重启后仍显示等待的问题。取消子任务时保留首次取消原因，重开会话时保留已确定的执行结果。
+- 修正压缩后上下文用量的计算位置，以及回退会话后历史分页范围不准确的问题。
+- 将桌面端和官网使用的 Vite 分别更新至 6.4.6 和 8.3.8，修复[开发服务器的安全问题](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)。
+
+### en-US
+
+#### Before upgrading
+
+- Upgrading from 0.2.2beta backs up and migrates the existing second-generation database (OCV2), preserving your sessions. **Direct upgrades from 0.2.0beta or earlier do not automatically import session history.** Back up your data directory and keep the older app available. The app saves a snapshot in `legacy-backups/` beside the database, then creates an empty database.
+
+#### Added
+
+- New sessions can pick up work from summaries of earlier sessions in the same project. Global memory can carry preferences such as language and working style across projects. You can manage these separately in settings.
+- Discover skills and commands in directories used by Claude, Codex, DeepSeek Harness and other tools. Review discovered Model Context Protocol (MCP) servers and choose whether to import them into project or global settings.
+- Open an image from a past message to inspect the version read at the time. New built-ins include the `vision_inspect` image inspection tool and the `archify`, `open-design`, `nuwa` and `vision-toolkit` skills.
+
+#### Changed
+
+- Long conversations load by message position and retain fewer duplicate tool reports during compaction. Image comparisons reuse decoded content to reduce repeated work.
+- Provider settings have clearer grouping and alignment. Returning from a full-size image in a project preview preserves the original page and link position.
+
+#### Fixed
+
+- Tasks whose scheduled wake was already accepted could still appear to be waiting after a restart. Cancelling a child task now preserves the first cancellation reason, and reopening a session retains settled outcomes.
+- Corrected context usage accounting after compaction and the range of history shown after rewinding a conversation.
+- Updated Vite to 6.4.6 for the desktop app and 8.3.8 for the website to address a [development server security issue](https://github.com/advisories/GHSA-p4f5-76q4-ffq7).
+
 ## 0.2.2beta - 2026-12-16
 
 ### zh-CN
