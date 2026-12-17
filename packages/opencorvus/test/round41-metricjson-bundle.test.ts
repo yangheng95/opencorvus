@@ -39,6 +39,20 @@ describe("Round 41: canonicalMetricJSON cycle, sparse array, and plain object co
 })
 
 describe("Round 41: DecisionLogBundle UTF-8 byte telemetry", () => {
+  test.each(["plain", "contract"] as const)("the %s decision summary counts intact text and keeps the complete document", kind => {
+    const log = createDecisionLog(Identifier.ascending("task"))
+    const heading = kind === "contract" ? "enum Phase\n- wait: " : ""
+    const prefix = "文".repeat(599 - heading.length)
+    const text = prefix + "🦉终"
+    const value = kind === "contract"
+      ? JSON.stringify({ kind: "enum", name: "Phase", variants: [{ value: "wait", meaning: text }] })
+      : text
+    log.append({ phase: "architect", key: kind, value, reason: "review" })
+    expect(log.read()).toMatchObject([{ value }])
+    expect(log.toFullDocument()).toContain(heading + text)
+    expect(log.toPromptSection()).toContain(heading + prefix + "… [+3 chars truncated; full body in the task-scoped decision-log bundle]")
+  })
+
   test("logs exact UTF-8 byte length rather than UTF-16 code-unit length for multibyte decision logs", async () => {
     await using project = await memoryProject()
     await Log.init({ print: false, dev: true, level: "INFO" })

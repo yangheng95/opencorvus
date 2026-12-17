@@ -18,6 +18,7 @@ import { Database, eq, and, desc, inArray, ne, sql } from "@/storage/db"
 import { DecisionLogTable } from "./schema"
 import { Identifier } from "@/id/id"
 import { Log } from "@/util/log"
+import { sliceUtf16 } from "@/util/utf8"
 import { ContractIRSchema, renderContractIR } from "@/architect/contract-ir"
 import { redactInlinePayloads } from "@/util/inline-base64"
 
@@ -66,7 +67,7 @@ export function deleteDecisionLogsForTasks(taskIDs: string[], db?: Database.TxOr
 
 /**
  * Default per-entry `value` cap applied when rendering to prompt text. The
- * decision_log row retains the full value — this cap governs prompt bytes
+ * decision_log row retains the full value — this cap governs prompt text
  * only. Picked to fit a typical interface-contract paragraph; callers with
  * a larger budget pass `valueCap` explicitly.
  */
@@ -102,14 +103,14 @@ export function renderDecisionLine(entry: DecisionEntry, valueCap = Number.POSIT
 
 function capEntryValue(value: string, cap: number): string {
   const safeValue = redactInlinePayloads(value)
-  const renderedIR = renderContractIRValue(safeValue)
-  if (renderedIR) return renderedIR
-  if (safeValue.length <= cap) return safeValue
-  const omitted = safeValue.length - cap
+  const rendered = renderContractIRValue(safeValue) ?? safeValue
+  if (rendered.length <= cap) return rendered
+  const prefix = sliceUtf16(rendered, 0, cap)
+  const omitted = rendered.length - prefix.length
   // Point the reading agent at an actionable surface. The decision_log SQLite
   // row is not reachable by an LLM/shell agent; the full untruncated body is
   // materialized to the task-scoped DecisionLogBundle projection.
-  return `${safeValue.slice(0, cap)}… [+${omitted} chars truncated; full body in the task-scoped decision-log bundle]`
+  return `${prefix}… [+${omitted} chars truncated; full body in the task-scoped decision-log bundle]`
 }
 
 function renderContractIRValue(value: string): string | undefined {

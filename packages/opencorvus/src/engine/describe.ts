@@ -16,6 +16,7 @@ import { parseAcceptanceSpecs, renderSpecsAsText } from "@/acceptance/types"
 import type { EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import z from "zod"
 import { DecisionLogTable } from "@/decision-log"
+import { sliceUtf16 } from "@/util/utf8"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import { ToolFailureCause, renderToolFailureCause } from "@/session/tool-failure-cause"
 import { SessionStatus } from "@/session/status"
@@ -618,9 +619,10 @@ function describeGoal(
     kind: goal.kind ?? "feature",
     priority: goal.priority as "blocking" | "advisory",
     objective: goal.objective,
-    acceptance_summary: renderSpecsAsText(
-      parseAcceptanceSpecs(goal.acceptance_specs, `engine_goal ${goal.id}.acceptance_specs`),
-    ).slice(0, 300),
+    acceptance_summary: truncate(
+      renderSpecsAsText(parseAcceptanceSpecs(goal.acceptance_specs, `engine_goal ${goal.id}.acceptance_specs`)),
+      300,
+    ),
     owned_paths: (goal.owned_paths ?? []) as string[],
     supersede_of: goal.supersede_of ?? undefined,
     requirement_set_artifact_id: goal.requirement_set_artifact_id ?? undefined,
@@ -863,7 +865,7 @@ function renderTaskDispatchExecution(execution: TaskDispatchExecutionDesc | unde
 
 function truncate(text: string, max: number): string {
   if (text.length <= max) return text
-  return text.slice(0, max - 1) + "…"
+  return sliceUtf16(text, 0, max - 1) + "…"
 }
 
 function renderCompletedSpecialistMessageRefs(refs: AgentMessageRefDesc[] | undefined): string[] {

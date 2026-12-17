@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { DecisionLogTable } from "@/decision-log"
+import { persistArchitectGoalProjection } from "@/engine/persist"
 import { describeTask, renderTaskDescription } from "@/engine/describe"
 import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
@@ -164,6 +165,50 @@ async function createWaitBatch(input: {
   return projections
 }
 
+test("a Goal acceptance summary keeps whole characters in the initial and replayed task context", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const task = await establishedTask()
+      const before = await describeTask(task.taskID)
+      const goalID = Identifier.ascending("goal")
+      const heading = "• [essential] "
+      const prefix = "验".repeat(299 - heading.length)
+      const title = prefix + "🦉通过"
+      const stored = Database.immediateTransaction(db => persistArchitectGoalProjection(db, {
+        taskID: task.taskID,
+        producer: {
+          kind: "architect_turn", session_id: Identifier.ascending("session"),
+          final_message_id: Identifier.ascending("message"),
+        },
+        architectGoals: [{
+          goalID, llmID: goalID, title: "Check output", objective: "Review the saved report",
+          owned_paths: [], priority: "blocking", kind: "feature",
+          acceptance_specs: [{
+            id: "report-check", title, severity: "essential",
+            scorers: [{ type: "llm_judge", name: "content", criteria: "Does the saved report contain the full text?" }],
+          }],
+        }],
+        removals: [], graph: { contracts: [] },
+        fidelity: { sourceCoverage: [], referenceCoverage: [], assemblyOwners: [] },
+        now: task.now + 1,
+      }))
+      expect(stored.persisted).toMatchObject([{ acceptance_specs: [{ title }] }])
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const current = await describeTask(task.taskID)
+      const fresh = JSON.parse(renderTaskProjectionContext(undefined, current).parts[0]!)
+      const delta = renderTaskProjectionContext(before, current)
+      const replay = applyTaskProjectionDelta(JSON.parse(delta.parts[0]!), delta.parts[1]!)
+      for (const view of [fresh, replay]) {
+        expect(view.goals[0].acceptance_summary).toBe(heading + prefix + "…")
+      }
+      expect(renderTaskDescription(current)).toContain(heading + prefix + "…")
+    },
+  })
+}, 45_000)
+
 test("Task context reads five recent agent errors in durable order across a restart", async () => {
   await using project = await memoryProject()
   await Instance.provide({
@@ -271,6 +316,8 @@ test("Task prompt renders the five earliest active waits after a stop and follow
         sequence: creationIngress.sequence + 1,
       })
       const baseline = await describeTask(task.taskID)
+      const prefix = "等".repeat(238)
+      const longReason = prefix + "🦉完成"
       const currentWaits = await createWaitBatch({
         taskID: task.taskID,
         sessionID: task.scheduler.id,
@@ -283,7 +330,7 @@ test("Task prompt renders the five earliest active waits after a stop and follow
           { duration: 600_000, reason: "follow-up-six" },
           { duration: 1_000, reason: "follow-up-one-b" },
           { duration: 500_000, reason: "follow-up-five" },
-          { duration: 300_000, reason: "follow-up-three" },
+          { duration: 300_000, reason: longReason },
           { duration: 400_000, reason: "follow-up-four" },
         ],
       })
@@ -321,7 +368,7 @@ test("Task prompt renders the five earliest active waits after a stop and follow
       const prompt = renderTaskDescription(description)
       expect(prompt).toContain("## Active task waits (earliest 5 shown, more registered)")
       expect(prompt.split("\n").filter(line => line.startsWith("- wait="))).toEqual(
-        expected.map(row => `- wait=${row.id} status=${row.status} due=${new Date(row.dueAt).toISOString()} reason=${row.reason}`),
+        expected.map(row => `- wait=${row.id} status=${row.status} due=${new Date(row.dueAt).toISOString()} reason=${row.reason === longReason ? prefix + "…" : row.reason}`),
       )
     },
   })
