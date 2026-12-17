@@ -65,6 +65,12 @@ The requested region and reference design take precedence over generic layout de
 
 Across images, track each item by identity through reordering. Distinguish focus, selection and unsaved edits from committed values. Implement the transitions between views using the existing data and business rules. Check each state against its own reference.
 
+### Size each region for its content
+
+A wider page can give a control group less space when a second column appears. Use the region's available width after padding, gaps and scrollbars. Let intrinsic sizing or a container query change the arrangement when the longest real label, value and unit no longer fit. Keep comparable values aligned and preserve readable type.
+
+Keep related controls together. Wrap between groups first. If a group itself is too wide, give it a full row, a balanced grid or a stack. When correcting a screenshot, check other instances of the same pattern, including controls inside nested panels.
+
 ## 2. Non-Negotiable Craft Floor (Never Ship "Simple / Naive" Pages)
 
 Every webpage produced under this Skill must meet ALL six pillars:
@@ -80,7 +86,7 @@ Every webpage produced under this Skill must meet ALL six pillars:
 
 Respect the user's tool and browser restrictions. Report which checks you could perform and which remain unverified.
 
-1. Serve or open the generated webpage in a real browser (using available Browser tools, local preview server, or task-scoped render review) at desktop resolution (`1440×900`).
+1. Open the rendered page in its intended desktop surface. Check the requested widths, including an embedded preview when applicable. Inspect both sides of layout changes that add or remove columns.
 2. Inspect the actual rendered screenshot(s) — verify above-the-fold composition, typography scale, alignment, chart legibility, contrast, and zero clipped text.
-3. Exercise the interactive controls (filters, tabs, sort headers, modals/drawers, inputs) and verify live DOM updates and zero console errors. When permitted in an isolated session, verify the first copy by pasting a distinct, non-sensitive sample into a scratch field. Check the pasted content against the intended value.
+3. Exercise the interactive controls (filters, tabs, sort headers, modals/drawers, inputs) and inspect the visible results. Check for runtime errors. When permitted in an isolated session, verify the first copy by pasting a distinct, non-sensitive sample into a scratch field. Check the pasted content against the intended value.
 4. Fix every visual or functional flaw found and re-inspect before handing off the deliverable.

@@ -96,4 +96,4 @@ Before finishing, audit against every tell:
 - raw unstyled `<select>` / `<table>` / `<button>` controls or plain text bullet dumps masquerading as a webpage;
 - oversized heroes pushing all real value below the fold.
 
-Load `references/visual-qa-checklist.md`, open the rendered page at a real desktop viewport (e.g. `1440×900` via preview/browser inspection), examine actual screenshots, fix every visual or interactive defect, and re-inspect before declaring completion.
+Use `references/visual-qa-checklist.md` to inspect real screenshots of the intended layout. Fix visual and interactive defects and inspect the affected regions again. Respect the user's limits on tools and browser access, and identify any checks still outstanding.
