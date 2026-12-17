@@ -18,6 +18,7 @@ import { Session } from "../src/session"
 import { SessionEventLog } from "../src/session/event-log"
 import { MessageStore } from "../src/session/message-store"
 import { SessionPrompt } from "../src/session/prompt"
+import { SessionStatus } from "../src/session/status"
 import { Database } from "../src/storage/db"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { dispatchPostToolFailureHook, finalizeStandardToolResult, triggerToolBeforeHook } from "../src/tool/dispatcher"
@@ -777,6 +778,56 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     },
     40_000,
   )
+
+  test("a stop inside the failure hook preserves the actual file error across Session reopen", async () => {
+    await using project = await memoryProject()
+    const filePath = path.join(project.path, "missing-result.txt")
+    const stop = new DOMException("Stop while reporting the file error", "AbortError")
+    const provider = startControlledStreamingProvider({
+      autoRelease: true, promptToolCalls: [{ id: "read-missing", name: "read", arguments: { filePath } }],
+    })
+    let observed: string | undefined
+    const receiver = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      async fetch(request) {
+        const payload = await request.json() as { event: string; session_id: string; error: string }
+        if (payload.event === "PostToolUseFailure") {
+          observed = payload.error
+          SessionStatus.abortActivityMonitor(payload.session_id, stop)
+        }
+        return new Response(null, { status: 204 })
+      },
+    })
+    try {
+      // A before hook puts the read in the normal tool batch.
+      const hook = { type: "http", matcher: "read", url: receiver.url.href, allow_private_network: true }
+      await Config.updateGlobalPatch({ hooks: { PreToolUse: [hook], PostToolUseFailure: [hook] } })
+      const sessionID = await Instance.provide({ directory: project.path, fn: async () => {
+        const model = { providerID: "failure-hook", modelID: "local-fixture" }
+        await Config.updateProjectPatch({ provider: { [model.providerID]: controlledProviderDefinition(model.modelID, provider.apiURL) } })
+        const session = await Session.create({ kind: "assistant", title: "Stop during notification" })
+        await SessionPrompt.prompt({
+          sessionID: session.id, author: "user", agent: "coding", model,
+          parts: [{ type: "text", text: "Read missing-result.txt." }],
+        })
+        return session.id
+      } })
+      await Instance.disposeAll()
+      Database.close()
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const reply = (await Session.messages({ sessionID })).find(message => message.info.role === "assistant")
+        expect(observed).toContain("missing-result.txt")
+        expect(reply?.info).toMatchObject({ finish: "error", error: { name: "MessageAbortedError", data: { message: stop.message } } })
+        expect(reply?.parts.find(part => part.type === "tool")).toMatchObject({
+          callID: "read-missing",
+          state: { status: "error", failure: { name: "FileNotFoundError", classification: "tool-execution", message: observed } },
+        })
+      } })
+    } finally {
+      await receiver.stop(true)
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test("tool hooks receive complete characters at the preview boundary and preserve the full result", async () => {
     await using project = await memoryDirectory()

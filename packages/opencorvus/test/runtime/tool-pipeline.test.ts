@@ -287,6 +287,58 @@ test("batch outcomes carry the persisted result and failure text that the caller
   ])
 })
 
+test.each(["verdict", "rejection", "execution", "publication"] as const)(
+  "a concurrent stop preserves a separate %s failure and the original caller reason", async phase => {
+    const stop = new Error("Stop the batch")
+    const fault = new Error("Failed to open the file")
+    using run = batch(["item"], async id => {
+      if (phase === "execution") {
+        run.controller.abort(stop)
+        throw fault
+      }
+      return id
+    })
+    const receipts: unknown[] = []
+    const result = await executeCollectedToolCalls({
+      ...run.input,
+      beforeExecute() {
+        if (phase === "execution" || phase === "publication") return
+        run.controller.abort(stop)
+        if (phase === "rejection") throw fault
+        return { error: fault }
+      },
+      onCompleted() {
+        run.controller.abort(stop)
+        throw fault
+      },
+      onError(_call, error) { receipts.push(error) },
+    })
+    expect(receipts).toEqual([fault])
+    expect(result.outcomes).toMatchObject([{ status: "error", toolCallId: "item", error: fault }])
+    expect(result.fatalError).toBe(stop)
+  },
+)
+
+test("parallel rejection and cancellation keep their exact owners even with identical messages", async () => {
+  const stop = new Error("Closed")
+  const fault = new Error("Closed")
+  const ready = Promise.withResolvers<void>()
+  using run = batch(["read", "cancelled"], async id => {
+    if (id === "cancelled") {
+      run.controller.abort(stop)
+      ready.resolve()
+      throw stop
+    }
+    await ready.promise
+    throw fault
+  })
+  const result = await executeCollectedToolCalls(run.input)
+  expect(result.fatalError).toBe(stop)
+  expect(result.outcomes.map(item => item.toolCallId)).toEqual(["read"])
+  const [read] = result.outcomes
+  expect(read?.status === "error" && read.error).toBe(fault)
+})
+
 test("aborting a batch commits each returned receipt and retains the original cancellation", async () => {
   const started = Promise.withResolvers<void>()
   const released: string[] = []

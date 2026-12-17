@@ -1217,3 +1217,12 @@
 - 61TORv 组合第 9 项真实读缺正文。17:33:41.836 UTC 试图访问前面只配置过一次的 PreToolUse 接收器，连接被拒，17:33:43.794 及先前多轮项目打开均报 ProjectDirectoryIntegrityError。检查 memoryDirectory、resetMemoryDatabase、Project.registeredDirectories、commitGlobalProjectCandidates、Config.updateGlobalPatch 和全仓 trusted_hook_projects 清理。临时目录在用例返回时已移除，项目仍在测试数据库，写全局配置需先校验每个登记项目。afterEach 在重置前尝试写且吞掉异常，保留了已关闭地址。先显露实际清理异常，再按数据库重置及全局配置清理顺序回验。resetMemoryDatabase 已等待实例析构，删除显式重复释放。不放松生产全局配置校验，同序清理及真实缺失目录另轮追查。
 
 - 移除吞错后 vZrvhG 已完成两条钩子断言，清理准确抛出 ProjectDirectoryIntegrityError，reason=missing。先退实例并重置隔离数据库，再清理全局配置。原 9 项 36 断言通过，含三次网络断开、命令、跨项目、完整预览和实际模型下一次输入的文件正文。真实参数改写、权限写入和重开、脚本同批写入及三种外部工具取消 6 项 18 断言，合计 15 项 54 断言。核心五文件和插件包类型、文档、架构、路由、租约、差异通过。生产净减 6 行。复审关注失败工具已返回但通知被取消时最终落库记录，以及其他测试的相同清理顺序。
+
+## 第一百一十六轮 Recall 与计划，2026-12-18 停止期间保留工具自己的失败回执
+
+- 延续总 Recall、ff8d8240c、第 105 至 107 轮。查 03-control、02-data、04-extensions、867095631、02cd70768、d215c9d22、3a00ec12d。全仓搜索 executeCollectedToolCalls、recordFailure、persistToolCallError、onCompleted、ToolResultDelivery、convergeOpenToolParts、PostToolUseFailure、Tool.define、AbortSignal.reason、isExecutionCancellationError 及其用例。重读处理器、工具包装、批处理、权限执行与恢复、read 的 EntryNotFoundError、真实主循环接纳和终态。无委托。
+- 现在钩子能准确交回工具失败，但批处理只要看到停止就直接丢掉任何拒绝。工具先失败、通知尚未返回即被停止时，原始原因可能从数据库消失。准备阶段也对返回和抛出的故障做了不同的提前退出。已完成工具会提交，已取消的调用应由处理器统一收敛，独立失败则须按实际工具回执保存。旧测试覆盖交回成功、原信号和失败写入，缺钩子内停止后重开读取的证据。实际触发频率未知。
+- 横核正常 Session、Task、Mission、子代理，批次预检、普通、独占与提前只读，信号按项目、调用和轮次隔离。取消原因为调用者显式停止、活动超时、准备失败或投机撤销，真实错误可与其并发。权限重开走已保存工具及效果回执，不能依赖重新执行找原因。恢复或重试时必须保留已执行动作及原始错误归属。先通过本机流式工具请求、文件读取和真实失败钩子触发直接停止，读存储的助手及工具终态。再对比准入和并行取消。若复现，仅把实际停止原因交给外层收敛，保留其他已结算的故障，不改变批次停止、执行顺序、重放、配置和数据结构。验证真实信号、同伴、回执丢失、超时和重开。
+
+- EWUOXk 实测，真实读取的钩子收到 FileNotFoundError。触发会话监视器停止并关闭、重开数据库后，msg_g0Ve5CHQ700B2hTbgy9m 及其 read-missing 结果都变成 MessageAbortedError，文件错误和工具分类丢失。afCnIC 的准入返回、准入抛错、执行、结果发布四个故障回执均为空。收拢到 recordFailure 一次比较停止原因身份，去掉三处宽泛中止。停止后的新准入和实际调度仍由已有 stopped 判定。
+- 修后原主循环、重开、并行、活动超时、终态提交和回执共 25 项 64 断言。追加同文案不同实例的并行失败与停止，工具管线全文件 19 项 45 断言，只有原失败调用记录了同一原始错误，批次保留停止对象。三文件类型、架构、路由、租约、文档、差异通过。已拉取合并并确认 724db0042 包含第 113、114 轮。

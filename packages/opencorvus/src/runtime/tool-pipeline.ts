@@ -240,6 +240,9 @@ export async function executeCollectedToolCalls(input: {
   }
 
   async function recordFailure(index: number, call: CollectedToolCall, error: unknown, fatal = false) {
+    // Only the batch's own cancellation belongs to Session convergence.
+    // A tool may have already failed when a notification observes the stop.
+    if (signal.aborted && Object.is(error, signal.reason)) return
     const verdict = await input.onError(call, error)
     outcomes[index] = {
       status: "error",
@@ -332,11 +335,9 @@ export async function executeCollectedToolCalls(input: {
             verdict = await input.beforeExecute(item.call, item.definition)
           } catch (error) {
             discardSpeculative(item.call.toolCallId)
-            if (signal.aborted) break
             await recordFailure(item.index, item.call, error)
             continue
           }
-          if (signal.aborted) break
           if (verdict?.error !== undefined) {
             discardSpeculative(item.call.toolCallId)
             await recordFailure(item.index, item.call, verdict.error, verdict.fatal)
@@ -393,7 +394,6 @@ export async function executeCollectedToolCalls(input: {
               output: persisted === undefined ? output : persisted,
             }
           } catch (error) {
-            if (signal.aborted) return
             await recordFailure(index, call, error)
           } finally {
             monitor?.removeEventListener("abort", cancelRead)
