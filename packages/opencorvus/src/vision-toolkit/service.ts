@@ -151,9 +151,17 @@ async function loadRasterImage(ctx: Tool.Context, rawPath: string, output: "rgba
   }
 
   const image = await decodeRasterImage(rawBytes, displayName, output, ctx.abort)
+  // Bind the exact input we decoded. The path may already point to the
+  // next revision, and neither a grid nor a heatmap is the input image.
+  const projectID = Tool.requireExecutionAuthority(ctx).projectID
+  const filename = original ? displayName : path.basename(filepath)
+  const source = original && location?.projectID === projectID
+    ? { ...original, filename }
+    : await AttachmentStore.write(projectID, rawBytes, declaredMime, filename, ctx.abort)
   return {
     ...image,
     displayName,
+    snapshot: { filePath: rawPath, source },
     sourcePayload: fileSource({
       path: filepath,
       title: displayName,
@@ -394,6 +402,7 @@ export class VisionToolkitService {
     }
 
     const primary = await loadRasterImage(ctx, params.filePath, params.action === "inspect" ? "rgba" : "png")
+    const snapshots = [{ index: 0, ...primary.snapshot }]
     const projectID = Tool.requireExecutionAuthority(ctx).projectID
 
     if (params.action === "inspect") {
@@ -402,6 +411,7 @@ export class VisionToolkitService {
       const payload = {
         action: "inspect" as const,
         file: primary.displayName,
+        snapshots,
         width: primary.width,
         height: primary.height,
         aspectRatio: Number((primary.width / primary.height).toFixed(4)),
@@ -437,6 +447,7 @@ export class VisionToolkitService {
       const payload = {
         action: "grid" as const,
         file: primary.displayName,
+        snapshots,
         width: primary.width,
         height: primary.height,
         gridDivisions: divisions,
@@ -445,7 +456,7 @@ export class VisionToolkitService {
         pixelStepY: Number((primary.height / divisions).toFixed(2)),
         gridImageUrl: stored.url,
         usageHint:
-          "Top/left labels are 0..1000 normalized coordinates directly usable in read({ filePath, imageRegion: { x1, y1, x2, y2, zoom } }); bottom/right labels are oriented pixels.",
+          "Use snapshots[0].source.url as read.filePath for the inspected original. Top/left labels are 0..1000 imageRegion coordinates. Bottom/right labels are oriented pixels.",
       }
       return {
         title: `Coordinate grid ${primary.displayName} (${divisions}x${divisions})`,
@@ -457,6 +468,7 @@ export class VisionToolkitService {
     }
 
     const candidate = await loadRasterImage(ctx, params.comparePath!, "png")
+    snapshots.push({ index: 1, ...candidate.snapshot })
     const threshold = params.threshold ?? 0.1
     const report = await evaluateVisual({
       originalImage: `data:image/png;base64,${primary.bytes.toString("base64")}`,
@@ -477,6 +489,7 @@ export class VisionToolkitService {
 
     const payload = {
       action: "diff" as const,
+      snapshots,
       baseline: {
         file: primary.displayName,
         width: primary.width,

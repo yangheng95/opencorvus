@@ -6,7 +6,7 @@ import { scriptInputJsonSchema } from "@/provider/tool-execution-input"
 import z from "zod"
 import { CapabilityRules } from "@/capability/rules"
 import type { Message } from "@/session/message"
-import { readInputPaths } from "@/session/tool-input-norm"
+import { inspectedImagePaths, readInputPaths } from "@/session/tool-input-norm"
 import { PermissionAuthority } from "@/permission/authority"
 import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { Plugin } from "@/plugin"
@@ -273,14 +273,16 @@ async function invokeBridgedTool(
       { tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID, args: effectiveArgs },
       executed,
     )
-    if (!readPaths) return executed
+    const paths = binding.source === "builtin" && builtinName === "vision_inspect"
+      ? inspectedImagePaths(executed.metadata) : readPaths
+    if (!paths) return executed
     const { source, imageRegion, snapshots } = executed.metadata
     const records: ReadSnapshot[] = Array.isArray(snapshots) ? snapshots : []
     if (!Array.isArray(snapshots) && source) records.push({
       index: 0, source, imageRegion,
       ...(executed.attachments?.length ? { attachmentIndex: 0 } : {}),
     })
-    return { ...executed, read: { paths: readPaths, snapshots: records } }
+    return { ...executed, read: { paths, snapshots: records } }
   } catch (error) {
     throw await dispatchPostToolFailureHook({
       tool: builtinName,
@@ -458,11 +460,12 @@ export const RunScriptTool = Tool.define("run_script", {
               : await runBridged()
             if (exited || outcome) return
             const { title, output, metadata, attachments, sources } = result
-            const read = isRegistryBinding(binding) && binding.source === "builtin" && message.tool === "read" ? result.read : undefined
+            const read = isRegistryBinding(binding) && binding.source === "builtin" ? result.read : undefined
             // Index only the final, post-hook receipt. Send its text once. The
             // bounded RPC preview intentionally drops ranges when clipping it.
-            const sections = read && decodeReadOutput(output, metadata)?.sections
-            const textRanges = read?.paths.map((_, index) => sections?.[index]?.textRange ?? null)
+            const textRead = message.tool === "read" ? read : undefined
+            const sections = textRead && decodeReadOutput(output, metadata)?.sections
+            const textRanges = textRead?.paths.map((_, index) => sections?.[index]?.textRange ?? null)
             respond(true, serializePtcRpcResponse({ title, output, metadata, textRanges }))
             // An Office or explicit file snapshot has provenance even when it
             // supplies no model media. Keep the whole producing call in order.

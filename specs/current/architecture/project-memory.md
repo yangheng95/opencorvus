@@ -844,6 +844,11 @@ These values come from that read, including reads inside scripts. The
 history query never infers dimensions from a filename or requested zoom.
 An explicit snapshot or Office read can identify its original without a
 returned media Part.
+For `vision_inspect`, recorded input snapshots identify the original
+`filePath` at index 0 and the comparison input at index 1. Any grid or
+heatmap keeps its own result position. A subsequent read or write can use
+the original locator even after a workspace replacement. Older results
+without recorded originals supply only the references they actually contain.
 Attachment writes use the same verified receipt shape as Review. Creations
 contribute the `after` reference. Replacements contribute `before` then `after`.
 Script writes retain their original comparison index, including intervening text
@@ -860,8 +865,8 @@ An original and its region share that label. A single full image or PDF
 can carry the input index and label while retaining its `result/0` locator.
 Use the locator to recover the historical bytes, since the path may now hold
 a different version. Pair versions by Part and index, never by name.
-For successful `run_script` calls, native reads use positions across all
-successful read inputs in invocation order. Missing items inside a partial
+For successful `run_script` calls, native reads and vision inspections use
+positions across their successful inputs in invocation order. Missing items inside a partial
 batch, text and directories keep their positions. Recorded media positions
 bind each region or full image even when other Tools returned the same bytes.
 An original saved without a media Part remains available by its own locator.

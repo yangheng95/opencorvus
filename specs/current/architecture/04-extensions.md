@@ -862,6 +862,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   vision_inspect 对原件执行方向校正后，inspect 直接读取四通道像素，
   grid 和 diff 读取正向 PNG 及其实际宽高。头部或像素无法解码均返回带原件名的
   VISION_DECODE_FAILED。原件校验、取消、格式与尺寸限制保留各自的错误。
+  各操作通过 snapshots 记录实际读取的原件及执行路径，输入位置从零起算。
+  filePath 为 0，diff 的 comparePath 为 1。工作区原件按解码时实际读取的字节
+  发布，已有本项目引用通过校验后沿用。后续读取和写入可直接使用 source.url。
+  原件引用与网格、热力图等返回媒体分别编号。压缩账本按实际检查路径记录读取。
   Office 文件
   按同一 profile.inputBytes 在 stat 和实际读取后检查大小，再经唯一 AttachmentStore 保存精确字节，
   返回 profile/规范 source 引用及既有 binary 读取事实；来源仍绑定真实本地路径。

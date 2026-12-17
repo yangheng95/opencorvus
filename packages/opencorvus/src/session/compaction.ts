@@ -47,7 +47,7 @@ import { LruCache } from "@/util/lru-cache"
 import { lazy } from "@/util/lazy"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { toolFailureModelText } from "./tool-failure-cause"
-import { readInputPaths } from "./tool-input-norm"
+import { inspectedImagePaths, readInputPaths } from "./tool-input-norm"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
@@ -944,9 +944,11 @@ export namespace SessionCompaction {
           })
         }
 
-        if (part.tool === "read" && state.status === "completed") {
+        if ((part.tool === "read" || part.tool === "vision_inspect") && state.status === "completed") {
           const { redirectedReadPaths, missingIndexes: missing } = state.metadata
-          const paths = readInputPaths(toolInput, redirectedReadPaths)
+          const paths = part.tool === "vision_inspect"
+            ? inspectedImagePaths(state.metadata)
+            : readInputPaths(toolInput, redirectedReadPaths)
           for (const [index, file] of paths.entries()) {
             if (Array.isArray(missing) && missing.includes(index)) continue
             if (typeof file !== "string" || !file) continue

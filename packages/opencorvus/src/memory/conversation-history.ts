@@ -330,6 +330,7 @@ export namespace ConversationHistory {
     return sql<string | null>`CASE WHEN json_extract(${data}, '$.outcome') = 'completed'
       THEN CASE json_extract(${ToolPartRequestTable.data}, '$.tool')
         WHEN 'run_script' THEN json_extract(${data}, '$.metadata.snapshots')
+        WHEN 'vision_inspect' THEN json_extract(${data}, '$.metadata.snapshots')
         WHEN 'read' THEN coalesce(json_extract(${data}, '$.metadata.snapshots'),
           CASE WHEN json_type(${data}, '$.metadata.source') = 'object' THEN json_array(json_object(
             'index', 0, 'single', 1, 'source', json_extract(${data}, '$.metadata.source'),
@@ -463,12 +464,12 @@ export namespace ConversationHistory {
           if (!Number.isSafeInteger(fileIndex) || fileIndex < 0 || source?.projectID !== scope.projectID) continue
           const detail = recordedAttachmentEndpoint(snapshot.imageRegion?.detail)
           const returned = detail ?? source
-          const script = request.tool === "run_script"
-          // A sibling Tool inside a script can emit the very same URL. Its
-          // media slot belongs to that call, not to the nested read.
-          const at = script ? snapshot.attachmentIndex
+          // Only a standalone read can match a source by URL. Script siblings
+          // and generated visualizations have independent media slots.
+          const standaloneRead = request.tool === "read"
+          const at = !standaloneRead ? snapshot.attachmentIndex
             : files.findIndex((file, i) => !matched.has(i) && file.url === returned.url)
-          const filePath = readLabel(script ? snapshot.filePath : paths[fileIndex])
+          const filePath = readLabel(standaloneRead ? paths[fileIndex] : snapshot.filePath)
           const delivered = Number.isSafeInteger(at) && at >= 0 && !matched.has(at) && files[at]?.url === returned.url
           if (delivered) {
             const role = detail ? "region" : snapshot.single ? undefined : "original"

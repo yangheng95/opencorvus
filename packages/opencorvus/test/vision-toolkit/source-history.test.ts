@@ -1,0 +1,112 @@
+import { afterEach, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { Config } from "@/config/config"
+import { ConversationHistory } from "@/memory/conversation-history"
+import { Instance } from "@/project/instance"
+import { Session } from "@/session"
+import { SessionCompaction } from "@/session/compaction"
+import { SessionHarnessDriver } from "@/session/harness-driver"
+import { AttachmentStore } from "@/storage/attachment-store"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+afterEach(resetMemoryDatabase)
+
+test("a second coding session can reuse the inspected original after a same-path revision and project reopen", async () => {
+  await using project = await memoryProject()
+  const directory = project.path
+  const model = { providerID: "local-vision-history", modelID: "session-prompt-owner-model" }
+  const filePath = "source/图标.png"
+  const comparison = "candidate/图标.png"
+  const target = path.join(directory, filePath)
+  const original = await fs.readFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"))
+  const revised = await fs.readFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/64x64.png"))
+  const calls: { id: string; name: string; arguments: Record<string, unknown> }[] = [
+    { id: "find", name: "capability_search", arguments: { queries: ["vision_inspect"] } },
+    { id: "inspect", name: "vision_inspect", arguments: { action: "inspect", filePath, maxColors: 16 } },
+    { id: "measure", name: "run_script", arguments: {
+      code: `const [first, , last] = await Promise.all([
+        tools.vision_inspect({ action: "inspect", filePath: ${JSON.stringify(filePath)} }),
+        tools.read({ files: ["notes.txt", "missing.txt"] }),
+        tools.vision_inspect({ action: "inspect", filePath: ${JSON.stringify(comparison)} }),
+      ])
+      return [last.metadata.width, first.metadata.width]`,
+    } },
+  ]
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
+  async function submit(text: string) {
+    const session = await Session.create({ kind: "assistant", title: text })
+    await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text, agent: "coding", model, wait: true })
+    return Session.messages({ sessionID: session.id })
+  }
+  try {
+    await configurePermissionProject(directory, model, provider.apiURL)
+    await fs.mkdir(path.dirname(target))
+    await fs.writeFile(target, original)
+    await fs.mkdir(path.join(directory, "candidate"))
+    await fs.writeFile(path.join(directory, comparison), revised)
+    await fs.writeFile(path.join(directory, "notes.txt"), "Compare icon sizes")
+    const { messageID, scriptID, measured } = await Instance.provide({ directory, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const history = await submit("Measure the project icon")
+      const parts = history.flatMap(message => message.parts)
+      const call = parts.find(part => part.type === "tool" && part.callID === "inspect")
+      expect(call).toMatchObject({ state: { status: "completed", metadata: { width: 128, height: 128 } } })
+      const script = parts.find(part => part.type === "tool" && part.callID === "measure")
+      expect(script).toMatchObject({ state: { status: "completed", metadata: { rpcCalls: 3 } } })
+      const sent = provider.promptRequests().at(-1)!.body as {
+        stream: boolean
+        messages: { role: string; tool_call_id?: string; content: string }[]
+      }
+      expect(sent.stream).toBe(true)
+      const receipt = sent.messages.find(message => message.role === "tool" && message.tool_call_id === "inspect")!
+      const measured = JSON.parse(receipt.content)
+      const user = history.find(message => message.info.role === "user")!
+      const fold = await SessionCompaction.process({
+        sessionID: user.info.sessionID, parentID: user.info.id, model,
+        auto: false, overflow: true, abort: AbortSignal.timeout(90_000),
+      })
+      expect(fold.status).toBe("completed")
+      const summaryRequest = provider.promptRequests().at(-1)!.body as { messages: { content: string }[] }
+      const transcript = summaryRequest.messages.map(message => message.content).join("\n")
+      expect(transcript).toContain(measured.snapshots[0].source.url)
+      return { messageID: call!.messageID, scriptID: script!.messageID, measured }
+    } })
+    await Instance.disposeAll()
+    await fs.writeFile(target, revised)
+    await Instance.provide({ directory, fn: async () => {
+      const projectId = Instance.project.id
+      const page = ConversationHistory.readContext({ projectId, messageID, before: 0, after: 0 })
+      const refs = page?.messages[0]?.attachmentRefs
+      expect(refs).toMatchObject([{ tool: "vision_inspect", role: "original", fileIndex: 0, filePath, bytes: original.length }])
+      const ref = refs![0]!
+      expect(ref.locator).toBe(`attachment:${ref.partID}/original/0`)
+      expect((await AttachmentStore.readVerifiedReference({ projectID: projectId, url: ref.url })).bytes).toEqual(original)
+      expect(measured).toMatchObject({
+        width: 128, height: 128, snapshots: [{ index: 0, filePath, source: { url: ref.url, size: original.length } }],
+      })
+      const scriptPage = ConversationHistory.readContext({ projectId, messageID: scriptID, before: 0, after: 0 })
+      const snapshots = scriptPage?.messages[0]?.attachmentRefs
+      expect(snapshots).toMatchObject([
+        { tool: "run_script", role: "original", fileIndex: 0, filePath, url: ref.url },
+        { tool: "run_script", role: "original", fileIndex: 3, filePath: comparison, bytes: revised.length },
+      ])
+      expect(snapshots![1]!.locator).toBe(`attachment:${snapshots![1]!.partID}/original/3`)
+      calls[provider.promptRequests().length] = {
+        id: "reuse", name: "write", arguments: { filePath: "deliverable/icon.png", attachmentUrl: ref.locator },
+      }
+      const history = await submit("Save the originally inspected icon for the deliverable")
+      expect(history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "reuse"))
+        .toMatchObject({ state: { status: "completed" } })
+      expect(await fs.readFile(path.join(directory, "deliverable/icon.png"))).toEqual(original)
+      expect(await fs.readFile(target)).toEqual(revised)
+      const sessionID = page!.session.id
+      const selectedHead = await Session.messages({ sessionID })
+      expect(SessionCompaction.extractDeterministicExecutionLedger({ sessionID, selectedHead }).filesRead)
+        .toContainEqual({ path: filePath, reads: 1 })
+    } })
+  } finally {
+    provider.server.stop(true)
+  }
+}, 180_000)

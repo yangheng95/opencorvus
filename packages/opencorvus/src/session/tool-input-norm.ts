@@ -35,6 +35,15 @@ export function readInputPaths(input: unknown, redirectedReadPaths?: unknown) {
   })
 }
 
+/** Vision receipts capture the paths after tool hooks, including the optional
+ * comparison input. A generated image occupies a different output sequence. */
+export function inspectedImagePaths(metadata: Record<string, unknown>) {
+  if (!Array.isArray(metadata.snapshots)) return []
+  return metadata.snapshots.map(entry =>
+    isPlainObject(entry) && typeof entry.filePath === "string" ? entry.filePath : undefined,
+  )
+}
+
 /**
  * Normalize a tool-call `input` (or tool-result `input` echo) into a plain
  * object. `null`/`undefined`/`""` → empty object. Plain object → passthrough.
