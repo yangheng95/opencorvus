@@ -335,6 +335,43 @@ describe("P2 harness observability: repeat-call guard & capability_search cache 
     })
   }, 30_000)
 
+  test("a recorded completion without a finish reason closes the timeline step after reopen", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Recorded step" })
+      const sessionID = session.id
+      const now = Date.now()
+      const model = { providerID: "local", modelID: "recorded" }
+      const user = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "chat",
+        model, time: { created: now },
+      })
+      const step = Message.Assistant.parse(await Session.beginAssistantReply({
+        id: Identifier.ascending("message"), sessionID, parentID: user.id, acceptedInputMessageIDs: [user.id],
+        role: "assistant", agent: "chat", author: "chat", ...model, time: { created: now + 1 },
+        path: { cwd: project.path, root: project.path }, cost: 0,
+        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      }))
+      await Session.updateMessage({
+        ...step, time: { ...step.time, completed: now + 2 },
+        tokens: { total: 24, input: 10, output: 4, reasoning: 2, cache: { read: 5, write: 3 } },
+      })
+      Database.close()
+      const events = SessionEventLog.list(sessionID)
+      expect(events.filter((item) => item.kind === "assistant_turn")).toMatchObject([
+        { ref_id: step.id, time_created: now + 1 },
+        { ref_id: step.id, payload: { completed_at: now + 2 } },
+      ])
+      expect(SessionEventLog.projectTimeline(events).entries.filter((item) => item.kind === "assistant_turn")).toMatchObject([
+        { label: "assistant_turn [local/recorded] started" },
+        { label: "assistant_turn [local/recorded] completed", totalTokens: 24, cacheReadTokens: 5 },
+      ])
+      expect(SessionEventLog.evaluateHarnessScorecard(sessionID)).toMatchObject({
+        assistantTurns: 1, firstTurnPromptTokens: 18, outputTokens: 4, reasoningTokens: 2,
+      })
+    } })
+  }, 30_000)
+
   test("cache attribution follows the actual input and tool owner across handoffs and model changes", () => {
     const events: SessionEventRecord[] = []
     const append = (kind: SessionEventRecord["kind"], ref_id: string, payload: Record<string, unknown>) => {

@@ -910,6 +910,23 @@ export namespace SessionEventLog {
     }
   }
 
+  function assistantStep(p: SessionEventRecord["payload"]) {
+    const raw = p.tokens
+    const tokens = raw && typeof raw === "object" && !Array.isArray(raw)
+      ? raw as Partial<Message.Assistant["tokens"]>
+      : undefined
+    const input = typeof tokens?.input === "number" ? tokens.input : 0
+    const output = typeof tokens?.output === "number" ? tokens.output : 0
+    const reasoning = typeof tokens?.reasoning === "number" ? tokens.reasoning : 0
+    const read = typeof tokens?.cache?.read === "number" ? tokens.cache.read : 0
+    const write = typeof tokens?.cache?.write === "number" ? tokens.cache.write : 0
+    const prompt = input + read + write
+    const total = typeof tokens?.total === "number" && tokens.total > 0 ? tokens.total : prompt + output + reasoning
+    const completed = p.completed_at !== undefined || typeof p.finish === "string" ||
+      prompt > 0 || output > 0 || reasoning > 0
+    return { completed, input, output, reasoning, read, write, prompt, total: tokens ? total : undefined }
+  }
+
   /**
    * Pure-function chronological Rollout projection deriving token/cache/cost
    * totals, tool latency/error metrics, and human-readable trajectory steps
@@ -956,35 +973,17 @@ export namespace SessionEventLog {
             ? p.error_kind
             : undefined
 
-      let totalTokens: number | undefined
-      let turnCacheRead: number | undefined
-      if (event.kind === "assistant_turn") {
+      const step = event.kind === "assistant_turn" ? assistantStep(p) : undefined
+      if (step) {
         if (error || finish === "error") assistantErrorCount += 1
         if (typeof p.cost === "number" && Number.isFinite(p.cost)) {
           cost += p.cost
         }
-        if (p.tokens && typeof p.tokens === "object" && !Array.isArray(p.tokens)) {
-          const tok = p.tokens as {
-            total?: unknown
-            input?: unknown
-            output?: unknown
-            reasoning?: unknown
-            cache?: { read?: unknown; write?: unknown }
-          }
-          const inp = typeof tok.input === "number" ? tok.input : 0
-          const out = typeof tok.output === "number" ? tok.output : 0
-          const reas = typeof tok.reasoning === "number" ? tok.reasoning : 0
-          const cRead = typeof tok.cache?.read === "number" ? tok.cache.read : 0
-          const cWrite = typeof tok.cache?.write === "number" ? tok.cache.write : 0
-          inputTokens += inp
-          outputTokens += out
-          reasoningTokens += reas
-          cacheReadTokens += cRead
-          cacheWriteTokens += cWrite
-          turnCacheRead = cRead
-          totalTokens =
-            typeof tok.total === "number" && tok.total > 0 ? tok.total : inp + out + reas + cRead + cWrite
-        }
+        inputTokens += step.input
+        outputTokens += step.output
+        reasoningTokens += step.reasoning
+        cacheReadTokens += step.read
+        cacheWriteTokens += step.write
       }
       if (event.kind === "tool_result") {
         if (durationMs !== undefined) toolDurationMs += durationMs
@@ -995,8 +994,10 @@ export namespace SessionEventLog {
         switch (event.kind) {
           case "user_input":
             return `user_input (${typeof p.agent === "string" ? p.agent : "user"})`
-          case "assistant_turn":
-            return `assistant_turn${model ? ` [${model}]` : ""}${finish ? ` finish=${finish}` : " started"}${error ? ` error=${error}` : ""}`
+          case "assistant_turn": {
+            const status = finish ? `finish=${finish}` : step?.completed ? "completed" : "started"
+            return `assistant_turn${model ? ` [${model}]` : ""} ${status}${error ? ` error=${error}` : ""}`
+          }
           case "tool_call":
             return `tool_call ${tool ?? event.ref_id}`
           case "tool_result":
@@ -1021,8 +1022,7 @@ export namespace SessionEventLog {
         ...(durationMs !== undefined ? { durationMs } : {}),
         ...(finish ? { finish } : {}),
         ...(model ? { model } : {}),
-        ...(totalTokens !== undefined ? { totalTokens } : {}),
-        ...(turnCacheRead !== undefined ? { cacheReadTokens: turnCacheRead } : {}),
+        ...(step?.total !== undefined ? { totalTokens: step.total, cacheReadTokens: step.read } : {}),
         ...(error ? { error } : {}),
       }
     })
@@ -1097,33 +1097,13 @@ export namespace SessionEventLog {
       }
       if (event.kind !== "assistant_turn") continue
       const p = event.payload
-      const tok =
-        p.tokens && typeof p.tokens === "object" && !Array.isArray(p.tokens)
-          ? (p.tokens as {
-              input?: unknown
-              output?: unknown
-              reasoning?: unknown
-              cache?: { read?: unknown; write?: unknown }
-            })
-          : undefined
-      const inp = typeof tok?.input === "number" ? tok.input : 0
-      const out = typeof tok?.output === "number" ? tok.output : 0
-      const reas = typeof tok?.reasoning === "number" ? tok.reasoning : 0
-      const cRead = typeof tok?.cache?.read === "number" ? tok.cache.read : 0
-      const cWrite = typeof tok?.cache?.write === "number" ? tok.cache.write : 0
-      const promptTokens = inp + cRead + cWrite
-      const isCompleted =
-        p.completed_at !== undefined ||
-        typeof p.finish === "string" ||
-        promptTokens > 0 ||
-        out > 0 ||
-        reas > 0
-      if (!isCompleted) continue
+      const step = assistantStep(p)
+      if (!step.completed) continue
       completedAssistantByRef.set(event.ref_id, {
         refID: event.ref_id,
         identity: p,
-        promptTokens,
-        cacheReadTokens: cRead,
+        promptTokens: step.prompt,
+        cacheReadTokens: step.read,
       })
     }
 

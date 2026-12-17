@@ -1667,3 +1667,12 @@
 
 - i7VuxR 未修改时，缺失、无事件、已有真实用户输入而模型不可用三种情况分别退出 0、0、1；第一项给出伪零计数，末项报 Model not found。修后为 1、0、0。共用当前项目会话查询及错误投影，读取空会话为 0，已保存输入的计数与最新序号均为 1，保留所有者、原件与收尾。
 - 监督器下在 packages/opencorvus 运行 bun test --timeout 90000 test/cli/import.test.ts test/session/fork-interactive-artifact.test.ts test/session/p2-harness-telemetry.test.ts -t "rollout summary|session export|a portable rollout restores|cache attribution follows|rollout retains one owned snapshot"，6 项 50 断言通过。实际命令覆盖摘要、普通导出与跨项目身份，底层另测重开、并行导入、跨项目原件及归属计分。三文件类型零诊断，文档、架构、路由、租约和差异通过。远端已包含 9804880d1。下一轮核对时间线助手完成没有结束原因时的展示。
+
+## 第一百六十一轮 Recall 与计划，2026-12-18 助手步骤的完成事实与轨迹
+
+- 续原要求和 b49d5b3b5。已读 02-data、03-control、04-extensions、06-provider、bf4bd1755、79fa73c33、原消息写入、普通与失败终态、命令行轨迹、纯投影和计分、实际处理器测试。全仓搜 assistant_turn、completed_at、time.completed、finish、projectTimeline、projectSummary、evaluateHarnessScorecard、completedAssistantForInput 及调用方。没有委托。
+- 写入助手步骤完成事件时记录 completed_at，结束原因可选。时间线没有结束原因就显示 started；评分路径另解析同一份用量判断完成。于是已完成步骤可能在用户看到的轨迹中显示两次开始。核查 Task、Mission、独立 Session、流式与导入助手、工具步骤与最终回复、失败、重试、分叉、重开、串并行与项目边界。完成一步不代表最终任务结果，本轮仅改事件投影，不改变结算或恢复。
+- 用真实用户输入和助手开闭写入，关库重读，比较持久事件、时间线标签与计分。若复现，按已有完成事实给出完成标签，保留已有结束原因和模型身份。合并时间线与计分重复的用量解析，保留计费、缓存和工具统计。无伪事件、存量迁移、界面或外部模型。后续审查评分路径构造全部文本标签的代价。
+
+- 首版临时输入遗漏必填 total，补齐后 sW2ZJW 原代码复现。msg_g0Ve6eM5o00Uhm1CUWgr 的序号 2、3 对应启动与完成，重开后第二项有 completed_at、24 个词元和 5 个缓存读取，时间线两条均标记 started。沿用计分使用的完成事实，共用助手步骤用量解析；消息与执行控制不动。新测试的开始回复返回消息联合类型，经既有助手结构核对后再完成。
+- packages/opencorvus 进程监督器下 bun test --timeout 90000 test/session/p2-harness-telemetry.test.ts test/sota-harness-alignment.test.ts test/session/completed-failure-write.test.ts -t "completion without a finish reason|cache attribution follows|projects capability_search|projects repeat-call advisory|SessionEventLog.projectTimeline|completed assistant failure evidence"，7 项 36 断言通过，收窄助手类型和复用原用量类型后原组合重跑仍为 7 项 36 断言。重开后先开始再完成，首步 18、输出 4、推理 2，实际流式工具的能力激活及重复调用计分仍正确。生产净减 20 行。两文件类型、文档、架构、路由、租约和差异通过。下一轮检查计分生成多余标签及多次解析的成本。
