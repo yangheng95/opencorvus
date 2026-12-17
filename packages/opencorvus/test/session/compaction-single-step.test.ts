@@ -207,6 +207,58 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     ])
   })
 
+  test("long interleaved descriptions keep short corrections next to their own renamed images", () => {
+    const info: Message.User = { id: "msg_notes", sessionID: "ses_images", role: "user", author: "user",
+      agent: "coding", model: target, time: { created: 1 } }
+    const base = { sessionID: info.sessionID, messageID: info.id }
+    const url = `/attachment/prj_images/${"b".repeat(64)}.png`
+    const parts: Message.Part[] = ["first", "revised", "renamed"].flatMap((key, i) => [
+      { ...base, id: "prt_body_" + key, type: "text" as const, text: key + " detail ".repeat(400) + " end " + key },
+      { ...base, id: "prt_file_" + key, type: "file" as const, filename: key + ".png", mime: "image/png", url },
+      { ...base, id: "prt_label_" + key, type: "text" as const, text: "Use the preceding image for card " + i,
+        kind: "user_content" as const, source: "user" as const, metadata: { position: i } },
+    ])
+    const [selected] = CompactionRetainedUsers.select({
+      chronological: [{ info, parts }], cutoffMessageID: info.id, alreadyIncludedIDs: new Set(),
+    })
+    expect(selected!.parts.map(part => part.id)).toEqual(parts.map(part => part.id))
+    const sizes: number[] = []
+    for (const [index, key] of ["first", "revised", "renamed"].entries()) {
+      const [body, file, caption] = selected!.parts.slice(index * 3, index * 3 + 3)
+      if (body?.type !== "text" || file?.type !== "text") throw new Error("Expected a bounded description and image reference")
+      expect(body.text.startsWith(key)).toBe(true)
+      expect(body.text.endsWith(" end " + key)).toBe(true)
+      expect(body.text).toContain(CompactionRetainedUsers.OMITTED_MARKER)
+      sizes.push(body.text.length)
+      expect(file.text).toContain(`attachment:prt_file_${key}/file/0`)
+      expect(caption).toEqual(parts[index * 3 + 2])
+    }
+    expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1)
+    expect(selected!.parts.reduce((sum, part) => sum + (part.type === "text" ? part.text.length : 0), 0))
+      .toBe(CompactionRetainedUsers.MAX_MESSAGE_CHARS)
+  })
+
+  test.each([true, false])("an attachment-only turn uses spare budget after an older correction (manual=%s)", manual => {
+    const info: Message.User = { id: "msg_only", sessionID: "ses_images", role: "user", author: "user",
+      agent: "coding", model: target, time: { created: 2 } }
+    const file: Message.FilePart = { id: "prt_only", sessionID: info.sessionID, messageID: info.id, type: "file",
+      filename: "revision-".repeat(24) + ".png", mime: "image/png", url: `/attachment/prj_images/${"a".repeat(64)}.png`,
+      ...(manual ? { presentation: "attachment-index" as const } : {}) }
+    const correction: Message.WithParts = {
+      info: { ...info, id: "msg_correction", time: { created: 1 } },
+      parts: [{ id: "prt_correction", sessionID: info.sessionID, messageID: "msg_correction", type: "text", text: "Keep the prior units." }],
+    }
+    const select = (maxTotalChars: number) => CompactionRetainedUsers.select({
+      chronological: [correction, { info, parts: [file] }], cutoffMessageID: info.id,
+      alreadyIncludedIDs: new Set(), maxMessageChars: 160, maxTotalChars,
+    })
+    expect(select(220)).toEqual([correction])
+    const accepted = select(800)
+    expect(accepted.map(message => message.info.id)).toEqual(["msg_correction", info.id])
+    expect(accepted[1]!.parts).toMatchObject([{ id: file.id, type: manual ? "file" : "text" }])
+    expect(accepted[0]).toEqual(correction)
+  })
+
   test("compaction segments preserve upload positions and distinct access to shared originals", () => {
     const url = `/attachment/prj_images/${"a".repeat(64)}.png`
     const rows = ["first", "second"].map((key, i): Message.WithParts => {

@@ -18,17 +18,26 @@ export namespace CompactionRetainedUsers {
   export const OMITTED_MARKER = "\n\n[... middle omitted from compacted user message ...]\n\n"
   const MIN_SLICE_BUDGET = OMITTED_MARKER.length + 64
 
-  /** UTF-16 surrogate-safe deterministic 60% head + 40% tail bounding. */
-  export function boundText(text: string, maxChars: number): string {
-    if (text.length <= maxChars) return text
-    if (maxChars <= OMITTED_MARKER.length) return sliceUtf16(text, 0, maxChars)
+  /** One gap, even when the two retained ranges belong to different Parts. */
+  function textWindow(length: number, maxChars: number) {
+    if (maxChars <= OMITTED_MARKER.length) return { head: maxChars, tailStart: length, marker: "" }
     const budget = maxChars - OMITTED_MARKER.length
     const headBudget = Math.floor(budget * 0.6)
-    const tailBudget = budget - headBudget
-    const head = sliceUtf16(text, 0, headBudget)
-    const tail = sliceUtf16(text, text.length - tailBudget)
-    if (head.length + tail.length >= text.length) return text
-    return `${head}${OMITTED_MARKER}${tail}`
+    return { head: headBudget, tailStart: length - (budget - headBudget), marker: OMITTED_MARKER }
+  }
+
+  function textInWindow(text: string, offset: number, window: ReturnType<typeof textWindow>) {
+    const end = offset + text.length
+    if (end < window.head || offset >= window.tailStart) return text
+    const head = sliceUtf16(text, 0, Math.max(0, window.head - offset))
+    const tail = sliceUtf16(text, window.tailStart - offset)
+    const gap = (offset === 0 || offset < window.head) && end >= window.head
+    return head + (gap ? window.marker : "") + tail
+  }
+
+  /** UTF-16 surrogate-safe deterministic 60% head + 40% tail bounding. */
+  export function boundText(text: string, maxChars: number): string {
+    return text.length <= maxChars ? text : textInWindow(text, 0, textWindow(text.length, maxChars))
   }
 
   type FileView = { source: Message.Part; view: Message.Part; chars: number }
@@ -55,7 +64,6 @@ export namespace CompactionRetainedUsers {
   }
 
   type Reservation = {
-    message: Message.WithParts
     retained: Map<Message.Part, Message.Part>
     pending: FileView[]
     chars: number
@@ -74,7 +82,7 @@ export namespace CompactionRetainedUsers {
       else textParts.push(part)
     }
     const totalLen = textParts.reduce((sum, part) => sum + part.text.length, 0)
-    const reservedText = Math.min(totalLen, MIN_SLICE_BUDGET)
+    const reservedText = textParts.reduce((sum, part) => sum + Math.min(part.text.length, MIN_SLICE_BUDGET), 0)
     const fileBudget = budgetChars - reservedText
     const retained = new Map<Message.Part, Message.Part>()
     const pending: Reservation["pending"] = []
@@ -101,13 +109,33 @@ export namespace CompactionRetainedUsers {
     if (!retained.size && !textParts.length) return undefined
     if (totalLen + chars <= budgetChars) {
       for (const part of textParts) retained.set(part, part)
-      return { message, retained, pending, chars: totalLen + chars }
+      return { retained, pending, chars: totalLen + chars }
     }
-    // Keep the first text part's identity and the original positions of the file parts.
-    const bounded = boundText(textParts.map((part) => part.text).join("\n\n"), budgetChars - chars)
-    const first = textParts[0]!
-    retained.set(first, { ...first, text: bounded })
-    return { message, retained, pending, chars: bounded.length + chars }
+
+    // A caption can refer to the image immediately before it. Allocate by
+    // length, but always replay each slice at its own source position.
+    function keep(part: Message.TextPart, text: string) {
+      if (!text) return
+      retained.set(part, text === part.text ? part : { ...part, text })
+      chars += text.length
+    }
+    if (reservedText <= budgetChars - chars) {
+      const shortestFirst = textParts.toSorted((a, b) => a.text.length - b.text.length)
+      for (const [index, part] of shortestFirst.entries()) {
+        const share = Math.floor((budgetChars - chars) / (shortestFirst.length - index))
+        keep(part, boundText(part.text, share))
+      }
+    } else {
+      // Too little space for a useful excerpt of every Part. Spend only
+      // one omission marker, keeping both ends in their original Parts.
+      const window = textWindow(totalLen, budgetChars - chars)
+      let offset = 0
+      for (const part of textParts) {
+        keep(part, textInWindow(part.text, offset, window))
+        offset += part.text.length
+      }
+    }
+    return { retained, pending, chars }
   }
 
   export function select(input: {
@@ -130,13 +158,12 @@ export namespace CompactionRetainedUsers {
       ? input.chronological.findIndex((message) => message.info.id === input.anchorID)
       : -1
 
-    const selectedNewestFirst: Reservation[] = []
+    const selected = new Map<Message.WithParts, Reservation>()
     const retainedNotices = new Set<string>()
     let remainingTotal = maxTotalChars
 
-    let index = endIndex
-    for (; index > anchorIndex; index--) {
-      if (selectedNewestFirst.length >= maxMessages) break
+    for (let index = endIndex; index > anchorIndex; index--) {
+      if (selected.size >= maxMessages) break
       if (remainingTotal < MIN_SLICE_BUDGET) break
       const candidate = input.chronological[index]!
       if (candidate.info.role !== "user") continue
@@ -144,35 +171,28 @@ export namespace CompactionRetainedUsers {
       const messageBudget = Math.min(maxMessageChars, remainingTotal)
       const reservation = reserveUserMessage(candidate, messageBudget, retainedNotices)
       if (!reservation) continue
-      selectedNewestFirst.push(reservation)
+      selected.set(candidate, reservation)
       remainingTotal -= reservation.chars
     }
 
-    // Long filenames can exceed one turn's allowance. Spend only the surplus
-    // after preserving every selected correction, including older turns.
-    for (const { pending, retained } of selectedNewestFirst) {
-      for (const { source, view, chars } of pending) {
+    // Revisit every eligible input in recency order. A file-only input
+    // whose first label exceeded its initial allowance had no reservation.
+    const result: Message.WithParts[] = []
+    for (let index = endIndex; index > anchorIndex && (selected.size || remainingTotal > 0); index--) {
+      const message = input.chronological[index]!
+      if (message.info.role !== "user" || input.alreadyIncludedIDs.has(message.info.id)) continue
+      const reservation = selected.get(message)
+      if (reservation) selected.delete(message)
+      const retained = reservation?.retained ?? new Map<Message.Part, Message.Part>()
+      for (const { source, view, chars } of reservation?.pending ?? fileViews(message.parts)) {
         if (chars > remainingTotal) break
         retained.set(source, view)
         remainingTotal -= chars
       }
-    }
-    const result = selectedNewestFirst.map(({ message, retained }) => ({
-      info: message.info,
-      parts: message.parts.flatMap((part) => retained.get(part) ?? []),
-    }))
-    // Older summaries can cite a different session's uploads after a fork.
-    // Replay only complete prefixes from the actual local user parts.
-    for (; index > anchorIndex && remainingTotal > 0; index--) {
-      const message = input.chronological[index]!
-      if (message.info.role !== "user" || input.alreadyIncludedIDs.has(message.info.id)) continue
-      const parts: Message.Part[] = []
-      for (const { view, chars } of fileViews(message.parts)) {
-        if (chars > remainingTotal) break
-        parts.push(view)
-        remainingTotal -= chars
-      }
-      if (parts.length) result.push({ info: message.info, parts })
+      if (retained.size) result.push({
+        info: message.info,
+        parts: message.parts.flatMap(part => retained.get(part) ?? []),
+      })
     }
     return result.reverse()
   }

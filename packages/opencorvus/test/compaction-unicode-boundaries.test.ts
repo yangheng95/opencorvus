@@ -182,3 +182,30 @@ test("retained user text keeps the existing bounded 60/40 source slices", () => 
     "A".repeat(head - 1) + CompactionRetainedUsers.OMITTED_MARKER + "Z".repeat(tail - 1),
   )
 })
+
+test("one tight excerpt keeps the head and tail with their own source identities and complete characters", () => {
+  const limit = 200
+  const usable = limit - CompactionRetainedUsers.OMITTED_MARKER.length
+  const head = Math.floor(usable * 0.6), tail = usable - head
+  const info: Message.User = {
+    id: "msg_split", sessionID: "ses_split", role: "user", author: "user", agent: "coding",
+    model: { providerID: "local", modelID: "split" }, time: { created: 1 },
+  }
+  const text = (id: string, value: string): Message.TextPart => ({
+    type: "text", sessionID: info.sessionID, messageID: info.id, id, text: value, metadata: { origin: id },
+  })
+  const first = text("prt_first", "A".repeat(head - 1) + "🙂")
+  const last = text("prt_last", "🚀" + "Z".repeat(tail - 1))
+  const select = (parts: Message.TextPart[]) => CompactionRetainedUsers.select({
+    chronological: [{ info, parts }], alreadyIncludedIDs: new Set(), cutoffMessageID: info.id, maxTotalChars: limit,
+  })[0]!.parts
+  expect(select([first, text("prt_middle", "中".repeat(200)), last])).toEqual([
+    { ...first, text: "A".repeat(head - 1) + CompactionRetainedUsers.OMITTED_MARKER },
+    { ...last, text: "Z".repeat(tail - 1) },
+  ])
+  const left = text("prt_left", "开".repeat(head))
+  const right = text("prt_right", "合".repeat(tail))
+  expect(select([left, text("prt_note", "间".repeat(200)), right])).toEqual([
+    { ...left, text: left.text + CompactionRetainedUsers.OMITTED_MARKER }, right,
+  ])
+})
