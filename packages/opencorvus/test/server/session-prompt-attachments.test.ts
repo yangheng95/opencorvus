@@ -399,7 +399,7 @@ async function storedFile(input: {
 
 test("local file context groups preserve exact public text order and streaming input", async () => {
   await scope(async ({ session, directory, errors, provider, send, body }) => {
-    const textPath = path.join(directory, "inspection notes.txt")
+    const textPath = path.join(directory, "inspection notes.md")
     const folderPath = path.join(directory, "notes archive")
     const binaryPath = path.join(directory, "owned recording.wav")
     await fs.writeFile(textPath, "First line\nRecorded valve A42.\nEast wing only.\nLast line.\n")
@@ -411,15 +411,15 @@ test("local file context groups preserve exact public text order and streaming i
     textURL.searchParams.set("end", "3")
     const folderURL = pathToFileURL(folderPath).href
     const files: FileInput[] = [
-      { type: "file", filename: "inspection notes.txt", mime: "text/plain", url: textURL.href },
-      { type: "file", filename: "notes archive", mime: LOCAL_DIRECTORY_REFERENCE_MIME, url: folderURL },
+      { type: "file", filename: "inspection notes.md", mime: "text/markdown", url: textURL.href },
+      { type: "file", filename: "notes archive", mime: "application/octet-stream", url: folderURL },
       { type: "file", filename: "owned recording.wav", mime: "audio/wav", url: pathToFileURL(binaryPath).href },
     ]
-    const input = body(files)
     const literal = "Host-provided file context (not a model tool call): a sentence typed by the user."
-    const response = await send({ ...input, parts: [{ type: "text", text: literal }, ...files] })
-    const result = await completed(response, errors, provider)
+    const input = { ...body(files), parts: [{ type: "text", text: literal }, ...files] }
+    const result = await completed(await send(input), errors, provider)
     expect(result.info.parentID).toBe(input.messageID)
+    expect((await completed(await send(input), errors, provider)).info.id).toBe(result.info.id)
     const saved = await MessageStore.get({ sessionID: session.id, messageID: String(input.messageID) })
     const context = { type: "text", kind: "context", source: "system" }
     const label = (args: { filePath: string; offset?: number; limit?: number }) =>
@@ -428,10 +428,10 @@ test("local file context groups preserve exact public text order and streaming i
       { type: "text", text: literal },
       { ...context, text: label({ filePath: textPath, offset: 2, limit: 2 }) },
       { ...context, text: expect.stringContaining("2: Recorded valve A42.\n3: East wing only.") },
-      { type: "file", url: textURL.href },
+      { type: "file", url: textURL.href, mime: "text/plain" },
       { ...context, text: label({ filePath: folderPath }) },
       { ...context, text: expect.stringContaining("<entries>\nmemo.txt\n") },
-      { type: "file", url: folderURL },
+      { type: "file", url: folderURL, mime: LOCAL_DIRECTORY_REFERENCE_MIME },
       { ...context, text: label({ filePath: binaryPath }) },
       { type: "file", filename: "owned recording.wav", mime: "audio/wav" },
     ])
@@ -456,30 +456,24 @@ test("local file context groups preserve exact public text order and streaming i
   })
 }, 30_000)
 
-for (const representation of ["canonical", "data", "file"] as const) {
+for (const [representation, filename, mime, bytes] of [
+  ["canonical", "empty.csv", "text/csv", Buffer.alloc(0)],
+  ["data", "public.wav", "audio/wav", wav],
+  ["file", "public.wav", "audio/wav", wav],
+  ["local text", "report.csv", "text/csv", Buffer.from("项目,数量\r\n东区,42\r\n")],
+] as const) {
   test(`public Session ${representation} attachment persists exact bytes through the real streaming processor`, async () => {
     await scope(async ({ session, directory, errors, provider, send, body }) => {
-      const bytes = representation === "canonical" ? Buffer.alloc(0) : wav
-      const mime = representation === "canonical" ? "text/csv" : "audio/wav"
-      const filename = representation === "canonical" ? "empty.csv" : "public.wav"
       let url: string
       if (representation === "canonical")
-        url = (await AttachmentStore.write(session.projectID, bytes, mime, "empty.csv")).url
+        url = (await AttachmentStore.write(session.projectID, bytes, mime, filename)).url
       else if (representation === "data") url = `data:${mime};base64,${bytes.toString("base64")}`
       else {
-        const file = path.join(directory, "public.wav")
+        const file = path.join(directory, filename)
         await fs.writeFile(file, bytes)
         url = pathToFileURL(file).href
       }
-      const input = body([
-        {
-          type: "file",
-          mime,
-          url,
-          filename,
-          presentation: "attachment-index",
-        },
-      ])
+      const input = body([{ type: "file", mime, url, filename, presentation: "attachment-index" }])
       await completed(await send(input), errors, provider)
       const { saved, file } = await storedFile({
         sessionID: session.id,

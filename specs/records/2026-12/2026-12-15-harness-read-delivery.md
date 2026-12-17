@@ -1590,3 +1590,14 @@
 
 - 6CvmGr 在相同显式标记下，已有引用和内嵌数据通过，本地原件 prt_g0Ve6Pm4E02UWvTAlqoo 的规范地址和字节正确，记录却多出路径上下文且丢失索引字段。替换手工重建为保留原部件并应用规范引用，删除已过时的原始数据网址说明和文件名非空假设，生产净减 17 行。
 - 经监督器在 packages/opencorvus 运行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts -t "public Session (file|data|canonical) attachment|local file context groups|run file only|public Session replay|public command keeps|coexisting projects|a foreign attachment"，9 项 106 断言通过。三种来源的实际流式模型请求和持久用户部件顺序、序号、文件名、类型、定位符与链接相符。普通文件的路径上下文、原件字节、变化检测、重放和双项目隔离均通过。两文件类型零诊断，文档、架构、路由、租约及差异通过。
+
+## 第一百五十三轮 Recall 与计划，2026-12-18 本地全文上传与内联行范围
+
+- 续原要求和 f7e8de309。已查 02-data、03-control、ReadTool、resolveReadTarget、executionFiles、asAttachment、recordedAttachmentEndpoint、FileTime、显式项目绑定、AttachmentStore 和首条输入。全仓查文本归一化、范围参数、读工具快照、same project 文件原件、索引回放与同名上传，复核普通文本与目录的真实输入及 read-attachment-source、read-file-snapshot、原件变动与权限契约。未委托。
+- 同一显式标记遇到本地文本时，旧代码先改媒体类型，展开正文与本地路径，把 file: 原址连同索引标记保存。只有真正项目地址能构成 attachmentIndexText；内容超过一页还会遭到内联长度错误。上轮处理的二进制路径在文本与目录之后，不覆盖该入口。已有公开验收只测既有空文本原件及普通内联行范围。先将同一验收扩至完整本地文本，以流式请求和真实项目原件定位差异。
+- 若复现，显式索引的完整本地文本复用现有 read 的 asAttachment、项目和任务文件权限与快照事实，先核对入库项目。保留内联范围和普通目录请求原有行为，不将指定行扩大到整文件。现有工具已经保存了原件，避免二次回读或写入。普通文本仍按正文页投影；复审重复的上下文身份装配。回验索引、行范围、目录与原件读取。无调度、界面、迁移、外部请求或发布。
+
+- BoYBE3 在公开路由报告 500，ses_-zULtZ6akzzJomtm9hA3 的消息回执与原请求不符。立即查全仓 prepareUserMessage、promptInputFingerprint、materializeUserMessage、consumePersistedUserMessageReceipt 及其普通输入、批量接纳、inbox、工作者、按消息标识重试路径和第 8、15、16 轮决定。准备时持有原始输入身份，物化直接把调用者的文本类型改为 text/plain 或改写目录类型，提交后才重新核对原输入。故任一真实类型变化都会落在写入后失败。类型本来相同的旧测试掩盖了问题。对照当前任务、任务编排、使命、独立会话、多项目与并行输入，复核早停、失败、重启回执和不可变输入。先测普通标记语言和目录推断与原样重放，身份校验保持不变，仅在输出部件归一化。将普通路径与显式索引分步复跑，定位是否还有独立原因。
+
+- ozOVA2 先复现普通标记语言和未标明类型的目录组合也返回 500。只改原始输入归属后 OSAXLA 中两次发送相同输入共享同一回复，目录与行范围正确；显式上传仍将原始 text/csv 存为 text/plain 与本地地址。第二步按 07-panel 快照约定，通过 asAttachment 取得原件，不改范围语义。使用已有部件定义核验读工具的通用元数据三字段和项目归属。
+- 在 packages/opencorvus 经监督器运行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts test/read-attachment-source.test.ts -t "public Session (file|local text|data|canonical) attachment|ordinary local snapshots retain|local file context groups|public Session replay|public command keeps|coexisting projects|a foreign attachment"，10 项 112 断言通过，最后收窄读取结果类型后运行 test/server/session-prompt-attachments.test.ts -t "local file context groups|public Session local text attachment"，2 项 26 断言再次通过。两文件类型零诊断，文档、架构、路由、租约和差异通过。复审仅改物化阶段，保留原始提交与幂等校验，移除重复文件部件拼装。

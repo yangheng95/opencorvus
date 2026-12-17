@@ -45,6 +45,8 @@ import { assertSessionDeletionAdmissionInTransaction } from "../deletion-cleanup
 
 const log = Log.create({ service: "session.prompt" })
 
+const LocalAttachmentSource = Message.FilePart.pick({ url: true, mime: true, filename: true })
+
 function localFileContextParts(
   owner: { messageID: string; sessionID: string },
   kind: LocalFileContextMetadata["kind"],
@@ -545,18 +547,14 @@ export async function materializeUserMessage(
               case "file:": {
                 log.info("file", { mime: part.mime })
                 const filepath = fileURLToPath(part.url)
-                const s = Filesystem.stat(filepath)
-
-                if (s?.isDirectory()) {
-                  part.mime = LOCAL_DIRECTORY_REFERENCE_MIME
-                }
-
-                if (mediaInputModality(part.mime) !== "image" && Filesystem.isTextLikeMime(part.mime)) {
-                  part.mime = "text/plain"
-                }
-
                 const contextOwner = { messageID: info.id, sessionID: input.sessionID }
-                const readContext = async (args: { filePath: string; offset?: number; limit?: number }) =>
+                // Keep the submitted part intact for receipt validation and replay.
+                const file = { ...part, ...contextOwner }
+                if (Filesystem.stat(filepath)?.isDirectory()) file.mime = LOCAL_DIRECTORY_REFERENCE_MIME
+                else if (mediaInputModality(file.mime) !== "image" && Filesystem.isTextLikeMime(file.mime)) {
+                  file.mime = "text/plain"
+                }
+                const readContext = async (args: { filePath: string; offset?: number; limit?: number; asAttachment?: boolean }) =>
                   (await ReadTool.init()).execute(args, {
                     ...contextOwner,
                     abort: signal,
@@ -566,7 +564,19 @@ export async function materializeUserMessage(
                     executionSurface: Tool.executionSurface([], []),
                     metadata() {},
                   })
-                if (part.mime === "text/plain") {
+                if (file.mime === "text/plain") {
+                  if (file.presentation === "attachment-index" && !url.searchParams.has("start")) {
+                    const projectID = requireByteMaterializationProjectID(input, `indexed file part ${file.filename ?? filepath}`)
+                    if (projectID !== executionAuthority.projectID) {
+                      throw new Error("Indexed file project does not match the active session")
+                    }
+                    const { metadata } = await readContext({ filePath: filepath, asAttachment: true })
+                    const source = LocalAttachmentSource.parse("source" in metadata ? metadata.source : undefined)
+                    if (AttachmentStore.nameFromUrl(source.url)?.projectID !== projectID) {
+                      throw new Error(`Expected a project attachment for ${filepath}`)
+                    }
+                    return [{ ...file, url: source.url, mime: source.mime, filename: file.filename ?? source.filename }]
+                  }
                   let offset: number | undefined = undefined
                   let limit: number | undefined = undefined
                   const range = {
@@ -599,22 +609,17 @@ export async function materializeUserMessage(
                       ...result.attachments.map((attachment) => ({
                         ...attachment,
                         filename: attachment.filename ?? part.filename,
-                        messageID: info.id,
-                        sessionID: input.sessionID,
+                        ...contextOwner,
                       })),
                     )
                   } else {
-                    pieces.push({
-                      ...part,
-                      messageID: info.id,
-                      sessionID: input.sessionID,
-                    })
+                    pieces.push(file)
                   }
 
                   return pieces
                 }
 
-                if (part.mime === LOCAL_DIRECTORY_REFERENCE_MIME) {
+                if (file.mime === LOCAL_DIRECTORY_REFERENCE_MIME) {
                   const args = { filePath: filepath }
                   const result = await readContext(args)
                   if (result.metadata.truncated === true) {
@@ -622,14 +627,7 @@ export async function materializeUserMessage(
                       `Host-provided directory context ${filepath} exceeds one complete read and has no model tool recovery path.`,
                     )
                   }
-                  return [
-                    ...localFileContextParts(contextOwner, "directory", args, result.output),
-                    {
-                      ...part,
-                      messageID: info.id,
-                      sessionID: input.sessionID,
-                    },
-                  ]
+                  return [...localFileContextParts(contextOwner, "directory", args, result.output), file]
                 }
 
                 const bytes = await AttachmentStore.readBoundedLocalFile(filepath, undefined, signal)
@@ -642,7 +640,8 @@ export async function materializeUserMessage(
                 )
                 signal.throwIfAborted()
                 FileTime.read(input.sessionID, filepath, bytes, info.id)
-                const file = { ...part, ...contextOwner, url: fileRef.url, mime: fileRef.mime }
+                file.url = fileRef.url
+                file.mime = fileRef.mime
                 if (file.presentation === "attachment-index") return [file]
                 return [...localFileContextParts(contextOwner, "file", { filePath: filepath }), file]
               }
