@@ -59,7 +59,6 @@ export interface ToolExecutionBatchMonitor {
   beginCall(toolCallId: string): () => void
   holdDeadline(toolCallId: string, deadline: ToolExecutionDeadline): void
   observe(): void
-  timedOut(): boolean
   dispose(): void
 }
 
@@ -105,9 +104,6 @@ export function createToolExecutionBatchMonitor(input: {
     },
     observe() {
       monitor.observe()
-    },
-    timedOut() {
-      return monitor.timedOut()
     },
     dispose() {
       retract?.()
@@ -180,10 +176,10 @@ export function startSpeculativeToolExecution(input: {
 }
 
 /** Cancel all unclaimed reads before waiting for any one of them to close. */
-export async function abortSpeculativeExecutions(reads?: Map<string, SpeculativeToolExecution>) {
+export async function abortSpeculativeExecutions(reads?: Map<string, SpeculativeToolExecution>, reason?: unknown) {
   if (!reads?.size) return
   const pending = Array.from(reads.values(), read => {
-    read.abort()
+    read.abort(reason)
     return read.promise
   })
   reads.clear()
@@ -195,7 +191,6 @@ export async function executeCollectedToolCalls(input: {
   tools: ToolSet
   messages: ModelMessage[]
   monitor: ToolExecutionBatchMonitor
-  externalAbort: AbortSignal
   /** Optional Phase-1 speculative read-only executions keyed by `toolCallId`. */
   speculativeExecutions?: Map<string, SpeculativeToolExecution>
   /**
@@ -224,8 +219,10 @@ export async function executeCollectedToolCalls(input: {
   // Preflight can settle later calls before any earlier execution starts.
   // Record each receipt at its original position, independent of settlement order.
   const outcomes: Array<ToolBatchCallOutcome | undefined> = []
+  const { signal } = input.monitor
   let fatalError: unknown
   let preempted = false
+  const stopped = () => fatalError !== undefined || signal.aborted
 
   type PlannedCall = {
     index: number
@@ -259,7 +256,7 @@ export async function executeCollectedToolCalls(input: {
     const spec = input.speculativeExecutions?.get(toolCallId)
     if (!spec) return
     input.speculativeExecutions!.delete(toolCallId)
-    spec.abort()
+    spec.abort(signal.reason)
     discarded.push(spec.promise)
   }
 
@@ -316,13 +313,8 @@ export async function executeCollectedToolCalls(input: {
     async function admitWave(wave: PlannedCall[]): Promise<AdmittedCall[]> {
       const admitted: AdmittedCall[] = []
       for (const item of wave) {
-        if (fatalError !== undefined) {
+        if (stopped()) {
           discardSpeculative(item.call.toolCallId)
-          break
-        }
-        if (input.monitor.timedOut() || input.externalAbort.aborted) {
-          discardSpeculative(item.call.toolCallId)
-          fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
           break
         }
         if (!item.definition || !item.execute) {
@@ -340,13 +332,11 @@ export async function executeCollectedToolCalls(input: {
             verdict = await input.beforeExecute(item.call, item.definition)
           } catch (error) {
             discardSpeculative(item.call.toolCallId)
-            if (input.monitor.timedOut() || input.externalAbort.aborted) {
-              fatalError = input.monitor.signal.reason ?? input.externalAbort.reason ?? error
-              break
-            }
+            if (signal.aborted) break
             await recordFailure(item.index, item.call, error)
             continue
           }
+          if (signal.aborted) break
           if (verdict?.error !== undefined) {
             discardSpeculative(item.call.toolCallId)
             await recordFailure(item.index, item.call, verdict.error, verdict.fatal)
@@ -359,7 +349,7 @@ export async function executeCollectedToolCalls(input: {
     }
 
     async function settle(group: AdmittedCall[]) {
-      if (group.length === 0 || fatalError !== undefined || input.externalAbort.aborted || input.monitor.timedOut()) {
+      if (group.length === 0 || stopped()) {
         for (const item of group) discardSpeculative(item.call.toolCallId)
         return
       }
@@ -368,14 +358,14 @@ export async function executeCollectedToolCalls(input: {
           const finishCall = input.monitor.beginCall(call.toolCallId)
           const speculative = input.speculativeExecutions?.get(call.toolCallId)
           if (speculative) input.speculativeExecutions!.delete(call.toolCallId)
-          const monitor = speculative ? AbortSignal.any([input.monitor.signal]) : undefined
-          const cancelRead = () => speculative?.abort(input.monitor.signal.reason)
+          const monitor = speculative ? AbortSignal.any([signal]) : undefined
+          const cancelRead = () => speculative?.abort(signal.reason)
           try {
             if (monitor?.aborted) {
               cancelRead()
               await speculative?.promise
             } else monitor?.addEventListener("abort", cancelRead, { once: true })
-            input.monitor.signal.throwIfAborted()
+            signal.throwIfAborted()
             const delivery = speculative?.delivery ?? new ToolResultDelivery()
             let output: unknown
             if (speculative) {
@@ -386,10 +376,10 @@ export async function executeCollectedToolCalls(input: {
               const raw = execute(call.input, {
                 toolCallId: call.toolCallId,
                 messages: input.messages,
-                abortSignal: input.monitor.signal,
+                abortSignal: signal,
                 context: delivery,
               })
-              output = await resolveToolExecutionOutput(raw, input.monitor.signal, () => input.monitor.observe())
+              output = await resolveToolExecutionOutput(raw, signal, () => input.monitor.observe())
             }
             const persisted = await input.onCompleted(call, output)
             // A discarded prefetch or a failed receipt never reaches this point.
@@ -403,10 +393,7 @@ export async function executeCollectedToolCalls(input: {
               output: persisted === undefined ? output : persisted,
             }
           } catch (error) {
-            if (input.monitor.timedOut() || input.externalAbort.aborted) {
-              fatalError ??= input.monitor.signal.reason ?? input.externalAbort.reason ?? error
-              return undefined
-            }
+            if (signal.aborted) return
             await recordFailure(index, call, error)
           } finally {
             monitor?.removeEventListener("abort", cancelRead)
@@ -421,37 +408,34 @@ export async function executeCollectedToolCalls(input: {
 
     let executedAtLeastOneWave = false
     for (let waveIdx = 0; waveIdx < plannedWaves.length; waveIdx++) {
-      if (fatalError !== undefined || input.externalAbort.aborted || input.monitor.timedOut()) break
+      if (stopped()) break
       if (executedAtLeastOneWave && input.shouldPreemptRemainingWaves && (await input.shouldPreemptRemainingWaves())) {
+        if (signal.aborted) break
         preempted = true
         for (let remIdx = waveIdx; remIdx < plannedWaves.length; remIdx++) {
           for (const skipped of plannedWaves[remIdx]!) {
             discardSpeculative(skipped.call.toolCallId)
             await recordFailure(skipped.index, skipped.call, new ToolWavePreemptedError(), false)
-            if (fatalError !== undefined) break
+            if (stopped()) break
           }
-          if (fatalError !== undefined) break
+          if (stopped()) break
         }
         break
       }
       const admittedGroup = await admitWave(plannedWaves[waveIdx]!)
-      if (fatalError !== undefined) break
+      if (stopped()) break
       if (discarded.length) await Promise.allSettled(discarded.splice(0))
       await settle(admittedGroup)
       executedAtLeastOneWave = true
     }
 
-    if (fatalError === undefined && (input.monitor.timedOut() || input.externalAbort.aborted)) {
-      fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
-    }
-
     return {
       outcomes: outcomes.filter((outcome) => outcome !== undefined),
-      fatalError,
+      fatalError: fatalError === undefined ? signal.reason : fatalError,
       ...(preempted ? { preempted: true } : {}),
     }
   } finally {
-    await abortSpeculativeExecutions(input.speculativeExecutions)
+    await abortSpeculativeExecutions(input.speculativeExecutions, signal.reason)
     if (discarded.length) await Promise.allSettled(discarded)
   }
 }

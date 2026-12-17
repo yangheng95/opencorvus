@@ -87,7 +87,6 @@ async function seedPersistedOriginMessages(sessionID: string) {
     author: "assistant",
     time: { created: Date.now() },
     agent: "coding",
-    mode: "coding",
     variant: "review",
     providerID: "test-provider",
     modelID: "test-model",
@@ -633,8 +632,8 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           },
           ctx,
         )
-        expect(page2.metadata.files).toBe(2)
-        expect(page2.metadata.truncated).toBe(false)
+        expect(page2.metadata).toMatchObject({ files: 2, offset: 1, limit: 1, truncated: false })
+        expect(page2.output).toContain("Showing files 2..2 of 2.")
 
         const listImpl = await ListTool.init()
         const listed = await listImpl.execute({ depth: 2 }, ctx)
@@ -687,7 +686,6 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
         tools: { run_mut: mutatingTool },
         messages: [],
         monitor,
-        externalAbort: controller.signal,
         shouldPreemptRemainingWaves: () => steerArrived,
         beforeExecute: (call) => {
           preflightIDs.push(call.toolCallId)

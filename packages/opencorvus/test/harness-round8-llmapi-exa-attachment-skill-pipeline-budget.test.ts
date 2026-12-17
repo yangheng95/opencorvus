@@ -339,7 +339,6 @@ describe("Harness Round 8: LLM Proxy, Exa Sandbox/Abort, Bounded Attachments, Sk
         tools,
         messages: [],
         monitor,
-        externalAbort: controller.signal,
         speculativeExecutions,
         onCompleted() {},
         onError(call, error) {
@@ -379,7 +378,6 @@ describe("Harness Round 8: LLM Proxy, Exa Sandbox/Abort, Bounded Attachments, Sk
         tools,
         messages: [],
         monitor,
-        externalAbort: controller.signal,
         speculativeExecutions: leftoverMap,
         beforeExecute: () => ({ fatal: true, error: new Error("stop batch") }),
         onCompleted() {},

@@ -2411,7 +2411,6 @@ export namespace SessionProcessor {
                   tools: streamInput.tools,
                   messages: stepMessages,
                   monitor: batchMonitor,
-                  externalAbort: input.abort,
                   speculativeExecutions: speculativeStepExecutions,
                   shouldPreemptRemainingWaves: () => SessionInbox.hasPendingNextStep(input.sessionID),
                   beforeExecute: async (call, definition) => {

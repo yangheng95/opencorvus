@@ -568,7 +568,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
     }
   }, 30_000)
 
-  test("Pillar 5: executeCollectedToolCalls enforces explicit read-parallel / write-serial waves without WeakMap wrappers, and ExtensionHost reports external before-hooks", async () => {
+  test("executeCollectedToolCalls serializes writes between parallel reads and distinguishes external before hooks", async () => {
     const timeline: string[] = []
     let activeReads = 0
     let peakWave1Reads = 0
@@ -627,7 +627,6 @@ describe("Harness Logic Coherence and Subtraction", () => {
         tools: { t_read: readTool, t_write: writeTool },
         messages: [],
         monitor,
-        externalAbort: abort.signal,
         onCompleted: (call) => {
           completedOrder.push(call.toolCallId)
         },
@@ -658,19 +657,23 @@ describe("Harness Logic Coherence and Subtraction", () => {
         ctx.registerHook("*", () => undefined)
       },
     })
-    expect(host.hasHook("tool.execute.before", { excludeExtensionIDs: ["builtin:declarative-hooks"] })).toBe(false)
+    const beforeHooks = () => ({
+      all: host.hasHook("tool.execute.before"),
+      external: host.hasHook("tool.execute.before", { excludeExtensionIDs: ["builtin:declarative-hooks"] }),
+    })
+    expect(beforeHooks()).toEqual({ all: true, external: false })
 
     await host.register({
       id: "plugin:audit-before",
-      kind: "plugin",
+      kind: "js-plugin",
       register(ctx) {
         ctx.registerHook("tool.execute.before", () => undefined)
       },
     })
-    expect(host.hasHook("tool.execute.before", { excludeExtensionIDs: ["builtin:declarative-hooks"] })).toBe(true)
+    expect(beforeHooks()).toEqual({ all: true, external: true })
 
     await host.unregister("plugin:audit-before")
-    expect(host.hasHook("tool.execute.before", { excludeExtensionIDs: ["builtin:declarative-hooks"] })).toBe(false)
+    expect(beforeHooks()).toEqual({ all: true, external: false })
     await host.dispose()
   }, 30_000)
 
@@ -784,13 +787,13 @@ describe("Harness Logic Coherence and Subtraction", () => {
               sessionID: session.id,
               role: "assistant",
               parentID: Identifier.ascending("message"),
-              mode: "coding",
+              author: "assistant",
               agent: "coding",
               path: { cwd: project.path, root: project.path },
               modelID: "coherence-test-model",
               providerID: "coherence-test",
               cost: 0,
-              tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
               time: { created: Date.now() },
             },
             parts: [toolPart],

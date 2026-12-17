@@ -4,6 +4,8 @@ import { tool } from "ai"
 import z from "zod"
 import { createToolExecutionBatchMonitor, executeCollectedToolCalls, startSpeculativeToolExecution } from "@/runtime/tool-pipeline"
 import { bindToolExecutionMode, ToolResultDelivery } from "@/tool/execution-mode"
+import { SessionStatus } from "@/session/status"
+import { Identifier } from "@/id/id"
 
 function batch(ids: string[], execute: (id: string) => Promise<string>) {
   const controller = new AbortController()
@@ -13,7 +15,6 @@ function batch(ids: string[], execute: (id: string) => Promise<string>) {
     input: {
       messages: [],
       monitor,
-      externalAbort: controller.signal,
       calls: ids.map((id) => ({ toolName: "read_record", toolCallId: id, input: { id } })),
       tools: {
         read_record: tool({ inputSchema: z.object({ id: z.string() }), execute: ({ id }) => execute(id) }),
@@ -47,9 +48,54 @@ test.each(["stream", "batch"] as const)("a speculative read receives its %s owne
   owner.abort(reason)
   release.resolve()
   const settled = await read.promise
-  await result
+  if (result) expect((await result).fatalError).toBe(reason)
   expect(settled).toEqual({ ok: false, error: reason })
   if (!settled.ok) expect(settled.error).toBe(reason)
+})
+
+test("a Session monitor stop retains the accepted read as the final receipt", async () => {
+  using run = batch(["read", "write"], async id => id)
+  const sessionID = Identifier.ascending("session")
+  const unregister = SessionStatus.registerActivityMonitor(sessionID, run.input.monitor.monitor)
+  const reason = new DOMException("Session retired", "AbortError")
+  const admissions: string[] = []
+  const write = bindToolExecutionMode(tool({
+    inputSchema: z.object({ id: z.string() }), execute: async ({ id }) => id,
+  }), "serialized")
+  try {
+    const result = await executeCollectedToolCalls({
+      ...run.input,
+      calls: [run.input.calls[0]!, { ...run.input.calls[1]!, toolName: "write" }],
+      tools: { ...run.input.tools, write },
+      beforeExecute(call) { admissions.push(call.toolCallId) },
+      onCompleted() { SessionStatus.abortActivityMonitor(sessionID, reason) },
+    })
+    expect({ admissions, receipts: result.outcomes.map(call => [call.toolCallId, call.status]) })
+      .toEqual({ admissions: ["read"], receipts: [["read", "completed"]] })
+    expect(result.fatalError).toBe(reason)
+  } finally {
+    unregister()
+  }
+})
+
+test("a stopped batch retires pending speculative reads under the Session reason", async () => {
+  using run = batch(["pending"], async id => id)
+  const reason = new Error("Stop before admission")
+  const read = startSpeculativeToolExecution({
+    call: run.input.calls[0]!, externalAbort: run.controller.signal, messages: [],
+    execute: async (_args, { abortSignal }) => {
+      await setImmediate()
+      abortSignal!.throwIfAborted()
+      return "complete"
+    },
+  })
+  run.input.monitor.monitor.abort(reason)
+  const result = await executeCollectedToolCalls({
+    ...run.input, speculativeExecutions: new Map([["pending", read]]),
+  })
+  const settled = await read.promise
+  expect(settled.ok ? settled.value : settled.error).toBe(reason)
+  expect(result.fatalError).toBe(reason)
 })
 
 test("only accepted reads publish observations before the next serialized wave", async () => {
