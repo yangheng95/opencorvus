@@ -260,6 +260,39 @@ test("a bounded script receipt preserves complete text ranges among mixed items"
   }
 })
 
+test("a long script tool title leaves space for complete numbered text and its ranges", () => {
+  const output = '1: "🧾"\n'.repeat(72)
+  const textRanges: ([number, number] | null)[] = [null, [0, output.length]]
+  const title = "清单🧾".repeat(120)
+  const wire = serializePtcRpcResponse({ title, output, textRanges, metadata: {} }, 1024)
+  const receipt = JSON.parse(wire)
+  expect(wire.length).toBeLessThanOrEqual(1024)
+  expect(receipt.output.length).toBe(output.length)
+  expect(receipt).toMatchObject({ output, textRanges })
+  expect(receipt.title).toBe(title.slice(0, receipt.title.length - 1) + "…")
+  expect(Buffer.from(receipt.title).toString()).toBe(receipt.title)
+})
+
+test("a long extension title leaves the complete structured body available to the script worker", async () => {
+  await inProject(async (tool, ctx) => {
+    const size = MAX_PTC_RPC_RESPONSE_CHARS - 2048
+    const output = JSON.stringify(["start", "单".repeat(size), "end"])
+    const executionSurface = Tool.executionSurface(["run_script", "records"], [])
+    bindSurfaceTools(executionSurface, [{
+      name: "records", source: "extension", readonly: true,
+      async invoke() { return { title: "记录🧾".repeat(800), output, metadata: { count: 3 } } },
+    }])
+    const result = await tool.execute({
+      code: `const report = await tools.records({})
+        const rows = JSON.parse(report.output)
+        return [report.metadata.count, rows[0], rows[1].length, rows[2], report.title.slice(-1), JSON.stringify(report).length]`,
+    }, { ...ctx, executionSurface })
+    const values = JSON.parse(result.output.slice("Result:\n".length))
+    expect(values.slice(0, 5)).toEqual([3, "start", size, "end", "…"])
+    expect(values[5]).toBeLessThanOrEqual(MAX_PTC_RPC_RESPONSE_CHARS)
+  })
+})
+
 test("the script worker consumes a bounded extension result alongside a code page and an image", async () => {
   await inProject(async (tool, ctx) => {
     const row = '  "path": "C:\\icons\\map.png",\n'

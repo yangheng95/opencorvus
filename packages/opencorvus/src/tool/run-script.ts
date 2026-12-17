@@ -76,16 +76,23 @@ export function serializePtcRpcResponse(
     metadataJson.length <= Math.floor(maxChars / 4)
       ? JSON.parse(metadataJson)
       : { _ptcMetadataTruncated: true, originalMetadataChars: metadataJson.length }
-  const available = maxChars - JSON.stringify({ title: "", output: "", metadata }).length
+  const capacity = (textRanges?: BridgedInvocationOutcome["textRanges"]) =>
+    maxChars - JSON.stringify({ title: "", output: "", metadata, textRanges }).length
+  const available = capacity()
+  // Keep parseable output and complete read spans whenever shortening the
+  // title suffices. An abbreviated nonempty title needs one ellipsis.
+  const minTitle = payload.title ? 1 : 0
+  const bodyChars = payload.output.length <= available ? rpcStringChars(payload.output) : Infinity
+  if (bodyChars + minTitle <= available) {
+    const withRanges = payload.textRanges ? capacity(payload.textRanges) : available
+    const keepRanges = bodyChars + minTitle <= withRanges
+    const title = rpcPreview(payload.title, (keepRanges ? withRanges : available) - bodyChars, () => "…")
+    return JSON.stringify({ title, output: payload.output, metadata, textRanges: keepRanges ? payload.textRanges : undefined })
+  }
   const notice = (omitted: number) => `\n[... ${omitted} chars truncated from PTC tool RPC response ...]`
   const noticeChars = rpcStringChars(notice(payload.output.length))
-  const reserve = payload.output.length < noticeChars ? Math.min(rpcStringChars(payload.output), noticeChars) : noticeChars
-  const title = rpcPreview(payload.title, Math.min(Math.floor(available / 2), available - reserve), () => "…")
+  const title = rpcPreview(payload.title, Math.min(Math.floor(available / 2), available - noticeChars), () => "…")
   const output = rpcPreview(payload.output, available - rpcStringChars(title), notice)
-  if (output === payload.output && payload.textRanges) {
-    const complete = JSON.stringify({ title, output, metadata, textRanges: payload.textRanges })
-    if (complete.length <= maxChars) return complete
-  }
   return JSON.stringify({ title, output, metadata })
 }
 
