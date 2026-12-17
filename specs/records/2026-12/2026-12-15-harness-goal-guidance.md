@@ -1754,3 +1754,10 @@
 - 首次在临时项目初始化实例会新增 .gitattributes、.gitignore，影响文件清单。改用明确的临时仓库路径直接调用正式检查器，实际读取未跟踪文件与暂存差异。修前 1 项 7 断言，三个跨界位置均出现孤立代理码元；含 120000 字符内联数据的原差异截断被错误报告为预览超限。
 - 修后三个边界与长交接、列表和批量领取 3 项 44 断言通过。聚焦类型检查另发现原 createOwners 夹具向 Session.create 传入不被接受的 directory，校验会丢弃该字段并把子会话建在当前实例目录。已查 Session.create、createNext、SubagentRuntime.spawn 和盘点、应用、取消入口。使用与生产一致的 createNext 并检查子会话目录，避免错误目录通过旧验收。第 165 轮推送钩子报并行附件投影代码缺少 typedImageLocator 导出，复查该函数已经由并行修改提供，重跑原检查与普通推送。
 - 修后进程监督器下 `bun test --timeout 180000 ./test/session/subagent-worktree.test.ts ./test/tool/delegate-agent-isolation-and-lifecycle.test.ts -t "delegated previews preserve whole characters|a reopened parent can list|an oversized handoff keeps its child"` 3 项 44 断言。夹具修正后 `bun test --timeout 180000 ./test/session/subagent-worktree.test.ts -t "delegated previews preserve whole characters|committed renames keep both literal paths"` 2 项 22 断言，重叠的预览不累加。实际持久子目录、中文重命名、保留应用与再次修改通过。原件和预览跨界均保留完整字符，120000 字符内联数据仍脱敏，原件截断说明指向 128000 上限。两文件类型零诊断，原 api:routes-check 已复跑通过，文档、架构、租约、差异通过。生产净减 1 行。复查发现两次 trim 还会剥离差异最后一行的真实空白。
+
+## 第一百六十七轮 Recall 与方案，预览末行的原始空白
+
+- 延续 166 轮与用户要求，未委托。复读 03-control 的工作树清单与分批差异、Git 执行输出、文件预览、内联脱敏与归档。全仓查 readTrackedDiff、diffChunks、rawDiff、trim、trimEnd、差异末尾换行处理及公用 Git 文字提取。hostGit 保留标准输出，工作树检查却对已跟踪差异做一次 trim，再对合并后的内容做一次 trim。未跟踪文件的尾随制表符、已跟踪 Markdown 的行尾空格都会丢失，文件内容和预览不符。子会话交接、等待与操作回执都受影响。
+- 以隔离仓库写入带真实空白的末行，分别按未跟踪与暂存方式读取，验证文件清单和最后的添加行。若复现，只移除 Git 输出的记录终止符，合并时保留各段文本，消除重复裁切。保持原始数据、差异路径、批次边界、上轮字符上限与脱敏契约。无调度、模型选择、审批、发布或持久格式变化。
+- 修前真实未跟踪文件末行为 Ticket 加制表符，暂存文件末行为 Ticket 加两个空格和换行。两次读取都只返回 +Ticket，1 项 3 断言失败。
+- 修后 Git 输出仅去掉一个终止换行，合并时原样保留，两个文件的末尾制表符、双空格均精确显示。复用单文件盘点测试，生产净减 1 行。进程监督器下 `bun test --timeout 180000 ./test/session/subagent-worktree.test.ts -t "delegated previews|committed renames keep both literal paths"` 3 项 25 断言通过，含三处跨界、中文路径提交与再次修改。两文件类型、文档、路由、架构、租约及差异通过。

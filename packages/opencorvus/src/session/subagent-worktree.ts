@@ -638,14 +638,13 @@ export async function inspectSubagentWorktree(
       text += result.text()
       if (text.length > MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS) break
     }
-    return text.trim()
+    return text.replace(/\r?\n$/, "")
   }
   const [trackedDiff, untrackedDiff] = await joinAll([
     readTrackedDiff(),
     untrackedFiles.length > 0 ? readUntrackedFilePreviews(worktreeDir, untrackedFiles) : Promise.resolve(""),
   ])
-  const diffChunks = [trackedDiff, untrackedDiff].filter(Boolean)
-  const rawDiff = diffChunks.join("\n\n").trim()
+  const rawDiff = [trackedDiff, untrackedDiff].filter(Boolean).join("\n\n")
   const source = sliceUtf16(rawDiff, 0, MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS)
   const redacted = redactInlinePayloads(source)
   const preview = sliceUtf16(redacted, 0, MAX_WORKTREE_DIFF_PREVIEW_CHARS)

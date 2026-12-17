@@ -42,18 +42,32 @@ async function createOwners(wt: Awaited<ReturnType<typeof createSubagentWorktree
   return { parentSessionID: parent.id, sessionID: child.id, signal: new AbortController().signal }
 }
 
+async function previewSingleFile(directory: string, name: string) {
+  const summary = await inspectSubagentWorktree({
+    kind: "session-local", worktreeIsolation: true, worktreeDirectory: directory, baseWorktree: directory,
+  })
+  expect(summary?.changed_files).toEqual([name])
+  return summary!.diff_preview
+}
+
+test("delegated previews retain the last added line including spaces and tabs", async () => {
+  await using project = await memoryProject()
+  const name = "review.md"
+  const file = path.join(project.path, name)
+  const last = async () => (await previewSingleFile(project.path, name)).split("\n").at(-1)
+  await fs.writeFile(file, "Ticket\t")
+  const draft = await last()
+  await fs.writeFile(file, "Ticket  \n")
+  await git(project.path, "add", name)
+  expect([draft, await last()]).toEqual(["+Ticket\t", "+Ticket  "])
+}, 60_000)
+
 test("delegated previews preserve whole characters at file, display and redaction limits", async () => {
   await using project = await memoryProject()
   const directory = project.path
   const name = "review.txt"
   const file = path.join(directory, name)
-  const inspect = async () => {
-    const summary = await inspectSubagentWorktree({
-      kind: "session-local", worktreeIsolation: true, worktreeDirectory: directory, baseWorktree: directory,
-    })
-    expect(summary?.changed_files).toEqual([name])
-    return summary!.diff_preview
-  }
+  const inspect = () => previewSingleFile(directory, name)
   const draft = "行".repeat(1999)
   await fs.writeFile(file, draft + "🧾end")
   const untracked = await inspect()
