@@ -1608,9 +1608,8 @@ export namespace Session {
   /**
    * Observe one exact assistant-message fact for fact-check binding.
    *
-   * Completion belongs to the addressed message rather than to a mutable
-   * Session lifecycle projection. `contentHash` is SHA-256 (Secure Hash
-   * Algorithm 256-bit) over the exact canonical text supplied to fact-check.
+   * Completion belongs to the addressed Message. The snapshot digest binds
+   * its stored text and reasoning. Review prompts quote the visible text.
    * The parent user message supplies the worker-turn descriptor reference
    * that authored this response.
    */
@@ -1661,12 +1660,11 @@ export namespace Session {
       if (typeof descriptor.id !== "string" || typeof descriptor.hash !== "string") {
         return { finished: false, reason: "worker_descriptor_reference_missing" }
       }
-      const { canonicalAssistantMessageContent } = await import("./assistant-message-content")
-      const content = canonicalAssistantMessageContent(message.parts)
+      const { assistantMessageContentHash } = await import("./assistant-message-content")
       return {
         finished: true,
         messageID: assistant.id,
-        contentHash: content.hash,
+        contentHash: assistantMessageContentHash(message.parts),
         agentID: assistant.agent,
         workerTurnDescriptor: { id: descriptor.id, hash: descriptor.hash },
       }

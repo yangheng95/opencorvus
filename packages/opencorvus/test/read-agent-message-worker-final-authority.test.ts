@@ -10,6 +10,7 @@ import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-bindi
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
+import { loadTargetMessageText } from "@/fact-check"
 import { controlTextSHA256 } from "@/orchestrator/dispatch-turn-projection"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
@@ -163,6 +164,10 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
             },
           },
         })
+        if (mode === "completed") {
+          if (input.role !== "user") throw new Error("Expected the dispatch input")
+          await Session.updateMessage({ ...input, extra: { workerTurnDescriptor: { id: descriptor.id, hash: descriptor.hash } } })
+        }
         const narration = async (body: string, parentID = input.id, agent = cap.identity.agentID) => {
           const message = await Session.updateMessage({
             id: Identifier.ascending("message"), sessionID: worker.id, parentID,
@@ -349,6 +354,24 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
         const event = ProtocolStore.latestSessionOccurrenceEvent(worker.id, "agent.execution.lifecycle", input.id)
         expect(event).toMatchObject({ taskID, sessionID: worker.id, payload: { inputMessageID: input.id, status } })
         const sources = [{ kind: "dispatch_result", message_id: final.id }]
+        if (mode === "completed") {
+          const target = await Session.snapshotAssistantMessage({ sessionID: worker.id, messageID: final.id })
+          const earlierTarget = await Session.snapshotAssistantMessage({ sessionID: worker.id, messageID: earlier.message.id })
+          if (!target.contentHash || !earlierTarget.contentHash) throw new Error("Expected two completed worker snapshots")
+          using reads = spyOn(MessageStore, "byIDs")
+          expect(await loadTargetMessageText(worker.id, final.id, target.contentHash)).toBe(body)
+          expect(reads.mock.calls).toEqual([[{ sessionID: worker.id, messageIDs: [final.id] }]])
+          expect(await loadTargetMessageText(worker.id, earlier.message.id, earlierTarget.contentHash)).toBe(earlierBody)
+          await expect(loadTargetMessageText(worker.id, input.id, target.contentHash)).rejects.toThrow(
+            `fact-check: target message ${input.id} is not a completed assistant message`,
+          )
+          await expect(loadTargetMessageText(root.id, final.id, target.contentHash)).rejects.toThrow(
+            `fact-check: target message ${final.id} not found in session ${root.id}`,
+          )
+          await expect(loadTargetMessageText(worker.id, final.id, earlierTarget.contentHash)).rejects.toThrow(
+            `fact-check: target message ${final.id} content hash changed`,
+          )
+        }
         const report = readAgentMessages(taskID, { sources })
         if (mode === "pending" || mode === "no_final") {
           await expect(report).rejects.toBeInstanceOf(TaskEvidenceSourceError)

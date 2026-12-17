@@ -88,50 +88,26 @@ function buildFactCheckUserPrompt(
   return sections.join("\n\n")
 }
 
-/**
- * Extract the concatenated text/reasoning content of the exact target
- * assistant message so the fact-check agent can inspect the actual claims.
- *
- * @internal — exported for the direct regression test at
- * test/fact-check/load-target-message-text.test.ts (codex impl review
- * round 4). Not part of the fact-check public API; callers outside this
- * module should go through `FactCheckAgent.run` which invokes this
- * function as part of prompt construction.
- *
- * Failure semantics (codex impl review round 2 §B-2 — rule 7 no silent
- * fallback):
- *   - MessageStore.stream errors (DB error, session not found) → THROW.  The
- *     orchestrator tool's catch persists outcome=tool_error so the
- *     orchestrator LLM sees the failure rather than getting a fake
- *     "no text" report.
- *   - Message exists in stream but has no text/reasoning parts → return
- *     empty string (this IS the honest "no text" case).
- *   - Message id not in stream (worker truncated the session or a stale
- *     id was passed) → THROW with a clear error message.
- */
+/** Verify the exact stored snapshot and quote its visible assistant text. */
 export async function loadTargetMessageText(
   sessionID: string,
   messageID: string,
   expectedContentHash: string,
 ): Promise<string> {
   const { MessageStore } = await import("@/session/message-store")
-  const { canonicalAssistantMessageContent } = await import("@/session/assistant-message-content")
-  for await (const msg of MessageStore.stream(sessionID)) {
-    if (msg.info.id !== messageID) continue
-    const content = canonicalAssistantMessageContent(msg.parts)
-    if (content.hash !== expectedContentHash) {
-      throw new Error(
-        `fact-check: target message ${messageID} content hash changed: expected ${expectedContentHash}, found ${content.hash}`,
-      )
-    }
-    return content.text
+  const { assistantMessageContentHash } = await import("@/session/assistant-message-content")
+  const [target] = await MessageStore.byIDs({ sessionID, messageIDs: [messageID] })
+  if (!target) {
+    throw new Error(`fact-check: target message ${messageID} not found in session ${sessionID} (snapshot stale or wrong target id)`)
   }
-  // The stream completed without seeing the requested message id.
-  // Throw — orchestrator catch persists tool_error so the caller knows
-  // the snapshot the host took has gone stale (rule 7).
-  throw new Error(
-    `fact-check: target message ${messageID} not found in session ${sessionID} (snapshot stale or wrong target id)`,
-  )
+  if (target.info.role !== "assistant" || target.info.time.completed === undefined) {
+    throw new Error(`fact-check: target message ${messageID} is not a completed assistant message`)
+  }
+  const hash = assistantMessageContentHash(target.parts)
+  if (hash !== expectedContentHash) {
+    throw new Error(`fact-check: target message ${messageID} content hash changed: expected ${expectedContentHash}, found ${hash}`)
+  }
+  return target.parts.filter(part => part.type === "text").map(part => part.text).join("\n\n").trim()
 }
 
 export namespace FactCheckAgent {

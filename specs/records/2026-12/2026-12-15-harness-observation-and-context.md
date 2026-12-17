@@ -1410,3 +1410,15 @@
 
 - 68FAcb 真实会话 ses_-zULy0Z9ZzzXqvRMj4lx 在较早协调和后续完成两个来源下，完整及反序摘要均调用 Session.messages 两次。现在按已验证会话在该请求中惰性读一次，最后一份报告释放引用。定向分块继续只读指定部件，由 MessageStore.byIDs 自身去重。完整、摘要各一次，报告顺序和正文保持，历史压缩回执仍走原入口。
 - 仓库正式工作者测试 7 项 99 断言、使命混合来源 1 项 49 断言、预算、目录与游标 5 项 30 断言，共 13 项 178 断言通过。按实际查询参数元组修正类型后重跑协调读取 1 项 28 断言通过，两文件类型、文档、架构、路由和范围差异通过。第 114 轮提交 c186a082d 独立模块检查 1236 个模块、6862 条运行时依赖、11 项独立加载通过。
+
+## 第 116 轮　事实核查重读准确的报告
+
+### Recall
+
+- 继续用户要求，承接第 114、115 轮的证据读取问题。读 04-extensions、02-data、03-control、task-control-plane、agent/runner、orchestrator/tools、fact-check-tool、fact-check/index、session/index、assistant-message-content、message-store、read-agent-message-worker-final-authority、fact-check-domain-incomplete-settlement。全仓查 loadTargetMessageText、snapshotAssistantMessage、target_message_content_hash、MessageStore.get、byIDs、stream 和事实核查路径。无委托。
+- 模型指定一份已完成报告，编排器先取目标快照，核查代理再核对原文。重读从最新消息起每次装配 50 条完整消息及所有部件，目标为旧报告时成本依赖其后所有消息，越界的会话也会扫完。注释引用的专用文件在当前仓库不存在，既有核查回归主要覆盖评审产物。跨会话、原内容失效和底层读取异常仍须明确区分。多输入轮次的描述绑定是单独一处问题，接续调查。
+- 在当前已结算工作者的真实数据库写入后获取快照，用同一身份核对原始正文、错误的会话、非目标快照和实际选择。若复现，复用现有会话与消息双重定位的定向读取，删除反向分页和失效注释。保留正文组装、真正的内容变更核验、空报告语义以及读取失败，不增加模型调用或持久格式。只改本项目代码与聚焦验证。
+
+- Vo5F5U 读取真实早期助手消息时返回了正文后另加一个 reasoning 部件，与 read_agent_message 的可见报告不一致。调用链从 loadTargetMessageText 直接进入核查代理的用户提示，内部推理可能占用核查篇幅并被当作报告结论。复核 agent/runner、fact-check 的 schema、persist、orchestrator/fact-check-tool 和 session/assistant-message-content，全仓只有两处消费规范内容。持久评审用原始快照指纹核对同一份证据，继续按原消息文本和推理部件计算，保留老评审身份。把指纹函数收窄成仅返回校验值，给核查者的摘录限可见文本。另以真实部件不含推理的最终报告计数定向查询，保留同会话另一消息内容不同的拒绝和跨会话错误。
+
+- ALktHU 工作最终正文相同，但目标 msg_g0Ve21rRc00wI8L09lP1 实测走历史流，定向查询 0 次。改为按会话、消息号一次命中，身份仍采用原快照规则。正式测试工作者完成与补充输入 2 项 37 断言，事实核查真实评审与目标错配结算 2 项 2 断言通过。当前四文件类型、文档、架构索引、路由与范围差异通过。上次正常推送在共享工作区的后端类型检查失败，追踪中，未绕过检查。
