@@ -1999,6 +1999,17 @@ export namespace Session {
     return latest ? Math.max(requested, latest.timeCreated + 1) : requested
   }
 
+  // Upload IDs can predate their captions. With (time_created, id) ordering,
+  // a prior row needs one extra millisecond only if its ID would sort last.
+  // Rows before the time floor already satisfy that constraint.
+  function nextUserPartCreated(db: Database.TxOrDb, messageID: string, id: string, time: number) {
+    return db.get<{ created: number }>(sql`
+      SELECT coalesce(max(${PartTable.time_created} + (${PartTable.id} >= ${id})), ${time}) AS created
+      FROM ${PartTable}
+      WHERE ${PartTable.message_id} = ${messageID} AND ${PartTable.time_created} >= ${time}
+    `).created
+  }
+
   function assertMessageOwner(msg: Message.Info, owner?: { sessionID: string }) {
     if (owner && owner.sessionID !== msg.sessionID) {
       throw new MessageOccurrenceClaimConflictError(msg.sessionID, msg.id, owner.sessionID)
@@ -3038,14 +3049,16 @@ export namespace Session {
         return
       }
       if (existingToolRequest) throw new ImmutableContentError(`Part identity ${id} is occupied by an immutable Tool request fact`, "immutable_tool_request")
-      const canonicalOrderKey = timelinePartOrderKey({ id, timeCreated: existingPart?.timeCreated ?? time })
+      const parent = message.data as { role?: string; time?: { completed?: number } }
+      const created = existingPart?.timeCreated ??
+        (parent.role === "user" ? nextUserPartCreated(db, messageID, id, time) : time)
+      const canonicalOrderKey = timelinePartOrderKey({ id, timeCreated: created })
       assertProvidedPartOrderKey(canonicalOrderKey)
       outputPart = {
         ...part,
         orderKey: canonicalOrderKey,
       } as Message.Part
       if (existingPart && jsonEquivalent(existingPart.data, data)) return
-      const parent = message.data as { role?: string; time?: { completed?: number } }
       if (parent.role === "user") assertTaskRootMessageMutable(db, messageID, options.operation)
       if (parent.role === "assistant" && parent.time?.completed !== undefined) {
         const isCheckpointAppend =
@@ -3073,7 +3086,7 @@ export namespace Session {
         .values({
           id,
           message_id: messageID,
-          time_created: time,
+          time_created: created,
           data: data as PartData,
         })
         .onConflictDoUpdate({ target: PartTable.id, set: { data: data as PartData } })

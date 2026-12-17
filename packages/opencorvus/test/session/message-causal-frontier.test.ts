@@ -7,6 +7,7 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionPrompt } from "@/session/prompt"
 import { MessageTable, PartTable } from "@/session/session.sql"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { Database, eq } from "@/storage/db"
 import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -96,6 +97,52 @@ test("allocates one monotonic persisted Message frontier when the caller clock m
         returnedPartOrderKey: timelinePartOrderKey({ id: part.id, timeCreated: persisted.part!.created }),
         canonicalPartOrderKey: timelinePartOrderKey({ id: part.id, timeCreated: persisted.part!.created }),
       })
+    },
+  })
+})
+
+test("keeps preallocated uploads and captions in submission order after clock rollback", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "root", title: "Compare swatches" })
+      const owner = { sessionID: session.id, messageID: Identifier.ascending("message") }
+      const tail = Identifier.ascending("part")
+      const second = Identifier.ascending("part")
+      const caption = Identifier.ascending("part")
+      const first = Identifier.ascending("part")
+      const final = Identifier.ascending("part")
+      const image = async (id: string, color: string) => {
+        const bytes = Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="${color}"/></svg>`,
+        )
+        const { mime, url, filename } = await AttachmentStore.write(session.projectID, bytes, "image/svg+xml", "design.svg")
+        return { ...owner, id, type: "file" as const, mime, url, filename }
+      }
+      const created = Date.now() + 60_000
+      const bundle = await Session.persistMessage({
+        info: {
+          id: owner.messageID, sessionID: owner.sessionID, time: { created },
+          role: "user", author: "user", agent: "build", model: { providerID: "test", modelID: "causal-frontier" },
+        },
+        parts: [
+          await image(first, "blue"),
+          { ...owner, id: caption, type: "text", text: "Use the preceding image for links" },
+          await image(second, "red"),
+          { ...owner, id: final, type: "text", text: "Use the preceding image for errors" },
+        ],
+      })
+      expect(bundle.parts.map(part => part.id)).toEqual([first, caption, second, final])
+      const appended = await Session.updatePart({ ...owner, id: tail, type: "text", text: "Keep both swatches" })
+      const edited = await Session.updatePart({ ...owner, id: caption, type: "text", text: "Use the preceding image for buttons" })
+      const [saved] = await Session.messages({ sessionID: session.id })
+      const key = (id: string, offset: number) => timelinePartOrderKey({ id, timeCreated: created + offset })
+      expect(saved!.parts.map(part => part.orderKey)).toEqual([
+        key(first, 0), key(caption, 1), key(second, 2), key(final, 2), key(tail, 3),
+      ])
+      expect(edited.orderKey).toBe(key(caption, 1))
+      expect(appended.orderKey).toBe(key(tail, 3))
     },
   })
 })
