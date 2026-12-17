@@ -653,13 +653,13 @@ export namespace SessionLoop {
 
   const MAX_CONSECUTIVE_STOP_HOOK_BLOCKS = 8
 
-  async function prepareTurnContinuation(
+  async function prepareTurnCompletion(
     message: Message.Assistant,
     source: Message.User,
     abort: AbortSignal,
     isLastStep: boolean,
     committedToolControl: boolean,
-  ): Promise<Session.PersistMessageInput | undefined> {
+  ): Promise<Session.PersistMessageInput | { reply: Message.TextPart[] } | undefined> {
     if (message.error || message.finish === "error" || message.summary || abort.aborted) return
     const missing = source.format?.type === "json_schema" && message.structured === undefined ? source.format : undefined
     if (message.finish === "tool-calls" && !committedToolControl && !(missing && isLastStep)) return
@@ -713,11 +713,8 @@ export namespace SessionLoop {
       : source
     const count = origin.role === "user" && origin.author === "hook" && origin.extra?.stop_hook?.block_count
     const stopHookBlockCount = typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : 0
-    const text = (await MessageStore.parts(message.id))
-      .filter((part): part is Message.TextPart => part.type === "text")
-      .map((part) => part.text)
-      .join("\n")
-      .trim()
+    const reply = (await MessageStore.parts(message.id)).filter((part): part is Message.TextPart => part.type === "text")
+    const text = reply.map(part => part.text).join("\n").trim()
     const stopControl: StopHookControlOutput = { blocked: false }
     const feedback: string[] = []
     try {
@@ -737,10 +734,11 @@ export namespace SessionLoop {
       stopControl.hookName = error.hookName
       stopControl.reason = error.reason
     }
-    if (!stopControl.blocked || abort.aborted) return
+    if (abort.aborted) return
+    if (!stopControl.blocked) return { reply }
     if (stopHookBlockCount >= MAX_CONSECUTIVE_STOP_HOOK_BLOCKS) {
       log.warn("stop hook consecutive block cap reached; allowing turn completion", { sessionID, messageID: message.id, stopHookBlockCount })
-      return
+      return { reply }
     }
     const hook = stopControl.hookName ?? "Stop"
     const reason = (stopControl.reason ?? "Stop hook requested continuation before finishing.").trim()
@@ -842,6 +840,7 @@ export namespace SessionLoop {
 
       async beforeTurn({ stepInput, turnConfig, isLastStep }) {
         let localStructured: unknown | undefined
+        let citationText: string | undefined
         const openTaskRootAssistant = taskRootPrepared.openTaskRootAssistant
         const assistantMessage: Message.Assistant = openTaskRootAssistant
           ? Message.Assistant.parse({
@@ -897,7 +896,14 @@ export namespace SessionLoop {
               message.structured = localStructured
               if (message.finish === "tool-calls" && !message.error) message.finish = "stop"
             }
-            return prepareTurnContinuation(message, stepInput.lastUser, stepInput.abort, isLastStep, committedToolControl)
+            const plan = await prepareTurnCompletion(message, stepInput.lastUser, stepInput.abort, isLastStep, committedToolControl)
+            if (!plan || !("reply" in plan)) return plan
+            if (!input.session.parentID) {
+              citationText = plan.reply
+                .filter(part => part.kind !== "context" && part.kind !== "control" && part.source !== "system" && part.text.includes("rollout:"))
+                .map(part => part.text)
+                .join("\n")
+            }
           },
           retainAssistantForNextProviderStep: taskRootPrepared.retainAssistantForNextProviderStep,
         })
@@ -1245,6 +1251,19 @@ export namespace SessionLoop {
                 },
                 { beforeRequest, beforeCompaction, admit: ensureTurnAdmitted },
               )
+              // A successful step can deliver its reply and enter standby without
+              // ending the loop. Count only this freshly persisted reply, never a replay.
+              if (citationText) {
+                try {
+                  SessionRolloutMemory.recordPassiveCitations({
+                    projectID: input.session.projectID,
+                    consumerSessionID: stepInput.sessionID,
+                    text: citationText,
+                  })
+                } catch {
+                  // Citation telemetry must never interrupt prompt settlement.
+                }
+              }
               return {
                 disposition,
                 structuredOutput: localStructured,
@@ -1573,26 +1592,6 @@ export namespace SessionLoop {
           SessionStatus.clearContinuingPromptGeneration(sessionID, abort)
         }
       }
-      const observeRolloutCitations = (candidate: Message.WithParts, mode: "reply" | "summary") => {
-        if (mode !== "reply" || session.parentID || candidate.info.role !== "assistant") return
-        const text = candidate.parts
-          .filter(
-            (part): part is Message.TextPart =>
-              part.type === "text" && part.kind !== "context" && part.kind !== "control" && part.source !== "system",
-          )
-          .map((part) => part.text)
-          .join("\n")
-        if (!text.includes("rollout:")) return
-        try {
-          SessionRolloutMemory.recordPassiveCitations({
-            projectID: session.projectID,
-            consumerSessionID: sessionID,
-            text,
-          })
-        } catch {
-          // Read-only citation telemetry must never interrupt prompt settlement.
-        }
-      }
       if (summary) {
         updateContinuingBeforeSettlement(summary.message, "summary", summary.controlID)
         await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
@@ -1606,14 +1605,12 @@ export namespace SessionLoop {
           await assertTaskRootCompletedReplyIntegrity({ sessionID, replyToMessageID })
           throw new Error(`Session ${sessionID} completed without a durable reply to ${replyToMessageID}`)
         }
-        observeRolloutCitations(reply, "reply")
         updateContinuingBeforeSettlement(reply, "reply")
         await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
         return publishTerminalResult(reply, "reply")
       }
       const selected = await resolvePromptFinalMessage({ sessionID, abort, resultMode })
       if (selected) {
-        observeRolloutCitations(selected.message, selected.resultMode)
         updateContinuingBeforeSettlement(selected.message, selected.resultMode, input.summary_control_id)
         await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
         return publishTerminalResult(selected.message, selected.resultMode, input.summary_control_id)

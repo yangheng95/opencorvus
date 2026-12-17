@@ -22,6 +22,9 @@ import { Provider } from "../../src/provider/provider"
 import type { Provider as ProviderType } from "../../src/provider/provider"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
+import { SessionLoop } from "../../src/session/loop"
+import { SessionInboxRunner } from "../../src/session/inbox-runner"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import type { Message } from "../../src/session/message"
 import { Database, eq } from "../../src/storage/db"
 import { SCHEMA_DDL } from "../../src/storage/ddl"
@@ -313,6 +316,66 @@ describe("Codex V2 progressive cross-session memory", () => {
       },
     })
   })
+
+  test.each(["next_step", "next_turn", "single"] as const)(
+    "a streamed root reply retains its citation through %s delivery",
+    async lane => {
+      await using project = await memoryProject()
+      const delta = { content: "" }
+      const provider = startControlledStreamingProvider({ promptDeltas: [delta] })
+      const model = { providerID: "rollout-handoff", modelID: "session-prompt-owner-model" }
+      try {
+        await configurePermissionProject(project.path, model, provider.apiURL)
+        await Instance.provide({
+          directory: project.path,
+          fn: async () => {
+            const source = await Session.create({ kind: "assistant", title: "Rollout source" })
+            const consumer = await Session.create({ kind: "assistant", title: "Live correction" })
+            const projectID = Instance.project.id
+            const now = Date.now()
+            Database.immediateTransaction(db => db.insert(MemoryRolloutSummaryTable).values({
+              session_id: source.id, project_id: projectID, directory: project.path,
+              extraction_status: "ready", title: source.title, outcome: "completed", slug: "prior-review",
+              rollout_summary: "Reviewed the change", handoff_summary: "Review complete",
+              keywords: [], pointers: [], global_preference_signals: [], source_updated_at: now,
+              time_created: now, time_updated: now,
+            }).run())
+            const first = `I checked rollout:${source.id}.`
+            const second = "I also checked the latest correction."
+            const enqueue = (target: "next_turn" | "next_step", text: string) => SessionInboxRunner.enqueueAndWake({
+              sessionID: consumer.id, directory: project.path, lane: target, model, parts: [{ type: "text", text }],
+            })
+            enqueue("next_turn", "Summarize the previous review.")
+            await waitFor(() => provider.promptRequests().length === 1, "First prompt did not reach the provider", 30_000)
+            if (lane !== "single") enqueue(lane, "Include the later correction.")
+            delta.content = first
+            provider.promptRequests()[0]!.release()
+            if (lane !== "single") {
+              await waitFor(() => provider.promptRequests().length === 2, "Follow-up did not reach the provider", 30_000)
+              delta.content = second
+              provider.promptRequests()[1]!.release()
+            }
+            await SessionInboxRunner.waitForDrainForTest(consumer.id)
+            await Database.awaitEffectIdle(10_000)
+            Database.close()
+            const messages = await Session.messages({ sessionID: consumer.id })
+            const replies = messages.filter(message => message.info.role === "assistant")
+              .flatMap(message => message.parts.flatMap(p => p.type === "text" && p.kind !== "context" ? [p.text] : []))
+            expect(replies).toEqual(lane === "single" ? [first] : [first, second])
+            const replay = await SessionLoop.loop({ sessionID: consumer.id, reply_to_message_id: messages[0]!.info.id })
+            expect(replay.info.id).toBe(messages[1]!.info.id)
+            expect(SessionRolloutMemory.read(projectID, { sessionID: source.id })).toMatchObject({
+              sessionID: source.id, usageCount: 1, lastUsedAt: expect.any(Number),
+            })
+          },
+        })
+      } finally {
+        for (const request of provider.requests) request.release()
+        await provider.server.stop(true)
+      }
+    },
+    90_000,
+  )
 
   test("consolidates session rollouts into Project MEMORY.MD, tracks usage_count, prunes stale rollouts, and executes surgical forgetting", async () => {
     await using project = await memoryProject("rollout-phase2-consolidation")

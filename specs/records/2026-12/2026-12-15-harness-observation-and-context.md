@@ -1862,3 +1862,16 @@
 - KRvy4J 首个 200 码元的实际主工具读取在 199 安全停下并返回 nextOffset=199，后续阶段工具同样材料却只返回以 # 开头的标题正文。核对实际拼接仅包含标题、结果、日期、指针、交接和当前页正文。抽出已有的原生交接输入与输出供两个装配入口使用，不让阶段工具引入可写记忆实现。
 
 - 跨会话正式工具、提取、项目隔离、遗忘、后台和接口共 6 项 61 断言，阶段输入转换 1 项 3 断言，中文检索、晚命中和预取 4 项 31 断言，共 11 项 95 断言。阶段实际返回按 199 继续并完整拼回表情，末页 nextOffset 为空，权限范围、历史标识、计数及遗忘后的错误结果一致。四文件类型、文档、架构、路由、差异通过。新模块只含两个已有只读动作，没有引入记忆写入口。生产净减 40 行。下一步核查流式输出期间收到新输入时的被动引用结算。
+
+## 第 150 轮　流式回答末尾接收下一步输入时保留上一条引用
+
+### Recall
+
+- 用户要求继续沿主循环、历史、唤醒与恢复挖掘。承接第 148、149 轮。读 project-memory、03-control、task-control-plane 和 12 月 17 日引用合同，session/loop、conversation-turn-adapter、inbox-runner、session/processor、completed-reply、memory/rollout-summary、持久表、受控流式服务和现有执行、收件箱、记忆测试。全仓搜 observeRolloutCitations、recordPassiveCitations、tryAdmitNextStepInbox、finalizePrompt、publishTerminalResult、flushCallbacks、resolvePromptFinalMessage 及引用索引。无委托。
+- 普通根回复在 finalizePrompt 读取后观察引用，下一轮输入正常走此路径。若回答完成时有 next_step 纠正，afterStep 已找回原助手并结清调用方，却在运行下一输入前跳过该观察。重进已持久化回复、重试、重启、standby 的回放不能再次计数。期间还可能有中间工具步、压缩控制、停止、任务根、使命和并行子代理。保留真实回复选择、原有根会话范围与子代理、维护摘要和系统正文过滤；不改变输入接纳时机、代次、工具及项目边界。
+- 用正式 SessionInboxRunner、受控本机流式提供方和跨会话持久摘要，在第一请求已到达而尚未输出时提交纠正，分别比较 next_step 与 next_turn 的两段结果、用量与重开。若复现，把同一执行内取得已完成回复和观察引用合并为一处，不对所有回放或独立回调重复观察。核对多输入、中断、主循环与记忆重放，避免将现场数据推断为所有历史都漏计。无外部凭据、表、界面及协议变更。第 145 至 147 轮远端已核实到 0f57d0db0。
+
+- 更正上面的初判。bk4ZNs 的两种排队、syXGc2 的单条都在重开后保留原文但 usageCount 为 0、lastUsedAt 为空。ulDxtR 现场逐步观察得到 next_step 与 next_turn 各两次 continue，单条一次 continue，首条均已 finish=stop 且有真实引用，三组 recordPassiveCitations 调用均为零。普通输入同样经过读出已完成消息、flushCallbacks、standby，finalizePrompt 属于整个循环返回或停止，和单条助手完成不等价。重试恢复、旧结果等待者、停止和摘要可能只重选历史，给每个回调补观察会重复。
+- 实施调整为沿 prepareTurnContinuation 已有 session.stop 正文读取返回获准完成的文本分片。仅本次新回复成功落库并正常返回时让根会话观察一次，保持控制与系统正文过滤。工具中间态、任务保留助手、停止钩子续写、结构化重试、错误、子代理、压缩和原结果重读均不进入。所有调用共用 SessionLoop.beforeTurn 的步内结果，串并行项目无共享可变跟踪，无额外消息查询或历史账本。统计仍为尽力而为，落库后进程崩溃窗口不提供补记。撤掉临时观察，回归增加按原输入重新取回同一回复。
+
+- 修复后 cross-session-rollout-memory 全文件 9 项 70 断言，三组本机流式在重开后原文、原输入重读到的助手身份和来源计数 1、使用时间均正确。session-loop-execution-occurrence 的两类待命唤醒、两类终态交付失败、多步排队 5 项 16 断言，session-inbox 双通道及停止恢复 2 项 16 断言，sota-harness-p0-p1-overhaul 的 Stop 钩子续写与八次上限 2 项 16 断言。合计 18 项 118 断言。两文件类型、文档、架构、路由和差异通过。删除最终结果选取时的两处观察，复用既有分片，生产净减 3 行。远端已到 5658684f5。下一轮追查跨会话搜索已关联摘要却重新逐条读取。
