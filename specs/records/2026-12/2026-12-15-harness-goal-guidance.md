@@ -1849,3 +1849,12 @@
 - 若确认，仅让读取生产技能引用的真实目录所有者消费它们，无目录角色保留空技能范围与用户原文。保持真实授权矛盾报错、任务投影对未授予引用的明确拒绝、Mission 独立目录、聊天和工作角色配置。验证原承诺的命令只执行一次、新输入正常交付、当前能力范围、任务声明及普通角色。无调度、工具权限增减、配置、数据库、界面或发布变更。
 - 修前旧请求恢复的 10 条断言均已走过，显式等待排队输入时在 resolveSkillTool 再次触发同一宿主异常。该函数唯一调用传入的是从真实执行授权投影的数组，保留该数组的完整性检查，不再把用户输入文字计作授权。只在任务投影或 chat、work 的生产技能目录中解析显式引用。
 - 回验。监督器下运行 `bun test --timeout 180000 ./test/session/permission-message-recovery.test.ts -t "an approved command after process exit"` 1 项 14 断言通过，原命令仅执行一次，下一用户输入独立接纳并正常结束，真实请求有 later-review，coding 的生产技能集合为空。advanced-package、native-mission-transport-base、capability-and-live-skills、session-reference-decoding 按 `mounts an operator Skill|permanent Provider base once|reveals an Expert Squad|native settings use one installed catalog|public .* hydration retains raw|a one-message tail` 8 项 34 断言通过，投影缺失仍报原明确错误。两文件类型、路由、文档、架构、租约和差异通过。复审 04-extensions 与 12 月 13 日记录对跨轮点名有分歧，下一轮先实测旧引用能否让后续对话持续失败。
+
+## 第一百七十九轮 Recall 与方案，原生对话的历史技能引用
+
+- 延续用户关于模型可见上下文、恢复与根因的要求，无委托。已读 04-extensions 827–836、17-code-work-agent-platform、capability-search-runtime、12 月 13 日第 1B 项、第 120、177、178 轮。全仓查 visibleChatSkillNames、visibleComposerReferences、effectiveSkillNames、InvalidAssignmentError、explicitSkillNames、当前目录、SessionProcessor.message、acceptedInputMessageIDs 与技能基线、任务投影、消息撤回和恢复。检查前均无改动。
+- 旧测试在自建 coding 技能表中把所有输入合成一个列表，期望显式引用始终生效。当前 04-extensions 明确 Chat 与 Work 的临时点名只在该轮增挂，真实可见历史和模型系统基线必须保留。维持稳定前缀已有持久基线和可见清单更新实现，工具步骤之间必须保留同一已接纳批次的引用。原生助手直接解析全部历史会把已完成输入的临时技能继续挂载，旧引用若已卸载还可能使新输入在模型请求前中止。不可把用户提及写回项目配置，任务角色另有冻结投影，Mission 另有技能族。
+- 先以隔离真实目录、正式多输入、受控流式请求、显式空配置和卸载重开复现。若确认，按原生 Chat、Work 当前助手实际接纳批次收集引用，保留首条到末条、同轮多步、重试与权限重建；技能配置、挂载校验、任务投影与当前请求引用不存在时的错误不变。将旧测试改成可见候选、前缀稳定与目录增减的直接契约。核对会话重开、压缩、同名再引用、权限和并行项目，无协议、界面、配置写入路径或发布变化。
+- 修前实测双输入首轮均成功，Chat 未发出空清单，Work 在卸载并重开后由 capability.ts:407 抛出旧引用未安装的错误。旧 Pillar 1B 夹具与十个仅为该用例服务的导入未进入真实工具装配，构造 coding 授权表也已违背原生角色现状。将其测试目的并入真实双输入、重开后检查系统前缀和清单移除、再点名后的新增事实，删去旧夹具。
+- 本轮单次请求边界。原生助手按接纳编号收集，同一批首条点名在末条仍可用。独立目录的 Chat 和 Work 重开后，下一轮清单明确移除 turn-audit，系统前缀保持一致，Chat 重新点名后再次新增。监督器下 `bun test --timeout 180000 ./test/conversation/capability-and-live-skills.test.ts -t "mentions follow the accepted batch"` 2 项 15 断言通过。两文件类型、路由、文档、架构、租约、差异通过。第 178 轮已在上游 bd6725252。
+- 复审追加工具步骤的实验中，六项中四过两失败，含原审批与目录热更新通过。首轮模型实际调用 skill 并看到技能内容后，下一输入持久清单更新却为空。循环中工具结算时重新读取的配置未带本轮显式引用，删除通知提前落在工具上。强用例及其修复转第 180 轮，不能从本轮单请求推断多步已通过。删去旧夹具的综合测试文件另暴露四处存量类型问题，分属重复调用回执、命令返回元数据和扩展服务，转第 181 轮。

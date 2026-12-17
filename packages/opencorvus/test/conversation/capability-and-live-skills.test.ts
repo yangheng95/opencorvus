@@ -19,6 +19,7 @@ import * as SkillSummary from "@/skill/catalog-summary"
 import { SkillManager } from "@/skill/manager"
 import { withTimeout } from "@/util/await-with-timeout"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
 
 interface CapturedChatRequest {
   system: string
@@ -112,6 +113,61 @@ afterEach(async () => {
 })
 
 describe("Phase 2: independent capability configuration & live replacement skill catalog", () => {
+  test.each(["chat", "work"] as const)("explicit %s mentions follow the accepted batch after reopen", async agent => {
+    await using project = await memoryProject("turn-skill-" + agent)
+    const directory = project.path
+    const model = { providerID: "mention-history", modelID: "reference" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await writeControlledProject(directory, model, provider.apiURL)
+      const root = path.join(directory, ".opencorvus", "skills", "turn-audit")
+      await fs.mkdir(root, { recursive: true })
+      const file = path.join(root, "SKILL.md")
+      await fs.writeFile(file, "---\nname: turn-audit\ndescription: Check this batch.\n---\nReview the submitted records.\n")
+      const sessionID = await Instance.provide({ directory, fn: async () => {
+        await ConversationCapability.update(agent, { kind: "policy", domain: "skills", policy: "explicit" })
+        const { id } = await Session.create({ kind: "assistant", title: "Review the batch" })
+        const inputs = await SessionPrompt.persistNoReplySequence(
+          ['Use @skill("turn-audit") for this batch.', "Start with record two."].map(text => ({
+            input: { sessionID: id, author: "user", agent, model, noReply: true, parts: [{ type: "text" as const, text }] },
+          })),
+        )
+        const first = await SessionPrompt.loop({ sessionID: id, reply_to_message_id: inputs[1]!.info.id })
+        expect(first.info).toMatchObject({ finish: "stop", acceptedInputMessageIDs: inputs.map(row => row.info.id) })
+        expect(provider.promptRequests()).toHaveLength(1)
+        await SessionPrompt.release(id, directory)
+        return id
+      } })
+      await Instance.disposeAll()
+      Database.close()
+      if (agent === "work") await fs.rename(file, path.join(root, "retired.md"))
+      await Instance.provide({ directory, fn: async () => {
+        await SkillManager.refreshDiscoveryState()
+        const next = await SessionPrompt.prompt({
+          sessionID, agent, author: "user", model, parts: [{ type: "text", text: "Check the next batch." }],
+        })
+        expect(next.info).toMatchObject({ finish: "stop" })
+        const systems = provider.promptRequests().map(({ body }) =>
+          (body as { messages: { role: string; content: string }[] }).messages.find(m => m.role === "system")?.content)
+        expect(systems[0]).toContain("Check this batch.")
+        expect(systems).toEqual([systems[0], systems[0]])
+        expect(JSON.stringify(provider.promptRequests()[1]!.body)).toContain("No enabled skills are currently mounted")
+        const history = await Session.messages({ sessionID })
+        const updates = history.flatMap(row => row.parts.filter(p =>
+          p.type === "text" && SessionRuntimeContext.readMetadata(p.metadata)?.kind === "skills_catalog"))
+        expect(updates).toMatchObject([{ text: expect.stringContaining("removed: turn-audit") }])
+        if (agent === "chat") {
+          await SessionPrompt.prompt({
+            sessionID, agent, author: "user", model, parts: [{ type: "text", text: 'Repeat @skill("turn-audit").' }],
+          })
+          expect(JSON.stringify(provider.promptRequests()[2]!.body)).toContain("added: turn-audit")
+        }
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 120_000)
+
   test("native settings use one installed catalog to validate and project explicit references", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

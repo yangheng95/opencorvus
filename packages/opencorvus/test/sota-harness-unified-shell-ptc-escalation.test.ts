@@ -4,8 +4,6 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import type { ModelMessage } from "ai"
-import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
-import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { CapabilityRules } from "@/capability/rules"
 import { CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS } from "@/capability/routine-tools"
 import { Identifier } from "@/id/id"
@@ -31,12 +29,7 @@ import { Server } from "@/server/server"
 import { Session } from "@/session"
 import { SessionEventLog } from "@/session/event-log"
 import { SessionHarnessDriver } from "@/session/harness-driver"
-import type { Message } from "@/session/message"
-import { composeSystemPrompt } from "@/session/prompt-assembler"
 import { SessionProcessor } from "@/session/processor"
-import { SystemPrompt } from "@/session/system"
-import { SessionRuntimeContext } from "@/session/runtime-context"
-import { Database } from "@/storage/db"
 import {
   buildPersistentPowerShellWorkerScript,
   detectPersistentShellFlavor,
@@ -46,12 +39,9 @@ import {
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { Shell } from "@/shell/shell"
 import { which } from "@/util/which"
-import { Skill } from "@/skill/skill"
-import type { ResolvedSkillSurface } from "@/skill/surface"
 import { BashTool } from "@/tool/bash"
 import { ProcessTool } from "@/tool/process"
 import { RunScriptTool } from "@/tool/run-script"
-import { visibleChatSkillNames } from "@/tool/surface-resolver"
 import { TodoTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
 import { resetMemoryDatabase } from "./fixture/memory"
@@ -102,29 +92,6 @@ function makeFakeModel(input: {
     },
     release_date: "2026-01-01",
   } as Provider.Model
-}
-
-function makeUserMessage(sessionID: string, id: string, text: string): Message.WithParts {
-  return {
-    info: {
-      id,
-      sessionID,
-      role: "user",
-      author: "user",
-      agent: "coding",
-      model: { providerID: "deepseek", modelID: "deepseek-reasoner" },
-      time: { created: Date.now() },
-    } as Message.User,
-    parts: [
-      {
-        id: Identifier.ascending("part"),
-        sessionID,
-        messageID: id,
-        type: "text",
-        text,
-      } as Message.TextPart,
-    ],
-  }
 }
 
 afterEach(async () => {
@@ -183,114 +150,6 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
         { type: "tool-result", output: { type, value: { progress: 6 } } },
       ])
     }
-  })
-
-  test("Pillar 1B: @skill directives accumulate monotonically across turns while freezing system[0] <available_skills> baseline", async () => {
-    const dir = await makeTempDir("oc-skill-prefix-")
-    const skillAlphaDir = path.join(dir, ".opencorvus", "skills", "alpha-guide")
-    const skillBetaDir = path.join(dir, ".opencorvus", "skills", "beta-guide")
-    await fs.mkdir(skillAlphaDir, { recursive: true })
-    await fs.mkdir(skillBetaDir, { recursive: true })
-    await fs.writeFile(
-      path.join(skillAlphaDir, "SKILL.md"),
-      "---\nname: alpha-guide\ndescription: Alpha domain guide\n---\nAlpha body\n",
-      "utf8",
-    )
-    await fs.writeFile(
-      path.join(skillBetaDir, "SKILL.md"),
-      "---\nname: beta-guide\ndescription: Beta domain guide\n---\nBeta body\n",
-      "utf8",
-    )
-
-    await Instance.provide({
-      directory: dir,
-      fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "Skill Continuity" })
-        const codingAgent = await PrimaryAssistantRegistry.get("coding")
-        expect(codingAgent).toBeDefined()
-
-        const m1 = makeUserMessage(session.id, Identifier.ascending("message"), 'Start task with @skill("alpha-guide")')
-        const m2 = makeUserMessage(session.id, Identifier.ascending("message"), "Now continue to phase two")
-        const m3 = makeUserMessage(session.id, Identifier.ascending("message"), 'Also apply @skill("beta-guide")')
-
-        expect(visibleChatSkillNames([m1])).toEqual(["alpha-guide"])
-        expect(visibleChatSkillNames([m1, m2])).toEqual(["alpha-guide"])
-        expect(visibleChatSkillNames([m1, m2, m3])).toEqual(["alpha-guide", "beta-guide"])
-
-        const alphaSkill = await Skill.get("alpha-guide")
-        const betaSkill = await Skill.get("beta-guide")
-        expect(alphaSkill).toBeDefined()
-        expect(betaSkill).toBeDefined()
-
-        const buildSurface = (explicitNames: readonly string[]): ResolvedSkillSurface => ({
-          family: "production",
-          tool_id: "skill",
-          agent: "coding",
-          base_role: "coding",
-          scope: "session",
-          tool_available: true,
-          unmounted_pool_count: 2 - explicitNames.length,
-          skills: [alphaSkill!, betaSkill!].map((item) => ({
-            name: item.name,
-            description: item.description,
-            location: item.location,
-            enabled: explicitNames.includes(item.name),
-            skill: item,
-          })),
-        })
-
-        const surfaceTurn1 = buildSurface(visibleChatSkillNames([m1]))
-        const turn1Skills = SystemPrompt.sessionSkills({
-          sessionID: session.id,
-          surface: surfaceTurn1,
-        })
-        expect(turn1Skills.stable).toContain("- alpha-guide: Alpha domain guide")
-        Database.immediateTransaction((db) => turn1Skills.commitBaseline!(db))
-
-        const surfaceTurn2 = buildSurface(visibleChatSkillNames([m1, m2]))
-        const turn2Skills = SystemPrompt.sessionSkills({
-          sessionID: session.id,
-          surface: surfaceTurn2,
-        })
-        expect(turn2Skills.stable).toBe(turn1Skills.stable)
-        expect(turn2Skills.currentEntries).toEqual(turn2Skills.baselineEntries)
-
-        // Simulate full process restart: durable SessionEventLog baseline keeps `system[0]` byte-identical!
-        SystemPrompt.clearSession(session.id)
-        const surfaceTurn3 = buildSurface(visibleChatSkillNames([m1, m2, m3]))
-        const turn3Skills = SystemPrompt.sessionSkills({
-          sessionID: session.id,
-          surface: surfaceTurn3,
-        })
-        expect(turn3Skills.stable).toBe(turn1Skills.stable)
-        expect(SessionRuntimeContext.diffSkillCatalog(turn3Skills.baselineEntries, turn3Skills.currentEntries).added)
-          .toEqual(["beta-guide"])
-
-        const runtimeAgent = sessionRuntimeFromNativeAgent(codingAgent!)
-        const fakeModel = makeFakeModel({
-          providerID: "deepseek",
-          apiId: "deepseek-reasoner",
-          npm: "@ai-sdk/openai-compatible",
-        })
-        const assembled1 = await composeSystemPrompt({
-          agentID: "coding",
-          agent: runtimeAgent,
-          model: fakeModel,
-          sessionID: session.id,
-          system: [turn1Skills.stable ?? ""],
-          systemLabels: ["skills"],
-        })
-        const assembled3 = await composeSystemPrompt({
-          agentID: "coding",
-          agent: runtimeAgent,
-          model: fakeModel,
-          sessionID: session.id,
-          system: [turn3Skills.stable ?? ""],
-          systemLabels: ["skills"],
-        })
-        expect(assembled3).toEqual(assembled1)
-      },
-    })
   })
 
   test("Pillar 2A & 2B: PersistentShellRegistry supports native PowerShell/POSIX state across turns and unifies with ProcessTool list/stop", async () => {

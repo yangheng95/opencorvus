@@ -164,10 +164,11 @@ interface ResolvedToolSurfaceState {
 
 const resolvedToolSurfaces = new WeakMap<Record<string, AITool>, ResolvedToolSurfaceState>()
 
-export function visibleChatSkillNames(messages: readonly Message.WithParts[]): string[] {
+export function visibleChatSkillNames(messages: readonly Message.WithParts[], turn?: Message.Assistant): string[] {
+  const accepted = turn && new Set(Message.acceptedInputMessageIDs(turn))
   const names = new Set<string>()
   for (const message of messages) {
-    if (message.info.role !== "user") continue
+    if (message.info.role !== "user" || (accepted && !accepted.has(message.info.id))) continue
     for (const part of message.parts) {
       if (!isUserTextPart(part)) continue
       for (const name of visibleComposerReferences(part.text).skillNames) names.add(name)
@@ -1178,7 +1179,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
 
   // Phase A: Immutable permanent base tools in deterministic canonical order.
   const explicitProductionSkillNames = runtimeContract?.identity || ConversationCapability.isAgentID(input.agentID)
-    ? visibleChatSkillNames(input.messages)
+    ? visibleChatSkillNames(input.messages, runtimeContract?.identity ? undefined : input.processor.message)
     : []
   const runtimeProfile = Plugin.activeRuntimeProfile()
   const permanentRefs = routineToolRefs({
