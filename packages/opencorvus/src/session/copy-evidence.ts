@@ -37,7 +37,7 @@ export namespace MessageCopyEvidence {
     )
     .meta({ ref: "MessageCopyEvidence" })
   export type Info = z.infer<typeof Schema>
-  export type ReadablePart = Message.TextPart | Message.ToolPart
+  export type ReadablePart = Message.TextPart | Message.ToolPart | Message.FilePart
 
   export function digest(owner: Pick<Message.Info, "role" | "author">, part: ReadablePart): string {
     const { id: _id, sessionID: _sessionID, messageID: _messageID, orderKey: _orderKey, ...payload } = part
@@ -60,7 +60,7 @@ export namespace MessageCopyEvidence {
       message.info.copySources?.flatMap((item) => ("partID" in item ? [[item.partID, item.sources] as const] : [])),
     )
     const result: Info = message.parts.flatMap((part) => {
-      if (part.type !== "text" && part.type !== "tool") return []
+      if (part.type !== "text" && part.type !== "tool" && !(message.info.role === "user" && part.type === "file")) return []
       const partID = partIDs.get(part.id)
       if (!partID) throw new Error(`Copied evidence Part ${part.id} has no target identity`)
       return [

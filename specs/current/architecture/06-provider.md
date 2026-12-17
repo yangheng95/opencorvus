@@ -895,9 +895,10 @@ inputs delivered no media or multiple crops share one transmitted image.
 Unmatched outputs use their recorded result position. Inline images and
 live results without a committed Part retain their existing references.
 
-When continuing from a copied compaction checkpoint, complete tool attachment
-locators in its continuation text use the unique local Tool Part identified
-by the preceding copied history. The role and position stay fixed. The stored
+When continuing from a copied compaction checkpoint, complete attachment
+locators in its continuation text use the unique local Part identified by
+the preceding copied history. Uploads bind to user file Parts and tool
+references bind to assistant Tool Parts. The role and position stay fixed. The stored
 summary, user messages, and original tool records retain their original text.
 Projection uses the current session snapshot without reading an ancestor.
 Subsequent compaction reads its memory excerpt from that same projection.

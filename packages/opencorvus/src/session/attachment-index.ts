@@ -20,37 +20,41 @@ const embeddedLocator = new RegExp(
   String.raw`(?<![\w/-])${attachmentLocatorPattern.source.slice(1, -1)}(?![\w/?#%-]|\.\w)`, "g",
 )
 
-/** A copied checkpoint can still name tools from an earlier generation.
- * Only rebind references to a unique Tool Part in its own preceding history.
+/** A copied checkpoint may name uploads and tools from earlier generations.
+ * Only rebind a unique occurrence of the right kind in its preceding history.
  * The resolver still checks the exact endpoint and project at read time. */
-export function rebindCopiedToolLocators(
+export function rebindCopiedAttachmentLocators(
   summary: Message.WithParts,
   continuation: readonly Message.TextPart[],
   history: readonly Message.WithParts[],
 ) {
-  const targets = new Map<string, Set<string>>()
+  const uploads = new Map<string, Set<string>>()
+  const tools = new Map<string, Set<string>>()
+  const targetsFor = (role: string) => role === "file" ? uploads : tools
   for (const part of continuation) {
     for (const [, id, role] of part.text.matchAll(embeddedLocator)) {
-      if (id && role !== "file" && !targets.has(id)) targets.set(id, new Set())
+      const targets = targetsFor(role!)
+      if (id && !targets.has(id)) targets.set(id, new Set())
     }
   }
-  if (!targets.size) return summary
+  if (!uploads.size && !tools.size) return summary
   for (const { info, parts } of history) {
-    if (info.sessionID !== summary.info.sessionID || info.role !== "assistant" || !info.copySources) continue
+    if (info.sessionID !== summary.info.sessionID || !info.copySources) continue
+    const targets = info.role === "user" ? uploads : tools
+    if (!targets.size) continue
+    const kind = info.role === "user" ? "file" : "tool"
+    const local = new Set(parts.filter(p => p.type === kind).map(p => p.id))
     for (const entry of info.copySources) {
-      if (!("partID" in entry)) continue
-      for (const source of entry.sources) {
-        const ids = targets.get(source.partID)
-        if (ids && parts.some(p => p.type === "tool" && p.id === entry.partID)) ids.add(entry.partID)
-      }
+      if (!("partID" in entry) || !local.has(entry.partID)) continue
+      for (const source of entry.sources) targets.get(source.partID)?.add(entry.partID)
     }
   }
   const body = new Set(continuation)
   const parts = summary.parts.map(part => {
     if (part.type !== "text" || !body.has(part)) return part
     const text = part.text.replace(embeddedLocator, (locator, id: string, role: string) => {
-      const ids = targets.get(id)
-      if (role === "file" || ids?.size !== 1) return locator
+      const ids = targetsFor(role).get(id)
+      if (ids?.size !== 1) return locator
       return locator.replace(id, ids.values().next().value!)
     })
     return text === part.text ? part : { ...part, text }

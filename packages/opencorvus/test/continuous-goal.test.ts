@@ -411,19 +411,26 @@ describe("durable continuous goal contracts", () => {
       const source = await Session.create({ kind: "assistant" })
       const messageID = Identifier.ascending("message")
       const file = await AttachmentStore.write(source.projectID, Buffer.from("Rail receipt"), "text/plain", "trip.txt")
+      const partID = Identifier.ascending("part")
       await Session.persistMessage({
         info: {
           id: messageID, sessionID: source.id, role: "user", author: "user", agent: "chat",
           time: { created: Date.now() }, model: { providerID: "goal-copy", modelID: "previous" },
         },
         parts: [{
-          id: Identifier.ascending("part"), messageID, sessionID: source.id, type: "file",
+          id: partID, messageID, sessionID: source.id, type: "file",
           mime: file.mime, url: file.url, filename: "trip.txt", presentation: "attachment-index",
         }],
       })
       const { id: sessionID } = await Session.fork({ sessionID: source.id, throughMessageID: messageID })
       const [copy] = await Session.messages({ sessionID })
-      expect(copy).toMatchObject({ info: { role: "user", copySources: [] }, parts: [{ type: "file", filename: "trip.txt" }] })
+      expect(copy).toMatchObject({
+        info: {
+          role: "user",
+          copySources: [{ partID: copy!.parts[0]!.id, sources: [{ sessionID: source.id, messageID, partID }] }],
+        },
+        parts: [{ type: "file", filename: "trip.txt" }],
+      })
       expect(MessageStore.latestPosition(sessionID, "user")?.id).toBe(copy!.info.id)
       expect(goalContinuationFrontier(goalOwnerForAgent(sessionID))).toBe("start")
     } })

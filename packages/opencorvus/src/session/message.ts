@@ -38,7 +38,7 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
-import { attachmentIndexText, indexedUserParts, rebindCopiedToolLocators, toolImageLocators, typedImageNote } from "./attachment-index"
+import { attachmentIndexText, indexedUserParts, rebindCopiedAttachmentLocators, toolImageLocators, typedImageNote } from "./attachment-index"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -1896,7 +1896,7 @@ export namespace Message {
       const before = chronological.slice(0, checkpointPosition)
       if (marker.info.copySources) {
         const index = result.indexOf(marker)
-        result[index] = rebindCopiedToolLocators(marker, compactionContinuationTextParts(marker.parts), before)
+        result[index] = rebindCopiedAttachmentLocators(marker, compactionContinuationTextParts(marker.parts), before)
       }
       const retained = retainedUserInputs({
         before,

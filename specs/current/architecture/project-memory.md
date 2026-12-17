@@ -333,7 +333,11 @@ Project memory has five explicitly scoped authorities:
    owner Parts remain the original uncovered suffix.
 
    Copied Messages expose `copySources` as exact Part ancestry and Message
-   diagnostics ancestry, including earlier copy generations. The latter stores
+   diagnostics ancestry, including earlier copy generations. Each copied user
+   file carries its own Part ancestry even when multiple uploads share a name
+   or stored bytes. Earlier copies without file ancestry keep their recorded
+   evidence. A name or content address alone cannot identify an occurrence.
+   Message diagnostics ancestry stores
    original Message/Session/parent/accepted-input identities and a fixed binding
    to the canonical diagnostic fields, without copying their payload. Local
    Message and failure-occurrence owner references are rebound together, so a

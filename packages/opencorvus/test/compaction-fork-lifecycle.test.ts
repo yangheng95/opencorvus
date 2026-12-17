@@ -137,17 +137,21 @@ async function seed(
     })
   }
   await Session.updateMessage({ ...earlier, finish: "stop", time: { ...earlier.time, completed: Date.now() } })
+  const uploads: string[] = []
   if (options.uploadURL) {
     const batch = await user("Use both source positions")
     for (const filename of ["first.csv", "repeat.csv"]) {
-      await Session.updatePart({
+      const csv = await Session.updatePart({
         type: "file", presentation: "attachment-index", id: Identifier.ascending("part"),
         messageID: batch.id, sessionID: session.id, filename, mime: "text/csv", url: options.uploadURL,
       })
-      if (options.imageURL) await Session.updatePart({
+      uploads.push(`attachment:${csv.id}/file/0`)
+      if (!options.imageURL) continue
+      const image = await Session.updatePart({
         type: "file", id: Identifier.ascending("part"), messageID: batch.id, sessionID: session.id,
         filename: "design.png", mime: "image/png", url: options.imageURL,
       })
+      uploads.push(`attachment:${image.id}/file/0`)
     }
     const reply = await assistant(batch.id, "Both positions recorded")
     await Session.updateMessage({ ...reply, finish: "stop", time: { ...reply.time, completed: Date.now() } })
@@ -164,7 +168,7 @@ async function seed(
     correction.id,
     options.citeEvidence
       ? `Checkpoint retains exact evidence: ${toolPartID}, call_original_evidence, trace=FORK-EVIDENCE-317`
-      : "Checkpoint retains current correction and exact evidence",
+      : ["Checkpoint retains current correction and exact evidence", ...uploads].join("\n"),
     true,
   )
   const completed = await Session.updateMessage({
@@ -357,6 +361,7 @@ test("a reopened copy replays early uploads from its own parts after source reti
       const pixels = await sharp({ create: { width: 64, height: 24, channels: 3, background: "#2b6235" } }).png().toBuffer()
       const image = await AttachmentStore.write(projectID, pixels, "image/png", "design.png")
       const { session } = await seed({ uploadURL: original.url, imageURL: image.url })
+      const source = (await Session.messages({ sessionID: session.id })).flatMap(m => m.parts).filter(p => p.type === "file")
       const side = await Session.fork({ sessionID: session.id, purpose: "side-chat" })
       const copy = await Session.fork({ sessionID: side.id })
       expect(await EngineService.deleteSession(session.id, { projectID })).toMatchObject({
@@ -369,6 +374,12 @@ test("a reopened copy replays early uploads from its own parts after source reti
       const files = all.filter(p => p.presentation === "attachment-index")
       expect(files.map(p => p.filename)).toEqual(["first.csv", "repeat.csv"])
       const replay = await Message.filterCompacted(MessageStore.stream(copy.id))
+      const listed = (messages: Message.WithParts[]) =>
+        texts(messages.filter(m => m.info.role === "assistant" && m.info.summary))[0]!.split("\n").slice(1)
+      expect(listed(history)).toEqual(source.map(file => `attachment:${file.id}/file/0`))
+      expect(listed(replay)).toEqual(all.map(file => `attachment:${file.id}/file/0`))
+      expect(listed(replay).map(locator => ConversationHistory.resolveAttachmentLocator(locator, projectID).filename))
+        .toEqual(["first.csv", "design.png", "repeat.csv", "design.png"])
       const retained = replay.find(message => message.info.id === files[0]!.messageID)!.parts
       expect(retained.map(p => p.id)).toEqual(all.map(p => p.id))
       const notes = retained.filter(p => p.type === "text")
