@@ -371,7 +371,6 @@ export namespace AutomationService {
     identity?: { id: string; causation?: ScheduleToolCausation },
   ) {
     const causation = identity?.causation
-    if (causation) assertScheduledToolOccurrenceInTransaction(db, causation.occurrence)
     const id = identity?.id ?? Identifier.ascending("automation")
     db.insert(AutomationDefinitionTombstoneTable)
       .values({
@@ -721,9 +720,9 @@ export namespace AutomationService {
     causation: ScheduleToolCausation,
     operation: "create" | "update",
   ) {
-    assertScheduledToolOccurrenceInTransaction(db, causation.occurrence)
     const accepted = db.select().from(AutomationTable)
       .where(eq(AutomationTable.tool_part_id, causation.occurrence.toolPartID)).get()
+    assertScheduledToolOccurrenceInTransaction(db, causation.occurrence, accepted ? "read" : "register")
     if (accepted && (accepted.definition_id !== definitionID || accepted.tool_input_digest !== causation.inputDigest)) {
       throw scheduledToolOccurrenceConflict(causation.occurrence, `changed its Automation ${operation} input`)
     }
@@ -1045,12 +1044,12 @@ export namespace AutomationService {
             ? SessionPromptOwner.observeCurrent(observedDefinition.session_id)
             : undefined
         const result = Database.immediateTransaction((db) => {
-          assertScheduledToolOccurrenceInTransaction(db, causation.occurrence)
           const existing = db
             .select()
             .from(AutomationFireTable)
             .where(eq(AutomationFireTable.tool_part_id, causation.occurrence.toolPartID))
             .get()
+          assertScheduledToolOccurrenceInTransaction(db, causation.occurrence, existing ? "read" : "register")
           if (existing) {
             const definition = db
               .select()
@@ -1475,11 +1474,11 @@ export namespace AutomationService {
       ? `automation-tombstone-v1\0${source.causation.occurrence.toolPartID}`
       : JSON.stringify(["automation-http-delete-v1", id, source.requestID]))
     return Database.immediateTransaction((db) => {
-      if (causation) assertScheduledToolOccurrenceInTransaction(db, causation.occurrence)
       const tombstone = db.select().from(AutomationDefinitionTombstoneTable)
         .where(causation
           ? eq(AutomationDefinitionTombstoneTable.tool_part_id, causation.occurrence.toolPartID)
           : eq(AutomationDefinitionTombstoneTable.id, tombstoneID)).get()
+      if (causation) assertScheduledToolOccurrenceInTransaction(db, causation.occurrence, tombstone ? "read" : "register")
       if (tombstone) {
         if (causation) {
           if (tombstone.definition_id !== id || tombstone.tool_input_digest !== causation.inputDigest) {

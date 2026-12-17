@@ -185,7 +185,6 @@ export namespace EventService {
     now: number,
     causation?: ScheduleToolCausation,
   ) {
-    if (causation) assertScheduledToolOccurrenceInTransaction(db, causation.occurrence)
     db.insert(EventJobDefinitionTombstoneTable)
       .values({
         id: causation
@@ -434,50 +433,35 @@ export namespace EventService {
     input: CreateEventJobInput,
     causation?: ScheduleToolCausation,
   ): Promise<ReturnType<typeof definitionReceiptInTransaction>> {
-    if (causation) {
-      const replay = Database.immediateTransaction((db) => {
-        assertScheduledToolOccurrenceInTransaction(db, causation.occurrence)
-        const existing = db
-          .select()
-          .from(EventJobTable)
-          .where(eq(EventJobTable.tool_part_id, causation.occurrence.toolPartID))
-          .get()
-        if (!existing) return undefined
-        const expectedID = Identifier.deterministic(
-          "event_job",
-          `event-job-definition-v1\0${causation.occurrence.toolPartID}`,
-        )
-        if (existing.id !== expectedID || existing.tool_input_digest !== causation.inputDigest) {
-          throw scheduledToolOccurrenceConflict(causation.occurrence, "changed its Event create input")
-        }
-        return existing
-      })
-      if (replay) return definitionReceiptInTransaction(replay)
-    }
-    await assertSessionInProject({ sessionId: input.sessionId, projectId: input.projectId })
     const id = causation
       ? Identifier.deterministic("event_job", `event-job-definition-v1\0${causation.occurrence.toolPartID}`)
       : Identifier.ascending("event_job")
+    const readAccepted = (db: Database.TxOrDb) => {
+      if (!causation) return
+      const existing = db
+        .select()
+        .from(EventJobTable)
+        .where(eq(EventJobTable.tool_part_id, causation.occurrence.toolPartID))
+        .get()
+      assertScheduledToolOccurrenceInTransaction(db, causation.occurrence, existing ? "read" : "register")
+      if (existing && (existing.id !== id || existing.tool_input_digest !== causation.inputDigest)) {
+        throw scheduledToolOccurrenceConflict(causation.occurrence, "changed its Event create input")
+      }
+      return existing
+    }
+    if (causation) {
+      const replay = Database.immediateTransaction(readAccepted)
+      if (replay) return definitionReceiptInTransaction(replay)
+    }
+    await assertSessionInProject({ sessionId: input.sessionId, projectId: input.projectId })
     const row = Database.immediateTransaction((db) => {
       assertSchedulerProjectOwner(db, {
         occurrenceID: id,
         projectID: input.projectId,
         generation: Instance.projectGeneration,
       })
-      if (causation) {
-        assertScheduledToolOccurrenceInTransaction(db, causation.occurrence)
-        const existing = db
-          .select()
-          .from(EventJobTable)
-          .where(eq(EventJobTable.tool_part_id, causation.occurrence.toolPartID))
-          .get()
-        if (existing) {
-          if (existing.id !== id || existing.tool_input_digest !== causation.inputDigest) {
-            throw scheduledToolOccurrenceConflict(causation.occurrence, "changed its Event create input")
-          }
-          return existing
-        }
-      }
+      const accepted = readAccepted(db)
+      if (accepted) return accepted
       db.insert(EventJobTable)
         .values({
           id,
@@ -511,12 +495,12 @@ export namespace EventService {
     causation: ScheduleToolCausation,
   ): { id: string; name: string } | undefined {
     return Database.immediateTransaction((db) => {
-      assertScheduledToolOccurrenceInTransaction(db, causation.occurrence)
       const replay = db
         .select()
         .from(EventJobDefinitionTombstoneTable)
         .where(eq(EventJobDefinitionTombstoneTable.tool_part_id, causation.occurrence.toolPartID))
         .get()
+      assertScheduledToolOccurrenceInTransaction(db, causation.occurrence, replay ? "read" : "register")
       if (replay) {
         if (replay.definition_id !== id || replay.tool_input_digest !== causation.inputDigest) {
           throw scheduledToolOccurrenceConflict(causation.occurrence, "changed its Event cancel input")

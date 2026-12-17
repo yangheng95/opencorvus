@@ -50,8 +50,8 @@ export async function createDelayedSessionWake(input: CreateDelayedSessionWakeIn
     surface: input.surface ?? null,
   })
   const row = Database.immediateTransaction((db) => {
-    assertScheduledToolOccurrenceInTransaction(db, occurrence)
     const existing = db.select().from(AutomationTable).where(eq(AutomationTable.tool_part_id, occurrence.toolPartID)).get()
+    assertScheduledToolOccurrenceInTransaction(db, occurrence, existing ? "read" : "register")
     if (existing) {
       if (
         existing.id !== id ||

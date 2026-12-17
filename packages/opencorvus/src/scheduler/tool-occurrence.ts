@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
-import { MessageTable, ToolPartRequestTable } from "@/session/session.sql"
-import { Database, eq } from "@/storage/db"
+import { MessageTable, ToolPartOutcomeTable, ToolPartRequestTable } from "@/session/session.sql"
+import { Database, eq, sql } from "@/storage/db"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import type { Tool } from "@/tool/tool"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -66,24 +66,33 @@ export function scheduledToolInputDigest(toolName: ScheduledToolOccurrence["tool
 export function assertScheduledToolOccurrenceInTransaction(
   db: Database.TxOrDb,
   occurrence: ScheduledToolOccurrence,
+  access: "read" | "register",
 ): void {
   const request = db
     .select({
       messageID: ToolPartRequestTable.message_id,
-      data: ToolPartRequestTable.data,
+      callID: sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`,
+      tool: sql<string>`json_extract(${ToolPartRequestTable.data}, '$.tool')`,
+      outcomeID: ToolPartOutcomeTable.id,
+      completed: sql<number | null>`json_extract(${MessageTable.data}, '$.time.completed')`,
       sessionID: MessageTable.session_id,
     })
     .from(ToolPartRequestTable)
     .innerJoin(MessageTable, eq(MessageTable.id, ToolPartRequestTable.message_id))
+    .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
     .where(eq(ToolPartRequestTable.id, occurrence.toolPartID))
     .get()
   if (
     !request ||
     request.messageID !== occurrence.messageID ||
     request.sessionID !== occurrence.sessionID ||
-    request.data.callID !== occurrence.toolCallID ||
-    request.data.tool !== occurrence.toolName
+    request.callID !== occurrence.toolCallID ||
+    request.tool !== occurrence.toolName
   ) {
     throw scheduledToolOccurrenceConflict(occurrence, "does not match its persisted request")
+  }
+  // Recovery and exact replays can still read a receipt after the turn ends.
+  if (access === "register" && (request.outcomeID !== null || request.completed !== null)) {
+    throw scheduledToolOccurrenceConflict(occurrence, "already has a terminal tool or assistant result")
   }
 }

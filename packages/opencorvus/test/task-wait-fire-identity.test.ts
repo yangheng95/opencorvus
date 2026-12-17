@@ -707,6 +707,11 @@ describe("native Task wait occurrence", () => {
             ...part,
             state: { status: "completed", input, ...live, time: { start: part.state.time.start, end } },
           })
+          const register = () => createTaskWait({
+            taskID: task.taskID, projectID: Instance.project.id, occurrence,
+            durationMs: input.duration_ms, reason: input.reason,
+          })
+          if (mode !== "scheduled") expect(register).toThrow(ScheduledToolOccurrenceConflictError)
           await Session.updateMessage({
             ...message.info,
             finish: toolResultDisposition(toolResultControl(metadata)) === "park" ? "tool-calls" : "stop",
@@ -732,6 +737,7 @@ describe("native Task wait occurrence", () => {
             })
             expect(await recoverScheduledToolPart(part)).toEqual(live)
             expect(release(part.id)).toMatchObject({ created: true })
+            expect(register()).toMatchObject({ id: metadata.jobID, dueAt: metadata.nextRun, status: "scheduled" })
             expect(() => renewTaskRootIngressLease({
               ingressID: occurrence.ingressID,
               activationID: occurrence.activationID,
@@ -749,6 +755,7 @@ describe("native Task wait occurrence", () => {
               "engine_artifact: Task-root ingress disposition requires exact immutable release evidence",
             )
             expect(release(message.info.id)).toMatchObject({ created: true })
+            expect(register).toThrow(ScheduledToolOccurrenceConflictError)
           }
         },
       })

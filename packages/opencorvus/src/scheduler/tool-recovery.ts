@@ -39,7 +39,7 @@ function recoveryOccurrence(part: Message.ToolPart, toolName: ScheduledToolOccur
 async function recoverWait(part: Message.ToolPart): Promise<RecoveredToolResult | undefined> {
   const occurrence = recoveryOccurrence(part, "wait")
   const facts = Database.transaction((db) => {
-    assertScheduledToolOccurrenceInTransaction(db, occurrence)
+    assertScheduledToolOccurrenceInTransaction(db, occurrence, "read")
     const task = db
       .select()
       .from(EngineTaskWaitRegistrationTable)
@@ -100,7 +100,7 @@ async function recoverSchedule(part: Message.ToolPart): Promise<RecoveredToolRes
   } = await import("@/tool/schedule")
   const occurrence = recoveryOccurrence(part, "schedule")
   const recovered = Database.immediateTransaction((db) => {
-    assertScheduledToolOccurrenceInTransaction(db, occurrence)
+    assertScheduledToolOccurrenceInTransaction(db, occurrence, "read")
     const facts = {
       definition: db.select().from(AutomationTable).where(eq(AutomationTable.tool_part_id, part.id)).get(),
       tombstone: db

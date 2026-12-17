@@ -79,12 +79,14 @@ export function createTaskWait(input: {
   assertDuration(input.durationMs)
   return Database.immediateTransaction((db) => {
     const now = input.now ?? Date.now()
-    assertScheduledToolOccurrenceInTransaction(db, { ...input.occurrence, toolName: "wait" })
     const existing = db
       .select()
       .from(EngineTaskWaitRegistrationTable)
       .where(eq(EngineTaskWaitRegistrationTable.tool_part_id, input.occurrence.toolPartID))
       .get()
+    assertScheduledToolOccurrenceInTransaction(
+      db, { ...input.occurrence, toolName: "wait" }, existing ? "read" : "register",
+    )
     if (existing) {
       const digest = scheduledToolInputDigest("wait", {
         taskID: input.taskID,

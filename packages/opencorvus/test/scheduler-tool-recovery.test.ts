@@ -24,7 +24,7 @@ import {
 } from "../src/tool/schedule"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { Tool } from "../src/tool/tool"
-import { WaitTool } from "../src/tool/wait"
+import { WaitTool, executeWait } from "../src/tool/wait"
 
 afterAll(resetMemoryDatabase)
 
@@ -217,6 +217,44 @@ describe("schedule Tool exact lost-response recovery", () => {
     })
   }, 30_000)
 
+  test.each(["wait", "create", "create_event"] as const)(
+    "a late %s registration conflicts with the recovered tool interruption",
+    async (action) => {
+      await using project = await memoryProject()
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const session = await Session.create({ kind: "root", title: "Late schedule after restart" })
+          const sessionID = session.id
+          const delay = { duration_ms: 60_000, reason: "Check progress" }
+          const schedule = action === "create"
+            ? { action, name: "Daily review", scope: "session", recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY", prompt: "Review" }
+            : { action: "create_event", name: "Event review", eventType: "review.ready", prompt: "Review" }
+          const { part } = action === "wait"
+            ? await persistedToolInput(sessionID, "wait", delay)
+            : await persistedScheduleRequest(sessionID, schedule)
+          const occurrence = { sessionID, messageID: part.messageID, toolPartID: part.id, toolCallID: part.callID }
+          Database.close()
+          expect(await SessionLoop.terminalizeRecoveredIncompleteAssistant(sessionID, undefined, [
+            { messageID: part.messageID, completedAt: Date.now() + 1 },
+          ])).toBe(true)
+          Database.close()
+          const recovered = await MessageStore.get({ sessionID, messageID: part.messageID })
+          expect(recovered.parts.find(p => p.id === part.id)).toMatchObject({
+            type: "tool", state: { status: "error", failure: { kind: "process-execution-interrupted" } },
+          })
+          const late = action === "wait"
+            ? executeWait({ ...delay, sessionID, occurrence })
+            : executeScheduleToolInput(ScheduleToolParameters.parse(schedule), {
+                sessionID, projectID: Instance.project.id, occurrence: { ...occurrence, toolName: "schedule" },
+              })
+          await expect(late).rejects.toBeInstanceOf(ScheduledToolOccurrenceConflictError)
+        },
+      })
+    },
+    45_000,
+  )
+
   test("the real Session Wait Tool and outer recovery replay one exact result", async () => {
     await using project = await memoryProject("primary wait owner")
     await using peer = await memoryProject("independent wait owner")
@@ -267,6 +305,13 @@ describe("schedule Tool exact lost-response recovery", () => {
         ).toBe(true)
         const persisted = await MessageStore.get({ sessionID: session.id, messageID: request.part.messageID })
         expect(persisted.info).toMatchObject({ finish: "tool-calls", time: { completed: completedAt } })
+        expect(await executeWait({
+          ...request.input, sessionID: session.id,
+          occurrence: {
+            sessionID: session.id, messageID: request.part.messageID,
+            toolPartID: request.part.id, toolCallID: request.part.callID,
+          },
+        })).toEqual(live)
         expect(persisted.parts.find((candidate) => candidate.id === request.part.id)).toMatchObject({
           type: "tool",
           state: { status: "completed", title: live.title, output: live.output, metadata: live.metadata },
