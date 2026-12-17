@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import { tool } from "ai"
 import z from "zod"
 import fs from "node:fs/promises"
@@ -866,12 +866,32 @@ describe("occurrence capability reveal owner", () => {
           callID: "call_auto_reveal",
           params: autoParams,
         })
-        const autoResult = await owner.execute(autoParams, {
-          callID: "call_auto_reveal",
-          messageID: first.id,
-          sessionID: session.id,
-          toolPartID: autoPart.id,
-        })
+        const execution = {
+          callID: "call_auto_reveal", messageID: first.id, sessionID: session.id, toolPartID: autoPart.id,
+        }
+        const read = {
+          id: Identifier.ascending("part"), sessionID: session.id, messageID: first.id,
+          type: "tool", tool: "read", callID: "parallel_read",
+        } as const
+        const start = Date.now()
+        const input = { filePath: "notes.txt" }
+        await Session.updatePart({ ...read, state: { status: "running", input, time: { start } } })
+        using history = spyOn(MessageStore, "occurrenceToolParts")
+        const commitCalls = () => {
+          const result = history.mock.results.at(-1)!
+          if (result.type !== "return") throw result.value
+          return result.value.map(part => part.callID)
+        }
+        await expect(owner.execute(autoParams, execution)).rejects.toThrow(
+          "Capability reveal cannot change the active set while Tool calls parallel_read are open.",
+        )
+        expect(commitCalls()).toEqual(["call_browse_only", "call_auto_reveal", read.callID])
+        await Session.updatePart({ ...read, state: {
+          status: "completed", input, output: "Saved notes.".repeat(4096), title: "Notes", metadata: {},
+          time: { start, end: start + 1 },
+        } })
+        const autoResult = await owner.execute(autoParams, execution)
+        expect(commitCalls()).toEqual(["call_browse_only", "call_auto_reveal"])
         const parsedAuto = JSON.parse(autoResult.output)
         expect(parsedAuto.active_refs).toEqual([readRef])
         expect(parsedAuto.reveal_revision).toBe(2)

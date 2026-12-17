@@ -1,7 +1,7 @@
 import z from "zod"
 import { isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import { Identifier } from "../id/id"
-import { Database, NotFoundError, and, desc, eq, getColumns, inArray, isNull, sql, type SQL } from "@/storage/db"
+import { Database, NotFoundError, and, desc, eq, getColumns, inArray, isNull, or, sql, type SQL } from "@/storage/db"
 import { MessageTable, PartTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { fn } from "@/util/fn"
 import { Bus } from "@/bus"
@@ -599,16 +599,18 @@ export namespace MessageStore {
     })
   }
 
-  function orderedToolParts(input: ToolRequestScope, selection: "open" | { tool?: string }) {
+  type ToolSelection = { tool?: string; includeOpen?: boolean }
+
+  function orderedToolParts(input: ToolRequestScope, selection: "open" | ToolSelection) {
     return Database.readSnapshot(db => {
       const query = messageToolRequests(db, input)
-      const selected = selection === "open"
+      const assistant = selection === "open" ? undefined : sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`
+      const tool = selection === "open" || selection.tool === undefined
+        ? undefined : sql`json_extract(${ToolPartRequestTable.data}, '$.tool') = ${selection.tool}`
+      const selected = selection === "open" || (tool && selection.includeOpen)
         ? query.leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
-            .where(isNull(ToolPartOutcomeTable.id))
-        : query.where(and(
-            sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
-            selection.tool === undefined ? undefined : sql`json_extract(${ToolPartRequestTable.data}, '$.tool') = ${selection.tool}`,
-          ))
+            .where(and(assistant, or(tool, isNull(ToolPartOutcomeTable.id))))
+        : query.where(and(assistant, tool))
       const requests = selected
         .orderBy(MessageTable.time_created, MessageTable.id, ToolPartRequestTable.time_created, ToolPartRequestTable.id)
         .all().map(uniquePartRow)
@@ -623,8 +625,11 @@ export namespace MessageStore {
     return orderedToolParts(input, "open")
   }
 
-  export function occurrenceToolParts(input: { sessionID: string; inputMessageID: string; tool?: string }) {
-    return orderedToolParts(input, { tool: input.tool })
+  export function occurrenceToolParts({ sessionID, inputMessageID, ...selection }: {
+    sessionID: string
+    inputMessageID: string
+  } & ToolSelection) {
+    return orderedToolParts({ sessionID, inputMessageID }, selection)
   }
 
   export const part = fn(

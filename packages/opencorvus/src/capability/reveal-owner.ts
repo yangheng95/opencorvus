@@ -542,7 +542,9 @@ export function createCapabilityRevealOwner(input: {
         if (!message || messageData?.role !== "assistant" || messageData.parentID !== occurrenceID) {
           throw new CapabilityRevealConflictError(`Capability occurrence ${context.messageID} changed identity.`)
         }
-        const currentParts = MessageStore.occurrenceToolParts({ sessionID: context.sessionID, inputMessageID: occurrenceID })
+        const currentParts = MessageStore.occurrenceToolParts({
+          sessionID: context.sessionID, inputMessageID: occurrenceID, tool: "capability_search", includeOpen: true,
+        })
         const current = currentParts.find(part => part.id === context.toolPartID && part.messageID === context.messageID)
         if (!current) throw new CapabilityRevealConflictError(`Capability search ToolPart ${context.toolPartID} disappeared.`)
         if (current.tool !== "capability_search" || current.callID !== callID || current.state.status !== "running") {
@@ -553,12 +555,7 @@ export function createCapabilityRevealOwner(input: {
         if (canonicalJSONValue(current.state.input) !== canonicalJSONValue(params)) {
           throw new CapabilityRevealConflictError(`Capability search ${callID} input changed before reveal commit.`)
         }
-        const openExecutions = currentParts.filter(
-          (part) =>
-            part.id !== context.toolPartID &&
-            part.tool !== "capability_search" &&
-            (part.state.status === "pending" || part.state.status === "running"),
-        )
+        const openExecutions = currentParts.filter(part => part.tool !== "capability_search")
         if (openExecutions.length > 0) {
           throw new CapabilityRevealConflictError(
             `Capability reveal cannot change the active set while Tool calls ${openExecutions
