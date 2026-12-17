@@ -137,27 +137,29 @@ export function readSessionDelegationMetadata(session: Pick<Session.Info, "metad
   return rawDelegation && typeof rawDelegation === "object" ? (rawDelegation as SessionLocalDelegationMetadata) : {}
 }
 
-function ownedDelegation(parentSessionID: string, child: Pick<Session.Info, "id" | "parentID" | "metadata">) {
+function assertChildOwner(parentSessionID: string, child: { id: string; parentID?: string | null }) {
   if (child.parentID !== parentSessionID) {
     throw new Error(
       `delegate_agent cannot access session '${child.id}' because it is not owned by current session '${parentSessionID}'`,
     )
   }
-  return readSessionDelegationMetadata(child)
 }
 
 export async function assertOwnedChildSession(parentSessionID: string, childSessionID: string) {
   const child = await Session.get(childSessionID)
-  return { child, delegation: ownedDelegation(parentSessionID, child) }
+  assertChildOwner(parentSessionID, child)
+  return { child, delegation: readSessionDelegationMetadata(child) }
 }
 
 const childSessionIDs = Identifier.schema("session").array()
 
 /** Check the whole wait batch before claiming any wake, in caller order. */
-export function readOwnedChildDelegations(parentSessionID: string, sessionIDs: readonly string[]) {
+export function readOwnedWaitTargets(parentSessionID: string, sessionIDs: readonly string[], stage: "validate" | "collect") {
   const ids = childSessionIDs.parse(sessionIDs)
   const rows = Database.use(db => db.select({
-    id: SessionTable.id, parentID: SessionTable.parent_id, metadata: SessionTable.metadata,
+    id: SessionTable.id, parentID: SessionTable.parent_id,
+    isolated: sql`json_type(${SessionTable.metadata}, '$.delegation.worktreeIsolation') IS 'true'`.mapWith(Boolean),
+    metadata: stage === "collect" ? SessionTable.metadata : sql<null>`null`,
   }).from(SessionTable).where(and(
     inArray(SessionTable.id, ids),
     // Prefer the exact keys over scanning every session in the project.
@@ -165,13 +167,12 @@ export function readOwnedChildDelegations(parentSessionID: string, sessionIDs: r
     sessionNotDeletedSql(SessionTable.id),
   )).all())
   const byID = new Map(rows.map(row => [row.id, row]))
-  return new Map(ids.map(id => {
+  for (const id of ids) {
     const child = byID.get(id)
     if (!child) throw new NotFoundError({ message: `Session not found: ${id}` })
-    return [id, ownedDelegation(parentSessionID, {
-      id, parentID: child.parentID ?? undefined, metadata: child.metadata ?? undefined,
-    })]
-  }))
+    assertChildOwner(parentSessionID, child)
+  }
+  return byID
 }
 
 export function assertSubagentWorktreeResumable(

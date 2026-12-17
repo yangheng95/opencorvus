@@ -15,6 +15,7 @@ import { Message } from "@/session/message"
 import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
 import { completedReplyToUserMessage } from "@/session/completed-reply"
 import { SessionHarnessDriver } from "@/session/harness-driver"
+import { waitManagedSubagents } from "@/session/subagent-wait"
 import { SessionControl } from "@/session/control"
 import { SessionEventLog } from "@/session/event-log"
 import { EngineService } from "@/task-api"
@@ -945,6 +946,52 @@ test("cancelling concurrent batch waits delivers the completed child's original 
     }
   } })
 }, 120_000)
+
+test("a batch wait observes a completed sibling's worktree discard while another child is running", async () => {
+  await using project = await memoryProject("wait-current-worktree")
+  const directory = project.path
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const stream = startControlledStreamingServer((_, step) => {
+    if (step === 1) return { text: "First review." }
+    entered.resolve()
+    return { text: "Second review.", wait: release.promise }
+  })
+  try {
+    await writeProviderConfig(directory, await stream.listen())
+    const { parentSessionID, first, collected } = await Instance.provide({ directory, fn: async () => {
+      const { id: parentSessionID } = await Session.create({ kind: "assistant", title: "Compare reviews" })
+      const model = await Provider.getModel("local-p1", "coder")
+      const context = () => makeDelegateCtx(parentSessionID, directory, model, Identifier.ascending("call"))
+      const delegate = await DelegateAgentTool.init()
+      const first: string = JSON.parse((await delegate.execute({
+        instruction: "Check the draft.", isolation: "worktree",
+      }, context())).output).session_id
+      const second: string = JSON.parse((await delegate.execute({
+        instruction: "Check the index.", background: true,
+      }, context())).output).session_id
+      await awaitWithAbort(entered.promise, AbortSignal.timeout(60_000))
+      const waiting = waitManagedSubagents({ parentSessionID, sessionIDs: [first, second], waitMs: 60_000 })
+      const receipt = await SessionHarnessDriver.open(parentSessionID).submit({
+        type: "subagent", action: "discard", sessionID: first,
+      })
+      expect(receipt.detail).toMatchObject({ hadWorktree: true, worktreeCleanedUp: true })
+      release.resolve()
+      const batch = await waiting
+      expect(batch.snapshots.map(row => row.handoff)).toEqual(["First review.", "Second review."])
+      return { parentSessionID, first, collected: batch.worktrees[first] }
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      const cold = await waitManagedSubagents({ parentSessionID, sessionIDs: [first], waitMs: 0 })
+      expect(cold.worktrees[first]).toMatchObject({ state: "discarded", cleaned_up: true, worktree_path: null })
+      expect(collected).toEqual(cold.worktrees[first])
+    } })
+  } finally {
+    release.resolve()
+    await stream.close()
+  }
+}, 180_000)
 
 test("a failed worktree inspection returns the completed background handoff to its parent", async () => {
   await using project = await memoryProject("wait-inspection")

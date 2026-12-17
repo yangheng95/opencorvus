@@ -2383,3 +2383,15 @@
 - UdNSfg 真实列表读同一委派子会话，在添加 4096 段无关会话备注前后，运行时解析含指定模型的记录分别为 128、86155 字节。身份、分叉、只读和首条输入前中断均正确。用 SQLite 多路径 json_extract 一次取委派四字段，保留 JSON 布尔与字符串的区别，不更改工作树原数据。
 
 - 第 189 轮复核。加备注前后解码的委派记录各一次且字节数相同。runtime/subagent-runtime 的定量对照、工具步骤纠正和取消后重开共 5 项 47 断言。tool/delegate-agent-isolation-and-lifecycle 的排队、冷批次、跨窗口和首次输入前中断共 4 项 30 断言。两文件类型、文档、架构、路由、租约与差异通过。前次正常推送因并行已推至相同 b49d5b3b5 被拒绝，重取并合并确认 bf4bd1755 与 0b8d3aa4a 已在上游。后续复核工作树情况在等待开始和实际领取之间发生变化时是否如实交付。
+
+## 第 190 轮　子代理批量等待在领取时读取工作树状态
+
+### Recall
+
+- 按总 Recall 与 b022d9d8a 继续。复读 03-control 697、731–748 委派工作树、领取与取消，02-data、12 月 15 日目标记录中批量等待、标题、工作树检查失败与迟到清理。全仓查 waitManagedSubagents、readOwnedChildDelegations、assertOwnedChildSession、waitManagedRuns、inspectSubagentWorktree、worktreeState、cancelManagedSubagent、discardManagedSubagent、applyManagedSubagent、markManagedRunConsumed、retireCollectedSubagentWakes，核对 delegate-agent、harness-driver、background-wakeup、subagent-runtime、subagent-worktree、session/index 及生命周期、冷批量和并发等待测试。无委托。
+- 模型与会话协议共用等待。在执行前校验父级、项目和全部目标，随后按原始委派元数据检查工作树。运行状态、工作树落盘变化及交付时间不同。一项完成、另一项在运行时，先前项可被单独领取、应用、丢弃。元数据已变为终态但先前等待按旧目录检查，可能误报 missing。单项取消、丢弃与应用各有独立的执行和通知归属，保留合同。任务与使命的编排不通过本地委派等待创建执行，子代理的父子归属、跨项目、并行或重开、部分超时及失败重试均按原有会话和执行编号。
+- 在隔离项目用本地受控流式工具执行、真实临时工作树和等待期间正式丢弃，比较批量领取和重开后读取结果。若复现，等待前只按顺序核实完整批次归属和隔离类别，领取时只对已结束的隔离子会话批读当前委派并重新验证父级和项目。避免单项循环查询，保留原取消原因、检查失败可重试和通知资格，普通共享目录不读取工作树基线。无用户工作树操作、外部凭据、界面、迁移或发布。
+
+- b079rS 的控制服务让第二个子代理在流式请求中等待，首项已有完成回执。批次等待开始后通过正式会话协议丢弃首项临时工作树，返回 hadWorktree 与 worktreeCleanedUp 均为真；第二项释放后，交接均正确但首项状态 missing，重开同一记录是 discarded。先按持久隔离类别收窄，再按已结算编号一次复查。
+
+- 第 190 轮复核。等待开始按输入顺序校验项目、父级和会话状态，只取隔离标志。交付时对本批快照中已结算的隔离子会话一次重新读取当前记录并再次校验。模型、会话协议共用，等待期间工作树丢弃后即时领取与实例重开均返回 discarded、cleaned_up 为真。tool/delegate-agent-isolation-and-lifecycle 中 wait 目标纠正、过期、冷批次、并发取消、批次内丢弃和检查失败重试 6 项 53 断言。三文件类型、文档、架构、路由、租约与差异通过。
