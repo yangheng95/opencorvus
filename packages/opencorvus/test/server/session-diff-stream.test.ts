@@ -113,12 +113,12 @@ test.each(["complete", "interrupt", "resume", "retry", "steer"] as const)("a pee
       let retryInput: string | undefined
       if (action === "resume" || action === "retry") {
         const handle = await SubagentRuntime.resume({
-          sessionID, parentSessionID, agent: "coding", model, promptText: "Prepare the first report.",
+          sessionID, agent: "coding", model, promptText: "Prepare the first report.",
           fallbackCancellation: {
             actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "Parent stopped",
           },
         })
-        SubagentRuntime.registerManagedRun({ parentSessionID, handle, agent: "coding", model })
+        SubagentRuntime.registerManagedRun({ handle, agent: "coding", model })
         const ready = AbortSignal.timeout(45_000)
         while (!provider.promptRequests().length) {
           ready.throwIfAborted()

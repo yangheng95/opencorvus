@@ -318,7 +318,6 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
         })
         const controller = new AbortController()
         SubagentRuntime.registerManagedRun({
-          parentSessionID: parent.id,
           agent: "coding",
           model: { providerID: "openai", modelID: "gpt-test" },
           handle: {

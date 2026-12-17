@@ -247,8 +247,8 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
       const stop = new AbortController()
       const siblings: Promise<unknown>[] = []
       const input = {
-        parentID: sessionID, parentSessionID: sessionID, directory: project.path, model, agent: "coding",
-        promptText: "Review the change.", dispatchStopHook: false,
+        parentID: sessionID, directory: project.path, model, agent: "coding",
+        promptText: "Review the change.",
         metadata: { delegation: { kind: "session-local", parentAgent: "coding", readOnly: true } },
         fallbackCancellation: {
           actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "Parent stopped",
@@ -257,7 +257,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
       try {
         const handle = await SubagentRuntime.spawn({ ...input, title: "Original review" })
         SubagentRuntime.registerManagedRun({
-          parentSessionID: sessionID, handle, agent: "coding", model, readOnly: true,
+          handle, agent: "coding", model, readOnly: true,
           onSettled: (snapshot, isConsumed) => BackgroundWakeup.notifySubagentSettled({
             directory: project.path, originMessageID: assistantID, snapshot,
             inspectWorktree: () => { checking.resolve(); return inspected.promise },
@@ -272,7 +272,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
             withExecutionContext: async run => { await hold.promise; return run() },
           })
           siblings.push(sibling.completion)
-          SubagentRuntime.registerManagedRun({ parentSessionID: sessionID, handle: sibling, agent: "coding", model })
+          SubagentRuntime.registerManagedRun({ handle: sibling, agent: "coding", model })
         }
         expect(SubagentRuntime.listManagedRuns(sessionID).filter(run => run.status === "running")).toHaveLength(32)
         const receipt = await SessionHarnessDriver.open(sessionID).submit({
@@ -322,7 +322,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
 
         try {
           const handle = await SubagentRuntime.spawn({
-            title: "Background Worker", parentID: parent.id, parentSessionID: parent.id, directory: proj.path,
+            title: "Background Worker", parentID: parent.id, directory: proj.path,
             model, agent: "coding", promptText: "Audit the modules.",
             metadata: { delegation: { kind: "session-local", parentAgent: "coding", readOnly: true } },
             fallbackCancellation: {
@@ -331,7 +331,6 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           })
           const child = handle.session
           SubagentRuntime.registerManagedRun({
-            parentSessionID: parent.id,
             handle,
             agent: "coding",
             model,

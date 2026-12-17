@@ -43,16 +43,16 @@ describe("SubagentRuntime unified seam", () => {
       const expected = await Instance.provide({ directory, fn: async () => {
         const { id: parentSessionID } = await Session.create({ kind: "assistant", title: "Review owner" })
         const child = await SubagentRuntime.spawn({
-          directory, parentID: parentSessionID, parentSessionID, title: "Review the file",
+          directory, parentID: parentSessionID, title: "Review the file",
           metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
-          agent: "coding", model, promptText: "Review review.txt.", dispatchStopHook: false,
+          agent: "coding", model, promptText: "Review review.txt.",
           permission: CapabilityRules.fromConfig({ read: "allow" }),
           fallbackCancellation: { actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled" },
         })
         const sessionID = child.session.id
         const notification = Promise.withResolvers<{ isConsumed: () => boolean; finalMessageID?: string }>()
         SubagentRuntime.registerManagedRun({
-          parentSessionID, handle: child, agent: "coding", model,
+          handle: child, agent: "coding", model,
           onSettled: (run, isConsumed) => notification.resolve({ isConsumed, finalMessageID: run.finalMessageID }),
         })
         const deadline = AbortSignal.timeout(60_000)
@@ -121,8 +121,7 @@ describe("SubagentRuntime unified seam", () => {
         const order = () => SubagentRuntime.listManagedRuns(identity.parentSessionID).map(run => run.sessionID)
         expect(order()).toEqual([siblingID, identity.sessionID])
         const resumed = await SubagentRuntime.resume({
-          sessionID: identity.sessionID, parentSessionID: identity.parentSessionID, agent: "coding",
-          model, promptText: "Review the follow-up.", dispatchStopHook: false,
+          sessionID: identity.sessionID, agent: "coding", model, promptText: "Review the follow-up.",
           fallbackCancellation: { actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled" },
         })
         const reply = await resumed.completion
@@ -150,7 +149,7 @@ describe("SubagentRuntime unified seam", () => {
       const expected = await Instance.provide({ directory, fn: async () => {
         const { id: parentSessionID } = await Session.create({ kind: "assistant", title: "Review owner" })
         const turn = {
-          parentSessionID, agent: "coding", model,
+          agent: "coding", model,
           fallbackCancellation: {
             actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "Stop the review",
           },
@@ -229,7 +228,7 @@ describe("SubagentRuntime unified seam", () => {
         })
         const parent = await Session.create({ kind: "assistant", title: "Review owner" })
         const child = await SubagentRuntime.spawn({
-          directory, parentID: parent.id, parentSessionID: parent.id, title: "Review receipts",
+          directory, parentID: parent.id, title: "Review receipts",
           metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
           agent: "coding", model, promptText: "Review the receipts.",
           fallbackCancellation: { actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled" },
@@ -325,7 +324,7 @@ describe("SubagentRuntime unified seam", () => {
         })
         using subscription = { [Symbol.dispose]: unsubscribe }
         const run = await SubagentRuntime.spawn({
-          directory, parentID: parent.id, parentSessionID: parent.id, title: "Review", signal: stop.signal,
+          directory, parentID: parent.id, title: "Review", signal: stop.signal,
           metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
           agent: "coding", model, promptText: "Review this session.",
           fallbackCancellation: {
@@ -340,7 +339,7 @@ describe("SubagentRuntime unified seam", () => {
             }
           },
         })
-        SubagentRuntime.registerManagedRun({ parentSessionID: parent.id, handle: run, agent: "coding", model })
+        SubagentRuntime.registerManagedRun({ handle: run, agent: "coding", model })
         await expect(run.completion).rejects.toBe(failure)
         if (scenario === "parent stop before settlement" || scenario === "parent stop after commit") {
           expect(run.signal.reason).toBe(stopReason)
@@ -409,7 +408,7 @@ describe("SubagentRuntime unified seam", () => {
       await Instance.provide({ directory, fn: async () => {
         const parent = await Session.createNext({ kind: "assistant", directory, title: "Parent session" })
         const turn = {
-          parentSessionID: parent.id, agent: "coding", model,
+          agent: "coding", model,
           fallbackCancellation: {
             actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled",
           },
@@ -417,8 +416,10 @@ describe("SubagentRuntime unified seam", () => {
         const spawned = await SubagentRuntime.spawn({
           ...turn, parentID: parent.id, directory, title: "Spawned child", promptText: "first brief",
         })
+        const registered = SubagentRuntime.registerManagedRun({ handle: spawned, agent: turn.agent, model })
         const initial = await SubagentRuntime.awaitResult(spawned)
         expect(initial.session.parentID).toBe(parent.id)
+        expect(registered).toMatchObject({ parentSessionID: parent.id, sessionID: initial.session.id, status: "running" })
         const reason = Object.freeze({ request: "withdrawn review" })
         const withdrawn = { ...turn, signal: AbortSignal.abort(reason), promptText: "Withdrawn review" }
         const rejected = await Promise.allSettled([
@@ -463,6 +464,10 @@ describe("SubagentRuntime unified seam", () => {
             role: "assistant", parentID: handle.inputMessageID, finish: "stop",
           })
         }
+        const root = await SubagentRuntime.spawn({ ...turn, directory, title: "Standalone", promptText: "Review directly." })
+        expect((await SubagentRuntime.awaitResult(root)).handoff).toBe("provider reply 4")
+        expect(() => SubagentRuntime.registerManagedRun({ handle: root, agent: turn.agent, model }))
+          .toThrow(`Cannot register subagent session ${root.session.id} without a parent`)
       } })
     } finally {
       await provider.server.stop(true)

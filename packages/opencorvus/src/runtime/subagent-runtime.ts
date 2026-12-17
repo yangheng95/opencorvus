@@ -124,10 +124,7 @@ export interface SubagentTurnExecutionInput {
   readonly tools?: Readonly<Record<string, boolean>>
   readonly permission?: CapabilityRules.Ruleset
   readonly signal?: AbortSignal
-  readonly parentSessionID?: string
-  readonly projectDirectory?: string
   readonly fallbackCancellation: SubagentCancellationFallback
-  readonly dispatchStopHook?: boolean
   readonly onSessionStarted?: (session: Session.Info) => void
   readonly withExecutionContext?: <T>(fn: () => Promise<T>) => Promise<T>
 }
@@ -174,7 +171,6 @@ export interface ManagedSubagentRunSnapshot {
 }
 
 export interface RegisterManagedSubagentRunInput {
-  readonly parentSessionID: string
   readonly handle: SubagentRunHandle
   readonly agent: string
   readonly model: { readonly providerID: string; readonly modelID: string }
@@ -453,14 +449,12 @@ export namespace SubagentRuntime {
         { type: "terminal", reason: "completed", final_message_id: finalMessageID },
         { promptGenerationOwner, inputMessageID: executionInputID },
       )
-      if (input.dispatchStopHook !== false) {
-        await notifySubagentStop(session.directory, {
-          sessionID: session.id,
-          ...(input.parentSessionID ? { parentSessionID: input.parentSessionID } : {}),
-          agent: input.agent,
-          finalMessageID,
-        }, handoff)
-      }
+      await notifySubagentStop(session.directory, {
+        sessionID: session.id,
+        ...(session.parentID ? { parentSessionID: session.parentID } : {}),
+        agent: input.agent,
+        finalMessageID,
+      }, handoff)
       return {
         session,
         finalMessage: result,
@@ -724,15 +718,16 @@ export namespace SubagentRuntime {
    * runs settle deterministically without unhandled promise rejections.
    */
   export function registerManagedRun(input: RegisterManagedSubagentRunInput): ManagedSubagentRunSnapshot {
+    const { id: sessionID, parentID: parentSessionID } = input.handle.session
+    if (!parentSessionID) throw new Error(`Cannot register subagent session ${sessionID} without a parent`)
     const store = managedSubagentStore()
-    const sessionID = input.handle.session.id
     const existing = store.bySessionID.get(sessionID)
     if (existing && existing.status === "running") {
       throw new Error(`Subagent session ${sessionID} already has an active run in progress`)
     }
     const entry: ManagedSubagentEntry = {
       sessionID,
-      parentSessionID: input.parentSessionID,
+      parentSessionID,
       agent: input.agent,
       model: input.model,
       readOnly: input.readOnly === true,
@@ -763,16 +758,11 @@ export namespace SubagentRuntime {
       },
     ).catch(entry.settled.reject)
     store.bySessionID.set(sessionID, entry)
-    let children = store.byParentID.get(input.parentSessionID)
-    if (children) {
-      // Refresh parent recency for bounded LRU eviction of idle parent sessions.
-      store.byParentID.delete(input.parentSessionID)
-    } else {
-      children = new Set()
-    }
-    store.byParentID.set(input.parentSessionID, children)
-    children.add(sessionID)
-    pruneSettledManagedRuns(store, input.parentSessionID)
+    const children = store.byParentID.get(parentSessionID) ?? new Set<string>()
+    // Refresh parent recency for bounded LRU eviction of idle parent sessions.
+    store.byParentID.delete(parentSessionID)
+    store.byParentID.set(parentSessionID, children.add(sessionID))
+    pruneSettledManagedRuns(store, parentSessionID)
     return toManagedSnapshot(entry, input.handle.session.title)
   }
 

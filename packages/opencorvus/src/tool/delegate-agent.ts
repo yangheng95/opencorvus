@@ -326,7 +326,6 @@ function completedSubagentResult(
 }
 
 async function settleManagedSubagentRun(input: {
-  parentSessionID: string
   parentDirectory: string
   originMessageID: string
   agent: "coding" | "chat" | "work"
@@ -338,7 +337,6 @@ async function settleManagedSubagentRun(input: {
 }) {
   const delegation = readSessionDelegationMetadata(input.handle.session)
   const registered = SubagentRuntime.registerManagedRun({
-    parentSessionID: input.parentSessionID,
     handle: input.handle,
     agent: input.agent,
     model: { providerID: input.model.providerID, modelID: input.model.id },
@@ -356,19 +354,12 @@ async function settleManagedSubagentRun(input: {
         }
       : {}),
   })
+  const owner = { parentSessionID: registered.parentSessionID, agent: input.agent }
+  const metadata = childMetadata(owner, registered.sessionID, input.worktreeDirectory)
   if (input.background) {
     return {
       title: registered.title,
-      metadata: {
-        childSessionID: input.handle.session.id,
-        parentSessionID: input.parentSessionID,
-        agent: input.agent,
-        background: true,
-        forked: registered.forked,
-        ...(input.worktreeDirectory
-          ? { isolation: "worktree" as const, worktreeDirectory: input.worktreeDirectory }
-          : {}),
-      },
+      metadata: { ...metadata, background: true, forked: registered.forked },
       output: JSON.stringify({
         kind: "running",
         session_id: registered.sessionID,
@@ -384,14 +375,9 @@ async function settleManagedSubagentRun(input: {
   }
 
   const unsubProgress = subscribeLiveChildProgress({
-    childSessionID: input.handle.session.id,
-    baseTitle: input.handle.session.title,
-    baseMetadata: {
-      childSessionID: input.handle.session.id,
-      parentSessionID: input.parentSessionID,
-      agent: input.agent,
-      ...(input.worktreeDirectory ? { isolation: "worktree", worktreeDirectory: input.worktreeDirectory } : {}),
-    },
+    childSessionID: registered.sessionID,
+    baseTitle: registered.title,
+    baseMetadata: metadata,
     publishMetadata: input.publishMetadata,
   })
   let outcome: Awaited<ReturnType<typeof SubagentRuntime.awaitResult>>
@@ -401,7 +387,7 @@ async function settleManagedSubagentRun(input: {
     unsubProgress()
   }
 
-  return completedSubagentResult(input, outcome.session, outcome.finalMessageID, outcome.handoff, await inspectSubagentWorktree(delegation))
+  return completedSubagentResult(owner, outcome.session, outcome.finalMessageID, outcome.handoff, await inspectSubagentWorktree(delegation))
 }
 
 export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, DelegateAgentMetadata>(DELEGATE_AGENT_TOOL_ID, {
@@ -574,8 +560,6 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         : {}),
     }
     const commonTurnInput: SubagentTurnExecutionInput = {
-      parentSessionID: parent.id,
-      projectDirectory: childDirectory,
       agent: ctx.agent,
       author: ctx.agent,
       model: { providerID: model.providerID, modelID: model.id },
@@ -605,12 +589,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       onSessionStarted: (child) => {
         ctx.metadata({
           title: child.title,
-          metadata: {
-            childSessionID: child.id,
-            parentSessionID: parent.id,
-            agent: ctx.agent,
-            ...(worktreeDirectory ? { isolation: "worktree" as const, worktreeDirectory } : {}),
-          },
+          metadata: childMetadata(owner, child.id, worktreeDirectory),
         })
       },
     }
@@ -650,7 +629,6 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     }
 
     return settleManagedSubagentRun({
-      parentSessionID: parent.id,
       parentDirectory: parent.directory,
       originMessageID: ctx.messageID,
       agent: ctx.agent,
