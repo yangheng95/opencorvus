@@ -130,31 +130,30 @@ test("a one-step chat streams its text-only answer at the configured execution l
 test("the final system hook is included in the ordinary request pressure decision", async () => {
   await withProvider({ context: 1_000_000, output: 16_000, budget: 256_000, threshold: 0.6 }, async () => {
     const session = await Session.create({ kind: "assistant", title: "Prepared budget contract" })
-    const hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, output: any) => {
-      if (name === "experimental.chat.system.transform") {
-        output.system.push("SYSTEM_CAPACITY_DETAIL ".repeat(25_000))
-      }
-      return output
+    await (await Plugin.extensionHost()).register({
+      id: "test:system-capacity", kind: "js-plugin",
+      register(ctx) {
+        ctx.registerHook("experimental.chat.system.transform", (_event, _input, output) => {
+          const prompt = output as { system: string[] }
+          prompt.system = [...prompt.system, "SYSTEM_CAPACITY_DETAIL ".repeat(25_000)]
+        })
+      },
     })
-    try {
-      const reply = await SessionPrompt.prompt({
-        sessionID: session.id,
-        agent: "chat",
-        author: "user",
-        model: target,
-        parts: [{ type: "text", text: "Confirm the final request budget." }],
-      })
-      const expected = {
-        role: "assistant",
-        finish: "error",
-        error: { name: "PromptBudgetOverflowError", data: { limit: 153_600 } },
-        time: { completed: expect.any(Number) },
-      }
-      expect(reply.info).toMatchObject(expected)
-      expect((await MessageStore.get({ sessionID: session.id, messageID: reply.info.id })).info).toMatchObject(expected)
-    } finally {
-      hook.mockRestore()
+    const reply = await SessionPrompt.prompt({
+      sessionID: session.id,
+      agent: "chat",
+      author: "user",
+      model: target,
+      parts: [{ type: "text", text: "Confirm the final request budget." }],
+    })
+    const expected = {
+      role: "assistant",
+      finish: "error",
+      error: { name: "PromptBudgetOverflowError", data: { limit: 153_600 } },
+      time: { completed: expect.any(Number) },
     }
+    expect(reply.info).toMatchObject(expected)
+    expect((await MessageStore.get({ sessionID: session.id, messageID: reply.info.id })).info).toMatchObject(expected)
   })
 })
 

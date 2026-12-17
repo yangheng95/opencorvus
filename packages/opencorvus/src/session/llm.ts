@@ -172,16 +172,18 @@ export namespace LLM {
 
   /** Finish the system blocks once, before pricing this request or its compaction chunks. */
   export async function prepareSystem(input: ComposeSystemPromptInput) {
-    const system = await assembleRequestSystemPrompt(input)
-    const header = system[0]
-    await Plugin.trigger(
+    const assembled = await assembleRequestSystemPrompt(input)
+    const header = assembled[0]
+    const { system } = await Plugin.trigger(
       "experimental.chat.system.transform",
       { sessionID: input.sessionID, model: input.model },
-      { system },
+      { system: assembled },
     )
     const headerChanged = system[0] !== header
-    if (!headerChanged && system.length > 2) system.splice(1, system.length - 1, system.slice(1).join("\n"))
-    return { system, headerChanged }
+    return {
+      system: !headerChanged && system.length > 2 ? [system[0]!, system.slice(1).join("\n")] : system,
+      headerChanged,
+    }
   }
 
   /** Prepare once; budget inspection and transmission consume this exact request. */

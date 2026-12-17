@@ -44,8 +44,9 @@ async function registerAuditPolicy() {
     kind: "js-plugin",
     register(ctx) {
       ctx.registerHook("experimental.chat.system.transform", (_event, _input, output) => {
-        const { system } = output as { system: string[] }
-        system[0] += `\nAudit policy revision ${++revision}.`
+        const prompt = output as { system: string[] }
+        const [header, ...rest] = prompt.system
+        prompt.system = [`${header}\nAudit policy revision ${++revision}.`, ...rest]
       })
     },
   })
