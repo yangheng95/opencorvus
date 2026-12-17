@@ -551,7 +551,12 @@ test("public command keeps its explicit Session attachment project binding", asy
   })
 }, 60_000)
 
-test("run --command --file preserves the attachment in the attached Session and emits its file event", async () => {
+test.each([
+  ["--command", ["--command", "attachment-contract"], "", "Read the attached public input."],
+  ["arguments", ['Read  "unit A"', "again"], "", 'Read  "unit A" again'],
+  ["stdin", [], "Check the input.\nSecond line.", "Check the input.\nSecond line."],
+  ["mixed", ["Check these units."], "A\t4\nB\t7", "Check these units.\nA\t4\nB\t7"],
+] as const)("run %s --file preserves the input, attachment and file event in the attached Session", async (_, args, piped, expected) => {
   await scope(async ({ session, directory, provider }) => {
     const filename = "inspection.wav"
     await fs.writeFile(path.join(directory, filename), wav)
@@ -564,8 +569,7 @@ test("run --command --file preserves the attachment in the attached Session and 
         `--tsconfig-override=${path.resolve(import.meta.dir, "../../tsconfig.json")}`,
         path.resolve(import.meta.dir, "../../src/index.ts"),
         "run",
-        "--command",
-        "attachment-contract",
+        ...args,
         "--file",
         filename,
         "--attach",
@@ -582,7 +586,7 @@ test("run --command --file preserves the attachment in the attached Session and 
       {
         cwd: directory,
         env: currentTestChildEnvironment({ OPENCORVUS_RUN_STALL_TIMEOUT_MS: "12000" }),
-        stdin: "ignore",
+        stdin: piped ? new Blob([piped]) : "ignore",
         stdout: "pipe",
         stderr: "pipe",
       },
@@ -615,7 +619,11 @@ test("run --command --file preserves the attachment in the attached Session and 
         mime: "audio/wav",
       })
       expect(attachment?.part).toMatchObject({ url: stored.file.url })
-      expect(provider.promptRequests().at(-1)?.body).toMatchObject({ model: model.modelID, stream: true })
+      expect(stored.saved.parts).toContainEqual(expect.objectContaining({ type: "text", text: expected }))
+      const request = provider.promptRequests().at(-1)!.body as { messages: { role: string; content: unknown }[] }
+      expect(request).toMatchObject({ model: model.modelID, stream: true })
+      expect(request.messages.findLast(item => item.role === "user")?.content)
+        .toContainEqual({ type: "text", text: expected })
     } finally {
       clearTimeout(deadline)
       await server.stop(true)

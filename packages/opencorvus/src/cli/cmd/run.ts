@@ -324,9 +324,10 @@ export const RunCommand = cmd({
   handler: async (args) => {
     let sessionID: string | undefined
     try {
-      let message = [...args.message, ...(args["--"] || [])]
-        .map((arg) => (arg.includes(" ") ? `"${arg.replace(/"/g, '\\"')}"` : arg))
-        .join(" ")
+      const words = [...args.message, ...(args["--"] || [])]
+      const positional = args.command
+        ? words.map((arg) => (arg.includes(" ") ? `"${arg.replace(/"/g, '\\"')}"` : arg)).join(" ")
+        : words.join(" ")
 
       const directory = (() => {
         if (!args.dir) return undefined
@@ -360,7 +361,8 @@ export const RunCommand = cmd({
         }
       }
 
-      if (!process.stdin.isTTY) message += "\n" + (await Bun.stdin.text())
+      const piped = process.stdin.isTTY ? "" : await Bun.stdin.text()
+      const message = [positional, piped].filter(Boolean).join("\n")
 
       if (message.trim().length === 0 && !args.command) {
         throw new Error("You must provide a message or a command")
