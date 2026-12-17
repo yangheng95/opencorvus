@@ -311,7 +311,10 @@ describe("cross-process dispatch abandonment", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const fixtures = []
+        const fixtures: Array<{
+          reason: "error" | "aborted"
+          fixture: Awaited<ReturnType<typeof seedPeerOwnedDispatch>>
+        }> = []
         for (const reason of ["error", "aborted"] as const) {
           const fixture = await seedPeerOwnedDispatch(project.path)
           fixtures.push({ reason, fixture })
@@ -348,17 +351,22 @@ describe("cross-process dispatch abandonment", () => {
             taskID: fixture.taskID,
             dispatchID: fixture.dispatchID,
           })
+          const outcome = settlement?.payload.outcome
+          if (outcome?.kind !== "infrastructure_failure" || !outcome.infrastructure_error) {
+            throw new Error(`Expected a durable failure for ${fixture.dispatchID}`)
+          }
+          const sourceID = outcome.infrastructure_error.artifact_id
           const recoveryIngresses = Database.use((db) =>
             db
               .select({ sourceID: EngineTaskRootIngressTable.source_id })
               .from(EngineTaskRootIngressTable)
               .where(eq(EngineTaskRootIngressTable.task_id, fixture.taskID))
               .all()
-              .filter((row) => row.sourceID === settlement?.payload.outcome.infrastructure_error?.artifact_id),
+              .filter((row) => row.sourceID === sourceID),
           )
           expect({
             reason,
-            outcome: settlement?.payload.outcome,
+            outcome,
             settlementSessionID: settlement?.payload.session_id,
             settlementLineageID: settlement?.payload.dispatch_lineage_id,
             recoveryIngresses,
@@ -384,7 +392,7 @@ describe("cross-process dispatch abandonment", () => {
             },
             settlementSessionID: fixture.child.id,
             settlementLineageID: fixture.lineage.artifactID,
-            recoveryIngresses: [{ sourceID: expect.any(String) }],
+            recoveryIngresses: [{ sourceID }],
           })
         }
       },

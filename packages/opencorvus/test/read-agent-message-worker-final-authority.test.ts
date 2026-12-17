@@ -32,8 +32,8 @@ import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 afterEach(resetMemoryDatabase)
 
 // Real backend data primitives; no Provider, SDK model, native worker or UI qualification.
-for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "no_final"] as const) {
-  const reason = mode === "pending" || mode === "no_final" ? "completed" : mode
+for (const mode of ["coordinated", "completed", "corrected", "error", "aborted", "pending", "no_final"] as const) {
+  const reason = mode === "pending" || mode === "no_final" || mode === "corrected" ? "completed" : mode
   test(`qualifies actual ${mode} worker occurrence evidence`, async () => {
     await using project = await memoryDirectory()
     await using foreignProject = mode === "coordinated" ? await memoryDirectory() : null
@@ -205,10 +205,22 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
             ...item.message, time: { ...item.message.time, completed: Date.now() }, finish: "tool-calls",
           })
         }
-        const final = await Session.updateMessage({
+        const correction = mode === "corrected"
+          ? await Session.updateMessage({
+              ...otherInputFields, id: Identifier.ascending("message"), time: { created: Date.now() },
+            })
+          : undefined
+        if (correction) {
+          await Session.updatePart({
+            id: Identifier.ascending("part"), sessionID: worker.id, messageID: correction.id,
+            type: "text", text: "Include the source reviewed in the first step.",
+          })
+        }
+        const final = await Session.beginAssistantReply({
           id: Identifier.ascending("message"),
           sessionID: worker.id,
-          parentID: input.id,
+          parentID: correction?.id ?? input.id,
+          acceptedInputMessageIDs: correction ? [input.id, correction.id] : [input.id],
           role: "assistant",
           author: cap.identity.agentID,
           agent: cap.identity.agentID,
@@ -331,33 +343,17 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
           })
         }
         const full = await MessageStore.get({ sessionID: worker.id, messageID: final.id })
+        if (correction) expect(full.info).toMatchObject({
+          parentID: correction.id, acceptedInputMessageIDs: [input.id, correction.id],
+        })
         const event = ProtocolStore.latestSessionOccurrenceEvent(worker.id, "agent.execution.lifecycle", input.id)
         expect(event).toMatchObject({ taskID, sessionID: worker.id, payload: { inputMessageID: input.id, status } })
-        const capture = async (run: () => Promise<unknown>) => {
-          try {
-            return { kind: "read", value: await run() }
-          } catch (error) {
-            return {
-              kind: "error",
-              name: error instanceof Error ? error.name : "unknown",
-              message: error instanceof Error ? error.message : String(error),
-              typed: error instanceof TaskEvidenceSourceError,
-            }
-          }
-        }
-        const read = await capture(async () =>
-          JSON.parse(await readAgentMessages(taskID, { sources: [{ kind: "dispatch_result", message_id: final.id }] })),
-        )
-        const quotes = await capture(() =>
-          projectSelectedDispatchReportQuotes(taskID, [
-            { source: "session_message", session_id: worker.id, message_id: final.id },
-          ]),
-        )
+        const sources = [{ kind: "dispatch_result", message_id: final.id }]
+        const report = readAgentMessages(taskID, { sources })
         if (mode === "pending" || mode === "no_final") {
-          expect(read).toMatchObject({
-            kind: "error",
-            name: "TaskEvidenceSourceError",
-            typed: true,
+          await expect(report).rejects.toBeInstanceOf(TaskEvidenceSourceError)
+          await expect(report).rejects.toMatchObject({
+            code: "TASK_EVIDENCE_SOURCE_INVALID",
             message: `Message ${final.id} is not a physically settled worker final for Task ${taskID}`,
           })
           expect(status).toMatchObject(
@@ -367,29 +363,21 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
         }
         expect(status).toMatchObject({ type: "terminal", reason, final_message_id: final.id })
         expect(full.parts.map((item) => item.id)).toEqual(partIDs)
-        expect(read).toMatchObject({
-          kind: "read",
-          value: {
-            messages: [
-              {
-                message_id: final.id,
-                session_id: worker.id,
-                author: cap.identity.agentID,
-                text: [body],
-                ...(mode === "coordinated" ? { tool_facts: toolFacts } : {}),
-              },
-            ],
-          },
-        })
-        expect(quotes).toMatchObject({
-          kind: "read",
-          value: { reports: [{ message_id: final.id, session_id: worker.id, text: { content: body } }] },
-        })
-        if (read.kind !== "read") throw new Error("Expected qualified occurrence reader")
-        expect(read.value.causal_part_reference_index.refs.map((part: { part_id: string }) => part.part_id)).toEqual([
+        const read = JSON.parse(await report)
+        expect(read.messages).toMatchObject([{
+          message_id: final.id,
+          session_id: worker.id,
+          author: cap.identity.agentID,
+          text: [body],
+          ...(mode === "coordinated" ? { tool_facts: toolFacts } : {}),
+        }])
+        const quotes = await projectSelectedDispatchReportQuotes(taskID, [
+          { source: "session_message", session_id: worker.id, message_id: final.id },
+        ])
+        expect(quotes?.reports).toMatchObject([{ message_id: final.id, session_id: worker.id, text: { content: body } }])
+        expect(read.causal_part_reference_index.refs.map((part: { part_id: string }) => part.part_id)).toEqual([
           earlier.part.id, earlierTool.id, textOnly.part.id, ...partIDs,
         ])
-        const sources = [{ kind: "dispatch_result", message_id: final.id }]
         const firstText = JSON.parse(await readAgentMessages(taskID, { sources, evidence_reads: [{
           message_id: earlier.message.id, part_id: earlier.part.id, field: "text", limit: 8000,
         }] })).evidence_reads[0]
@@ -398,10 +386,10 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
           total_chars: earlierBody.length, offset: 0, end: page.length, next_offset: page.length,
           content: page,
         })
-        expect(read.value.causal_part_reference_index.refs[0]).toMatchObject({
+        expect(read.causal_part_reference_index.refs[0]).toMatchObject({
           part_id: earlier.part.id, text_preview: reference, text_preview_truncated: true,
         })
-        expect(read.value.causal_part_message_inventory[0].part_facts[0]).toMatchObject({
+        expect(read.causal_part_message_inventory[0].part_facts[0]).toMatchObject({
           part_id: earlier.part.id, text_preview: preview, text_preview_truncated: true,
         })
         const remaining = JSON.parse(await readAgentMessages(taskID, { sources, mode: "reads_only", evidence_reads: [
@@ -422,7 +410,7 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
             })
         }
         const { orderKey: inputOrderKey, ...inputFields } = input
-        const { orderKey: finalOrderKey, ...finalFields } = final
+        const { orderKey: finalOrderKey, acceptedInputMessageIDs, ...finalFields } = final
         const wrongInput = await Session.updateMessage({
           ...inputFields,
           id: Identifier.ascending("message"),
@@ -656,13 +644,10 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
                   timeCreated: foreignNow,
                 }),
               })
-              const foreignRead = await capture(() =>
-                readAgentMessages(foreignTaskID, { sources: [{ kind: "dispatch_result", message_id: final.id }] }),
-              )
-              expect(foreignRead).toMatchObject({
-                kind: "error",
-                name: "TaskEvidenceSourceError",
-                typed: true,
+              const foreignRead = readAgentMessages(foreignTaskID, { sources })
+              await expect(foreignRead).rejects.toBeInstanceOf(TaskEvidenceSourceError)
+              await expect(foreignRead).rejects.toMatchObject({
+                code: "TASK_EVIDENCE_SOURCE_INVALID",
                 message: `Message ${final.id} is not a physically settled worker final for Task ${foreignTaskID}`,
               })
             },

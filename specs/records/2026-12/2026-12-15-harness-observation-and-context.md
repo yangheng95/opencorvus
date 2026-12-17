@@ -1384,3 +1384,18 @@
 
 - 修后 delegate-agent 全文件 10 项 39 断言。父级取消的原因对象保持原身份，终态带原始输入、已写入的助手编号和取消原因，重开可复读。启动撤销、停止与新一轮接手 4 项 27 断言，真实受控流式子代理纠正、取消、重开及分叉 5 项 58 断言，使命在提交后抢先关闭 1 项 1 断言，总线跨代回执 2 项 8 断言，任务跨进程无回复和停止投递 2 项 7 断言。共 24 项 140 断言。两个文件类型、架构索引和范围差异通过。
 - 共享工作区两次文档与路由检查在 chat/session.ts 的 SessionApi.Info 初始化失败。按静态导入追到 session/index → memory/project-memory → 尚未跟踪的 memory/rollout-summary → session/llm → session/index，后者经提示组装、使命与消息桥又到 chat/session。项目执行入口自身无静态回环。保留并行改动。手工准备临时检查目录的命令被策略拒绝，未执行。改用仓库已有的模块检查器核实提交，再在共享工作区重跑原验收。
+
+- 第 113 轮提交 2c5d78b71 后，正式模块检查通过 1236 个模块、6860 条运行时依赖、11 项独立加载。并行记忆改动移走顶层推理依赖后，原 docs:check 390 项及 api:routes-check 的 6 条规则和 37 个文件均通过。重拉合并、复审 5 笔待推后发起普通推送。
+
+## 第 114 轮　多输入工作者报告的证据归属
+
+### Recall
+
+- 承接总 Recall 和第 113 轮，按实际执行和持久回执继续。复读 02-data、03-control、04-extensions 的 read_agent_message 契约、task-control-plane、既有输入接收与消息读取记录。全仓查 findTaskWorkerFinalMessageAuthority、readTaskWorkerTerminalOccurrence、requireTerminalLifecycleFinalMessageAuthority、readAgentMessages、projectSelectedDispatchReportQuotes、Message.acceptsInputMessage、工作者运行器、Session.beginAssistantReply、跨进程派发、工作者报告与证据回归。无委托。
+- 助手的 parentID 必须是实际接收批次的尾输入。恢复在成功与错误路径都校验整批接收关系。报告及引用却只按尾输入查工作者描述，前序工具清单只比较两个 parentID。若最后一步还接收了补充输入，可能出现已结算的真实报告无法读取、引文丢失或早期工具不可见。旧测试最终回复只接收一个输入。跨进程无回复的原测试两项七断言通过，类型检查发现空列表误推断为 never 造成 21 条派生诊断。
+- 先用正式任务、工作者派发和真实批次提交核对持久终态、显式引用、清单和按需读取。若证实，按物理终态命名的准确输入查找唯一描述，通过同一个接收关系筛选成员。保留任务、项目、会话、派发、描述符、角色和消息身份审查，无法唯一归属时拒绝猜测。复核同会话不同输入、协调再派发、错误、取消、重开、根工具边界、并行与多项目隔离。补齐跨进程回归的实际类型。无模型决策、工具授权面、界面或存储格式变化。
+
+- sfGDGz 以 Session.beginAssistantReply 提交两条真实输入，末条是补充要求。库中保存完整接收批次、回答部件和准确的完成终态，任务 tsk_g00Ve1x0mw00KtYptxX2 读取 msg_g0Ve1x1FW00PPx9ED5CU 却报 TaskEvidenceSourceError。使用现有 assistantAcceptsInputSql 关联对应描述，历史筛选用 Message.acceptsInputMessage。根来源由 originEvidence 及 assistantActionFactScopeInTransaction 验证消息和会话。工作者沿用 readTaskWorkerTerminalOccurrence 的输入身份和最终编号、sessionLineageIdentity 与 taskIDForLineage 的项目及最近任务，去掉两次重查会话链和重复装配的归属。多份描述仍按歧义拒绝。
+
+- 修后真实工作者报告 7 项 97 断言，包括原接收和补充输入引用、完整与按需读取、协调后二次派发、错误、中止、未完成、不同项目。使命读取子任务与根来源 1 项 49 断言。跨进程派发 3 项 10 断言与证据分块 5 项 30 断言。合计 16 项 186 断言。移除读取结果的重复捕获封装后 wKZvQX 暴露另一个跨项目引用，改为直接核对类型和错误码，整组复跑通过。补全跨进程类型后显出一处未区分结果种类的诊断，按真实失败类型取已提交的产物编号，核对相同编号的唯一交付。四文件零诊断，文档、架构、路由、范围差异通过。生产净减 29 行。
+- 第 113 轮推送在并行记忆变更的类型检查中止。定位到未跟踪的 rollout-summary.ts 读取已替换的工具错误字段，以及 tool/memory.ts 的后台回调返回值等，未覆盖并行改动。后续重跑原检查。复审发现多份同一工作者的报告会重复重建整个会话，且事实核查入口仍只取尾输入，继续分别核实。

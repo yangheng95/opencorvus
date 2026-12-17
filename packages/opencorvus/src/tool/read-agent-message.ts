@@ -9,7 +9,7 @@ import type { EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import { ProviderError } from "@/provider/error"
 import { Session } from "@/session"
 import { authoritativeToolOutput, type CompletedToolPart } from "@/session/tool-output-authority"
-import type { Message } from "@/session/message"
+import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 import type { JSONSchema7 } from "@ai-sdk/provider"
@@ -93,15 +93,6 @@ function originEvidence(taskID: string, dispatchID: string, requested?: string[]
       .all()
     return { origin, boundary, partIDs: new Set(parts.map((part) => part.partID)) }
   })
-}
-
-function validateSource(taskID: string, source: EvidenceSource, requested?: string[]) {
-  if (source.kind === "dispatch_origin") return originEvidence(taskID, source.dispatch_id, requested)
-  if (!findTaskWorkerFinalMessageAuthority({ taskID, messageID: source.message_id })) {
-    throw new TaskEvidenceSourceError(
-      `Message ${source.message_id} is not a physically settled worker final for Task ${taskID}`,
-    )
-  }
 }
 
 const EvidenceRead = z
@@ -282,13 +273,25 @@ export const ReadAgentMessageTestHooks = Object.freeze({
 })
 
 function selectTaskEvidenceSource(taskID: string, source: EvidenceSource, requested?: string[]) {
-  const origin = validateSource(taskID, source, requested)
-  const message_id = source.kind === "dispatch_result" ? source.message_id : origin!.origin.orchestrator_message_id
-  const session_id = Session.messageOccurrenceSessionID(message_id)
-  if (!session_id || taskIDForSession(session_id) !== taskID) {
-    throw new TaskEvidenceSourceError(`Message ${message_id} does not belong to Task ${taskID}`)
+  if (source.kind === "dispatch_origin") {
+    const origin = originEvidence(taskID, source.dispatch_id, requested)
+    return {
+      source, origin,
+      session_id: origin.origin.orchestrator_session_id,
+      message_id: origin.origin.orchestrator_message_id,
+    }
   }
-  return { source, origin, session_id, message_id }
+  const occurrence = findTaskWorkerFinalMessageAuthority({ taskID, messageID: source.message_id })
+  if (!occurrence) {
+    throw new TaskEvidenceSourceError(
+      `Message ${source.message_id} is not a physically settled worker final for Task ${taskID}`,
+    )
+  }
+  return {
+    source, inputMessageID: occurrence.inputMessageID,
+    session_id: occurrence.descriptor.sessionID,
+    message_id: source.message_id,
+  }
 }
 
 /** Project only caller-selected settled reports into the existing visible Turn. */
@@ -516,7 +519,7 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
         (candidate, index) =>
           index <= last &&
           candidate.info.role === "assistant" &&
-          (origin || candidate.info.parentID === info.parentID),
+          (origin || Message.acceptsInputMessage(candidate.info, selection.inputMessageID)),
       )
       .map((candidate) => ({
         ...candidate,
@@ -688,7 +691,7 @@ export function createReadAgentMessageTool(input: { taskID: string }) {
       const parsed = ReadAgentMessageInputSchema.safeParse(value)
       if (!parsed.success) return { success: false, error: parsed.error }
       try {
-        for (const source of parsed.data.sources) validateSource(input.taskID, source, [])
+        for (const source of parsed.data.sources) selectTaskEvidenceSource(input.taskID, source, [])
         for (const cursor of parsed.data.inventory_before ?? []) {
           if (!parsed.data.sources.some((source) => sourceKey(source) === sourceKey(cursor.source))) {
             throw new TaskEvidenceSourceError(

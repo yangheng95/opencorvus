@@ -3,12 +3,13 @@ import {
   workerTurnDescriptorInfoFromRow,
 } from "@/agent/worker-turn-descriptor-facts"
 import { ProtocolStore } from "@/protocol/store"
+import { assistantAcceptsInputSql } from "@/session/completed-reply"
 import { MessageTable, SessionTable, WorkerTurnDescriptorTable } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
 import { Database, and, eq, sql } from "@/storage/db"
 import { EngineArtifactTable, EngineTaskTable } from "./engine.sql"
 import { findDispatchLineageByDispatchIDInTransaction } from "./dispatch-lineage-facts"
-import { sessionLineageIdentity } from "./task-session-lineage"
+import { sessionLineageIdentity, taskIDForLineage } from "./task-session-lineage"
 import { parseDispatchSettlementPayload } from "./dispatch-settlement"
 
 /** Read the existing ingress validator's exact accepted input occurrence. */
@@ -137,77 +138,44 @@ export function readSettledTaskWorkerLifecycleInTransaction(
 /** One reader/quotation authority, scoped before inspecting an occurrence's facts. */
 export function findTaskWorkerFinalMessageAuthority(input: { taskID: string; messageID: string }) {
   return Database.use((db) => {
-    const message = db
-      .select({ sessionID: MessageTable.session_id, data: MessageTable.data })
-      .from(MessageTable)
-      .where(eq(MessageTable.id, input.messageID))
-      .get()
-    if (!message || message.data.role !== "assistant") return undefined
-    const parentID =
-      "parentID" in message.data && typeof message.data.parentID === "string" ? message.data.parentID : undefined
-    if (!parentID) return undefined
+    // The parent is the tail of the accepted batch. A later correction
+    // can own that position while the dispatch still owns the report.
     const rows = db
-      .select()
-      .from(WorkerTurnDescriptorTable)
-      .where(
-        and(
-          eq(WorkerTurnDescriptorTable.task_id, input.taskID),
-          eq(WorkerTurnDescriptorTable.session_id, message.sessionID),
-          sql`json_extract(${WorkerTurnDescriptorTable.payload}, '$.messageAuthority.user_message_id') = ${parentID}`,
-        ),
-      )
+      .select({ descriptor: WorkerTurnDescriptorTable, agent: sql<string>`json_extract(${MessageTable.data}, '$.agent')` })
+      .from(MessageTable)
+      .innerJoin(WorkerTurnDescriptorTable, and(
+        eq(WorkerTurnDescriptorTable.session_id, MessageTable.session_id),
+        eq(WorkerTurnDescriptorTable.task_id, input.taskID),
+        assistantAcceptsInputSql({
+          data: sql`${MessageTable.data}`,
+          userMessageID: sql`json_extract(${WorkerTurnDescriptorTable.payload}, '$.messageAuthority.user_message_id')`,
+        }),
+      ))
+      .where(eq(MessageTable.id, input.messageID))
+      .limit(2)
       .all()
     if (rows.length > 1)
       throw new Error(`Worker final Message ${input.messageID} has multiple accepted input descriptors`)
-    if (rows.length !== 1) return undefined
-    const descriptor = workerTurnDescriptorInfoFromRow(rows[0]!)
+    const row = rows[0]
+    if (!row) return undefined
+    const descriptor = workerTurnDescriptorInfoFromRow(row.descriptor)
     const dispatchID = descriptor.payload.dispatchTurn?.current_dispatch_id
-    if (!dispatchID) return undefined
-    const occurrence = readTaskWorkerTerminalOccurrence({
-      taskID: input.taskID,
-      sessionID: message.sessionID,
-      dispatchID,
-    })
+    const ancestry = sessionLineageIdentity(descriptor.sessionID)
+    if (
+      !dispatchID ||
+      !ancestry ||
+      row.descriptor.project_id !== ancestry.projectID ||
+      taskIDForLineage(ancestry) !== input.taskID ||
+      descriptor.payload.lifecycle.taskID !== input.taskID ||
+      row.agent !== descriptor.payload.identity.agentID
+    ) return undefined
+    const occurrence = readTaskWorkerTerminalOccurrence({ taskID: input.taskID, sessionID: descriptor.sessionID, dispatchID })
     if (
       occurrence.kind !== "terminal" ||
       occurrence.descriptor.id !== descriptor.id ||
-      occurrence.inputMessageID !== parentID ||
+      occurrence.lineage.payload.target_agent_id !== row.agent ||
       occurrence.status.final_message_id !== input.messageID
-    )
-      return undefined
-    const task = db
-      .select({ projectID: EngineTaskTable.project_id, rootSessionID: EngineTaskTable.session_id })
-      .from(EngineTaskTable)
-      .where(eq(EngineTaskTable.id, input.taskID))
-      .get()
-    const session = db
-      .select({ projectID: SessionTable.project_id })
-      .from(SessionTable)
-      .where(eq(SessionTable.id, message.sessionID))
-      .get()
-    const ancestry = sessionLineageIdentity(message.sessionID)
-    const accepted = db
-      .select({ sessionID: MessageTable.session_id, data: MessageTable.data })
-      .from(MessageTable)
-      .where(eq(MessageTable.id, occurrence.inputMessageID))
-      .get()
-    if (
-      !task ||
-      !session ||
-      task.projectID !== session.projectID ||
-      rows[0]!.project_id !== task.projectID ||
-      !ancestry ||
-      ancestry.projectID !== task.projectID ||
-      !task.rootSessionID ||
-      !ancestry.sessionIDs.includes(task.rootSessionID) ||
-      descriptor.payload.lifecycle.taskID !== input.taskID ||
-      descriptor.payload.identity.agentID !== occurrence.lineage.payload.target_agent_id ||
-      message.data.agent !== descriptor.payload.identity.agentID ||
-      !accepted ||
-      accepted.sessionID !== message.sessionID ||
-      accepted.data.role !== "user"
-    )
-      return undefined
+    ) return undefined
     return occurrence
   })
 }
