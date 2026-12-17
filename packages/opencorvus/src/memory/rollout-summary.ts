@@ -9,7 +9,7 @@ import { MessageStore } from "@/session/message-store"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
 import { MessageTable, SessionPromptOwnerTable } from "@/session/session.sql"
-import { Database, and, asc, desc, eq, gt, or, sql, type SQLWrapper } from "@/storage/db"
+import { Database, and, asc, desc, eq, gt, or, sql, type SQL, type SQLWrapper } from "@/storage/db"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Log } from "@/util/log"
 import { mapBounded } from "@/util/queue"
@@ -444,35 +444,71 @@ export namespace SessionRolloutMemory {
     )
   }
 
+  function clearReadySummaries(
+    db: Database.TxOrDb,
+    projectID: string,
+    ids: string[],
+    now: number,
+    sourceUpdatedAt?: SQL,
+  ) {
+    const table = MemoryRolloutSummaryTable
+    const targets = sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`
+    db.update(table)
+      .set({
+        source_updated_at: sourceUpdatedAt,
+        slug: "",
+        title: "",
+        outcome: "",
+        handoff_summary: "",
+        rollout_summary: "",
+        keywords: [],
+        pointers: [],
+        global_preference_signals: [],
+        token_count: 0,
+        extraction_status: "noop",
+        last_error: null,
+        retry_after: null,
+        lease_id: null,
+        lease_expires_at: null,
+        usage_count: 0,
+        last_used_at: null,
+        time_updated: now,
+      })
+      .where(and(eq(table.project_id, projectID), eq(table.extraction_status, "ready"), sql`${table.session_id} IN ${targets}`))
+      .run()
+    db.run(sql`DELETE FROM memory_rollout_fts WHERE project_id = ${projectID} AND session_id IN ${targets}`)
+  }
+
   export function pruneStaleInTransaction(
     db: Database.TxOrDb,
-    input: { projectID: string; maxUnusedDays?: number; now?: number },
+    input: { projectID: string; maxUnusedDays?: number; maxRolloutAgeDays?: number; now?: number },
   ): string[] {
     const now = input.now ?? Date.now()
-    const maxUnusedDays = input.maxUnusedDays ?? DEFAULT_MAX_UNUSED_DAYS
-    const cutoff = now - maxUnusedDays * 86_400_000
-    const stale = db.all<{ session_id: string }>(sql`
-      SELECT session_id
+    const cutoff = now - (input.maxUnusedDays ?? DEFAULT_MAX_UNUSED_DAYS) * 86_400_000
+    const oldestEligible = now - (input.maxRolloutAgeDays ?? DEFAULT_MAX_ROLLOUT_AGE_DAYS) * 86_400_000
+    const stale = db.all<{ session_id: string; source_updated_at: number }>(sql`
+      SELECT session_id, source_updated_at
       FROM memory_rollout_summary
       WHERE project_id = ${input.projectID}
         AND (lease_expires_at IS NULL OR lease_expires_at <= ${now})
+        AND (retry_after IS NULL OR retry_after <= ${now})
         AND COALESCE(last_used_at, time_updated) < ${cutoff}
-        AND (extraction_status = 'ready' OR source_updated_at < ${cutoff})
+        AND (extraction_status = 'ready' OR source_updated_at < ${Math.min(cutoff, oldestEligible)})
     `)
-    if (stale.length === 0) return []
-    const ids = stale.map((row) => row.session_id)
-    for (const sessionID of ids) {
-      db.delete(MemoryRolloutSummaryTable)
-        .where(
-          and(
-            eq(MemoryRolloutSummaryTable.session_id, sessionID),
-            eq(MemoryRolloutSummaryTable.project_id, input.projectID),
-          ),
-        )
-        .run()
-      db.run(sql`DELETE FROM memory_rollout_fts WHERE session_id = ${sessionID}`)
+    // Keep the processed boundary while discovery could still pick the same
+    // messages. Physical deletion also clears the index through its trigger.
+    const clear: string[] = []
+    const drop: string[] = []
+    for (const row of stale) {
+      if (row.source_updated_at >= oldestEligible) clear.push(row.session_id)
+      else drop.push(row.session_id)
     }
-    return ids
+    if (clear.length) clearReadySummaries(db, input.projectID, clear, now)
+    if (drop.length) db.run(sql`
+      DELETE FROM memory_rollout_summary WHERE project_id = ${input.projectID}
+        AND session_id IN (SELECT value FROM json_each(${JSON.stringify(drop)}))
+    `)
+    return stale.map(row => row.session_id)
   }
 
   export function selectForConsolidationInTransaction(
@@ -729,30 +765,8 @@ export namespace SessionRolloutMemory {
       if (!existing) return null
       // Forget through the messages present at deletion, including those a
       // refresh is still processing. A later turn can start a new extraction.
-      db.update(table)
-        .set({
-          source_updated_at: sql`MAX(${table.source_updated_at}, COALESCE(${latestMessageActivity(cleanedID)}, 0))`,
-          slug: "",
-          title: "",
-          outcome: "",
-          handoff_summary: "",
-          rollout_summary: "",
-          keywords: [],
-          pointers: [],
-          global_preference_signals: [],
-          token_count: 0,
-          extraction_status: "noop",
-          last_error: null,
-          retry_after: null,
-          lease_id: null,
-          lease_expires_at: null,
-          usage_count: 0,
-          last_used_at: null,
-          time_updated: Date.now(),
-        })
-        .where(target)
-        .run()
-      db.run(sql`DELETE FROM memory_rollout_fts WHERE session_id = ${cleanedID}`)
+      clearReadySummaries(db, projectID, [cleanedID], Date.now(),
+        sql`MAX(${table.source_updated_at}, COALESCE(${latestMessageActivity(cleanedID)}, 0))`)
       return toListItem(toRecord(existing))
     })
   }
@@ -1130,10 +1144,12 @@ export namespace SessionRolloutMemory {
       return { claimed: 0, ready: 0, noop: 0, failed: 0, pruned: 0, hasGlobalSignals: false }
     }
     const now = Date.now()
+    const maxRolloutAgeDays = memCfg?.max_rollout_age_days ?? DEFAULT_MAX_ROLLOUT_AGE_DAYS
     const prunedIDs = Database.immediateTransaction((db) =>
       pruneStaleInTransaction(db, {
         projectID,
-        maxUnusedDays: memCfg?.max_unused_days ?? DEFAULT_MAX_UNUSED_DAYS,
+        maxUnusedDays: memCfg?.max_unused_days,
+        maxRolloutAgeDays,
         now,
       }),
     )
@@ -1143,7 +1159,7 @@ export namespace SessionRolloutMemory {
       sessionID: input?.sessionID,
       excludeSessionID: input?.excludeSessionID,
       minIdleMs: input?.minIdleMs ?? memCfg?.rollout_idle_ms ?? 15_000,
-      maxRolloutAgeDays: memCfg?.max_rollout_age_days ?? DEFAULT_MAX_ROLLOUT_AGE_DAYS,
+      maxRolloutAgeDays,
       maxClaimed: input?.maxClaimed ?? 4,
     }
     const candidates = findEligibleSessions(scope, now)

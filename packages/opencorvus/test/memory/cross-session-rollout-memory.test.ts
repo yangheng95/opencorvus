@@ -28,7 +28,7 @@ import { MessageTable } from "../../src/session/session.sql"
 import { SessionInboxRunner } from "../../src/session/inbox-runner"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import type { Message } from "../../src/session/message"
-import { Database, eq } from "../../src/storage/db"
+import { Database, eq, sql } from "../../src/storage/db"
 import { SCHEMA_DDL } from "../../src/storage/ddl"
 import { reconcileDerivedIndexesInTransaction } from "../../src/storage/derived-index"
 import { DATABASE_MIGRATIONS } from "../../src/storage/migrations"
@@ -533,6 +533,78 @@ describe("Codex V2 progressive cross-session memory", () => {
       await provider.server.stop(true)
     }
   }, 90_000)
+
+  test("decay keeps the last processed turn eligible only for genuinely newer evidence", async () => {
+    await using project = await memoryProject()
+    const provider = startControlledStreamingProvider({ memoryReply: () => JSON.stringify({
+      title: "Handoff", slug: "review", outcome: "completed", handoffSummary: "Review done", rolloutSummary: "Evidence",
+    }) })
+    try {
+      await configurePermissionProject(project.path, { providerID: "rollout-decay", modelID: "session-prompt-owner-model" }, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const sessionID = await reviewSession("assistant")
+          const run = () => SessionRolloutMemory.extractEligibleForProject({ minIdleMs: 0 })
+          expect(await run()).toMatchObject({ ready: 1 })
+          const table = MemoryRolloutSummaryTable
+          const source = Database.immediateTransaction(db => db.update(table)
+            .set({ last_used_at: Date.now() - 40 * 86_400_000 }).where(eq(table.session_id, sessionID))
+            .returning({ time: table.source_updated_at }).get()!)
+          const decay = await run()
+          await Database.awaitEffectIdle(10_000)
+          Database.close()
+          const cleared = Database.use(db => db.select().from(table).where(eq(table.session_id, sessionID)).get())
+          await appendReview(sessionID)
+          const next = await run()
+          expect({ decay, cleared, next, requests: provider.requests.length }).toMatchObject({
+            decay: { pruned: 1, claimed: 0 },
+            cleared: { extraction_status: "noop", source_updated_at: source.time, usage_count: 0 },
+            next: { claimed: 1, ready: 1 },
+            requests: 2,
+          })
+        },
+      })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
+  test("retention prunes an indexed batch and keeps recent progress through the extraction window", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const projectID = Instance.project.id
+        const now = Date.now()
+        const day = 86_400_000
+        const obsolete: string[] = []
+        for (let i = 0; i < 8; i++) {
+          const source = await Session.create({ kind: "assistant", title: "Archived review" })
+          persistReview(source, i, now - 20 * day)
+          obsolete.push(source.id)
+        }
+        const recent = await Session.create({ kind: "assistant", title: "Recent review" })
+        persistReview(recent, 3, now - 2 * day)
+        SessionRolloutMemory.remove(projectID, recent.id)
+        const table = MemoryRolloutSummaryTable
+        Database.immediateTransaction(db => db.update(table).set({ time_updated: now - 2 * day })
+          .where(eq(table.project_id, projectID)).run())
+        const live = await Session.create({ kind: "assistant", title: "Active review" })
+        persistReview(live)
+        const pruned = Database.immediateTransaction(db => {
+          using statements = spyOn(Database.Client().$client, "prepare")
+          const ids = SessionRolloutMemory.pruneStaleInTransaction(db, { projectID, now, maxUnusedDays: 1 })
+          return { ids: ids.sort(), count: statements.mock.calls.length }
+        })
+        const remaining = Database.use(db => db.select({ id: table.session_id }).from(table).all())
+        const indexed = Database.use(db => db.all<{ id: string }>(sql`SELECT session_id AS id FROM memory_rollout_fts`))
+        expect({ pruned, remaining: remaining.map(r => r.id).sort(), indexed }).toEqual({
+          pruned: { ids: obsolete.sort(), count: 2 }, remaining: [recent.id, live.id].sort(), indexed: [{ id: live.id }],
+        })
+      },
+    })
+  })
 
   test("reads a full page of ranked handoffs and indexed evidence in one statement", async () => {
     await using project = await memoryProject()
