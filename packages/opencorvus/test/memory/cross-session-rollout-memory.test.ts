@@ -11,7 +11,7 @@ import { LLMActivityAbortedError } from "../../src/llm/activity"
 import { CrossSessionMemoryCoordinator } from "../../src/memory/cross-session-coordinator"
 import { GLOBAL_CONSOLIDATION_PROMPT, GlobalUserMemory } from "../../src/memory/global-user-memory"
 import { MemoryInjection } from "../../src/memory/injection"
-import { MemoryRolloutSummaryTable } from "../../src/memory/memory.sql"
+import { GlobalUserMemoryNoteTable, MemoryRolloutSummaryTable } from "../../src/memory/memory.sql"
 import { ProjectMemory } from "../../src/memory/project-memory"
 import {
   STAGE_ONE_SYSTEM_PROMPT,
@@ -19,6 +19,7 @@ import {
   serializeTieredSessionRollout,
 } from "../../src/memory/rollout-summary"
 import { Instance } from "../../src/project/instance"
+import { ProtocolEventTable } from "../../src/protocol/protocol.sql"
 import { Provider } from "../../src/provider/provider"
 import type { Provider as ProviderType } from "../../src/provider/provider"
 import { Server } from "../../src/server/server"
@@ -705,6 +706,69 @@ describe("Codex V2 progressive cross-session memory", () => {
           expect(snapshot()).toMatchObject({
             consolidatedRollouts: [{ sessionID }],
             notice: { status: "evidence_too_large", message: expect.stringContaining("session rollout index") },
+          })
+        },
+      })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
+  test("global notes retain every pending source and show the latest hundred in stable order", () => {
+    const entries = Array.from({ length: 104 }, (_, i) => ({
+      id: `mem_${String(i).padStart(3, "0")}`, content: `Preference ${i}`, time_created: 1000 + Math.floor(i / 2),
+    }))
+    Database.immediateTransaction(db => db.insert(GlobalUserMemoryNoteTable).values(entries.toReversed()).run())
+    const view = GlobalUserMemory.read()
+    expect(view.pendingChanges).toBe(104)
+    expect(view.notes.map(item => item.content)).toEqual(entries.slice(4).toReversed().map(item => item.content))
+  })
+
+  test("global preference selection ranks live signals before applying the source limit", async () => {
+    await using project = await memoryProject()
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, { providerID: "global-selection", modelID: "session-prompt-owner-model" }, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const live = await Session.create({ kind: "assistant", title: "Live preference" })
+          const deleted = await Session.create({ kind: "assistant", title: "Retired preference" })
+          persistReview(live, 1)
+          persistReview(deleted, 200)
+          Database.immediateTransaction(db => {
+            const table = MemoryRolloutSummaryTable
+            for (const [session, signal] of [[live, "Use short summaries"], [deleted, "Use long summaries"]] as const) {
+              db.update(table).set({ global_preference_signals: [signal] }).where(eq(table.session_id, session.id)).run()
+            }
+            db.insert(ProtocolEventTable).values({
+              id: Identifier.ascending("protocol_event"), kind: "event", type: "session.deleted",
+              aggregate_type: "session", aggregate_id: deleted.id, source: "session.delete",
+              seq: 1, emitted_at: Date.now(), payload: { cleanupOperationID: crypto.randomUUID() },
+            }).run()
+            for (let i = 0; i < 96; i++) {
+              const session = Session.prepareRootNext({ kind: "assistant", directory: project.path, title: `Project only ${i}` })
+              Session.persistPreparedNextInTransaction(db, session)
+              persistReview(session, 2)
+            }
+          })
+          const note = GlobalUserMemory.addNote({ content: "Show examples" })
+          await Database.awaitEffectIdle(10_000)
+          Database.close()
+          const observed = (() => {
+            using prepared = spyOn(Database.Client().$client, "prepare")
+            const before = GlobalUserMemory.read()
+            return { pending: before.pendingChanges, note: before.notes[0]?.id, statements: prepared.mock.calls.length }
+          })()
+          await GlobalUserMemory.organize({ sessionID: live.id })
+          const request = provider.requests[0]!.body as { messages: { content: string }[] }
+          const active = request.messages.at(-1)!.content.split("ALL CURRENTLY ACTIVE SOURCES:\n").at(-1)
+          expect({ observed, active }).toEqual({
+            observed: { pending: 2, note: note.id, statements: 3 },
+            active: [
+              `- [note:${note.id}] Explicit user global note (${note.id}): Show examples`,
+              `- [rollout:${live.id}] Session rollout (prior-review): Use short summaries`,
+            ].join("\n"),
           })
         },
       })

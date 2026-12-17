@@ -9,7 +9,7 @@ import { ProjectTable } from "@/project/project.sql"
 import type { Provider } from "@/provider/provider"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { SessionTable } from "@/session/session.sql"
-import { Database, asc, desc, eq } from "@/storage/db"
+import { Database, and, asc, desc, eq, sql } from "@/storage/db"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
@@ -152,7 +152,7 @@ interface ActiveGlobalSource {
   sessionID?: string
 }
 
-function collectActiveGlobalSources(db: Database.TxOrDb): ActiveGlobalSource[] {
+function collectActiveGlobalSources(db: Database.TxOrDb) {
   const sources: ActiveGlobalSource[] = []
 
   const notes = db
@@ -174,11 +174,19 @@ function collectActiveGlobalSources(db: Database.TxOrDb): ActiveGlobalSource[] {
     })
   }
 
+  // Rank only live preference sources. A deletion receipt precedes physical
+  // cleanup, and project-only handoffs do not consume the global source limit.
+  const summary = MemoryRolloutSummaryTable
   const rollouts = db
-    .select()
-    .from(MemoryRolloutSummaryTable)
-    .where(eq(MemoryRolloutSummaryTable.extraction_status, "ready"))
-    .orderBy(desc(MemoryRolloutSummaryTable.usage_count), desc(MemoryRolloutSummaryTable.time_updated))
+    .select({ session_id: summary.session_id, slug: summary.slug, global_preference_signals: summary.global_preference_signals })
+    .from(summary)
+    .innerJoin(SessionTable, and(eq(SessionTable.id, summary.session_id), eq(SessionTable.project_id, summary.project_id)))
+    .where(and(
+      eq(summary.extraction_status, "ready"),
+      sql`json_array_length(${summary.global_preference_signals}) > 0`,
+      sessionNotDeletedSql(summary.session_id),
+    ))
+    .orderBy(desc(summary.usage_count), desc(summary.time_updated), asc(summary.session_id))
     .limit(96)
     .all()
 
@@ -186,12 +194,6 @@ function collectActiveGlobalSources(db: Database.TxOrDb): ActiveGlobalSource[] {
     const rawSignals = Array.isArray(row.global_preference_signals) ? row.global_preference_signals : []
     const signals = rawSignals.map((item) => sanitizeMemoryText(item).trim()).filter(Boolean)
     if (signals.length === 0) continue
-    const notDeleted = db
-      .select({ id: SessionTable.id })
-      .from(SessionTable)
-      .where(eq(SessionTable.id, row.session_id))
-      .get()
-    if (!notDeleted) continue
     const sourceKey = `rollout:${row.session_id}`
     sources.push({
       sourceKey,
@@ -202,7 +204,7 @@ function collectActiveGlobalSources(db: Database.TxOrDb): ActiveGlobalSource[] {
     })
   }
 
-  return sources
+  return { sources, notes }
 }
 
 function diffGlobalSources(
@@ -296,16 +298,11 @@ export namespace GlobalUserMemory {
   }
 
   export function read() {
-    return Database.use((db) => {
+    return Database.transaction((db) => {
       const envelope = readStoredEnvelope(db) ?? initialGlobalEnvelope(0)
-      const activeSources = collectActiveGlobalSources(db)
-      const diff = diffGlobalSources(envelope.consolidatedSources, activeSources)
-      const notes = db
-        .select()
-        .from(GlobalUserMemoryNoteTable)
-        .orderBy(desc(GlobalUserMemoryNoteTable.time_created), desc(GlobalUserMemoryNoteTable.id))
-        .limit(100)
-        .all()
+      const { sources, notes: entries } = collectActiveGlobalSources(db)
+      const diff = diffGlobalSources(envelope.consolidatedSources, sources)
+      const notes = entries.slice(-100).reverse()
         .map(
           (row): GlobalNoteRecord => ({
             id: row.id,
@@ -459,7 +456,7 @@ export namespace GlobalUserMemory {
 
     const { snapshot, sources, diff } = Database.transaction((db) => {
       const stored = readStoredEnvelope(db) ?? initialGlobalEnvelope()
-      const currentSources = collectActiveGlobalSources(db)
+      const { sources: currentSources } = collectActiveGlobalSources(db)
       return {
         snapshot: stored,
         sources: currentSources,
