@@ -1100,3 +1100,13 @@
 - dLyg8g 的正式首唤醒用例中，第一份准备好后被暂停，第二份同请求被接收。关闭事件 pev_g0Ve4lrqF00s1XLVfKar 后以新输入重开，放行第一份。重试返回带原操作与关闭编号的 409，迟到提交则为 500 UnknownError。该用例 dev.log 同时含 already belongs to closed 和 execution occurrence changed before operator wake commit。确认写事务已经取得 winningRequest 却仅按指纹判定，随后在新打开上报普通异常。复用 assertExactOperatorRequestOpen 处理原始终态和内容冲突。
 
 - 2026-12-18 复验同一迟到请求与再次重试返回完整相同的 409，操作编号和关闭编号均对应原轮次，持久化的用户文本只有首次和重开两项。mission-execution-wake-occurrence、server/mission-first-wake-replay、server/mission-dispatch-replay 6 项 56 断言加两个后端并发加入及输入漂移 1 项 1 断言。两个文件类型、范围差异、文档、架构、路由及租约通过。生产净减 15 行。继续沿第 94 轮从真实委派工具到调用方检查取消身份传递。
+
+## 第一百零五轮 Recall 与计划，2026-12-18 委派工具与会话协议的取消身份
+
+- 重读总 Recall、03-control 提交前取消、task-control-plane 与 server-runtime-readiness 的停止归属，延续第 94 轮真实子任务委派调查。核对 65d0bfc98、6da51ddd7、780d02001、02cd70768 和 243665075。对照 Codex 与 DeepSeek Harness 的工具执行和回传，独立修复 OpenCorvus，无委托、界面、演示、外部模型或凭据。
+- 全仓检索 Tool.define、asError、throwIfAborted、signal.reason、waitManagedSubagents、createToolWaitDeadline、dispatchPostToolFailureHook 及取消、超时、领取用例。模型的通用内置工具、脚本、恢复与直接工具调用共用定义包装，执行和内联附件异常经此处统一转 Error。原生扩展抛出普通值需要归一化，但若执行主动抛出调用方的取消对象，同一转换会把它变成普通失败。协议、子代理运行时和合并信号保留取消原因，失败钩子遇到中止按原值返回。主循环、编排和目标按信号身份识别取消。已有委派工具与协议对照只传过 Error，未覆盖普通对象。
+- 在正式委派工具和会话驱动上比较同一取消信号，真实运行两个子任务，核对已完成子任务的原始通知、领取、后续工作及恢复。区分父级取消、工具自身超时、参数失败和普通异常。若复现，仅让与已经中止的信号原因相同的拒绝原样传递，保留其他错误归一化和既有持久化、超时、权限、交付规则。不增加流程门或新取消协议。无表结构、界面、发布与角色工具面变更。
+
+- tARAfo 的正式检查器两项均复现。截止时间发布时父级中止、已交付子任务领取前撤回，两个对象都经 tool.ts:150 变为 Tool delegate_agent failed 和序列化的请求内容。第二项在原始通知、后续交付和领取均确认后才报告身份差异。执行信号与工具自有超时由 AbortSignal.any 合并，保留严格同一原因即可，不能仅凭已经停止就吞掉并发的真实工具故障。
+
+- 修后委派、真实流式交接和参数契约 9 项 65 断言通过。父级普通对象按身份拒绝与工具超时的 TimeoutError 分开验证，领取对应原通知，后续轮次和重开均完成。两个文件类型、文档、架构、路由、租约及差异通过。复审发现工具批处理已有组合信号，调度时却重新枚举外部停止与空闲超时，可能漏掉会话直接撤销监视器。下一轮从主循环验完整返回和后续准入。

@@ -143,10 +143,9 @@ export namespace Tool {
               value: await execute(parsed, ctx),
             })
           } catch (e) {
-            // Ensure thrown value is always a proper Error object.
-            // Some native addons throw non-Error values which causes
-            // "TypeError: First argument must be an Error object" in Bun/Node.
-            if (e instanceof Error) throw e
+            // Preserve the caller's exact cancellation. Only normalize other
+            // non-Error throws from tools and native addons.
+            if (e instanceof Error || (ctx.abort.aborted && Object.is(e, ctx.abort.reason))) throw e
             throw new Error(`Tool ${id} failed: ${asError(e).message}`)
           }
           // Producer-owned pages keep their own cursor. A script consumes the

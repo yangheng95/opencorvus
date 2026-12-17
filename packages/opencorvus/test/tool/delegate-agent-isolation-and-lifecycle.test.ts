@@ -727,6 +727,12 @@ test("a delegate wait that expired during publication leaves the persisted run a
     const reason = await expired.catch(error => error)
     expect(reason).toMatchObject({ name: "TimeoutError" })
     expect(reason).toBe(deadline.timeoutReason)
+    const controller = new AbortController()
+    const stopped = Object.freeze({ request: "withdraw during deadline publication" })
+    await expect(tool.execute(params, {
+      ...ctx, abort: controller.signal,
+      extra: { ...ctx.extra, toolExecutionDeadlineObserver: async () => controller.abort(stopped) },
+    })).rejects.toBe(stopped)
     const fresh = await tool.execute(params, context())
     expect(JSON.parse(fresh.output)).toMatchObject({
       kind: "wait_settled", all_settled: true, timed_out: false,
@@ -823,15 +829,13 @@ test("cancelling concurrent batch waits delivers the completed child's original 
         delegate.execute({ action: "wait", session_id: hotel, session_ids: [train], wait_ms: 0 }, context()),
         port.submit({ type: "subagent", action: "wait", sessionID: hotel, sessionIDs: [train], waitMs: 0 }),
       ])
-      const stoppedWaiting = new Error("Withdraw the collection before reading the handoff")
+      const stoppedWaiting = Object.freeze({ request: "withdraw before reading the handoff" })
       const signal = AbortSignal.abort(stoppedWaiting)
       const withdrawn = await Promise.allSettled([
         delegate.execute({ action: "wait", session_ids: [train, Identifier.ascending("session")] }, { ...context(), abort: signal }),
         port.submit({ type: "subagent", action: "wait", sessionID: train }, { signal }),
       ])
       const pending = SessionInbox.state(parentID)
-      expect(withdrawn.map(result => result.status === "rejected" ? result.reason : result.value))
-        .toEqual([stoppedWaiting, stoppedWaiting])
       expect({
         tool: tool.status === "rejected" ? tool.reason.message : JSON.parse(tool.value.output),
         protocol: protocol.status === "rejected" ? protocol.reason.issues : protocol.value.detail,
@@ -883,6 +887,10 @@ test("cancelling concurrent batch waits delivers the completed child's original 
       }])
       const collectedMeal = await delegate.execute({ action: "wait", session_id: meal }, context())
       expect(JSON.parse(collectedMeal.output)).toMatchObject({ session_id: meal, handoff: result.handoff })
+      for (const outcome of withdrawn) {
+        expect(outcome.status).toBe("rejected")
+        if (outcome.status === "rejected") expect(outcome.reason).toBe(stoppedWaiting)
+      }
       outcomes.forEach((outcome, index) => {
         expect(outcome.status).toBe("rejected")
         if (outcome.status === "rejected") expect(outcome.reason).toBe(waiters[index]!.reason)
