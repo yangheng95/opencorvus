@@ -9,6 +9,7 @@ import { EOL } from "os"
 import { Filesystem } from "../../util/filesystem"
 import { createOpenCorvusClient, type OpenCorvusClient, type ToolPart } from "@opencorvus-ai/sdk"
 import { Identifier } from "../../id/id"
+import { Command } from "../../command"
 import { Provider } from "../../provider/provider"
 import { PrimaryAssistantRegistry } from "../../agent/primary-assistant-registry"
 import { CapabilityRules } from "../../capability/rules"
@@ -325,9 +326,7 @@ export const RunCommand = cmd({
     let sessionID: string | undefined
     try {
       const words = [...args.message, ...(args["--"] || [])]
-      const positional = args.command
-        ? words.map((arg) => (arg.includes(" ") ? `"${arg.replace(/"/g, '\\"')}"` : arg)).join(" ")
-        : words.join(" ")
+      const positional = args.command ? Command.formatArguments(words) : words.join(" ")
 
       const directory = (() => {
         if (!args.dir) return undefined

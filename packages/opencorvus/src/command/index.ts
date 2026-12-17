@@ -72,6 +72,19 @@ export namespace Command {
 
   export const templatePlaceholder = /\$(ARGUMENTS|\d+)/g
 
+  // Group whole arguments only. Doubling embedded quotes leaves backslashes
+  // literal, including the final separator in a quoted Windows path.
+  const argument = /"((?:[^"]|"")*)"(?=\s|$)|'([^']*)'(?=\s|$)|\[Image\s+\d+\]|\S+/gi
+
+  export function parseArguments(text: string) {
+    return Array.from(text.matchAll(argument), ([token, double, single]) => double?.replaceAll('""', '"') ?? single ?? token)
+  }
+
+  export function formatArguments(words: readonly string[]) {
+    // An opening bracket could otherwise form an image reference across two words.
+    return words.map(word => !word || /\s|^["'\[]/.test(word) ? `"${word.replaceAll('"', '""')}"` : word).join(" ")
+  }
+
   export function hints(template: string): string[] {
     const matches: string[] = template.match(templatePlaceholder) ?? []
     const result = [...new Set(matches.filter((marker) => marker !== "$ARGUMENTS"))].sort(

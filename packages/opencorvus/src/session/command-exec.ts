@@ -37,9 +37,6 @@ export namespace SessionCommand {
     parts: PromptInput.shape.parts.optional(),
   })
   export type CommandInput = z.infer<typeof CommandInput>
-  // Quotes only group a whole argument. Apostrophes and inch marks inside
-  // ordinary words are data, including when a later argument is quoted.
-  const argument = /"([^"]*)"(?=\s|$)|'([^']*)'(?=\s|$)|\[Image\s+\d+\]|\S+/gi
 
   function renderStaticTemplate(template: string, args: string[], raw: string) {
     const placeholders = [...template.matchAll(Command.templatePlaceholder)]
@@ -113,7 +110,7 @@ export namespace SessionCommand {
     }
     const identity = await resolveSessionMessageIdentity({ session, requestedAgentID, config })
 
-    const args = Array.from(input.arguments.matchAll(argument), ([token, double, single]) => double ?? single ?? token)
+    const args = Command.parseArguments(input.arguments)
 
     const template =
       cmd.source === "mcp"

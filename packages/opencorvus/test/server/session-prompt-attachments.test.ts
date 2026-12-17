@@ -294,7 +294,10 @@ async function scope(
                 }
               : {}),
           },
-          command: { "attachment-contract": { template: "Read the attached public input.", agent: "chat" } },
+          command: {
+            "attachment-contract": { template: "Read the attached public input.", agent: "chat" },
+            "argument-contract": { template: "Item <$1> Path <$2> Note <$3> Fields <$4> Label <$5>.", agent: "chat" },
+          },
         })
         if (resources) {
           const catalog = await MCP.resources()
@@ -553,6 +556,18 @@ test("public command keeps its explicit Session attachment project binding", asy
 
 test.each([
   ["--command", ["--command", "attachment-contract"], "", "Read the attached public input."],
+  [
+    "command boundaries",
+    ["--command", "argument-contract", "[Image", "2]", "ok", "[Image 3]", "end"],
+    "",
+    "Item <[Image> Path <2]> Note <ok> Fields <[Image 3]> Label <end>.",
+  ],
+  [
+    "command arguments",
+    ["--command", "argument-contract", "O'Reilly 6\" drill", "C:\\Case files\\", "", "a\tb", "'literal'"],
+    "",
+    "Item <O'Reilly 6\" drill> Path <C:\\Case files\\> Note <> Fields <a\tb> Label <'literal'>.",
+  ],
   ["arguments", ['Read  "unit A"', "again"], "", 'Read  "unit A" again'],
   ["stdin", [], "Check the input.\nSecond line.", "Check the input.\nSecond line."],
   ["mixed", ["Check these units."], "A\t4\nB\t7", "Check these units.\nA\t4\nB\t7"],
