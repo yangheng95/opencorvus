@@ -729,33 +729,31 @@ async function settleTaskCleanupOwners(cleanupTargets: readonly TaskCleanupTarge
   }
 }
 
-async function removeTombstonedIntentProjections(cleanupTargets: readonly TaskCleanupTarget[]): Promise<void> {
-  const removals = await Promise.allSettled(
-    cleanupTargets.map((target) =>
-      IntentBundle.removeProjection({ taskID: target.taskID, projectDirectory: target.intentProjectDirectory }),
-    ),
+async function removeTombstonedTaskProjections(targets: readonly TaskCleanupTarget[]): Promise<void> {
+  const projections = targets.flatMap(({ taskID, taskArtifactDirectory, intentProjectDirectory }) => {
+    const decision = ProjectRuntimePaths.decisionLogPaths(taskArtifactDirectory, taskID).absolute
+    return [
+      {
+        taskID,
+        path: ProjectRuntimePaths.intentPaths(intentProjectDirectory, taskID).absolute,
+        remove: () => IntentBundle.removeProjection({ taskID, projectDirectory: intentProjectDirectory }),
+      },
+      { taskID, path: decision, remove: () => fs.rm(decision, { force: true }) },
+    ]
+  })
+  const results = await Promise.allSettled(projections.map(item => item.remove()))
+  const failures = results.flatMap((result, i) =>
+    result.status === "rejected" ? [{ ...projections[i]!, cause: result.reason }] : [],
   )
-  const failures = removals
-    .map((result, index) =>
-      result.status === "rejected" ? { cause: result.reason, target: cleanupTargets[index]! } : undefined,
-    )
-    .filter((item): item is { cause: unknown; target: TaskCleanupTarget } => Boolean(item))
-  if (failures.length === 0) return
+  if (!failures.length) return
   throw new TaskArtifactDeletionCommittedError(
     {
-      message: `Task deletion committed, but ${failures.length} intent projection cleanup operation(s) failed.`,
+      message: `Task deletion committed, but ${failures.length} projection cleanup operation(s) failed.`,
       committed: true,
-      taskIDs: failures.map((item) => item.target.taskID).sort(),
-      residuePaths: failures
-        .map((item) => ProjectRuntimePaths.intentPaths(item.target.intentProjectDirectory, item.target.taskID).absolute)
-        .sort(),
+      taskIDs: [...new Set(failures.map(item => item.taskID))].sort(),
+      residuePaths: failures.map(item => item.path).sort(),
     },
-    {
-      cause: new AggregateError(
-        failures.map((item) => item.cause),
-        "Intent projection cleanup failed",
-      ),
-    },
+    { cause: new AggregateError(failures.map(item => item.cause), "Task projection cleanup failed") },
   )
 }
 
@@ -2383,7 +2381,7 @@ export namespace EngineService {
       }
       // The tombstone is the durable owner. A prior post-commit filesystem
       // failure must converge when the operator repeats the same deletion.
-      await removeTombstonedIntentProjections([taskCleanupTarget(deleted)])
+      await removeTombstonedTaskProjections([taskCleanupTarget(deleted)])
       return true
     }
     let task = requireTaskInCurrentProject(taskID)
@@ -2447,7 +2445,7 @@ export namespace EngineService {
         })
         appendTaskDeletedBoundaryInTransaction(db, task)
       })
-      await removeTombstonedIntentProjections([cleanupTarget])
+      await removeTombstonedTaskProjections([cleanupTarget])
       return true
     } finally {
       destructiveScope.close()
@@ -3341,7 +3339,7 @@ export namespace EngineService {
       return tasks.map(taskCleanupTarget)
     })
     if (!retainedRetry) return
-    await removeTombstonedIntentProjections(retainedRetry)
+    await removeTombstonedTaskProjections(retainedRetry)
     return SessionDeleteResult.parse({
       ok: true,
       status: "tombstoned",
@@ -3553,7 +3551,7 @@ export namespace EngineService {
           )
         }
       }
-      await removeTombstonedIntentProjections(cleanupTargets)
+      await removeTombstonedTaskProjections(cleanupTargets)
       return SessionDeleteResult.parse({
         ok: true,
         status: "tombstoned",

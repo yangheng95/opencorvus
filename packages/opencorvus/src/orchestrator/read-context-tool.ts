@@ -4,7 +4,6 @@ import { requireTask } from "@/engine/store"
 import { PromptProjectionObservation } from "@/prompt/projection-observation"
 import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 
-const READ_CONTEXT_DECISION_GENERAL_CHAR_CAP = 5_500
 const Cursor = z.object({ id: z.string().min(1), offset: z.number().int().nonnegative() }).strict()
 
 const ReadContextInput = z.object({
@@ -17,12 +16,12 @@ function continuation(id: string, offset: number) {
 }
 
 async function decisions(taskID: string, cursor?: z.infer<typeof Cursor>): Promise<string> {
-  const { decisionContextWindow, renderDecisionLine, DECISION_LOG_PROMPT_LIMIT } = await import("@/decision-log")
+  const { decisionContextWindow, renderDecisionLine, DECISION_LOG_PROMPT_LIMIT, DECISION_LOG_PROMPT_CHAR_LIMIT: cap } =
+    await import("@/decision-log")
   const entries = decisionContextWindow(taskID, cursor?.id)
   if (cursor && entries[0]?.id !== cursor.id) throw new Error("Invalid decision cursor for this task")
   if (!entries.length) return "No context available yet."
 
-  const cap = READ_CONTEXT_DECISION_GENERAL_CHAR_CAP
   let result = "## Decision Log (newest first)\n\n"
   for (const [index, entry] of entries.entries()) {
     if (index === DECISION_LOG_PROMPT_LIMIT) return result + continuation(entry.id, 0)

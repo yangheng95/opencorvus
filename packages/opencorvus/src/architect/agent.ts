@@ -32,7 +32,8 @@ import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contra
 import { Log } from "@/util/log"
 import type { GoalContractFields } from "@/pipeline/types"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
-import { parseAcceptanceSpecs, renderSpecsAsText } from "@/acceptance/types"
+import { parseAcceptanceSpecs } from "@/acceptance/types"
+import { architectDecisionSection } from "@/decision-log/bundle"
 import type { ArchitectArtifact } from "./types"
 import {
   createArchitectOutputTools,
@@ -212,12 +213,6 @@ export namespace ArchitectAgent {
       }
     }
 
-    log.info("architect agent starting", {
-      seedGoals: projection.goals.length,
-      requirements: projection.requirements.length,
-      decisions: projection.requirementDecisions.length,
-    })
-
     const out = await runAgentSession({
       agentID: input.agentID,
       packageRevision: input.packageRevision,
@@ -255,7 +250,7 @@ export namespace ArchitectAgent {
 // Prompt construction
 // ---------------------------------------------------------------------------
 
-function buildArchitectUserPrompt(input: ArchitectPromptProjection, agentID: string): string {
+export async function buildArchitectUserPrompt(input: ArchitectPromptProjection, agentID: string) {
   const sections: string[] = []
 
   sections.push(
@@ -269,38 +264,13 @@ function buildArchitectUserPrompt(input: ArchitectPromptProjection, agentID: str
       taskID: input.taskID,
     }),
   )
-  sections.push(
-    [
-      "# Input Contract",
-      "",
-      "The task title and bounded request excerpt above are the prompt-visible user input for this stage.",
-      "If requirements, foundational decisions, or selected artifact observations appear below, they are also authoritative.",
-      "When the excerpt is not enough, read or grep the exact request bundle path named above instead of relying on upstream summaries.",
-    ].join("\n"),
-  )
 
   const contextSection = renderPromptSections(
     withAttachmentPromptSections(input.observationSections, input.attachments),
   )
   if (contextSection) sections.push(contextSection)
 
-  if (input.goals.length > 0) {
-    const goalsText = input.goals
-      .map((g) => {
-        const specs = g.acceptance_specs ?? []
-        return [
-          `## #G${(g.order_index ?? 0) + 1} ${g.id}: ${g.title}`,
-          `objective: ${g.objective}`,
-          `acceptance_specs (${specs.length}):\n${renderSpecsAsText(specs)}`,
-          `owned_paths: ${g.owned_paths.join(", ") || "(none)"}`,
-          `kind: ${g.kind}`,
-        ].join("\n")
-      })
-      .join("\n\n")
-    sections.push(`# Existing Goals (${input.goals.length})\n\n${goalsText}`)
-  }
-
-  const dlSection = input.decisionLog.toPromptSection()
+  const dlSection = await architectDecisionSection(input.projectDirectory, input.taskID)
   if (dlSection) sections.push(dlSection)
 
   sections.push(

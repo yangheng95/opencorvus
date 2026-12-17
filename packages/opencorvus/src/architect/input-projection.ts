@@ -1,11 +1,7 @@
 import { selectPromptAttachments } from "@/agent/prompt-projection"
 import type { ProjectedAgentWorkScope } from "@/agent/projected-agent-work-scope"
-import { createDecisionLog } from "@/decision-log"
+import { taskRootDirectory } from "@/engine/task-directory"
 import { requireTask } from "@/engine/store"
-import type { FrontendDesignMode as VisualDesignAuthority } from "@/frontend-design/schema"
-import type { GoalContractFields } from "@/pipeline/types"
-import type { DecisionLog } from "@/decision-log"
-import type { ParsedRequirement, RequirementsDecision } from "./types"
 
 export interface ArchitectInputRefs {
   instruction: string
@@ -19,16 +15,8 @@ export interface ArchitectPromptProjection {
   taskID: string
   taskTitle: string
   taskRequest: string
-  goals: Array<
-    GoalContractFields & { order_index?: number }
-  >
-  decisionLog: DecisionLog
-  requirements: ParsedRequirement[]
-  requirementDecisions: RequirementsDecision[]
-  knownVisualSpecIDs: string[]
-  knownResearchEvidenceRefs: string[]
+  projectDirectory: string
   observationSections: string[]
-  designAuthority?: VisualDesignAuthority
   attachments: Array<{ sha: string; url: string; mime: string; size: number; filename?: string }>
 }
 
@@ -66,12 +54,7 @@ export function projectArchitectInput(input: ArchitectInputRefs): ArchitectPromp
     taskID: input.taskID,
     taskTitle: task.title,
     taskRequest: task.request,
-    goals: [],
-    decisionLog: createDecisionLog(input.taskID),
-    requirements: [],
-    requirementDecisions: [],
-    knownVisualSpecIDs: [],
-    knownResearchEvidenceRefs: [],
+    projectDirectory: taskRootDirectory(task),
     observationSections,
     attachments: selectedAttachments.attachments as ArchitectPromptProjection["attachments"],
   }

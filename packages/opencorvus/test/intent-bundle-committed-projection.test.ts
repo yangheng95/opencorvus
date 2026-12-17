@@ -6,6 +6,8 @@ import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Session } from "@/session"
 import { IntentBundle } from "@/intent/bundle"
+import { architectDecisionSection } from "@/decision-log/bundle"
+import { createDecisionLog } from "@/decision-log"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { memoryProject } from "./fixture/memory"
@@ -86,6 +88,11 @@ describe("committed Task intent projection", () => {
             request: expect.stringContaining(request),
           })
 
+          createDecisionLog(taskID).append({ phase: "architect", key: "scope", value: "Task", reason: "Keep ownership" })
+          const decisions = ProjectRuntimePaths.decisionLogPaths(executionDirectory, taskID).absolute
+          expect(await architectDecisionSection(rootSession.directory, taskID)).toContain(decisions)
+          const sibling = path.join(path.dirname(decisions), "retained.txt")
+          await fs.writeFile(sibling, "retained")
           const deleted = await EngineService.deleteSession(rootSession.id, {
             deleteTasks: true,
             projectID: Instance.project.id,
@@ -97,11 +104,7 @@ describe("committed Task intent projection", () => {
               reason: "verify committed intent projection retention",
             },
           })
-          const projectionState = await fs.stat(recovered).then(
-            () => "present" as const,
-            (error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? ("removed" as const) : Promise.reject(error)),
-          )
-          expect({ deleted, projectionState }).toEqual({
+          expect({ deleted, retained: await fs.readFile(sibling, "utf8") }).toEqual({
             deleted: {
               ok: true,
               status: "tombstoned",
@@ -110,19 +113,26 @@ describe("committed Task intent projection", () => {
               authorizationAuditRetained: true,
               residue: [],
             },
-            projectionState: "removed",
+            retained: "retained",
           })
 
-          // Model one committed cleanup failure by restoring only the derived
-          // residue. Repeating the same tombstoned deletion must converge it.
+          // A directory at the derived file path cannot authorize a recursive removal.
+          await fs.mkdir(decisions)
+          const retained = path.join(decisions, "unrelated.txt")
+          await fs.writeFile(retained, "keep")
+          const retry = () => EngineService.deleteSession(rootSession.id, { deleteTasks: true, projectID: Instance.project.id })
+          await expect(retry()).rejects.toMatchObject({
+            name: "TaskArtifactDeletionCommittedError",
+            data: { committed: true, taskIDs: [taskID], residuePaths: [decisions] },
+          })
+          expect(await fs.readFile(retained, "utf8")).toBe("keep")
+          await fs.rename(decisions, path.join(path.dirname(decisions), "preserved"))
+
+          // Repeating the same tombstoned deletion reclaims just the two projections.
           await fs.mkdir(path.dirname(recovered), { recursive: true })
-          await fs.writeFile(recovered, "stale committed projection")
-          expect(
-            await EngineService.deleteSession(rootSession.id, {
-              deleteTasks: true,
-              projectID: Instance.project.id,
-            }),
-          ).toEqual({
+          await fs.writeFile(recovered, "stale committed projection", { flag: "wx" })
+          await fs.writeFile(decisions, "stale decision projection", { flag: "wx" })
+          expect(await retry()).toEqual({
             ok: true,
             status: "tombstoned",
             sessionID: rootSession.id,
@@ -130,7 +140,10 @@ describe("committed Task intent projection", () => {
             authorizationAuditRetained: true,
             residue: [],
           })
-          await expect(fs.stat(recovered)).rejects.toMatchObject({ code: "ENOENT" })
+          await fs.mkdir(path.dirname(recovered), { recursive: true })
+          for (const location of [recovered, decisions]) await fs.writeFile(location, "reclaimed", { flag: "wx" })
+          expect(await Promise.all([recovered, decisions, sibling].map(file => fs.readFile(file, "utf8"))))
+            .toEqual(["reclaimed", "reclaimed", "retained"])
         },
       })
     } finally {

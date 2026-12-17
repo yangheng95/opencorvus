@@ -1,12 +1,6 @@
 import { Database, eq } from "@/storage/db"
 import { EngineTaskTable } from "./engine.sql"
 import { projectTaskRowInTransaction, type TaskRow } from "./store"
-import { DecisionLogBundle } from "@/decision-log/bundle"
-import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
-import { Log } from "@/util/log"
-
-const log = Log.create({ service: "engine-state" })
-
 export type TaskUpdateValues = Partial<typeof EngineTaskTable.$inferInsert>
 
 export type TaskUpdateTransactionResult =
@@ -49,15 +43,4 @@ export async function updateTask(row: TaskRow, values: TaskUpdateValues, _summar
     }),
   )
   return result.task
-}
-
-export async function refreshTaskDecisionLog(taskID: string): Promise<void> {
-  try {
-    await DecisionLogBundle.write(taskPrimaryProjectRoot(taskID), taskID)
-  } catch (err) {
-    log.error("decision-log bundle write failed", {
-      taskID,
-      error: err instanceof Error ? err.message : String(err),
-    })
-  }
 }

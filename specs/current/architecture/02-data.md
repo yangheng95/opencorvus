@@ -1124,6 +1124,8 @@ revision、Session/dispatch、Artifact、review 与 Task decision 的真实事�
 - 精确动态 worker 通过各自 typed adapter 写入事实与契约；Orchestrator 根据 active package guidance 和当前证据选择后续 projected consumer。
 - Adapter ID 与 SessionKind 只描述 ABI 或会话形态，不构成固定 Agent 身份、成员顺序或调度拓扑。
 - **传 WHY 不只 WHAT**。
+- 架构代理首次构造输入时，从同一次任务决策读取生成近期摘要和完整文档。存在记录时先原子写入任务根目录下的 `.opencorvus/.r/tasks/<task-id>/decision-log.md`，再向模型提供可由 `read` 使用的实际路径。完整文档按阶段分组，保留组内时间与编号顺序及理由。摘要按时间顺序展示最近至多 20 条，单条值至多保留 600 个码元，含路径的决策段总计至多 5500 个 UTF-16（16 位 Unicode 转换格式）码元。续接沿用原会话历史并交付实际增量，决策仍以 `decision_log` 为准。
+- 任务删除事实提交后，首次清理及重试均按任务执行根清理决策文件，按所属项目工作树清理请求副本。决策文件清理仅针对该文件，失败回执标明任务身份和残留路径。
 - 编排器的 `read_context` 按当前任务读取非 `review` 决策，按创建时间和编号降序排列。每页至多 20 条、5500 个 UTF-16（16 位 Unicode 转换格式）码元。首读传 `{"scope":"decisions"}`。若有下页，结果末尾提供包含 `cursor` 的完整参数，按原记录编号及该行已交付的偏移续读。记录追加不改变此前的续读位置。跨任务、已清理记录或拆开字符的偏移须返回明确错误。原始决策和完整文档保留原顺序。
 
 ## Task Input 与 Design Resource 语义

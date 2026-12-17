@@ -2014,3 +2014,20 @@
 - myT8MU 三组复现。实际首轮请求都包含即将删除的指针，删除成功后迟到内容仍入库且版本从 0 到 1；空项目重开时 rolloutCount=0 但正文仍引用已删会话。将本次已送交模型的引用和选择参数在一处携带给提交事务，按原配置重算在用来源。若删除、内容更新或之前删除的条目重回选择使请求失效，保留原文档、版本和用户输入，对确有剩余工作的项目发一次已有持久唤醒。单独新增项不干扰当前提交，交给后续唤醒。提交结果直接携带真实状态，去掉两处外层写死的 idle。耗时的流式请求仍在事务外。
 
 - 修后三组重开后版本均保持 0，待处理输入原号留存，剩余工作 retry_wait，无剩余工作 idle。下次真实整理得到第 1 版正确内容。新增材料对照启用真实启动订阅，首次请求中途新增交接，首个有效版提交后自动发出第二次请求并落下两份新基线。交接、长索引、配置和清除去重 7 项 85 断言，持久租约 6 项 34 断言，后台 5 项 23 断言，手动整理、配置、长输入和重开 6 项 39 断言。合计 24 项 181 断言，跨调用类型、文档、租约相关回归、架构、路由及差异通过。上游 f197d65ae 包含 90bac8fff。下一轮回到架构代理输入及其声称可用的完整决策文件。
+
+## 第 162 轮　架构代理收到有上限的近期决策和实际可读的完整依据
+
+### Recall
+
+- 用户要求沿主循环、真实模型指令、工具与上下文继续调查并减法。承接第 145、147 轮。已读 02-data 决策记录、03-control、04-extensions、17-code-work-agent-platform（旧索引的 08-agent-tool-adapter 已无独立文件）、12 月 11 日第 41 轮、architect/agent、input-projection、output-tools、阶段派发、需求写入、agent/runner、tool-pool-data、intent/request-prompt、decision-log/index、schema 与 bundle、engine/state、任务根目录与运行路径、read_context、文件工具及历史与归属测试。全仓搜 DecisionLogBundle、refreshTaskDecisionLog、toPromptSection、toFullDocument、renderDecisionLine、projectArchitectInput、ArchitectPromptProjection、buildUserPrompt、renderUserRequestSection、read_context、decisionLogPaths 与阶段角色。无委托。
+- 现有摘要将所有记录和全部理由拼入首轮，单条值截断后只说有完整文件。唯一写入点 refreshTaskDecisionLog 没有生产调用且会吞掉写入错误，实际写文件的只有独立测试。架构角色可读文件，只有编排器可用 read_context。正式投影的 goals、requirements、requirementDecisions、knownVisualSpecIDs、knownResearchEvidenceRefs 永远为空，designAuthority 从未设置，输入提示却宣称请求是节选且下方预置权威目标。实际请求完整交付，历史与现有目标须通过选择精确工件取得。删除死字段、无用日志、空目标渲染、失效指令及写文件旁路，不改输出工具和真实选择事实。
+- 先用持久任务、重开的长日志和正式架构输入构造验证文件可读性、时间顺序和预算。由同一次数据库快照生成近期摘要与完整文档，使用现有任务根与 ProjectRuntimePaths、原子写入，写入失败不交付虚假位置。短值、合同渲染、完整理由、阶段分组、多字节计量与同毫秒顺序必须保持，近期摘要复用 20 条与 5500 码元的同类决策预算及原有 600 值上限，保留架构代理既有阶段范围。按已有规则使用真实文件工具验收。无新模型请求、工具授权、用户可写源、表或消息协议。续接由 runner 交付实际增量，首次提示在准备时构造，项目与任务路径不可混用。同步现有架构说明及类型、文档、任务与决策聚焦回归。
+
+- wVLwnb 真实任务写 24 条决策，重开后首次架构输入决策段为 7414 码元，标准任务路径没有文件。正式构造入口仅临时增加导出以便从实际任务直接调用，复验继续使用该入口。已核对 02-data 要求完整文档保持原序，read_context 仅属编排器。按已有任务根会话的归属校验取得目录，仅在 fresh 架构请求有决策时写一份完整投影，返回可直接交给 read 的路径。全仓旧的 toPromptSection、toFullDocument 和 write 组合只在此链与两个测试使用，改为一次读取供同一段摘要和原子写文件使用。删除无人调用且丢失错误的刷新包装器、无人用的两种路径提示和失效跨月引用，保留实际运行路径与字节记录。测试中的 resetMemoryDatabase 已负责实例释放，移除同一 afterEach 内重复释放。
+
+- 先修正测试缺少 async 的编译标注；只绑定目标归属的任务被执行权检查明确拒绝，改用 createEngineGitCheckpointTask 的完整原生进程绑定及其 architect 子会话，原样走权限和 ReadTool。恢复后的正式读取已命中窗口外的 reason-0，长正文、普通值、契约值、字节与近期顺序通过。
+- 交付前补查文件生命周期。读 task-control-plane、task-api/index、project/delete、taskRootDirectory、IntentBundle、session 树清理和 intent-bundle-committed-projection。全仓查 TaskCleanupTarget、removeTombstonedIntentProjections、removeProjection、TaskArtifactDeletionCommittedError、删除路由、重试与项目退役。现有 Task 与 Session 删除以及重试在终态提交后只清意图，Project 删除先逐个经过 Task。新文件落在 Task 根目录，意图在 Project 工作树；两者可不同。若仅创建新文件将遗留副本。用真实跨目录首次删除、同一墓碑重放与邻近材料验证。扩展同一职责，在所有清理目标均已结束后按实际失败路径报告，保持提交后的可重试错误和具体任务编号；只删除本任务约定的决策文件，不能递归删除目标目录或修改已保留的历史。
+
+- fG4Nuj 中实际 deleteSession 已确认任务树写入删除记录并回收请求投影，独占重新创建执行目录决策文件却报 EEXIST。保留原清理入口与重试，将两个派生文件的位置及回调按每任务分别记录，所有操作全部结算后按失败对象返回去重任务号和精确路径。TaskCleanupTarget 的 taskArtifactDirectory 原先已解析根目录但无人消费，现用于决策文件单件删除。
+
+- 修复后绑定真实 Task 与架构子会话，通过 read 读回窗口外第一项理由，重开后摘要可控，最近 20 条顺序、完整理由、契约值与多字节计量正确。清理首跑遇并行 repair-hint 导入变动，核对引用已迁移后重跑。跨目录删除、决策路径同名目录冲突、具体残留路径及独立材料保存、第二次清理均通过。文件与决定 4 项 15 断言、read_context 3 项 19 断言、架构结算 5 项 5 断言、真实架构身份与需求工具恢复 1 项 4 断言、实际构建收到输入附件 1 项 6 断言、跨目录清理 1 项 8 断言，共 15 项 57 断言。9 文件类型、文档、架构、路由、租约和差异通过。生产净减 153 行。完整文件与提示入口按真实任务直接检查，未要求外部模型作决策。上游 5b461620a 已含第 158 至 159 轮。复审发现请求副本在执行根目录与所属项目不同的情况下仍交付相对位置，下一轮核实。
