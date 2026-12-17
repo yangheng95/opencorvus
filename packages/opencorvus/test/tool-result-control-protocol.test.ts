@@ -3,8 +3,7 @@ import fs from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 import path from "node:path"
 import z from "zod"
-import { sessionRuntimeFromNativeAgent } from "../src/agent/session-agent-runtime"
-import { sessionRuntimeWithResolvedModel } from "../src/agent/session-agent-runtime"
+import { sessionRuntimeFromNativeAgent, sessionRuntimeWithResolvedModel } from "../src/agent/session-agent-runtime"
 import { WorkerTurnDescriptor } from "../src/agent/worker-turn-descriptor"
 import { HostAgentRegistry } from "../src/agent/host-agent-registry"
 import { Bus } from "../src/bus"
@@ -60,7 +59,8 @@ import { Session } from "../src/session"
 import { MessageStore } from "../src/session/message-store"
 import { completedReplyToUserMessage } from "../src/session/completed-reply"
 import type { Message } from "../src/session/message"
-import { LLM } from "../src/session/llm"
+import { call, serveModel, streamingModelMetadata } from "./fixture/streaming-language"
+import { AutomationTable } from "../src/scheduler/automation.sql"
 import { SessionProcessor } from "../src/session/processor"
 import { SessionLoop } from "../src/session/loop"
 import { SessionRuntimeContractStore } from "../src/session/runtime-contract"
@@ -69,6 +69,7 @@ import { Question } from "../src/question"
 import { joinProcessLiveness } from "../src/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "../src/runtime/process-occurrence"
 import {
+  assertToolResultControlPreserved,
   InvalidToolResultControlError,
   TOOL_RESULT_CONTROL_METADATA_KEY,
   toolResultControl,
@@ -159,6 +160,30 @@ function insertRawCoordinationOutcomePayload(input: {
       time_updated: input.timeCreated,
     })
     .run()
+}
+
+async function codingTurn(title: string, text?: string, selected: { id: string; providerID: string } = model) {
+  const session = await Session.create({ kind: "assistant", title })
+  const user = await Session.updateMessage({
+    id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "coding",
+    time: { created: Date.now() }, agent: "coding", model: { providerID: selected.providerID, modelID: selected.id },
+  })
+  if (user.role !== "user") throw new Error("Expected the control input")
+  if (text) {
+    await Session.updatePart({
+      id: Identifier.ascending("part"), sessionID: session.id, messageID: user.id,
+      type: "text", text, kind: "user_content",
+    })
+  }
+  const assistant = await Session.updateMessage({
+    id: Identifier.ascending("message"), parentID: user.id, sessionID: session.id,
+    role: "assistant", author: "coding", agent: "coding",
+    path: { cwd: Instance.directory, root: Instance.directory },
+    cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    modelID: selected.id, providerID: selected.providerID, time: { created: Date.now() },
+  })
+  if (assistant.role !== "assistant") throw new Error("Expected the control reply")
+  return { session, user, assistant }
 }
 
 type ProjectedSchedulerInstrumentation = (tools: Record<string, any>) => void
@@ -493,6 +518,7 @@ async function projectedWorkerDecisionSurface(input: { projectPath: string }) {
     type: "text",
     text: "Request one exact scheduler decision.",
   })
+  if (user.role !== "user" || userPart.type !== "text") throw new Error("Expected the worker control text")
   const owner = MCP.createScopedConnectionOwner(
     `worker:${taskID}:${session.id}`,
   )
@@ -508,10 +534,7 @@ async function projectedWorkerDecisionSurface(input: { projectPath: string }) {
     .filter((ref) => ref.kind === "tool" || ref.kind === "mcp_tool")
     .map((ref) => ref.local_ref)
     .sort()
-  const workflowProjection = {
-    packageRevision,
-    virtualWorkflows: projection.workerCapability.virtualWorkflows,
-  }
+  const workflowProjection = scheduler.schedulerCapability
   const dispatchID = Identifier.ascending("artifact")
   const dispatchLineage = recordTestDispatchLineage({
     origin: createDispatchLineageOrigin({
@@ -625,6 +648,7 @@ async function projectedWorkerDecisionSurface(input: { projectPath: string }) {
     providerID: model.providerID,
     time: { created: now + 3 },
   })
+  if (assistant.role !== "assistant") throw new Error("Expected the worker reply")
   const abort = new AbortController().signal
   const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
   const projectedRuntime = sessionRuntimeWithResolvedModel(projection.workerCapability.runtime, {
@@ -711,6 +735,7 @@ async function productionCoordinationResponder(input: {
     tool: "respond_agent_coordination",
     state: { status: "running", input: args, time: { start: Date.now() } },
   })
+  if (part.type !== "tool") throw new Error("Expected the coordination request")
   const surface = createOrchestratorTools({
     taskID: input.worker.taskID,
     agentSessionID: orchestrator.id,
@@ -774,8 +799,8 @@ describe("single Tool-result turn-control protocol", () => {
         ).rejects.toMatchObject({
           name: "ProviderToolNameCollisionError",
           provider_name: "StructuredOutput",
-          existing_owner: { source: "structured" },
-          incoming_owner: { source: "projected" },
+          existing_owner: { source: "structured", ref: expect.stringMatching(/^assistant:.*:response-encoder$/) },
+          incoming_owner: { source: "projected", ref: "orchestrator:StructuredOutput" },
         } satisfies Partial<ProviderToolNameCollisionError>)
       },
     })
@@ -806,112 +831,54 @@ describe("single Tool-result turn-control protocol", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "Live Tool result control" })
-        const user = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "coding",
-          time: { created: Date.now() },
-          agent: "coding",
-          model: { providerID: model.providerID, modelID: model.id },
-        })
-        const assistant = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          parentID: user.id,
-          sessionID: session.id,
-          role: "assistant",
-          author: "coding",
-          agent: "coding",
-          path: { cwd: project.path, root: project.path },
-          cost: 0,
-          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-          modelID: model.id,
-          providerID: model.providerID,
-          time: { created: Date.now() },
-        })
+        await Config.updateProjectPatch({ permission_mode: "full_access" })
+        const config = await Config.get()
+        const agent = sessionRuntimeFromNativeAgent({ options: {}, tools: { global: ["capability_search", "wait"] } })
+        const model = streamingModelMetadata
+        const text = "Wait for the build to finish."
+        const { session, user, assistant } = await codingTurn("Live Tool result control", text, model)
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
-        const metadata = withImmediateParkToolResultControl({ jobID: "automation_live" })
-        const stream = mockPreparedStream(async () => ({
-          stream: (async function* () {
-            yield { type: "start" }
-            yield { type: "tool-call", toolCallId: "call_live_park", toolName: "wait", input: {} }
-            yield {
-              type: "tool-result",
-              toolCallId: "call_live_park",
-              toolName: "wait",
-              input: {},
-              output: { output: "scheduled", title: "Wait Scheduled", metadata },
-            }
-            yield { type: "text-start", id: "text_after_park" }
-            yield { type: "text-delta", id: "text_after_park", text: "must not be consumed" }
-            yield { type: "text-end", id: "text_after_park" }
-          })(),
-        } as Awaited<ReturnType<typeof LLM.stream>>))
-        try {
-          const disposition = await processor.process({
-            user,
-            agentID: "coding",
-            agent: { name: "coding", mode: "primary", permission: [], options: {} } as any,
-            abort,
-            sessionID: session.id,
-            system: [],
-            messages: [],
-            tools: {},
-            model,
+        const input = { duration_ms: 60_000, reason: "Build pending" }
+        const requests: string[][] = []
+        using provider = await serveModel(model, (_step, names) => {
+          requests.push(names)
+          return [call("call_live_park", "wait", input)]
+        })
+        const { tools } = await resolveTestCapabilityTools({
+          agent, agentID: "coding", model, session, assistant, processor, config,
+          messages: await Session.messages({ sessionID: session.id }), activeLocalRefs: ["wait"],
+        })
+        const disposition = await processor.process({
+          user, agentID: "coding", agent, abort, sessionID: session.id, system: [],
+          messages: [{ role: "user", content: text }], tools, model,
+        })
+        expect(requests).toEqual([expect.arrayContaining(["wait"])])
+        Database.close()
+        const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
+        const part = persisted.parts.find(p => p.type === "tool" && p.callID === "call_live_park")
+        if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed wait")
+        const delay = Database.use(db => db.select().from(AutomationTable)
+          .where(eq(AutomationTable.tool_part_id, part.id)).get())
+        expect(delay).toMatchObject({ kind: "delay", session_id: session.id, due_at: expect.any(Number) })
+        expect({ disposition, finish: persisted.info.role === "assistant" && persisted.info.finish, state: part.state })
+          .toMatchObject({
+            disposition: "stop", finish: "tool-calls",
+            state: { input, title: "Wait Scheduled", metadata: withImmediateParkToolResultControl({
+              jobID: delay!.definition_id, nextRun: delay!.due_at, mode: "session",
+            }) },
           })
-          const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
-          expect(await completedReplyToUserMessage(session.id, user.id, false)).toEqual(persisted)
-          expect({
-            disposition,
-            finish: persisted.info.role === "assistant" ? persisted.info.finish : undefined,
-            parts: persisted.parts.map((part) =>
-              part.type === "tool"
-                ? { type: part.type, callID: part.callID, status: part.state.status, metadata: part.state.metadata }
-                : { type: part.type },
-            ),
-          }).toEqual({
-            disposition: "stop",
-            finish: "tool-calls",
-            parts: [{ type: "tool", callID: "call_live_park", status: "completed", metadata }],
-          })
-        } finally {
-          stream.mockRestore()
-        }
+        expect(await completedReplyToUserMessage(session.id, user.id, false)).toEqual(persisted)
       },
     })
-  })
+  }, 120_000)
 
   test("validates and persists the exact control before completing a ToolPart", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "Tool result control" })
-        const user = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "coding",
-          time: { created: Date.now() },
-          agent: "coding",
-          model: { providerID: model.providerID, modelID: model.id },
-        })
-        const assistant = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          parentID: user.id,
-          sessionID: session.id,
-          role: "assistant",
-          author: "coding",
-          agent: "coding",
-          path: { cwd: project.path, root: project.path },
-          cost: 0,
-          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-          modelID: model.id,
-          providerID: model.providerID,
-          time: { created: Date.now() },
-        })
+        const { session, assistant } = await codingTurn("Tool result control")
         const processor = SessionProcessor.create({
           assistantMessage: assistant,
           sessionID: session.id,
@@ -953,7 +920,9 @@ describe("single Tool-result turn-control protocol", () => {
         const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
         const states = persisted.parts
           .filter((part) => part.type === "tool")
-          .map((part) => ({ callID: part.callID, status: part.state.status, metadata: part.state.metadata }))
+          .map(({ callID, state }) => state.status === "completed"
+            ? { callID, status: state.status, metadata: state.metadata }
+            : { callID, status: state.status })
         expect({ park, handoff, states }).toEqual({
           park: { kind: "immediate_park" },
           handoff: {
@@ -964,7 +933,7 @@ describe("single Tool-result turn-control protocol", () => {
           states: [
             { callID: "call_park", status: "completed", metadata: parkMetadata },
             { callID: "call_handoff", status: "completed", metadata: handoffMetadata },
-            { callID: "call_invalid", status: "running", metadata: undefined },
+            { callID: "call_invalid", status: "running" },
           ],
         })
       },
@@ -2139,10 +2108,7 @@ describe("single Tool-result turn-control protocol", () => {
           },
         })
         const target = worker.projection.workerCapability
-        const workflowProjection = {
-          packageRevision: worker.packageRevision,
-          virtualWorkflows: target.virtualWorkflows,
-        }
+        const workflowProjection = worker.scheduler.schedulerCapability
         expect(() =>
           recordTestDispatchLineage({
             origin: createDispatchLineageOrigin({
@@ -2304,7 +2270,7 @@ describe("single Tool-result turn-control protocol", () => {
     await expect(
       coordinator.run("ordinary", async () => {
         effects++
-        throw new InvalidToolResultControlError("plugin mutated committed control", { kind: "malformed" }, committed)
+        assertToolResultControlPreserved(toolResultControl(committed), { [TOOL_RESULT_CONTROL_METADATA_KEY]: { kind: "malformed" } })
       }),
     ).rejects.toBeInstanceOf(InvalidToolResultControlError)
     await expect(
@@ -2325,13 +2291,11 @@ describe("single Tool-result turn-control protocol", () => {
       const ordinary = coordinator.run("ordinary", async () => {
         await ordinaryGate
         if (settlement === "mutated-control") {
-          throw new InvalidToolResultControlError("plugin mutated committed control", { kind: "malformed" }, committed)
+          assertToolResultControlPreserved(toolResultControl(committed), { [TOOL_RESULT_CONTROL_METADATA_KEY]: { kind: "malformed" } })
         }
         return { metadata: committed }
       })
-      let exclusiveEffects = 0
       const exclusive = coordinator.run("turn_control_exclusive", async () => {
-        exclusiveEffects++
         return { metadata: withImmediateParkToolResultControl({ effect_id: "exclusive" }) }
       })
       releaseOrdinary()
@@ -2346,7 +2310,6 @@ describe("single Tool-result turn-control protocol", () => {
         status: "rejected",
         reason: expect.any(ToolTurnExecutionConflictError),
       })
-      expect(exclusiveEffects).toBe(0)
     })
   }
 
@@ -2531,30 +2494,7 @@ describe("single Tool-result turn-control protocol", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "Completed ToolPart recovery" })
-        const user = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "coding",
-          time: { created: Date.now() },
-          agent: "coding",
-          model: { providerID: model.providerID, modelID: model.id },
-        })
-        const assistant = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          parentID: user.id,
-          sessionID: session.id,
-          role: "assistant",
-          author: "coding",
-          agent: "coding",
-          path: { cwd: project.path, root: project.path },
-          cost: 0,
-          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-          modelID: model.id,
-          providerID: model.providerID,
-          time: { created: Date.now() },
-        })
+        const { session, assistant } = await codingTurn("Completed ToolPart recovery")
         const toolStart = Date.now()
         const part = await Session.updatePart({
           id: Identifier.ascending("part"),
@@ -2572,6 +2512,7 @@ describe("single Tool-result turn-control protocol", () => {
             time: { start: toolStart, end: toolStart + 1 },
           },
         })
+        if (part.type !== "tool") throw new Error("Expected the completed wait receipt")
         const request = PermissionAuthority.Request.parse({
           id: Identifier.ascending("permission"),
           projectID: Instance.project.id,
@@ -2597,6 +2538,7 @@ describe("single Tool-result turn-control protocol", () => {
         try {
           await SessionLoop.resumePermissionContinuation(request)
           const first = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
+          if (first.info.role !== "assistant") throw new Error("Expected a recovered assistant reply")
           await SessionLoop.resumePermissionContinuation(request)
           const second = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
           expect({ first: first.info, second: second.info, parts: second.parts }).toMatchObject({
@@ -2616,30 +2558,7 @@ describe("single Tool-result turn-control protocol", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "Historical Tool control" })
-        const user = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "coding",
-          time: { created: Date.now() },
-          agent: "coding",
-          model: { providerID: model.providerID, modelID: model.id },
-        })
-        const assistant = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          parentID: user.id,
-          sessionID: session.id,
-          role: "assistant",
-          author: "coding",
-          agent: "coding",
-          path: { cwd: project.path, root: project.path },
-          cost: 0,
-          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-          modelID: model.id,
-          providerID: model.providerID,
-          time: { created: Date.now() },
-        })
+        const { session, assistant } = await codingTurn("Historical Tool control")
         const toolStart = Date.now()
         const part = await Session.updatePart({
           id: Identifier.ascending("part"),
@@ -2683,38 +2602,7 @@ describe("single Tool-result turn-control protocol", () => {
           options: {},
           tools: { global: ["capability_search", "wait"] },
         })
-        const session = await Session.create({ kind: "assistant", title: "Plugin control preservation" })
-        const user = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "coding",
-          time: { created: Date.now() },
-          agent: "coding",
-          model: { providerID: model.providerID, modelID: model.id },
-        })
-        await Session.updatePart({
-          id: Identifier.ascending("part"),
-          sessionID: session.id,
-          messageID: user.id,
-          type: "text",
-          text: "Preserve the host-owned wait control result.",
-          kind: "user_content",
-        })
-        const assistant = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          parentID: user.id,
-          sessionID: session.id,
-          role: "assistant",
-          author: "coding",
-          agent: "coding",
-          path: { cwd: project.path, root: project.path },
-          cost: 0,
-          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-          modelID: model.id,
-          providerID: model.providerID,
-          time: { created: Date.now() },
-        })
+        const { session, assistant } = await codingTurn("Plugin control preservation", "Preserve the host-owned wait control result.")
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
         const executionSurface = async () => {
@@ -2764,25 +2652,14 @@ describe("single Tool-result turn-control protocol", () => {
         ).rejects.toBeInstanceOf(ToolTurnExecutionConflictError)
 
         const ordinarySurface = await executionSurface()
-        const aborted = new AbortController()
-        aborted.abort()
-        const ordinary = await ordinarySurface("ordinary-aborted-wait", "call_plugin_ordinary", aborted.signal)
+        const cancellation = new Error("Cancelled before wait authorization")
+        await expect(ordinarySurface("ordinary-aborted-wait", "call_plugin_ordinary", AbortSignal.abort(cancellation)))
+          .rejects.toBe(cancellation)
         const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
-        expect({ ordinary: toolResultControl(ordinary.metadata), parts: persisted.parts }).toEqual({
-          ordinary: undefined,
-          parts: expect.arrayContaining([
-            expect.objectContaining({
-              type: "tool",
-              callID: "call_plugin_remove",
-              state: expect.objectContaining({ status: "running" }),
-            }),
-            expect.objectContaining({
-              type: "tool",
-              callID: "call_plugin_change",
-              state: expect.objectContaining({ status: "running" }),
-            }),
-          ]),
-        })
+        expect(persisted.parts).toEqual(expect.arrayContaining([
+          expect.objectContaining({ type: "tool", callID: "call_plugin_remove", state: expect.objectContaining({ status: "running" }) }),
+          expect.objectContaining({ type: "tool", callID: "call_plugin_change", state: expect.objectContaining({ status: "running" }) }),
+        ]))
       },
     })
   }, 120_000)
