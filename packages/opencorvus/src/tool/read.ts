@@ -381,12 +381,12 @@ async function openRegionImage(bytes: Buffer) {
   throw new Error("imageRegion requires a raster image file.")
 }
 
-async function readImageRegion(
-  ctx: Tool.Context,
-  snapshot: () => Promise<AttachmentStore.Reference>,
-  bytes: Buffer,
-  region: ImageRegion,
-) {
+function regionFilename(source: AttachmentStore.Reference, box: { left: number; top: number; width: number; height: number }) {
+  const stem = path.parse(source.filename ?? AttachmentStore.displayFilename(source)).name
+  return `${stem}.region-${box.left}-${box.top}-${box.width}x${box.height}.png`
+}
+
+async function renderImageRegion(ctx: Tool.Context, bytes: Buffer, region: ImageRegion) {
   const { image, width: sourceWidth, height: sourceHeight } = await openRegionImage(bytes)
   ctx.abort.throwIfAborted()
   const left = regionStartPixel(sourceWidth, region.x1)
@@ -404,18 +404,41 @@ async function readImageRegion(
   }
   const { data, info } = await view.png().toBuffer({ resolveWithObject: true })
   ctx.abort.throwIfAborted()
+  return { data, box: { sourceWidth, sourceHeight, left, top, width, height, outputWidth: info.width, outputHeight: info.height } }
+}
+
+type PublishedRegion = {
+  box: Awaited<ReturnType<typeof renderImageRegion>>["box"]
+  detail: AttachmentStore.Reference
+}
+
+async function readImageRegion(
+  ctx: Tool.Context,
+  snapshot: () => Promise<AttachmentStore.Reference>,
+  bytes: Buffer,
+  region: ImageRegion,
+  batch?: { regions: Map<string, PublishedRegion>; sha: string },
+) {
+  // The original has already been verified for this occurrence. Only reuse
+  // the derived image within the same read, never a filename or input slot.
+  const key = batch && JSON.stringify([batch.sha, region.x1, region.y1, region.x2, region.y2, region.zoom ?? 1])
+  const cached = key ? batch?.regions.get(key) : undefined
+  const view = cached ?? await renderImageRegion(ctx, bytes, region)
   const source = await snapshot()
-  const filename = path.parse(source.filename ?? AttachmentStore.displayFilename(source)).name + `.region-${left}-${top}-${width}x${height}.png`
-  const detail = await AttachmentStore.write(Tool.requireExecutionAuthority(ctx).projectID, data, "image/png", filename, ctx.abort)
-  const preview = `Image region (${left},${top}) ${width}x${height} of ${sourceWidth}x${sourceHeight} oriented pixels, returned ${info.width}x${info.height}.`
+  const { box } = view
+  const filename = regionFilename(source, box)
+  const detail = "detail" in view
+    ? { ...view.detail, filename }
+    : await AttachmentStore.write(Tool.requireExecutionAuthority(ctx).projectID, view.data, "image/png", filename, ctx.abort)
+  ctx.abort.throwIfAborted()
+  if (batch && key && !cached) batch.regions.set(key, { box, detail })
+  const { left, top, width, height, sourceWidth, sourceHeight, outputWidth, outputHeight } = box
+  const preview = `Image region (${left},${top}) ${width}x${height} of ${sourceWidth}x${sourceHeight} oriented pixels, returned ${outputWidth}x${outputHeight}.`
   return {
     preview,
     output: `${preview} Original: ${source.url}`,
     source,
-    facts: {
-      source,
-      imageRegion: { sourceWidth, sourceHeight, left, top, width, height, outputWidth: info.width, outputHeight: info.height, detail },
-    },
+    facts: { source, imageRegion: { ...box, detail } },
     attachment: { type: "file" as const, mime: detail.mime, filename: detail.filename, url: detail.url },
   }
 }
@@ -425,6 +448,7 @@ async function readSnapshot(ctx: Tool.Context, input: {
   filepath: string
   size: number
   original?: AttachmentStore.Reference
+  regions?: Map<string, PublishedRegion>
   imageRegion?: ImageRegion
   column?: number
   asAttachment?: boolean
@@ -453,7 +477,10 @@ async function readSnapshot(ctx: Tool.Context, input: {
   const snapshot = async () => original && AttachmentStore.nameFromUrl(original.url)?.projectID === projectID
     ? { ...original, filename }
     : AttachmentStore.write(projectID, bytes, mime, filename, ctx.abort)
-  if (input.imageRegion) return readImageRegion(ctx, snapshot, bytes, input.imageRegion)
+  if (input.imageRegion) {
+    const batch = original && input.regions ? { regions: input.regions, sha: original.sha } : undefined
+    return readImageRegion(ctx, snapshot, bytes, input.imageRegion, batch)
+  }
   const source = await snapshot()
   if (!office && !asAttachment) {
     const preview = `${isImage ? "Image" : "PDF"} read successfully`
@@ -500,6 +527,7 @@ export const ReadTool = Tool.define("read", {
       )[] = []
       const observations: { key: string; revision: string }[] = []
       const missing: { index: number; path: string }[] = []
+      const regions = new Map<string, PublishedRegion>()
       const snapshots: Array<{ index: number; attachmentIndex?: number; source: AttachmentStore.Reference; profile?: string }> = []
       const attachments: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[] = []
       let firstTitle = ""
@@ -525,7 +553,7 @@ export const ReadTool = Tool.define("read", {
         }
 
         const snapshot = await readSnapshot(ctx, {
-          files: entryFiles, filepath, size: stat.size, original, column: entry.column, imageRegion: entry.imageRegion,
+          files: entryFiles, filepath, size: stat.size, original, regions, column: entry.column, imageRegion: entry.imageRegion,
         })
         if (snapshot) {
           snapshots.push({

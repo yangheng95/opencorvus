@@ -538,6 +538,55 @@ test("read preserves the upload name for each source while identical bytes retai
   } })
 }, 30_000)
 
+test("a batch publishes each verified crop once and preserves every source, name and position", async () => {
+  await using project = await memoryProject("attachment-region-reuse")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const reader = await ReadTool.init(), ctx = await context()
+    const icon = (size: number) => fs.readFile(path.resolve(import.meta.dir, `../../overlay/src-tauri/icons/${size}x${size}.png`))
+    const bytes = await icon(128)
+    const a = await AttachmentStore.write(projectID, bytes, "image/png", "first.png")
+    const b = await AttachmentStore.write(projectID, bytes, "application/octet-stream", "副本.dat")
+    const c = await AttachmentStore.write(projectID, await icon(64), "image/png", "second.png")
+    const left = { x1: 0, y1: 0, x2: 500, y2: 1000 }
+    const files = [
+      { filePath: a.url, imageRegion: left },
+      { filePath: b.url, imageRegion: { ...left, zoom: 1 } },
+      { filePath: b.url, imageRegion: { ...left, zoom: 2 } },
+      { filePath: a.url, imageRegion: { ...left, x1: 500, x2: 1000 } },
+      { filePath: c.url, imageRegion: left },
+      { filePath: a.url, imageRegion: left },
+    ]
+    const publish = spyOn(AttachmentStore, "write")
+    try {
+      const result = await reader.execute({ files }, ctx)
+      expect(publish.mock.calls.length).toBe(4)
+      const first = result.attachments![0]!
+      expect(result.metadata).toMatchObject({ snapshots: [
+        { index: 0, attachmentIndex: 0, source: a, imageRegion: { width: 64, height: 128 } },
+        { index: 1, attachmentIndex: 1, source: b, imageRegion: { detail: { filename: "副本.region-0-0-64x128.png", url: first.url } } },
+        { index: 2, attachmentIndex: 2, source: b, imageRegion: { outputWidth: 128, outputHeight: 256 } },
+        { index: 3, attachmentIndex: 3, source: a, imageRegion: { left: 64, width: 64 } },
+        { index: 4, attachmentIndex: 4, source: c, imageRegion: { width: 32, height: 64 } },
+        { index: 5, attachmentIndex: 5, source: a, imageRegion: { detail: { url: first.url } } },
+      ] })
+      expect(result.attachments!.map(file => file.filename)).toEqual([
+        "first.region-0-0-64x128.png", "副本.region-0-0-64x128.png", "副本.region-0-0-64x128.png",
+        "first.region-64-0-64x128.png", "second.region-0-0-32x64.png", "first.region-0-0-64x128.png",
+      ])
+      const saved = await AttachmentStore.readVerifiedReference({ projectID, url: first.url })
+      const name = AttachmentStore.nameFromUrl(first.url)!.name
+      await fs.writeFile(AttachmentStore.resolveAbsolute(projectID, name)!, "damaged")
+      const again = await reader.execute({ files: files.slice(0, 2) }, ctx)
+      expect(publish.mock.calls.length).toBe(5)
+      expect(again.attachments?.map(file => file.url)).toEqual([first.url, first.url])
+      expect((await AttachmentStore.readVerifiedReference({ projectID, url: first.url })).bytes).toEqual(saved.bytes)
+    } finally {
+      publish.mockRestore()
+    }
+  } })
+}, 60_000)
+
 test("batch metadata can finish out of order while images and source labels follow the request", async () => {
   await using project = await memoryProject("ordered-attachment-preparation")
   await Instance.provide({ directory: project.path, fn: async () => {
