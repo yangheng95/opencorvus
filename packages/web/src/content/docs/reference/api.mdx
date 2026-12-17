@@ -172,7 +172,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/task/{taskID}/cancel` | Cancel task Body: `reason`, `surface`; Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `task.cancel` |
 | GET | `/task/{taskID}/conversation` | Hydrate task conversation state Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation` |
 | GET | `/task/{taskID}/conversation/events` | Page task conversation replay events Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.events` |
-| GET | `/task/{taskID}/conversation/history` | Page older task conversation transcript Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.history` |
+| GET | `/task/{taskID}/conversation/history` | Page older task conversation transcript Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.history` |
 | GET | `/task/{taskID}/conversation/session/{sessionID}` | Get one task conversation session transcript Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.session` |
 | GET | `/task/{taskID}/debug/task-root-ingresses` | Get Task-root ingress debug projection Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.debug.taskRootIngresses` |
 | GET | `/task/{taskID}/events` | Subscribe to task events | `task.events` |

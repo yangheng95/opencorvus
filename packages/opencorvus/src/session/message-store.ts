@@ -430,9 +430,12 @@ export namespace MessageStore {
           before && sql`(${MessageTable.time_created}, ${MessageTable.id}) < (${before.timeCreated}, ${before.id})`,
         ))
         .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-        .limit(limit)
+        .limit(limit + 1)
         .all()
-      const last = rows.at(-1)
+      // The extra row proves there is an older page. Load its parts only on that page.
+      const hasMore = rows.length > limit
+      if (hasMore) rows.pop()
+      const last = hasMore ? rows.at(-1) : undefined
       return {
         messages: hydrateMessages(db, rows),
         cursor: last && { timeCreated: last.time_created, id: last.id },
@@ -446,11 +449,11 @@ export namespace MessageStore {
     do {
       const page = readPage([sessionID], size, cursor)
       yield* page.messages
-      cursor = page.messages.length === size ? page.cursor : undefined
+      cursor = page.cursor
     } while (cursor)
   })
 
-  export const latestAcrossSessions = fn(
+  export const pageAcrossSessions = fn(
     z.object({
       sessionIDs: z.array(Identifier.schema("session")),
       before: z.object({ timeCreated: z.number().int().positive(), id: z.string().min(1) }).optional(),
@@ -459,8 +462,9 @@ export namespace MessageStore {
     }),
     async (input) => {
       const sessionIDs = [...new Set(input.sessionIDs)]
-      if (!sessionIDs.length) return []
-      return readPage(sessionIDs, input.limit, input.before, input.beforeOrAt).messages.reverse()
+      if (!sessionIDs.length) return { messages: [], hasMore: false }
+      const { messages, cursor } = readPage(sessionIDs, input.limit, input.before, input.beforeOrAt)
+      return { messages: messages.reverse(), hasMore: cursor !== undefined }
     },
   )
 

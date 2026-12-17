@@ -117,7 +117,7 @@ import { bridgePeerMessage, bridgePeerPart, projectPersistedSessionMessage } fro
 import {
   CONVERSATION_TAIL_MESSAGE_LIMIT,
   ConversationHydrationQuery,
-  SessionConversationHistoryQuery,
+  ConversationHistoryQuery,
   conversationHistoryBoundary,
 } from "@/conversation/history-window"
 import { sessionLineageIdentity } from "@/engine/task-session-lineage"
@@ -214,9 +214,8 @@ function sessionConversationExecutionEvents(view: ReturnType<typeof projectConve
 }
 
 async function sessionConversationPage(sessionIDs: string[], limit: number, before?: { timeCreated: number; id: string }) {
-  const messages = await MessageStore.latestAcrossSessions({ sessionIDs, limit: limit + 1, before })
-  const hasMore = messages.length > limit
-  const transcript = enrichStandaloneSessionTranscript(hasMore ? messages.slice(1) : messages)
+  const { messages, hasMore } = await MessageStore.pageAcrossSessions({ sessionIDs, limit, before })
+  const transcript = enrichStandaloneSessionTranscript(messages)
   return { transcript, history: conversationHistoryBoundary(transcript[0], hasMore, limit) }
 }
 
@@ -1167,7 +1166,7 @@ export const SessionRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ sessionID: z.string().min(1) })),
-      validator("query", SessionConversationHistoryQuery),
+      validator("query", ConversationHistoryQuery),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const query = c.req.valid("query")

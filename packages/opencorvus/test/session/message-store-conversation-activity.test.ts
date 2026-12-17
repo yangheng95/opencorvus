@@ -274,7 +274,7 @@ test("hydrates bounded activity for parallel Sessions and repeated execution occ
       expect(chunkedActivity.get(chunkedExecutions[64]!.inputMessageID)).toMatchObject([{ text: "chunk-64" }])
 
       const ledger = listConversationAgentSessionsForSessionTree({ sessionID: reused.id, projectID: Instance.project.id })
-      const transcript = (await MessageStore.latestAcrossSessions({ sessionIDs: [reused.id], limit: 128 }))
+      const transcript = (await MessageStore.pageAcrossSessions({ sessionIDs: [reused.id], limit: 128 })).messages
         .map(projectPersistedSessionMessage)
       // Count reads on the same ordered history to measure work independently of host scheduling.
       const projectWindow = (turns: number) => {

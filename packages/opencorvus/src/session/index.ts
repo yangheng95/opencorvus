@@ -1597,7 +1597,7 @@ export namespace Session {
     async ({ sessionID, limit }) => {
       const messages = limit === undefined
         ? (await Array.fromAsync(MessageStore.stream(sessionID))).reverse()
-        : await MessageStore.latestAcrossSessions({ sessionIDs: [sessionID], limit })
+        : (await MessageStore.pageAcrossSessions({ sessionIDs: [sessionID], limit })).messages
       return SessionObservationMicroCompactor.projectLatchedReceipts(sessionID, messages)
     },
   )

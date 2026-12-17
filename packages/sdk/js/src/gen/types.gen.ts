@@ -40239,6 +40239,10 @@ export type TaskConversationHistoryData = {
 
 export type TaskConversationHistoryErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404:

@@ -140154,6 +140154,16 @@
             },
             "description": "Task conversation history page"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {

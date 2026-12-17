@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { conforms, documentFor, request as requestJSON } from "./fixture/openapi"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { clearRewindCursor, rewindTask, taskRewindCursor } from "@/engine/rewind"
 import { Event } from "@/engine/model"
@@ -85,9 +86,25 @@ describe("Task rewind fact projection", () => {
     const before = new URLSearchParams({
       before: String(tail.history.oldestTimestamp), before_order_key: tail.history.oldestOrderKey, limit: "3",
     })
+    before.set("before_id", ids[3]!)
     const page = await request(`conversation/history?${before}`)
     expect(messageIDs(page)).toEqual(ids.slice(0, 3))
     expect(page.history).toMatchObject({ hasMore: false, oldestMessageID: ids[0] })
+    if (kind === "assistant") {
+      const document = await documentFor(project.path)
+      for (const [field, value] of [
+        ["before", String(tail.history.oldestTimestamp - 1)],
+        ["before_id", ids[0]!],
+        ["before_order_key", "invalid"],
+      ] as const) {
+        const params = new URLSearchParams(before)
+        params.set(field, value)
+        const error = await requestJSON(project.path, "GET", `/task/${taskID}/conversation/history?${params}`)
+        expect(error.status).toBe(400)
+        expect(error.body).toMatchObject({ success: false, error: [{ path: [field] }] })
+        conforms(document, "task.conversation.history", error)
+      }
+    }
     expect(await request("rewind/clear", {})).toBe(true)
     const restored = await request("conversation?tail_limit=2")
     const expected = kind === "assistant" ? [...ids.slice(3, 5), ...ids.slice(-2)] : ids.slice(-2)
