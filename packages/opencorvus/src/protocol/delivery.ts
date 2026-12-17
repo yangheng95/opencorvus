@@ -12,7 +12,7 @@ import {
 } from "@/session/session.sql"
 import { Message } from "@/session/message"
 import { operatorInputStoppedSql, settledRecoveryReplyExistsInTransaction, settledRecoveryReplyPredicateSql } from "@/session/completed-reply"
-import { and, asc, Database, eq, inArray, or, sql, type SQL } from "@/storage/db"
+import { and, asc, Database, desc, eq, gt, inArray, lt, or, sql, type SQL } from "@/storage/db"
 import { TaskCreatorMetadata } from "@/task-api/task-creator"
 import { ProtocolDeliveryReceiptTable, ProtocolEventTable, ProtocolInboxTable } from "./protocol.sql"
 import { projectProtocolDeliveryInTransaction, type ProtocolDeliveryRow } from "./delivery-projection"
@@ -29,7 +29,7 @@ import {
   type ProtocolAggregate,
 } from "./schema"
 import { ProtocolStore } from "./store"
-import { requireMissionExecutionClosureEvent } from "@/mission/execution-closure"
+import { MISSION_EXECUTION_CLOSURE_EVENT_TYPES, requireMissionExecutionClosureEvent } from "@/mission/execution-closure"
 import { assertTaskNotDeletedInTransaction, projectTaskRowInTransaction, type TaskRow } from "@/engine/store"
 import {
   completedSchedulerWakeReplyExistsInTransaction,
@@ -213,66 +213,61 @@ export type MissionSchedulerOccurrenceDisposition =
   | { kind: "active"; openedEventID: string }
   | { kind: "mission_closed"; openedEventID: string | null; closureEventID: string }
 
-/** Capture the one Mission occurrence a durable scheduler fact is allowed to
- * target. The scheduler writer calls this in the same transaction that stores
- * the fact, so retries never resolve a later reopen. */
+// Session sequence is unique. Look backward for the boundary at enqueue,
+// forward for the first change after an opening, or at the current frontier.
+function missionBoundary(
+  db: Database.TxOrDb,
+  sessionID: string,
+  position?: { before: number } | { after: number },
+) {
+  const events = ProtocolEventTable
+  const after = position && "after" in position
+  return db.select({ id: events.id, type: events.type, seq: events.seq }).from(events)
+    .where(and(
+      eq(events.aggregate_type, "session"),
+      eq(events.aggregate_id, sessionID),
+      inArray(events.type, Object.values(MISSION_EXECUTION_CLOSURE_EVENT_TYPES)),
+      position && (after ? gt(events.seq, position.after) : lt(events.seq, position.before)),
+    ))
+    .orderBy(after ? asc(events.seq) : desc(events.seq)).limit(1).get()
+}
+
+/** Bind a scheduler fact inside the same transaction that stores it. */
 export function missionSchedulerOccurrenceBindingInTransaction(db: Database.TxOrDb, sessionID: string): string | null {
-  const latest = db
-    .select({ id: ProtocolEventTable.id, type: ProtocolEventTable.type })
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.aggregate_type, "session"),
-        eq(ProtocolEventTable.aggregate_id, sessionID),
-        sql`${ProtocolEventTable.type} IN ('mission.execution.opened','mission.execution.closing','mission.execution.closed')`,
-      ),
-    )
-    .orderBy(sql`${ProtocolEventTable.seq} DESC`, sql`${ProtocolEventTable.id} DESC`)
-    .get()
+  const latest = missionBoundary(db, sessionID)
   return latest?.type === "mission.execution.opened" ? latest.id : null
 }
 
-function missionSchedulerOccurrenceBindingForEnvelopeInTransaction(
-  db: Database.TxOrDb,
-  sessionID: string,
-  envelopeID: string,
-): string | null {
-  const envelope = db
-    .select({
-      id: ProtocolEventTable.id,
-      type: ProtocolEventTable.type,
-      aggregateType: ProtocolEventTable.aggregate_type,
-      aggregateID: ProtocolEventTable.aggregate_id,
-      seq: ProtocolEventTable.seq,
-    })
-    .from(ProtocolEventTable)
-    .where(eq(ProtocolEventTable.id, envelopeID))
-    .get()
-  if (
-    !envelope ||
-    envelope.type !== SCHEDULER_MESSAGE_EVENT_TYPE ||
-    envelope.aggregateType !== "session" ||
-    envelope.aggregateID !== sessionID
-  ) {
+function schedulerEnvelopeBoundary(db: Database.TxOrDb, sessionID: string, envelopeID: string) {
+  const events = ProtocolEventTable
+  const envelope = db.select({ seq: events.seq }).from(events).where(and(
+    eq(events.id, envelopeID),
+    eq(events.type, SCHEDULER_MESSAGE_EVENT_TYPE),
+    eq(events.aggregate_type, "session"),
+    eq(events.aggregate_id, sessionID),
+  )).get()
+  if (!envelope) {
     throw new SchedulerMessageConflictError({
       message: `Scheduler inbox envelope ${envelopeID} is not an exact scheduler Message event.`,
       eventID: envelopeID,
     })
   }
-  const latest = db
-    .select({ id: ProtocolEventTable.id, type: ProtocolEventTable.type })
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.aggregate_type, "session"),
-        eq(ProtocolEventTable.aggregate_id, sessionID),
-        sql`${ProtocolEventTable.type} IN ('mission.execution.opened','mission.execution.closing','mission.execution.closed')`,
-        sql`${ProtocolEventTable.seq} < ${envelope.seq}`,
-      ),
+  return missionBoundary(db, sessionID, { before: envelope.seq })
+}
+
+function dispositionAfterOpening(
+  db: Database.TxOrDb,
+  sessionID: string,
+  opened: { id: string; seq: number },
+): MissionSchedulerOccurrenceDisposition {
+  const next = missionBoundary(db, sessionID, { after: opened.seq })
+  if (!next) return { kind: "active", openedEventID: opened.id }
+  if (next.type !== "mission.execution.closing" && next.type !== "mission.execution.closed") {
+    throw new Error(
+      `Scheduler fact for Mission Session ${sessionID} cannot prove closure of opened event ${opened.id}`,
     )
-    .orderBy(sql`${ProtocolEventTable.seq} DESC`, sql`${ProtocolEventTable.id} DESC`)
-    .get()
-  return latest?.type === "mission.execution.opened" ? latest.id : null
+  }
+  return { kind: "mission_closed", openedEventID: opened.id, closureEventID: next.id }
 }
 
 function missionSchedulerOccurrenceDispositionForEnvelopeInTransaction(
@@ -280,55 +275,12 @@ function missionSchedulerOccurrenceDispositionForEnvelopeInTransaction(
   sessionID: string,
   envelopeID: string,
 ): MissionSchedulerOccurrenceDisposition {
-  const envelope = db
-    .select({
-      id: ProtocolEventTable.id,
-      type: ProtocolEventTable.type,
-      aggregateType: ProtocolEventTable.aggregate_type,
-      aggregateID: ProtocolEventTable.aggregate_id,
-      seq: ProtocolEventTable.seq,
-    })
-    .from(ProtocolEventTable)
-    .where(eq(ProtocolEventTable.id, envelopeID))
-    .get()
-  if (
-    !envelope ||
-    envelope.type !== SCHEDULER_MESSAGE_EVENT_TYPE ||
-    envelope.aggregateType !== "session" ||
-    envelope.aggregateID !== sessionID
-  ) {
-    throw new SchedulerMessageConflictError({
-      message: `Scheduler inbox envelope ${envelopeID} is not an exact scheduler Message event.`,
-      eventID: envelopeID,
-    })
-  }
-  const prior = db
-    .select({ id: ProtocolEventTable.id, type: ProtocolEventTable.type })
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.aggregate_type, "session"),
-        eq(ProtocolEventTable.aggregate_id, sessionID),
-        sql`${ProtocolEventTable.type} IN ('mission.execution.opened','mission.execution.closing','mission.execution.closed')`,
-        sql`${ProtocolEventTable.seq} < ${envelope.seq}`,
-      ),
-    )
-    .orderBy(sql`${ProtocolEventTable.seq} DESC`, sql`${ProtocolEventTable.id} DESC`)
-    .get()
-  if (prior?.type === "mission.execution.opened") {
-    return missionSchedulerOccurrenceDispositionInTransaction(db, {
-      sessionID,
-      openedEventID: prior.id,
-    })
-  }
+  const prior = schedulerEnvelopeBoundary(db, sessionID, envelopeID)
+  if (prior?.type === "mission.execution.opened") return dispositionAfterOpening(db, sessionID, prior)
   if (prior?.type === "mission.execution.closing" || prior?.type === "mission.execution.closed") {
     return { kind: "mission_closed", openedEventID: null, closureEventID: prior.id }
   }
   throw new Error(`Scheduler Message ${envelopeID} for Mission Session ${sessionID} has no causal lifecycle boundary`)
-}
-
-export function missionSchedulerOccurrenceBindingForEnvelope(sessionID: string, envelopeID: string): string | null {
-  return Database.use((db) => missionSchedulerOccurrenceBindingForEnvelopeInTransaction(db, sessionID, envelopeID))
 }
 
 export function missionSchedulerOccurrenceDispositionForEnvelope(
@@ -347,19 +299,8 @@ function missionSchedulerOccurrenceDispositionInTransaction(
   db: Database.TxOrDb,
   input: { sessionID: string; openedEventID: string | null },
 ): MissionSchedulerOccurrenceDisposition {
-  const current = db
-    .select({ id: ProtocolEventTable.id, type: ProtocolEventTable.type, seq: ProtocolEventTable.seq })
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.aggregate_type, "session"),
-        eq(ProtocolEventTable.aggregate_id, input.sessionID),
-        sql`${ProtocolEventTable.type} IN ('mission.execution.opened','mission.execution.closing','mission.execution.closed')`,
-      ),
-    )
-    .orderBy(sql`${ProtocolEventTable.seq} DESC`, sql`${ProtocolEventTable.id} DESC`)
-    .get()
   if (!input.openedEventID) {
+    const current = missionBoundary(db, input.sessionID)
     if (current?.type === "mission.execution.closing" || current?.type === "mission.execution.closed") {
       return { kind: "mission_closed", openedEventID: null, closureEventID: current.id }
     }
@@ -381,26 +322,7 @@ function missionSchedulerOccurrenceDispositionInTransaction(
       `Scheduler fact for Mission Session ${input.sessionID} references invalid opened event ${input.openedEventID}`,
     )
   }
-  if (current?.id === opened.id) return { kind: "active", openedEventID: opened.id }
-  const next = db
-    .select({ id: ProtocolEventTable.id, type: ProtocolEventTable.type })
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.aggregate_type, "session"),
-        eq(ProtocolEventTable.aggregate_id, input.sessionID),
-        sql`${ProtocolEventTable.type} IN ('mission.execution.opened','mission.execution.closing','mission.execution.closed')`,
-        sql`${ProtocolEventTable.seq} > ${opened.seq}`,
-      ),
-    )
-    .orderBy(asc(ProtocolEventTable.seq), asc(ProtocolEventTable.id))
-    .get()
-  if (next?.type !== "mission.execution.closing" && next?.type !== "mission.execution.closed") {
-    throw new Error(
-      `Scheduler fact for Mission Session ${input.sessionID} cannot prove closure of opened event ${opened.id}`,
-    )
-  }
-  return { kind: "mission_closed", openedEventID: opened.id, closureEventID: next.id }
+  return dispositionAfterOpening(db, input.sessionID, opened)
 }
 
 export function missionSchedulerOccurrenceDisposition(input: {
@@ -1650,13 +1572,9 @@ export function auditSchedulerSessionDeliverySettlement(sessionID: string): {
           .where(eq(ProtocolEventTable.id, delivery.envelope_id))
           .get()
         if (envelope?.type !== SCHEDULER_MESSAGE_EVENT_TYPE) return true
-        const openedEventID = missionSchedulerOccurrenceBindingForEnvelopeInTransaction(
-          db,
-          sessionID,
-          delivery.envelope_id,
-        )
-        if (!openedEventID) return true
-        const disposition = missionSchedulerOccurrenceDispositionInTransaction(db, { sessionID, openedEventID })
+        const opened = schedulerEnvelopeBoundary(db, sessionID, delivery.envelope_id)
+        if (opened?.type !== "mission.execution.opened") return true
+        const disposition = dispositionAfterOpening(db, sessionID, opened)
         return !(disposition.kind === "mission_closed" && completedSchedulerWakeReplyExistsInTransaction(db, reply))
       })
       .map((delivery) => delivery.id)
@@ -1718,21 +1636,14 @@ export function schedulerSessionWakeNeedsRecovery(input: {
         eventID: row.envelope_id,
       })
     }
-    const envelopeOpenedEventID = missionSchedulerOccurrenceBindingForEnvelopeInTransaction(
-      db,
-      input.sessionID,
-      row.envelope_id,
-    )
-    if (envelopeOpenedEventID !== input.openedEventID) {
+    const opened = schedulerEnvelopeBoundary(db, input.sessionID, row.envelope_id)
+    if (opened?.type !== "mission.execution.opened" || opened.id !== input.openedEventID) {
       throw new SchedulerMessageConflictError({
         message: `Scheduler inbox ${input.inboxID} recovery changed its opened occurrence binding.`,
         eventID: row.envelope_id,
       })
     }
-    const disposition = missionSchedulerOccurrenceDispositionInTransaction(db, {
-      sessionID: input.sessionID,
-      openedEventID: input.openedEventID,
-    })
+    const disposition = dispositionAfterOpening(db, input.sessionID, opened)
     if (disposition.kind === "mission_closed") return false
     return !settledRecoveryReplyExistsInTransaction(db, {
       sessionID: input.sessionID,

@@ -24,11 +24,12 @@ import {
   enqueueSchedulerMessageInTransaction,
   listPendingSchedulerRecipientIDs,
   listPendingSchedulerProjectIDs,
-  missionSchedulerOccurrenceBindingForEnvelope,
+  missionSchedulerOccurrenceDispositionForEnvelope,
   listUnansweredSchedulerSessionWakes,
   nextSchedulerDeliveryDueAt,
   rescheduleSchedulerDelivery,
   requireSchedulerDelivery,
+  SchedulerMessageConflictError,
   schedulerTargetOccurrenceIdentity,
 } from "@/protocol/delivery"
 import {
@@ -509,6 +510,8 @@ describe("scheduler Task-root Message protocol", () => {
           project.path,
           "Scheduler delivery closure binding",
         )
+        const opened = currentMissionExecutionClosure(mission.id)!
+        let closeOperation = ""
         const orchestrator = await Session.create({
           kind: "orchestrator",
           parentID: root.id,
@@ -594,7 +597,7 @@ describe("scheduler Task-root Message protocol", () => {
         })
         using _loop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
         using _materialization = SchedulerMessageTestHooks.installBeforeMissionMaterialization(async () => {
-          await closeMissionExecutionOperation({
+          const closed = await closeMissionExecutionOperation({
             missionID,
             sessionID: mission.id,
             source: "mission.abort",
@@ -602,6 +605,7 @@ describe("scheduler Task-root Message protocol", () => {
             provenance: { kind: "request", surface: "api", reason: "Close the scheduler Message occurrence" },
             signal: AbortSignal.timeout(20_000),
           })
+          closeOperation = closed.operationID
           await openMissionExecutionWithWake({
             sessionID: mission.id,
             missionID,
@@ -655,13 +659,22 @@ describe("scheduler Task-root Message protocol", () => {
         })
         await drainSchedulerMessagesForProject()
         const delivery = requireSchedulerDelivery(receipt.inboxID)
-        expect(delivery).toMatchObject({
-          status: "delivered",
-          deliveryResult: {
-            kind: "mission_closed",
-            closure_event_id: expect.stringMatching(/^pev_/),
-          },
+        if (delivery.deliveryResult?.kind !== "mission_closed") throw new Error("Expected the enqueue-time closure")
+        const closureEventID = delivery.deliveryResult.closure_event_id
+        expect(delivery.status).toBe("delivered")
+        expect(ProtocolStore.requireEvent(closureEventID)).toMatchObject({
+          type: "mission.execution.closing", sessionID: mission.id, correlationID: closeOperation,
         })
+        const observed = Database.use(db => {
+          using reads = spyOn(db, "select")
+          const disposition = missionSchedulerOccurrenceDispositionForEnvelope(mission.id, receipt.eventID)
+          return { disposition, reads: reads.mock.calls.length }
+        })
+        expect(observed.disposition).toEqual({ kind: "mission_closed", openedEventID: opened.eventID, closureEventID })
+        expect(() => missionSchedulerOccurrenceDispositionForEnvelope(root.id, receipt.eventID))
+          .toThrow(SchedulerMessageConflictError)
+        // Envelope, preceding boundary, its successor, and the validated closure.
+        expect(observed.reads).toBe(4)
       },
     })
   }, 60_000)
@@ -1428,8 +1441,9 @@ describe("scheduler Task-root Message protocol", () => {
             text: expect.stringContaining(sourceText),
           }),
         ])
-        const openedEventID = missionSchedulerOccurrenceBindingForEnvelope(mission.id, receipt.eventID)
-        if (!openedEventID) throw new Error("Scheduler fixture requires its actual enqueue-time Mission opened event")
+        const disposition = missionSchedulerOccurrenceDispositionForEnvelope(mission.id, receipt.eventID)
+        if (disposition.kind !== "active") throw new Error("Expected an active Mission at recovery")
+        const { openedEventID } = disposition
         expect(listUnansweredSchedulerSessionWakes({ projectID: Instance.project.id, limit: 64 })).toEqual([
           { inboxID: receipt.inboxID, sessionID: mission.id, messageID: ids.messageID, openedEventID },
         ])
