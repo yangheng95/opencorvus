@@ -32430,6 +32430,10 @@ export type SessionConversationHistoryData = {
 
 export type SessionConversationHistoryErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404:
