@@ -4,7 +4,7 @@ import { Tool } from "./tool"
 
 export const CAPABILITY_SEARCH_TOOL_ID = "capability_search" as const
 const CAPABILITY_SEARCH_DESCRIPTION =
-  `Search deferred tools, MCP servers, skills or Expert Squads. Group up to ${CAPABILITY_SEARCH_MAX_ITEMS} exact names in queries to activate them. Keywords browse by default. Pass selected results[].ref values in exact_refs to activate those leaves. With exact_refs alone, results show their details.`
+  `Search deferred tools, MCP servers, skills or Expert Squads. Activate up to ${CAPABILITY_SEARCH_MAX_ITEMS} exact names via queries. Keywords browse by default. Pass selected results[].ref values in exact_refs to activate leaves. Using only exact_refs returns their details.`
 
 export const CapabilitySearchTool = Tool.define(CAPABILITY_SEARCH_TOOL_ID, async () => {
   return {
