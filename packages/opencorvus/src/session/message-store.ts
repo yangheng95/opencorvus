@@ -4,8 +4,13 @@ import { Database, NotFoundError, and, desc, eq, getColumns, inArray, isNull, sq
 import { MessageTable, PartTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { fn } from "@/util/fn"
 import { Bus } from "@/bus"
-import { compareTimelineOrderKeys, requireTimelineEntityOrderKey, timelineMessageOrderKey, timelineOrderKey } from "@/timeline/order"
-import { compareCanonicalStrings } from "@/util/canonical-digest"
+import {
+  compareTimelineOrderKeys,
+  compareTimelineText,
+  requireTimelineEntityOrderKey,
+  timelineMessageOrderKey,
+  timelineOrderKey,
+} from "@/timeline/order"
 import { Message } from "./message"
 import { VISIBLE_PART_TYPE } from "./part-types"
 import { projectToolPartInTransaction, projectToolPartsInTransaction, type CopiedToolFacts } from "./tool-part-facts"
@@ -125,9 +130,9 @@ function loadPartRows(db: Database.TxOrDb, messageIDs: readonly string[], partID
     }
   }
   return [...parts, ...tools].sort((left, right) =>
-    compareCanonicalStrings(left.row.message_id, right.row.message_id) ||
+    compareTimelineText(left.row.message_id, right.row.message_id) ||
     left.row.time_created - right.row.time_created ||
-    compareCanonicalStrings(left.row.id, right.row.id),
+    compareTimelineText(left.row.id, right.row.id),
   )
 }
 
@@ -323,7 +328,6 @@ function conversationActivityRowsPage(input: {
         data
       FROM ranked
       WHERE page_rank <= ${CONVERSATION_AGENT_ACTIVITY_LIMIT}
-      ORDER BY execution_id, time_created DESC, id DESC
     `)
   }))
   const rowsByExecution = new Map<string, ConversationActivityQueryRow[]>()
@@ -333,7 +337,7 @@ function conversationActivityRowsPage(input: {
     else rowsByExecution.set(row.executionID, [row])
   }
   return [...rowsByExecution.values()].flatMap((group) => group
-    .sort((left, right) => right.time_created - left.time_created || compareCanonicalStrings(right.id, left.id))
+    .sort((left, right) => right.time_created - left.time_created || compareTimelineText(right.id, left.id))
     .slice(0, CONVERSATION_AGENT_ACTIVITY_LIMIT))
 }
 

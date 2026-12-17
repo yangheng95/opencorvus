@@ -21,7 +21,8 @@ describe("session conversation history", () => {
   test("the session history key alone resolves same-time inputs after reopening", async () => {
     await using project = await memoryDirectory()
     const stamp = Date.now()
-    const ids = Array.from({ length: 106 }, (_, i) => `msg_history${String(i).padStart(3, "0")}`)
+    const ids = Array.from({ length: 104 }, (_, i) => `msg_history${String(i).padStart(3, "0")}`)
+    ids.push("msg_\uE000", "msg_\u{10000}")
     const sessionID = await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -41,6 +42,9 @@ describe("session conversation history", () => {
         Database.immediateTransaction(db => {
           db.insert(MessageTable).values(rows).run()
         })
+        for (const messageID of ids.slice(-2)) {
+          await Session.updatePart({ id: Identifier.ascending("part"), sessionID: id, messageID, type: "text", text: messageID })
+        }
         const stream = await Array.fromAsync(MessageStore.stream(id))
         expect(stream.map(row => row.info.id)).toEqual(ids.toReversed())
         return id
@@ -53,6 +57,9 @@ describe("session conversation history", () => {
     const tail = await Server.App().request(`${url}?tail_limit=1`, { headers })
     expect(tail.status).toBe(200)
     const { history } = await tail.json()
+    const { transcript, view } = await (await Server.App().request(`${url}?tail_limit=2`, { headers })).json()
+    expect(transcript.map((m: { info: { id: string } }) => m.info.id)).toEqual(ids.slice(-2))
+    expect(view.messages.map((m: { messageID: string }) => m.messageID)).toEqual(ids.slice(-2))
     expect(history).toMatchObject({ oldestTimestamp: stamp, oldestMessageID: ids[105], hasMore: true })
     const page = (orderKey: string, fields: Record<string, string> = {}) => Server.App().request(
       `${url}/history?${new URLSearchParams({ before: String(stamp), before_order_key: orderKey, limit: "1", ...fields })}`,

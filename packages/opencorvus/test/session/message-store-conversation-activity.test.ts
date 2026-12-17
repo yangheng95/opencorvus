@@ -5,11 +5,13 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { PartTable } from "@/session/session.sql"
+import { Database } from "@/storage/db"
 import { projectConversationAgentView } from "@/conversation/view"
 import { projectPersistedSessionMessage } from "@/orchestrator/protocol/message-bridge"
 import { listConversationAgentSessionsForSessionTree } from "@/orchestrator/task-event"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import type { ConversationAgentActivityItem } from "@opencorvus-ai/transport-protocol"
+import { CONVERSATION_AGENT_ACTIVITY_LIMIT, type ConversationAgentActivityItem } from "@opencorvus-ai/transport-protocol"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -62,6 +64,41 @@ async function createOccurrence(input: {
   }
   return { inputMessageID: user.id, assistantMessageID: assistant.id }
 }
+
+test("same-time activity resumes after a blank Part at the physical page boundary", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Activity boundary" })
+      const { inputMessageID, assistantMessageID } = await createOccurrence({ sessionID, texts: [] })
+      const stamp = Date.now()
+      // SQLite places the private-use character before supplementary characters.
+      const ids = [
+        "prt_A",
+        "prt_\uE000",
+        ...Array.from({ length: CONVERSATION_AGENT_ACTIVITY_LIMIT - 1 }, (_, i) => "prt_" + String.fromCodePoint(0x10000 + i)),
+      ]
+      Database.immediateTransaction(db => {
+        db.insert(PartTable).values(ids.map(id => ({
+          id,
+          message_id: assistantMessageID,
+          time_created: stamp,
+          time_updated: stamp,
+          data: { type: "text" as const, text: id === ids.at(-1) ? " " : id },
+        }))).run()
+      })
+      const compact = await MessageStore.latestConversationAgentActivityByExecution({
+        executions: [{ sessionID, inputMessageID }],
+      })
+      expect(compact.get(inputMessageID)?.map(item => item.id)).toEqual(ids.slice(0, -1))
+      const reply = await MessageStore.get({ sessionID, messageID: assistantMessageID })
+      expect(reply.parts.map(part => part.id)).toEqual(ids)
+      const messages = await Session.messages({ sessionID })
+      expect(messages.find(m => m.info.id === assistantMessageID)?.parts.map(part => part.id)).toEqual(ids)
+    },
+  })
+})
 
 test("projects the original handoff as input context and assistant output as occurrence activity", async () => {
   await using project = await memoryProject()
@@ -273,7 +310,7 @@ for (const mode of ["completed", "mixed"] as const)
               ]
             : []),
         ]
-        const writes: Array<{ running: Message.Part; terminal: Message.Part }> = []
+        const partIDs: string[] = []
         for (const target of targets) {
           const start = Date.now()
           const base = {
@@ -331,7 +368,7 @@ for (const mode of ["completed", "mixed"] as const)
                           time: { start, end: start + 1 },
                         },
                 })
-          writes.push({ running, terminal })
+          partIDs.push(terminal.id)
         }
         const executions = [first, second, other].map((entry, index) => ({
           sessionID: index === 2 ? parallel.id : reused.id,
@@ -339,15 +376,14 @@ for (const mode of ["completed", "mixed"] as const)
         }))
         const compact = await MessageStore.latestConversationAgentActivityByExecution({ executions })
         const full = await Promise.all(targets.map((target) => MessageStore.parts(target.messageID)))
-        const expected = new Map<string, ConversationAgentActivityItem[]>()
-        for (let index = 0; index < targets.length; index++) {
-          const target = targets[index]!
-          const tool = full[index]!.find((part) => part.id === writes[index]!.terminal.id)
-          if (!tool || tool.type !== "tool") throw new Error("Canonical full reader did not return the persisted Tool")
-          expect(typeof tool.orderKey).toBe("string")
-          if (!tool.orderKey) throw new Error("Canonical full Tool requires its persisted timeline orderKey")
-          const group = expected.get(target.inputMessageID) ?? []
-          group.push({
+        const expected = targets.map((target, index): ConversationAgentActivityItem => {
+          const parts = full[index]!.filter(part => part.id === partIDs[index])
+          expect(parts).toEqual([expect.objectContaining({
+            id: partIDs[index], messageID: target.messageID, type: "tool", orderKey: expect.any(String),
+          })])
+          const tool = parts[0]
+          if (tool?.type !== "tool" || !tool.orderKey) throw new Error("Expected a persisted Tool with its order key")
+          return {
             id: tool.id,
             messageID: tool.messageID,
             orderKey: tool.orderKey,
@@ -355,30 +391,18 @@ for (const mode of ["completed", "mixed"] as const)
             tool: tool.tool,
             callID: tool.callID,
             state: tool.state,
-          })
-          expected.set(target.inputMessageID, group)
-        }
-        const facts = { targets, writes, full, compact: [...compact], expected: [...expected] }
-        console.log(JSON.stringify(facts))
-        expect(
-          full.map((parts, index) =>
-            parts
-              .filter((part) => part.type === "tool" && part.id === writes[index]!.terminal.id)
-              .map((part) => ({ id: part.id, type: part.type, orderKey: part.orderKey })),
-          ),
-        ).toEqual(writes.map(({ terminal }) => [{ id: terminal.id, type: "tool", orderKey: expect.any(String) }]))
+          }
+        })
         for (const execution of executions)
-          expect(compact.get(execution.inputMessageID)).toEqual(expected.get(execution.inputMessageID))
+          expect(compact.get(execution.inputMessageID)).toEqual(
+            expected.filter((_, i) => targets[i]!.inputMessageID === execution.inputMessageID),
+          )
         const precommit = await MessageStore.latestConversationAgentActivityByExecution({
           executions: [{ sessionID: reused.id }, { sessionID: parallel.id }],
         })
-        const messageSessions = new Map(targets.map((target) => [target.messageID, target.sessionID]))
         for (const sessionID of [reused.id, parallel.id])
           expect(precommit.get(`precommit:${sessionID}`)).toEqual(
-            [...expected.values()]
-              .flat()
-              .filter((item) => messageSessions.get(item.messageID) === sessionID)
-              .sort((a, b) => a.orderKey.localeCompare(b.orderKey)),
+            expected.filter((_, i) => targets[i]!.sessionID === sessionID),
           )
       },
     })

@@ -86,6 +86,19 @@ export function timelineInteractionResponseOrderKey(input: { id: unknown; timeRe
   })
 }
 
+/** SQLite's BINARY order for stored UTF-8 text follows Unicode code points. */
+export function compareTimelineText(left: string, right: string): number {
+  if (left === right) return 0
+  const end = Math.min(left.length, right.length)
+  for (let i = 0; i < end; ) {
+    const a = left.codePointAt(i)!
+    const b = right.codePointAt(i)!
+    if (a !== b) return a < b ? -1 : 1
+    i += a > 0xffff ? 2 : 1
+  }
+  return left.length < right.length ? -1 : 1
+}
+
 export function compareTimelineOrderKeys(left: string, right: string): number {
   const a = String(left || "").trim()
   const b = String(right || "").trim()
@@ -93,7 +106,7 @@ export function compareTimelineOrderKeys(left: string, right: string): number {
   if (!b) throw new Error("timeline order key is required")
   if (!a.startsWith("v1:")) throw new Error(`timeline order key has unsupported version: ${a}`)
   if (!b.startsWith("v1:")) throw new Error(`timeline order key has unsupported version: ${b}`)
-  return compareCanonicalStrings(a, b)
+  return compareTimelineText(a, b)
 }
 
 export function timelineOrderKeyDomain(value: unknown, label = "timeline order key"): TimelineOrderDomain {
@@ -130,5 +143,3 @@ export function requireTimelineEntityOrderKey(value: unknown, domain: "message" 
   }
   return { id, timeCreated }
 }
-
-import { compareCanonicalStrings } from "@/util/canonical-digest"
