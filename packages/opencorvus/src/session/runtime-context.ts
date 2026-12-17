@@ -166,7 +166,7 @@ export namespace SessionRuntimeContext {
   ): string {
     return JSON.stringify({
       tool_id: toolID,
-      entries: normalizeSkillCatalogEntries(entries),
+      entries: entries.map(({ name, description }) => ({ name, description })),
     })
   }
 
@@ -215,29 +215,31 @@ export namespace SessionRuntimeContext {
     }
   }
 
-  export function formatSkillCatalogUpdateText(input: {
+  export function skillCatalogUpdate(input: {
     toolID: string
     entries: readonly SkillCatalogSnapshotEntry[]
-    diff: SkillCatalogDiff
-    toolAvailable?: boolean
-  }): string {
-    const normalized = normalizeSkillCatalogEntries(input.entries)
+    previous: readonly SkillCatalogSnapshotEntry[]
+    toolAvailable: boolean
+  }) {
+    const { entries } = input
+    const diff = diffSkillCatalog(input.previous, entries)
+    if (!diff.changed) return
     const summaryParts: string[] = []
-    if (input.diff.added.length > 0) summaryParts.push(`added: ${input.diff.added.join(", ")}`)
-    if (input.diff.removed.length > 0) summaryParts.push(`removed: ${input.diff.removed.join(", ")}`)
-    if (input.diff.updated.length > 0) summaryParts.push(`updated: ${input.diff.updated.join(", ")}`)
-    const changeSummary = summaryParts.length > 0 ? `Changes: ${summaryParts.join("; ")}.` : "Skill catalog refreshed."
+    if (diff.added.length > 0) summaryParts.push(`added: ${diff.added.join(", ")}`)
+    if (diff.removed.length > 0) summaryParts.push(`removed: ${diff.removed.join(", ")}`)
+    if (diff.updated.length > 0) summaryParts.push(`updated: ${diff.updated.join(", ")}`)
+    const changeSummary = `Changes: ${summaryParts.join("; ")}.`
     const rows =
-      normalized.length === 0
+      entries.length === 0
         ? ["- none: No enabled skills are currently mounted for this agent."]
-        : normalized.map((item) => `- ${item.name}: ${item.description}`)
+        : entries.map((item) => `- ${item.name}: ${item.description}`)
     const header =
       input.toolAvailable === false
         ? `The \`${input.toolID}\` skill loader is no longer available in this session. This update completely replaces all earlier \`<available_skills>\` lists; do not call previously listed skills.`
-        : normalized.length === 0
+        : entries.length === 0
           ? `The mounted skill catalog for \`${input.toolID}\` has changed. This update completely replaces all earlier \`<available_skills>\` lists in this session. No skills are currently mounted or allowed; do not call previously listed skills.`
           : `The mounted skill catalog for \`${input.toolID}\` has changed. This list completely replaces all earlier \`<available_skills>\` lists in this session. Do not call removed or disabled skills.`
-    return [
+    const text = [
       "<available_skills_update>",
       header,
       changeSummary,
@@ -246,6 +248,8 @@ export namespace SessionRuntimeContext {
       "</available_skills>",
       "</available_skills_update>",
     ].join("\n")
+    const snapshot = serializeSkillCatalogSnapshot(input.toolID, entries)
+    return { text, metadata: RuntimeContextMetadataSchema.parse({ version: 1, kind: "skills_catalog", snapshot }) }
   }
 
   export function formatContinuedUserInputText(): string {

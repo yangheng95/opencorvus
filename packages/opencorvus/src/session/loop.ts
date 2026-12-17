@@ -30,7 +30,7 @@ import { Bus } from "../bus"
 import { ProviderTransform } from "../provider/transform"
 import { ProviderSchema } from "../provider/schema"
 import { ConversationCapability } from "@/conversation/capability"
-import { RuntimeContextMetadataSchema, type RuntimeContextMetadata } from "@opencorvus-ai/transport-protocol"
+import type { RuntimeContextMetadata } from "@opencorvus-ai/transport-protocol"
 import { SystemPrompt } from "./system"
 import { EffectiveConfig } from "@/config/effective"
 import { InstructionPrompt } from "./instruction"
@@ -1051,23 +1051,13 @@ export namespace SessionLoop {
                     messages: stepInput.msgs,
                     baselineEntries: sessionSkillSections.baselineEntries,
                   })
-                  const diff = SessionRuntimeContext.diffSkillCatalog(
-                    lastVisibleCatalog,
-                    sessionSkillSections.currentEntries,
-                  )
-                  if (diff.changed) {
-                    const snapshot = SessionRuntimeContext.serializeSkillCatalogSnapshot(
-                      skillSurface.tool_id,
-                      sessionSkillSections.currentEntries,
-                    )
-                    const text = SessionRuntimeContext.formatSkillCatalogUpdateText({
-                      toolID: skillSurface.tool_id,
-                      entries: sessionSkillSections.currentEntries,
-                      diff,
-                      toolAvailable: sessionSkillSections.toolAvailable,
-                    })
-                    prepareContext("skills_catalog", snapshot, text)
-                  }
+                  const update = SessionRuntimeContext.skillCatalogUpdate({
+                    toolID: skillSurface.tool_id,
+                    previous: lastVisibleCatalog,
+                    entries: sessionSkillSections.currentEntries,
+                    toolAvailable: sessionSkillSections.toolAvailable,
+                  })
+                  if (update) prepareContext("skills_catalog", update.metadata.snapshot, update.text)
                 }
                 const handlesUpdate = SessionRuntimeContext.ephemeralHandlesUpdate({
                   messages: stepInput.msgs,
@@ -1140,30 +1130,16 @@ export namespace SessionLoop {
                   })
                   const loaderExposed = liveSurface.tool_available && skillLoaderPermitted
                   const liveEntries = loaderExposed
-                    ? SessionRuntimeContext.normalizeSkillCatalogEntries(
-                        liveSurface.skills
-                          .filter((item) => item.enabled)
-                          .map((item) => ({ name: item.name, description: item.description })),
-                      )
+                    ? SessionRuntimeContext.normalizeSkillCatalogEntries(liveSurface.skills.filter(item => item.enabled))
                     : []
-                  const midTurnDiff = SessionRuntimeContext.diffSkillCatalog(latestVisibleMidTurn, liveEntries)
-                  if (!midTurnDiff.changed) return undefined
-                  latestVisibleMidTurn = liveEntries
-                  const snapshot = SessionRuntimeContext.serializeSkillCatalogSnapshot(liveSurface.tool_id, liveEntries)
-                  const text = SessionRuntimeContext.formatSkillCatalogUpdateText({
+                  const update = SessionRuntimeContext.skillCatalogUpdate({
                     toolID: liveSurface.tool_id,
+                    previous: latestVisibleMidTurn,
                     entries: liveEntries,
-                    diff: midTurnDiff,
                     toolAvailable: loaderExposed,
                   })
-                  return {
-                    text,
-                    metadata: RuntimeContextMetadataSchema.parse({
-                      version: 1,
-                      kind: "skills_catalog",
-                      snapshot,
-                    }),
-                  }
+                  if (update) latestVisibleMidTurn = liveEntries
+                  return update
                 }
               } else {
                 resolveMidTurnSkillCatalogUpdate = undefined

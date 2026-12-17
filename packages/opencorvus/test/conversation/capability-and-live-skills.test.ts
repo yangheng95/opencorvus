@@ -13,6 +13,7 @@ import { Database } from "@/storage/db"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { Skill } from "@/skill/skill"
+import * as SkillSummary from "@/skill/catalog-summary"
 import { SkillManager } from "@/skill/manager"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -428,6 +429,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
           expect(catalogPartsTurn3).toHaveLength(1)
 
           // Turn 4: update custom-audit description -> emits updated catalog
+          using summaries = spyOn(SkillSummary, "skillCatalogSummary")
           await fs.writeFile(
             customSkillFile,
             "---\nname: custom-audit\ndescription: Custom audit version two.\n---\n\nAudit instructions v2.\n",
@@ -453,6 +455,8 @@ describe("Phase 2: independent capability configuration & live replacement skill
           const turn4UpdateText = catalogPartsTurn4[1]!.type === "text" ? catalogPartsTurn4[1]!.text : ""
           expect(turn4UpdateText).toContain("updated: custom-audit")
           expect(turn4UpdateText).toContain("- custom-audit: Custom audit version two.")
+          expect(summaries.mock.calls.filter(([text]) => text === "Custom audit version two."))
+            .toEqual([["Custom audit version two."]])
 
           // Turn 5: switch skills policy to explicit with empty enabled list -> publishes empty replacement catalog
           await ConversationCapability.update("work", {
