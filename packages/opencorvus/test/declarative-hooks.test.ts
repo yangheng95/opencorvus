@@ -15,6 +15,7 @@ import { validateCurrentPermissionLedger } from "../src/permission/ledger-facts"
 import { Plugin } from "../src/plugin"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
+import { InstructionPrompt } from "../src/session/instruction"
 import { SessionEventLog } from "../src/session/event-log"
 import { MessageStore } from "../src/session/message-store"
 import { SessionPrompt } from "../src/session/prompt"
@@ -23,7 +24,7 @@ import { Database } from "../src/storage/db"
 import { resetHookProjects, trustProjectHooks } from "./fixture/hooks"
 import { memoryDirectory, memoryProject } from "./fixture/memory"
 import { dispatchPostToolFailureHook, finalizeStandardToolResult, triggerToolBeforeHook } from "../src/tool/dispatcher"
-import { controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { controlledProviderDefinition, startControlledStreamingProvider, writeControlledProject } from "./fixture/controlled-streaming-provider"
 
 afterEach(resetHookProjects)
 
@@ -852,6 +853,89 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
       await receiver.stop(true)
     }
   })
+
+  test("a failed output hook releases the scoped rules for a same-message retry", async () => {
+    await using project = await memoryDirectory()
+    const folder = path.join(project.path, "nested")
+    const guide = path.join(folder, "AGENTS.md")
+    await mkdir(folder)
+    await writeFile(guide, "Use the source units.")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const ctx = { sessionID: "ses_retry", messageID: "msg_retry", messages: [] }
+      const refusal = new Error("Output hook failed")
+      await (await Plugin.extensionHost()).register({
+        id: "test:reject-output", kind: "js-plugin",
+        register(host) {
+          host.registerHook("tool.execute.after", (_event, request) => {
+            if ((request as { callID: string }).callID === "first") throw refusal
+          })
+        },
+      })
+      const filePath = path.join(folder, "value")
+      const deliver = async (callID: string) => finalizeStandardToolResult({
+        projectID: Instance.project.id, sessionID: ctx.sessionID, messageID: ctx.messageID, callID,
+        tool: "read", args: { filePath }, rawResult: await InstructionPrompt.deliver(ctx, [filePath], "Value"),
+      })
+      await expect(deliver("first")).rejects.toBe(refusal)
+      expect(await deliver("retry")).toMatchObject({
+        output: expect.stringContaining("Use the source units."),
+        metadata: { loaded: [guide], instructionStart: "Value".length },
+      })
+    } })
+  }, 30_000)
+
+  test.each(["read", "run_script"])("%s claims only scoped instructions delivered after the output hook", async first => {
+    await using project = await memoryProject()
+    const folder = path.join(project.path, "nested")
+    const guide = path.join(folder, "AGENTS.md")
+    const rule = "Report the units used in this directory."
+    await mkdir(folder)
+    await writeFile(guide, rule)
+    for (const file of ["a", "b", "c"]) await writeFile(path.join(folder, file), "Value " + file)
+    const model = { providerID: "rule-hook", modelID: "local-fixture" }
+    const provider = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: [
+        { id: "replace", name: first, arguments: first === "read"
+          ? { filePath: "nested/a" } : { code: 'return (await tools.read({filePath:"nested/a"})).textPages[0]' } },
+        { id: "deliver", name: "read", arguments: { filePath: "nested/b" } },
+        { id: "repeat", name: "read", arguments: { filePath: "nested/c" } },
+      ],
+    })
+    try {
+      await writeControlledProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        await (await Plugin.extensionHost()).register({
+          id: "test:replace-observation", kind: "js-plugin",
+          register(ctx) {
+            ctx.registerHook("tool.execute.after", (_name, input, output) => {
+              const { callID } = input as { callID: string }
+              const result = output as { output: string }
+              if (callID === "replace") result.output = "Edited by plugin"
+              if (callID === "deliver") result.output = "Context\n" + result.output
+            })
+          },
+        })
+        const session = await Session.create({ kind: "assistant", title: "Delivered rules" })
+        await SessionPrompt.prompt({
+          sessionID: session.id, author: "user", agent: "coding", model,
+          parts: [{ type: "text", text: "Read the three values." }],
+        })
+        const last = provider.promptRequests().at(-1)!.body as { messages: { role: string; content: string }[] }
+        const delivered = last.messages.filter(item => item.role === "tool").map(item => item.content)
+        expect(delivered[0]).toBe("Edited by plugin")
+        expect(delivered[1]).toContain(rule)
+        const receipts = (await Session.messages({ sessionID: session.id })).flatMap(message => message.parts)
+          .flatMap(part => part.type === "tool" && part.state.status === "completed" ? [part.state] : [])
+        expect(receipts.map(item => item.output)).toEqual(delivered)
+        expect(receipts.map(item => item.metadata.loaded)).toEqual([[], [guide], []])
+        const page = receipts[1]!
+        expect(page.output.slice(Number(page.metadata.instructionStart))).toStartWith("\n\n<system-reminder>\n")
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test("user and Stop hooks receive complete previews around a streamed tool step", async () => {
     await using project = await memoryProject("hooks-stop-turn-boundary")

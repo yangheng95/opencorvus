@@ -2,6 +2,7 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Plugin } from "@/plugin"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
+import { InstructionPrompt } from "@/session/instruction"
 import { assertToolResultControlPreserved, toolResultControl } from "@/session/tool-result-control"
 import type { McpAppToolLifecycleController } from "@/interactive-artifact/mcp-app-lifecycle"
 import { cloneToolInputForPersistence, materializeToolResultInlineAttachments } from "@/tool/result-attachment-materialization"
@@ -166,7 +167,10 @@ export async function finalizeStandardToolResult<
         display: stampedDisplay,
       }
 
-  if (input.runAfterHook !== false) {
+  if (input.runAfterHook === false) return output
+  const settleInstructions = InstructionPrompt.captureDelivery(input.tool, input.messageID, output)
+  let final: Record<string, unknown> | undefined
+  try {
     await Plugin.trigger(
       "tool.execute.after",
       { tool: input.tool, sessionID: input.sessionID, callID: input.callID, args: input.args, abortSignal: input.abortSignal },
@@ -174,11 +178,13 @@ export async function finalizeStandardToolResult<
     )
     assertToolResultControlPreserved(hostControl, output.metadata)
     // Only re-materialize if an after-hook injected new raw base64 data URLs.
-    if (containsInlineBase64DataUrl(output)) {
-      return materializeToolResultInlineAttachments({ projectID: input.projectID, owner: input, value: output })
-    }
+    final = containsInlineBase64DataUrl(output)
+      ? await materializeToolResultInlineAttachments({ projectID: input.projectID, owner: input, value: output })
+      : output
+    return final
+  } finally {
+    settleInstructions?.(final)
   }
-  return output
 }
 
 export async function runWithMcpAppFailureGuard<T>(input: ToolHookInput & {

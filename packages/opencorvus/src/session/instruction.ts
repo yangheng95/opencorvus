@@ -322,6 +322,34 @@ export namespace InstructionPrompt {
     }
   }
 
+  /** Keep ownership tied to the exact instruction block that survives output hooks. */
+  export function captureDelivery(tool: string, messageID: string, result: Record<string, unknown>) {
+    if (!carriesFileInstructions(tool) || typeof result.output !== "string") return
+    const { loaded, instructionStart } = (result.metadata ?? {}) as Record<string, unknown>
+    if (!Array.isArray(loaded) || !loaded.length || typeof instructionStart !== "number") return
+    const original = result.output
+    if (!Number.isSafeInteger(instructionStart) || instructionStart < 0 || instructionStart >= original.length) return
+    const files = loaded.filter((file): file is string => typeof file === "string")
+    const { active, claims } = state()
+    // A late plugin completion can only release claims from its own attempt.
+    const claimed = active.get(messageID)?.claimed ?? claims.peek(messageID)
+    return (final?: Record<string, unknown>) => {
+      const start = final?.output === original ? instructionStart
+        : typeof final?.output === "string" ? final.output.lastIndexOf(original.slice(instructionStart)) : -1
+      if (start < 0 && claimed) {
+        for (const file of files) claimed.delete(Filesystem.normalizeForCompare(file))
+      }
+      if (!final) return
+      const metadata = (final.metadata ?? {}) as Record<string, unknown>
+      if (start >= 0) {
+        final.metadata = { ...metadata, loaded: files, instructionStart: start }
+      } else {
+        const { instructionStart: _start, ...rest } = metadata
+        final.metadata = { ...rest, loaded: [] }
+      }
+    }
+  }
+
   export function loaded(messages: Message.WithParts[]) {
     const paths = new Set<string>()
     for (const msg of messages) {
