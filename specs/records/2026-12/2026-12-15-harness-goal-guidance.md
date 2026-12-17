@@ -1556,3 +1556,12 @@
 
 - 补强后 `bun test --timeout 180000 ./test/dispatch-agents-tool.test.ts ./test/orchestrator-tool-surface-contract.test.ts ./test/tool-result-control-protocol.test.ts ./test/goal-workload-coverage-contract.test.ts -t "dispatch_agents canonical collection occurrence|single and collection dispatch|persists one production coordination source|production continuation workload selection"` 在进程监督器下 13 项 68 断言通过。测试集合使用正式持久输入定义，初次可写、只读、同名角色再次初次派发、可写接续四个成员均观察到 2，重放同批结果一致。另验真实 build 投影认定写入能力。计数通过受控成员执行回调检查，没有实际创建用户工作树。两个内部映射与表面转接收为已有工具上的一份绑定，生产净减 37 行。跨进程过期准备再测 1 项 2 断言通过。路由、文档、架构、租约和范围通过。
 - 第 142 轮推送检查曾遇并行 composer-prediction.ts 将存储页与按标识读取的部件合并，排序键被静态类型放宽。并行提交 50da5e4ab 已修正 byIDs 的旧类型标注，本轮八文件及该调用方合计九文件零诊断。继续复查两种读取方式的快照一致性。
+
+## 第一百四十四轮 Recall 与方案，消息与工具证据的读取快照
+
+- 延续用户的真实执行、可靠性与减法要求，未委托。已读 02-data、03-control、126 轮冲突保护、143 轮排序键、50da5e4ab、消息仓库、工具事实读写、会话写入口、分页、活动及原工具持久化测试。全仓查 MessageStore 的 byIDs、get、getInTransaction、part、parts、toolPartByCall、toolInvocation、openToolParts、sourcePartsInTransaction、forkSnapshot、hydrateMessages、loadPartRows、projectToolPartsInTransaction、Database.use/transaction、WAL（Write-Ahead Logging，预写日志）及同类连接快照。涉及 30 个生产文件，含主循环、恢复、压缩、工具核验、工作者消息读取、跨会话、任务实时查询和使命回执。
+- readPage 等路径在同一事务读取消息、普通分片、工具请求与结果。按编号取消息、单个消息或分片、工具调用查询的若干入口只包 Database.use，外层没有事务时是多次独立读取。其他进程可以在两次查询间以一次提交更新元数据及对应分片，可能拼出从未同时存在过的内容。按单个分片读取还分别查询普通和工具记录，未采用批量路径的跨表同号检查。正常库由写入约束排斥冲突，损坏库仍须统一报错。已有活跃事务、项目和会话归属、单语句入口、明确查不到的错误、已完成投递和分页顺序必须保留。
+- 先用本机第二个真实连接在第一条消息查询返回后、下一批分片载入前提交一次匹配的消息和文本变更，观察读取结果和下一次读取。沿现有跨表同号损坏测试扩展点读，若复现则收敛多次读取到一次短读事务、复用已有投影和归属检查，避免跨异步或跨页面持锁。检查单独、批量、工具、命名分片、已持有事务、跨项目和重开。无公开字段、版本与持久格式变更。
+
+- 修前双连接测试通过第一连接真实 prepare 的透传调度，在读完头部后、读取 part 前让第二连接原子更新同一用户消息的 agent 字段和文本。原来为 chat、Before，提交后为 review、After，单读和按标识读取均首轮返回了从未存在的 chat、After。分页在相同时序正确返回旧、新两组。损坏的跨表同号记录中，批量入口报冲突而单个分片读取仍返回内容。复核按调用与待结请求的直接查找也独自联接，统一在原查询校验跨表同号。单值读取仍验证会话归属，保留命名错误。
+- 实施后单值、批量、分页与双归属工具复验 4 项 53 断言通过。单值分片改走已有带选择的批量投影，调用读取复用外层事务，单次读取不跨异步等待。公开接口、项目与会话约束不变，生产净减 6 行。进程监督器下 `bun test --timeout 180000 ./test/conversation-history-window.test.ts ./test/tool-part-fact-storage.test.ts ./test/mcp-tool-result-model-projection.test.ts ./test/session/message-store-conversation-activity.test.ts ./test/server/session-conversation-history.test.ts ./test/session/prompt-owner-capture.test.ts` 六文件 43 项 299 断言通过，含跨项目、重开、活动步骤、重放和执行接管。三文件类型零诊断，路由、文档、架构索引、租约和范围检查通过。第 142 轮已入上游 25fb6cccc，第 143 轮推送检查通过后远端并发推进，重新拉取合并、复核后普通重推。

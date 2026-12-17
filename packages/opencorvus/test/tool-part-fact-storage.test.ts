@@ -291,8 +291,13 @@ describe("Tool effect fact storage", () => {
             data: { type: "text", text: "Conflicting part owner" },
           }).run()
         })
+        const conflict = `Part ${partID} has conflicting persisted owners`
+        expect(() => MessageStore.toolPartByCall({
+          sessionID: session.id, messageID: assistant.id, callID: "call_fact_storage",
+        })).toThrow(conflict)
         for (const id of [user.id, assistant.id]) {
-          await expect(MessageStore.parts(id)).rejects.toThrow(`Part ${partID} has conflicting persisted owners`)
+          await expect(MessageStore.parts(id)).rejects.toThrow(conflict)
+          await expect(MessageStore.part({ sessionID: session.id, messageID: id, partID })).rejects.toThrow(conflict)
         }
       },
     })

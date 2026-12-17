@@ -95,25 +95,28 @@ type ConversationActivityQueryScope = {
 const CONVERSATION_ACTIVITY_QUERY_SCOPE_CHUNK_SIZE = 64
 const MESSAGE_STORE_QUERY_CHUNK_SIZE = 200
 
+function uniquePartRow<T extends { id: string }>({ row, conflict }: { row: T; conflict: string | null }): T {
+  if (conflict !== null) throw new Error(`Part ${row.id} has conflicting persisted owners`)
+  return row
+}
+
 function loadPartRows(db: Database.TxOrDb, messageIDs: readonly string[], partIDs?: string[]): LoadedPartRow[] {
   if (messageIDs.length === 0 || partIDs?.length === 0) return []
   const rows: LoadedPartRow[] = []
   for (let index = 0; index < messageIDs.length; index += MESSAGE_STORE_QUERY_CHUNK_SIZE) {
     const chunk = messageIDs.slice(index, index + MESSAGE_STORE_QUERY_CHUNK_SIZE)
     // IDs are shared across the two tables, including owners outside this page.
-    for (const { row, conflict } of db.select({ row: PartTable, conflict: ToolPartRequestTable.id })
+    for (const entry of db.select({ row: PartTable, conflict: ToolPartRequestTable.id })
       .from(PartTable)
       .leftJoin(ToolPartRequestTable, eq(ToolPartRequestTable.id, PartTable.id))
       .where(and(inArray(PartTable.message_id, chunk), partIDs && inArray(PartTable.id, partIDs))).all()) {
-      if (conflict !== null) throw new Error(`Part ${row.id} has conflicting persisted owners`)
-      rows.push({ kind: "part", row })
+      rows.push({ kind: "part", row: uniquePartRow(entry) })
     }
-    for (const { row, conflict } of db.select({ row: ToolPartRequestTable, conflict: PartTable.id })
+    for (const entry of db.select({ row: ToolPartRequestTable, conflict: PartTable.id })
       .from(ToolPartRequestTable)
       .leftJoin(PartTable, eq(PartTable.id, ToolPartRequestTable.id))
       .where(and(inArray(ToolPartRequestTable.message_id, chunk), partIDs && inArray(ToolPartRequestTable.id, partIDs))).all()) {
-      if (conflict !== null) throw new Error(`Part ${row.id} has conflicting persisted owners`)
-      rows.push({ kind: "tool", row })
+      rows.push({ kind: "tool", row: uniquePartRow(entry) })
     }
   }
   return rows.sort((left, right) =>
@@ -406,7 +409,7 @@ export namespace MessageStore {
   export async function byIDs(input: { sessionID: string; messageIDs: string[]; partIDs?: string[] }) {
     const messageIDs = [...new Set(input.messageIDs)]
     if (messageIDs.length === 0) return []
-    return Database.use(db => {
+    return Database.transaction(db => {
       // Drive primary-key lookups from the requested IDs, even in long Sessions.
       // SQLite must break timestamp ties in the same order as stream().
       const rows = db.select(getColumns(MessageTable))
@@ -535,7 +538,7 @@ export namespace MessageStore {
   }
 
   export const parts = fn(Identifier.schema("message"), async (messageID): Promise<Message.Part[]> => {
-    return Database.use(db => partsByMessageIDsInTransaction(db, [messageID]).get(messageID) ?? [])
+    return Database.transaction(db => partsByMessageIDsInTransaction(db, [messageID]).get(messageID) ?? [])
   })
 
   /** Read canonical Sources without hydrating unrelated Tool result bodies. */
@@ -564,7 +567,8 @@ export namespace MessageStore {
   type ToolRequestScope = { sessionID: string } & ({ messageID: string } | { inputMessageID: string })
 
   function messageToolRequests(db: Database.TxOrDb, input: ToolRequestScope) {
-    return db.select({ request: ToolPartRequestTable }).from(ToolPartRequestTable)
+    return db.select({ row: ToolPartRequestTable, conflict: PartTable.id }).from(ToolPartRequestTable)
+      .leftJoin(PartTable, eq(PartTable.id, ToolPartRequestTable.id))
       .innerJoin(MessageTable, and(
         eq(MessageTable.id, ToolPartRequestTable.message_id),
         eq(MessageTable.session_id, input.sessionID),
@@ -576,10 +580,13 @@ export namespace MessageStore {
 
   /** Resolve the provider call inside its owning assistant message, including any durable outcome. */
   export function toolPartByCall(input: { sessionID: string; messageID: string; callID: string }) {
-    return Database.use((db) => {
+    const read = Database.hasActiveTransaction() ? Database.use : Database.transaction
+    return read(db => {
       const match = messageToolRequests(db, input)
         .where(eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`, input.callID)).get()
-      if (match) return orderedToolPart(match.request, projectToolPartInTransaction(db, match.request, input.sessionID))
+      if (!match) return
+      const request = uniquePartRow(match)
+      return orderedToolPart(request, projectToolPartInTransaction(db, request, input.sessionID))
     })
   }
 
@@ -590,7 +597,7 @@ export namespace MessageStore {
         .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
         .where(isNull(ToolPartOutcomeTable.id))
         .orderBy(MessageTable.time_created, MessageTable.id, ToolPartRequestTable.time_created, ToolPartRequestTable.id)
-        .all().map(row => row.request)
+        .all().map(uniquePartRow)
       const owners = new Map(requests.map((request) => [request.message_id, input.sessionID]))
       const { parts: projected } = projectToolPartsInTransaction(db, requests, owners)
       return requests.map(row => orderedToolPart(row, projected.get(row.id)))
@@ -604,7 +611,7 @@ export namespace MessageStore {
       partID: Identifier.schema("part"),
     }),
     async (input): Promise<Message.Part> => {
-      return Database.use((db) => {
+      return Database.transaction((db) => {
         const message = db
           .select({ id: MessageTable.id })
           .from(MessageTable)
@@ -612,19 +619,10 @@ export namespace MessageStore {
           .get()
         if (!message) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
 
-        const persisted = db
-          .select()
-          .from(PartTable)
-          .where(and(eq(PartTable.id, input.partID), eq(PartTable.message_id, input.messageID)))
-          .get()
-        if (persisted) return persistedPart(db, persisted, input.sessionID)
-
-        const tool = db
-          .select()
-          .from(ToolPartRequestTable)
-          .where(and(eq(ToolPartRequestTable.id, input.partID), eq(ToolPartRequestTable.message_id, input.messageID)))
-          .get()
-        if (tool) return orderedToolPart(tool, projectToolPartInTransaction(db, tool, input.sessionID))
+        const [part] = partsByMessageIDsInTransaction(
+          db, [input.messageID], new Map([[input.messageID, input.sessionID]]), { partIDs: [input.partID] },
+        ).get(input.messageID) ?? []
+        if (part) return part
 
         throw new NotFoundError({
           message: `Part not found: ${input.partID} in message ${input.messageID}`,
@@ -654,16 +652,12 @@ export namespace MessageStore {
     })),
   )
 
-  function read(db: Database.TxOrDb, input: z.infer<typeof messageIdentity>): Message.WithParts {
+  export function getInTransaction(db: Database.TxOrDb, input: z.infer<typeof messageIdentity>): Message.WithParts {
+    Database.requireActiveTransaction("MessageStore.getInTransaction")
     const info = readInfo(db, input)
     const parts = partsByMessageIDsInTransaction(db, [info.id], new Map([[info.id, info.sessionID]])).get(info.id) ?? []
     return { info, parts }
   }
 
-  export function getInTransaction(db: Database.TxOrDb, input: { sessionID: string; messageID: string }) {
-    Database.requireActiveTransaction("MessageStore.getInTransaction")
-    return read(db, input)
-  }
-
-  export const get = fn(messageIdentity, async input => Database.use(db => read(db, input)))
+  export const get = fn(messageIdentity, async input => Database.transaction(db => getInTransaction(db, input)))
 }
