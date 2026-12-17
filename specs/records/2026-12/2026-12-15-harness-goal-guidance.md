@@ -1403,3 +1403,17 @@
 
 - 最终实现按 8 MiB 单次上限选择。大文件只分配一块，在同一棵树中复用，末尾短块按实际读取长度处理，大小发生变化则报告错误，最后关闭。相同目录与原件交替执行，两次大文件分别 950 对 460、248 对 186 毫秒，进程驻留增量分别 8 对 129、9 对 129 MiB。小文件两次分别 5478 对 1523、1305 对 4007 毫秒，两版走相同小文件读取，不能推出提速。两种对象交替提取的持久身份均保持，实际验收还核对原件末字节、归档与恢复。复测方法为分别在基线和当前源码通过 Bun 独立进程对同一路径调用 digestFilesystemTree，文件是 128 个 1 MiB 的字母 A 块和末尾 verified end of reference，另一目录为 0 到 255 的独立编号文本。每 3 毫秒取进程驻留内存并在返回时再取一次，与启动该调用前的数值求差。受主机并发负载影响，时间只记录实测。
 - 使用 bun test --timeout 180000 ./test/skill/external-skill-discovery.test.ts ./test/skill-replacement-publication.test.ts ./test/expert-squad-mutation-preservation.test.ts ./test/project-promotion-journal.test.ts -t same-name skills compare|recovery preserves a changed backup|an exact copied target|a completed promotion retains，4 项 10 断言通过。末字节变更被准确隔离，独立进程重开保留已变化备份，专家团目标与项目提升回执通过。util 包类型、路由、文档、架构索引、差异通过，测试平台为当前 Windows。
+
+## 第一百三十二轮 Recall 与方案，规则正文中的目录引用
+
+- 续总 Recall，用户要求持续修 OpenCorvus 主循环、上下文和工具执行体验，不做演示。66350f916 已提交，已获取、合并和复核待推送记录。已读 03-control 的会话系统快照、05-config、第一轮、前缀与并发去重、7f5d9e7fe 和 37bb5a9f0，检索 ConfigMarkdown.files、resolveReference、findNamedFile、renderInstructionFile、systemSources、InstructionPrompt.sessionSystem、deliver、resolve、Filesystem.exists、同语义文件类型和错误处理、引用、单次查目录及清除后重试测试。独立工作，无委托，无凭据、外部模型或产品页面。
+- 系统和工具读取在递归导入处将可访问的路径都当正文。提到目录时可能以读文件方式打开目录，中间组件为普通文件的文字路径还会进入父目录查找。一次导入异常可以使整批系统上下文或文件读取失败。自动发现和配置通配符已经只选文件，命令模板与 Markdown 词法共用提取但后续是独立参数处理。保留原文、合法文件导入、现有大小写选择和读取失败诊断，不改命令、搜索授权、配置、持久格式、调度或压缩清理语义。
+- 用真实项目规则引用目录、文件下的伪子路径、循环及正常文件，核对会话前缀、实际 read 输出及元数据。先复现，再在引用解析处按实际文件类型筛选并处理未形成文件路径的名字。验收重试、并发、同批共享、重新建立系统快照，以及工具到模型的回执。风险是误吞权限或读错误、增加目录遍历，以及改动大小写和相对路径规则。
+
+- 原系统前缀两个正向用例均在加载时失败。第一例的目录 library 被当正文交给 readText，得到 EISDIR。第二例在普通文件 policy.md 之下解析 chapter，改查目录时从 readdir 得到 ENOTDIR。查询底层状态，只允许普通文件进入正文读取。名称查找和路径状态统一仅将不存在或路径中间非目录视为未匹配；保留其他错误和现有大小写选择。
+
+- 目录与伪子路径两例修后通过。原三文件聚焦 9 项 310 断言通过，含实际 read、同一批并发、迟到重试、快照刷新、脚本与附加内容和回放投影。发现本次触及的第七轮后端文件中另一处 MemoryTool 调用仍缺当前 Tool.Context.executionSurface。核对工具注册、permission-memory-actions 及真实记忆测试，按实际使用的 memory 工具补足执行面，并独立复查是否到达落盘和回复检查。
+
+- R7-4 在获得当前工具执行面后仍停在原有参数声明长度上限，实际 4830，要求小于 3900，尚未执行写入和脱敏核对。同期目录引用两例和禁用项目配置的真实请求通过。另查三轮预算、七轮契约、6fc19c764 与 27a6d140d，近期加入历史定位、图像区域及跨会话等参数。作为下轮独立修复，保留原界限和实际新增能力。任务回退与技能变更并未修改该声明。路由、文档、架构索引和范围通过。
+
+- 指令和第七轮测试两个文件类型诊断为零。下轮复跑同一 R7-4 及真实历史上下文、权限和持久记忆检查。

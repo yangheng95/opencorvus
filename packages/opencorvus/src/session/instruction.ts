@@ -1,6 +1,6 @@
 import path from "path"
 import os from "os"
-import { readdir } from "fs/promises"
+import { readdir, stat } from "fs/promises"
 import { Global } from "../global"
 import { Filesystem } from "../util/filesystem"
 import { redactInlinePayloads } from "../util/inline-base64"
@@ -25,15 +25,14 @@ const log = Log.create({ service: "instruction" })
 
 const FILES = ["AGENTS.md", "AGENT.md", "CLAUDE.md"]
 
-function isEnoent(error: unknown) {
-  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "ENOENT"
+function ignoreMissingPath(error: unknown): undefined {
+  if (error && typeof error === "object" && "code" in error &&
+    (error.code === "ENOENT" || error.code === "ENOTDIR")) return
+  throw error
 }
 
 async function findNamedFile(dir: string, filenames: readonly string[] = FILES) {
-  const entries = await readdir(dir, { withFileTypes: true }).catch((error) => {
-    if (isEnoent(error)) return undefined
-    throw error
-  })
+  const entries = await readdir(dir, { withFileTypes: true }).catch(ignoreMissingPath)
   if (!entries) return
   for (const filename of filenames) {
     const lower = filename.toLowerCase()
@@ -191,7 +190,8 @@ export namespace InstructionPrompt {
       : path.isAbsolute(reference)
         ? reference
         : path.resolve(path.dirname(filepath), reference)
-    if (await Filesystem.exists(target)) return path.resolve(Filesystem.normalizePath(target))
+    const entry = await stat(target).catch(ignoreMissingPath)
+    if (entry) return entry.isFile() ? path.resolve(Filesystem.normalizePath(target)) : undefined
     return findNamedFile(path.dirname(target), [path.basename(target)])
   }
 

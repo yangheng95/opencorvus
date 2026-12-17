@@ -349,6 +349,41 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
     })
   }, 30_000)
 
+  test.each(["./library/", "./policy.md/chapter"])(
+    "instruction imports keep %s as prose alongside real files in the prefix and read result",
+    async reference => {
+      await using project = await memoryProject("rule-path-types")
+      const folder = path.join(project.path, "library")
+      const guide = path.join(folder, "AGENTS.md")
+      const source = path.join(folder, "item.txt")
+      const local = path.join(folder, "units.md")
+      const rootText = `See @${reference} and @./policy.md`
+      await fs.mkdir(folder)
+      await fs.writeFile(path.join(project.path, "AGENTS.md"), rootText)
+      await fs.writeFile(path.join(project.path, "policy.md"), "Report totals.\n@./AGENTS.md")
+      await fs.writeFile(guide, "See @../library/ and @./units.md")
+      await fs.writeFile(local, "Use grams.")
+      await fs.writeFile(source, "25")
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Instruction file imports" })
+        const prefix = await InstructionPrompt.sessionSystem(session.id)
+        expect(prefix).toContainEqual(expect.stringContaining(rootText))
+        expect(prefix).toContainEqual(expect.stringContaining("Report totals."))
+        const result = await (await ReadTool.init()).execute({ filePath: source }, {
+          sessionID: session.id, messageID: Identifier.ascending("message"),
+          agent: "coding", abort: new AbortController().signal, messages: [],
+          executionAuthority: await conversationAuthority(session.id),
+          executionSurface: Tool.executionSurface(["read"], []),
+          metadata() {},
+        })
+        expect(result.metadata).toMatchObject({ loaded: [guide, local] })
+        expect(result.output).toContain("1: 25")
+        expect(result.output).toContain("Use grams.")
+      } })
+    },
+    30_000,
+  )
+
   test("parallel observations share physical rule reads and keep their own pages", async () => {
     await using project = await memoryDirectory()
     const dir = path.join(project.path, "orders")
@@ -623,6 +658,7 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
           agent: "coding",
           messages: [],
           abort: new AbortController().signal,
+          executionSurface: Tool.executionSurface([MemoryTool.id], []),
           extra: { projectID: Instance.project.id },
           metadata() {},
         }
