@@ -20,13 +20,12 @@ import { Session } from "../src/session"
 import { runFormatterProcess } from "../src/format/process"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { which } from "../src/util/which"
-import { resolveSessionExecutionAuthority } from "../src/engine/task-session-lineage"
+import { resolveSessionExecutionAuthority, runtimeExecutionOwner } from "../src/engine/task-session-lineage"
 import { ProcessSupervisor } from "../src/shell/process-supervisor"
 import { Truncate } from "../src/tool/truncation"
 import { Tool } from "../src/tool/tool"
 import { ProjectRuntimePaths } from "../src/project/runtime-paths"
 import { PermissionAuthority } from "../src/permission/authority"
-import { SessionLoop } from "../src/session/loop"
 import { SessionStatus } from "../src/session/status"
 
 const packageRevision = {
@@ -82,7 +81,8 @@ test("active preview HTTP checks share the original request across concurrent ta
     const original = check("original#first")
     const others = Array.from({ length: 256 }, (_, i) => check(String(i), i % servers.length))
     const joined = check("original#second")
-    expect(await Promise.all([original, ...others, joined])).toEqual(Array(258).fill(true))
+    const requests = [original, ...others, joined]
+    expect(await Promise.all(requests)).toEqual(Array<boolean>(258).fill(true))
     expect(visits).toBe(1)
     expect(await check("original")).toBe(true)
     expect(visits).toBe(2)
@@ -138,7 +138,7 @@ describe("explicit conversation and Task execution authority", () => {
         const conversationAuthority = await resolveSessionExecutionAuthority({
           sessionID: hostSession.id,
           projectID: Instance.project.id,
-          expected: { kind: "conversation" },
+          expected: runtimeExecutionOwner(undefined),
         })
         const delegatedTaskAuthority = await resolveSessionExecutionAuthority({
           sessionID: delegatedSession.id,
@@ -170,10 +170,10 @@ describe("explicit conversation and Task execution authority", () => {
         })
         SessionStatus.beginExecutionOccurrence(session.id, terminalInput.id, new AbortController().signal)
         await SessionStatus.set(session.id, { type: "terminal", reason: "completed" }, {})
-        const terminalFollowupAuthority = await SessionLoop.TestHooks.resolveToolExecutionAuthority({
+        const terminalFollowupAuthority = await resolveSessionExecutionAuthority({
           sessionID: session.id,
           projectID: Instance.project.id,
-          runtimeIdentity: { taskID },
+          expected: runtimeExecutionOwner({ taskID }),
         })
         expect({ status: SessionStatus.get(session.id), authority: terminalFollowupAuthority }).toEqual({
           status: { type: "terminal", reason: "completed" },

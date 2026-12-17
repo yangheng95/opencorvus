@@ -23,7 +23,6 @@ import {
   renewControlLease,
 } from "@/engine/control-lease"
 import { controlPromptProjection, controlToolContext } from "@/control/prompt"
-import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Instance } from "../project/instance"
 import { InstanceLifecycleContext } from "../project/instance-lifecycle-context"
 import { Bus } from "../bus"
@@ -177,20 +176,6 @@ export namespace SessionLoop {
       failedAssistantMessageID: z.string(),
     }),
   )
-
-  async function resolveToolExecutionAuthority(input: {
-    sessionID: string
-    projectID: string
-    runtimeIdentity?: { taskID: string }
-  }) {
-    return resolveSessionExecutionAuthority({
-      sessionID: input.sessionID,
-      projectID: input.projectID,
-      expected: input.runtimeIdentity
-        ? { kind: "task", taskID: input.runtimeIdentity.taskID }
-        : { kind: "conversation" },
-    })
-  }
 
   export const toolExecutionExtra = toolExecutionExtraImpl
 
@@ -2249,7 +2234,6 @@ export namespace SessionLoop {
     projectMemoryContext,
     waitForUserMessage,
     beginStandby,
-    resolveToolExecutionAuthority,
     installStandbyObserver(observer: (sessionID: string) => void | Promise<void>): Disposable {
       if (standbyObserverForTest) throw new Error("Session standby test observer is already installed")
       standbyObserverForTest = observer

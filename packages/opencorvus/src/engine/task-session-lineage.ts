@@ -139,6 +139,12 @@ export function sessionBelongsToTask(sessionID: string, taskID: string): boolean
   return Database.runOutsideContext(() => taskIDForSession(sessionID) === taskID)
 }
 
+export type ExpectedSessionOwner = Readonly<{ kind: "conversation" }> | Readonly<{ kind: "task"; taskID: string }>
+
+export function runtimeExecutionOwner(identity: { taskID: string } | undefined): ExpectedSessionOwner {
+  return identity ? { kind: "task", taskID: identity.taskID } : { kind: "conversation" }
+}
+
 export type SessionExecutionAuthority =
   | Readonly<{ kind: "conversation"; sessionID: string; projectID: string; directory: string }>
   | Readonly<{ kind: "task"; sessionID: string; projectID: string; taskID: string; directory: string }>
@@ -147,7 +153,7 @@ export type SessionExecutionAuthority =
 export async function resolveSessionExecutionAuthority(input: {
   sessionID: string
   projectID: string
-  expected: Readonly<{ kind: "conversation" }> | Readonly<{ kind: "task"; taskID: string }>
+  expected: ExpectedSessionOwner
   /** Fresh worker Session prepared in memory but not yet visible. Its parent
    * lineage remains durable and is validated by the same traversal. */
   pendingSession?: Readonly<{ id: string; projectID: string; parentID?: string; directory: string }>

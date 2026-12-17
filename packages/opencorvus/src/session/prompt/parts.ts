@@ -39,7 +39,7 @@ import type { SessionControl } from "../control"
 import { SessionRuntimeContractStore } from "../runtime-contract"
 import { SessionPromptState } from "./state"
 import { SessionPromptOwner } from "./owner"
-import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
+import { resolveSessionExecutionAuthority, runtimeExecutionOwner, type ExpectedSessionOwner } from "@/engine/task-session-lineage"
 import { Database } from "@/storage/db"
 import { assertSessionDeletionAdmissionInTransaction } from "../deletion-cleanup"
 
@@ -113,7 +113,7 @@ export type UserMessagePersistenceHooks = {
   controls?: (message: Message.User) => SessionControl.CreateInput[]
   prepared?: PreparedUserMessage
   executionAuthorityResolution?: {
-    expected: Readonly<{ kind: "conversation" }> | Readonly<{ kind: "task"; taskID: string }>
+    expected: ExpectedSessionOwner
     pendingSession?: Readonly<Pick<Session.Info, "id" | "projectID" | "parentID" | "directory">>
   }
   commitBundle?: (message: Message.User, parts: Message.Part[]) => void
@@ -373,24 +373,18 @@ export async function materializeUserMessage(
   const { identity } = prepared
   const { agentID, runtime: agent } = identity
   const { model, variant } = prepared
-  const runtimeContract = preparedRuntimeContracts.get(prepared)
+  const runtimeOwner = runtimeExecutionOwner(preparedRuntimeContracts.get(prepared)?.identity)
   const authorityResolution = persistence.executionAuthorityResolution
   if (
-    authorityResolution &&
-    runtimeContract?.identity.taskID &&
-    (authorityResolution.expected.kind !== "task" ||
-      authorityResolution.expected.taskID !== runtimeContract.identity.taskID)
+    authorityResolution && runtimeOwner.kind === "task" &&
+    (authorityResolution.expected.kind !== "task" || authorityResolution.expected.taskID !== runtimeOwner.taskID)
   ) {
-    throw new Error(`User message execution authority does not match runtime Task ${runtimeContract.identity.taskID}`)
+    throw new Error(`User message execution authority does not match runtime Task ${runtimeOwner.taskID}`)
   }
   const executionAuthority = await resolveSessionExecutionAuthority({
     sessionID: input.sessionID,
     projectID: Instance.project.id,
-    expected:
-      authorityResolution?.expected ??
-      (runtimeContract?.identity.taskID
-        ? { kind: "task", taskID: runtimeContract.identity.taskID }
-        : { kind: "conversation" }),
+    expected: authorityResolution?.expected ?? runtimeOwner,
     ...(authorityResolution?.pendingSession ? { pendingSession: authorityResolution.pendingSession } : {}),
   })
   const messageID = input.messageID ?? Identifier.ascending("message")

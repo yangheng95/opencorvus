@@ -2245,3 +2245,17 @@
 - 64 跳配置、项目校验和 65 跳准备错误、跨目录覆盖通过；8 个 Session 延迟场景通过。类型检查暴露配置继承测试旧问题 6 处，追查 config.ts、先前测试、实际项目解析。CubN91 两个外部服务测试运行正确但本地类型标志被扩大为任意字符串，三处完整内存配置断言实际失败，缺少 global_token_limit、rollout_idle_ms、max_rollout_age_days、max_unused_days 和 max_rollouts_for_consolidation。保留原始稀疏输入和完整结果比较，按当前契约分别声明期望，收窄本地服务字面量。
 
 - 第 178 轮复核。根到 64 跳经一次查询按叶到根完整返回 65 个身份，配置、项目和子会话准备一致；第 65 跳按待创建会话编号给出原跳数错误。配置七项 25 断言、Session 登记到期及普通输入并发、停止与重放八项 28 断言、嵌套祖先与跨项目回滚三项 19 断言、任务根配置与矛盾输入一项 3 断言，共 19 项 75 断言。四文件类型、文档、架构、路由、租约、差异通过。生产净增 15 行，删除配置单独循环及项目逐个加载，保留原登记事务。上游 618e18eb1 已包含第 174、175 轮。下一轮检查 SessionLoop 仅供测试的工具授权实现及真实映射。
+
+## 第 179 轮　移除主循环仅测试使用的工具归属实现
+
+### Recall
+
+- 按用户总 Recall 接续 761839ada，回到主循环与工具。已读 03-control、task-control-plane、原 102、169、175、177 轮和 12 月 10 日工具输出记录。全仓查 resolveToolExecutionAuthority、resolveSessionExecutionAuthority、SessionLoop.TestHooks、executionAuthorityResolution、runtimeIdentity、显式 Task 与 conversation 联合类型、session runtime identity 校验及所有调用。核对 SessionLoop、tool/surface-resolver、prompt/parts、shell-exec、ai-sdk-adapter、runtime-contract、agent/runner、task-session-lineage、process-authority-runtime、会话授权与 shell 回归。无委托。
+- resolveToolExecutionAuthority 在生产主循环只有定义和 TestHooks 导出，唯一调用是终态后再执行的进程归属测试。工具表面按是否有身份构造期望，用户输入及显式命令按任务编号真值分别组装，测试另写一份。即使修改正式映射，旧测试也可继续通过。正常安装的正式身份必须有精确任务，本轮未证实有效身份下已产生错误执行。删除该测试专用转发和导入只影响一个仓内测试，保留真实终态后执行验收。
+- 统一现有预期归属类型和运行身份映射，三个正式入口复用并交给同一个持久校验。保留工作者首次提交的显式权威、暂存输入校验及只允许 Task 的专用适配器，不按执行状态变更身份。以既有后端子进程、命令、真实输入、序列和跨项目、终态、工具及显式错误测试核查；仅本地进程和协议，不启动浏览器或用户应用。无新增策略、调度、存储、路由、模型凭据、界面或发布。
+
+- 改前 process-authority-runtime 的 Formatter、Browser 进程协议、模型上下文协议服务和 Office 归属 1 项 13 断言通过，使用实际独立子进程，无图形界面步骤；其中终态再执行只经测试专用函数。开始时 loop.ts 在 lastUserHasAssistantReply 有并行会话的日历提醒改动（+2/-1），保留其内容并在提交前分离核查。
+
+- 生产五文件类型通过；process-authority-runtime 的既有本地 HTTP（Hypertext Transfer Protocol，超文本传输协议）并发检查在第 84 行将固定首尾的元组与未定长数组比较导致类型错误。核对 liveness 和调用，用普通请求数组表示原有两个相同目标和 256 个其他目标，仍逐一比较 258 项成功结果与服务端两次访问计数。这是本地网络协议检查，无浏览器操作。
+
+- 第 179 轮复核。正式归属映射用于用户输入、显式命令、工具表面，移除主循环测试替身。保留显式工作者首次写入时的矛盾检查。终态进程归属和本地请求合并共 2 项 17 断言、命令连续执行及多项目并发 3 项 11 断言、执行器正常与争用 2 项 31 断言、绑定读取与工作者准备 2 项 5 断言，合计 9 项 64 断言。六文件类型、文档、架构、路由、租约和范围差异通过。生产净减 20 行。主循环只删除三处共 16 行。第 176、177 轮已确认上游。下一轮继续查看输入批次和带来源的复制历史。

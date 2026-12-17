@@ -25,7 +25,7 @@ import { EffectiveConfig } from "@/config/effective"
 import { SessionRuntimeContractStore } from "./runtime-contract"
 import { LocalEnvironment } from "@/config/local-environment"
 import { sanitizeShellEnvironment } from "@/shell/environment"
-import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
+import { resolveSessionExecutionAuthority, runtimeExecutionOwner } from "@/engine/task-session-lineage"
 import { ProjectMemory } from "@/memory/project-memory"
 import {
   currentRuntimeProcessOccurrence,
@@ -534,9 +534,7 @@ export namespace SessionShell {
         const executionAuthority = await resolveSessionExecutionAuthority({
           sessionID: input.sessionID,
           projectID: Instance.project.id,
-          expected: identity.runtimeContract?.identity.taskID
-            ? { kind: "task", taskID: identity.runtimeContract.identity.taskID }
-            : { kind: "conversation" },
+          expected: runtimeExecutionOwner(identity.runtimeContract?.identity),
         })
         let processProgressMetadata: Record<string, unknown> = {}
         const progress = new ToolLiveMetadataSink<Record<string, unknown>>(async (metadata) => {

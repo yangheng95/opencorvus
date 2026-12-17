@@ -115,7 +115,7 @@ import { sameExpertSquadPackageRevision } from "@/expert-squad/package-revision"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { resolvePinnedTaskSchedulerTurnProjection } from "@/engine/task-package-projection"
-import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
+import { resolveSessionExecutionAuthority, runtimeExecutionOwner } from "@/engine/task-session-lineage"
 import { isWorkspaceSerializedBuiltin } from "@/permission/invocation"
 import {
   bindToolExecutionMode,
@@ -604,9 +604,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   const executionAuthority = await resolveSessionExecutionAuthority({
     sessionID: input.session.id,
     projectID: Instance.project.id,
-    expected: runtimeContract?.identity
-      ? { kind: "task", taskID: runtimeContract.identity.taskID }
-      : { kind: "conversation" },
+    expected: runtimeExecutionOwner(runtimeContract?.identity),
   })
   const artifactSnapshotSource = runtimeContract
     ? artifactSnapshotSourceForRuntimeContract(runtimeContract)
