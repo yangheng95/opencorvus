@@ -5,7 +5,7 @@ import { CapabilityRules } from "@/capability/rules"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
-import { ProtocolStore } from "@/protocol/store"
+import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 import { MessageStore } from "@/session/message-store"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
@@ -259,20 +259,30 @@ describe("SubagentRuntime unified seam", () => {
     }
   }, 90_000)
 
-  test.each(["error", "aborted"] as const)("a committed child input retains its %s status when reading its parts fails", async reason => {
+  test.each([
+    ["read failure", "error"],
+    ["structured cancellation", "aborted"],
+    ["native abort", "aborted"],
+    ["parent stop before settlement", "aborted"],
+    ["parent stop after commit", "error"],
+  ] as const)("a committed child input retains its %s disposition when reading its parts fails", async (scenario, reason) => {
     await using project = await memoryProject()
     const directory = project.path
     const model = { providerID: "local-delegation", modelID: "session-prompt-owner-model" }
     const provider = startControlledStreamingProvider({ autoRelease: true })
     try {
       await configurePermissionProject(directory, model, provider.apiURL)
-      const failure = reason === "error" ? new Error("Failed to read the committed child input") : new ExecutionCancellationError({
+      const stop = new AbortController()
+      const stopReason = "Stop this delegated review"
+      const failure = scenario === "structured cancellation" ? new ExecutionCancellationError({
         source: "session_prompt",
         message: "Operator stopped this review",
         origin: createExecutionCancellationOrigin({
           actor: "user", source: "session.abort", surface: "runtime", reason: "Operator stopped this review",
         }),
-      })
+      }) : scenario === "native abort" ? new DOMException("Child read cancelled", "AbortError")
+        : new Error("Failed to read the committed child input")
+      const detail = scenario === "parent stop before settlement" ? stopReason : failure.message
       const child = await Instance.provide({ directory, fn: async () => {
         ensureTaskMessageProtocolBridge()
         const parent = await Session.create({ kind: "assistant", title: "Review owner" })
@@ -281,12 +291,25 @@ describe("SubagentRuntime unified seam", () => {
           parts: [{ type: "text", text: "Review this session." }],
         })
         // Settlement can finish later than its committed receipt when a subscriber is busy.
+        const committed = Promise.withResolvers<ProtocolEventView>()
+        const observe = ProtocolStore.subscribeEvents(event => {
+          if (event.payload?.parentSessionID === parent.id && SessionStatus.Info.parse(event.payload.status).type === "terminal") {
+            committed.resolve(event)
+          }
+        }, { types: [SessionStatus.Event.Status.type] })
+        using observer = { [Symbol.dispose]: observe }
         const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, async ({ properties }) => {
-          if (properties.status.type === "terminal") await Bun.sleep(20)
+          if (properties.status.type !== "terminal") return
+          const event = await committed.promise
+          expect(event.payload).toMatchObject({ inputMessageID: properties.inputMessageID, status: properties.status })
+          if (scenario === "parent stop after commit") {
+            stop.abort(stopReason)
+          }
+          await Bun.sleep(20)
         })
         using subscription = { [Symbol.dispose]: unsubscribe }
         const run = await SubagentRuntime.spawn({
-          directory, parentID: parent.id, parentSessionID: parent.id, title: "Review",
+          directory, parentID: parent.id, parentSessionID: parent.id, title: "Review", signal: stop.signal,
           metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
           agent: "coding", model, promptText: "Review this session.",
           fallbackCancellation: {
@@ -294,12 +317,19 @@ describe("SubagentRuntime unified seam", () => {
           },
           withExecutionContext: async (execute) => {
             using read = spyOn(MessageStore, "parts").mockRejectedValueOnce(failure)
-            return await execute()
+            try {
+              return await execute()
+            } finally {
+              if (scenario === "parent stop before settlement") stop.abort(stopReason)
+            }
           },
         })
         SubagentRuntime.registerManagedRun({ parentSessionID: parent.id, handle: run, agent: "coding", model })
         await expect(run.completion).rejects.toBe(failure)
-        const expected = { sessionID: run.session.id, parentSessionID: parent.id, status: reason, error: failure.message }
+        if (scenario === "parent stop before settlement" || scenario === "parent stop after commit") {
+          expect(run.signal.reason).toBe(stopReason)
+        }
+        const expected = { sessionID: run.session.id, parentSessionID: parent.id, status: reason, error: detail }
         const live = SubagentRuntime.getManagedRun(parent.id, run.session.id)!
         expect(live).toMatchObject(expected)
         if (reason === "error") {
@@ -325,7 +355,7 @@ describe("SubagentRuntime unified seam", () => {
         expect(input.parts.find(part => part.type === "text")?.text).toBe("Review this session.")
         const receipt = ProtocolStore.latestSessionOccurrenceEvent(child.sessionID, "agent.execution.lifecycle", child.inputID)
         expect(receipt?.payload).toMatchObject({
-          inputMessageID: child.inputID, status: { type: "terminal", reason, error: failure.message },
+          inputMessageID: child.inputID, status: { type: "terminal", reason, error: detail },
         })
         expect(child.created).toBe(input.info.time.created)
         const { parentSessionID } = child.expected

@@ -11,6 +11,7 @@ import { assistantAcceptsInputSql, completedReplyPredicateSql, isCompletedReplyT
 import { Message } from "@/session/message"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import {
+  cancellationReasonText,
   createExecutionCancellationOrigin,
   ExecutionCancellationError,
   isExecutionCancellationError,
@@ -99,12 +100,14 @@ export interface SubagentTurnOutcome {
 interface TurnReceipt {
   time: Message.Assistant["time"]
   finalMessageID?: string
+  cancellationReason?: string
 }
 
 export interface SubagentRunHandle {
   readonly session: Session.Info
   readonly inputMessageID: string
   readonly finalMessageID?: string
+  readonly cancellationReason?: string
   readonly time: Readonly<Message.Assistant["time"]>
   readonly signal: AbortSignal
   readonly completion: Promise<SubagentTurnOutcome>
@@ -471,15 +474,20 @@ export namespace SubagentRuntime {
         streamErrors,
       }
     } catch (error) {
+      // Decide once, before publication. A subscriber can stop the parent
+      // after the error is committed but before the handle's rejection runs.
+      const cause = signal.aborted ? signal.reason : error
+      if (isExecutionCancellationError(cause)) receipt.cancellationReason = cause.message
+      else if (signal.aborted || (cause instanceof DOMException && cause.name === "AbortError") ||
+        (cause != null && Message.AbortedError.isInstance(cause))) {
+        receipt.cancellationReason = cancellationReasonText(cause)
+      }
       // Before admission there is no execution to settle on this session.
       if (!executionInputID) throw error
-      const aborted = signal.aborted || isExecutionCancellationError(error) ||
-        (error != null && Message.AbortedError.isInstance(error))
-      const cause = signal.aborted ? defaultAbortError(signal) : error
       const status: SessionStatus.Info = {
         type: "terminal",
-        reason: aborted ? "aborted" : "error",
-        error: cause instanceof Error ? cause.message : String(cause),
+        reason: receipt.cancellationReason === undefined ? "error" : "aborted",
+        error: receipt.cancellationReason ?? (error instanceof Error ? error.message : String(error)),
         ...(receipt.finalMessageID ? { final_message_id: receipt.finalMessageID } : {}),
       }
       await SessionStatus.set(session.id, status, { promptGenerationOwner, inputMessageID: executionInputID })
@@ -517,6 +525,7 @@ export namespace SubagentRuntime {
       inputMessageID,
       time: receipt.time,
       get finalMessageID() { return receipt.finalMessageID },
+      get cancellationReason() { return receipt.cancellationReason },
       signal,
       completion,
       cancel: async (override) => {
@@ -755,15 +764,11 @@ export namespace SubagentRuntime {
       },
       (error) => {
         if (entry.status !== "running") return
-        const isAbort =
-          input.handle.signal.aborted ||
-          isExecutionCancellationError(error) ||
-          (error != null && Message.AbortedError.isInstance(error)) ||
-          (error instanceof DOMException && error.name === "AbortError")
+        const { cancellationReason } = entry.handle
         entry.endedAt = entry.handle.time.completed ?? Date.now()
         entry.finalMessageID = entry.handle.finalMessageID
-        entry.error = error instanceof Error ? error.message : String(error)
-        settleManagedRun(store, entry, isAbort ? "aborted" : "error")
+        entry.error = cancellationReason ?? (error instanceof Error ? error.message : String(error))
+        settleManagedRun(store, entry, cancellationReason === undefined ? "error" : "aborted")
       },
     ).catch(entry.settled.reject)
     store.bySessionID.set(sessionID, entry)
