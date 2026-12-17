@@ -19,10 +19,8 @@ import {
   ConversationHistoryQuery,
   compareConversationItems,
   conversationItemID,
-  conversationItemSessionID,
   conversationItemTimestamp,
   conversationHistoryState,
-  conversationHistoryWindow,
   conversationHistoryBefore,
 } from "@/conversation/history-window"
 import {
@@ -952,27 +950,22 @@ export const EngineRoutes = lazy(() =>
         const rewindCursor = taskRewindCursor(taskID)
         const tailLimit = query.tail_limit ?? CONVERSATION_TAIL_MESSAGE_LIMIT
         const transcriptLimit = Math.max(tailLimit, CONVERSATION_TAIL_MESSAGE_LIMIT)
-        const taskSessions = taskSessionIDs(taskID, { scope: "task" })
+        const { sessionIDs } = await taskSessionIDs(taskID, { scope: "task" })
         const agentSessions = listTaskConversationAgentSessions(taskID)
-        const primarySessionIDs = agentSessions
-          .filter((session) => session.stage === "root" || session.stage === "orchestrator")
-          .map((session) => session.sessionID)
+        const primary = new Set(agentSessions
+          .filter(session => session.stage === "root" || session.stage === "orchestrator")
+          .map(session => session.sessionID))
+        const primaryIDs = sessionIDs.filter(id => primary.has(id))
         const board = taskConversationBoard(taskID, agentSessions)
         const occurrenceSessionIDs = new Set(
           board.executionProjection.occurrences.map((occurrence) => occurrence.sessionID),
         )
-        const [globalTranscriptResult, primaryTranscriptResult, agentActivityByExecution, todoSnapshotsBySession] =
+        const latest = (sessionIDs: string[], limit: number) =>
+          MessageStore.latestAcrossSessions({ sessionIDs, limit, beforeOrAt: rewindCursor })
+        const [globalRows, protectedRows, agentActivityByExecution, todoSnapshotsBySession] =
           await Promise.all([
-            loadTaskTranscript(taskID, {
-              perSessionLimit: transcriptLimit,
-              scope: "task",
-              taskSessions,
-            }),
-            loadTaskProtectedTranscript(taskID, primarySessionIDs, {
-              limit: transcriptLimit,
-              scope: "task",
-              taskSessions,
-            }),
+            latest(sessionIDs, transcriptLimit + 1),
+            primaryIDs.length === sessionIDs.length ? [] : latest(primaryIDs, tailLimit),
             MessageStore.latestConversationAgentActivityByExecution({
               executions: [
                 ...board.executionProjection.occurrences.map((occurrence) => ({
@@ -987,54 +980,18 @@ export const EngineRoutes = lazy(() =>
             }),
             Promise.resolve(TodoStore.getBySessionIDs(agentSessions.map((session) => session.sessionID))),
           ])
-        const transcript = [...globalTranscriptResult.transcript, ...primaryTranscriptResult.transcript]
-          .filter(
-            (message, index, all) =>
-              all.findIndex((candidate) => conversationItemID(candidate) === conversationItemID(message)) === index,
-          )
-          .sort(compareConversationItems)
-        const filterByCursor = <T extends { info?: { time?: { created?: number } }; timestamp?: number }>(
-          items: T[],
-        ) => {
-          if (rewindCursor == null) return items
-          return items.filter((item) => {
-            const created =
-              typeof item?.timestamp === "number"
-                ? item.timestamp
-                : typeof item?.info?.time?.created === "number"
-                  ? item.info.time.created
-                  : undefined
-            return created == null || created <= rewindCursor
-          })
+        const truncated = globalRows.length > transcriptLimit
+        const globalTranscript = (truncated ? globalRows.slice(1) : globalRows)
+          .map(message => projectPersistedTaskMessage(message, taskID))
+        const byID = new Map(globalTranscript.map(message => [message.info.id, message]))
+        const visible = new Map(globalTranscript.slice(-tailLimit).map(message => [message.info.id, message]))
+        for (const message of protectedRows) {
+          visible.set(message.info.id, byID.get(message.info.id) ?? projectPersistedTaskMessage(message, taskID))
         }
-        const filteredTranscript = filterByCursor(transcript)
-        const globalHistoryWindow = conversationHistoryWindow(filteredTranscript, {
-          tailLimit,
-        })
-        const primarySessionIDSet = new Set(primarySessionIDs)
-        const primaryHistoryWindow = conversationHistoryWindow(
-          filteredTranscript.filter((message) => primarySessionIDSet.has(conversationItemSessionID(message))),
-          { tailLimit },
-        )
-        const visibleMessageIDs = new Set([
-          ...globalHistoryWindow.transcript.map(conversationItemID),
-          ...primaryHistoryWindow.transcript.map(conversationItemID),
-        ])
-        const historyWindow = {
-          transcript: filteredTranscript.filter((message) => visibleMessageIDs.has(conversationItemID(message))),
-          history: conversationHistoryState(
-            filteredTranscript,
-            filteredTranscript.filter((message) => visibleMessageIDs.has(conversationItemID(message))),
-            tailLimit,
-          ),
-        }
-        const history = {
-          ...historyWindow.history,
-          hasMore:
-            historyWindow.history.hasMore ||
-            ((globalTranscriptResult.truncated || primaryTranscriptResult.truncated) &&
-              historyWindow.history.oldestTimestamp != null),
-        }
+        const transcript = [...visible.values()].sort(compareConversationItems)
+        // Only the global page proves continuous coverage. Protected rows can precede an unknown gap.
+        const history = conversationHistoryState(globalTranscript, transcript, tailLimit)
+        if (truncated) history.hasMore = true
         const latestSequence = Number(board.lastSequence)
         if (!Number.isInteger(latestSequence) || latestSequence < 0) {
           throw new Error(`conversation hydrate board.lastSequence invalid: ${JSON.stringify(board.lastSequence)}`)
@@ -1046,14 +1003,14 @@ export const EngineRoutes = lazy(() =>
           rewindCursor,
           sinceTimestamp: history.hasMore ? history.oldestTimestamp : null,
         })
-        const view = projectConversationView({ transcript: historyWindow.transcript, ledgerSessions: agentSessions })
+        const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
         const turnArtifacts = await projectTaskTurnArtifacts({
           taskID,
-          transcript: historyWindow.transcript,
+          transcript,
           view,
         })
         const agentView = projectConversationAgentView(
-          globalTranscriptResult.transcript,
+          globalTranscript,
           executionProjectionLifecycleEvents(board.executionProjection),
           agentSessions,
           agentActivityByExecution,
@@ -1063,7 +1020,7 @@ export const EngineRoutes = lazy(() =>
         return c.json({
           lastSequence: latestSequence,
           board,
-          transcript: projectConversationTransportTranscript(historyWindow.transcript),
+          transcript: projectConversationTransportTranscript(transcript),
           events: eventPage.events,
           eventReplay: eventPage.eventReplay,
           history,
@@ -2057,66 +2014,6 @@ async function taskSessionIDs(taskID: string, input: { scope?: TaskTranscriptSco
   return { task, rootSessionID, sessionIDs }
 }
 
-type TaskSessionSet = Awaited<ReturnType<typeof taskSessionIDs>>
-type TaskSessionSource = TaskSessionSet | Promise<TaskSessionSet>
-
-async function loadTaskTranscript(
-  taskID: string,
-  input: { perSessionLimit?: number; scope?: TaskTranscriptScope; taskSessions?: TaskSessionSource } = {},
-) {
-  const { rootSessionID, sessionIDs } = input.taskSessions
-    ? await input.taskSessions
-    : await taskSessionIDs(taskID, { scope: input.scope })
-  if (!rootSessionID) return { transcript: [], truncated: false }
-  const perSessionLimit =
-    typeof input.perSessionLimit === "number" ? Math.max(1, Math.floor(input.perSessionLimit)) : undefined
-  if (perSessionLimit) {
-    const messages = await MessageStore.latestAcrossSessions({ sessionIDs, limit: perSessionLimit + 1 })
-    const truncated = messages.length > perSessionLimit
-    const transcript = truncated ? messages.slice(messages.length - perSessionLimit) : messages
-    return {
-      transcript: transcript.map((message) => projectPersistedTaskMessage(message, taskID)),
-      truncated,
-    }
-  }
-  let truncated = false
-  const all = await Promise.all(
-    sessionIDs.map(async (id) => {
-      return Session.messages({ sessionID: id })
-    }),
-  )
-  const messages = all.flat().sort(conversationTranscriptMessageOrder)
-  return {
-    transcript: messages.map((message) => projectPersistedTaskMessage(message, taskID)),
-    truncated,
-  }
-}
-
-async function loadTaskProtectedTranscript(
-  taskID: string,
-  sessionIDs: string[],
-  input: { limit: number; scope?: TaskTranscriptScope; taskSessions?: TaskSessionSource },
-) {
-  const { rootSessionID, sessionIDs: taskOwnedSessionIDs } = input.taskSessions
-    ? await input.taskSessions
-    : await taskSessionIDs(taskID, { scope: input.scope })
-  if (!rootSessionID) return { transcript: [], truncated: false }
-  const taskOwnedSessionIDSet = new Set(taskOwnedSessionIDs)
-  const protectedSessionIDs = [...new Set(sessionIDs)].filter((sessionID) => taskOwnedSessionIDSet.has(sessionID))
-  if (protectedSessionIDs.length === 0) return { transcript: [], truncated: false }
-  const limit = Math.max(1, Math.floor(input.limit))
-  const messages = await MessageStore.latestAcrossSessions({
-    sessionIDs: protectedSessionIDs,
-    limit: limit + 1,
-  })
-  const truncated = messages.length > limit
-  const transcript = truncated ? messages.slice(messages.length - limit) : messages
-  return {
-    transcript: transcript.map((message) => projectPersistedTaskMessage(message, taskID)),
-    truncated,
-  }
-}
-
 async function loadTaskSessionTranscript(
   taskID: string,
   sessionID: string,
@@ -2129,7 +2026,10 @@ async function loadTaskSessionTranscript(
 }
 
 async function loadFullTaskTranscript(taskID: string, input: { scope?: TaskTranscriptScope } = {}) {
-  return (await loadTaskTranscript(taskID, { scope: input.scope })).transcript
+  const { sessionIDs } = await taskSessionIDs(taskID, input)
+  const sessions = await Promise.all(sessionIDs.map(sessionID => Session.messages({ sessionID })))
+  return sessions.flat().sort(conversationTranscriptMessageOrder)
+    .map(message => projectPersistedTaskMessage(message, taskID))
 }
 
 function conversationEventPage(

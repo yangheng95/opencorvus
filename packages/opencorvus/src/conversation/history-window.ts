@@ -42,10 +42,6 @@ export function conversationItemTimestamp(item: any): number {
   return Number.isFinite(value) ? value : 0
 }
 
-export function conversationItemSessionID(item: any): string {
-  return String(item?.info?.sessionID || "")
-}
-
 export function conversationItemID(item: any): string {
   return String(item?.info?.id || item?.id || "")
 }
@@ -100,12 +96,6 @@ export function conversationHistoryBefore(
   transcript: any[],
   input: { before: number; beforeOrderKey: string; beforeID?: string; limit: number },
 ) {
-  const olderTranscript = [...transcript]
-    .filter((item) => compareTimelineOrderKeys(conversationItemOrderKey(item), input.beforeOrderKey) < 0)
-    .sort(compareConversationItems)
-  const visibleTranscript = olderTranscript.slice(Math.max(0, olderTranscript.length - input.limit))
-  return {
-    transcript: visibleTranscript,
-    history: conversationHistoryState(olderTranscript, visibleTranscript, input.limit),
-  }
+  const older = transcript.filter(item => compareTimelineOrderKeys(conversationItemOrderKey(item), input.beforeOrderKey) < 0)
+  return conversationHistoryWindow(older, { tailLimit: input.limit })
 }

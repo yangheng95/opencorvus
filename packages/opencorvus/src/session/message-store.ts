@@ -421,11 +421,12 @@ export namespace MessageStore {
   type MessagePosition = { timeCreated: number; id: string }
 
   /** A page and its parts share a read snapshot. Release it before yielding to callers. */
-  function readPage(sessionIDs: string[], limit: number, before?: MessagePosition) {
+  function readPage(sessionIDs: string[], limit: number, before?: MessagePosition, beforeOrAt?: number | null) {
     return Database.transaction(db => {
       const rows = db.select().from(MessageTable)
         .where(and(
           inArray(MessageTable.session_id, sessionIDs),
+          beforeOrAt == null ? undefined : sql`${MessageTable.time_created} <= ${beforeOrAt}`,
           before && sql`(${MessageTable.time_created}, ${MessageTable.id}) < (${before.timeCreated}, ${before.id})`,
         ))
         .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
@@ -453,12 +454,13 @@ export namespace MessageStore {
     z.object({
       sessionIDs: z.array(Identifier.schema("session")),
       before: z.object({ timeCreated: z.number().int().positive(), id: z.string().min(1) }).optional(),
+      beforeOrAt: z.number().int().nonnegative().nullish(),
       limit: z.number().int().positive(),
     }),
     async (input) => {
       const sessionIDs = [...new Set(input.sessionIDs)]
       if (!sessionIDs.length) return []
-      return readPage(sessionIDs, input.limit, input.before).messages.reverse()
+      return readPage(sessionIDs, input.limit, input.before, input.beforeOrAt).messages.reverse()
     },
   )
 

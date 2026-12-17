@@ -2,6 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { clearRewindCursor, rewindTask, taskRewindCursor } from "@/engine/rewind"
 import { Event } from "@/engine/model"
+import { requireTask } from "@/engine/store"
+import { Server } from "@/server/server"
+import { createEngineGitCheckpointTask } from "./fixture/engine-git"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
@@ -10,11 +13,87 @@ import { Database, asc, eq } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
+  Server.resetProjectRoutesAppForTest()
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
 
 describe("Task rewind fact projection", () => {
+  test.each(["orchestrator", "assistant"] as const)("a reopened Task pages from the rewind anchor before a full %s tail", async kind => {
+    await using project = await memoryProject("rewind-history-cut")
+    const { taskID, sessionID, ids } = await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Rewind history" })
+        const { id: sessionID } = await Session.create({
+          kind: "orchestrator", parentID: requireTask(taskID).session_id!, title: "Agent: orchestrator",
+        })
+        const later = kind === "orchestrator" ? sessionID : (await Session.create({
+          kind, parentID: sessionID, title: "Delegated history",
+        })).id
+        const ids: string[] = []
+        for (let i = 0; i < 88; i++) {
+          const id = Identifier.ascending("message")
+          const owner = i < 5 ? sessionID : later
+          await Session.persistMessage({
+            info: {
+              id, sessionID: owner, role: "user", author: "user", agent: owner === sessionID ? "orchestrator" : "chat",
+              time: { created: Date.now() }, model: { providerID: "test", modelID: "test" },
+            },
+            parts: [{ id: Identifier.ascending("part"), sessionID: owner, messageID: id, type: "text", text: `Step ${i}` }],
+          })
+          ids.push(id)
+        }
+        return { taskID, sessionID, ids }
+      },
+    })
+    const headers = { "x-opencorvus-directory": project.path, "content-type": "application/json" }
+    const request = async (route: string, body?: object) => {
+      const response = await Server.App().request(`/task/${taskID}/${route}`, {
+        method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined,
+      })
+      const result = await response.json()
+      if (response.status !== 200) throw new Error(`${route}: ${response.status} ${JSON.stringify(result)}`)
+      return result
+    }
+    if (kind === "assistant") {
+      const mixed = await request("conversation?tail_limit=80")
+      expect(messageIDs(mixed)).toEqual([...ids.slice(0, 5), ...ids.slice(8)])
+      expect(mixed.history).toMatchObject({ oldestMessageID: ids[8], hasMore: true })
+      const previous = new URLSearchParams({
+        before: String(mixed.history.oldestTimestamp), before_order_key: mixed.history.oldestOrderKey, limit: "10",
+      })
+      expect(messageIDs(await request(`conversation/history?${previous}`))).toEqual(ids.slice(0, 8))
+    }
+    const rewind = await request("rewind", { anchor: { kind: "message", sessionID, messageID: ids[4] } })
+    expect(rewind).toMatchObject({ taskID, anchorKind: "message", rewindCount: 1 })
+    await Database.awaitEffectIdle(10_000)
+    await Instance.disposeAll()
+    Server.resetProjectRoutesAppForTest()
+    Database.close()
+    const tail = await request("conversation?tail_limit=2")
+    function messageIDs(page: { transcript: { info: { id: string } }[] }) {
+      return page.transcript.map(row => row.info.id)
+    }
+    const visible = tail.agentView.messages.map((row: { messageID: string }) => row.messageID)
+    expect({ transcript: messageIDs(tail), lastSeenByAgent: visible.at(-1), history: tail.history }).toMatchObject({
+      transcript: ids.slice(3, 5),
+      lastSeenByAgent: ids[4],
+      history: { hasMore: true, oldestMessageID: ids[3] },
+    })
+    expect(tail.transcript.at(-1).info.time.created).toBe(rewind.cursorTime)
+    const before = new URLSearchParams({
+      before: String(tail.history.oldestTimestamp), before_order_key: tail.history.oldestOrderKey, limit: "3",
+    })
+    const page = await request(`conversation/history?${before}`)
+    expect(messageIDs(page)).toEqual(ids.slice(0, 3))
+    expect(page.history).toMatchObject({ hasMore: false, oldestMessageID: ids[0] })
+    expect(await request("rewind/clear", {})).toBe(true)
+    const restored = await request("conversation?tail_limit=2")
+    const expected = kind === "assistant" ? [...ids.slice(3, 5), ...ids.slice(-2)] : ids.slice(-2)
+    expect(messageIDs(restored)).toEqual(expected)
+  }, 120_000)
+
   test("projects rewind and clear from the append-only protocol facts", async () => {
     await using project = await memoryProject()
     await Instance.provide({
