@@ -1,5 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test"
+import { Database as SQLite } from "bun:sqlite"
+import path from "node:path"
+import { drizzle } from "drizzle-orm/bun-sqlite"
+import { DATABASE_MIGRATIONS } from "../src/storage/migrations"
+import { SCHEMA_DDL } from "../src/storage/ddl"
+import { DATABASE_APPLICATION_ID, migrateSchema, schemaVersion } from "../src/storage/schema-migration"
 import {
+  EngineTaskRootIngressPolicyTable,
   EngineTaskRootIngressTable,
   EngineTaskWaitRegistrationTable,
   EngineTaskWaitSettlementTable,
@@ -446,6 +453,89 @@ describe("native Task wait occurrence", () => {
       },
     })
   }, 30_000)
+
+  test("upgrades a v9 accepted deadline without a settlement and preserves its backup", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        async function register(reason: string) {
+          const task = await establishedTask(reason)
+          const occurrence = await persistedTaskWaitOccurrence({
+            taskID: task.taskID, sessionID: task.scheduler.id, toolInput: { duration_ms: 1_000, reason },
+          })
+          const wait = createTaskWait({
+            taskID: task.taskID, projectID: Instance.project.id, occurrence,
+            durationMs: 1_000, reason, now: Date.now() - 2_000,
+          })
+          return { wait, occurrence }
+        }
+        async function accept(wait: ReturnType<typeof createTaskWait>) {
+          const interrupted = new Error("Stop after the durable ingress")
+          await expect(dispatchTaskLoop({
+            taskID: wait.taskID,
+            event: { note: "Original notice", taskWaitWake: { jobID: wait.id, fireID: wait.id, dueAt: wait.dueAt } },
+            beforeAcceptedWake() { throw interrupted },
+          })).rejects.toBe(interrupted)
+        }
+        const { wait: prior } = await register("Already settled")
+        await accept(prior)
+        const previous = Database.use(db => db.select().from(EngineTaskWaitSettlementTable)
+          .where(eq(EngineTaskWaitSettlementTable.wait_id, prior.id)).get()!)
+        expect(previous).toMatchObject({ wait_id: prior.id, disposition: "due_ingress_accepted" })
+        const { wait: pending } = await register("Still due")
+        const { wait, occurrence } = await register("Original deadline")
+        const databasePath = path.join(project.path, "wait-v9.db")
+        Database.Client().$client.run("VACUUM INTO ?", [databasePath])
+        await accept(wait)
+        const ingress = Database.use(db => db.select().from(EngineTaskRootIngressTable)
+          .where(eq(EngineTaskRootIngressTable.source_id, wait.id)).get()!)
+        const policy = Database.use(db => db.select().from(EngineTaskRootIngressPolicyTable)
+          .where(eq(EngineTaskRootIngressPolicyTable.id, ingress.policy_id)).get()!)
+        const upgrade = (sqlite: SQLite) => migrateSchema({
+          sqlite, databasePath, migrations: DATABASE_MIGRATIONS, currentDDL: SCHEMA_DDL,
+          applicationId: DATABASE_APPLICATION_ID, validate: () => undefined,
+        })
+        const settlement = (sqlite: SQLite) => drizzle({ client: sqlite }).select().from(EngineTaskWaitSettlementTable)
+          .where(eq(EngineTaskWaitSettlementTable.wait_id, wait.id)).all()
+        const expected: ReturnType<typeof settlement> = [{
+          wait_id: wait.id, ingress_id: ingress.id, disposition: "due_ingress_accepted", time_created: ingress.time_accepted,
+        }]
+        const archive = new SQLite(databasePath)
+        try {
+          // Replay the v9 write set: registration, policy and ingress. Only the
+          // automatic scheduler used to append the settlement afterwards.
+          archive.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA user_version=9")
+          const legacy = drizzle({ client: archive })
+          legacy.insert(EngineTaskRootIngressPolicyTable).values(policy).onConflictDoNothing().run()
+          legacy.insert(EngineTaskRootIngressTable).values(ingress).run()
+          const receipt = upgrade(archive)
+          expect(settlement(archive)).toEqual(expected)
+          expect(legacy.select().from(EngineTaskWaitSettlementTable)
+            .where(eq(EngineTaskWaitSettlementTable.wait_id, prior.id)).get()).toEqual(previous)
+          expect(legacy.select({ reason: EngineTaskWaitRegistrationTable.reason, receipt: EngineTaskWaitSettlementTable })
+            .from(EngineTaskWaitRegistrationTable)
+            .leftJoin(EngineTaskWaitSettlementTable, eq(EngineTaskWaitSettlementTable.wait_id, EngineTaskWaitRegistrationTable.id))
+            .where(eq(EngineTaskWaitRegistrationTable.id, pending.id)).get()).toEqual({ reason: pending.reason, receipt: null })
+          expect(receipt).toMatchObject({ action: "migrated", from: 9, to: DATABASE_MIGRATIONS.at(-1)!.version })
+          const backup = new SQLite(receipt.backupPath!, { readonly: true })
+          try {
+            expect(schemaVersion(backup)).toBe(9)
+            expect(drizzle({ client: backup }).select().from(EngineTaskRootIngressTable)
+              .where(eq(EngineTaskRootIngressTable.id, ingress.id)).get()).toEqual(ingress)
+          } finally { backup.close() }
+        } finally { archive.close() }
+        const reopened = new SQLite(databasePath)
+        try {
+          expect(upgrade(reopened).action).toBe("validated")
+          expect(settlement(reopened)).toEqual(expected)
+          expect(drizzle({ client: reopened }).select().from(EngineTaskWaitRegistrationTable)
+            .where(eq(EngineTaskWaitRegistrationTable.id, wait.id)).get())
+            .toMatchObject({ reason: wait.reason, due_at: wait.dueAt, tool_part_id: occurrence.toolPartID })
+        } finally { reopened.close() }
+      },
+    })
+  }, 60_000)
 
   test("a wait remains bound to its creation epoch after terminal reopen", async () => {
     await using project = await memoryProject()

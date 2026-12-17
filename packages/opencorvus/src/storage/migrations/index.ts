@@ -31,4 +31,24 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     sql: CROSS_SESSION_MEMORY_DDL,
   },
   { version: 9, name: "Index pending message deliveries by session", sql: PENDING_DELIVERY_INDEX_DDL },
+  {
+    version: 10,
+    name: "Settle task waits with an already accepted exact due ingress",
+    sql: `
+      INSERT INTO engine_task_wait_settlement (wait_id, ingress_id, disposition, time_created)
+      SELECT w.id, i.id, 'due_ingress_accepted', i.time_accepted
+      FROM engine_task_wait_registration w
+      JOIN engine_task_root_ingress creator ON creator.id = w.creator_ingress_id
+      JOIN engine_task_root_ingress i ON i.task_id = w.task_id AND i.project_id = w.project_id
+        AND i.execution_epoch = w.execution_epoch AND i.sequence > creator.sequence
+        AND i.source = 'inline' AND i.source_id = w.id
+      WHERE NOT EXISTS (SELECT 1 FROM engine_task_wait_settlement s WHERE s.wait_id = w.id)
+        AND i.time_accepted >= w.due_at
+        AND json_valid(i.inline_payload)
+        AND json_extract(i.inline_payload, '$.taskWaitWake.jobID') = w.id
+        AND json_extract(i.inline_payload, '$.taskWaitWake.fireID') = w.id
+        AND json_type(i.inline_payload, '$.taskWaitWake.dueAt') = 'integer'
+        AND json_extract(i.inline_payload, '$.taskWaitWake.dueAt') = w.due_at;
+    `,
+  },
 ]
