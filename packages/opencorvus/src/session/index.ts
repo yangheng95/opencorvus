@@ -112,7 +112,7 @@ import { SessionPromptOwner } from "./prompt/owner"
 import { settleAbandonedProviderActivity } from "./provider-activity-facts"
 import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
 import { sessionDeletedInTransaction, sessionNotDeletedSql } from "./retention-read"
-import { sessionChildrenPageSql, TREE_QUERY_PAGE_SIZE } from "./tree-sql"
+import { sessionAncestorIDsSql, sessionChildrenPageSql, TREE_QUERY_PAGE_SIZE } from "./tree-sql"
 import { sideChatIdentity, SideChatSourceError } from "@/chat/side-chat-identity"
 import { rightSidebarConversationExperience, rightSidebarConversationSelectedTaskID } from "@/chat/identity"
 import { EffectiveConfig } from "@/config/effective"
@@ -1148,14 +1148,22 @@ export namespace Session {
     return preparedNextInfo(input)
   }
 
+  const MAX_PARENT_HOPS = 64
+
+  function assertParentHops(sessionID: string, hops: number) {
+    if (hops > MAX_PARENT_HOPS) throw new Error(`Session parent chain for ${sessionID} exceeds ${MAX_PARENT_HOPS} hops`)
+  }
+
   export async function prepareNext(input: PrepareNextInput) {
+    const prepared = preparedNextInfo(input)
     if (input.parentID) {
       const sessionID = input.parentID
-      const lineage = Database.transaction(db => lineageInProjectInTransaction(db, { sessionID, projectID: Instance.project.id }))
+      const lineage = Database.use(db => lineageInProjectInTransaction(db, { sessionID, projectID: Instance.project.id }))
+      assertParentHops(prepared.id, lineage.length)
       const { SessionPromptState } = await import("./prompt/state")
       SessionPromptState.assertSessionCreationAllowed(lineage.map((session) => session.id))
     }
-    return preparedNextInfo(input)
+    return prepared
   }
 
   /** Persist one exact prepared Session in the caller's active transaction.
@@ -1194,21 +1202,32 @@ export namespace Session {
     projectID: z.string().min(1),
   })
 
-  export function lineageInProjectInTransaction(
-    db: Database.TxOrDb,
-    { sessionID, projectID }: z.output<typeof SessionProjectInput>,
-  ): Info[] {
+  function liveLineage(db: Database.TxOrDb, sessionID: string, projectID?: string): Info[] {
+    const rows = db.select().from(SessionTable).where(and(
+      sql`${SessionTable.id} IN (${sessionAncestorIDsSql(sessionID, MAX_PARENT_HOPS + 1)})`,
+      sessionNotDeletedSql(SessionTable.id),
+    )).all()
+    const byID = new Map(rows.map(row => [row.id, row]))
+    const owner = projectID ?? byID.get(sessionID)?.project_id
     const lineage: Info[] = []
-    let current = readLiveInTransaction(db, { sessionID, projectID })
-    for (let hops = 0; ; hops++) {
-      lineage.push(current)
-      if (!current.parentID) return lineage
-      if (hops >= 63) {
-        throw new Error(`Session parent chain for ${sessionID} exceeds 64 hops`)
-      }
-      current = readLiveInTransaction(db, { sessionID: current.parentID, projectID })
+    let current = sessionID
+    for (;;) {
+      assertParentHops(sessionID, lineage.length)
+      const row = byID.get(current)
+      if (!row || row.project_id !== owner) throw new NotFoundError({ message: `Session not found: ${current}` })
+      lineage.push(fromRow(row))
+      if (!row.parent_id) return lineage
+      current = row.parent_id
     }
   }
+
+  export function lineageInProjectInTransaction(db: Database.TxOrDb, input: z.output<typeof SessionProjectInput>) {
+    return liveLineage(db, input.sessionID, input.projectID)
+  }
+
+  export const getRoot = fn(Identifier.schema("session"), async (sessionID) =>
+    Database.use(db => liveLineage(db, sessionID).at(-1)!),
+  )
 
   export function readLiveInTransaction(db: Database.TxOrDb, input: { sessionID: string; projectID?: string }): Info {
     const { sessionID, projectID } = input
@@ -1226,7 +1245,7 @@ export namespace Session {
   )
 
   export const assertLineageInProject = fn(SessionProjectInput, async (input) =>
-    Database.transaction(db => lineageInProjectInTransaction(db, input)[0]),
+    Database.use(db => lineageInProjectInTransaction(db, input)[0]!),
   )
 
   export const get = fn(Identifier.schema("session"), async (sessionID) =>

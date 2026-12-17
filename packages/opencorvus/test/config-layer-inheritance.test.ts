@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Hono } from "hono"
@@ -9,6 +9,7 @@ import { ConfigPaths } from "@/config/paths"
 import { EffectiveConfig } from "@/config/effective"
 import { SessionContext } from "@/session/context"
 import { Global } from "@/global"
+import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ConfigRoutes } from "@/server/routes/config"
 import { serverErrorResponse } from "@/server/error-handler"
@@ -32,6 +33,14 @@ const baseline = {
   terminal: {
     profiles: { public: { label: "Public", command: "powershell", args: ["-NoProfile"], env: { MODE: "public" } } },
   },
+}
+const inheritedMemory = {
+  ...baseline.experimental.memory,
+  global_token_limit: 1500,
+  rollout_idle_ms: 15_000,
+  max_rollout_age_days: 14,
+  max_unused_days: 30,
+  max_rollouts_for_consolidation: 64,
 }
 const originalEnvironment = {
   OPENCORVUS_CONFIG_CONTENT: process.env.OPENCORVUS_CONFIG_CONTENT,
@@ -87,6 +96,36 @@ describe.serial("declared configuration layers and effective defaults", () => {
       expect(selected(await Config.snapshotForProject(project.path))).toEqual({ profile: "base", mode: "ask" })
     })
   }
+
+  test("a 64-hop descendant inherits its root and remains usable in the owning project", async () => {
+    await using project = await memoryProject("deep-overlay")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const overlay = { model: "controlled/deep-root" }
+      const root = await Session.createNext({
+        kind: "assistant", directory: project.path, title: "Root", metadata: { configOverlay: overlay },
+      })
+      let leaf = root
+      const ids = [root.id]
+      for (let hop = 1; hop <= 64; hop++) {
+        leaf = await Session.createNext({
+          kind: "assistant", parentID: leaf.id, directory: project.path, title: `Hop ${hop}`,
+        })
+        ids.unshift(leaf.id)
+      }
+      const target = { sessionID: leaf.id, projectID: root.projectID }
+      expect(await EffectiveConfig.overlay(target)).toEqual(overlay)
+      expect(await Session.assertLineageInProject(target)).toMatchObject({ id: leaf.id, parentID: ids[1], title: "Hop 64" })
+      const read = Database.transaction(db => {
+        using queries = spyOn(db, "select")
+        const chain = Session.lineageInProjectInTransaction(db, target)
+        return { ids: chain.map(node => node.id), reads: queries.mock.calls.length }
+      })
+      expect(read).toEqual({ ids, reads: 1 })
+      const id = Identifier.descending("session")
+      await expect(Session.prepareNext({ id, kind: "assistant", directory: project.path, parentID: leaf.id }))
+        .rejects.toThrow(`Session parent chain for ${id} exceeds 64 hops`)
+    } })
+  }, 90_000)
 
   test("explicit descendants resolve their current root overlay and owning project across directories", async () => {
     await using owner = await memoryProject("configuration-owner")
@@ -198,8 +237,8 @@ describe.serial("declared configuration layers and effective defaults", () => {
   test("same-name external MCP commands survive an unrelated project edit", async () => {
     await using project = await memoryProject()
     const mcp = {
-      browser: { type: "local", command: ["acme", "mcp", "browser"], enabled: false, timeout: 4000 },
-      computer: { type: "local", command: ["vendor", "start", "/custom/mcp/computer/stdio.ts"], enabled: false },
+      browser: { type: "local" as const, command: ["acme", "mcp", "browser"], enabled: false, timeout: 4000 },
+      computer: { type: "local" as const, command: ["vendor", "start", "/custom/mcp/computer/stdio.ts"], enabled: false },
     }
     await source(project.path, { mcp })
     await Instance.provide({ directory: project.path, fn: async () => {
@@ -273,7 +312,7 @@ describe.serial("declared configuration layers and effective defaults", () => {
     await fs.writeFile(globalFile, JSON.stringify({ ...baseline, browser: { enabled: true }, computer: { enabled: true } }))
     Config.global.reset()
     await using project = await memoryProject()
-    const service = { type: "local", command: ["vendor", "serve"], enabled: false }
+    const service = { type: "local" as const, command: ["vendor", "serve"], enabled: false }
     const legacy = {
       browser: { enabled: false },
       computer: { type: "local", command: ["opencorvus", "mcp", "computer"], enabled: false },
@@ -347,7 +386,7 @@ describe.serial("declared configuration layers and effective defaults", () => {
     expect(config.experimental).toEqual({
       ...baseline.experimental,
       openTelemetry: true,
-      memory: { ...baseline.experimental.memory, enabled: true },
+      memory: { ...inheritedMemory, enabled: true },
     })
     expect(config.terminal?.profiles?.public).toEqual({ ...baseline.terminal.profiles.public, label: "Project public" })
     expect(selected(config)).toEqual({ profile: "base", mode: "ask" })
@@ -358,7 +397,7 @@ describe.serial("declared configuration layers and effective defaults", () => {
     await source(project.path, { experimental: { memory: { organizer_input_token_budget: 12000 } } })
     const config = await Config.snapshotForProject(project.path)
     expect(config.experimental?.memory).toEqual({
-      ...baseline.experimental.memory,
+      ...inheritedMemory,
       organizer_input_token_budget: 12000,
     })
   })
@@ -555,7 +594,7 @@ describe.serial("declared configuration layers and effective defaults", () => {
     expect(config.experimental).toEqual({
       ...baseline.experimental,
       openTelemetry: true,
-      memory: { ...baseline.experimental.memory, organizer_input_token_budget: 12000 },
+      memory: { ...inheritedMemory, organizer_input_token_budget: 12000 },
     })
   })
 

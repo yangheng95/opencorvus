@@ -142,12 +142,7 @@ export namespace EffectiveConfig {
     }
     const id = opts?.sessionID ?? SessionContext.tryUse()?.id
     if (!id) return undefined
-    let root = await Session.get(id)
-    for (let hops = 0; root.parentID; hops++) {
-      if (hops >= 64) throw new Error(`Session parent chain for ${id} exceeds 64 hops`)
-      root = await Session.getInProject({ sessionID: root.parentID, projectID: root.projectID })
-    }
-    return root
+    return Session.getRoot(id)
   }
 
   function parseOverlay(raw: unknown): Config.Overlay | undefined {
