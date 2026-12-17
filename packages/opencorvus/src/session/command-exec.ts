@@ -142,16 +142,14 @@ export namespace SessionCommand {
       throw e
     })
     const templateParts = await resolvePromptParts(template.text.trim(), template.files)
-    const parts = [...templateParts, ...(input.parts ?? [])]
-
-    await Plugin.trigger(
+    const { parts } = await Plugin.trigger(
       "command.execute.before",
       {
         command: input.command,
         sessionID: input.sessionID,
         arguments: input.arguments,
       },
-      { parts },
+      { parts: [...templateParts, ...(input.parts ?? [])] },
     )
 
     const promptInput = PromptInput.parse({

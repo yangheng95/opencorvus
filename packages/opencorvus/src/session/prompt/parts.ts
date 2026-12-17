@@ -393,8 +393,9 @@ export async function materializeUserMessage(
         : { kind: "conversation" }),
     ...(authorityResolution?.pendingSession ? { pendingSession: authorityResolution.pendingSession } : {}),
   })
-  const info: Message.Info = {
-    id: input.messageID ?? Identifier.ascending("message"),
+  const messageID = input.messageID ?? Identifier.ascending("message")
+  const info: Message.User = {
+    id: messageID,
     role: "user",
     author: input.author,
     sessionID: input.sessionID,
@@ -409,7 +410,7 @@ export async function materializeUserMessage(
     variant,
     extra: input.extra,
   }
-  using _ = defer(() => InstructionPrompt.clear(info.id))
+  using _ = defer(() => InstructionPrompt.clear(messageID))
 
   type Draft<T> = T extends Message.Part ? Omit<T, "id"> & { id?: string } : never
   const assign = (part: Draft<Message.Part>): Message.Part => ({
@@ -687,7 +688,7 @@ export async function materializeUserMessage(
   ].map(assign)
 
   signal.throwIfAborted()
-  await Plugin.trigger(
+  const { message, parts: editedParts } = await Plugin.trigger(
     "chat.message",
     {
       sessionID: input.sessionID,
@@ -703,7 +704,14 @@ export async function materializeUserMessage(
   )
 
   signal.throwIfAborted()
-  const materialized = recursivelyFreezeSnapshot({ info, parts, inputFingerprint: prepared.inputFingerprint })
+  if (
+    message.id !== messageID || message.sessionID !== input.sessionID ||
+    message.role !== "user" || message.author !== input.author || message.agent !== agentID ||
+    message.model.providerID !== model.providerID || message.model.modelID !== model.modelID || message.variant !== variant
+  ) {
+    throw new Error("chat.message changed the prepared user message identity")
+  }
+  const materialized = recursivelyFreezeSnapshot({ info: message, parts: editedParts, inputFingerprint: prepared.inputFingerprint })
   materializedUserMessages.add(materialized)
   return materialized
 }

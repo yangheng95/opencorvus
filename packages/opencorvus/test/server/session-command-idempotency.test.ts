@@ -10,6 +10,7 @@ import { serverErrorResponse } from "../../src/server/error-handler"
 import { SessionRoutes } from "../../src/server/routes/session"
 import { Session } from "../../src/session"
 import { Message } from "../../src/session/message"
+import { materializeUserMessage } from "../../src/session/prompt/parts"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -66,12 +67,25 @@ describe("public Session command identity", () => {
       const details = "Keep $$ and $& with $ARGUMENTS"
       const argumentsText = `"${argument}" ${details}`
       const expanded = preface + `Read @${filename} now. Details <${details}>. Entire <${argumentsText}>.`
-      let preparations = 0
+      const commandText = expanded + "\nInclude line numbers."
+      const deliveredText = commandText + "\nCite the source."
+      const seen: string[] = []
       const host = await Plugin.extensionHost()
       await host.register({
         id: "command-replay-observer", kind: "subsystem",
         register(ctx) {
-          ctx.registerHook("command.execute.before", () => { preparations++ })
+          for (const name of ["command.execute.before", "chat.message"]) {
+            ctx.registerHook(name, (_, _input, output) => {
+              const draft = output as { parts: { type: string; text?: string }[]; message?: Message.User }
+              draft.parts = draft.parts.map((part, index) => {
+                if (index !== 0 || part.type !== "text") return part
+                seen.push(part.text!)
+                const suffix = name === "command.execute.before" ? "Include line numbers." : "Cite the source."
+                return { ...part, text: part.text + "\n" + suffix }
+              })
+              if (draft.message) draft.message = { ...draft.message, summary: { title: "Review the source" } }
+            })
+          }
         },
       })
       const send = request(session.id, "command", {
@@ -81,15 +95,16 @@ describe("public Session command identity", () => {
       expect(response.status).toBe(200)
       const first = Message.WithParts.parse(await response.json())
       expect(first.info).toMatchObject({ role: "assistant", parentID: messageID, finish: "stop" })
-      expect(preparations).toBe(1)
+      expect(seen).toEqual([expanded, commandText])
       const retry = await send()
       expect(retry.status).toBe(200)
       expect(Message.WithParts.parse(await retry.json()).info.id).toBe(first.info.id)
-      expect(preparations).toBe(1)
+      expect(seen).toEqual([expanded, commandText])
       const messages = await Session.messages({ sessionID: session.id })
       const input = messages.find(({ info }) => info.id === messageID)
+      expect(input?.info).toMatchObject({ id: messageID, model, summary: { title: "Review the source" } })
       expect(input?.parts).toMatchObject([
-        { type: "text", text: expanded },
+        { type: "text", text: deliveredText },
         { type: "text" },
         { type: "text", text: expect.stringContaining(contents) },
         { type: "file", filename, mime: "text/plain" },
@@ -101,7 +116,7 @@ describe("public Session command identity", () => {
         messages: expect.arrayContaining([expect.objectContaining({
           role: "user",
           content: [
-            { type: "text", text: expanded },
+            { type: "text", text: deliveredText },
             { type: "text", text: expect.stringContaining(filename) },
             { type: "text", text: expect.stringContaining(contents) },
           ],
@@ -109,6 +124,31 @@ describe("public Session command identity", () => {
       })
     })
   }, 60_000)
+
+  test("a message hook keeps the original occurrence and preflighted model", async () => {
+    await withCommandProject(async () => {
+      const session = await Session.create({ kind: "assistant", title: "Prepared identity" })
+      const original = Identifier.ascending("message")
+      const input = {
+        sessionID: session.id, author: "user", agent: "chat", model,
+        parts: [{ type: "text" as const, text: "Review the source." }],
+      }
+      await (await Plugin.extensionHost()).register({
+        id: "test:preflight-identity", kind: "js-plugin",
+        register(ctx) {
+          ctx.registerHook("chat.message", (_, _input, output) => {
+            const draft = output as { message: Message.User }
+            if (draft.message.id === original) draft.message.id = Identifier.ascending("message")
+            else draft.message = { ...draft.message, model: { ...model, modelID: "other-model" } }
+          })
+        },
+      })
+      for (const messageID of [original, Identifier.ascending("message")]) {
+        await expect(materializeUserMessage({ ...input, messageID }))
+          .rejects.toThrow("chat.message changed the prepared user message identity")
+      }
+    })
+  })
 
   test("a replayed init converges on the first occurrence's Turn", async () => {
     await withCommandProject(async provider => {
