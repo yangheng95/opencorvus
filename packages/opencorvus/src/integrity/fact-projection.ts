@@ -40,14 +40,6 @@ export type IntegrityEvidenceProjection = IntegrityPromptProjection & {
   diffs: BuildFileObservation[]
 }
 
-export type IntegrityPersistenceRefs = {
-  goalIDs: string[]
-  requirementSetArtifactLocators: EngineArtifactLocator[]
-  contractGraphArtifactLocators: EngineArtifactLocator[]
-  evidenceArtifactLocators: ArtifactReadLocator[]
-  phase: "pre_build" | "post_build"
-}
-
 /**
  * Rebuilds the identity-free Integrity prompt read model from exact durable
  * refs. The returned object is call-local and is never a dispatch or
@@ -164,43 +156,6 @@ export function projectIntegrityEvidenceFacts(
   }
 }
 
-export function integrityPersistenceRefs(input: IntegrityFactSelection): IntegrityPersistenceRefs {
-  const engineLocators = input.artifactLocators.filter(
-    (locator): locator is Extract<ArtifactReadLocator, { source: "engine_artifact" }> =>
-      locator.source === "engine_artifact",
-  )
-  const requestedGoalIDSet = new Set(input.goalIDs)
-  const currentMembership = resolveCurrentGoalMembershipContext(input.taskID)
-  const goals = currentMembership.goals
-    .filter(({ goal }) => requestedGoalIDSet.has(goal.id))
-    .map(({ goal }) => goal)
-  const selectedArtifactVersions = uniqueEngineArtifactLocators(engineLocators).map((locator) => ({
-    locator,
-    artifact: requireEngineArtifactByLocator({ taskID: input.taskID, locator }),
-  }))
-  const selectedArtifacts = selectedArtifactVersions.map(({ artifact }) => artifact)
-  const requirementSetArtifactLocators = uniqueEngineArtifactLocators([
-    ...selectedArtifactVersions
-      .filter(({ artifact }) => artifact.kind === "requirement_set")
-      .map(({ locator }) => locator),
-  ])
-  const contractGraphArtifactLocators = uniqueEngineArtifactLocators([
-    ...selectedArtifactVersions
-      .filter(({ artifact }) => artifact.kind === "architect_contract_graph")
-      .map(({ locator }) => locator),
-  ])
-  const hasPostBuildFact = selectedArtifacts.some((artifact) => {
-    return artifact.kind === "build_host_observation"
-  })
-  return {
-    goalIDs: goals.map((goal) => goal.id),
-    requirementSetArtifactLocators,
-    contractGraphArtifactLocators,
-    evidenceArtifactLocators: uniqueArtifactReadLocators(input.artifactLocators),
-    phase: hasPostBuildFact ? "post_build" : "pre_build",
-  }
-}
-
 export function integrityEvidenceGoalInfo(goal: GoalContractFields) {
   return {
     id: goal.id,
@@ -236,12 +191,4 @@ function uniqueEngineArtifactLocators(
     seen.add(identity)
     return true
   })
-}
-
-function uniqueArtifactReadLocators(locators: readonly ArtifactReadLocator[]): ArtifactReadLocator[] {
-  const byLocator = new Map<string, ArtifactReadLocator>()
-  for (const locator of locators) byLocator.set(JSON.stringify(locator), locator)
-  return [...byLocator.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([, locator]) => locator)
 }

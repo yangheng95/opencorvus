@@ -10,7 +10,6 @@ import {
   EngineBuildObservationCleanupReceiptTable,
   EngineGoalTable,
   EngineTaskTable,
-  type EngineArtifactKind,
 } from "./engine.sql"
 import type { ToolFailureCause } from "@/session/tool-failure-cause"
 import { createIntegrityReviewArtifactPayload } from "@/integrity/review-artifact"
@@ -64,7 +63,6 @@ import { IntentAnalysisArtifactPayloadSchema, type IntentAnalysisArtifactPayload
 import { assertTaskAssistantProducerMessage } from "./producer-turn"
 import {
   ArtifactConsumptionProvenanceSchema,
-  ArtifactReadLocatorSchema,
   EngineArtifactEnvelopeSchema,
   EngineArtifactLocatorSchema,
   type ArtifactReadLocator,
@@ -1810,76 +1808,46 @@ export function recordIntegrityReview(input: {
   sessionID: string
   /** Exact final assistant message that produced this review. */
   finalMessageID: string
-  goalIDs: string[]
-  requirementSetArtifactLocators: EngineArtifactLocator[]
-  contractGraphArtifactLocators: EngineArtifactLocator[]
-  evidenceArtifactLocators: ArtifactReadLocator[]
-  observedArtifactLocators: ArtifactReadLocator[]
-  sourceArtifactLocators: ArtifactReadLocator[]
-  /** Phase marker for evidence chronology. `pre_build` reviews precede
-   *  implementation evidence, while `post_build` reviews can inspect it. The
-   *  marker does not choose the next agent or define task completion. The
-   *  Orchestrator decides phase from whether any claiming Goal
-   *  has produced observable implementation evidence by the review time. */
-  phase: "pre_build" | "post_build"
+  goalIDs: readonly string[]
   review: IntegrityReview
   /** Structural gaps the Host found while snapshotting this review. */
   completenessFindings: string[]
   now?: number
 }): string {
-  assertTaskAssistantProducerMessage({
-    taskID: input.taskID,
-    sessionID: input.sessionID,
-    messageID: input.finalMessageID,
-    expectedSessionKind: "integrity",
-    requireCompleted: true,
-  })
-  const goalIDs = assertCurrentDeliverySliceRevisionIDs({
-    taskID: input.taskID,
-    deliverySliceRevisionIDs: [...new Set(input.goalIDs)],
-    subject: "IntegrityReview",
-  })
-  const requirementSetArtifactLocators = input.requirementSetArtifactLocators.map((locator) =>
-    EngineArtifactLocatorSchema.parse(locator),
-  )
-  const contractGraphArtifactLocators = input.contractGraphArtifactLocators.map((locator) =>
-    EngineArtifactLocatorSchema.parse(locator),
-  )
-  const evidenceArtifactLocators = input.evidenceArtifactLocators.map((locator) =>
-    ArtifactReadLocatorSchema.parse(locator),
-  )
-  const observedArtifactLocators = (input.observedArtifactLocators ?? []).map((locator) =>
-    ArtifactReadLocatorSchema.parse(locator),
-  )
-  const sourceArtifactLocators = (input.sourceArtifactLocators ?? []).map((locator) =>
-    ArtifactReadLocatorSchema.parse(locator),
-  )
   const id = Identifier.ascending("artifact")
   const now = input.now ?? Date.now()
-  return Database.transaction((db) => {
-    const assertEngineArtifactLocators = (locators: EngineArtifactLocator[], expectedKind?: EngineArtifactKind) => {
-      for (const locator of locators) {
-        const row = requireEngineArtifactByLocator({
-          db,
-          taskID: input.taskID,
-          locator,
-        })
-        if (expectedKind && row.kind !== expectedKind) {
-          throw new Error(`IntegrityReview ${expectedKind} locator ${locator.artifact_id} has kind ${row.kind}`)
-        }
-      }
-    }
-    assertEngineArtifactLocators(requirementSetArtifactLocators, "requirement_set")
-    assertEngineArtifactLocators(contractGraphArtifactLocators, "architect_contract_graph")
+  return Database.immediateTransaction((db) => {
+    assertTaskAssistantProducerMessage({
+      taskID: input.taskID,
+      sessionID: input.sessionID,
+      messageID: input.finalMessageID,
+      expectedSessionKind: "integrity",
+      requireCompleted: true,
+    })
+    // Validate the original selection. Intersecting it with the latest graph
+    // would silently turn a superseded review into an unscoped one.
+    const goalIDs = assertCurrentDeliverySliceRevisionIDs({
+      taskID: input.taskID,
+      deliverySliceRevisionIDs: [...new Set(input.goalIDs)],
+      subject: "IntegrityReview",
+    })
+    const { observedArtifactLocators, sourceArtifactLocators } =
+      artifactProvenanceForAgentTurn(input.sessionID, input.finalMessageID)
+    const requirementSetArtifactLocators: EngineArtifactLocator[] = []
+    const contractGraphArtifactLocators: EngineArtifactLocator[] = []
+    let phase: "pre_build" | "post_build" = "pre_build"
     const taskProjectID = db
       .select({ projectID: EngineTaskTable.project_id })
       .from(EngineTaskTable)
       .where(eq(EngineTaskTable.id, input.taskID))
       .get()?.projectID
     if (!taskProjectID) throw new Error(`IntegrityReview Task not found: ${input.taskID}`)
-    for (const locator of evidenceArtifactLocators) {
+    for (const locator of sourceArtifactLocators) {
       if (locator.source === "engine_artifact") {
-        assertEngineArtifactLocators([locator])
+        const row = requireEngineArtifactByLocator({ db, taskID: input.taskID, locator })
+        if (row.kind === "requirement_set") requirementSetArtifactLocators.push(locator)
+        if (row.kind === "architect_contract_graph") contractGraphArtifactLocators.push(locator)
+        if (row.kind === "build_host_observation") phase = "post_build"
         continue
       }
       const snapshot = locator.source === "task_artifact_snapshot" ? locator.snapshot : locator.ref.snapshot
@@ -1890,22 +1858,21 @@ export function recordIntegrityReview(input: {
         )
       }
     }
-    const reviewNumber =
-      db
-        .select({ id: EngineArtifactTable.id })
-        .from(EngineArtifactTable)
-        .where(and(eq(EngineArtifactTable.task_id, input.taskID), eq(EngineArtifactTable.kind, "integrity_review")))
-        .all().length + 1
+    const reviewNumber = db
+      .select({ next: sql<number>`count(*) + 1` })
+      .from(EngineArtifactTable)
+      .where(and(eq(EngineArtifactTable.task_id, input.taskID), eq(EngineArtifactTable.kind, "integrity_review")))
+      .get()!.next
     const payload = createIntegrityReviewArtifactPayload({
       goalIDs,
       requirementSetArtifactLocators,
       contractGraphArtifactLocators,
-      evidenceArtifactLocators,
+      evidenceArtifactLocators: sourceArtifactLocators,
       observedArtifactLocators,
       sourceArtifactLocators,
       sessionID: input.sessionID,
       finalMessageID: input.finalMessageID,
-      phase: input.phase,
+      phase,
       reviewNumber,
       review: input.review,
       timeRecorded: now,

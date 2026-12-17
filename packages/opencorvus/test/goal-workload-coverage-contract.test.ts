@@ -21,10 +21,12 @@ import {
   recordDispatchSettlement,
   settleDispatchOrReturnExisting,
 } from "@/engine/dispatch-settlement"
-import { persistArchitectGoalProjection, persistArchitectUnprojectableGoalGraphCandidate } from "@/engine/persist"
+import { persistArchitectGoalProjection, persistArchitectUnprojectableGoalGraphCandidate, recordIntegrityReview } from "@/engine/persist"
+import { IntegrityReviewSchema } from "@/integrity/team-schema"
+import { projectIntegrityPromptFacts } from "@/integrity/fact-projection"
 import { deriveEngineArtifactCatalogMetadata, serializeEngineArtifactPayload } from "@/engine/artifact-catalog-metadata"
 import { expertSquadPackageRevisionBinding } from "@/engine/expert-squad-package-revision-binding"
-import { listGoalWorkloadArtifacts } from "@/engine/store"
+import { findArtifact, listGoalWorkloadArtifacts } from "@/engine/store"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { describeTask } from "@/engine/describe"
 import {
@@ -1384,6 +1386,62 @@ describe("Goal Workload coverage contract", () => {
       expect(await run({ action: "summary" })).toEqual({ total_tasks: 1, running: 1, inactive: 0 })
     } })
   }, 60_000)
+
+  test("IntegrityReview commits only the exact selected revisions across a GoalGraph change", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { taskID, now, root } = await createTaskFixture("Integrity review subject")
+        const oldGoal = Identifier.ascending("goal")
+        const nextGoal = Identifier.ascending("goal")
+        const first = persistGoalGraph({ taskID, goalIDs: [oldGoal], now: now + 1 })
+        const refs = { taskID, attachmentRefs: [], artifactLocators: [], instruction: "Review this revision" }
+        const prompt = projectIntegrityPromptFacts({ ...refs, goalIDs: [oldGoal] })
+        expect(prompt.goals.map(goal => goal.id)).toEqual([oldGoal])
+        const child = await Session.create({ kind: "integrity", parentID: root.id, title: "Review" })
+        const agent = projectedIntegrityAgent.identity.agentID
+        const turn = async (created: number) => {
+          const parent = await Session.updateMessage({
+            id: Identifier.ascending("message"), sessionID: child.id, role: "user", author: "orchestrator",
+            time: { created }, agent, model: { providerID: "test", modelID: "test-model" },
+          })
+          const final = await Session.updateMessage({
+            id: Identifier.ascending("message"), sessionID: child.id, role: "assistant", author: agent,
+            parentID: parent.id, time: { created: created + 1, completed: created + 2 }, agent,
+            providerID: "test", modelID: "test-model", path: { cwd: project.path, root: project.path },
+            cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } }, finish: "stop",
+          })
+          return (goalIDs: string[]) => recordIntegrityReview({
+            taskID, sessionID: child.id, finalMessageID: final.id,
+            goalIDs,
+            review: IntegrityReviewSchema.parse({ fact_check_items: [] }),
+            completenessFindings: ["No judgment recorded"], now: created + 3,
+          })
+        }
+        const earlier = await turn(now + 2)
+        const oldID = earlier([oldGoal])
+        const delayed = await turn(now + 6)
+        persistGoalGraph({
+          taskID, goalIDs: [nextGoal], prior: first.goalGraphProjectionArtifactLocator,
+          remove: oldGoal, now: now + 9,
+        })
+        const stale = `IntegrityReview Delivery Slice revisions are not current members of Task ${taskID}: ${oldGoal}`
+        expect(() => delayed([oldGoal])).toThrow(stale)
+        expect(() => delayed([nextGoal, oldGoal])).toThrow(stale)
+        const currentID = (await turn(now + 10))([nextGoal, nextGoal])
+        const unscopedID = (await turn(now + 14))([])
+        await Database.awaitEffectIdle(10_000)
+        Database.close()
+        const reviews = [oldID, currentID, unscopedID].map(artifactID => findArtifact({ taskID, artifactID })?.payload)
+        expect(reviews).toMatchObject([
+          { review_number: 1, goal_ids: [oldGoal], session_id: child.id },
+          { review_number: 2, goal_ids: [nextGoal], phase: "pre_build" },
+          { review_number: 3, goal_ids: [], evidence_artifact_locators: [] },
+        ])
+      },
+    })
+  })
 
   test("records stale selected revisions while binding the newer successful GoalGraph tip", async () => {
     await using project = await memoryProject()

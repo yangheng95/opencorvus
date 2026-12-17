@@ -10,6 +10,9 @@ import {
   mintArtifactReadReference,
   mintArtifactSelectionReference,
 } from "@opencorvus-ai/plugin/artifact-catalog"
+import { recordIntegrityReview } from "@/engine/persist"
+import { findArtifact } from "@/engine/store"
+import { IntegrityReviewSchema } from "@/integrity/team-schema"
 import { EngineArtifactTable } from "@/engine/engine.sql"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
@@ -448,7 +451,7 @@ describe("provider Artifact references", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const session = Session.prepareRootNext({
+        const root = Session.prepareRootNext({
           kind: "root",
           directory: Instance.directory,
           title: "Provider reference facts",
@@ -466,7 +469,7 @@ describe("provider Artifact references", () => {
         }
         persistTask({
           taskID,
-          rootSession: session,
+          rootSession: root,
           now,
           title: "Provider reference facts",
           request: "Prove short reference provenance.",
@@ -485,11 +488,12 @@ describe("provider Artifact references", () => {
             timeCreated: now,
           }),
         })
+        const session = await Session.create({ kind: "integrity", parentID: root.id, title: "Review sources" })
         const user = await Session.updateMessage({
           id: Identifier.ascending("message"),
           sessionID: session.id,
           role: "user",
-          author: "user",
+          author: "orchestrator",
           time: { created: now },
           agent: "worker",
           model: { providerID: "openai", modelID: "gpt-5.6-terra" },
@@ -797,6 +801,21 @@ describe("provider Artifact references", () => {
             toolPartID: publishBoundary.id,
           }),
         ).toEqual([locator])
+
+        const final = await assistantMessage({
+          sessionID: session.id, parentID: user.id, created: now + 10, projectPath: project.path,
+        })
+        await Session.updateMessage({ ...final, finish: "stop", time: { created: now + 10, completed: now + 11 } })
+        const artifactID = recordIntegrityReview({
+          taskID, sessionID: session.id, finalMessageID: final.id, goalIDs: [],
+          review: IntegrityReviewSchema.parse({ fact_check_items: [] }), completenessFindings: ["No judgment recorded"],
+        })
+        expect(findArtifact({ taskID, artifactID })?.payload).toMatchObject({
+          final_message_id: final.id,
+          observed_artifact_locators: [locator],
+          source_artifact_locators: [locator],
+          evidence_artifact_locators: [locator],
+        })
       },
     })
   })

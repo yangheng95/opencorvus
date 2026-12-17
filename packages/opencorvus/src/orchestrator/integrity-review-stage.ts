@@ -1,11 +1,9 @@
-import { integrityPersistenceRefs } from "@/integrity/fact-projection"
 import { reviewIntegrity } from "@/integrity/team-agent"
 import { Log } from "@/util/log"
 import { DispatchOutcome, type DispatchOutcome as DispatchOutcomeResult } from "@/agent/dispatch-outcome"
 import type { OrchestratorToolExecutionContext } from "./tool-execution-context"
 import type { LiveDispatchAgentLineageHandle } from "./dispatch-agent-tool"
 import { recordTaskInfrastructureErrorBestEffort } from "./infrastructure-observation"
-import { artifactProvenanceForAgentTurn } from "@/agent/artifact-read-facts"
 import { isAgentCoordinationHandoffResult } from "@/agent/runner"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 
@@ -43,15 +41,7 @@ export function createIntegrityReviewStage(dependencies: IntegrityReviewStageDep
   }): Promise<DispatchOutcomeResult> {
     const { toolExecution, toolInput } = ctx
     const integrityAgentID = toolExecution.agentID
-    const requestedGoalIDs = toolInput.goal_ids
-    const factSelection = {
-      taskID,
-      goalIDs: requestedGoalIDs,
-      artifactLocators: [],
-      attachmentRefs: toolInput.attachment_refs,
-    }
-    let verdict: Awaited<ReturnType<typeof reviewIntegrity>>
-    verdict = await reviewIntegrity({
+    const verdict = await reviewIntegrity({
       agentID: integrityAgentID,
       packageRevision: toolExecution.packageRevision,
       workScope: toolExecution.workScope,
@@ -60,7 +50,7 @@ export function createIntegrityReviewStage(dependencies: IntegrityReviewStageDep
       continuationPrompt: toolExecution.continuationPrompt,
       dispatchTurn: toolExecution.dispatchTurn,
       instruction: toolInput.reason ?? "Review the selected Integrity facts.",
-      goalIDs: requestedGoalIDs,
+      goalIDs: toolInput.goal_ids,
       attachmentRefs: toolInput.attachment_refs,
       signal: toolExecution.signal,
       taskID,
@@ -75,40 +65,22 @@ export function createIntegrityReviewStage(dependencies: IntegrityReviewStageDep
     }
 
     const { recordIntegrityReview } = await import("@/engine/persist")
-    const review = verdict.review
-    const provenance = artifactProvenanceForAgentTurn(
-      verdict.sessionID,
-      verdict.finalMessageID,
-    )
-    const persistenceRefs = integrityPersistenceRefs({
-      ...factSelection,
-      artifactLocators: provenance.sourceArtifactLocators,
-    })
-    let persistenceFailed = false
-    let infrastructureObservationRef
     try {
       recordIntegrityReview({
         taskID,
         sessionID: verdict.sessionID,
         finalMessageID: verdict.finalMessageID,
-        goalIDs: persistenceRefs.goalIDs,
-        requirementSetArtifactLocators: persistenceRefs.requirementSetArtifactLocators,
-        contractGraphArtifactLocators: persistenceRefs.contractGraphArtifactLocators,
-        evidenceArtifactLocators: persistenceRefs.evidenceArtifactLocators,
-        observedArtifactLocators: provenance.observedArtifactLocators,
-        sourceArtifactLocators: provenance.sourceArtifactLocators,
-        phase: persistenceRefs.phase,
-        review,
+        goalIDs: toolInput.goal_ids,
+        review: verdict.review,
         completenessFindings: verdict.completenessFindings,
       })
     } catch (err) {
-      persistenceFailed = true
       const error = err instanceof Error ? err.message : String(err)
       log.error("integrity: recordIntegrityReview failed", {
         taskID,
         error,
       })
-      infrastructureObservationRef = recordTaskInfrastructureErrorBestEffort(
+      const infrastructureError = recordTaskInfrastructureErrorBestEffort(
         {
           taskID,
           component: "integrity-review",
@@ -127,18 +99,17 @@ export function createIntegrityReviewStage(dependencies: IntegrityReviewStageDep
             }),
         },
       )
+      return DispatchOutcome.partial({
+        sessionID: verdict.sessionID,
+        finalMessageID: verdict.finalMessageID,
+        failedOperation: "persist-domain-artifact",
+        infrastructureError,
+      })
     }
-    return persistenceFailed
-      ? DispatchOutcome.partial({
-          sessionID: verdict.sessionID,
-          finalMessageID: verdict.finalMessageID,
-          failedOperation: "persist-domain-artifact",
-          infrastructureError: infrastructureObservationRef,
-        })
-      : DispatchOutcome.terminal({
-          sessionID: verdict.sessionID,
-          finalMessageID: verdict.finalMessageID,
-        })
+    return DispatchOutcome.terminal({
+      sessionID: verdict.sessionID,
+      finalMessageID: verdict.finalMessageID,
+    })
   }
 
   return runIntegrityReviewOnce

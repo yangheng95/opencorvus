@@ -2045,3 +2045,18 @@
 - 复审该调用链。完整性评审的临时投影 taskID 只有拼路径使用，工具的选择条件仍使用真实任务编号。需求描述、验收、非目标的三个字数限制已随只保留需求索引失去调用点，sanitizePromptLine 只清洗普通单行标题，projectIntegrityEvidenceFacts 在提示模块仅剩无用导入，一并移除。任务分配和工作量投影中仅为提示路径传递的编号也不再传递。首轮类型检查发现测试动态工具联合参数和历史 Mission 输入 unknown 访问，分别以既有通用工具类型并经实际模式解析、对持久化输入做结构匹配修正。
 
 - 改后重开库、恢复请求投影，异目录无关文件保持原样。实际 inspect_integrity_evidence 的输入模式和工具执行在初始 799 个码元后续读，下一页返回 1798，末页拿到完整表情和最后一条约束。800 切入代理对时返回明确错误。日志与文件大小一致。重跑异目录 1 项 15 断言、来源 1 项 1 断言、Mission 两种原始委派及回放 2 项 22 断言、构建真实附件 1 项 6 断言、并发评审 2 项 4 断言、架构及决策 6 项 23 断言、五种工作量续作 5 项 45 断言，共 18 项 116 断言。补齐工具执行上下文后 25 文件类型、文档、路由、架构索引与差异通过。生产净减 138 行。上游 33b134e19 已含 29f436f9d。复审发现评审落盘前重新筛选当前目标可能改变原有范围，下一轮实测。
+
+## 第 164 轮　评审落盘按原选目标核验，收窄与换版不能变成空范围成功
+
+### Recall
+
+- 持续修复 Harness 目标、子代理、结算与证据共性路径，遵守总 Recall 与用户纠正，上一轮 282fb0585。复读 02-data 的评审归属和领域存储、task-control-plane、04-extensions、此前产物来源审计、team-agent、fact-projection、review-artifact、team-schema、integrity-review-stage、visual-qa-stage、visual-qa/persist、dispatch-lineage、delivery-slice-membership-facts、store、persist、producer-turn、数据库事务、artifact-provenance-facts、artifact-read-facts、artifact、engine-artifact-version-facts、Goal Workload 换版、续作和跨进程测试。全仓查 integrityPersistenceRefs、recordIntegrityReview、reviewIntegrity、createIntegrityReviewStage、assertCurrentDeliverySliceRevisionIDs 及事务版本、artifactProvenanceForAgentTurn、uniqueArtifactReadLocators、review_number、goal_ids，无委托。
+- 观察到的风险是旧评审被记录为较小或空范围。提示投影和最终汇总检查当时的目标，但返回后至领域写入仍会重查。惟一编排器入口在接收生产会话终值后调用 integrityPersistenceRefs，取交集后才交给 recordIntegrityReview 校验。若其间发生跨进程目标换版，写入端收到的选择已经变了。其余来源和分类解析还在失败处理范围外。写入自己的生产者与成员检查在开启事务前，读到不同事实的窗口仍在。当前证据解析按相同定位键去重和排序，二次去重及多次读取每个需求或契约记录都是冗余。此前独立验收仅覆盖 Workload 的显式过期回执，其协议不同。
+- 横向核查单体和集合、首轮与接续、同一任务并行变更、跨任务、Mission 创建 Task、恢复和终态。生产入口经同一派发工具，已结算重试由既有结算事实返回，协调移交先退出，普通评审用完成的真实子会话落盘。无独立 Mission 或 Session 写入器。派发声明已在提交时再次检查。视觉评审原样传目标，仍有成员检查与写入分离的问题，下一轮单独验证后端存储。此次不更改唤醒、排队、已提交的终态、Workload 历史回执和任何图形界面。多进程窗口的实际发生率未知，不推断为单用例现象。
+- 方案在持久化同一个已换版目标图时复现，检查真实领域记录。让阶段原样提交请求中的选择，写入事务内由已有完整成员校验、生产者会话和本轮证据共同派生并核对领域引用，保留目标明确为空的语义及去重输入顺序。使用已有事务上下文保留对实体行与目标图一致性的校验。每个选中引擎产物按真实身份检查一次并据此分类，保留其他快照项目和任务约束。编号按库中记录计数，删除耗费所有历史编号的整表读回。事实核验失败走已有部分交付，不新建调度或兼容状态。回归以跨版本、重开后实际目标与错误、正常评审和相关链路为准。无数据协议、迁移、权限、发布和界面改动。
+
+- 首次实测 PEkYKh 在 3 项提交后回调尚未结束时尝试关库，按现有 awaitEffectIdle 排空后重跑。mGkgud 中先成功读到目标 gol_g0Ve5s4rG00dXxDHtuSk，完成评审轮次后换版。旧路径重开后实际查到第 2 份评审、上述生产会话与消息，goal_ids 却是空数组。第一份在换版前保存。原本的 assertCurrentDeliverySliceRevisionIDs 校验真实实体与目标图吻合，沿用并移进同一个立即事务，保留此前检查强度。上轮推送首次检查遇并行 continuous-goal 工具的 summarize 类型错误，文件已由原任务改为 modelResult，重新合并检查并推送。
+
+- 修复后换版的全过期和新旧混选均按既有成员错误返回原任务、旧编号，重开后历史、有效当前与显式空选择的编号为 1、2、3。继续核查来源。已阅第 143、144 轮、artifact-provider-reference-flow 的分页与二次选用和生产查询的轮次、顺序及读取完整度。将既有分页测试中的真实根任务和工具归属分开，工具归属放在合法评审子会话内，延伸断言已完成轮次入库的三种来源字段。既有分页、重复选用、按工具位置发布等断言均保留。
+
+- 第 164 轮验收。实际 recordIntegrityReview 在同一事务取精确助手轮次、完整已读与重复选用的去重结果，真实分页证据写入 observed、source、evidence 各一份。领域负载保持当前结构，生产代码净减 115 行。分页来源 1 项 8 断言，评审并发与同一次重试 2 项 4 断言，目标换版与未生效候选、五种选取方式共 8 项 52 断言，总计 11 项 64 断言，五文件类型、文档、路由、架构、租约与差异通过。实测为真实数据库依序交错两个版本，未声称统计到生产竞态频率。后续查视觉评审复用同一子会话时，当前轮判断是否误挂历史工具编号。
