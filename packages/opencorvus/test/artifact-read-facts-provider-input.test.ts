@@ -6,6 +6,7 @@ import {
   resolvePanelArtifactLocatorReferenceBeforeRead,
   resolvePanelArtifactReadReferencesBeforeAction,
 } from "@/agent/artifact-read-facts"
+import { completedToolOutputsBeforeActionInTransaction } from "@/agent/artifact-provenance-facts"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
@@ -429,6 +430,15 @@ describe("Artifact read facts from provider Tool input", () => {
             [readRef, locator], [batchReferences[0], batchLocators[0]],
           ])
         }
+        Database.transaction(db => {
+          using queries = spyOn(db, "select")
+          const outputs = completedToolOutputsBeforeActionInTransaction(db, {
+            sessionID: session.id, assistantMessageID: mutationMessage.id, toolPartID: mutationPart.id,
+            toolNames: ["panel_read_task_artifact"],
+          })
+          expect(outputs).toEqual(expect.arrayContaining(deferredRefs.map(deferredValue)))
+          expect(queries.mock.calls).toHaveLength(4)
+        })
         let partialReadError: unknown
         try {
           resolvePanelArtifactReadReferencesBeforeAction({

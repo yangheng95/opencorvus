@@ -25,10 +25,9 @@ import {
   type ToolOutcomePartData,
 } from "@/session/session.sql"
 import { completedToolOutcomeOutput } from "@/session/tool-outcome-facts"
-import { normalizeToolResult } from "@/session/tool-result-normalization"
 import { PermissionExecutionResultTable } from "@/permission/permission.sql"
 import type { Database } from "@/storage/db"
-import { and, asc, desc, eq, gt, inArray, or, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm"
 import z from "zod"
 import {
   TaskArtifactObservationFields,
@@ -187,6 +186,54 @@ export function assistantActionFactScopeInTransaction(
   }
 }
 
+function completedArtifactTools(
+  db: Database.TxOrDb,
+  sessionID: string,
+  scope: (ArtifactFactScope & { afterTimeCreated?: number }) | undefined,
+  tools: readonly string[],
+  filter?: SQL,
+) {
+  return db
+    .select({
+      id: PartTable.id,
+      messageID: PartTable.message_id,
+      request: PartTable.data,
+      outcome: ToolPartOutcomeTable.data,
+      storedResult: PermissionExecutionResultTable.result,
+    })
+    .from(PartTable)
+    .innerJoin(MessageTable, eq(MessageTable.id, PartTable.message_id))
+    .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, PartTable.id))
+    .leftJoin(
+      PermissionExecutionResultTable,
+      eq(PermissionExecutionResultTable.attempt_id, sql<string>`json_extract(${ToolPartOutcomeTable.data}, '$.resultAttemptID')`),
+    )
+    .where(and(
+      eq(MessageTable.session_id, sessionID),
+      ...factScopeConditions(scope),
+      scope?.afterTimeCreated !== undefined ? gt(PartTable.time_created, scope.afterTimeCreated) : undefined,
+      sql`json_extract(${PartTable.data}, '$.type') = 'tool-request'`,
+      inArray(sql<string>`json_extract(${PartTable.data}, '$.tool')`, [...tools]),
+      sql`json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'`,
+      filter,
+    ))
+    .orderBy(asc(PartTable.time_created), asc(PartTable.id))
+}
+
+function decodeArtifactOutput(
+  row: { id: string; outcome: ToolOutcomePartData; storedResult: unknown },
+  tool: string,
+): unknown {
+  const label = () => `Completed ${tool} tool part ${row.id}`
+  const output = completedToolOutcomeOutput(row.outcome, row.storedResult, label)
+  if (typeof output !== "string") throw new Error(`${label()} has no canonical string output.`)
+  try {
+    return JSON.parse(output)
+  } catch (cause) {
+    throw new Error(`${label()} output is not JSON.`, { cause })
+  }
+}
+
 export function completedToolOutputsBeforeActionInTransaction(
   db: Database.TxOrDb,
   input: {
@@ -198,36 +245,10 @@ export function completedToolOutputsBeforeActionInTransaction(
   },
 ): unknown[] {
   const scope = assistantActionFactScopeInTransaction(db, input.sessionID, input.assistantMessageID, input.toolPartID)
-  const rows = db
-    .select({ id: PartTable.id, request: PartTable.data, outcome: ToolPartOutcomeTable.data })
-    .from(PartTable)
-    .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, PartTable.id))
-    .innerJoin(MessageTable, eq(MessageTable.id, PartTable.message_id))
-    .where(
-      and(
-        eq(MessageTable.session_id, input.sessionID),
-        ...factScopeConditions(scope),
-        sql`json_extract(${PartTable.data}, '$.type') = 'tool-request'`,
-        sql`json_extract(${PartTable.data}, '$.tool') IN (${sql.join(
-          input.toolNames.map((toolName) => sql`${toolName}`),
-          sql`, `,
-        )})`,
-        sql`json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'`,
-      ),
-    )
-    .orderBy(asc(PartTable.time_created), asc(PartTable.id))
-    .all()
+  const rows = completedArtifactTools(db, input.sessionID, scope, input.toolNames).all()
   return rows.flatMap(row => {
-    const requestInput = (row.request as { input?: unknown }).input
-    if (input.acceptInput && !input.acceptInput(requestInput)) return []
-    const label = () => `Completed ${input.toolNames.join("/")} tool part ${row.id}`
-    const output = completedToolOutcomeOutput(db, row.outcome as ToolOutcomePartData, label)
-    if (typeof output !== "string") throw new Error(`${label()} has no canonical string output.`)
-    try {
-      return [JSON.parse(output)]
-    } catch (cause) {
-      throw new Error(`${label()} output is not JSON.`, { cause })
-    }
+    if (input.acceptInput && !input.acceptInput(row.request.input)) return []
+    return [decodeArtifactOutput(row, input.toolNames.join("/"))]
   })
 }
 
@@ -246,7 +267,7 @@ type ReadAtom = {
   fact: ArtifactReadWindowFact
 }
 
-function readAtoms(requestData: unknown, output: string): ReadAtom[] {
+function readAtoms(requestData: unknown, output: unknown): ReadAtom[] {
   const data = requestData as { tool?: string; input?: unknown }
   const panel = data.tool === "panel_read_task_artifact"
   const inputs = artifactRequestValues(data.input).flatMap((value) => {
@@ -256,7 +277,7 @@ function readAtoms(requestData: unknown, output: string): ReadAtom[] {
     return parsed.success ? [parsed.data] : []
   })
   const result: ReadAtom[] = []
-  for (const value of artifactResultValues(JSON.parse(output))) {
+  for (const value of artifactResultValues(output)) {
     const parsed = panel
       ? PanelArtifactReadReferenceFactSchema.safeParse(value)
       : ArtifactReadReferenceChunkSchema.safeParse(value)
@@ -327,54 +348,16 @@ function readRowsForSession(
     WHEN json_type(${result}, '$.value.text') = 'text' THEN json_extract(${result}, '$.value.text')
     WHEN json_type(${result}, '$.value.output') IS NOT NULL THEN json_extract(${result}, '$.value.output')
     ELSE json_extract(${result}, '$.value') END`
-  return db
-    .select({
-      id: PartTable.id,
-      request: PartTable.data,
-      outcome: ToolPartOutcomeTable.data,
-      storedResult: PermissionExecutionResultTable.result,
-    })
-    .from(MessageTable)
-    .innerJoin(PartTable, eq(PartTable.message_id, MessageTable.id))
-    .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, PartTable.id))
-    .leftJoin(
-      PermissionExecutionResultTable,
-      eq(
-        PermissionExecutionResultTable.attempt_id,
-        sql<string>`json_extract(${ToolPartOutcomeTable.data}, '$.resultAttemptID')`,
-      ),
-    )
-    .where(
-      and(
-        eq(MessageTable.session_id, sessionID),
-        ...factScopeConditions(scope),
-        ...(scope?.afterTimeCreated !== undefined ? [gt(PartTable.time_created, scope.afterTimeCreated)] : []),
-        sql`json_extract(${PartTable.data}, '$.tool') IN ('artifact_read', 'panel_read_task_artifact')`,
-        sql`json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'`,
-        ...(references
-          ? [
-              sql`EXISTS (
-          SELECT 1 FROM json_tree(CASE WHEN json_valid(${output}) THEN ${output} ELSE '{}' END) AS read_reference
-          WHERE read_reference.key = 'artifact_read_ref' AND ${inArray(sql<string>`read_reference.value`, [...references])}
-        )`,
-            ]
-          : []),
-      ),
-    )
-    .orderBy(asc(PartTable.time_created), asc(PartTable.id))
+  const filter = references
+    ? sql`EXISTS (
+        SELECT 1 FROM json_tree(CASE WHEN json_valid(${output}) THEN ${output} ELSE '{}' END) AS read_reference
+        WHERE read_reference.key = 'artifact_read_ref' AND ${inArray(sql<string>`read_reference.value`, [...references])}
+      )`
+    : undefined
+  return completedArtifactTools(db, sessionID, scope, ["artifact_read", "panel_read_task_artifact"], filter)
     .limit(references ? references.length + 1 : -1)
     .all()
-    .map((row) => {
-      const outcome = row.outcome as ToolOutcomePartData
-      let output: string | undefined
-      if ("resultAttemptID" in outcome && outcome.resultAttemptID) {
-        const stored = row.storedResult as { kind?: string; value?: unknown } | undefined
-        if (stored?.kind !== "json") throw new Error("Artifact read references an invalid durable Permission result")
-        output = normalizeToolResult(stored.value).output
-      } else if ("output" in outcome) output = outcome.output
-      if (typeof output !== "string") throw new Error("Completed Artifact read has no canonical string output")
-      return { id: row.id, atoms: readAtoms(row.request, output) }
-    })
+    .map(row => ({ id: row.id, atoms: readAtoms(row.request, decodeArtifactOutput(row, row.request.tool)) }))
 }
 
 export function completeArtifactReadLocatorsForSessionInTransaction(
@@ -402,57 +385,20 @@ function selectedArtifactFactsForSessionInTransaction(
   sessionID: string,
   options?: ArtifactFactScope,
 ): ArtifactSelectionFact[] {
-  const rows = db
-    .select({
-      id: PartTable.id,
-      messageID: PartTable.message_id,
-      messageTimeCreated: MessageTable.time_created,
-      request: PartTable.data,
-      outcome: ToolPartOutcomeTable.data,
-    })
-    .from(PartTable)
-    .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, PartTable.id))
-    .innerJoin(MessageTable, eq(MessageTable.id, PartTable.message_id))
-    .where(
-      and(
-        eq(MessageTable.session_id, sessionID),
-        ...factScopeConditions(options),
-        sql`json_extract(${PartTable.data}, '$.type') = 'tool-request'`,
-        sql`json_extract(${PartTable.data}, '$.tool') = 'artifact_select'`,
-        sql`json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'`,
-      ),
-    )
-    .orderBy(asc(PartTable.time_created), asc(PartTable.id))
-    .all()
-    .map((row) => ({
-      ...row,
-      canonicalOutput: completedToolOutcomeOutput(
-        db,
-        row.outcome as ToolOutcomePartData,
-        () => `Completed artifact_select tool part ${row.id}`,
-      ),
-    }))
+  const rows = completedArtifactTools(db, sessionID, options, ["artifact_select"]).all()
   const facts = new Map<string, ArtifactSelectionFact>()
   for (const row of rows) {
-    const state = { input: (row.request as { input?: unknown }).input, output: row.canonicalOutput }
-    if (typeof state.output !== "string") {
-      throw new Error(`Completed artifact_select tool part ${row.id} has no canonical string output.`)
-    }
-    let decoded: unknown
-    try {
-      decoded = JSON.parse(state.output)
-    } catch (cause) {
-      throw new Error(`Completed artifact_select tool part ${row.id} output is not JSON.`, { cause })
-    }
+    const input = row.request.input
+    const decoded = decodeArtifactOutput(row, "artifact_select")
     const transportVersion =
-      state.input && typeof state.input === "object" && !Array.isArray(state.input)
-        ? (state.input as { artifact_transport_version?: unknown }).artifact_transport_version
+      input && typeof input === "object" && !Array.isArray(input)
+        ? (input as { artifact_transport_version?: unknown }).artifact_transport_version
         : undefined
     let canonical: ArtifactSelectOutput
     let reference: ArtifactSelectionReference | undefined
     let readReference: string | undefined
     if (transportVersion === 2) {
-      const selected = ArtifactSelectReferenceInputSchema.parse(state.input)
+      const selected = ArtifactSelectReferenceInputSchema.parse(input)
       const output = ArtifactSelectReferenceOutputSchema.parse(decoded)
       canonical = output.selection
       reference = output.artifact_selection_ref
@@ -461,7 +407,7 @@ function selectedArtifactFactsForSessionInTransaction(
         throw new Error(`Completed artifact_select tool part ${row.id} output differs from its input.`)
       }
     } else {
-      const selected = ArtifactSelectInputSchema.parse(state.input)
+      const selected = ArtifactSelectInputSchema.parse(input)
       canonical = ArtifactSelectOutputSchema.parse(decoded)
       if (
         artifactReadLocatorKey(canonical.locator) !== artifactReadLocatorKey(selected.locator) ||

@@ -39,7 +39,7 @@ export function copiedToolResultBindings(
 }
 
 function resolveDurableOutcomeOutput(
-  stored: { kind?: string; value?: unknown } | undefined,
+  stored: unknown,
   attemptID: string,
   describe: () => string,
 ): string {
@@ -56,19 +56,14 @@ function resolveDurableOutcomeOutput(
  * must resolve both, or a deferred output reads as an absent one.
  */
 export function completedToolOutcomeOutput(
-  db: Database.TxOrDb,
   outcome: ToolOutcomePartData,
+  stored: unknown,
   describe: () => string,
 ): string | undefined {
   if (outcome.outcome !== "completed") return undefined
   if (!("resultAttemptID" in outcome) || !outcome.resultAttemptID) {
     return "output" in outcome ? outcome.output : undefined
   }
-  const stored = db
-    .select({ result: PermissionExecutionResultTable.result })
-    .from(PermissionExecutionResultTable)
-    .where(eq(PermissionExecutionResultTable.attempt_id, outcome.resultAttemptID))
-    .get()?.result as { kind?: string; value?: unknown } | undefined
   return resolveDurableOutcomeOutput(stored, outcome.resultAttemptID, describe)
 }
 
@@ -89,7 +84,7 @@ export function completedToolOutcomeOutputs(
     }
   }
   if (deferredAttemptIDs.size === 0) return outputs
-  const storedByAttemptID = new Map<string, { kind?: string; value?: unknown }>()
+  const storedByAttemptID = new Map<string, unknown>()
   const attemptIDList = [...deferredAttemptIDs]
   for (let index = 0; index < attemptIDList.length; index += PERMISSION_RESULT_QUERY_CHUNK_SIZE) {
     const chunk = attemptIDList.slice(index, index + PERMISSION_RESULT_QUERY_CHUNK_SIZE)
@@ -102,7 +97,7 @@ export function completedToolOutcomeOutputs(
       .where(inArray(PermissionExecutionResultTable.attempt_id, chunk))
       .all()
     for (const row of rows) {
-      storedByAttemptID.set(row.attemptID, row.result as { kind?: string; value?: unknown })
+      storedByAttemptID.set(row.attemptID, row.result)
     }
   }
   for (const entry of outcomes) {

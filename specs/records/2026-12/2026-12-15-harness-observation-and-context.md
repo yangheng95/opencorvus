@@ -1789,3 +1789,15 @@
 - 788I80 通过 PermissionAuthority 写入四条实际允许且执行成功的结果。Session 归一化均为同一类读取正文，重开后面板按四次数据库查询正确对应混排引用；同一 Task tsk_g00Ve59uFv00gDRv6gQa 的 Mission 验收却在 text 分支 ar_deferredread0001 报 ARTIFACT_REFERENCE_UNRESOLVED。限定筛选依次按字符串 output、字符串 text、结构化 output、结果值本身取正文，保持行内原件及结果归一化后的完整覆盖检查。
 
 - 修复后同一面板的四次查询仍返回混排引用，四种权限返回形式在 Mission 完成时归并为原始定位。材料读取 1 项 24 断言、使命修复与丢失激活后恢复 2 项 57 断言、同助手目录及分页发布 2 项 14 断言，共 5 项 95 断言。明确映射期望为二元组后，读取用例另跑 1 项 24 断言通过。两文件类型、文档、路由、架构及差异检查通过。证据来自正式授权的本机可控返回，未声称远端每个提供方都产生过这些形式。复审发现通用读取与选择仍逐条查权限结果。第 139、140 轮已确认推至 66f826072。
+
+## 第 144 轮　审查、选择和读取材料共用已完成工具回执
+
+### Recall
+
+- 接第 143 轮，保持同一事实和同一查阅范围。重新核对 02-data、04-extensions、task-control-plane、第 123 至 125、143 轮、SQL（Structured Query Language，结构化查询语言）表与索引、task-review-facts、artifact-provenance-facts、artifact-read-facts、tool-outcome-facts、tool-part-facts、event-log、permission/execution-result、Session 实际写入和授权检查。全仓查 completedToolOutcomeOutput、completedToolOutcomeOutputs、readAtoms、factScopeConditions、messageTimeCreated 及错误消息。无委托。
+- 只有材料审查和选择调用单条权限结果读取函数。两者已关联工具结果，却每遇到一个 resultAttemptID 再进数据库查一次；同文件的读取路径已有权限表关联和另一套结果解包。选取的 messageTimeCreated 零消费。已有多回执批处理用于会话和事件，保留其分批读取以满足大量历史请求。Task 工作成员、Mission 操作、专家团与子代理都依据第一条真实输入和操作前的模型步骤取事实，不能扩大轮次、并行同级、项目、时间以及引用边界。
+- 用第 143 轮写入的四份正式授权和普通回执，通过通用查询计量并比较原始读取引用。在一次有界关联读取中沿用现有许可结果解释、执行时间上限和输入筛选，移除无消费者字段、逐行读和重复构造。核对材料查询、选择与分页发布、同助手不同步骤、授权回执重放和 Mission。选择时对各步骤因果范围的独立核验不在本轮合并。无存储、调度、界面或模型接口变动。
+
+- Jr2j3c 在同一读事务里正确返回四份权限回执，通用审查实测 8 次查询，面板同批 4 次。原选择路径另外读取每次执行的模型步骤与前序材料，本次只消除请求结果配对后再按编号单查的部分。统一解析使用 resultFromDurable 和 normalizeToolResult，缺失结果仍带明确工具与尝试编号。
+
+- 通用审查同批由 8 次变为 4 次，面板仍为 4 次，两者实际定位和回执正确。真实授权与混排读取 1 项 26 断言，同轮与跨轮实体材料、分页、选择、发布等 9 项 58 断言，已授权结果重放及结构化输出 2 项 3 断言，使命追加验收及接管 2 项 57 断言，共 14 项 144 断言通过。三文件类型、文档、路由、架构与差异通过。生产净减 59 行。复核每次选择仍按独立助手步骤查验先前读，不共享不同时间上界。
