@@ -5,7 +5,7 @@ import { currentTaskAcceptanceRepairInTransaction } from "@/mission/acceptance-l
 import { exactEngineArtifactLocator } from "@/artifact-catalog"
 import { DispatchTurnSchema } from "@/orchestrator/dispatch-turn-projection"
 import { DelegatedWorkerAgent } from "@/delegated-worker/agent"
-import { DispatchAdapterContractRegistry, type AgentDispatchAdapterID } from "@/agent/dispatch-adapter-contract"
+import { isAgentCoordinationHandoffResult } from "@/agent/runner"
 import {
   commitDispatchLineageSession,
   createDispatchLineageOrigin,
@@ -29,7 +29,6 @@ import { Provider } from "@/provider/provider"
 import type { Provider as ProviderType } from "@/provider/provider"
 import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
-import { Message } from "@/session/message"
 import { SessionProcessor } from "@/session/processor"
 import { withPreparedProcessorStep } from "./fixture/prepared-stream"
 import { SessionPromptState } from "@/session/prompt/state"
@@ -38,13 +37,12 @@ import { resolveSessionMessageIdentity } from "@/session/message-identity"
 import { materializeUserMessage, preparedUserMessageFromPreflight } from "@/session/prompt/parts"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
-import { createDispatchAgentTool, type DispatchAdapterExecutors } from "@/orchestrator/dispatch-agent-tool"
 import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { Database, and, eq } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { requireTask } from "@/engine/store"
-import { orchestratorControlOccurrenceIdentity } from "@/engine/control-message-identity"
+import { persistNaturalTaskReply } from "./fixture/task-root-reply"
 
 const model = { providerID: "test", modelID: "fresh-runner-authority" }
 
@@ -85,9 +83,8 @@ test.each([false, true])(
     directory: project.path,
     fn: async () => {
       using _ingressRunner = IngressTestHooks.replaceTaskIngressRunner({
-        runner: async ({ taskID, wakeID, predecessorID }) => {
-            if (!wakeID || !predecessorID)
-              throw new Error("Lifecycle delivery requires its exact Task ingress identity")
+        runner: async ({ taskID, wakeID, predecessorID, activationID }) => {
+          if (!wakeID || !predecessorID || !activationID) throw new Error("Lifecycle delivery requires its exact Task ingress identity")
           const task = requireTask(taskID)
           if (!task.session_id) throw new Error(`Task ${taskID} has no root Session`)
           const orchestrator = await Session.create({
@@ -95,39 +92,9 @@ test.each([false, true])(
             parentID: task.session_id,
             title: "Fresh worker lifecycle receiver",
           })
-          const now = Date.now()
-          const parentID = orchestratorControlOccurrenceIdentity(wakeID, predecessorID).messageID
-          await Session.persistMessage({
-            info: {
-              id: parentID,
-              sessionID: orchestrator.id,
-              role: "user",
-              author: "orchestrator",
-              time: { created: now },
-              agent: "orchestrator",
-              model,
-            },
-            parts: [],
+          return persistNaturalTaskReply({
+            projectPath: project.path, orchestratorSessionID: orchestrator.id, taskID, wakeID, predecessorID, activationID,
           })
-          const finalMessageID = Identifier.ascending("message")
-          const assistant: Message.Assistant = {
-            id: finalMessageID,
-            sessionID: orchestrator.id,
-            parentID,
-            role: "assistant",
-            author: "orchestrator",
-            time: { created: now, completed: now + 1 },
-            agent: "orchestrator",
-            providerID: model.providerID,
-            modelID: model.modelID,
-            path: { cwd: project.path, root: project.path },
-            cost: 0,
-            tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-            finish: "stop",
-            taskIngress: { id: wakeID, kind: "agent_lifecycle_delivery" },
-          }
-          await Session.persistMessage({ info: assistant, parts: [] })
-          return { finalMessageID }
         },
       })
       const config = Config.mergeOverlay(await EffectiveConfig.snapshotCurrent(), {
@@ -427,11 +394,10 @@ test.each([false, true])(
           },
         })
 
-        expect(result).toEqual({ sessionID: committedSessionID, finalMessageID: canonicalFinalMessageID })
+        if (isAgentCoordinationHandoffResult(result)) throw new Error("Expected the worker's completed final message")
+        expect(result).toEqual({ sessionID: committedSessionID!, finalMessageID: canonicalFinalMessageID! })
         expect(processorStarts).toBe(2)
-          expect(
-            await MessageStore.get({ sessionID: committedSessionID!, messageID: result.finalMessageID }),
-          ).toMatchObject({
+        expect(await MessageStore.get({ sessionID: committedSessionID!, messageID: result.finalMessageID })).toMatchObject({
           info: { id: canonicalFinalMessageID, parentID: expect.any(String), finish: "stop" },
           parts: [{ type: "text", text: "canonical charter complete" }],
         })

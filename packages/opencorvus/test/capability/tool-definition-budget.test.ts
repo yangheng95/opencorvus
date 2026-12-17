@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import { tool as aiTool } from "ai"
 import path from "node:path"
-import { DispatchAdapterContractRegistry, type AgentDispatchAdapterID } from "../../src/agent/dispatch-adapter-contract"
 import { AgentToolPool } from "../../src/agent/tool-pool-contract"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
@@ -11,7 +10,7 @@ import { EffectiveConfig } from "../../src/config/effective"
 import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { Identifier } from "../../src/id/id"
-import { createDispatchAgentTool, type DispatchAdapterExecutors } from "../../src/orchestrator/dispatch-agent-tool"
+import { createDispatchAgentTool } from "../../src/orchestrator/dispatch-agent-tool"
 import { createDispatchAgentsTool } from "../../src/orchestrator/dispatch-agents-tool"
 import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
@@ -157,7 +156,6 @@ describe("Provider Tool definition accounting", () => {
         await ExpertSquadPackageManager.importDirectory({
           projectDirectory: project.path,
           sourceDirectory: lightPackageRoot,
-          replace: false,
           installationScope: "project",
         })
         const config = Config.mergeOverlay(await EffectiveConfig.snapshotCurrent(), {
@@ -178,18 +176,10 @@ describe("Provider Tool definition accounting", () => {
           "light-planner",
           "universal-build",
         ])
-        const executors = Object.fromEntries(
-          DispatchAdapterContractRegistry.ids.map((id) => [
-            id,
-            async () => {
-              throw new Error(`budget validation must not execute ${id}`)
-            },
-          ]),
-        ) as Record<AgentDispatchAdapterID, DispatchAdapterExecutors[AgentDispatchAdapterID]>
         const dispatchAgent = createDispatchAgentTool({
           taskID: "tsk_light_tool_budget",
           projectedAgents,
-          executors,
+          adapterTool: id => ({ execute() { throw new Error(`budget validation must not execute ${id}`) } }),
           runDetached: async (run) => run(),
           runDetachedRecovery: async (run) => run(),
           runInWorktree: async ({ run }) => run(),
@@ -413,7 +403,7 @@ describe("Provider Tool definition accounting", () => {
             { queries: [""], kinds: ["tool"], exact_refs: [publicationRef], limit: 1 },
             {
               toolCallId: "reveal-permanent-publication-" + model.providerID,
-              messages: [],
+              messages: [], context: {},
               abortSignal: new AbortController().signal,
             },
           )) as { metadata: Record<string, any> }

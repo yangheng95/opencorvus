@@ -50,7 +50,7 @@ import {
   DispatchAgentToolTestHooks,
   dispatchAgentExecutionInputSchema,
 } from "@/orchestrator/dispatch-agent-tool"
-import { createDispatchAdapterExecutors, createOrchestratorTools } from "@/orchestrator/tools"
+import { createOrchestratorTools } from "@/orchestrator/tools"
 import {
   createOperatorSteerCoordinationRequest,
   createAgentCoordinationResponse,
@@ -520,14 +520,13 @@ async function executeProductionWorkloadDispatch(input: {
       taskID: input.task.taskID,
       agentSessionID: input.task.root.id,
     }).workload_analysis
-    const executors = createDispatchAdapterExecutors(id => id === "workload_analysis" ? workloadTool : {
-      execute: async () => { throw new Error(`unexpected ${id} adapter execution`) },
-    })
     const dispatchTool = createDispatchAgentTool({
       taskID: input.task.taskID,
       signal: input.signal,
       projectedAgents: [projectedWorkloadAgent, projectedIntegrityAgent],
-      executors,
+      adapterTool: id => id === "workload_analysis" ? workloadTool : {
+        execute: async () => { throw new Error(`unexpected ${id} adapter execution`) },
+      },
       runDetached: async (run) => run(),
       runDetachedRecovery: async (run) => run(),
       runInWorktree: async ({ run }) => run(),

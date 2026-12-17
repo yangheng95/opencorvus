@@ -3,7 +3,6 @@ import { RequestBudget } from "@/session/request-budget"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import path from "node:path"
 import { asSchema, type Tool as AITool } from "ai"
-import { DispatchAdapterContractRegistry, type AgentDispatchAdapterID } from "../../src/agent/dispatch-adapter-contract"
 import { DispatchOutcome } from "../../src/agent/dispatch-outcome"
 import { WorkerTurnDescriptor } from "../../src/agent/worker-turn-descriptor"
 import { Config } from "../../src/config/config"
@@ -28,7 +27,7 @@ import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Identifier } from "../../src/id/id"
-import { orchestratorControlOccurrenceIdentity } from "../../src/engine/control-message-identity"
+import { persistNaturalTaskReply } from "../fixture/task-root-reply"
 import {
   applyTaskProjectionDelta,
   currentOrchestratorControlMessage,
@@ -37,7 +36,6 @@ import {
 import { createReadAgentMessageTool } from "../../src/tool/read-agent-message"
 import {
   createDispatchAgentTool,
-  type DispatchAdapterExecutors,
   waitForDetachedDispatchPipelinesForTest,
 } from "../../src/orchestrator/dispatch-agent-tool"
 import { createDispatchAgentsTool } from "../../src/orchestrator/dispatch-agents-tool"
@@ -52,7 +50,6 @@ import { Provider } from "../../src/provider/provider"
 import type { Provider as ProviderType } from "../../src/provider/provider"
 import { Session } from "../../src/session"
 import { SessionLoop } from "../../src/session/loop"
-import { Message } from "../../src/session/message"
 import { SessionProcessor } from "../../src/session/processor"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { SkillMount } from "../../src/skill/mounts"
@@ -292,7 +289,7 @@ describe("Light Expert Squad package", () => {
     const collectionAdmissionObservedFinishedCounts: number[] = []
     const ingressRunner = {
       runner: async ({ taskID, wakeID, predecessorID, activationID }) => {
-        if (!wakeID || !predecessorID) throw new Error("Light lifecycle delivery lost its exact ingress identity")
+        if (!wakeID || !predecessorID || !activationID) throw new Error("Light lifecycle delivery lost its exact ingress identity")
         const task = requireTask(taskID)
         if (!task.session_id) throw new Error(`Task ${taskID} has no root Session`)
         const orchestrator = await Session.create({
@@ -300,38 +297,9 @@ describe("Light Expert Squad package", () => {
           parentID: task.session_id,
           title: "Light lifecycle receiver",
         })
-        const now = Date.now()
-        const parentID = orchestratorControlOccurrenceIdentity(wakeID, predecessorID).messageID
-        await Session.persistMessage({
-          info: {
-            id: parentID,
-            sessionID: orchestrator.id,
-            role: "user",
-            author: "orchestrator",
-            time: { created: now },
-            agent: "orchestrator",
-            model,
-          },
-          parts: [],
+        return persistNaturalTaskReply({
+          projectPath: project.path, orchestratorSessionID: orchestrator.id, taskID, wakeID, predecessorID, activationID,
         })
-        const assistant: Message.Assistant = {
-          id: Identifier.ascending("message"),
-          sessionID: orchestrator.id,
-          parentID,
-          role: "assistant",
-          author: "orchestrator",
-          time: { created: now, completed: now + 1 },
-          agent: "orchestrator",
-          providerID: model.providerID,
-          modelID: model.modelID,
-          path: { cwd: project.path, root: project.path },
-          cost: 0,
-          tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-          finish: "stop",
-          activationID,
-        }
-        await Session.persistMessage({ info: assistant, parts: [] })
-        return { finalMessageID: assistant.id }
       },
     } satisfies Parameters<typeof IngressTestHooks.replaceTaskIngressRunner>[0]
 
@@ -578,7 +546,7 @@ describe("Light Expert Squad package", () => {
                         ),
                     }
                     const revealID = `call_reveal_light_method_and_read_${assistant.id}`
-                    const revealContext = { toolCallId: revealID, messages: [], abortSignal: input.abort }
+                    const revealContext = { toolCallId: revealID, messages: [], context: {}, abortSignal: input.abort }
                       const opened = (await revealed.tools.capability_search!.execute!(
                         revealInput,
                         revealContext,
@@ -628,7 +596,7 @@ describe("Light Expert Squad package", () => {
                       { name: skill.behavior.name },
                         {
                           toolCallId: `call_load_light_method_${assistant.id}`,
-                          messages: [],
+                          messages: [], context: {},
                           abortSignal: input.abort,
                         },
                       )) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
@@ -654,7 +622,7 @@ describe("Light Expert Squad package", () => {
                     const readID = `call_read_light_evidence_${assistant.id}`
                       const contents = (await readable.tools.read!.execute!(readInput, {
                         toolCallId: readID,
-                        messages: [],
+                        messages: [], context: {},
                         abortSignal: input.abort,
                       })) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
                     expect(contents.output).toContain(evidence)
@@ -695,20 +663,12 @@ describe("Light Expert Squad package", () => {
             agentSessionID: orchestrator.id,
             requireCurrentTaskAndAgentSessionLineage: async () => requireTask(taskID),
           }).delegated_worker
-          const executors = Object.fromEntries(
-            DispatchAdapterContractRegistry.ids.map((id) => [
-              id,
-              id === "delegated_worker"
-                ? async (args: unknown, context: unknown) => workerTool.execute!(args as never, context as never)
-                : async () => {
-                    throw new Error(`unexpected ${id} adapter execution`)
-                  },
-            ]),
-          ) as Record<AgentDispatchAdapterID, DispatchAdapterExecutors[AgentDispatchAdapterID]>
           const dispatchTool = createDispatchAgentTool({
             taskID,
             projectedAgents: skillProjection.projectedAgents,
-            executors,
+            adapterTool: id => id === "delegated_worker" ? workerTool : {
+              execute: async () => { throw new Error(`unexpected ${id} adapter execution`) },
+            },
             runDetached: async (run) => run(),
             runDetachedRecovery: async (run) => run(),
             runInWorktree: async ({ run }) => run(),
@@ -1030,7 +990,7 @@ describe("Light Expert Squad package", () => {
               { sources: finalIDs.map((message_id) => ({ kind: "dispatch_result" as const, message_id })) },
               {
                 toolCallId: "read_collection_reports",
-                messages: [],
+                messages: [], context: {},
               },
             )) as string,
           )
@@ -1074,7 +1034,7 @@ describe("Light Expert Squad package", () => {
                     },
                   ],
               },
-              { toolCallId: "read_collection_evidence", messages: [] },
+              { toolCallId: "read_collection_evidence", messages: [], context: {} },
             )) as string,
           )
           expect(evidenceOutput.evidence_reads).toEqual([
@@ -1104,7 +1064,7 @@ describe("Light Expert Squad package", () => {
                     },
                   ],
               },
-              { toolCallId: "read_collection_evidence_input", messages: [] },
+              { toolCallId: "read_collection_evidence_input", messages: [], context: {} },
             )) as string,
           )
           expect(JSON.parse(inputEvidenceOutput.evidence_reads[0].content)).toMatchObject({
@@ -1124,7 +1084,7 @@ describe("Light Expert Squad package", () => {
                     },
                   ],
               },
-              { toolCallId: "read_invalid_collection_evidence", messages: [] },
+              { toolCallId: "read_invalid_collection_evidence", messages: [], context: {} },
             ),
           ).rejects.toThrow("not causal to the selected sources")
 
@@ -1241,7 +1201,7 @@ describe("Light Expert Squad package", () => {
                     },
                   ],
               },
-              { toolCallId: "read_historical_collection_evidence", messages: [] },
+              { toolCallId: "read_historical_collection_evidence", messages: [], context: {} },
             )) as string,
           )
           expect(historicalEvidenceOutput.evidence_reads).toEqual([

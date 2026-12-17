@@ -102,7 +102,8 @@ async function orchestratorToolSurface(
         label: "orchestrator-tool-surface-contract",
         builtInToolIDs: [],
         projectedToolIDs: [],
-      } as never,
+        packageToolDescriptions: {},
+      },
     ],
   })
   return { taskID, root, tools: tools as Record<string, object> }
@@ -130,6 +131,23 @@ test("materializes only the exact scheduler Tool leaf selected by its runtime fa
       expect(materialized).toEqual(["read_context", "wait"])
     },
   })
+})
+
+test("single and collection dispatch bind the projected build adapter", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const bindings: { tools: string[]; factories: string[] }[] = []
+    for (const id of ["dispatch_agent", "dispatch_agents"]) {
+      const factories: string[] = []
+      using observer = OrchestratorToolsTestHooks.replaceToolFactoryObserver(toolID => factories.push(toolID))
+      const { tools } = await orchestratorToolSurface("Build dispatch", sendSchedulerMessage, id)
+      bindings.push({ tools: Object.keys(tools), factories })
+    }
+    expect(bindings).toEqual([
+      { tools: ["dispatch_agent"], factories: ["build"] },
+      { tools: ["dispatch_agents"], factories: ["build"] },
+    ])
+  } })
 })
 
 test("the scheduler base projects project memory through the shared registry", () => {

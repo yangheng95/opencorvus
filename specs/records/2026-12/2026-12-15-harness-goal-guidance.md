@@ -1491,3 +1491,17 @@
 
 - 修后跨项目真实工具执行命中目标请求正文，目标项目仅统计一个当前建议项。再加入已归档任务并关闭、重开数据库，当前切片为阻塞 1、建议 1，未归档汇总为运行 1。全局接口用正文和空闲条件选中同毫秒页的精确记录。分析动作依靠正式输入解析区分，移除不可达的未知动作成功响应。复核正式派发执行器构造只由编排工具和这份工作量测试使用，按注册表绑定，createDispatchAgentTool 保留校验。生产净减 32 行。
 - 用进程监督器执行 bun test --timeout 180000 ./test/goal-workload-coverage-contract.test.ts 全 35 项 108 断言，包括独立进程竞争、准备取消、成功和不完整结算、重启动及五类接续。最后一处类型检查发现初次派发轮次标识被推断为可省，交给正式 DispatchTurnSchema 验证。复跑同文件与 orchestrator-tool-surface-contract 的生产派发、准备取消、精确装载和决策 7 项 19 断言通过。session-directory-filter 同毫秒页与正文 1 项 11 断言通过。五文件类型零诊断，文档、路由、租约、架构及范围检查通过。上一轮完整推送检查通过后上游并发更新到 16f7ca526（含 26aae5379），再获取合并复查。后续核验精确派发工具是否每次仍构造未投影的内部适配器。
+
+## 第一百三十九轮 Recall 与方案，派发工具只绑定投影角色
+
+- 延续用户要求的主循环、工具和子代理执行减法，独立实施，未委托。复读 04-extensions、task-control-plane、模型工具契约、上轮派发回归、适配器注册表和编排工具工厂。全仓查 createDispatchAgentTool、createDispatchAdapterExecutors、bindDispatchAdapterExecutors、DispatchAgentExecute、DispatchAdapterExecutors、projectedInputs、handlersByAgentID、modelFacingInputSchema、outputSchema、countFrontierWriteMembers、toolFactoryObserverForTest。生产创建点是编排器，工作量、轻量与动态专家团、工具预算测试直建，另有一个旧测试只残留未用导入。
+- 原精确加载覆盖了 read_context、wait，派发构造仍按所有注册项访问内部工具对象，触发未授权给当前角色的内部适配器工厂。不是新增模型授权，但会额外执行准备，任一无关工厂故障也可阻断派发。每个实际目标又先取未使用的原始输入定义，再取公开定义，分别缓存目标和处理器。单个回执由编排器解析后，派发入口按注册表又用同一个 DispatchOutcomeSchema 解析。批量工具复用单个派发工具并从持久请求计数写工作者，目标、回执、输入校验与物理接纳不可丢。
+- 用真实任务根和工厂观察器核对只投影 build 时两种派发装载，先证实再缩减。计划按实际角色身份取已注册工具并在构造时验证执行函数，以同一目标绑定供模型定义、调用与批量工作树判断使用。去掉全注册表请求、重复形状和回执解析。只保留一个内部构造契约，同步直建测试。单项与批量、工具预算、相同适配器多个工作者、真实接纳、重复及错误、重启接续、项目隔离都须保留。公开输入输出、权限、原生工具直供、记录格式与迁移不变。
+
+- 修前真实工厂观察得到单项与批量各 13 个适配器，都是同一个 build 角色，接口分别只暴露一个派发工具。两条路径额外构造的 12 项包括需求、架构、研究、事实检查等。正式 outputSchema 查注册表后原样返回 DispatchOutcomeSchema。改为按投影目标从已有带缓存工具工厂读取，构造时拒绝未知适配器和缺失执行函数，执行仍以正式 outputSchema 解析。删除总表组装和冻结、未用 raw 输入定义、分离的处理器映射与额外遍历。
+- 附带核验六个相关测试文件原基线 17 个类型问题。评审启动与工具调用点发现过期安装 replace 选项、未传 SDK 工具 context、已删除的助手 taskIngress 字段、未区分协调交接和完成态。按实际声明使用现行参数；助手由精确控制父消息与协议 occurrence 绑定，保留该断言。去掉鲜活子代理测试内只剩导入的派发符号。以各自正式生产路径原用例复测。
+
+- 回归新增证据。精确加载两种派发都只构造 build 后，给 fresh runner 的生命周期接收助手带上同一次 activationID，两个验收分支均在 task-root-fact-store 的父消息检查报 invalid Task-root continuation parent。此前 parentID 正确却缺少 extra.orchestrator_control_ingress 及控制文本。横查激活写保护、重启归属、task-root-ingress-delivery、currentOrchestratorControlMessage、现存 fixture/task-root-reply、Light、Dynamic、接管与多项目流程，三处测试手写空控制消息，另两处有相同风险。生产校验保持不变，三个接收器统一使用已有 persistNaturalTaskReply，保留项目、任务、编排器会话、激活、前驱与输入号。重新验证正常与修复任务、接收回执、并行工作者和失败清理。
+
+- 改后同一正式工厂分别只构造 build，单项与集合公开名称保持不变。每个角色在声明生成时就绑定执行器，缺少当前适配器仍立即报错，多名角色使用同一个内部工具时复用现有工厂缓存。生产净减 48 行。修复三个接收器后 fresh worker 普通与验收修复均提交了完整可见的控制输入，原封不动走助手激活校验、生产执行及生命周期交付。检查过的八个文件类型诊断为零，路由、文档、架构、租约、范围通过。
+- 进程监督器下 `bun test --timeout 180000 ./test/orchestrator-tool-surface-contract.test.ts ./test/goal-workload-coverage-contract.test.ts -t "single and collection dispatch|materializes only the exact scheduler|builds every scheduler-projectable|production dispatch and adapter chain|dispatch preserves a caller abort|production continuation workload selection"` 11 项 60 断言通过。fresh-session-authority 与 tool-definition-budget 初次 5 项 87 断言通过，后续带真实激活复测暴露上述问题。最终 `bun test --timeout 180000 ./test/agent-runner-fresh-session-authority.test.ts ./test/expert-squad/dynamic-package.test.ts ./test/expert-squad/light-package.test.ts` 8 项 248 断言通过，含四份并行工作者正常和注入故障、动态重复成员及两个验收分支。上轮推送钩子全部通过，远端已前进到 0f57d0db0 并包含 a35ff311e，重新拉取合并、核验和普通推送。

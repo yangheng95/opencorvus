@@ -7,7 +7,7 @@
 import type { AgentDispatchAuthorityCommit } from "@/agent/runner"
 import { parseAcceptanceSpecs } from "@/acceptance/types"
 import { isDeepStrictEqual } from "node:util"
-import { DispatchAdapterContractRegistry, type AgentDispatchAdapterID } from "@/agent/dispatch-adapter-contract"
+import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import {
   ProjectedWorkerBindingSchema,
   materializeProjectedWorkerBinding,
@@ -136,8 +136,6 @@ import {
 import {
   createDispatchAgentTool,
   DispatchAgentToolTestHooks,
-  type DispatchAgentExecute,
-  type DispatchAdapterExecutors,
   type OpenDispatchAgentLineage,
 } from "./dispatch-agent-tool"
 import { createDispatchAgentsTool } from "./dispatch-agents-tool"
@@ -972,17 +970,6 @@ function stageDispatchBinding(execution: DispatchAdapterExecutionContext) {
     onDispatchAuthorityCommit: ((sessionID, descriptor) =>
       execution.dispatch.commitSession(sessionID, descriptor)) as AgentDispatchAuthorityCommit,
   }
-}
-
-export function createDispatchAdapterExecutors(
-  definition: (id: AgentDispatchAdapterID) => { execute?: (...args: any[]) => unknown },
-): DispatchAdapterExecutors {
-  const entries = DispatchAdapterContractRegistry.ids.map((id): [AgentDispatchAdapterID, DispatchAgentExecute] => {
-    const execute = definition(id).execute
-    if (typeof execute !== "function") throw new Error(`Dispatch adapter ${id} has no internal executor`)
-    return [id, async (args, context) => DispatchOutcomeSchema.parse(await execute(args, context))]
-  })
-  return Object.fromEntries(entries) as DispatchAdapterExecutors
 }
 
 export function createOrchestratorTools(input: {
@@ -2054,11 +2041,10 @@ export function createOrchestratorTools(input: {
   let dispatchAgentToolCache: ReturnType<typeof createDispatchAgentTool> | undefined
   const materializeDispatchAgentTool = () => {
     if (dispatchAgentToolCache) return dispatchAgentToolCache
-    const dispatchAdapterExecutors = createDispatchAdapterExecutors(id => tools[id])
     const dispatchAgentTool = createDispatchAgentTool({
     taskID,
     projectedAgents: input.dispatchAgents,
-    executors: dispatchAdapterExecutors,
+    adapterTool: id => tools[id],
     signal: input.signal,
     ...(activeAcceptanceRepair ? { acceptanceRepair: activeAcceptanceRepair } : {}),
     runDetached: (run) =>

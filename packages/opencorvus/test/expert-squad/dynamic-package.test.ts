@@ -1,7 +1,6 @@
 import { sourcePackageVersion } from "./capability-grant-fixture"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import path from "node:path"
-import { DispatchAdapterContractRegistry, type AgentDispatchAdapterID } from "../../src/agent/dispatch-adapter-contract"
 import { WorkerTurnDescriptor } from "../../src/agent/worker-turn-descriptor"
 import { Config } from "../../src/config/config"
 import { EffectiveConfig } from "../../src/config/effective"
@@ -21,11 +20,10 @@ import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Identifier } from "../../src/id/id"
-import { orchestratorControlOccurrenceIdentity } from "../../src/engine/control-message-identity"
+import { persistNaturalTaskReply } from "../fixture/task-root-reply"
 import { currentOrchestratorControlMessage } from "../../src/orchestrator/agent"
 import {
   createDispatchAgentTool,
-  type DispatchAdapterExecutors,
   waitForDetachedDispatchPipelinesForTest,
 } from "../../src/orchestrator/dispatch-agent-tool"
 import { createDispatchAgentsTool } from "../../src/orchestrator/dispatch-agents-tool"
@@ -38,7 +36,6 @@ import { Provider } from "../../src/provider/provider"
 import type { Provider as ProviderType } from "../../src/provider/provider"
 import { ProtocolStore } from "../../src/protocol/store"
 import { Session } from "../../src/session"
-import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionProcessor } from "../../src/session/processor"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
@@ -204,7 +201,7 @@ describe("Dynamic Expert Squad package", () => {
     await using project = await memoryProject()
     const ingressRunner = {
       runner: async ({ taskID, wakeID, predecessorID, activationID }) => {
-        if (!wakeID || !predecessorID) throw new Error("Dynamic lifecycle delivery lost its exact ingress identity")
+        if (!wakeID || !predecessorID || !activationID) throw new Error("Dynamic lifecycle delivery lost its exact ingress identity")
         const task = requireTask(taskID)
         if (!task.session_id) throw new Error(`Task ${taskID} has no root Session`)
         const orchestrator = await Session.create({
@@ -212,38 +209,9 @@ describe("Dynamic Expert Squad package", () => {
           parentID: task.session_id,
           title: "Dynamic lifecycle receiver",
         })
-        const now = Date.now()
-        const parentID = orchestratorControlOccurrenceIdentity(wakeID, predecessorID).messageID
-        await Session.persistMessage({
-          info: {
-            id: parentID,
-            sessionID: orchestrator.id,
-            role: "user",
-            author: "orchestrator",
-            time: { created: now },
-            agent: "orchestrator",
-            model,
-          },
-          parts: [],
+        return persistNaturalTaskReply({
+          projectPath: project.path, orchestratorSessionID: orchestrator.id, taskID, wakeID, predecessorID, activationID,
         })
-        const assistant: Message.Assistant = {
-          id: Identifier.ascending("message"),
-          sessionID: orchestrator.id,
-          parentID,
-          role: "assistant",
-          author: "orchestrator",
-          time: { created: now, completed: now + 1 },
-          agent: "orchestrator",
-          providerID: model.providerID,
-          modelID: model.modelID,
-          path: { cwd: project.path, root: project.path },
-          cost: 0,
-          tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-          finish: "stop",
-          activationID,
-        }
-        await Session.persistMessage({ info: assistant, parts: [] })
-        return { finalMessageID: assistant.id }
       },
     } satisfies Parameters<typeof IngressTestHooks.replaceTaskIngressRunner>[0]
 
@@ -482,20 +450,12 @@ describe("Dynamic Expert Squad package", () => {
             agentSessionID: orchestrator.id,
             requireCurrentTaskAndAgentSessionLineage: async () => requireTask(taskID),
           }).delegated_worker
-          const executors = Object.fromEntries(
-            DispatchAdapterContractRegistry.ids.map((id) => [
-              id,
-              id === "delegated_worker"
-                ? async (args: unknown, context: unknown) => workerTool.execute!(args as never, context as never)
-                : async () => {
-                    throw new Error(`unexpected ${id} adapter execution`)
-                  },
-            ]),
-          ) as Record<AgentDispatchAdapterID, DispatchAdapterExecutors[AgentDispatchAdapterID]>
           const dispatchTool = createDispatchAgentTool({
             taskID,
             projectedAgents: skillProjection.projectedAgents,
-            executors,
+            adapterTool: id => id === "delegated_worker" ? workerTool : {
+              execute: async () => { throw new Error(`unexpected ${id} adapter execution`) },
+            },
             runDetached: async (run) => run(),
             runDetachedRecovery: async (run) => run(),
             runInWorktree: async ({ run }) => run(),
@@ -724,7 +684,7 @@ describe("Dynamic Expert Squad package", () => {
             },
             {
               toolCallId: Identifier.ascending("call"),
-              messages: [],
+              messages: [], context: {},
               abortSignal: new AbortController().signal,
             },
           )
@@ -808,7 +768,7 @@ describe("Dynamic Expert Squad package", () => {
               { sources: [{ kind: "dispatch_result" as const, message_id: foreignFinalID }] },
               {
                 toolCallId: Identifier.ascending("call"),
-                messages: [],
+                messages: [], context: {},
                 abortSignal: new AbortController().signal,
               },
             ),

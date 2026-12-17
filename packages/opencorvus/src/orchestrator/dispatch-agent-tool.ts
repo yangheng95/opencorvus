@@ -79,7 +79,7 @@ export function resolveConcurrentWriteWorktreeUsage(input: {
 
 function countFrontierWriteMembers(input: {
   options: unknown
-  agentsByID: ReadonlyMap<string, { identity: { dispatchAdapterID: string } }>
+  agentsByID: ReadonlyMap<string, DispatchBinding>
 }): number {
   const oc =
     input.options && typeof input.options === "object" && !Array.isArray(input.options)
@@ -107,7 +107,7 @@ function countFrontierWriteMembers(input: {
   for (const item of dispatches) {
     const member = (item as { dispatch?: { target?: unknown; turn?: { kind?: unknown } } } | undefined)?.dispatch
     if (!member || member.turn?.kind !== "initial" || typeof member.target !== "string") continue
-    const projected = input.agentsByID.get(member.target)
+    const projected = input.agentsByID.get(member.target)?.projectedAgent
     if (projected && DispatchAdapterContractRegistry.ownsWorktreeUsage(projected.identity.dispatchAdapterID)) {
       count += 1
     }
@@ -115,11 +115,10 @@ function countFrontierWriteMembers(input: {
   return count
 }
 
-export type DispatchAgentExecute = (
-  args: unknown,
-  context: DispatchAdapterExecutionContext,
-) => Promise<DispatchOutcomeResult>
-export type DispatchAdapterExecutors = Readonly<Record<AgentDispatchAdapterID, DispatchAgentExecute>>
+type DispatchBinding = {
+  projectedAgent: PromptProfileResolver.ResolvedProjectedAgent
+  execute: (args: unknown, context: DispatchAdapterExecutionContext) => unknown
+}
 
 type AcceptanceRepairSelection = Readonly<{
   gap_id: string
@@ -420,22 +419,6 @@ export async function detachDispatchExecution(input: {
   })
 }
 
-export function bindDispatchAdapterExecutors(
-  input: Record<AgentDispatchAdapterID, DispatchAgentExecute>,
-): DispatchAdapterExecutors {
-  const keys = Object.keys(input)
-  const unknown = keys.filter((id) => !DispatchAdapterContractRegistry.isID(id))
-  if (unknown.length > 0) {
-    throw new Error(`Unknown dispatch adapter executors: ${unknown.sort().join(", ")}`)
-  }
-  for (const id of DispatchAdapterContractRegistry.ids) {
-    if (typeof input[id] !== "function") {
-      throw new Error(`Dispatch adapter ${id} has no bound executor`)
-    }
-  }
-  return Object.freeze({ ...input })
-}
-
 const dispatchAgentToolLineageHooks = new WeakMap<object, OpenDispatchAgentLineage>()
 const dispatchAgentToolExecutionInputSchemas = new WeakMap<object, z.ZodType>()
 
@@ -461,7 +444,7 @@ export const DispatchAgentToolTestHooks = Object.freeze({
 export function createDispatchAgentTool(input: {
   taskID: string
   projectedAgents: readonly PromptProfileResolver.ResolvedProjectedAgent[]
-  executors: Record<AgentDispatchAdapterID, DispatchAgentExecute>
+  adapterTool: (id: AgentDispatchAdapterID) => { execute?: (...args: any[]) => unknown }
   signal?: AbortSignal
   openLineage: OpenDispatchAgentLineage
   runInWorktree: RunDispatchAgentInWorktree
@@ -472,10 +455,8 @@ export function createDispatchAgentTool(input: {
   if (input.projectedAgents.length === 0) {
     throw new Error("dispatch_agent requires at least one projected agent")
   }
-  const executors = bindDispatchAdapterExecutors(input.executors)
   const workflowProjection = workflowProjectionFromProjectedAgents(input.projectedAgents)
-  const agentsByID = new Map<string, PromptProfileResolver.ResolvedProjectedAgent>()
-  const handlersByAgentID = new Map<string, DispatchAgentExecute>()
+  const agentsByID = new Map<string, DispatchBinding>()
   const variants: z.ZodObject<any>[] = []
   // These are one Provider contract shared by every target variant. Keeping
   // one schema identity lets the emitted JSON Schema reference the common
@@ -549,29 +530,16 @@ export function createDispatchAgentTool(input: {
     })
     .strict()
     .describe("Exact persisted continuation Turn authority and new guidance.")
-  const projectedInputs = input.projectedAgents.map((projectedAgent) => {
-    const adapterInputSchema = DispatchAdapterContractRegistry.inputSchema(
-      projectedAgent.identity.dispatchAdapterID,
-    ) as z.ZodObject<any>
-    const publicAdapterInputSchema = DispatchAdapterContractRegistry.modelFacingInputSchema(
-      projectedAgent.identity.dispatchAdapterID,
-    )
-    return {
-      projectedAgent,
-      publicAdapterInputSchema,
-      acceptedAdapterFields: Object.keys(publicAdapterInputSchema.shape).sort((left, right) =>
-        left.localeCompare(right),
-      ),
-    }
-  })
-  for (const { projectedAgent, publicAdapterInputSchema, acceptedAdapterFields } of projectedInputs) {
+  for (const projectedAgent of input.projectedAgents) {
     const { agentID, dispatchAdapterID } = projectedAgent.identity
     if (agentsByID.has(agentID)) {
       throw new Error(`dispatch_agent agent ${agentID} is declared more than once`)
     }
-    const execute = executors[dispatchAdapterID]
-    agentsByID.set(agentID, projectedAgent)
-    handlersByAgentID.set(agentID, execute)
+    const publicAdapterInputSchema = DispatchAdapterContractRegistry.modelFacingInputSchema(dispatchAdapterID)
+    const acceptedAdapterFields = Object.keys(publicAdapterInputSchema.shape).sort((a, b) => a.localeCompare(b))
+    const execute = input.adapterTool(dispatchAdapterID).execute
+    if (typeof execute !== "function") throw new Error(`Dispatch adapter ${dispatchAdapterID} has no internal executor`)
+    agentsByID.set(agentID, { projectedAgent, execute })
     const commonShape = {
       target: z
         .literal(agentID)
@@ -704,11 +672,9 @@ export function createDispatchAgentTool(input: {
       }
       const workflowSubject = initialTurn?.workflow_subject
       const targetInput = initialTurn?.input ?? continuationTurn?.input
-      const projectedAgent = agentsByID.get(target)
-      const execute = handlersByAgentID.get(target)
-      if (!projectedAgent || !execute) {
-        throw new Error(`dispatch_agent target ${target} lost its construction-validated runtime binding`)
-      }
+      const binding = agentsByID.get(target)
+      if (!binding) throw new Error(`dispatch_agent target ${target} lost its construction-validated runtime binding`)
+      const { projectedAgent, execute } = binding
       const cancellation = taskCancellationAuthorityExecutionError(input.taskID, `dispatch_agent ${target} preparation`)
       if (cancellation) throw cancellation
       const exactWorkScope = ProjectedAgentWorkScopeSchema.parse(workScope)
