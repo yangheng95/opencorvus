@@ -1,13 +1,13 @@
 import {
   awaitTaskMessageProtocolBridgeIdle,
   ensureTaskMessageProtocolBridge,
-  readSessionTerminalReceipt,
   provideTaskMessageProtocolBridgeProjectDeletionAdmission,
 } from "@/orchestrator/protocol/message-bridge"
 import { Instance, type ProjectDeletionAdmission } from "@/project/instance"
 import { runWithIndependentProjectIdentity, runWithProjectDeletionIdentity } from "@/project/independent-project-owner"
 import type { Session } from "@/session"
 import { SessionStatus } from "@/session/status"
+import { readSessionTerminalReceipt } from "./terminal-receipt"
 import { awaitWithAbort } from "@/util/abort"
 
 type SettledSessionTerminalStatusInput = {

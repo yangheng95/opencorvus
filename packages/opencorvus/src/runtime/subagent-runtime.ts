@@ -20,6 +20,7 @@ import {
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { MessageTable, PartTable, SessionTable, type SessionKind } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
+import { readSessionTerminalReceipt } from "@/session/terminal-receipt"
 import { SessionWakeHub } from "@/session/wake-hub"
 import { Database, NotFoundError, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { abortAfterAny, awaitWithAbort } from "@/util/abort"
@@ -965,6 +966,10 @@ export namespace SubagentRuntime {
           endedAt: reply?.time.completed ?? Math.max(row.startedAt, row.updatedAt),
         }
         if (!reply || !row.replyID) {
+          const terminal = row.inputID && readSessionTerminalReceipt(row.id, row.inputID)
+          if (terminal && (terminal.status.reason === "error" || terminal.status.reason === "aborted")) {
+            return { ...identity, status: terminal.status.reason, error: terminal.status.error, endedAt: terminal.event.time.emitted }
+          }
           return { ...run, status: "aborted", error: "Subagent run interrupted before completion" }
         }
         if (Message.AbortedError.isInstance(reply.error) || Message.ProcessExecutionInterruptedError.isInstance(reply.error)) {

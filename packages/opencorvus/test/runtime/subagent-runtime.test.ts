@@ -255,19 +255,26 @@ describe("SubagentRuntime unified seam", () => {
     }
   }, 90_000)
 
-  test("a committed child input retains its failure when reading its parts fails", async () => {
+  test.each(["error", "aborted"] as const)("a committed child input retains its %s status when reading its parts fails", async reason => {
     await using project = await memoryProject()
     const directory = project.path
     const model = { providerID: "local-delegation", modelID: "session-prompt-owner-model" }
     const provider = startControlledStreamingProvider({ autoRelease: true })
     try {
       await configurePermissionProject(directory, model, provider.apiURL)
-      const failure = new Error("Failed to read the committed child input")
+      const failure = reason === "error" ? new Error("Failed to read the committed child input") : new ExecutionCancellationError({
+        source: "session_prompt",
+        message: "Operator stopped this review",
+        origin: createExecutionCancellationOrigin({
+          actor: "user", source: "session.abort", surface: "runtime", reason: "Operator stopped this review",
+        }),
+      })
       const child = await Instance.provide({ directory, fn: async () => {
         ensureTaskMessageProtocolBridge()
         const parent = await Session.create({ kind: "assistant", title: "Review owner" })
         const run = await SubagentRuntime.spawn({
           directory, parentID: parent.id, parentSessionID: parent.id, title: "Review",
+          metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
           agent: "coding", model, promptText: "Review this session.",
           fallbackCancellation: {
             actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "Stop the review",
@@ -277,8 +284,11 @@ describe("SubagentRuntime unified seam", () => {
             return await execute()
           },
         })
+        SubagentRuntime.registerManagedRun({ parentSessionID: parent.id, handle: run, agent: "coding", model })
         await expect(run.completion).rejects.toBe(failure)
-        return { sessionID: run.session.id, inputID: run.inputMessageID, created: run.time.created }
+        const expected = { sessionID: run.session.id, parentSessionID: parent.id, status: reason, error: failure.message }
+        expect(SubagentRuntime.getManagedRun(parent.id, run.session.id)).toMatchObject(expected)
+        return { sessionID: run.session.id, inputID: run.inputMessageID, created: run.time.created, expected }
       } })
       await Instance.disposeAll()
       await Instance.provide({ directory, fn: async () => {
@@ -287,9 +297,14 @@ describe("SubagentRuntime unified seam", () => {
         expect(input.parts.find(part => part.type === "text")?.text).toBe("Review this session.")
         const receipt = ProtocolStore.latestSessionOccurrenceEvent(child.sessionID, "agent.execution.lifecycle", child.inputID)
         expect(receipt?.payload).toMatchObject({
-          inputMessageID: child.inputID, status: { type: "terminal", reason: "error", error: failure.message },
+          inputMessageID: child.inputID, status: { type: "terminal", reason, error: failure.message },
         })
         expect(child.created).toBe(input.info.time.created)
+        const { parentSessionID } = child.expected
+        const wait = await SubagentRuntime.waitManagedRuns({ parentSessionID, sessionIDs: [child.sessionID], waitMs: 0 })
+        expect(wait).toMatchObject({ allSettled: true, timedOut: false, snapshots: [{ ...child.expected, endedAt: receipt!.time.emitted }] })
+        expect(SubagentRuntime.listManagedRuns(parentSessionID)).toMatchObject([child.expected])
+        expect(SubagentRuntime.getManagedRun(parentSessionID, child.sessionID)).toMatchObject(child.expected)
       } })
     } finally {
       await provider.server.stop(true)

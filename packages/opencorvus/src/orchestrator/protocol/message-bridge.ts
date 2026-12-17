@@ -15,6 +15,7 @@ import { SessionEvents } from "@/session/events"
 import { Message } from "@/session/message"
 import { Todo } from "@/session/todo"
 import { executionLifecycleOrderKey, SessionStatus, sessionLifecycleOrderKey } from "@/session/status"
+import { readSessionTerminalReceipt } from "@/session/terminal-receipt"
 import { Log } from "@/util/log"
 import { Database, and, eq, sql } from "@/storage/db"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable, type SessionKind } from "@/session/session.sql"
@@ -717,16 +718,6 @@ async function persistSessionLifecycle(type: string, properties: Record<string, 
     throw err
   }
   await appendBridgeEvent(event, { required: true, existing })
-}
-
-export function readSessionTerminalReceipt(sessionID: string, inputMessageID: string, taskID?: string) {
-  const event = ProtocolStore.latestSessionOccurrenceEvent(sessionID, SessionStatus.Event.Status.type, inputMessageID)
-  if (!event) return
-  if (taskID && event.taskID !== taskID) {
-    throw new Error(`session lifecycle ${sessionID} explicit task ${taskID} conflicts with event ${event.id}`)
-  }
-  const status = SessionStatus.Info.parse(event.payload?.status)
-  if (status.type === "terminal") return { event, status }
 }
 
 async function persistPublishedSessionLifecycle(type: string, properties: Record<string, unknown>) {
