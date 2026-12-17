@@ -406,10 +406,9 @@ export async function executeCollectedToolCalls(input: {
       if (failures.length > 1) throw new AggregateError(failures, "Failed to settle tool calls")
     }
 
-    let executedAtLeastOneWave = false
     for (let waveIdx = 0; waveIdx < plannedWaves.length; waveIdx++) {
       if (stopped()) break
-      if (executedAtLeastOneWave && input.shouldPreemptRemainingWaves && (await input.shouldPreemptRemainingWaves())) {
+      if (waveIdx > 0 && input.shouldPreemptRemainingWaves && (await input.shouldPreemptRemainingWaves())) {
         if (signal.aborted) break
         preempted = true
         for (let remIdx = waveIdx; remIdx < plannedWaves.length; remIdx++) {
@@ -426,16 +425,16 @@ export async function executeCollectedToolCalls(input: {
       if (stopped()) break
       if (discarded.length) await Promise.allSettled(discarded.splice(0))
       await settle(admittedGroup)
-      executedAtLeastOneWave = true
-    }
-
-    return {
-      outcomes: outcomes.filter((outcome) => outcome !== undefined),
-      fatalError: fatalError === undefined ? signal.reason : fatalError,
-      ...(preempted ? { preempted: true } : {}),
     }
   } finally {
     await abortSpeculativeExecutions(input.speculativeExecutions, signal.reason)
     if (discarded.length) await Promise.allSettled(discarded)
+  }
+
+  // The Session still owns the batch while abandoned reads settle.
+  return {
+    outcomes: outcomes.filter((outcome) => outcome !== undefined),
+    fatalError: fatalError === undefined ? signal.reason : fatalError,
+    ...(preempted ? { preempted: true } : {}),
   }
 }

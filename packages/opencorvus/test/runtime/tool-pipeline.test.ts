@@ -98,6 +98,34 @@ test("a stopped batch retires pending speculative reads under the Session reason
   expect(result.fatalError).toBe(reason)
 })
 
+test.each(["completed", "error"] as const)("a stop during speculative cleanup retains the %s receipt and first terminal reason", async status => {
+  using run = batch(["local"], async id => id)
+  const cancellation = new Error("Stop during cleanup")
+  const failure = new Error("Admission failed")
+  const sequence: string[] = []
+  const leftover = startSpeculativeToolExecution({
+    call: { ...run.input.calls[0]!, toolCallId: "remote" },
+    externalAbort: run.controller.signal, messages: [],
+    execute: async (_args, { abortSignal }) => {
+      await new Promise<void>(resolve => abortSignal!.addEventListener("abort", () => resolve(), { once: true }))
+      sequence.push("cleanup")
+      run.controller.abort(cancellation)
+      abortSignal!.throwIfAborted()
+      return "remote"
+    },
+  })
+  const result = await executeCollectedToolCalls({
+    ...run.input, speculativeExecutions: new Map([["remote", leftover]]),
+    beforeExecute: () => status === "error" ? { error: failure, fatal: true } : undefined,
+    onCompleted() { sequence.push("completed") },
+    onError() { sequence.push("error") },
+  })
+  sequence.push("returned")
+  expect(sequence).toEqual([status, "cleanup", "returned"])
+  expect(result.outcomes).toMatchObject([{ toolCallId: "local", status }])
+  expect(result.fatalError).toBe(status === "error" ? failure : cancellation)
+})
+
 test("only accepted reads publish observations before the next serialized wave", async () => {
   using run = batch(["accepted", "rejected", "later", "write"], async id => id)
   const published: string[] = []
