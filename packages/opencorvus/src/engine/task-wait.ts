@@ -16,7 +16,6 @@ import {
 import {
   currentTaskIngressEpochInTransaction,
   latestTaskIngressInTransaction,
-  isTaskStoppingInTransaction,
   listTaskStopWavesInTransaction,
   taskStopCoversIngress,
 } from "./task-stop-fence"
@@ -54,18 +53,31 @@ function assertDuration(durationMs: number): void {
   }
 }
 
-function waitStopBoundary(db: Database.TxOrDb, taskID: string, epoch: number): number | undefined {
-  if (taskDeletedInTransaction(db, taskID)) return undefined
-  // Registration binds the creator to this epoch. The union of settled
-  // stops within it is a prefix, even if their receipts arrive out of order.
-  let stoppedThrough = 0
+// Settled stops cover a prefix ordered by epoch and input sequence, regardless
+// of receipt order. A pending stop or deletion closes every epoch.
+function waitStopBoundary(db: Database.TxOrDb, taskID: string) {
+  if (taskDeletedInTransaction(db, taskID)) return
+  let stoppedThroughEpoch = 0
+  let stoppedThroughSequence = 0
   for (const stop of listTaskStopWavesInTransaction(db, taskID)) {
-    if (!stop.settledEventID || stop.stoppedThroughEpoch > epoch) return undefined
-    if (stop.stoppedThroughEpoch === epoch) {
-      stoppedThrough = Math.max(stoppedThrough, stop.stoppedThroughSequence)
+    if (!stop.settledEventID) return
+    if (taskStopCoversIngress(stop, { executionEpoch: stoppedThroughEpoch, sequence: stoppedThroughSequence })) {
+      stoppedThroughEpoch = stop.stoppedThroughEpoch
+      stoppedThroughSequence = stop.stoppedThroughSequence
     }
   }
-  return stoppedThrough
+  return { stoppedThroughEpoch, stoppedThroughSequence }
+}
+
+function waitFacts(db: Database.TxOrDb) {
+  const wait = EngineTaskWaitRegistrationTable
+  const creator = EngineTaskRootIngressTable
+  const settlement = EngineTaskWaitSettlementTable
+  return db
+    .select({ wait, sequence: creator.sequence, settlement })
+    .from(wait)
+    .innerJoin(creator, eq(creator.id, wait.creator_ingress_id))
+    .leftJoin(settlement, eq(settlement.wait_id, wait.id))
 }
 
 export function createTaskWait(input: {
@@ -79,33 +91,31 @@ export function createTaskWait(input: {
   assertDuration(input.durationMs)
   return Database.immediateTransaction((db) => {
     const now = input.now ?? Date.now()
-    const existing = db
-      .select()
-      .from(EngineTaskWaitRegistrationTable)
-      .where(eq(EngineTaskWaitRegistrationTable.tool_part_id, input.occurrence.toolPartID))
-      .get()
+    const existing = waitFacts(db).where(eq(EngineTaskWaitRegistrationTable.tool_part_id, input.occurrence.toolPartID)).get()
     assertScheduledToolOccurrenceInTransaction(
       db, { ...input.occurrence, toolName: "wait" }, existing ? "read" : "register",
     )
     if (existing) {
+      const { wait } = existing
       const digest = scheduledToolInputDigest("wait", {
         taskID: input.taskID,
-        executionEpoch: existing.execution_epoch,
+        executionEpoch: wait.execution_epoch,
         durationMs: input.durationMs,
         reason: input.reason,
       })
       if (
-        existing.project_id !== input.projectID ||
-        existing.task_id !== input.taskID ||
-        existing.input_digest !== digest ||
-        existing.reason !== input.reason
+        wait.project_id !== input.projectID ||
+        wait.task_id !== input.taskID ||
+        wait.input_digest !== digest ||
+        wait.reason !== input.reason
       ) {
         throw scheduledToolOccurrenceConflict(
           { toolName: "wait", toolPartID: input.occurrence.toolPartID },
           "changed its immutable input",
         )
       }
-      return projectTaskWaitInTransaction(db, existing, now)
+      const stop = existing.settlement ? undefined : waitStopBoundary(db, input.taskID)
+      return projectTaskWait(existing, stop, now)
     }
     const task = db
       .select({ id: EngineTaskTable.id })
@@ -127,8 +137,8 @@ export function createTaskWait(input: {
       )
     }
     const epoch = creatorIngress.epoch
-    const stoppedThrough = waitStopBoundary(db, input.taskID, epoch)
-    if (stoppedThrough === undefined || creatorIngress.sequence <= stoppedThrough) {
+    const stop = waitStopBoundary(db, input.taskID)
+    if (!stop || taskStopCoversIngress(stop, { executionEpoch: epoch, sequence: creatorIngress.sequence })) {
       throw scheduledToolOccurrenceConflict(
         { toolName: "wait", toolPartID: input.occurrence.toolPartID },
         "belongs to a stopped or deleted Task execution",
@@ -169,70 +179,39 @@ export function createTaskWait(input: {
   })
 }
 
-function taskWaitCoveredByStopInTransaction(
-  db: Database.TxOrDb,
-  row: Pick<typeof EngineTaskWaitRegistrationTable.$inferSelect, "task_id" | "creator_ingress_id" | "execution_epoch">,
-): boolean {
-  if (taskDeletedInTransaction(db, row.task_id)) return true
-  const stops = listTaskStopWavesInTransaction(db, row.task_id).filter((wave) => wave.settledEventID !== undefined)
-  if (stops.length === 0) return false
-  const creatorIngress = db
-    .select({ epoch: EngineTaskRootIngressTable.execution_epoch, sequence: EngineTaskRootIngressTable.sequence })
-    .from(EngineTaskRootIngressTable)
-    .where(eq(EngineTaskRootIngressTable.id, row.creator_ingress_id))
-    .get()
-  if (!creatorIngress) return true
-  return stops.some((stop) =>
-    taskStopCoversIngress(stop, { executionEpoch: creatorIngress.epoch, sequence: creatorIngress.sequence }),
-  )
-}
-
-function projectTaskWaitInTransaction(
-  db: Database.TxOrDb,
-  row: typeof EngineTaskWaitRegistrationTable.$inferSelect,
-  now = Date.now(),
+function projectTaskWait(
+  { wait, sequence, settlement }: {
+    wait: typeof EngineTaskWaitRegistrationTable.$inferSelect
+    sequence: number
+    settlement: typeof EngineTaskWaitSettlementTable.$inferSelect | null
+  },
+  stop: ReturnType<typeof waitStopBoundary>,
+  now: number,
 ): TaskWaitProjection {
-  const settlement = db
-    .select()
-    .from(EngineTaskWaitSettlementTable)
-    .where(eq(EngineTaskWaitSettlementTable.wait_id, row.id))
-    .get()
-  if (settlement) {
-    return {
-      id: row.id,
-      taskID: row.task_id,
-      executionEpoch: row.execution_epoch,
-      dueAt: row.due_at,
-      reason: row.reason,
-      status: settlement.disposition,
-      ingressID: settlement.ingress_id,
-      timeCreated: row.time_created,
-    }
+  const registration = {
+    id: wait.id,
+    taskID: wait.task_id,
+    executionEpoch: wait.execution_epoch,
+    dueAt: wait.due_at,
+    reason: wait.reason,
+    timeCreated: wait.time_created,
   }
-  const stopped = taskWaitCoveredByStopInTransaction(db, row) || isTaskStoppingInTransaction(db, row.task_id)
-  const status = stopped ? "terminal_inapplicable" : row.due_at <= now ? "due" : "scheduled"
-  return {
-    id: row.id,
-    taskID: row.task_id,
-    executionEpoch: row.execution_epoch,
-    dueAt: row.due_at,
-    reason: row.reason,
-    status,
-    timeCreated: row.time_created,
-  }
+  if (settlement) return { ...registration, status: settlement.disposition, ingressID: settlement.ingress_id }
+  const stopped = !stop || taskStopCoversIngress(stop, { executionEpoch: wait.execution_epoch, sequence })
+  return { ...registration, status: stopped ? "terminal_inapplicable" : wait.due_at <= now ? "due" : "scheduled" }
 }
 
 /** Complete Task wait history across every execution epoch and settlement. */
 export function listTaskWaits(taskID: string, now = Date.now()): TaskWaitProjection[] {
-  return Database.use((db) =>
-    db
-      .select()
-      .from(EngineTaskWaitRegistrationTable)
-      .where(eq(EngineTaskWaitRegistrationTable.task_id, taskID))
-      .orderBy(asc(EngineTaskWaitRegistrationTable.due_at), asc(EngineTaskWaitRegistrationTable.id))
+  return Database.transaction(db => {
+    const wait = EngineTaskWaitRegistrationTable
+    const rows = waitFacts(db)
+      .where(eq(wait.task_id, taskID))
+      .orderBy(asc(wait.due_at), asc(wait.id))
       .all()
-      .map((row) => projectTaskWaitInTransaction(db, row, now)),
-  )
+    const stop = rows.some(row => !row.settlement) ? waitStopBoundary(db, taskID) : undefined
+    return rows.map(row => projectTaskWait(row, stop, now))
+  })
 }
 
 export function listCurrentTaskWaits(input: { taskID: string; limit: number; now?: number }): TaskWaitProjection[] {
@@ -252,8 +231,9 @@ export function listCurrentTaskWaitsInTransaction(
   if (!Number.isSafeInteger(input.limit) || input.limit <= 0) {
     throw new Error("Current Task wait query limit must be a positive safe integer")
   }
-  const stoppedThrough = waitStopBoundary(db, input.taskID, input.executionEpoch)
-  if (stoppedThrough === undefined) return []
+  const stop = waitStopBoundary(db, input.taskID)
+  if (!stop || stop.stoppedThroughEpoch > input.executionEpoch) return []
+  const stoppedThrough = stop.stoppedThroughEpoch === input.executionEpoch ? stop.stoppedThroughSequence : 0
   const wait = EngineTaskWaitRegistrationTable
   const creator = EngineTaskRootIngressTable
   const settlement = EngineTaskWaitSettlementTable
@@ -318,16 +298,12 @@ export function exactDueTaskWaitForIngressInTransaction(
       jobID,
     )
   }
-  const wait = db
-    .select()
-    .from(EngineTaskWaitRegistrationTable)
-    .where(eq(EngineTaskWaitRegistrationTable.id, jobID))
-    .get()
+  const facts = waitFacts(db).where(eq(EngineTaskWaitRegistrationTable.id, jobID)).get()
   if (
-    !wait ||
-    wait.task_id !== input.taskID ||
-    wait.execution_epoch !== input.executionEpoch ||
-    wait.due_at !== dueAt
+    !facts ||
+    facts.wait.task_id !== input.taskID ||
+    facts.wait.execution_epoch !== input.executionEpoch ||
+    facts.wait.due_at !== dueAt
   ) {
     throw new TaskWaitIngressLineageError(
       `Task wait wake ${jobID} has no exact registration for Task ${input.taskID} epoch ${input.executionEpoch}`,
@@ -335,18 +311,15 @@ export function exactDueTaskWaitForIngressInTransaction(
       jobID,
     )
   }
+  const { wait } = facts
   if (wait.due_at > input.now) {
     throw new TaskWaitIngressLineageError(`Task wait wake ${jobID} is not due until ${wait.due_at}`, "not_due", jobID)
   }
-  const settlement = db
-    .select({ waitID: EngineTaskWaitSettlementTable.wait_id })
-    .from(EngineTaskWaitSettlementTable)
-    .where(eq(EngineTaskWaitSettlementTable.wait_id, jobID))
-    .get()
-  if (settlement) {
+  if (facts.settlement) {
     throw new TaskWaitIngressLineageError(`Task wait wake ${jobID} is already settled`, "already_settled", jobID)
   }
-  if (isTaskStoppingInTransaction(db, input.taskID) || taskWaitCoveredByStopInTransaction(db, wait)) {
+  const stop = waitStopBoundary(db, input.taskID)
+  if (!stop || taskStopCoversIngress(stop, { executionEpoch: wait.execution_epoch, sequence: facts.sequence })) {
     throw new TaskWaitIngressLineageError(`Task wait wake ${jobID} is stopped`, "stopped_wait", jobID)
   }
   return jobID

@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
 import path from "node:path"
 import { drizzle } from "drizzle-orm/bun-sqlite"
@@ -449,7 +449,11 @@ describe("native Task wait occurrence", () => {
         expect(history).toMatchObject([
           { id: wait.id, executionEpoch: 1, status: "superseded", ingressID: expect.any(String) },
         ])
-        expect(createTaskWait(registration)).toEqual(history[0]!)
+        Database.use(db => {
+          using reads = spyOn(db, "select")
+          expect(createTaskWait(registration)).toEqual(history[0]!)
+          expect(reads.mock.calls.length).toBe(2)
+        })
         expect(() => createTaskWait({ ...registration, projectID: Identifier.ascending("project") }))
           .toThrow(ScheduledToolOccurrenceConflictError)
       },
