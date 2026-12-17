@@ -9,9 +9,13 @@ import { ProtocolStore } from "@/protocol/store"
 import { MessageStore } from "@/session/message-store"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
+import { BackgroundWakeup } from "@/session/background-wakeup"
 import { SessionHarnessDriver } from "@/session/harness-driver"
+import { SessionInbox } from "@/session/inbox"
 import { Message } from "@/session/message"
+import { SessionPrompt } from "@/session/prompt"
 import { createExecutionCancellationOrigin, ExecutionCancellationError } from "@/session/prompt/cancellation"
+import { SessionPromptState } from "@/session/prompt/state"
 import { SessionStatus } from "@/session/status"
 import { timelineOrderKey } from "@/timeline/order"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
@@ -272,6 +276,15 @@ describe("SubagentRuntime unified seam", () => {
       const child = await Instance.provide({ directory, fn: async () => {
         ensureTaskMessageProtocolBridge()
         const parent = await Session.create({ kind: "assistant", title: "Review owner" })
+        const origin = await SessionPrompt.prompt({
+          sessionID: parent.id, agent: "coding", author: "user", noReply: true, model,
+          parts: [{ type: "text", text: "Review this session." }],
+        })
+        // Settlement can finish later than its committed receipt when a subscriber is busy.
+        const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, async ({ properties }) => {
+          if (properties.status.type === "terminal") await Bun.sleep(20)
+        })
+        using subscription = { [Symbol.dispose]: unsubscribe }
         const run = await SubagentRuntime.spawn({
           directory, parentID: parent.id, parentSessionID: parent.id, title: "Review",
           metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
@@ -287,8 +300,23 @@ describe("SubagentRuntime unified seam", () => {
         SubagentRuntime.registerManagedRun({ parentSessionID: parent.id, handle: run, agent: "coding", model })
         await expect(run.completion).rejects.toBe(failure)
         const expected = { sessionID: run.session.id, parentSessionID: parent.id, status: reason, error: failure.message }
-        expect(SubagentRuntime.getManagedRun(parent.id, run.session.id)).toMatchObject(expected)
-        return { sessionID: run.session.id, inputID: run.inputMessageID, created: run.time.created, expected }
+        const live = SubagentRuntime.getManagedRun(parent.id, run.session.id)!
+        expect(live).toMatchObject(expected)
+        if (reason === "error") {
+          const owner = SessionPromptState.start(parent.id, directory)
+          if (!owner) throw new Error("Expected the parent to hold its prompt")
+          try {
+            await BackgroundWakeup.notifySubagentSettled({
+              directory, originMessageID: origin.info.id, snapshot: live, isConsumed: () => false,
+            })
+            expect(SessionInbox.state(parent.id).nextTurn).toMatchObject([{
+              requestID: `subagent-settled:${run.session.id}:${live.endedAt}`, sourceKind: "subagent",
+            }])
+          } finally {
+            await SessionPromptState.finish(parent.id, owner, directory)
+          }
+        }
+        return { sessionID: run.session.id, inputID: run.inputMessageID, created: run.time.created, expected, live }
       } })
       await Instance.disposeAll()
       await Instance.provide({ directory, fn: async () => {
@@ -305,6 +333,18 @@ describe("SubagentRuntime unified seam", () => {
         expect(wait).toMatchObject({ allSettled: true, timedOut: false, snapshots: [{ ...child.expected, endedAt: receipt!.time.emitted }] })
         expect(SubagentRuntime.listManagedRuns(parentSessionID)).toMatchObject([child.expected])
         expect(SubagentRuntime.getManagedRun(parentSessionID, child.sessionID)).toMatchObject(child.expected)
+        if (reason === "error") {
+          const next = SessionInbox.enqueue({
+            sessionID: parentSessionID, sourceKind: "user", agent: "coding", requestID: "next-review",
+            parts: [{ type: "text", text: "Check another session." }],
+          }, { wakeup: false })
+          const collected = await SessionHarnessDriver.open(parentSessionID).submit({
+            type: "subagent", action: "wait", sessionID: child.sessionID, waitMs: 0,
+          })
+          expect(collected.detail).toMatchObject({ allSettled: true, snapshots: [child.expected] })
+          expect(SessionInbox.state(parentSessionID).nextTurn.map(item => item.id)).toEqual([next.item.id])
+        }
+        expect(child.live.endedAt).toBe(receipt!.time.emitted)
       } })
     } finally {
       await provider.server.stop(true)

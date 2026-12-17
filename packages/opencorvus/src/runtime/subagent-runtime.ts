@@ -20,7 +20,7 @@ import {
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { MessageTable, PartTable, SessionTable, type SessionKind } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
-import { readSessionFailures } from "@/session/terminal-receipt"
+import { readSessionFailures, readSessionTerminalReceipt } from "@/session/terminal-receipt"
 import { SessionWakeHub } from "@/session/wake-hub"
 import { Database, NotFoundError, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { abortAfterAny, awaitWithAbort } from "@/util/abort"
@@ -476,16 +476,21 @@ export namespace SubagentRuntime {
       const aborted = signal.aborted || isExecutionCancellationError(error) ||
         (error != null && Message.AbortedError.isInstance(error))
       const cause = signal.aborted ? defaultAbortError(signal) : error
-      await SessionStatus.set(
-        session.id,
-        {
-          type: "terminal",
-          reason: aborted ? "aborted" : "error",
-          error: cause instanceof Error ? cause.message : String(cause),
-          ...(receipt.finalMessageID ? { final_message_id: receipt.finalMessageID } : {}),
-        },
-        { promptGenerationOwner, inputMessageID: executionInputID },
-      )
+      const status: SessionStatus.Info = {
+        type: "terminal",
+        reason: aborted ? "aborted" : "error",
+        error: cause instanceof Error ? cause.message : String(cause),
+        ...(receipt.finalMessageID ? { final_message_id: receipt.finalMessageID } : {}),
+      }
+      await SessionStatus.set(session.id, status, { promptGenerationOwner, inputMessageID: executionInputID })
+      if (!receipt.finalMessageID) {
+        // Without a final reply the inbox keys this wake by the settlement time.
+        // Use the same instant a reopened parent will see, before notifying it.
+        const terminal = readSessionTerminalReceipt(session.id, executionInputID)
+        if (terminal && SessionStatus.sameSessionStatus(terminal.status, status)) {
+          receipt.time.completed = terminal.event.time.emitted
+        }
+      }
       throw error
     } finally {
       errorUnsub()
