@@ -1172,6 +1172,34 @@ test("an explicit background stop and its concurrent observers retain the stoppe
   } })
 }, 30000)
 
+test("fragmented process output retains exact pages across the rolling Unicode boundary", async () => {
+  const sessionID = "ses_fragmented_pages"
+  const processID = "bg_fragmented"
+  const job = BackgroundProcessRegistry.register({
+    sessionID, id: processID, pid: null, command: "report", description: "Pages", cwd: process.cwd(), stop: async () => 0,
+  })
+  try {
+    const prefix = "x".repeat(8192)
+    const retained = "界".repeat(255) + "🙂" + "z".repeat(BackgroundProcessRegistry.MAX_RETAINED_CHARS - 260) + "尾声"
+    const text = prefix + "🙂" + retained
+    for (const character of text) job.append(character)
+    const page = (cursor: number) => BackgroundProcessRegistry.readOutput({ sessionID, processID, cursor, maxChars: 256 })
+    const start = prefix.length + 2
+    expect(await page(0)).toMatchObject({
+      output: "界".repeat(255), nextCursor: start + 255, truncated: true, hasMore: true,
+      snapshot: { droppedBytes: Buffer.byteLength(prefix + "🙂"), retainedBytes: Buffer.byteLength(retained) },
+    })
+    expect(await page(start + 256)).toMatchObject({ output: "🙂" + "z".repeat(254), nextCursor: start + 511 })
+    const tail = await page(text.length - 2)
+    expect(tail).toMatchObject({ output: "尾声", nextCursor: text.length, hasMore: false })
+    const next = BackgroundProcessRegistry.readOutput({ sessionID, processID, cursor: text.length, waitMs: 5000 })
+    job.append("✓")
+    expect(await next).toMatchObject({ output: "✓", nextCursor: text.length + 1 })
+  } finally {
+    await BackgroundProcessRegistry.disposeSession(sessionID)
+  }
+})
+
 test("exit counts the readers still waiting on the same output after one withdraws", async () => {
   const sessionID = "ses_output_waiters"
   const id = "bg_output_waiters"
@@ -1271,6 +1299,7 @@ test("a real live background snapshot retains its current lease and exact owned 
       expect(observed.metadata.snapshot).toMatchObject({ id: result.metadata.process_id, sessionID: ctx.sessionID,
         pid: result.metadata.pid, status: "running", exitCode: null })
       expect(observed.output).toContain("BACKGROUND_READY\n")
+      if (result.metadata.pid === null) throw new Error("Expected the running process identifier")
       expect(await ProcessSupervisor.disposeLiveProcessesUnder(project.path))
         .toEqual({ disposed: 1, pids: [result.metadata.pid] })
     } finally { await ProcessSupervisor.disposeLiveProcessesUnder(project.path) }
@@ -1328,6 +1357,7 @@ test.each(["lease", "abort"] as const)("a real background %s returns after its o
       expect(result.metadata).toMatchObject({ termination: reason === "lease" ? "timeout" : "cancelled" })
       expect({ ...result.metadata }).toMatchObject({ background: true, exit: expect.any(Number), pid: expect.any(Number),
         process_id: expect.any(String), output_bytes: Buffer.byteLength(observedOutput) })
+      if (result.metadata.exit === null) throw new Error("Expected the settled command exit code")
       expect(result.output).toBe(shellResultOutput(observedOutput ? JSON.stringify({ stdout: observedOutput, stderr: "" }, null, 2) : "",
         result.metadata.exit, terminalReceipt(result.metadata.exit, result.metadata.pid, result.metadata.process_id,
           reason === "lease" ? "background process exceeded lease before readiness window" : "background process aborted before readiness window")))
@@ -1349,6 +1379,7 @@ test("two Projects own parallel background snapshots and each exact physical cle
       const result = await (await BashTool.init()).execute({ command: command("running.cjs"),
         description: "Observe project-owned background snapshot", background: true, timeout: 10_000 }, await context())
       expect({ ...result.metadata }).toMatchObject({ background: true, exit: null, pid: expect.any(Number) })
+      if (result.metadata.pid === null) throw new Error("Expected the project-owned process identifier")
       return { projectID, pid: result.metadata.pid }
     } })))
     expect(new Set(results.map(result => result.projectID)).size).toBe(2)

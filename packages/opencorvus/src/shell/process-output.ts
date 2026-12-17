@@ -30,7 +30,11 @@ export class ProcessOutput {
 
   append(text: string) {
     if (!text) return
-    this.chunks.push(text)
+    // Keep fragmented writes cheap to page without delaying reader wakeups.
+    const last = this.chunks.length - 1
+    if (last >= this.head && this.chunks[last]!.length + text.length <= MIN_PROCESS_PAGE_CHARS) {
+      this.chunks[last] += text
+    } else this.chunks.push(text)
     this.end += text.length
     this.outputBytes += Buffer.byteLength(text)
     const earliest = this.end - MAX_RETAINED_SHELL_OUTPUT_CHARS
