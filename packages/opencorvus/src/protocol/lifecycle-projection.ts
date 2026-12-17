@@ -1,5 +1,5 @@
 import {
-  persistedExecutionIdentity,
+  executionIdentities,
   readExecutionSession,
   sessionNotificationAgentID,
 } from "@/agent/persisted-execution-identity"
@@ -25,14 +25,21 @@ export function projectSessionErrorEvent(properties: Record<string, unknown>, se
 
 /** Derive routing and timeline position from the same persisted execution input. */
 export function projectLifecycleEvent(properties: Record<string, unknown>, sessionID: string) {
-  const inputMessageID = properties.inputMessageID
-  if (typeof inputMessageID !== "string" || !inputMessageID) {
-    throw new Error(`lifecycle projection: session ${sessionID} has no input message identity`)
-  }
-  const session = persistedExecutionIdentity({ sessionID, inputMessageID })
-  const orderKey = timelineOrderKey({ domain: "session", time: session.inputCreated, id: inputMessageID })
-  return {
-    orderKey,
-    payload: { ...properties, ...routingFields(session, session.agentID), sessionID, orderKey },
-  }
+  return projectLifecycleEvents([properties], sessionID)[0]!
+}
+
+export function projectLifecycleEvents(events: readonly Record<string, unknown>[], sessionID: string) {
+  const inputs = events.map(({ inputMessageID }) => {
+    if (typeof inputMessageID !== "string" || !inputMessageID) {
+      throw new Error(`lifecycle projection: session ${sessionID} has no input message identity`)
+    }
+    return inputMessageID
+  })
+  return executionIdentities(sessionID, inputs).map((session, index) => {
+    const orderKey = timelineOrderKey({ domain: "session", time: session.inputCreated, id: inputs[index]! })
+    return {
+      orderKey,
+      payload: { ...events[index], ...routingFields(session, session.agentID), sessionID, orderKey },
+    }
+  })
 }

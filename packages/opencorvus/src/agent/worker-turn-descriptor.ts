@@ -1,6 +1,5 @@
 import z from "zod"
-import { and, desc, eq, sql } from "@/storage/db"
-import { Database } from "@/storage/db"
+import { Database, and, desc, eq, sql } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { SessionTable, WorkerTurnDescriptorTable } from "@/session/session.sql"
 import { ProjectedAgentWorkScope } from "./projected-agent-work-scope"
@@ -136,24 +135,29 @@ export namespace WorkerTurnDescriptor {
   }
 
   export function findForMessageAuthority(input: { sessionID: string; inputMessageID: string }): Info | undefined {
+    return forMessageAuthorities(input.sessionID, [input.inputMessageID]).get(input.inputMessageID)
+  }
+
+  export function forMessageAuthorities(sessionID: string, inputIDs: readonly string[]) {
     const rows = Database.use((db) =>
       db
         .select()
         .from(WorkerTurnDescriptorTable)
         .where(
           and(
-            eq(WorkerTurnDescriptorTable.session_id, input.sessionID),
-            sql`json_extract(${WorkerTurnDescriptorTable.payload}, '$.messageAuthority.user_message_id') = ${input.inputMessageID}`,
+            eq(WorkerTurnDescriptorTable.session_id, sessionID),
+            sql`json_extract(${WorkerTurnDescriptorTable.payload}, '$.messageAuthority.user_message_id')
+              IN (SELECT value FROM json_each(${JSON.stringify(inputIDs)}))`,
           ),
         )
         .all(),
     )
-    if (rows.length > 1) {
-      throw new Error(
-        `Session ${input.sessionID} input message ${input.inputMessageID} has ${rows.length} Worker Turn descriptors`,
-      )
+    const result = new Map<string, Info>()
+    for (const [id, matches] of Map.groupBy(rows.map(fromRow), (row) => row.payload.messageAuthority.user_message_id)) {
+      if (matches.length > 1) throw new Error(`Session ${sessionID} input message ${id} has ${matches.length} Worker Turn descriptors`)
+      result.set(id, matches[0]!)
     }
-    return rows[0] ? fromRow(rows[0]) : undefined
+    return result
   }
 
   export function latestProjectedBindingForSession(input: {

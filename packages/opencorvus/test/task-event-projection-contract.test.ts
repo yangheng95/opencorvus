@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
@@ -314,11 +314,20 @@ test("projects each reused Session lifecycle event from its exact occurrence des
       const first = await appendOccurrence("occurrence-one", 10)
       const second = await appendOccurrence("occurrence-two", 20)
       const inputs = [first, second, first].map((event) => String(event.payload?.inputMessageID))
-      const receipts = ProtocolStore.latestSessionOccurrenceEvents(worker.id, "agent.execution.lifecycle", inputs)
-      expect(receipts.map((event) => [event.id, event.payload?.agentID])).toEqual([
+      const window = (ids: string[]) => Database.use(db => {
+        using reads = spyOn(db, "select")
+        const receipts = ProtocolStore.latestSessionOccurrenceEvents(worker.id, "agent.execution.lifecycle", ids)
+        return { reads: reads.mock.calls.length, actors: receipts.map(event => [event.id, event.payload?.agentID]) }
+      })
+      const single = window([inputs[0]!])
+      const batch = window(inputs)
+      expect(single.actors).toEqual([[first.id, "occurrence-one"]])
+      expect(batch.actors).toEqual([
         [second.id, "occurrence-two"],
         [first.id, "occurrence-one"],
       ])
+      expect(single.reads).toBeGreaterThan(0)
+      expect(batch.reads).toBe(single.reads)
       const events = ProtocolStore.listTaskEvents(taskID)
       expect(taskExecutionProjectionForTask(taskID).occurrences.map(({ agent, sessionID }) => ({ agent, sessionID }))).toEqual([
         { agent: "occurrence-one", sessionID: worker.id },
@@ -378,6 +387,13 @@ test("projects each reused Session lifecycle event from its exact occurrence des
       })
       expect(ProtocolStore.listTaskEventsAfter(taskID, second.sequence)).toEqual([diagnostic])
       expect(diagnostic.sequence).toBe(second.sequence + 1)
+      const history = [first, second]
+      for (let i = 2; i < 16; i++) {
+        history.push(await appendOccurrence(i % 2 ? "occurrence-two" : "occurrence-one", i * 10 + 20))
+      }
+      const page = window(history.map(event => String(event.payload?.inputMessageID)))
+      expect(page.reads).toBe(single.reads)
+      expect(page.actors).toEqual(history.map((event, i) => [event.id, i % 2 ? "occurrence-two" : "occurrence-one"]).reverse())
     },
   })
 })

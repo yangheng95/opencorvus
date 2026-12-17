@@ -8,7 +8,7 @@ import { SessionTable } from "@/session/session.sql"
 import { ProtocolEventTable } from "./protocol.sql"
 import { ProtocolAggregate, type ProtocolKind } from "./schema"
 import { requireTimelineOrderKeyDomain, timelineOrderKey } from "@/timeline/order"
-import { projectLifecycleEvent, projectSessionErrorEvent } from "./lifecycle-projection"
+import { projectLifecycleEvent, projectLifecycleEvents, projectSessionErrorEvent } from "./lifecycle-projection"
 import { projectMailboxAcknowledgementPayload, projectMailboxAgentMessagePayload } from "@/engine/mailbox-event"
 import { assertControlLeaseInTransaction } from "@/engine/control-lease"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -230,7 +230,10 @@ async function dispatchEvent(event: EventView) {
 }
 
 function eventView(row: EventRow) {
-  const { orderKey, payload } = projectProtocolContent(row)
+  return projectedEventView(row, projectProtocolContent(row))
+}
+
+function projectedEventView(row: EventRow, { orderKey, payload }: ReturnType<typeof projectProtocolContent>) {
   const sessionID = row.aggregate_type === "session" ? row.aggregate_id : row.session_id
   const taskID = row.aggregate_type === "task" ? row.aggregate_id : (row.task_id ?? undefined)
   const projectedPayload: Payload | null | undefined = (() => {
@@ -408,7 +411,8 @@ export namespace ProtocolStore {
 
   function readLatestSessionEvents(sessionID: string, type: string, inputs?: string[]) {
     if (inputs?.length === 0) return []
-    return Database.use((db) => {
+    const read = Database.hasActiveTransaction() ? Database.use : Database.transaction
+    return read((db) => {
       const events = ProtocolEventTable
       const inputID = sql<string>`json_extract(${events.payload}, '$.inputMessageID')`
       const matches = and(eq(events.type, type), inputs && inArray(inputID, inputs))
@@ -436,7 +440,10 @@ export namespace ProtocolStore {
         .orderBy(desc(events.emitted_at), desc(events.id))
       if (!batch) return query.limit(1).all().map(({ event }) => eventView(event))
       const byInput = Map.groupBy(query.all(), ({ event }) => event.payload?.inputMessageID)
-      return Array.from(byInput.values(), ([latest]) => eventView(latest!.event))
+      const latest = Array.from(byInput.values(), ([head]) => head!.event)
+      if (!latest.length || type !== "agent.execution.lifecycle") return latest.map(eventView)
+      const projected = projectLifecycleEvents(latest.map(row => row.payload ?? {}), sessionID)
+      return latest.map((row, index) => projectedEventView(row, projected[index]!))
     })
   }
 
