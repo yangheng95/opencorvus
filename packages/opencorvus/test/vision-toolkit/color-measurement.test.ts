@@ -7,6 +7,50 @@ function measure(background: string, sample: string, size = 10) {
   return analyzeDecodedImage({ data, width: size, height: size }, 3)
 }
 
+test("a solid mark on a transparent canvas retains its complete footprint and its own palette", () => {
+  const data = Buffer.alloc(12 * 10 * 4, Buffer.from([9, 9, 9, 0]))
+  for (let y = 1; y < 9; y++) {
+    for (let x = 1; x < 12; x++) data.set([255, 255, 255, x === 1 ? 128 : 255], (12 * y + x) * 4)
+  }
+  const analysis = analyzeDecodedImage({ data, width: 12, height: 10 }, 3)
+  expect(analysis).toMatchObject({
+    opaqueRatio: 80 / 120,
+    visibleRatio: 88 / 120,
+    contentPixelRatio: 88 / 120,
+    background: null,
+    contentBounds: { pixels: { x: 1, y: 1, width: 11, height: 8 } },
+    palette: [{
+      hex: "#FFFFFF", share: 1, contrastVsWhite: 1, contrastVsBlack: 21, contrastVsBackground: null,
+      wcagAA: { onWhite: false, onBlack: true, onBackground: null }, wcagAALarge: { onBackground: null },
+    }],
+  })
+})
+
+test.each([[1, 5], [5, 1]] as const)("a %i by %i strip counts each outer sample once", (width, height) => {
+  const data = Buffer.from([0, 15, 16, 128, 0].flatMap(alpha => [28, 60, 113, alpha]))
+  const analysis = analyzeDecodedImage({ data, width, height }, 3)
+  expect(analysis).toMatchObject({
+    opaqueRatio: 0, visibleRatio: 0.4, contentPixelRatio: 0.4,
+    contentBounds: { pixels: width === 1 ? { x: 0, y: 2, width: 1, height: 2 } : { x: 2, y: 0, width: 2, height: 1 } },
+  })
+})
+
+test("a transparent center and corners keep the measured solid surround as background", () => {
+  const data = Buffer.alloc(100 * 4, 255)
+  for (const i of [0, 9, 90, 99, 44, 45, 54, 55]) data[i * 4 + 3] = 0
+  data.set([11, 22, 33, 255], 24 * 4)
+  expect(analyzeDecodedImage({ data, width: 10, height: 10 }, 3)).toMatchObject({
+    opaqueRatio: 0.92, visibleRatio: 0.92, contentPixelRatio: 0.01,
+    background: { hex: "#FFFFFF" }, contentBounds: { pixels: { x: 4, y: 2, width: 1, height: 1 } },
+  })
+})
+
+test("a fully transparent image reports an empty visible area", () => {
+  expect(analyzeDecodedImage({ data: Buffer.from([9, 8, 7, 0]), width: 1, height: 1 }, 3)).toMatchObject({
+    background: null, palette: [], contentBounds: null, opaqueRatio: 0, visibleRatio: 0, contentPixelRatio: 0,
+  })
+})
+
 test("a single sample contributes to both density and bounds against the measured background", () => {
   for (const [background, sample] of [["ffffff", "e3e3e3"], ["101010", "303030"]] as const) {
     const analysis = measure(background, sample, 200)

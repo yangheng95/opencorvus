@@ -190,19 +190,18 @@ export function pixelBoxToNormalized1000(box: PixelBox, imageWidth: number, imag
 }
 
 export function analyzeDecodedImage(decoded: DecodedPNG, maxColors: number) {
-  const { colors, opaquePixels, contentPixelRatio, bounds } = pixelStatistics(decoded)
+  const { colors, background: bg, visiblePixels, opaquePixels, contentPixelRatio, bounds } = pixelStatistics(decoded)
   const totalPixels = decoded.width * decoded.height
-  const bg = colors[0]?.rgb
-  const bgLuminance = bg && computeRelativeLuminance(...bg)
+  const background = bg ? { hex: rgbToHex(...bg), rgb: bg, relativeLuminance: computeRelativeLuminance(...bg) } : null
   const palette: DominantColorEntry[] = colors.slice(0, maxColors).map(({ count, rgb }) => {
     const lum = computeRelativeLuminance(...rgb)
     const contrastVsWhite = computeContrastRatio(lum, 1)
     const contrastVsBlack = computeContrastRatio(lum, 0)
-    const contrastVsBackground = computeContrastRatio(lum, bgLuminance!)
+    const contrastVsBackground = background ? computeContrastRatio(lum, background.relativeLuminance) : null
     return {
       hex: rgbToHex(...rgb),
       rgb,
-      share: count / opaquePixels,
+      share: count / visiblePixels,
       relativeLuminance: Number(lum.toFixed(4)),
       contrastVsWhite,
       contrastVsBlack,
@@ -210,26 +209,23 @@ export function analyzeDecodedImage(decoded: DecodedPNG, maxColors: number) {
       wcagAA: {
         onWhite: contrastVsWhite >= 4.5,
         onBlack: contrastVsBlack >= 4.5,
-        onBackground: contrastVsBackground >= 4.5,
+        onBackground: contrastVsBackground === null ? null : contrastVsBackground >= 4.5,
       },
       wcagAALarge: {
         onWhite: contrastVsWhite >= 3,
         onBlack: contrastVsBlack >= 3,
-        onBackground: contrastVsBackground >= 3,
+        onBackground: contrastVsBackground === null ? null : contrastVsBackground >= 3,
       },
     }
   })
 
   return {
-    transparentPixels: totalPixels - opaquePixels,
+    transparentPixels: totalPixels - visiblePixels,
+    visibleRatio: totalPixels ? visiblePixels / totalPixels : 0,
     opaqueRatio: totalPixels ? opaquePixels / totalPixels : 0,
     contentPixelRatio,
     uniqueColorBuckets: colors.length,
-    background: bg ? {
-      hex: rgbToHex(...bg),
-      rgb: bg,
-      relativeLuminance: Number(bgLuminance!.toFixed(4)),
-    } : null,
+    background: background && { ...background, relativeLuminance: Number(background.relativeLuminance.toFixed(4)) },
     contentBounds: bounds ? {
       pixels: bounds,
       normalized1000: pixelBoxToNormalized1000(bounds, decoded.width, decoded.height),
@@ -411,6 +407,7 @@ export class VisionToolkitService {
         aspectRatio: Number((primary.width / primary.height).toFixed(4)),
         format: primary.format,
         hasAlpha: primary.hasAlpha,
+        visibleRatio: analysis.visibleRatio,
         opaqueRatio: analysis.opaqueRatio,
         contentPixelRatio: analysis.contentPixelRatio,
         uniqueColorBuckets: analysis.uniqueColorBuckets,

@@ -6,7 +6,7 @@ export const VisionInspectTool = Tool.define<typeof VisionInspectParamsSchema, R
   "vision_inspect",
   {
     description:
-      "Quantitative raster image diagnostics complementing `read` (`imageRegion`). `inspect` extracts exact pixel dimensions, non-background content bounds (pixels + `0..1000` normalized coordinates for `read.imageRegion`), content density, dominant hex palette, and WCAG 2.1 contrast ratios. `grid` renders a high-contrast `0..1000` + pixel coordinate ruler grid overlay attachment for exact spatial grounding. `diff` compares `filePath` (baseline) vs `comparePath` (candidate) with SSIM + pixelmatch, clustered changed bounding boxes (pixels + `0..1000`), and a diff heatmap attachment.",
+      "Raster diagnostics for `read.imageRegion`. `inspect` returns oriented dimensions, content bounds (pixels and `0..1000`), visible and opaque fractions, density, dominant hex colors and WCAG contrast ratios. On transparent canvases, bounds follow the visible silhouette and background contrast is null. `grid` returns a coordinate overlay in pixels and `0..1000`. `diff` compares `filePath` to `comparePath` with SSIM and pixelmatch, returning changed regions and a heatmap.",
     parameters: VisionInspectParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {

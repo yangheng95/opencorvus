@@ -42,24 +42,31 @@ function pixelWindow(img: DecodedPNG, region?: PixelWindow) {
 
 type ColorBucket = { count: number; r: number; g: number; b: number }
 
-/** Group visible samples by the top four bits of each channel. The modal
- * group's measured mean is the background for both bounds and density. */
+/** A transparent surround makes the visible silhouette the content.
+ * Otherwise measure against the mean of the most common color bucket. */
 export function pixelStatistics(img: DecodedPNG, region?: PixelWindow) {
   const window = pixelWindow(img, region)
-  const empty = { contentPixelRatio: 0, bounds: null, opaquePixels: 0, colors: [] }
+  const empty = { contentPixelRatio: 0, bounds: null, background: null, visiblePixels: 0, opaquePixels: 0, colors: [] }
   if (!window) return empty
   const { x0, y0, x1, y1 } = window
   const { data, width } = img
   const buckets = new Map<number, ColorBucket>()
   let total = 0
+  let clearBorder = 0
+  let visiblePixels = 0
   let opaquePixels = 0
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
       const i = (y * width + x) * 4
       if (i + 3 >= data.length) break
       total++
-      if (data[i + 3] < MIN_VISIBLE_ALPHA) continue
-      opaquePixels++
+      const alpha = data[i + 3]
+      if (alpha < MIN_VISIBLE_ALPHA) {
+        if (x === x0 || x === x1 - 1 || y === y0 || y === y1 - 1) clearBorder++
+        continue
+      }
+      visiblePixels++
+      if (alpha === 255) opaquePixels++
       const r = data[i], g = data[i + 1], b = data[i + 2]
       const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)
       const bucket = buckets.get(key)
@@ -73,12 +80,16 @@ export function pixelStatistics(img: DecodedPNG, region?: PixelWindow) {
       }
     }
   }
-  if (opaquePixels === 0) return empty
+  if (visiblePixels === 0) return empty
   const colors = [...buckets.values()].sort((a, b) => b.count - a.count).map(({ count, r, g, b }) => ({
     count,
     rgb: [Math.round(r / count), Math.round(g / count), Math.round(b / count)] as const,
   }))
-  const [red, green, blue] = colors[0]!.rgb
+  // Count corners once, including a one-pixel-wide row or column.
+  const w = x1 - x0
+  const h = y1 - y0
+  const border = w === 1 || h === 1 ? w * h : 2 * (w + h - 2)
+  const background = clearBorder * 2 > border ? null : colors[0]!.rgb
   let minX = x1, minY = y1, maxX = -1, maxY = -1
   let content = 0
   for (let y = y0; y < y1; y++) {
@@ -86,8 +97,14 @@ export function pixelStatistics(img: DecodedPNG, region?: PixelWindow) {
       const i = (y * width + x) * 4
       if (i + 3 >= data.length) break
       if (data[i + 3] < MIN_VISIBLE_ALPHA) continue
-      const distance = Math.max(Math.abs(data[i] - red), Math.abs(data[i + 1] - green), Math.abs(data[i + 2] - blue))
-      if (distance <= BACKGROUND_TOLERANCE) continue
+      if (background) {
+        const distance = Math.max(
+          Math.abs(data[i] - background[0]),
+          Math.abs(data[i + 1] - background[1]),
+          Math.abs(data[i + 2] - background[2]),
+        )
+        if (distance <= BACKGROUND_TOLERANCE) continue
+      }
       content++
       if (x < minX) minX = x
       if (y < minY) minY = y
@@ -96,5 +113,5 @@ export function pixelStatistics(img: DecodedPNG, region?: PixelWindow) {
     }
   }
   const bounds = content ? { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 } : null
-  return { colors, opaquePixels, contentPixelRatio: content / total, bounds }
+  return { colors, background, visiblePixels, opaquePixels, contentPixelRatio: content / total, bounds }
 }

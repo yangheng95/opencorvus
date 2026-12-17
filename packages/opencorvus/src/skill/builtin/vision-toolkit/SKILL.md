@@ -49,7 +49,8 @@ Use this Skill whenever working with UI reference screenshots, design mockups, l
 OpenCorvus splits visual engineering cleanly across two complementary tools — never use shell scripts or guesswork when these deterministic native primitives apply:
 
 1. **`vision_inspect({ action: "inspect", filePath, maxColors? })`** — **Quantitative Metadata, Bounds & Palette**:
-   - Returns exact oriented pixel dimensions (`width`, `height`, `aspectRatio`), modal background color, non-background `contentBounds` (in both `pixels` and `normalized1000` `0..1000` coordinates), `contentPixelRatio`, and top `palette` colors (`hex`, `rgb`, `share`, `relativeLuminance`, and WCAG 2.1 contrast ratios vs `#FFFFFF`, `#000000`, and modal background).
+   - Returns oriented dimensions, `contentBounds` in pixels and `normalized1000` coordinates, `contentPixelRatio`, and the dominant `palette`. The palette uses visible pixels (alpha at least 16 of 255). Compare `visibleRatio` with `opaqueRatio` (alpha 255) to spot partial transparency.
+   - If most outer pixels are transparent, bounds follow the visible silhouette. A null `background` means the tool cannot determine a backing color. In that case `contrastVsBackground` and `onBackground` are null.
 2. **`vision_inspect({ action: "grid", filePath, gridDivisions? })`** — **Spatial Coordinate Grounding**:
    - Composites a high-contrast dual-halo coordinate grid over the image (`0..1000` normalized ticks on top/left, exact `px` ticks on bottom/right) and returns the annotated image attachment so you can read exact target bounding boxes without guessing coordinates.
 3. **`read({ filePath, imageRegion: { x1, y1, x2, y2, zoom? } })`** (or batch `read({ files: [...] })`) — **Precision Cropping & Magnification**:
@@ -73,4 +74,4 @@ OpenCorvus splits visual engineering cleanly across two complementary tools — 
   - e.g., `[{ filePath, imageRegion: { x1: 0, y1: 0, x2: 1000, y2: 280 } }, { filePath, imageRegion: { x1: 0, y1: 250, x2: 1000, y2: 530 } }, ...]`.
 
 ### 3. Visual Accessibility & Contrast Audit
-- Run `vision_inspect({ action: "inspect", filePath, maxColors: 16 })` on the rendered light and dark mode screenshots to verify `contrastVsBackground` meets WCAG AA (`>= 4.5` for body text, `>= 3.0` for large display headings and UI boundaries).
+- Use palette contrast ratios to screen candidate colors. White and black ratios describe the opaque swatch. For a Web Content Accessibility Guidelines (WCAG) AA text check, use the actual adjacent colors after compositing. Compare the unrounded ratio against 4.5 for normal text or 3 for large text.

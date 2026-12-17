@@ -99,16 +99,16 @@ export interface DominantColorEntry {
   relativeLuminance: number
   contrastVsWhite: number
   contrastVsBlack: number
-  contrastVsBackground: number
+  contrastVsBackground: number | null
   wcagAA: {
     onWhite: boolean
     onBlack: boolean
-    onBackground: boolean
+    onBackground: boolean | null
   }
   wcagAALarge: {
     onWhite: boolean
     onBlack: boolean
-    onBackground: boolean
+    onBackground: boolean | null
   }
 }
 
