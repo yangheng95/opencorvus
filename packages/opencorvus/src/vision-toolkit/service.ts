@@ -12,7 +12,7 @@ import { assertExternalDirectory, isSessionOwnedToolOutputTarget } from "@/tool/
 import { fileSource } from "@/tool/source"
 import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
-import { isRasterFormat, normalizedImageInterval, rasterSourceKind } from "@/util/image-region"
+import { IMAGE_REGION_SCALE, isRasterFormat, normalizedImageInterval, rasterSourceKind } from "@/util/image-region"
 import { LruCache } from "@/util/lru-cache"
 import { pixelStatistics, type DecodedPNG } from "@/util/pixel-stats"
 import { MAX_PREPARED_IMAGES } from "@/util/prepared-image-cache"
@@ -206,9 +206,14 @@ async function publishRaster(input: RasterInput) {
   const source = original && sourceProjectID === projectID
     ? { ...original, filename }
     : await AttachmentStore.write(projectID, input.bytes, declaredMime, filename, input.signal)
+  // A generic original keeps its declared media type. Only an explicit
+  // region requests raster decoding from read, even for the complete image.
+  const read = rasterSourceKind(baseMediaType(source.mime)) === "binary"
+    ? { filePath: source.url, imageRegion: { x1: 0, y1: 0, x2: IMAGE_REGION_SCALE, y2: IMAGE_REGION_SCALE } }
+    : { filePath: source.url }
   return {
     displayName,
-    snapshot: { filePath: rawPath, source },
+    snapshot: { filePath: rawPath, source, read },
     sourcePayload: fileSource({
       path: filepath,
       title: displayName,
@@ -538,7 +543,7 @@ export class VisionToolkitService {
         pixelStepY: Number((primary.height / divisions).toFixed(2)),
         gridImageUrl: stored.url,
         usageHint:
-          "Use snapshots[0].source.url as read.filePath for the inspected original. Top/left labels are 0..1000 imageRegion coordinates. Bottom/right labels are oriented pixels.",
+          "Pass snapshots[0].read to read for the inspected original. For a crop, set its imageRegion using the top/left 0..1000 labels. Bottom/right labels are oriented pixels.",
       }
       return {
         title: `Coordinate grid ${primary.displayName} (${divisions}x${divisions})`,

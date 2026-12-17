@@ -857,6 +857,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   显式请求 imageRegion 或 vision_inspect 时，声明为 `application/octet-stream`
   的输入按实际字节解码，位图可用于测量和局部读取。原件仍保留原有类型、名称和内容。
   矢量文档不能用作位图区域。普通读取按原有声明处理通用二进制文件。
+  视觉检查、网格和比较结果的每项 `snapshots[i].read` 可直接用作单件读取参数或
+  `files` 条目。参数由已验证原件的 `source.url` 和媒体类型生成，通用二进制原件
+  带显式整图区域。调用方可指定新的区域查看细节。来源、历史和原始字节仍以
+  `source` 为准，整图区域输出遵守现有方向、尺寸与格式约束。
   vision_inspect 的 contentBounds 和 diffRegions 保留精确的像素矩形。
   对应的 normalized1000 供 read.imageRegion 使用，按读取端的向外取整规则
   选取覆盖原矩形的最小非空像素范围。千分精度不足时允许多覆盖邻接像素。

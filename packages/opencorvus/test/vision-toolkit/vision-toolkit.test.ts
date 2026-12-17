@@ -20,6 +20,7 @@ import { requireRuntimePackage } from "../../src/runtime/package-require"
 import { Session } from "../../src/session"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { visibleExecutionToolIDs } from "../../src/tool/execution-surface"
+import { ReadTool } from "../../src/tool/read"
 import { ToolRegistry } from "../../src/tool/registry"
 import { SkillTool } from "../../src/tool/skill"
 import { Tool } from "../../src/tool/tool"
@@ -318,6 +319,44 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       const resampled = await compare(gray, normal)
       expect(resampled).toBeGreaterThan(0.95)
       expect(await compare(gray, mirror)).toBe(resampled)
+    } })
+  }, 60_000)
+
+  test("inspection, grid and comparison supply executable original reads across a workspace replacement", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const ctx = await createSessionToolContext()
+      const vision = await VisionInspectTool.init()
+      const reader = await ReadTool.init()
+      const filePath = "signal.dat"
+      const comparePath = "candidate.png"
+      const original = await createSyntheticPng({ width: 32, height: 24, background: [21, 120, 66, 255], rects: [] })
+      const candidate = await createSyntheticPng({ width: 32, height: 24, background: [95, 70, 45, 255], rects: [] })
+      await fs.writeFile(path.join(project.path, filePath), original)
+      await fs.writeFile(path.join(project.path, comparePath), candidate)
+      await fs.writeFile(path.join(project.path, "region.ts"), "export const n = 1")
+      const inspect = await vision.execute({ action: "inspect", filePath }, ctx)
+      const grid = await vision.execute({ action: "grid", filePath }, ctx)
+      const diff = await vision.execute({ action: "diff", filePath, comparePath }, ctx)
+      const [left, right] = JSON.parse(diff.output).snapshots
+      expect(left.read).toEqual({ filePath: left.source.url, imageRegion: { x1: 0, y1: 0, x2: 1000, y2: 1000 } })
+      expect(right.read).toEqual({ filePath: right.source.url })
+      expect(inspect.metadata.snapshots).toMatchObject([{ read: left.read }])
+      const gridRead = JSON.parse(grid.output).snapshots[0].read
+      expect(gridRead).toEqual(left.read)
+
+      await fs.writeFile(path.join(project.path, filePath), candidate)
+      await fs.writeFile(path.join(project.path, comparePath), original)
+      const single = await reader.execute(reader.parameters.parse(gridRead), ctx)
+      const batch = await reader.execute(reader.parameters.parse({ files: [left.read, "region.ts", right.read] }), ctx)
+      expect(batch.metadata).toMatchObject({ snapshots: [
+        { index: 0, attachmentIndex: 0, source: { url: left.source.url }, imageRegion: { width: 32, height: 24 } },
+        { index: 2, attachmentIndex: 1, source: { url: right.source.url } },
+      ] })
+      expect(batch.attachments?.map(file => file.url)).toEqual([single.attachments![0]!.url, right.source.url])
+      const detail = AttachmentStore.nameFromUrl(single.attachments![0]!.url)!
+      const decoded = await getSharp()(AttachmentStore.resolveAbsolute(Instance.project.id, detail.name)!).ensureAlpha().raw().toBuffer()
+      expect(decoded.equals(await getSharp()(original).ensureAlpha().raw().toBuffer())).toBe(true)
     } })
   }, 60_000)
 
