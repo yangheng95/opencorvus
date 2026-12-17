@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { MessageTable } from "@/session/session.sql"
 import { Hono } from "hono"
 import { randomUUID } from "node:crypto"
@@ -1666,7 +1666,7 @@ describe("durable continuous goal contracts", () => {
           model: { providerID: "contract-provider", modelID: "contract-model" },
           time: { created: completedAt - 20 },
         })
-        await Session.updateMessage({
+        const reply: Message.Assistant = {
           id: replyID,
           sessionID: session.id,
           role: "assistant",
@@ -1681,7 +1681,8 @@ describe("durable continuous goal contracts", () => {
           tokens: { total: 10, input: 6, output: 4, reasoning: 0, cache: { read: 0, write: 0 } },
           time: { created: completedAt - 10, completed: completedAt },
           finish: "stop",
-        })
+        }
+        await Session.updateMessage(reply)
 
         // Without a running background process, continuation is immediately eligible.
         expect(goalContinuationFrontier(owner, goal, { now: completedAt + 500 })).toBe(replyID)
@@ -1708,7 +1709,10 @@ describe("durable continuous goal contracts", () => {
             }),
           ).toBe(replyID)
 
-          // Explicit operator pause + resume (goal.updatedAt > completedAt) becomes immediately eligible.
+          // A reply can start before resumption and settle after it in the same millisecond.
+          const inFlight = { ...reply, id: Identifier.ascending("message"), time: { created: completedAt }, finish: undefined }
+          await Session.updateMessage(inFlight)
+          using clock = spyOn(Date, "now").mockReturnValue(completedAt)
           const paused = updateContinuousGoal(
             owner,
             {
@@ -1720,7 +1724,6 @@ describe("durable continuous goal contracts", () => {
             },
             "user",
           )
-          await new Promise((resolve) => setTimeout(resolve, 15))
           const resumed = updateContinuousGoal(
             owner,
             {
@@ -1732,31 +1735,14 @@ describe("durable continuous goal contracts", () => {
             },
             "user",
           )
-          expect(resumed.updatedAt).toBeGreaterThan(completedAt)
+          clock.mockRestore()
+          expect(resumed.updatedAt).toBe(completedAt)
           expect(goalContinuationFrontier(owner, resumed, { now: resumed.updatedAt + 10 })).toBe(replyID)
 
-          // Once another turn completes after resumed.updatedAt, natural background exit makes frontier immediately eligible.
-          const reply2ID = Identifier.ascending("message")
-          const completed2At = resumed.updatedAt + 1_000
-          await Session.updateMessage({
-            id: reply2ID,
-            sessionID: session.id,
-            role: "assistant",
-            author: "chat",
-            agent: "chat",
-            parentID: userID,
-            acceptedInputMessageIDs: [userID],
-            modelID: "contract-model",
-            providerID: "contract-provider",
-            path: { cwd: project.path, root: project.path },
-            cost: 0,
-            tokens: { total: 10, input: 6, output: 4, reasoning: 0, cache: { read: 0, write: 0 } },
-            time: { created: resumed.updatedAt + 500, completed: completed2At },
-            finish: "stop",
-          })
+          await Session.updateMessage({ ...inFlight, time: { created: completedAt, completed: completedAt }, finish: "stop" })
           expect(await reconcileContinuousGoal(owner)).toBe("waiting")
           bg.markExited(0)
-          expect(goalContinuationFrontier(owner, resumed, { now: completed2At + 1_000 })).toBe(reply2ID)
+          expect(goalContinuationFrontier(owner, resumed, { now: completedAt + 1_000 })).toBe(inFlight.id)
         } finally {
           await BackgroundProcessRegistry.disposeAll("goal-bg-test-cleanup")
         }
@@ -1785,7 +1771,7 @@ describe("durable continuous goal contracts", () => {
         )
 
         const appendFailedTurn = async (index: number, isRetryable: boolean) => {
-          const atTime = Date.now()
+          const atTime = goal.createdAt
           const userID = Identifier.ascending("message")
           const stepID = Identifier.ascending("message")
           await Session.updateMessage({
@@ -1847,9 +1833,9 @@ describe("durable continuous goal contracts", () => {
           return { atTime, replyID }
         }
 
-        const firstReady = (atTime: number) => {
+        const firstReady = (atTime: number, active = goal) => {
           for (const delay of [5_000, 29_999, 30_000, 45_000, 59_999, 60_000]) {
-            const id = goalContinuationFrontier(owner, goal, { now: atTime + delay })
+            const id = goalContinuationFrontier(owner, active, { now: atTime + delay })
             if (id) return { delay, id }
           }
         }
@@ -1875,6 +1861,8 @@ describe("durable continuous goal contracts", () => {
           eligible: failures.slice(0, MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES).map((turn) => turn.replyID),
         })
 
+        const latest = failures.at(-1)!
+        using clock = spyOn(Date, "now").mockReturnValue(latest.atTime)
         const paused = updateContinuousGoal(
           owner,
           {
@@ -1897,9 +1885,13 @@ describe("durable continuous goal contracts", () => {
           },
           "user",
         )
-        const latest = failures.at(-1)!
-        expect(resumed.updatedAt).toBeGreaterThan(latest.atTime)
+        clock.mockRestore()
+        expect(resumed.updatedAt).toBe(latest.atTime)
+        await Database.awaitEffectIdle(30_000)
+        Database.close()
         expect(goalContinuationFrontier(owner, resumed, { now: resumed.updatedAt + 10 })).toBe(latest.replyID)
+        const next = await appendFailedTurn(100, true)
+        expect(firstReady(next.atTime, resumed)).toEqual({ delay: 30_000, id: next.replyID })
       },
     })
   })

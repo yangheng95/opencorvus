@@ -6,6 +6,7 @@ import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-ti
 import { MessageTable, SessionInboxEventTable, SessionTable } from "@/session/session.sql"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { SessionEventLog } from "@/session/event-log"
 import { taskActivityInTransaction } from "@/engine/task-observation"
 import { lazy } from "@/util/lazy"
 import { SessionPromptOwner } from "@/session/prompt/owner"
@@ -346,9 +347,32 @@ function assertExclusiveGoalScope(owner: GoalOwner) {
   }
 }
 
+const REPLY_BOUNDARY = "goal_reply_boundary"
+
+// The revision belongs to the protocol aggregate. Only the Session log can
+// order it against actual assistant settlements, including identical clocks.
+function recordReplyBoundary(db: Database.TxOrDb, owner: GoalOwner, revision: string) {
+  if (owner.kind === "task") return
+  const { sessionID } = owner
+  SessionEventLog.appendInTransaction(db, {
+    sessionID, kind: "session_control", refID: revision,
+    payload: { control_kind: REPLY_BOUNDARY, through_seq: SessionEventLog.latestSeq(sessionID, "assistant_turn") },
+  })
+}
+
+export function goalReplyBoundary(sessionID: string, revision: string) {
+  const [event] = SessionEventLog.list(sessionID, {
+    kinds: ["session_control"], refID: revision, controlKind: REPLY_BOUNDARY, limit: 1,
+  })
+  const seq = event?.payload.through_seq
+  if (!event || typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0 || seq >= event.seq)
+    throw new Error(`Invalid reply boundary for goal revision ${revision} in Session ${sessionID}`)
+  return seq
+}
+
 export function createContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typeof ContinuousGoalCreate>, author: string) {
   const input = ContinuousGoalCreate.parse(raw)
-  return Database.immediateTransaction(() => {
+  return Database.immediateTransaction((db) => {
     const owner = resolveGoalOwner(candidate)
     const rows = events(owner)
     const replay = rows.find((event) => event.type === CREATED && event.payload?.request_id === input.requestID)
@@ -363,7 +387,8 @@ export function createContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
     if (goalOwnerBoundary(owner))
       return goalError("owner_unavailable", "Open the owner before creating a continuous goal.")
     assertExclusiveGoalScope(owner)
-    append(owner, CREATED, { owner: { kind: owner.kind, id: owner.id }, request_id: input.requestID, input, author })
+    const revision = append(owner, CREATED, { owner: { kind: owner.kind, id: owner.id }, request_id: input.requestID, input, author })
+    recordReplyBoundary(db, owner, revision.id)
     if (owner.kind !== "task") setSessionTitleFromGoalInTransaction({ sessionID: owner.sessionID, objective: input.objective })
     return readContinuousGoal(owner)!
   })
@@ -388,7 +413,8 @@ export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
     if (input.status === "active" && goalOwnerBoundary(owner))
       return goalError("owner_unavailable", "Resume the owner explicitly before resuming its continuous goal.")
     if (input.status === "active") assertExclusiveGoalScope(owner)
-    append(owner, UPDATED, { goal_id: current.id, request_id: input.requestID, input, author })
+    const revision = append(owner, UPDATED, { goal_id: current.id, request_id: input.requestID, input, author })
+    if (input.status === "active") recordReplyBoundary(db, owner, revision.id)
     if (input.status === "complete" && owner.kind !== "task" && state.previous) {
       const id = goalContinuationIdentity(state.previous).messageID
       const row = db.select({ data: MessageTable.data, timeCreated: MessageTable.time_created })

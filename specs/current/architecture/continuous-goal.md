@@ -193,6 +193,13 @@ The streak counts settled replies in the current Goal revision. Ordinary tool
 steps, summaries and recoverable process interruptions leave it intact.
 A committed park or handoff, a successful reply or a non-retryable failure
 ends the streak. A new or resumed Goal revision resets it immediately.
+For Chat and Mission, creation and each active revision atomically record a
+`goal_reply_boundary` Session control event referencing the protocol revision.
+Its `through_seq` is the last observed assistant event sequence. The terminal
+`assistant_turn` receipt orders each completed reply against that boundary,
+including a reply that started before resumption. Only later settlements count
+toward retry or background supervision delays. Wall time measures the delay.
+Task goals use the Task ingress order.
 Each new Chat or Mission continuation resolves the current session and role model.
 A configured reasoning variant takes precedence. Otherwise the same provider and
 model can retain the last local input's effort. Recovery keeps the accepted

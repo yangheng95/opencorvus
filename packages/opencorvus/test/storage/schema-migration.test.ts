@@ -112,6 +112,53 @@ test("the application migration chain constructs the current schema", () => {
   expect(validateMigrationRegistry(DATABASE_MIGRATIONS, SCHEMA_DDL)).toBe(DATABASE_MIGRATIONS.at(-1)!.version)
 })
 
+test("version 11 goals retain their current reply delay and immutable history through upgrade", () => {
+  const before = DATABASE_MIGRATIONS.slice(0, 11).map(step => step.ddl ?? step.sql).join("\n")
+  using value = fixture(before, 11)
+  const { sqlite } = value
+  sqlite.exec(`
+    PRAGMA application_id=${DATABASE_APPLICATION_ID};
+    INSERT INTO project(id,worktree,time_created,time_updated,sandboxes,generation)
+      VALUES ('p','/project',1,1,'[]','5e570747-cdb9-4b3a-8c07-c5ac6089bf42');
+    INSERT INTO session(id,project_id,slug,directory,title,version,kind,time_created,time_updated)
+      VALUES ('s','p','goal','/project','Keep working','1','assistant',1,1);
+    INSERT INTO protocol_event(id,kind,type,aggregate_type,aggregate_id,source,seq,emitted_at,payload) VALUES
+      ('g','event','continuous_goal.created','session','s','continuous-goal',1,5,
+        '{"owner":{"kind":"chat","id":"s"},"input":{"requestID":"start","objective":"Finish the review"}}'),
+      ('r','event','continuous_goal.updated','session','s','continuous-goal',2,20,
+        '{"goal_id":"g","input":{"status":"active","reason":"user_resumed","requestID":"resume","goalID":"g","expectedRevision":"g"}}');
+    INSERT INTO session_event(session_id,seq,kind,ref_id,time_created,payload) VALUES
+      ('s',1,'assistant_turn','prior',10,'{"completed_at":10}'),
+      ('s',2,'assistant_turn','same',20,'{"completed_at":20}'),
+      ('s',3,'assistant_turn','later',21,'{"completed_at":21}');
+  `)
+  const upgrade = () => migrateSchema({
+    sqlite, databasePath: value.databasePath, currentDDL: SCHEMA_DDL, migrations: DATABASE_MIGRATIONS,
+    applicationId: DATABASE_APPLICATION_ID, validate() {},
+  })
+  const migrated = upgrade()
+  const history = "SELECT ref_id, payload FROM session_event WHERE session_id='s' ORDER BY seq"
+  const original = [
+    { ref_id: "prior", payload: '{"completed_at":10}' },
+    { ref_id: "same", payload: '{"completed_at":20}' },
+    { ref_id: "later", payload: '{"completed_at":21}' },
+  ]
+  const backup = new SQLite(migrated.backupPath!, { readonly: true })
+  try {
+    expect(schemaVersion(backup)).toBe(11)
+    expect(read(backup, history)).toEqual(original)
+    expect(upgrade().action).toBe("validated")
+    expect(read(sqlite, history)).toEqual([
+      ...original, { ref_id: "r", payload: '{"control_kind":"goal_reply_boundary","through_seq":1}' },
+    ])
+    sqlite.exec(`INSERT INTO session_event(session_id,seq,kind,ref_id,time_created,payload)
+      VALUES ('s',5,'assistant_turn','after',22,'{"completed_at":22}')`)
+    expect(read(sqlite, "SELECT seq, ref_id FROM session_event WHERE seq=5")).toEqual([{ seq: 5, ref_id: "after" }])
+  } finally {
+    backup.close()
+  }
+})
+
 test("upgrading a version 5 project preserves original permission replies and their backup", () => {
   const before = DATABASE_MIGRATIONS.slice(0, 5).map(step => step.ddl ?? step.sql).join("\n")
   using value = fixture(before, 5)
@@ -722,7 +769,7 @@ test("two first-start processes create one current database and converge on its 
   await Promise.all([readyFile(readyA, a.child), readyFile(readyB, b.child)])
   fs.writeFileSync(start, "start", { flag: "wx" })
   const results = await Promise.all([a.output, b.output])
-  const identities = []
+  const identities: { identity: string; version: number }[] = []
   for (const [stdout, stderr, code] of results) {
     expect(code, stderr).toBe(0)
     identities.push(JSON.parse(stdout.split(/\r?\n/).findLast((line) => line.startsWith("{"))!))
@@ -744,7 +791,7 @@ test("two independent writer processes upgrade a versioned database once and pre
   await using b = worker("upgrade", value.databasePath, readyB, start)
   await Promise.all([readyFile(readyA, a.child), readyFile(readyB, b.child)])
   fs.writeFileSync(start, "start", { flag: "wx" })
-  const receipts = []
+  const receipts: { outcome: "busy" | "current" | "upgraded"; backupPath?: string }[] = []
   for (const [stdout, stderr, code] of await Promise.all([a.output, b.output])) {
     expect(code, stderr).toBe(0)
     receipts.push(JSON.parse(stdout.trim()))

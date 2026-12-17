@@ -53,4 +53,26 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     `,
   },
   { version: 11, name: "Require committed park control for Task wait decisions", sql: TASK_WAIT_RECEIPT_DDL },
+  {
+    version: 12,
+    name: "Bind active conversation goals to the observed assistant settlement order",
+    sql: `
+      INSERT INTO session_event(session_id, seq, kind, ref_id, payload, time_created)
+      SELECT s.id, coalesce((SELECT max(seq) FROM session_event WHERE session_id=s.id), 0) + 1,
+        'session_control', r.id, json_object('control_kind', 'goal_reply_boundary', 'through_seq',
+          coalesce((SELECT min(seq) - 1 FROM session_event
+            WHERE session_id=s.id AND kind='assistant_turn'
+              AND json_extract(payload, '$.completed_at') >= r.emitted_at),
+            (SELECT max(seq) FROM session_event WHERE session_id=s.id AND kind='assistant_turn'), 0)),
+        r.emitted_at
+      FROM protocol_event r JOIN session s ON s.id=r.aggregate_id
+      WHERE r.aggregate_type='session'
+        AND (r.type='continuous_goal.created' OR
+          (r.type='continuous_goal.updated' AND json_extract(r.payload,'$.input.status')='active'))
+        AND NOT EXISTS (SELECT 1 FROM protocol_event e
+          WHERE e.aggregate_type='session' AND e.aggregate_id=s.id
+            AND (e.type='session.deleted' OR
+              (e.type IN ('continuous_goal.created','continuous_goal.updated') AND e.seq>r.seq)));
+    `,
+  },
 ]

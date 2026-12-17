@@ -41,6 +41,7 @@ import {
   assertGoalContinuationInput,
   completedControllerFrontier,
   goalContinuationIdentity,
+  goalReplyBoundary,
   readContinuousGoal,
   resolveGoalOwner,
   goalScopeCandidates,
@@ -87,12 +88,20 @@ export function transientApiErrorGoalBackoffMs(consecutiveFailures: number): num
   )
 }
 
-function consecutiveRetryableAssistantFailures(sessionID: string, sinceTime?: number): number {
+// A streaming reply has both an opening and a terminal assistant_turn.
+function settlementSequence(sessionID: string) {
+  return sql<number | null>`(
+    SELECT max(seq) FROM session_event
+    WHERE session_id = ${sessionID} AND ref_id = ${MessageTable.id} AND kind = 'assistant_turn'
+  )`
+}
+
+function consecutiveRetryableAssistantFailures(sessionID: string, boundary: number): number {
   // Limit settled replies, not the intermediate tool steps of each attempt.
   const input = alias(MessageTable, "goal_retry_input")
   const rows = Database.use((db) =>
     db
-      .select({ data: MessageTable.data, id: MessageTable.id, sessionID: MessageTable.session_id })
+      .select({ data: MessageTable.data, id: MessageTable.id, settledSeq: settlementSequence(sessionID) })
       .from(MessageTable)
       .innerJoin(input, eq(input.id, sql`json_extract(${MessageTable.data}, '$.parentID')`))
       .where(
@@ -114,8 +123,9 @@ function consecutiveRetryableAssistantFailures(sessionID: string, sinceTime?: nu
   )
   let count = 0
   for (const row of rows) {
-    const parsed = Message.Assistant.parse({ ...row.data, id: row.id, sessionID: row.sessionID })
-    if (sinceTime !== undefined && (parsed.time.completed ?? parsed.time.created) < sinceTime) break
+    if (row.settledSeq === null) throw new Error(`Missing assistant settlement for ${row.id} in Session ${sessionID}`)
+    if (row.settledSeq <= boundary) break
+    const parsed = Message.Assistant.parse({ ...row.data, id: row.id, sessionID })
     if (!isRetryableTransientAssistantFailure(parsed)) break
     count += 1
   }
@@ -171,7 +181,9 @@ function idleGoalFrontier(scope: GoalScope, goal: ContinuousGoalView | undefined
   }
   const user = latestGoalInput(owner.sessionID)
   if (!user) return "start"
-  const assistant = Database.use(db => db.select({ id: MessageTable.id, data: MessageTable.data }).from(MessageTable)
+  const assistant = Database.use(db => db.select({
+    id: MessageTable.id, data: MessageTable.data, settledSeq: settlementSequence(owner.sessionID),
+  }).from(MessageTable)
     .where(and(
       eq(MessageTable.session_id, owner.sessionID),
       MessageStore.afterPosition(user),
@@ -182,25 +194,17 @@ function idleGoalFrontier(scope: GoalScope, goal: ContinuousGoalView | undefined
   const info = assistant && Message.Assistant.parse({ ...assistant.data, id: assistant.id, sessionID: owner.sessionID })
   const retryableFailure = isRetryableTransientAssistantFailure(info)
   if (info && ((info.finish === "stop" && !info.error) || retryableFailure)) {
-    if (retryableFailure) {
-      const streak = consecutiveRetryableAssistantFailures(owner.sessionID, goal?.updatedAt)
+    if (retryableFailure || supervised) {
+      const boundary = goal ? goalReplyBoundary(owner.sessionID, goal.revision) : 0
+      if (assistant?.settledSeq == null) throw new Error(`Missing assistant settlement for ${info.id} in Session ${owner.sessionID}`)
+      if (assistant.settledSeq <= boundary) return info.id
+      const streak = retryableFailure ? consecutiveRetryableAssistantFailures(owner.sessionID, boundary) : 0
       if (streak > MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES) return undefined
-      if (
-        info.time.completed !== undefined &&
-        (!goal || info.time.completed >= goal.updatedAt) &&
-        streak > 0 &&
-        now - info.time.completed < transientApiErrorGoalBackoffMs(streak)
-      ) {
-        return undefined
-      }
-    }
-    if (
-      info.time.completed !== undefined &&
-      (!goal || info.time.completed >= goal.updatedAt) &&
-      now - info.time.completed < BACKGROUND_PROCESS_GOAL_SUPERVISION_INTERVAL_MS &&
-      supervised
-    ) {
-      return undefined
+      const delay = Math.max(
+        streak ? transientApiErrorGoalBackoffMs(streak) : 0,
+        supervised ? BACKGROUND_PROCESS_GOAL_SUPERVISION_INTERVAL_MS : 0,
+      )
+      if (info.time.completed !== undefined && now - info.time.completed < delay) return undefined
     }
     return info.id
   }
