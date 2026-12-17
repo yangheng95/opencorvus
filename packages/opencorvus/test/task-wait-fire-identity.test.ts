@@ -754,6 +754,8 @@ describe("native Task wait occurrence", () => {
           executionSurface: Tool.executionSurface(["wait"], []),
           metadata() {},
         })
+        await expect(recoverScheduledToolPart({ ...part, callID: Identifier.ascending("call") }))
+          .rejects.toBeInstanceOf(ScheduledToolOccurrenceConflictError)
         expect(await recoverScheduledToolPart(part)).toEqual(live)
         await expect(
           recoverScheduledToolPart({

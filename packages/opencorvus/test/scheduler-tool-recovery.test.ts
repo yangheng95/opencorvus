@@ -27,12 +27,11 @@ import { WaitTool } from "../src/tool/wait"
 
 afterAll(resetMemoryDatabase)
 
-async function persistedScheduleRequest(sessionID: string, raw: unknown) {
-  const input = ScheduleToolParameters.parse(raw)
-  return { ...(await persistedScheduleInput(sessionID, input)), input }
+function persistedScheduleRequest(sessionID: string, raw: unknown) {
+  return persistedToolInput(sessionID, "schedule", ScheduleToolParameters.parse(raw))
 }
 
-async function persistedScheduleInput(sessionID: string, input: Record<string, unknown>) {
+async function persistedToolInput<T extends Record<string, unknown>>(sessionID: string, tool: "schedule" | "wait", input: T) {
   const user = await Session.updateMessage({
     id: Identifier.ascending("message"),
     sessionID,
@@ -62,45 +61,10 @@ async function persistedScheduleInput(sessionID: string, input: Record<string, u
     messageID: assistant.id,
     type: "tool",
     callID: Identifier.ascending("call"),
-    tool: "schedule",
+    tool,
     state: { status: "running", input, time: { start: Date.now() } },
   })
-  return { input, part }
-}
-
-async function persistedWaitRequest(sessionID: string, input: { duration_ms: number; reason: string }) {
-  const user = await Session.updateMessage({
-    id: Identifier.ascending("message"),
-    sessionID,
-    role: "user",
-    author: "user",
-    agent: "primary",
-    model: { providerID: "test", modelID: "wait-recovery" },
-    time: { created: Date.now() },
-  })
-  const assistant = await Session.updateMessage({
-    id: Identifier.ascending("message"),
-    parentID: user.id,
-    sessionID,
-    role: "assistant",
-    author: "primary",
-    agent: "primary",
-    providerID: "test",
-    modelID: "wait-recovery",
-    path: { cwd: Instance.directory, root: Instance.directory },
-    cost: 0,
-    tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-    time: { created: Date.now() },
-  })
-  const part = await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID,
-    messageID: assistant.id,
-    type: "tool",
-    callID: Identifier.ascending("call"),
-    tool: "wait",
-    state: { status: "running", input, time: { start: Date.now() } },
-  })
+  if (part.type !== "tool") throw new Error("Expected a persisted scheduled tool request")
   return { input, part }
 }
 
@@ -227,12 +191,13 @@ describe("schedule Tool exact lost-response recovery", () => {
   }, 30_000)
 
   test("the real Session Wait Tool and outer recovery replay one exact result", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryProject("primary wait owner")
+    await using peer = await memoryProject("independent wait owner")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         const session = await Session.create({ kind: "root", title: "Session wait recovery" })
-        const request = await persistedWaitRequest(session.id, {
+        const request = await persistedToolInput(session.id, "wait", {
           duration_ms: 60_000,
           reason: "recover exact Session wait",
         })
@@ -254,6 +219,16 @@ describe("schedule Tool exact lost-response recovery", () => {
           executionSurface: Tool.executionSurface(["wait"], []),
           metadata() {},
         })
+        const owner = Instance.project.id
+        await Instance.provide({
+          directory: peer.path,
+          fn: async () => {
+            expect(new Set([owner, Instance.project.id]).size).toBe(2)
+            await expect(recoverScheduledToolPart(request.part)).rejects.toBeInstanceOf(ScheduledToolOccurrenceConflictError)
+          },
+        })
+        await expect(recoverScheduledToolPart({ ...request.part, messageID: Identifier.ascending("message") }))
+          .rejects.toBeInstanceOf(ScheduledToolOccurrenceConflictError)
         expect(await recoverScheduledToolPart(request.part)).toEqual(live)
         const completedAt = Date.now() + 1
         expect(
@@ -416,9 +391,10 @@ describe("schedule Tool exact lost-response recovery", () => {
             }),
           ).rejects.toBeInstanceOf(AutomationRunningConflictError)
 
-          targetAssistant.finish = "stop"
-          targetAssistant.time.completed = Date.now()
-          await Session.updateMessage(targetAssistant)
+          if (targetAssistant.role !== "assistant") throw new Error("Expected the busy assistant")
+          await Session.updateMessage({
+            ...targetAssistant, finish: "stop", time: { ...targetAssistant.time, completed: Date.now() },
+          })
           promptOwnerReleased = SessionPromptOwner.release(promptOwner.authority)
           expect(promptOwnerReleased).toBe(true)
 
@@ -712,7 +688,7 @@ test("accepted historical configuration inputs recover immutable receipts withou
       let observed = original
       for (const action of ["update", "pause", "resume"] as const) {
         const raw = { action, automationId: original.id, ...(action === "update" ? { name: "accepted name" } : {}) }
-        const request = await persistedScheduleInput(session.id, raw)
+        const request = await persistedToolInput(session.id, "schedule", raw)
         const occurrence = {
           sessionID: session.id,
           messageID: request.part.messageID,
@@ -748,7 +724,7 @@ test("accepted historical configuration inputs recover immutable receipts withou
         if (!currentValidation.success) expect(currentValidation.error.issues[0]?.code).toBe("invalid_union")
       }
       const raw = { action: "delete", automationId: original.id }
-      const request = await persistedScheduleInput(session.id, raw)
+      const request = await persistedToolInput(session.id, "schedule", raw)
       const deleted = AutomationService.removeFromTool(original.id, observed.revisionId, {
         occurrence: {
           sessionID: session.id,
@@ -779,7 +755,7 @@ test("accepted create defaults share one normalization and a new stale Tool muta
         },
         { action: "create_event", name: "event defaults", eventType: "normalization.never", prompt: "event" },
       ]) {
-        const request = await persistedScheduleInput(session.id, raw)
+        const request = await persistedToolInput(session.id, "schedule", raw)
         const input = ScheduleToolParameters.parse(raw)
         const live = await executeScheduleToolInput(input, {
           sessionID: session.id,

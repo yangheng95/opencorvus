@@ -39,7 +39,9 @@ function recoveryOccurrence(part: Message.ToolPart, toolName: ScheduledToolOccur
 async function recoverWait(part: Message.ToolPart): Promise<RecoveredToolResult | undefined> {
   const { completedWaitToolResult, sessionWaitPrompt } = await import("@/tool/wait-result")
   const input = WaitToolParameters.parse(objectInput(part))
-  const facts = Database.use((db) => {
+  const occurrence = recoveryOccurrence(part, "wait")
+  const facts = Database.transaction((db) => {
+    assertScheduledToolOccurrenceInTransaction(db, occurrence)
     const task = db
       .select()
       .from(EngineTaskWaitRegistrationTable)
@@ -49,7 +51,11 @@ async function recoverWait(part: Message.ToolPart): Promise<RecoveredToolResult 
     return { task, session }
   })
   if (facts.task && facts.session) {
-    throw scheduledToolOccurrenceConflict(recoveryOccurrence(part, "wait"), "owns multiple scheduling facts")
+    throw scheduledToolOccurrenceConflict(occurrence, "owns multiple scheduling facts")
+  }
+  const owner = facts.task ?? facts.session
+  if (owner && owner.project_id !== Instance.project.id) {
+    throw scheduledToolOccurrenceConflict(occurrence, "belongs to a different Project")
   }
   if (facts.task) {
     const expectedDigest = scheduledToolInputDigest("wait", {
@@ -59,7 +65,7 @@ async function recoverWait(part: Message.ToolPart): Promise<RecoveredToolResult 
       reason: input.reason,
     })
     if (facts.task.input_digest !== expectedDigest || facts.task.reason !== input.reason) {
-      throw scheduledToolOccurrenceConflict(recoveryOccurrence(part, "wait"), "does not match its native Task wait fact")
+      throw scheduledToolOccurrenceConflict(occurrence, "does not match its native Task wait fact")
     }
     return completedWaitToolResult({
       jobID: facts.task.id,
@@ -71,7 +77,7 @@ async function recoverWait(part: Message.ToolPart): Promise<RecoveredToolResult 
   }
   if (facts.session) {
     if (facts.session.kind !== "delay" || facts.session.due_at === null) {
-      throw scheduledToolOccurrenceConflict(recoveryOccurrence(part, "wait"), "owns a non-delay Automation")
+      throw scheduledToolOccurrenceConflict(occurrence, "owns a non-delay Automation")
     }
     const prompt = sessionWaitPrompt(input.duration_ms, input.reason)
     const expectedDigest = scheduledToolInputDigest("wait", {
@@ -81,7 +87,7 @@ async function recoverWait(part: Message.ToolPart): Promise<RecoveredToolResult 
       surface: facts.session.surface ?? null,
     })
     if (facts.session.tool_input_digest !== expectedDigest || facts.session.session_id !== part.sessionID) {
-      throw scheduledToolOccurrenceConflict(recoveryOccurrence(part, "wait"), "does not match its Session delay fact")
+      throw scheduledToolOccurrenceConflict(occurrence, "does not match its Session delay fact")
     }
     return completedWaitToolResult({
       jobID: facts.session.definition_id,
