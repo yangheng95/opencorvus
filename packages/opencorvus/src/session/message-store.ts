@@ -580,8 +580,7 @@ export namespace MessageStore {
 
   /** Resolve the provider call inside its owning assistant message, including any durable outcome. */
   export function toolPartByCall(input: { sessionID: string; messageID: string; callID: string }) {
-    const read = Database.hasActiveTransaction() ? Database.use : Database.transaction
-    return read(db => {
+    return Database.readSnapshot(db => {
       const match = messageToolRequests(db, input)
         .where(eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`, input.callID)).get()
       if (!match) return

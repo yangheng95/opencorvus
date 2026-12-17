@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { Database as SQLite } from "bun:sqlite"
+import { afterEach, describe, expect, test } from "bun:test"
+import { commitBeforeQuery } from "./fixture/peer-commit"
 import { conversationHistoryBoundary, conversationHistoryState } from "../src/conversation/history-window"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
@@ -55,26 +55,11 @@ describe("conversation history coverage", () => {
           : (await MessageStore.pageAcrossSessions({ sessionIDs: [sessionID!], limit: 1 })).messages[0]!
         return [row.info.agent, row.parts.map(part => part.type === "text" ? part.text : part.type)]
       }
-      const peer = new SQLite(Database.Path(), { readwrite: true })
-      try {
-        const client = Database.Client().$client
-        const prepare = client.prepare.bind(client)
-        let written = false
-        // Let a real second connection commit between header and part reads.
-        using hook = spyOn(client, "prepare").mockImplementation((query, ...args) => {
-          if (!written && query.includes('from "part"')) {
-            written = true
-            peer.transaction(() => {
-              peer.run("UPDATE message SET data=json_set(data,'$.agent','review') WHERE id=?", [messageID])
-              peer.run("UPDATE part SET data=json_set(data,'$.text','After') WHERE message_id=?", [messageID])
-            })()
-          }
-          return prepare(query, ...args)
-        })
-        expect([await read(), await read()]).toEqual([["chat", ["Before"]], ["review", ["After"]]])
-      } finally {
-        peer.close()
-      }
+      using commit = commitBeforeQuery('from "part"', peer => {
+        peer.run("UPDATE message SET data=json_set(data,'$.agent','review') WHERE id=?", [messageID])
+        peer.run("UPDATE part SET data=json_set(data,'$.text','After') WHERE message_id=?", [messageID])
+      })
+      expect([await read(), await read()]).toEqual([["chat", ["Before"]], ["review", ["After"]]])
     })
   }
 

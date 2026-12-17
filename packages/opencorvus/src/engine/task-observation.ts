@@ -169,7 +169,7 @@ export function currentTaskObservationAnchorInTransaction(db: Database.TxOrDb, t
 }
 
 export function currentTaskObservationAnchor(taskID: string): TaskObservationAnchor {
-  return Database.use((db) => currentTaskObservationAnchorInTransaction(db, taskID))
+  return Database.readSnapshot((db) => currentTaskObservationAnchorInTransaction(db, taskID))
 }
 
 function observationAnchorStillValidInTransaction(
@@ -194,25 +194,26 @@ function observationAnchorStillValidInTransaction(
   return !settledStops.some((stop) => taskStopCoversIngress(stop, ingress))
 }
 
-export function assertCurrentTaskObservationAnchor(
-  taskID: string,
-  expected: TaskObservationAnchor,
-  context: string,
-): TaskObservationAnchor {
-  TaskObservationAnchorSchema.parse(expected)
-  return Database.use((db) => {
+function validateObservation(taskID: string, expected: TaskObservationAnchor, context: string, target: string) {
+  return Database.readSnapshot((db) => {
     const current = currentTaskObservationAnchorInTransaction(db, taskID)
     if (!observationAnchorStillValidInTransaction(db, taskID, expected, current)) {
-      throw new Error(`${context} observed state changed for Task ${taskID}; query the current Task again`)
+      throw new Error(`${context} observed state changed for Task ${taskID}; query the current ${target} again`)
     }
     return current
   })
 }
 
+export function assertCurrentTaskObservationAnchor(
+  taskID: string,
+  expected: TaskObservationAnchor,
+  context: string,
+): TaskObservationAnchor {
+  return validateObservation(taskID, TaskObservationAnchorSchema.parse(expected), context, "Task")
+}
+
 export function currentTaskArtifactObservation(taskID: string): TaskArtifactObservation {
-  return TaskArtifactObservationSchema.parse({
-    task_observation: currentTaskObservationAnchor(taskID),
-  })
+  return { task_observation: currentTaskObservationAnchor(taskID) }
 }
 
 export function assertCurrentTaskArtifactObservation(
@@ -220,14 +221,6 @@ export function assertCurrentTaskArtifactObservation(
   expected: TaskArtifactObservation,
   context: string,
 ): TaskArtifactObservation {
-  TaskArtifactObservationSchema.parse(expected)
-  return Database.use((db) => {
-    const current = currentTaskObservationAnchorInTransaction(db, taskID)
-    if (!observationAnchorStillValidInTransaction(db, taskID, expected.task_observation, current)) {
-      throw new Error(
-        `${context} observed state changed for Task ${taskID}; query the current Task and its Artifact catalog again`,
-      )
-    }
-    return TaskArtifactObservationSchema.parse({ task_observation: current })
-  })
+  const { task_observation } = TaskArtifactObservationSchema.parse(expected)
+  return { task_observation: validateObservation(taskID, task_observation, context, "Task and its Artifact catalog") }
 }

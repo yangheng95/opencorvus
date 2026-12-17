@@ -8,7 +8,15 @@ import {
   awaitTaskMessageProtocolBridgeIdle,
 } from "@/orchestrator/protocol/message-bridge"
 import { listRecoverableTaskIDs, requireTask, sessionIDsForTask } from "@/engine/store"
-import { currentTaskObservationAnchor } from "@/engine/task-observation"
+import {
+  assertCurrentTaskArtifactObservation,
+  assertCurrentTaskObservationAnchor,
+  currentTaskObservationAnchor,
+} from "@/engine/task-observation"
+import { persistTaskRootMessageIngressInTransaction } from "@/engine/task-root-ingress-delivery"
+import { drizzle } from "drizzle-orm/bun-sqlite"
+import { ApplicationSchema } from "@/storage/schema"
+import { commitBeforeQuery } from "./fixture/peer-commit"
 import { sessionParentID, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import { SessionTable } from "@/session/session.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
@@ -81,6 +89,41 @@ async function begin(sessionID: string) {
   })
   SessionStatus.beginExecutionOccurrence(sessionID, input.id)
   return input.id
+}
+
+for (const mode of ["read", "task", "artifact", "transaction"] as const) {
+  test(`Task observation keeps one snapshot during peer admission (${mode})`, async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { taskID, root } = await createTask()
+      const task = requireTask(taskID)
+      const message = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID: root.id, role: "user", author: "user",
+        time: { created: Date.now() }, agent: "chat", model: { providerID: "test", modelID: "test" },
+      })
+      await Database.awaitEffectIdle(30_000)
+      const before = currentTaskObservationAnchor(taskID)
+      expect(before.settled).toBe(true)
+      let ingressID: string | null = null
+      using commit = commitBeforeQuery('from "engine_artifact"', peer => {
+        ingressID = persistTaskRootMessageIngressInTransaction(drizzle({ client: peer, schema: ApplicationSchema }), {
+          task, messageID: message.id, kind: "operator", now: Date.now(),
+        })
+      })
+      const read = () => currentTaskObservationAnchor(taskID)
+      const during = mode === "task" ? assertCurrentTaskObservationAnchor(taskID, before, "Task replay")
+        : mode === "artifact" ? assertCurrentTaskArtifactObservation(taskID, { task_observation: before }, "Catalog").task_observation
+        : mode === "transaction" ? Database.transaction(read)
+        : Database.use(read)
+      expect(during).toEqual(before)
+      expect(ingressID).toEqual(expect.any(String))
+      expect(read()).toEqual({ ...before, latestIngressID: ingressID, settled: false })
+      expect(() => assertCurrentTaskObservationAnchor(taskID, before, "Task replay"))
+        .toThrow(`Task replay observed state changed for Task ${taskID}; query the current Task again`)
+      expect(() => assertCurrentTaskArtifactObservation(taskID, { task_observation: before }, "Catalog"))
+        .toThrow(`Catalog observed state changed for Task ${taskID}; query the current Task and its Artifact catalog again`)
+    } })
+  })
 }
 
 test("Task, Mission and ledger project park, descendant work and a new input from current execution", async () => {

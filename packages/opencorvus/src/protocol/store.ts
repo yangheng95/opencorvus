@@ -413,8 +413,7 @@ export namespace ProtocolStore {
   }
 
   function readEventWindow(select: (db: Database.TxOrDb) => EventRow[]) {
-    const read = Database.hasActiveTransaction() ? Database.use : Database.transaction
-    return read((db) => {
+    return Database.readSnapshot((db) => {
       const rows = select(db)
       // Group only the identity reads. Delivery follows the caller's original event order.
       const lifecycle = rows.filter(row => row.type === "agent.execution.lifecycle")

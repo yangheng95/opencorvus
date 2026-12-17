@@ -1345,6 +1345,15 @@ export namespace Database {
     return active !== undefined && !active.closed && active.transactionDepth > 0
   }
 
+  /** Keep synchronous multi-query projections on the caller's snapshot, or open a short read transaction. */
+  export function readSnapshot<T>(
+    callback: (db: TxOrDb) => T,
+    ...synchronousOnly: T extends PromiseLike<unknown> ? [never] : []
+  ): T {
+    const read = hasActiveTransaction() ? use : transaction
+    return read(callback, ...synchronousOnly)
+  }
+
   export function requireActiveTransaction(operation: string): void {
     if (!hasActiveTransaction()) throw new ActiveDatabaseTransactionRequiredError(operation)
   }
