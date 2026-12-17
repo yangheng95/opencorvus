@@ -76,7 +76,7 @@ function originEvidence(taskID: string, dispatchID: string, requested?: string[]
       origin.tool_part_id,
     )
     const boundary = scope.before
-    if (requested?.length === 0) return { origin, boundary, partIDs: new Set<string>(), messageIDs: [] }
+    if (requested?.length === 0) return { origin, boundary, parts: new Map<string, string>() }
     const parts = db
       .select({ partID: ToolPartRequestTable.id, messageID: ToolPartRequestTable.message_id })
       .from(ToolPartRequestTable)
@@ -92,11 +92,7 @@ function originEvidence(taskID: string, dispatchID: string, requested?: string[]
         ),
       )
       .all()
-    return {
-      origin, boundary,
-      partIDs: new Set(parts.map(part => part.partID)),
-      messageIDs: [...new Set(parts.map(part => part.messageID))],
-    }
+    return { origin, boundary, parts: new Map(parts.map(part => [part.partID, part.messageID])) }
   })
 }
 
@@ -306,7 +302,7 @@ function selectTaskEvidenceSource(taskID: string, source: EvidenceSource, reques
 // Select the union before hydration. Each source still gets its own causal slice below.
 function evidenceMessages(selection: ReturnType<typeof selectTaskEvidenceSource>) {
   if (selection.origin) {
-    const ids = [selection.message_id, ...selection.origin.messageIDs]
+    const ids = [...new Set([selection.message_id, ...selection.origin.parts.values()])]
     return sql`${MessageTable.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`
   }
   return and(
@@ -479,8 +475,8 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
     }
   }
   const requested = Map.groupBy(evidence_reads, read => read.message_id)
-  const partIDs = mode === "reads_only" ? [...new Set(evidence_reads.map(read => read.part_id))] : undefined
-  const selections = sources.map(source => selectTaskEvidenceSource(taskID, source, partIDs))
+  const requestedParts = mode === "full" ? undefined : [...new Set(evidence_reads.map(read => read.part_id))]
+  const selections = sources.map(source => selectTaskEvidenceSource(taskID, source, requestedParts))
   const groups = Map.groupBy(selections, selection => selection.session_id)
   const batches = new Map<string, Message.WithParts[]>()
   type Report = {
@@ -528,7 +524,10 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
     const history = batches.get(session_id) ?? MessageStore.matching({
       sessionID: session_id,
       condition: or(...group.map(evidenceMessages))!,
-      ...(partIDs && { messageIDs: [...group.map(item => item.message_id), ...requested.keys()], partIDs }),
+      messageIDs: mode === "reads_only" ? [...group.map(item => item.message_id), ...requested.keys()] : undefined,
+      partIDs: group.every(item => item.origin !== undefined)
+        ? [...new Set(group.flatMap(item => [...item.origin.parts.keys()]))]
+        : mode === "reads_only" ? requestedParts : undefined,
     })
     if (selection === group.at(-1)) batches.delete(session_id)
     else batches.set(session_id, history)
@@ -550,7 +549,7 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
         ...candidate,
         parts: candidate.parts.filter((part): part is Message.ToolPart | Message.TextPart =>
           origin
-            ? part.type === "tool" && origin.partIDs.has(part.id)
+            ? part.type === "tool" && origin.parts.get(part.id) === candidate.info.id
             : part.type === "tool" || part.type === "text",
         ),
       }))

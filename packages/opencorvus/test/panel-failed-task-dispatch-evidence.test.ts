@@ -301,6 +301,32 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
       }
       expect(new Set(visitedParts)).toEqual(new Set([rootReadID, ...bulkIDs]))
       fillTo(398)
+      const [selectedRoot] = await MessageStore.byIDs({
+        sessionID: taskRoot.id, messageIDs: [rootMessageID],
+        partIDs: [...Array.from({ length: 250_001 }, (_, i) => `prt_other_${i}`), rootReadID, boundaryID],
+      })
+      expect(selectedRoot!.parts.map(part => part.id)).toEqual([rootReadID, boundaryID])
+      {
+        using batches = spyOn(MessageStore, "matching")
+        const digest = JSON.parse(await readAgentMessages(taskID, { ...originInput, mode: "digest" }))
+        const single = JSON.parse(await readAgentMessages(taskID, {
+          ...originInput, mode: "digest",
+          evidence_reads: [{ message_id: rootMessageID, part_id: rootReadID, field: "output" }],
+        }))
+        expect(digest).toEqual({ mode: "digest", digests: [], origins: originEvidence.origins, evidence_reads: [] })
+        expect(single.evidence_reads[0].content).toBe('{"approved_until":"2026-03-31"}')
+        const hydrated = batches.mock.results.map(result => {
+          if (result.type !== "return") throw result.value
+          return result.value.flatMap(row => row.parts.map(part => part.id))
+        })
+        expect(hydrated.map(parts => parts.length)).toEqual([0, 1])
+        expect(hydrated[1]).toEqual([rootReadID])
+        await readAgentMessages(taskID, originInput)
+        const fullBatch = batches.mock.results.at(-1)!
+        if (fullBatch.type !== "return") throw fullBatch.value
+        expect(new Set(fullBatch.value.flatMap(row => row.parts.map(part => part.id))))
+          .toEqual(new Set([rootReadID, ...bulkIDs]))
+      }
       const { evidence: large, slots: largeSlots } = await readWithSlots()
       expect(large.causal_part_reference_index).toEqual({ complete: false, part_count: 399, refs: [] })
       expect(large.causal_part_message_inventory[0].part_facts.map((part: { part_id: string }) => part.part_id))

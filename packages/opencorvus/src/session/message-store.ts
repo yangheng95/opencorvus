@@ -102,6 +102,7 @@ function uniquePartRow<T extends { id: string }>({ row, conflict }: { row: T; co
 
 function loadPartRows(db: Database.TxOrDb, messageIDs: readonly string[], partIDs?: string[]): LoadedPartRow[] {
   if (messageIDs.length === 0 || partIDs?.length === 0) return []
+  const selected = partIDs && sql`(SELECT value FROM json_each(${JSON.stringify(partIDs)}))`
   const rows: LoadedPartRow[] = []
   for (let index = 0; index < messageIDs.length; index += MESSAGE_STORE_QUERY_CHUNK_SIZE) {
     const chunk = messageIDs.slice(index, index + MESSAGE_STORE_QUERY_CHUNK_SIZE)
@@ -109,13 +110,13 @@ function loadPartRows(db: Database.TxOrDb, messageIDs: readonly string[], partID
     for (const entry of db.select({ row: PartTable, conflict: ToolPartRequestTable.id })
       .from(PartTable)
       .leftJoin(ToolPartRequestTable, eq(ToolPartRequestTable.id, PartTable.id))
-      .where(and(inArray(PartTable.message_id, chunk), partIDs && inArray(PartTable.id, partIDs))).all()) {
+      .where(and(inArray(PartTable.message_id, chunk), selected && inArray(PartTable.id, selected))).all()) {
       rows.push({ kind: "part", row: uniquePartRow(entry) })
     }
     for (const entry of db.select({ row: ToolPartRequestTable, conflict: PartTable.id })
       .from(ToolPartRequestTable)
       .leftJoin(PartTable, eq(PartTable.id, ToolPartRequestTable.id))
-      .where(and(inArray(ToolPartRequestTable.message_id, chunk), partIDs && inArray(ToolPartRequestTable.id, partIDs))).all()) {
+      .where(and(inArray(ToolPartRequestTable.message_id, chunk), selected && inArray(ToolPartRequestTable.id, selected))).all()) {
       rows.push({ kind: "tool", row: uniquePartRow(entry) })
     }
   }
