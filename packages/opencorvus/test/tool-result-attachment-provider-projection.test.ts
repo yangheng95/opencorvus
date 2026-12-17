@@ -6,7 +6,7 @@ import type { Provider } from "../src/provider/provider"
 import { ProviderTransform } from "../src/provider/transform"
 import { Message } from "../src/session/message"
 import { RequestBudget } from "../src/session/request-budget"
-import { MODEL_IMAGE_INPUT_PIXEL_BUDGET } from "../src/session/model-image-input"
+import { MODEL_IMAGE_INPUT_PIXEL_BUDGET, prepareModelImageInput, prepareModelToolImage } from "../src/session/model-image-input"
 import { MAX_TEXT_DECODE_BYTES } from "../src/session/text-mime"
 import { Instance } from "../src/project/instance"
 import { AttachmentStore } from "../src/storage/attachment-store"
@@ -139,6 +139,31 @@ describe("tool-result attachment provider projection", () => {
           { type: "text", text: expect.stringContaining("x[42,62) y[7,22) -> 20x15") },
         ])
       }
+    } })
+  })
+
+  test("verified aliases share the single view while panel mode and a different size limit retain their own geometry", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const projectID = Instance.project.id
+      const original = await sharp({ create: { width: 100, height: 1000, channels: 3, background: "#105684" } })
+        .extend({ left: 7, right: 5, top: 13, bottom: 9, background: "white" }).png().toBuffer()
+      const ref = await AttachmentStore.write(projectID, original, "image/png", "long.png")
+      const input = async (source: string) => {
+        const { reference, bytes } = await AttachmentStore.readVerifiedReference({ projectID, url: ref.url, mime: ref.mime })
+        return { source, bytes, mime: reference.mime, verifiedURL: reference.url, maxPixels: 16_000 }
+      }
+      const first = await prepareModelImageInput(await input("draft.png"))
+      const panels = await prepareModelToolImage(await input("panels.png"))
+      const smaller = await prepareModelImageInput({ ...await input("small.png"), maxPixels: 4_000 })
+      const alias = await prepareModelImageInput(await input("final.png"))
+      expect(alias.bytes).toBe(first.bytes)
+      expect(first.note).toContain("draft.png; upright 112x1022 px")
+      expect(alias.note).toContain("final.png; upright 112x1022 px")
+      expect(alias.note).toContain("x[7,107) y[13,1013) -> 40x400")
+      expect(smaller.dimensions).toMatchObject({ width: 20, height: 200 })
+      expect(panels).toHaveLength(4)
+      expect(panels[0]?.note).toContain("x[7,107) y[13,268) -> 79x201")
     } })
   })
 

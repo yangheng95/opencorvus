@@ -844,9 +844,10 @@ preserves its original stop reason and leaves other readers' image preparation
 and locks under their own owners. Already admitted work settles before the
 cancelled projection returns.
 
-Only after verification can a prepared tool image be reused. The process-local
-least-recently-used cache keys by project-scoped content address and declared
-media type. Filenames and decode diagnostics are bound to each caller after
+After verifying the original, typed user files, direct provider files and
+tool attachments share a process-local cache of prepared images. Its key
+includes the project-scoped content address, media type, single-image or
+panel mode and effective size limits. Filenames and decode diagnostics are bound to each caller after
 shared preparation. At most 64 entries can be
 resident, sharing a 32 MiB budget for prepared image bytes. Oldest unused
 results are evicted first when the budget is exceeded. Concurrent callers

@@ -463,9 +463,11 @@ export namespace ProviderTransform {
     // Data fields carry raw base64. URL fields carry a complete data URL.
     // Keep the media type and bytes from the same preparation operation.
     const source = typeof record.filename === "string" ? record.filename : undefined
-    async function materialize(field: "data" | "url", bytes: Buffer, label: string) {
+    async function materialize(field: "data" | "url", bytes: Buffer, verifiedURL?: string) {
       signal?.throwIfAborted()
-      const prepared = await prepareModelImageInput({ mime: mediaType, bytes, source: source ?? label })
+      const prepared = await prepareModelImageInput({
+        mime: mediaType, bytes, source: source ?? verifiedURL ?? "inline file data URL", verifiedURL,
+      })
       signal?.throwIfAborted()
       const payload = prepared.bytes.toString("base64")
       const value = field === "data" ? payload : `data:${prepared.mime};base64,${payload}`
@@ -477,24 +479,24 @@ export namespace ProviderTransform {
       const value = record[field]
       if (typeof value === "string" && value.startsWith("data:")) {
         const bytes = decodeDataUrlBase64Bytes(value, `ProviderTransform file.${field} ${inline}`)
-        return materialize(field, bytes, inline)
+        return materialize(field, bytes)
       }
     }
     for (const field of ["data", "url"] as const) {
       const value = record[field]
       if (typeof value !== "string" || !value) continue
       if (AttachmentStore.nameFromUrl(value)) {
-        const { bytes } = await AttachmentStore.readVerifiedReference({
+        const { reference, bytes } = await AttachmentStore.readVerifiedReference({
           projectID: ProjectInstanceContext.use().project.id,
           url: value,
           mime,
           signal,
         })
-        return materialize(field, bytes, value)
+        return materialize(field, bytes, reference.url)
       }
       if (field === "data" && !/^https?:\/\//i.test(value)) {
         const bytes = decodeRawBase64Payload(value, `ProviderTransform file.data ${inline}`)
-        return materialize(field, bytes, inline)
+        return materialize(field, bytes)
       }
     }
     return { part }

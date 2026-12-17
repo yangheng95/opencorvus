@@ -1127,18 +1127,16 @@ export namespace Message {
   }
 
   type PreparedImages = Awaited<ReturnType<typeof prepareModelToolImage>>
-  const preparedToolImages = createPreparedImageCache<PreparedImages>(
-    "tool",
-    (images) => images.reduce((sum, image) => sum + image.bytes.length, 0),
-  )
 
   async function prepareToolImage(attachment: ResolvedToolResultAttachment): Promise<PreparedImages> {
     // resolveToolResultAttachment verifies the original on every replay before
     // reaching this point. The canonical URL includes both project and digest.
-    const input = { mime: attachment.mime, bytes: attachment.bytes, source: attachment.filename ?? attachment.safeReference }
-    if (!attachmentNameFromUrl(attachment.safeReference)) return prepareModelToolImage(input)
-    const key = JSON.stringify([attachment.safeReference, attachment.mime])
-    return preparedToolImages(key, () => prepareModelToolImage({ ...input, source: attachment.safeReference }))
+    return prepareModelToolImage({
+      mime: attachment.mime,
+      bytes: attachment.bytes,
+      source: attachment.filename ?? attachment.safeReference,
+      verifiedURL: attachmentNameFromUrl(attachment.safeReference) ? attachment.safeReference : undefined,
+    })
   }
 
   function unwrapToolModelOutputArgs(args: unknown): unknown {
@@ -1372,7 +1370,7 @@ export namespace Message {
         )
       }
       const { AttachmentStore } = await import("@/storage/attachment-store")
-      const { bytes } = await AttachmentStore.readVerifiedReference({
+      const { reference, bytes } = await AttachmentStore.readVerifiedReference({
         projectID: ProjectInstanceContext.use().project.id,
         url: part.url,
         mime: part.mime,
@@ -1383,6 +1381,7 @@ export namespace Message {
         mime: part.mime,
         bytes,
         source: part.filename ?? part.url,
+        verifiedURL: reference.url,
       })
       signal?.throwIfAborted()
       const mime = baseMediaType(prepared.mime)

@@ -2,6 +2,7 @@ import z from "zod"
 import { mediaInputModality } from "@opencorvus-ai/util/mime"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { requireRuntimePackage } from "@/runtime/package-require"
+import { createPreparedImageCache } from "@/util/prepared-image-cache"
 import {
   MAX_MODEL_IMAGE_INPUT_DIMENSION,
   MODEL_IMAGE_INPUT_COMPRESSION_WARNING_RATIO,
@@ -121,6 +122,8 @@ interface ModelImageInput {
   mime: string
   bytes: Buffer
   source: string
+  /** Canonical project URL from verification of these exact bytes in this request. */
+  verifiedURL?: string
   maxDimension?: number
   maxPixels?: number
 }
@@ -157,35 +160,75 @@ function longImageRegions(dimensions: ImageDimensions, scale: number): ImageRegi
   })
 }
 
+// Single views and panel sets compete for the same retained byte budget.
+// Never keep a caller's label or the intermediate decoded raster here.
+const preparedImages = createPreparedImageCache<Awaited<ReturnType<typeof encodeImageParts>>>(
+  "tool",
+  ({ parts }) => parts.reduce((sum, part) => sum + part.bytes.length, 0),
+)
+
 async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): Promise<PreparedModelImageInput[]> {
   if (mediaInputModality(input.mime) !== "image") {
     return [{ mime: input.mime, bytes: input.bytes }]
   }
 
+  const maxDimension = input.maxDimension ?? MAX_MODEL_IMAGE_INPUT_DIMENSION
+  const maxPixels = input.maxPixels ?? MODEL_IMAGE_INPUT_PIXEL_BUDGET
+  const encode = () => encodeImageParts(input, allowPanels, { maxDimension, maxPixels })
+  const work = input.verifiedURL
+    ? preparedImages(JSON.stringify([input.verifiedURL, input.mime, allowPanels, maxDimension, maxPixels]), encode)
+    : encode()
+  const { parts, dimensions, converted, views } = await work.catch((error: unknown) => {
+    if (error instanceof ModelImagePreparationError) {
+      throw new ModelImagePreparationError(input.source, input.mime, error.cause)
+    }
+    throw error
+  })
+  const first = parts[0]!
+  const { crop, resize } = first
+  const width = crop?.originalWidth ?? dimensions.width
+  const height = crop?.originalHeight ?? dimensions.height
+  const notes: string[] = []
+  if (allowPanels) {
+    notes.push(`upright ${width}x${height} px`)
+    if (converted) notes.push(`converted from ${input.mime} to ${first.mime}`)
+    if (parts.length > 1) {
+      const direction = dimensions.height > dimensions.width ? "top to bottom" : "left to right"
+      notes.push(`${parts.length} overlapping panels, ${direction}`)
+    }
+  } else if (converted) {
+    notes.push(`[model-image-input] Converted ${input.source} from ${input.mime} to image/png ` +
+      `(${width}x${height}) for provider input. Original attachment remains unchanged.`)
+  }
+  if (views.length) {
+    const mapping = `upright bounds (zero-based) -> sent WxH: ${views.join(" | ")}`
+    notes.push(crop && !allowPanels
+      ? `[model-image-input] Cropped blank margins for ${input.source}; upright ${width}x${height} px; ${mapping}`
+      : mapping)
+  } else if (resize) {
+    notes.push(allowPanels
+      ? `sent ${resize.width}x${resize.height}`
+      : `[model-image-input] Resized ${input.source} for model input: ${resize.inputWidth}x${resize.inputHeight} to ${resize.width}x${resize.height} (${resize.scale.toFixed(4)}x scale, max ${resize.maxDimension}px, pixel budget ${resize.maxPixels}). Original attachment remains unchanged.`)
+  }
+  if (!notes.length) return parts
+  return [{ ...first, note: notes.join(allowPanels ? "; " : "\n") }, ...parts.slice(1)]
+}
+
+async function encodeImageParts(
+  input: ModelImageInput,
+  allowPanels: boolean,
+  limits: { maxDimension: number; maxPixels: number },
+) {
   // Only codec failures belong to one attachment. Storage integrity, request
   // limits and programming errors outside the decoder retain their contracts.
   const normalized = await decodeModelImage(input).catch((cause) => {
-    throw new ModelImagePreparationError(input.source, input.mime, cause)
+    throw new ModelImagePreparationError(input.verifiedURL ?? input.source, input.mime, cause)
   })
   const { bytes, dimensions, crop } = normalized
-  const maxDimension = input.maxDimension ?? MAX_MODEL_IMAGE_INPUT_DIMENSION
-  const maxPixels = input.maxPixels ?? MODEL_IMAGE_INPUT_PIXEL_BUDGET
-  const limits = { maxDimension, maxPixels }
   const regions = allowPanels
     ? longImageRegions(dimensions, modelImageInputTargetDimensions({ ...dimensions, ...limits }).scale)
     : []
-  const notes: string[] = []
-  // Tool pixels can be reused under different filenames. Describe their
-  // geometry once, leaving labels and result positions to the caller.
   const views: string[] = []
-  if (allowPanels) {
-    notes.push(`upright ${crop?.originalWidth ?? dimensions.width}x${crop?.originalHeight ?? dimensions.height} px`)
-    if (normalized.note) notes.push(`converted from ${input.mime} to ${normalized.mime}`)
-    if (regions.length) {
-      const direction = dimensions.height > dimensions.width ? "top to bottom" : "left to right"
-      notes.push(`${regions.length} overlapping panels, ${direction}`)
-    }
-  } else if (normalized.note) notes.push(normalized.note)
   const parts: PreparedModelImageInput[] = []
   // Process one region at a time so a long document doesn't multiply peak decoder memory.
   for (const region of regions.length ? regions : [undefined]) {
@@ -195,19 +238,13 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
     })
     const output = resized?.bytes ?? bytes
     const resize = resized?.resize
-    assertModelImageInputWithinLimits({ mime: normalized.mime, bytes: output, source: input.source, ...limits }, crop)
+    assertModelImageInputWithinLimits({ mime: normalized.mime, bytes: output, source: input.verifiedURL ?? input.source, ...limits }, crop)
     const sent = resized?.dimensions ?? dimensions
     if (crop || region) {
       const x = (region?.left ?? 0) - (crop?.trimOffsetLeft ?? 0)
       const y = (region?.top ?? 0) - (crop?.trimOffsetTop ?? 0)
       const { width, height } = region ?? dimensions
       views.push(`x[${x},${x + width}) y[${y},${y + height}) -> ${sent.width}x${sent.height}`)
-    } else if (allowPanels && resize) {
-      notes.push(`sent ${sent.width}x${sent.height}`)
-    } else if (resize) {
-      notes.push(
-        `[model-image-input] Resized ${input.source} for model input: ${resize.inputWidth}x${resize.inputHeight} to ${resize.width}x${resize.height} (${resize.scale.toFixed(4)}x scale, max ${resize.maxDimension}px, pixel budget ${resize.maxPixels}). Original attachment remains unchanged.`,
-      )
     }
     parts.push({
       mime: normalized.mime,
@@ -217,14 +254,7 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
       ...(resize ? { resize } : {}),
     })
   }
-  if (views.length) {
-    const mapping = `upright bounds (zero-based) -> sent WxH: ${views.join(" | ")}`
-    notes.push(crop && !allowPanels
-      ? `[model-image-input] Cropped blank margins for ${input.source}; upright ${crop.originalWidth}x${crop.originalHeight} px; ${mapping}`
-      : mapping)
-  }
-  if (notes.length) parts[0]!.note = notes.join(allowPanels ? "; " : "\n")
-  return parts
+  return { parts, dimensions, views, converted: normalized.converted }
 }
 
 export class ModelImagePreparationError extends Error {
@@ -252,12 +282,12 @@ function contentTouchesAllEdges(data: Buffer, info: { width: number; height: num
     occupied(0, height, stride) && occupied(stride - channels, height, stride)
 }
 
-async function decodeModelImage(input: ModelImageInput): Promise<PreparedModelImageInput & { dimensions: ImageDimensions }> {
+async function decodeModelImage(input: ModelImageInput) {
   const pipeline = sharp(input.bytes, { failOn: "error", pages: 1 })
   const metadata = await pipeline.metadata()
   const original = metadata.format
   const supported = original === "jpeg" || original === "png" || original === "webp"
-  const format = supported ? original : "png"
+  const format: ImageDimensions["format"] = supported ? original : "png"
   const mime = `image/${format}`
   const orient = metadata.orientation !== undefined && metadata.orientation > 1 && metadata.orientation <= 8
   const { width, height } = metadata.autoOrient
@@ -267,7 +297,7 @@ async function decodeModelImage(input: ModelImageInput): Promise<PreparedModelIm
       metadata.space === "srgb" && metadata.depth === "uchar" && !metadata.hasProfile) {
     const { data, info } = await pipeline.clone().raw().toBuffer({ resolveWithObject: true })
     if (width < 3 || height < 3 || contentTouchesAllEdges(data, info)) {
-      return { mime, bytes: input.bytes, dimensions: { format, width, height } }
+      return { mime, bytes: input.bytes, dimensions: { format, width, height }, converted: false, crop: undefined }
     }
   }
   if (orient) pipeline.autoOrient()
@@ -275,15 +305,7 @@ async function decodeModelImage(input: ModelImageInput): Promise<PreparedModelIm
   if (width >= 3 && height >= 3) pipeline.trim({ background: "white", threshold: 0, lineArt: true })
   const { data, info } = await pipeline.toFormat(format).toBuffer({ resolveWithObject: true })
   const cropped = info.width !== width || info.height !== height
-  const result: PreparedModelImageInput & { dimensions: ImageDimensions } = {
-    mime,
-    bytes: supported && !orient && !cropped ? input.bytes : data,
-    dimensions: { format, width: info.width, height: info.height },
-  }
-  if (!supported) {
-    result.note = `[model-image-input] Converted ${input.source} from ${input.mime} to image/png ` +
-      `(${width}x${height}) for provider input. Original attachment remains unchanged.`
-  }
+  let crop: ModelImageBlankMarginCrop | undefined
   if (cropped) {
     // Sharp trims in stored pixel coordinates before applying EXIF. Swap
     // axes first, then reflect each interval about the upright image edge.
@@ -291,7 +313,7 @@ async function decodeModelImage(input: ModelImageInput): Promise<PreparedModelIm
     const swap = orientation >= 5 && orientation <= 8
     const x = (swap ? info.trimOffsetTop : info.trimOffsetLeft) ?? 0
     const y = (swap ? info.trimOffsetLeft : info.trimOffsetTop) ?? 0
-    result.crop = {
+    crop = {
       originalWidth: width,
       originalHeight: height,
       width: info.width,
@@ -300,7 +322,11 @@ async function decodeModelImage(input: ModelImageInput): Promise<PreparedModelIm
       trimOffsetTop: [3, 4, 7, 8].includes(orientation) ? info.height - height - y : y,
     }
   }
-  return result
+  return {
+    mime, crop, converted: !supported,
+    bytes: supported && !orient && !cropped ? input.bytes : data,
+    dimensions: { format, width: info.width, height: info.height },
+  }
 }
 
 async function resizeForModelInputLimits(input: {
