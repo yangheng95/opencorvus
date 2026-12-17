@@ -171,6 +171,16 @@ export const WriteTool = Tool.define("write", {
         formatting = formattingFeedback(filepath, params.content, contentNew)
         textChange = toolFileDiff(filepath, contentOld, contentNew, exists ? "modified" : "added")
       }
+      // The bytes have committed. Preserve their comparison even if a later
+      // notification, diagnostic or post-tool hook fails.
+      const metadata = {
+        filepath,
+        exists,
+        ...(attachment ? { source: attachment, bytes: attachment.size } : {}),
+        ...(previousSource ? { previousSource } : {}),
+        ...textChange,
+      }
+      ctx.metadata({ metadata })
       await publishFileChanges(processAuthority, [{ file: filepath, event: exists ? "change" : "add" }])
       FileTime.read(ctx.sessionID, filepath, committedBytes, ctx.messageID)
       const checkpointWarning = await FileCheckpoints.recordCommitted({
@@ -186,7 +196,7 @@ export const WriteTool = Tool.define("write", {
           },
         ],
       })
-      return { exists, attachment, previousSource, textChange, formatting, finalContentForLsp, checkpointWarning }
+      return { metadata, formatting, finalContentForLsp, checkpointWarning }
     }, ctx.abort)
 
     const lspDiagnostics =
@@ -201,15 +211,9 @@ export const WriteTool = Tool.define("write", {
 
     return {
       title: path.relative(Instance.worktree, filepath),
-      metadata: {
-        filepath,
-        exists: written.exists,
-        ...(written.attachment ? { source: written.attachment, bytes: written.attachment.size } : {}),
-        ...(written.previousSource ? { previousSource: written.previousSource } : {}),
-        ...written.textChange,
-      },
+      metadata: written.metadata,
       output: [
-        written.attachment ? "Wrote attachment file successfully." : "Wrote file successfully.",
+        written.metadata.source ? "Wrote attachment file successfully." : "Wrote file successfully.",
         written.checkpointWarning,
         lspDiagnostics,
         written.formatting,

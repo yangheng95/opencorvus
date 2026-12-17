@@ -858,6 +858,9 @@ the recorded operation, media type and locator without reopening the file.
 An ordinary binary snapshot alone does not establish a raster observation.
 Attachment writes use the same verified receipt shape as Review. Creations
 contribute the `after` reference. Replacements contribute `before` then `after`.
+When a direct write fails after committing a file, the terminal `source`
+field takes precedence. If absent, the latest whole progress record supplies
+the attachment receipt for history and retention.
 Script writes retain their original comparison index, including intervening text
 edits. A failed or cancelled script can have committed writes. Its explicit
 terminal `files` field takes precedence. When absent, the latest whole progress

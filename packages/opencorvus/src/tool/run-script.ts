@@ -522,9 +522,10 @@ export const RunScriptTool = Tool.define("run_script", {
     deadline.signal.removeEventListener("abort", onAbort)
     await Promise.allSettled([...pendingHostRpcs])
     const files = edits.flat()
-    if (files.length && (workerError || exitCode !== 0 || (outcome?.kind !== "json" && outcome?.kind !== "empty"))) {
-      // Failed tools keep the last committed progress. Publish one aggregate
-      // after pending calls settle, without copying every prior edit per call.
+    if (files.length && !isDeepStrictEqual(nestedProgress.metadata?.files, files)) {
+      // The outer post-tool hook can fail even after the worker succeeds.
+      // Keep a complete native patch receipt, including its diff, when it
+      // already covers all writes. Otherwise publish the ordered aggregate.
       nestedProgress = { metadata: { files } }
       commitProgress()
     }
