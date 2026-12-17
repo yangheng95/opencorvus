@@ -1150,7 +1150,8 @@ export namespace Session {
 
   export async function prepareNext(input: PrepareNextInput) {
     if (input.parentID) {
-      const lineage = await lineageInProject({ sessionID: input.parentID, projectID: Instance.project.id })
+      const sessionID = input.parentID
+      const lineage = Database.transaction(db => lineageInProjectInTransaction(db, { sessionID, projectID: Instance.project.id }))
       const { SessionPromptState } = await import("./prompt/state")
       SessionPromptState.assertSessionCreationAllowed(lineage.map((session) => session.id))
     }
@@ -1193,16 +1194,19 @@ export namespace Session {
     projectID: z.string().min(1),
   })
 
-  async function lineageInProject({ sessionID, projectID }: z.output<typeof SessionProjectInput>): Promise<Info[]> {
+  export function lineageInProjectInTransaction(
+    db: Database.TxOrDb,
+    { sessionID, projectID }: z.output<typeof SessionProjectInput>,
+  ): Info[] {
     const lineage: Info[] = []
-    let current = await getInProject({ sessionID, projectID })
+    let current = readLiveInTransaction(db, { sessionID, projectID })
     for (let hops = 0; ; hops++) {
       lineage.push(current)
       if (!current.parentID) return lineage
       if (hops >= 63) {
         throw new Error(`Session parent chain for ${sessionID} exceeds 64 hops`)
       }
-      current = await getInProject({ sessionID: current.parentID, projectID })
+      current = readLiveInTransaction(db, { sessionID: current.parentID, projectID })
     }
   }
 
@@ -1221,9 +1225,9 @@ export namespace Session {
     Database.use((db) => readLiveInTransaction(db, input)),
   )
 
-  export const assertLineageInProject = fn(SessionProjectInput, async ({ sessionID, projectID }) => {
-    return (await lineageInProject({ sessionID, projectID }))[0]
-  })
+  export const assertLineageInProject = fn(SessionProjectInput, async (input) =>
+    Database.transaction(db => lineageInProjectInTransaction(db, input)[0]),
+  )
 
   export const get = fn(Identifier.schema("session"), async (sessionID) =>
     Database.use((db) => readLiveInTransaction(db, { sessionID })),

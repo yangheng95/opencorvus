@@ -865,6 +865,72 @@ function beginAssistantWithDelayAdmission(assistant: Message.Assistant) {
 }
 
 describe("Session one-shot delay admission", () => {
+  test("an ordinary admission immediately after wait registration consumes that delay before restart", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const root = await Session.create({ kind: "root", title: "Wait owner" })
+        const session = await Session.create({ kind: "assistant", parentID: root.id, title: "Pending wait" })
+        const occurrence = await persistedToolOccurrence({
+          sessionID: session.id, tool: "wait", toolInput: { duration_ms: 60_000, reason: "External review" },
+        })
+        const next = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "user", agent: "primary",
+          model: { providerID: "test", modelID: "session-delay" }, pendingDelivery: true, time: { created: Date.now() },
+        })
+        const assistant = assistantAccepting(session.id, next.id, Date.now() + 5)
+        const request = {
+          name: "session wait", sessionId: session.id, projectId: Instance.project.id,
+          durationMs: 60_000, prompt: "External review", occurrence,
+        }
+        // Start acceptance without waiting for the tool's response to be delivered.
+        const registration = createDelayedSessionWake(request)
+        await beginAssistantWithDelayAdmission(assistant)
+        const delay = await registration
+        Database.close()
+        const settled = Database.use(db => db.select({
+          disposition: AutomationDelaySettlementTable.disposition,
+          assistantID: AutomationDelaySettlementTable.assistant_message_id,
+          inputs: AutomationDelaySettlementTable.accepted_input_message_ids,
+          revision: AutomationDefinitionTombstoneTable.revision,
+        }).from(AutomationDelaySettlementTable)
+          .innerJoin(AutomationDefinitionTombstoneTable,
+            eq(AutomationDefinitionTombstoneTable.definition_id, AutomationDelaySettlementTable.definition_id))
+          .where(eq(AutomationDelaySettlementTable.definition_id, delay.id)).get())
+        expect(settled).toEqual({ disposition: "input_accepted", assistantID: assistant.id, inputs: [next.id], revision: 2 })
+        expect(await createDelayedSessionWake(request)).toEqual(delay)
+      },
+    })
+  }, 30_000)
+
+  test("a Session delay binds its request and replay to the same Session and Project", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "root", title: "Waiting Session" })
+        const other = await Session.create({ kind: "root", title: "Unrelated Session" })
+        const occurrence = await persistedToolOccurrence({
+          sessionID: session.id, tool: "wait", toolInput: { duration_ms: 60_000, reason: "External review" },
+        })
+        const request = {
+          name: "session wait", projectId: Instance.project.id, sessionId: session.id, durationMs: 60_000,
+          prompt: "External review", occurrence,
+        }
+        const delay = await createDelayedSessionWake(request)
+        await expect(createDelayedSessionWake({ ...request, projectId: Identifier.ascending("project") }))
+          .rejects.toBeInstanceOf(ScheduledToolOccurrenceConflictError)
+        const second = await persistedToolOccurrence({
+          sessionID: session.id, tool: "wait", toolInput: { duration_ms: 60_000, reason: "Another review" },
+        })
+        await expect(createDelayedSessionWake({ ...request, sessionId: other.id, occurrence: second }))
+          .rejects.toBeInstanceOf(ScheduledToolOccurrenceConflictError)
+        expect(await createDelayedSessionWake(request)).toEqual(delay)
+      },
+    })
+  }, 30_000)
+
   test("ordinary input supersedes an expired production delay reservation before wake dispatch", async () => {
     await using project = await memoryProject()
     await Instance.provide({

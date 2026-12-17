@@ -32,32 +32,16 @@ function assertDuration(durationMs: number, now: number): number {
   return nextRun
 }
 
-function assertMatchingWaitOccurrence(
-  existing: typeof AutomationTable.$inferSelect,
-  expected: { id: string; sessionId: string; digest: string; occurrence: Omit<ScheduledToolOccurrence, "toolName"> },
-) {
-  if (
-    existing.id !== expected.id ||
-    existing.session_id !== expected.sessionId ||
-    existing.tool_input_digest !== expected.digest ||
-    existing.kind !== "delay"
-  ) {
-    throw scheduledToolOccurrenceConflict({ ...expected.occurrence, toolName: "wait" }, "changed its Session wait input")
-  }
-}
-
-async function assertSessionInProject(input: { sessionId?: string; projectId: string }) {
-  const sessionId = input.sessionId
-  if (!sessionId) return
-  await Session.assertLineageInProject({ sessionID: sessionId, projectID: input.projectId })
-}
-
 export async function createDelayedSessionWake(input: CreateDelayedSessionWakeInput): Promise<{
   id: string
   name: string
   nextRun: number
 }> {
-  assertDuration(input.durationMs, Date.now())
+  const nextRun = assertDuration(input.durationMs, Date.now())
+  const occurrence = { ...input.occurrence, toolName: "wait" as const }
+  if (occurrence.sessionID !== input.sessionId) {
+    throw scheduledToolOccurrenceConflict(occurrence, "targets a different Session")
+  }
   const id = Identifier.deterministic("automation", `session-wait-v1\0${input.occurrence.toolPartID}`)
   const digest = scheduledToolInputDigest("wait", {
     sessionID: input.sessionId,
@@ -65,28 +49,23 @@ export async function createDelayedSessionWake(input: CreateDelayedSessionWakeIn
     prompt: input.prompt,
     surface: input.surface ?? null,
   })
-  const replay = Database.immediateTransaction((db) => {
-    assertScheduledToolOccurrenceInTransaction(db, { ...input.occurrence, toolName: "wait" })
-    const existing = db
-      .select()
-      .from(AutomationTable)
-      .where(eq(AutomationTable.tool_part_id, input.occurrence.toolPartID))
-      .get()
-    if (!existing) return undefined
-    assertMatchingWaitOccurrence(existing, { id, sessionId: input.sessionId, digest, occurrence: input.occurrence })
-    return existing
-  })
-  if (replay) return { id, name: replay.name, nextRun: replay.due_at! }
-  await assertSessionInProject({ sessionId: input.sessionId, projectId: input.projectId })
-  const nextRun = assertDuration(input.durationMs, Date.now())
   const row = Database.immediateTransaction((db) => {
-    assertScheduledToolOccurrenceInTransaction(db, { ...input.occurrence, toolName: "wait" })
-    const existing = db.select().from(AutomationTable).where(eq(AutomationTable.tool_part_id, input.occurrence.toolPartID)).get()
+    assertScheduledToolOccurrenceInTransaction(db, occurrence)
+    const existing = db.select().from(AutomationTable).where(eq(AutomationTable.tool_part_id, occurrence.toolPartID)).get()
     if (existing) {
-      assertMatchingWaitOccurrence(existing, { id, sessionId: input.sessionId, digest, occurrence: input.occurrence })
+      if (
+        existing.id !== id ||
+        existing.project_id !== input.projectId ||
+        existing.session_id !== input.sessionId ||
+        existing.tool_input_digest !== digest ||
+        existing.kind !== "delay"
+      ) {
+        throw scheduledToolOccurrenceConflict(occurrence, "changed its Session wait input")
+      }
       return existing
     }
-    db
+    Session.lineageInProjectInTransaction(db, { sessionID: input.sessionId, projectID: input.projectId })
+    const inserted = db
       .insert(AutomationTable)
       .values({
         id,
@@ -103,8 +82,8 @@ export async function createDelayedSessionWake(input: CreateDelayedSessionWakeIn
         tool_part_id: input.occurrence.toolPartID,
         tool_input_digest: digest,
       })
-      .run()
-    const inserted = db.select().from(AutomationTable).where(eq(AutomationTable.id, id)).get()!
+      .returning()
+      .get()
     ensureScheduledAutomationFireFrontierInTransaction(db, inserted, inserted.due_at!, inserted.time_created)
     return inserted
   })

@@ -1642,3 +1642,19 @@
 - 修正中止契约后原失败用例 1 项 6 断言通过，再合跑真实流式等待和插件 2 项 10 断言通过，结合 qU51fr 中通过的 24 项，全文件 25 项均已有运行通过证据。覆盖模型收到 wait 工具、写入真实登记、重开后按工具请求取回同一编号和期限、持久完成回复、成员交接、工作流来源、终止与重放。替换手工流、重复构造和错误异常参数，测试净减 123 行。正文与工具字段检查使用真实返回，未更改角色授权。文档、架构索引、路由与差异检查通过。
 
 - tool-result-control-protocol.test.ts 最终版项目编译器复测零诊断。第 131 轮前记录的 37 处诊断已全部消除。
+
+## 第 133 轮　2026-12-18　独立会话等待登记与下一次输入准入
+
+### Recall
+
+- 继续用户的 OpenCorvus 后端故障修复要求，由第 130 轮任务等待反向竞态和第 132 轮生产 Session 等待登记延伸。已读 02-data、task-control-plane、8 月 22 日自动化追查、8 月 30 日调度记录、12 月 11 日期限保护、delayed-wake-schedule、tool-occurrence、session/index、loop、session-delay-admission、automation-projection、automation-fire-frontier、ddl、调用和测试。全仓检索 createDelayedSessionWake、assertSessionInProject、assertLineageInProject、lineageInProject、readLiveInTransaction、assertScheduledToolOccurrenceInTransaction 及相关历史。无委托。
+- Session 延迟先开写事务确认请求和既有登记，放锁后逐层异步检查归属，再次开写事务复查同一请求并登记。真实主循环 beginAssistantReplyWithCommit 在 upsertMessageRow 同步事务接收用户输入并立即结算已登记延迟。如果已进入登记、尚未等待其返回时用户输入被接受，原实现可能在接收后插入一条遗漏结算的等待。重放匹配也未比对项目，首次登记要求存在真实工具请求但未比对目标会话与工具请求的会话。已有流程依赖上游总按相同顺序调用，无法约束并发和误投。
+- 横查显式用户、调度器到期、Session 重试、重启、Mission 会话与 Task 编排器、并发写和跨项目路径。Task 等待使用自身输入序号和激活，新改动限独立 Session 的单次等待。既有提交的精确重放返回原编号和期限，普通输入接收事务继续负责结算、墓碑和到期竞争。保留 Session 祖先同项目、删除、深度和目标身份约束。周期、事件和手动任务各有独立登记契约。恢复的调用编号及项目归属另轮检查。对生产中已发生次数暂无证据。
+- 用正式隔离库刻意交错登记和新输入准入，重开核对真实结算编号、输入批次及墓碑，另验不同会话和项目的请求冲突。若复现，用同一写事务读活跃谱系、验证请求、登记和创建到期事实，删除第二次登记预检和插入后回读。复用既有谱系实现，公共异步接口、表、已交付迁移、通用权限、提示和界面保持不变。保留旧版本到期和恢复、并发及项目隔离回归。
+- 工作区中的 session/index.ts 原有 beforeOrAt 变更属于另一路历史分页工作，不修改、不纳入提交。
+
+- UFkJwt 重开后接收 msg_g0Ve4mh5a00n1BX9ShCe 的输入 msg_g0Ve4mh5P00mI5lIRE3l 已交付，但延迟结算和墓碑联查为空，目标改为同项目另一会话也成功登记。换为独立 assistant 子会话复跑 4Zpqi6，输入 msg_g0Ve4mvbj00aSKkIi6v3 同样缺少结算，已有登记更换项目编号也返回成功。写入方与输入接受方均为原生产事务。保留输入接收是唯一结算来源，将等待首次登记的生命周期检查移入单一写事务。
+
+- 原 session/index.ts 的分页工作已独立提交至 964e721d9 并确认该路径干净，本轮仅改同库读取谱系的三个位置。正式 Session one-shot delay admission 8 项 26 断言通过，含真实新输入抢先接受、重开、请求错绑、跨项目重放、到期、并发、停止与容量。delayed-wake-schedule-duration 1 项 4 断言、server/passive-workspace-metadata 的异项目谱系错误 1 项 2 断言通过。控制文件与测试三文件零类型诊断，文档、架构、路由通过。
+
+- 持续目标的三级会话和跨项目计量 2 项 18 断言，实际流式、普通等待与排他协调 3 项 13 断言通过，合计 15 项 63 断言。复核新登记只在一个同步事务中完成，既有重放在生命周期检查之前核实原项目、会话和业务输入。未更改到期唤醒、停止与输入接受的原有优先级。差异检查通过，生产净减 17 行。
