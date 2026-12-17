@@ -971,6 +971,48 @@ function stageDispatchBinding(execution: DispatchAdapterExecutionContext) {
   }
 }
 
+const agentCoordinationResponseInputSchema = z
+  .object({
+    request_id: z.string().min(1).describe("Pending agent_coordination_request artifact id."),
+    decision: z
+      .enum(AGENT_COORDINATION_DECISIONS)
+      .describe(
+        "redispatch records the only continuation authority and is applied by an explicit call to the currently projected dispatch Tool, using its exact schema with turn.kind=continuation and the returned coordination action authority; cancel_worker aborts a real requesting worker Runtime; ask_user opens a real task interaction.",
+      ) as z.ZodType<AgentCoordinationDecision>,
+    message: z
+      .string()
+      .optional()
+      .describe("Visible incremental guidance for redispatch, or question text for ask_user when questions is omitted."),
+    questions: z
+      .array(
+        z.object({
+          question: z.string().min(1).describe("The complete question text to show the user."),
+          header: z.string().min(1).describe("Short label used as a chip/title."),
+          options: z
+            .array(
+              z.object({
+                value: z.string().min(1).describe("Stable machine-facing value returned when selected."),
+                label: z.string().min(1).describe("Display text."),
+                description: z.string().min(1).describe("Explanation of this choice."),
+              }),
+            )
+            .default([]),
+          multiple: z.boolean().optional(),
+          custom: z.boolean().optional(),
+        }),
+      )
+      .min(1)
+      .max(4)
+      .optional()
+      .describe(
+        "Concrete user questions for decision=ask_user. Omit to ask one free-text question from message or reason.",
+      ),
+    reason: z.string().min(1).describe("Why this is the correct scheduling decision."),
+  })
+  .strict()
+
+const INTERNAL_ONLY_TOOL_IDS = new Set<string>([...DispatchAdapterContractRegistry.ids, ...MANAGE_TASK_ACTION_NAMES])
+
 export function createOrchestratorTools(input: {
   taskID: string
   agentSessionID: string
@@ -988,51 +1030,10 @@ export function createOrchestratorTools(input: {
   /** Materialize one exact public scheduler leaf without constructing the rest of the surface. */
   exactToolID?: string
 }) {
-  const agentCoordinationResponseInputSchema = z
-    .object({
-      request_id: z.string().min(1).describe("Pending agent_coordination_request artifact id."),
-      decision: z
-        .enum(AGENT_COORDINATION_DECISIONS)
-        .describe(
-          "redispatch records the only continuation authority and is applied by an explicit call to the currently projected dispatch Tool, using its exact schema with turn.kind=continuation and the returned coordination action authority; cancel_worker aborts a real requesting worker Runtime; ask_user opens a real task interaction.",
-        ) as z.ZodType<AgentCoordinationDecision>,
-      message: z
-        .string()
-        .optional()
-        .describe("Visible incremental guidance for redispatch, or question text for ask_user when questions is omitted."),
-      questions: z
-        .array(
-          z.object({
-            question: z.string().min(1).describe("The complete question text to show the user."),
-            header: z.string().min(1).describe("Short label used as a chip/title."),
-            options: z
-              .array(
-                z.object({
-                  value: z.string().min(1).describe("Stable machine-facing value returned when selected."),
-                  label: z.string().min(1).describe("Display text."),
-                  description: z.string().min(1).describe("Explanation of this choice."),
-                }),
-              )
-              .default([]),
-            multiple: z.boolean().optional(),
-            custom: z.boolean().optional(),
-          }),
-        )
-        .min(1)
-        .max(4)
-        .optional()
-        .describe(
-          "Concrete user questions for decision=ask_user. Omit to ask one free-text question from message or reason.",
-        ),
-      reason: z.string().min(1).describe("Why this is the correct scheduling decision."),
-    })
-    .strict()
-
   if (!Array.isArray(input.dispatchAgents)) {
     throw new Error("createOrchestratorTools requires the exact turn-owned dynamic-agent projection.")
   }
   const { taskID } = input
-  const activeAcceptanceRepair = currentTaskAcceptanceRepair(taskID)
   const taskProjectDirectory = taskPrimaryProjectRoot(taskID, { activeProjectID: Instance.project.id })
 
   async function requireCurrentTaskRootSessionLineage(): Promise<TaskWithRootSession> {
@@ -2011,39 +2012,26 @@ export function createOrchestratorTools(input: {
     ),
   }
 
-  type InternalOrchestratorTools = {
-    [ToolID in keyof typeof toolFactories]: ReturnType<(typeof toolFactories)[ToolID]>
+  type InternalToolID = keyof typeof toolFactories
+  type InternalTool = ReturnType<(typeof toolFactories)[InternalToolID]>
+  const internalTools = new Map<InternalToolID, InternalTool>()
+  function internalTool(id: InternalToolID) {
+    const existing = internalTools.get(id)
+    if (existing) return existing
+    toolFactoryObserverForTest?.(id)
+    const tool = toolFactories[id]()
+    internalTools.set(id, tool)
+    return tool
   }
-  const materializedInternalTools = new Map<keyof typeof toolFactories, unknown>()
-  const tools = new Proxy({} as InternalOrchestratorTools, {
-    get(_target, property) {
-      if (typeof property !== "string" || !Object.hasOwn(toolFactories, property)) return undefined
-      const toolID = property as keyof typeof toolFactories
-      if (!materializedInternalTools.has(toolID)) {
-        toolFactoryObserverForTest?.(toolID)
-        materializedInternalTools.set(toolID, toolFactories[toolID]())
-      }
-      return materializedInternalTools.get(toolID)
-    },
-    has(_target, property) {
-      return typeof property === "string" && Object.hasOwn(toolFactories, property)
-    },
-    ownKeys() {
-      return Object.keys(toolFactories)
-    },
-    getOwnPropertyDescriptor(_target, property) {
-      if (typeof property !== "string" || !Object.hasOwn(toolFactories, property)) return undefined
-      return { configurable: true, enumerable: true }
-    },
-  })
 
   let dispatchAgentToolCache: ReturnType<typeof createDispatchAgentTool> | undefined
   const materializeDispatchAgentTool = () => {
     if (dispatchAgentToolCache) return dispatchAgentToolCache
+    const activeAcceptanceRepair = currentTaskAcceptanceRepair(taskID)
     const dispatchAgentTool = createDispatchAgentTool({
     taskID,
     projectedAgents: input.dispatchAgents,
-    adapterTool: id => tools[id],
+    adapterTool: internalTool,
     signal: input.signal,
     ...(activeAcceptanceRepair ? { acceptanceRepair: activeAcceptanceRepair } : {}),
     runDetached: (run) =>
@@ -2684,45 +2672,38 @@ export function createOrchestratorTools(input: {
     return dispatchAgentTool
   }
 
-  let manageTaskToolCache: ReturnType<typeof bindToolExecutionMode> | undefined
-  const materializeManageTaskTool = () => {
-    if (manageTaskToolCache) return manageTaskToolCache
-    manageTaskToolCache = bindToolExecutionMode(
+  const materializeManageTaskTool = () =>
+    bindToolExecutionMode(
       tool({
-      description:
-        "Delivery Slice goal-contract management tool. Use action to add, modify, or delete a Delivery Slice goal (`add_goal`, `modify_goal`, `delete_goal`), then provide action-specific fields. Goal mutations never create, retry, cancel, or complete workers, worktrees, or workflow nodes. " +
-        `Exact action fields: ${MANAGE_TASK_ACTION_NAMES.map(
-          (action) => `${action}(${MANAGE_TASK_ACTION_FIELDS[action].join(", ")})`,
-        ).join("; ")}. Do not copy non-null fields from another action. ` +
-        "When you have finished answering or reporting to the user with no further worker work needed, simply send your normal reply — there is no separate task completion tool.",
-      inputSchema: ManageTaskInputSchema,
-      execute: async (toolInput, options) => {
-        const { action, ...actionInput } = ManageTaskInputSchema.parse(toolInput)
-        const actionTool = (
-          tools as Record<string, { execute?: (args: unknown, options: unknown) => unknown }>
-        )[action]
-        if (typeof actionTool?.execute !== "function") {
-          throw new Error(`manage_task action ${action} is not backed by an internal scheduler tool`)
-        }
-        const result = await actionTool.execute(
-          actionInput,
-          optionsWithVisibleOrchestratorToolName(options, "manage_task"),
-        )
-        return result
-      },
+        description:
+          "Delivery Slice goal-contract management tool. Use action to add, modify, or delete a Delivery Slice goal (`add_goal`, `modify_goal`, `delete_goal`), then provide action-specific fields. Goal mutations never create, retry, cancel, or complete workers, worktrees, or workflow nodes. " +
+          `Exact action fields: ${MANAGE_TASK_ACTION_NAMES.map(
+            (action) => `${action}(${MANAGE_TASK_ACTION_FIELDS[action].join(", ")})`,
+          ).join("; ")}. Do not copy non-null fields from another action. ` +
+          "When you have finished answering or reporting to the user with no further worker work needed, simply send your normal reply — there is no separate task completion tool.",
+        inputSchema: ManageTaskInputSchema,
+        execute: async (toolInput, options) => {
+          const { action, ...actionInput } = ManageTaskInputSchema.parse(toolInput)
+          const actionTool = internalTool(action) as { execute?: (args: unknown, options: unknown) => unknown }
+          if (typeof actionTool?.execute !== "function") {
+            throw new Error(`manage_task action ${action} is not backed by an internal scheduler tool`)
+          }
+          return actionTool.execute(
+            actionInput,
+            optionsWithVisibleOrchestratorToolName(options, "manage_task"),
+          )
+        },
       }),
       "turn_control_exclusive",
     )
-    return manageTaskToolCache
-  }
 
-  const hiddenToolIDs = new Set<string>([...DispatchAdapterContractRegistry.ids, ...MANAGE_TASK_ACTION_NAMES])
+  function isPublicFactory(id: string): id is InternalToolID {
+    return Object.hasOwn(toolFactories, id) && !INTERNAL_ONLY_TOOL_IDS.has(id)
+  }
   const materializePublicTool = (toolID: string): unknown => {
     const goalToolID = CONTINUOUS_GOAL_TOOL_IDS.find((id) => id === toolID)
     if (goalToolID) return createContinuousGoalAiTool(goalToolID, { taskID, sessionID: input.agentSessionID })
-    if (Object.hasOwn(toolFactories, toolID) && !hiddenToolIDs.has(toolID)) {
-      return tools[toolID as keyof typeof tools]
-    }
+    if (isPublicFactory(toolID)) return internalTool(toolID)
     if (toolID === "dispatch_agent") return materializeDispatchAgentTool()
     if (toolID === "dispatch_agents") return createDispatchAgentsTool(materializeDispatchAgentTool())
     if (toolID === "manage_task") return materializeManageTaskTool()
@@ -2747,7 +2728,7 @@ export function createOrchestratorTools(input: {
     ? { [input.exactToolID]: materializePublicTool(input.exactToolID) }
     : {
         ...Object.fromEntries(CONTINUOUS_GOAL_TOOL_IDS.map((id) => [id, materializePublicTool(id)])),
-        ...tools,
+        ...Object.fromEntries(Object.keys(toolFactories).filter(isPublicFactory).map(id => [id, internalTool(id)])),
         ...createMulticaImportTools({ taskID: input.taskID, sessionID: input.agentSessionID }),
         expert_squad_author: materializePublicTool("expert_squad_author"),
         evolve_expert_squad_from_feedback: materializePublicTool("evolve_expert_squad_from_feedback"),
@@ -2794,9 +2775,6 @@ export function createOrchestratorTools(input: {
         }
       },
     })
-  }
-  for (const hidden of hiddenToolIDs) {
-    delete publicTools[hidden]
   }
 
   // A terminal conversation (a cancelled Task, or a coordination request that

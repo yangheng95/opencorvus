@@ -22,6 +22,8 @@
  * real assembled surface.
  */
 import { afterAll, expect, test } from "bun:test"
+import { ZodError } from "zod"
+import { recordEngineArtifact } from "../src/engine/artifact"
 import { ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS, TASK_OWNER_REGISTRY_TOOL_IDS } from "../src/agent/tool-pool-data"
 import { PlatformCapabilitySetRegistry } from "../src/agent/platform-capability-sets"
 import { createDecisionLog, DecisionLogTable } from "../src/decision-log"
@@ -33,7 +35,7 @@ import { dispatchAgentExecutionContract } from "../src/orchestrator/dispatch-age
 import { Instance } from "../src/project/instance"
 import { sendSchedulerMessage } from "../src/protocol/scheduler-message"
 import { Session } from "../src/session"
-import { Database } from "../src/storage/db"
+import { Database, NotFoundError } from "../src/storage/db"
 import {
   ToolTurnExecutionConflictError,
   ToolTurnExecutionCoordinator,
@@ -74,11 +76,11 @@ async function orchestratorToolSurface(
       .run()
   })
 
-  const { tools } = createOrchestratorTools({
+  const select = (toolID?: string) => createOrchestratorTools({
     taskID,
     agentSessionID: root.id,
     sendSchedulerMessage: schedulerMessageSender,
-    exactToolID,
+    exactToolID: toolID,
     dispatchAgents: [
       {
         identity: {
@@ -106,8 +108,8 @@ async function orchestratorToolSurface(
         packageToolDescriptions: {},
       },
     ],
-  })
-  return { taskID, root, tools: tools as Record<string, object> }
+  }).tools as Record<string, object>
+  return { taskID, root, select, tools: select(exactToolID) }
 }
 
 test("materializes only the exact scheduler Tool leaf selected by its runtime factory", async () => {
@@ -167,7 +169,13 @@ test("builds every scheduler-projectable built-in Tool an expert-squad manifest 
   await Instance.provide({
     directory: project.path,
     fn: async () => {
+      const factories: string[] = []
+      using observer = OrchestratorToolsTestHooks.replaceToolFactoryObserver(toolID => factories.push(toolID))
       const { tools } = await orchestratorToolSurface("Scheduler projectable tool surface", sendSchedulerMessage)
+      expect(factories.sort()).toEqual([
+        "build", "cancel_subagent", "question", "read_agent_message", "read_context",
+        "read_task_message", "respond_agent_coordination", "scheduler_message", "skill", "wait",
+      ])
       const built = new Set(Object.keys(tools))
       const registryOwned = ["capability_search", ...TASK_OWNER_REGISTRY_TOOL_IDS]
       const factoryOwned = [...new Set(ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS)].filter(
@@ -184,25 +192,32 @@ test("exposes delivery slice management actions on the public management Tool", 
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      const { tools } = await orchestratorToolSurface(
+      const factories: string[] = []
+      using observer = OrchestratorToolsTestHooks.replaceToolFactoryObserver(toolID => factories.push(toolID))
+      const { taskID, tools } = await orchestratorToolSurface(
         "Delivery slice management scope",
         sendSchedulerMessage,
         "manage_task",
       )
       const management = tools.manage_task as {
         inputSchema: { options: Array<{ shape: { action: { value: string } } }> }
+        execute(input: unknown, options: unknown): Promise<unknown>
       }
       expect(management.inputSchema.options.map((option) => option.shape.action.value)).toEqual([
         "add_goal",
         "modify_goal",
         "delete_goal",
       ])
+      await expect(management.execute({
+        action: "delete_goal", goalID: "goal_obsolete", reason: "Replaced by the current slice",
+      }, {})).rejects.toThrow(`Goal goal_obsolete is not a member of the current GoalGraph for Task ${taskID}`)
+      expect(factories).toEqual(["delete_goal"])
     },
   })
 })
 
 async function readDecisionPage(
-  surface: Awaited<ReturnType<typeof orchestratorToolSurface>>,
+  surface: { root: { id: string }; tools: Record<string, object> },
   input: unknown = { scope: "decisions" },
 ) {
   const tool = surface.tools.read_context as {
@@ -227,6 +242,27 @@ async function readDecisionPage(
     () => tool.execute(args, { toolCallId: toolCallID, messages: [] }),
   )
 }
+
+test("read_context reopens decisions independently of a malformed dispatch acceptance ledger", async () => {
+  await using project = await memoryProject("decision owner")
+  await using peer = await memoryProject("other owner")
+  const surface = await Instance.provide({ directory: project.path, fn: async () => {
+    const surface = await orchestratorToolSurface("Durable decision", sendSchedulerMessage, "read_context")
+    createDecisionLog(surface.taskID).append({ phase: "plan", key: "scope", value: "local", reason: "chosen" })
+    recordEngineArtifact({
+      taskID: surface.taskID, kind: "task_acceptance_ledger", label: "incomplete ledger", payload: { revision: 1 },
+    })
+    await Database.awaitEffectIdle(30_000)
+    Database.close()
+    for (const id of ["dispatch_agent", "dispatch_agents"]) expect(() => surface.select(id)).toThrow(ZodError)
+    const page = await readDecisionPage({ root: surface.root, tools: surface.select("read_context") })
+    expect(page.split("\n")[2]).toBe("- **scope**: local (chosen)")
+    return surface
+  } })
+  await Instance.provide({ directory: peer.path, fn: async () => {
+    expect(() => surface.select("read_context")).toThrow(NotFoundError)
+  } })
+})
 
 test("read_context pages the latest decisions and resumes inside a long entry after reopen", async () => {
   await using project = await memoryProject()
@@ -306,7 +342,7 @@ test("retains Core origin on exact Task readers and executes persisted context i
         )
         expect(nativeTaskToolBindingOf(tools[toolName])).toEqual({ taskID, sessionID: root.id, toolName, providerKind })
         if (toolName !== "read_context") continue
-        const result = await readDecisionPage({ taskID, root, tools })
+        const result = await readDecisionPage({ root, tools })
         expect(result).toBe("No context available yet.")
       }
     },
