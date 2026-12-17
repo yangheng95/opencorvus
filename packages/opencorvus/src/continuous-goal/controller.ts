@@ -71,14 +71,13 @@ export const TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS = 30_000
 export const TRANSIENT_API_ERROR_GOAL_RECOVERY_MAX_MS = 300_000
 export const MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES = 8
 
-function isRetryableTransientAssistantFailure(info: Message.Assistant | undefined): boolean {
-  return Boolean(
-    info &&
-      info.finish === "error" &&
-      info.error?.name === "APIError" &&
-      info.error.data.isRetryable === true,
-  )
-}
+// Read the same strict boolean on the latest reply and the limited streak.
+// Keep ordinary settlements in the result so they end a streak.
+const retryable = sql`(
+  json_extract(${MessageTable.data}, '$.finish') IS 'error'
+  AND json_extract(${MessageTable.data}, '$.error.name') IS 'APIError'
+  AND json_type(${MessageTable.data}, '$.error.data.isRetryable') IS 'true'
+)`.mapWith(Boolean)
 
 export function transientApiErrorGoalBackoffMs(consecutiveFailures: number): number {
   const exponent = Math.max(0, consecutiveFailures - 1)
@@ -101,7 +100,7 @@ function consecutiveRetryableAssistantFailures(sessionID: string, boundary: numb
   const input = alias(MessageTable, "goal_retry_input")
   const rows = Database.use((db) =>
     db
-      .select({ data: MessageTable.data, id: MessageTable.id, settledSeq: settlementSequence(sessionID) })
+      .select({ id: MessageTable.id, settledSeq: settlementSequence(sessionID), retryable })
       .from(MessageTable)
       .innerJoin(input, eq(input.id, sql`json_extract(${MessageTable.data}, '$.parentID')`))
       .where(
@@ -124,9 +123,7 @@ function consecutiveRetryableAssistantFailures(sessionID: string, boundary: numb
   let count = 0
   for (const row of rows) {
     if (row.settledSeq === null) throw new Error(`Missing assistant settlement for ${row.id} in Session ${sessionID}`)
-    if (row.settledSeq <= boundary) break
-    const parsed = Message.Assistant.parse({ ...row.data, id: row.id, sessionID })
-    if (!isRetryableTransientAssistantFailure(parsed)) break
+    if (row.settledSeq <= boundary || !row.retryable) break
     count += 1
   }
   return count
@@ -182,7 +179,7 @@ function idleGoalFrontier(scope: GoalScope, goal: ContinuousGoalView | undefined
   const user = latestGoalInput(owner.sessionID)
   if (!user) return "start"
   const assistant = Database.use(db => db.select({
-    id: MessageTable.id, data: MessageTable.data, settledSeq: settlementSequence(owner.sessionID),
+    id: MessageTable.id, data: MessageTable.data, settledSeq: settlementSequence(owner.sessionID), retryable,
   }).from(MessageTable)
     .where(and(
       eq(MessageTable.session_id, owner.sessionID),
@@ -192,7 +189,7 @@ function idleGoalFrontier(scope: GoalScope, goal: ContinuousGoalView | undefined
     .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
     .limit(1).get())
   const info = assistant && Message.Assistant.parse({ ...assistant.data, id: assistant.id, sessionID: owner.sessionID })
-  const retryableFailure = isRetryableTransientAssistantFailure(info)
+  const retryableFailure = assistant?.retryable
   if (info && ((info.finish === "stop" && !info.error) || retryableFailure)) {
     if (retryableFailure || supervised) {
       const boundary = goal ? goalReplyBoundary(owner.sessionID, goal.revision) : 0

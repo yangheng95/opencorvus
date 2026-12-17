@@ -1848,6 +1848,21 @@ describe("durable continuous goal contracts", () => {
         await appendFailedTurn(3, false)
         expect(await reconcileContinuousGoal(owner)).toBe("waiting")
 
+        const decodedErrors = (active: typeof goal, now: number) => {
+          const messages: string[] = []
+          const column = MessageTable.data
+          const decode = column.mapFromDriverValue.bind(column)
+          using read = spyOn(column, "mapFromDriverValue").mockImplementation(raw => {
+            const data = decode(raw)
+            if (data && typeof data === "object" && "error" in data) {
+              const error = Message.APIError.Schema.safeParse(data.error)
+              if (error.success) messages.push(error.data.data.message)
+            }
+            return data
+          })
+          goalContinuationFrontier(owner, active, { now })
+          return messages
+        }
         const failures: Array<Awaited<ReturnType<typeof appendFailedTurn>>> = []
         const eligible: string[] = []
         for (let i = 1; i <= MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES + 1; i++) {
@@ -1855,6 +1870,9 @@ describe("durable continuous goal contracts", () => {
           failures.push(turn)
           const id = goalContinuationFrontier(owner, goal, { now: turn.atTime + 600_000 })
           if (id) eligible.push(id)
+          if (i >= MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES) {
+            expect(decodedErrors(goal, turn.atTime + 600_000)).toEqual([`Cannot connect to API: ECONNRESET (#${10 + i})`])
+          }
         }
         expect({ secondReady, eligible }).toEqual({
           secondReady: { delay: 60_000, id: second.replyID },
@@ -1892,6 +1910,7 @@ describe("durable continuous goal contracts", () => {
         expect(goalContinuationFrontier(owner, resumed, { now: resumed.updatedAt + 10 })).toBe(latest.replyID)
         const next = await appendFailedTurn(100, true)
         expect(firstReady(next.atTime, resumed)).toEqual({ delay: 30_000, id: next.replyID })
+        expect(decodedErrors(resumed, next.atTime + 30_000)).toEqual(["Cannot connect to API: ECONNRESET (#100)"])
       },
     })
   })
