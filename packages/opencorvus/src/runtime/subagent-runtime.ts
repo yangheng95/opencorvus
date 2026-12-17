@@ -20,7 +20,7 @@ import {
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { MessageTable, PartTable, SessionTable, type SessionKind } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
-import { readSessionTerminalReceipt } from "@/session/terminal-receipt"
+import { readSessionFailures } from "@/session/terminal-receipt"
 import { SessionWakeHub } from "@/session/wake-hub"
 import { Database, NotFoundError, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { abortAfterAny, awaitWithAbort } from "@/util/abort"
@@ -917,7 +917,21 @@ export namespace SubagentRuntime {
         return row.inputID !== local.handle.inputMessageID
       })
 
-      const replyIDs = rows.flatMap((row) => row.replyID && !active.has(row.id) ? [row.replyID] : [])
+      // The step accepting the handoff can belong to a steering input. A late
+      // cancellation settles that exact reply even when its text is complete.
+      const replyOf = (row: typeof rows[number]) => row.reply as Omit<Message.Assistant, "id" | "sessionID"> | null
+      const executions = new Map<string, string>()
+      for (const row of rows) {
+        if (active.has(row.id) || !row.inputID) continue
+        executions.set(row.id, replyOf(row)?.parentID ?? row.inputID)
+      }
+      const failures = readSessionFailures(db, executions)
+      const replyIDs: string[] = []
+      for (const row of rows) {
+        const failure = failures.get(row.id)
+        if (failure && failure.finalMessageID !== (row.replyID ?? undefined)) failures.delete(row.id)
+        if (row.replyID && !active.has(row.id) && !failures.has(row.id)) replyIDs.push(row.replyID)
+      }
       const chunks = new Map<string, string[]>()
       if (replyIDs.length) {
         // Restrict the lookup by reply ID. A type predicate can scan every text part in the database.
@@ -942,7 +956,7 @@ export namespace SubagentRuntime {
       return rows.map((row): ManagedSubagentRunSnapshot => {
         const delegation = (row.metadata?.delegation ?? {}) as Record<string, unknown>
         const user = row.input as Omit<Message.User, "id" | "sessionID"> | null
-        const reply = row.reply as Omit<Message.Assistant, "id" | "sessionID"> | null
+        const reply = replyOf(row)
         const agent = reply?.agent ?? user?.agent ??
           (typeof delegation.parentAgent === "string" && delegation.parentAgent.trim() ? delegation.parentAgent : "coding")
         const model = reply
@@ -965,11 +979,11 @@ export namespace SubagentRuntime {
           ...(row.replyID && { finalMessageID: row.replyID }),
           endedAt: reply?.time.completed ?? Math.max(row.startedAt, row.updatedAt),
         }
+        const terminal = failures.get(row.id)
+        if (terminal) {
+          return { ...run, status: terminal.reason, error: terminal.error, endedAt: reply?.time.completed ?? terminal.emittedAt }
+        }
         if (!reply || !row.replyID) {
-          const terminal = row.inputID && readSessionTerminalReceipt(row.id, row.inputID)
-          if (terminal && (terminal.status.reason === "error" || terminal.status.reason === "aborted")) {
-            return { ...identity, status: terminal.status.reason, error: terminal.status.error, endedAt: terminal.event.time.emitted }
-          }
           return { ...run, status: "aborted", error: "Subagent run interrupted before completion" }
         }
         if (Message.AbortedError.isInstance(reply.error) || Message.ProcessExecutionInterruptedError.isInstance(reply.error)) {

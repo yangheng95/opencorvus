@@ -8,6 +8,8 @@ import { Session } from "../../src/session"
 import type { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
 import { ProtocolStore } from "../../src/protocol/store"
+import { SubagentRuntime } from "../../src/runtime/subagent-runtime"
+import { Database } from "../../src/storage/db"
 import {
   awaitTaskMessageProtocolBridgeIdle,
   ensureTaskMessageProtocolBridge,
@@ -106,6 +108,7 @@ describe("delegate_agent", () => {
     name: "UnknownError",
     data: { message: "AI_StreamProviderError: Our servers are currently overloaded. Please try again later." },
   } as const
+  const providerDetail = "[assistant] LLM error during work: UnknownError: " + providerError.data.message
   const failures: Array<{
     label: string
     text: string
@@ -122,7 +125,7 @@ describe("delegate_agent", () => {
       finish: "error",
       error: providerError,
       errorName: "AgentRunError",
-      detail: "[assistant] LLM error during work: UnknownError: " + providerError.data.message,
+      detail: providerDetail,
       reason: "error",
     },
     {
@@ -131,7 +134,7 @@ describe("delegate_agent", () => {
       finish: "error",
       error: providerError,
       errorName: "AgentRunError",
-      detail: "[assistant] LLM error during work: UnknownError: " + providerError.data.message,
+      detail: providerDetail,
       reason: "error",
     },
     {
@@ -182,14 +185,23 @@ describe("delegate_agent", () => {
   for (const failure of failures)
     test(`publishes the exact ${failure.label} before settling its occurrence`, async () => {
       await using tmp = await tmpdir({ git: true })
-      let childID = "",
+      let parentID = "",
+        childID = "",
         inputID = "",
         finalID = ""
+      const expected = () => ({
+        parentSessionID: parentID,
+        sessionID: childID,
+        finalMessageID: finalID,
+        status: failure.reason,
+        error: failure.detail,
+      })
       await Instance.provide({
         directory: tmp.path,
         fn: async () => {
           ensureTaskMessageProtocolBridge()
           const parent = await Session.create({ kind: "assistant", title: "Parent Work failure contract" })
+          parentID = parent.id
           const parentAbort = new AbortController()
           // This boundary returns real durable Message facts; it does not simulate a Provider qualification.
           respondToChild(async (input) => {
@@ -234,6 +246,7 @@ describe("delegate_agent", () => {
           expect(original.parts.filter((part) => part.type === "text").map((part) => part.text)).toEqual(
             failure.text ? [failure.text] : [],
           )
+          expect(SubagentRuntime.getManagedRun(parentID, childID)).toMatchObject(expected())
         },
       })
       await Instance.disposeAll()
@@ -246,6 +259,9 @@ describe("delegate_agent", () => {
             inputMessageID: inputID,
             status: { type: "terminal", reason: failure.reason, error: failure.detail, final_message_id: finalID },
           })
+          const wait = await SubagentRuntime.waitManagedRuns({ parentSessionID: parentID, sessionIDs: [childID], waitMs: 0 })
+          expect(wait).toMatchObject({ allSettled: true, timedOut: false, snapshots: [expected()] })
+          expect(SubagentRuntime.listManagedRuns(parentID)).toMatchObject([expected()])
         },
       })
     })
@@ -329,6 +345,36 @@ describe("delegate_agent", () => {
         outcome: scenario.failure ? "error" : "completed",
       })),
     )
+    await Instance.disposeAll()
+    await Instance.provide({
+      directory: first.path,
+      fn: async () => {
+        const parentID = parents[0]!.id
+        const failed = replies.get("call_failed")!
+        const success = replies.get("call_success")!
+        const read = (...ids: string[]) => Database.use(db => {
+          using reads = spyOn(db, "select")
+          const runs = SubagentRuntime.listManagedRuns(parentID, new Set(ids))
+          return { reads: reads.mock.calls.length, runs: new Map(runs.map(run => [run.sessionID, run])) }
+        })
+        const single = read(success.childID)
+        const batch = read(success.childID, failed.childID)
+        expect(single.reads).toBeGreaterThan(0)
+        expect(batch.reads).toBe(single.reads)
+        expect(batch.runs.get(success.childID)).toMatchObject({
+          status: "completed", finalMessageID: success.finalID, handoff: "Recorded evidence.",
+        })
+        expect(batch.runs.get(failed.childID)).toMatchObject({
+          status: "error", finalMessageID: failed.finalID, error: providerDetail,
+        })
+        const { info } = await MessageStore.get({ sessionID: failed.childID, messageID: failed.inputID })
+        if (info.role !== "user") throw new Error("Expected a delegated input")
+        const retry = await childReply(info, "Rechecked evidence.")
+        expect(SubagentRuntime.getManagedRun(parentID, failed.childID)).toMatchObject({
+          status: "completed", finalMessageID: retry.info.id, handoff: "Rechecked evidence.",
+        })
+      },
+    })
   })
 
   test("lets a standalone Work child execute conversation-owned file and process evidence", async () => {

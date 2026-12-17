@@ -425,9 +425,9 @@ export namespace ProtocolStore {
     })
   }
 
-  function readLatestSessionEvents(sessionID: string, type: string, inputs?: string[]) {
-    if (inputs?.length === 0) return []
-    return readEventWindow((db) => {
+  function latestSessionRows(sessionIDs: string[], type: string, inputs?: string[]) {
+    return (db: Database.TxOrDb) => {
+      if (!sessionIDs.length || inputs?.length === 0) return []
       const events = ProtocolEventTable
       const inputID = sql<string>`json_extract(${events.payload}, '$.inputMessageID')`
       const matches = and(eq(events.type, type), inputs && inArray(inputID, inputs))
@@ -439,13 +439,13 @@ export namespace ProtocolStore {
         db.select({ ...identity, seq: sql<number>`max(${events.seq})`.as("seq") }).from(events)
           .where(and(scope, matches))
           .groupBy(events.aggregate_type, events.aggregate_id, ...(batch ? [inputID] : []))
-      const session = and(eq(events.aggregate_type, "session"), eq(events.aggregate_id, sessionID))
+      const session = and(eq(events.aggregate_type, "session"), inArray(events.aggregate_id, sessionIDs))
       const direct = (batch
         ? grouped(session)
         : db.select({ ...identity, seq: events.seq }).from(events)
             .where(and(session, matches)).orderBy(desc(events.seq)).limit(1)
       ).as("direct")
-      const heads = db.select().from(direct).unionAll(grouped(eq(events.session_id, sessionID))).as("heads")
+      const heads = db.select().from(direct).unionAll(grouped(inArray(events.session_id, sessionIDs))).as("heads")
       const query = db.select({ event: events }).from(heads)
         .innerJoin(events, and(
           eq(events.aggregate_type, heads.aggregate_type),
@@ -456,19 +456,31 @@ export namespace ProtocolStore {
       if (!batch) return query.limit(1).all().map(({ event }) => event)
       const byInput = Map.groupBy(query.all(), ({ event }) => event.payload?.inputMessageID)
       return Array.from(byInput.values(), ([head]) => head!.event)
+    }
+  }
+
+  /** The caller already owns the session and input rows. Status needs no actor or timeline projection. */
+  export function latestExecutionStatusesInTransaction(db: Database.TxOrDb, inputs: ReadonlyMap<string, string>) {
+    const select = latestSessionRows([...inputs.keys()], "agent.execution.lifecycle", [...inputs.values()])
+    return select(db).map(row => {
+      const sessionID = executionSessionID(row)
+      if (inputs.get(sessionID) !== row.payload?.inputMessageID) {
+        throw new Error(`Lifecycle event ${row.id} does not match the requested input of session ${sessionID}`)
+      }
+      return { sessionID, status: row.payload?.status, emittedAt: row.emitted_at }
     })
   }
 
   export function latestSessionEvent(sessionID: string, type: string) {
-    return readLatestSessionEvents(sessionID, type).at(0)
+    return readEventWindow(latestSessionRows([sessionID], type)).at(0)
   }
 
   export function latestSessionOccurrenceEvent(sessionID: string, type: string, inputMessageID: string) {
-    return readLatestSessionEvents(sessionID, type, [inputMessageID]).at(0)
+    return readEventWindow(latestSessionRows([sessionID], type, [inputMessageID])).at(0)
   }
 
   export function latestSessionOccurrenceEvents(sessionID: string, type: string, inputMessageIDs: readonly string[]) {
-    return readLatestSessionEvents(sessionID, type, [...new Set(inputMessageIDs)])
+    return readEventWindow(latestSessionRows([sessionID], type, [...new Set(inputMessageIDs)]))
   }
 
   export async function appendEvent(input: EventInput, existing?: () => ProtocolEventView | undefined) {
