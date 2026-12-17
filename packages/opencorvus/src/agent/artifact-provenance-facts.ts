@@ -79,32 +79,33 @@ export class ArtifactReferenceAmbiguityError extends Error {
 export type ArtifactFactScope = {
   after?: { timeCreated: number; partID: string }
   before?: { timeCreated: number; partID: string }
-  turnParentMessageID?: string
+  turn?: { firstInputID: string; agent: string }
   throughMessage?: { timeCreated: number; messageID: string }
   panelTaskID?: string
   observation?: TaskArtifactObservation
 }
 
+// Corrections append to the durable batch. Its first input remains the same
+// across tool steps, including when resumed from an older single-input reply.
+function firstInputID() {
+  return sql<string>`CASE WHEN json_type(${MessageTable.data}, '$.acceptedInputMessageIDs') IS NULL
+    THEN json_extract(${MessageTable.data}, '$.parentID')
+    ELSE json_extract(${MessageTable.data}, '$.acceptedInputMessageIDs[0]') END`
+}
+
 function factScopeConditions(scope: ArtifactFactScope | undefined) {
   return [
-    ...(scope?.after !== undefined
-      ? [
-          or(
-            gt(PartTable.time_created, scope.after.timeCreated),
-            and(eq(PartTable.time_created, scope.after.timeCreated), gt(PartTable.id, scope.after.partID)),
-          )!,
-        ]
+    ...(scope?.after
+      ? [sql`(${PartTable.time_created}, ${PartTable.id}) > (${scope.after.timeCreated}, ${scope.after.partID})`]
       : []),
-    ...(scope?.before !== undefined
-      ? [
-          or(
-            sql`${PartTable.time_created} < ${scope.before.timeCreated}`,
-            and(eq(PartTable.time_created, scope.before.timeCreated), sql`${PartTable.id} < ${scope.before.partID}`),
-          )!,
-        ]
+    ...(scope?.before
+      ? [sql`(${PartTable.time_created}, ${PartTable.id}) < (${scope.before.timeCreated}, ${scope.before.partID})`]
       : []),
-    ...(scope?.turnParentMessageID !== undefined
-      ? [sql`json_extract(${MessageTable.data}, '$.parentID') = ${scope.turnParentMessageID}`]
+    ...(scope?.turn
+      ? [
+          eq(firstInputID(), scope.turn.firstInputID),
+          sql`json_extract(${MessageTable.data}, '$.agent') = ${scope.turn.agent}`,
+        ]
       : []),
     ...(scope?.throughMessage
       ? [sql`(${MessageTable.time_created}, ${MessageTable.id}) <= (${scope.throughMessage.timeCreated}, ${scope.throughMessage.messageID})`]
@@ -118,19 +119,25 @@ function assistantTurnFactScopeInTransaction(
   assistantMessageID: string,
 ) {
   const row = db
-    .select({ data: MessageTable.data, timeCreated: MessageTable.time_created })
+    .select({
+      firstInputID: firstInputID(),
+      agent: sql<string>`json_extract(${MessageTable.data}, '$.agent')`,
+      timeCreated: MessageTable.time_created,
+    })
     .from(MessageTable)
-    .where(and(eq(MessageTable.session_id, sessionID), eq(MessageTable.id, assistantMessageID)))
+    .where(and(
+      eq(MessageTable.session_id, sessionID),
+      eq(MessageTable.id, assistantMessageID),
+      sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+    ))
     .get()
-  const message = row?.data as { role?: unknown; parentID?: unknown } | undefined
-  const parentID = message?.parentID
-  if (!row || message?.role !== "assistant" || typeof parentID !== "string") {
+  if (typeof row?.firstInputID !== "string" || typeof row.agent !== "string") {
     throw new Error(
       `Artifact provenance requires persisted assistant message ${assistantMessageID} in Session ${sessionID}.`,
     )
   }
   return {
-    turnParentMessageID: parentID,
+    turn: { firstInputID: row.firstInputID, agent: row.agent },
     throughMessage: { timeCreated: row.timeCreated, messageID: assistantMessageID },
   }
 }
@@ -173,12 +180,12 @@ export function assistantActionFactScopeInTransaction(
     )
   }
   return {
-    turnParentMessageID: scope.turnParentMessageID,
+    turn: scope.turn,
     before: { timeCreated: stepStart.timeCreated, partID: stepStart.id },
   }
 }
 
-export function completedToolOutputValuesBeforeActionInTransaction(
+export function completedToolOutputsBeforeActionInTransaction(
   db: Database.TxOrDb,
   input: {
     sessionID: string
@@ -197,7 +204,7 @@ export function completedToolOutputValuesBeforeActionInTransaction(
     .where(
       and(
         eq(MessageTable.session_id, input.sessionID),
-        ...factScopeConditions({ turnParentMessageID: scope.turnParentMessageID, before: scope.before }),
+        ...factScopeConditions(scope),
         sql`json_extract(${PartTable.data}, '$.type') = 'tool-request'`,
         sql`json_extract(${PartTable.data}, '$.tool') IN (${sql.join(
           input.toolNames.map((toolName) => sql`${toolName}`),
@@ -208,26 +215,25 @@ export function completedToolOutputValuesBeforeActionInTransaction(
     )
     .orderBy(asc(PartTable.time_created), asc(PartTable.id))
     .all()
-    .map((row) => ({
-      ...row,
-      canonicalOutput: completedToolOutcomeOutput(
-        db,
-        row.outcome as ToolOutcomePartData,
-        () => `Completed Artifact locator-producing tool part ${row.id}`,
-      ),
-    }))
-  return rows.flatMap((row) => {
+  return rows.flatMap(row => {
     const requestInput = (row.request as { input?: unknown }).input
     if (input.acceptInput && !input.acceptInput(requestInput)) return []
-    if (typeof row.canonicalOutput !== "string") {
-      throw new Error(`Completed Artifact locator-producing tool part ${row.id} has no canonical string output.`)
-    }
+    const label = () => `Completed ${input.toolNames.join("/")} tool part ${row.id}`
+    const output = completedToolOutcomeOutput(db, row.outcome as ToolOutcomePartData, label)
+    if (typeof output !== "string") throw new Error(`${label()} has no canonical string output.`)
     try {
-      return artifactResultValues(JSON.parse(row.canonicalOutput))
+      return [JSON.parse(output)]
     } catch (cause) {
-      throw new Error(`Completed Artifact locator-producing tool part ${row.id} output is not JSON.`, { cause })
+      throw new Error(`${label()} output is not JSON.`, { cause })
     }
   })
+}
+
+export function completedToolOutputValuesBeforeActionInTransaction(
+  db: Database.TxOrDb,
+  input: Parameters<typeof completedToolOutputsBeforeActionInTransaction>[1],
+) {
+  return completedToolOutputsBeforeActionInTransaction(db, input).flatMap(artifactResultValues)
 }
 
 export function artifactReadReferenceLocatorsBeforeActionInTransaction(
@@ -482,10 +488,7 @@ function selectedArtifactFactsForSessionInTransaction(
     }
     const key = artifactReadLocatorKey(canonical.locator)
     const selectionScope = assistantActionFactScopeInTransaction(db, sessionID, row.messageID, row.id)
-    const completedBeforeSelection = completeArtifactReadLocatorsForSessionInTransaction(db, sessionID, {
-      turnParentMessageID: selectionScope.turnParentMessageID,
-      before: selectionScope.before,
-    })
+    const completedBeforeSelection = completeArtifactReadLocatorsForSessionInTransaction(db, sessionID, selectionScope)
     if (!completedBeforeSelection.some((locator) => artifactReadLocatorKey(locator) === key)) {
       throw new Error(
         `Completed artifact_select tool part ${row.id} selected a locator that was not completely read in the same Turn.`,
@@ -523,10 +526,7 @@ export function completeArtifactReadsBeforePublicationInTransaction(
   input: { sessionID: string; assistantMessageID: string; toolPartID: string },
 ): ArtifactReadLocator[] {
   const scope = assistantActionFactScopeInTransaction(db, input.sessionID, input.assistantMessageID, input.toolPartID)
-  return completeArtifactReadLocatorsForSessionInTransaction(db, input.sessionID, {
-    turnParentMessageID: scope.turnParentMessageID,
-    before: scope.before,
-  })
+  return completeArtifactReadLocatorsForSessionInTransaction(db, input.sessionID, scope)
 }
 
 export function resolveArtifactReadReferenceBeforeSelectionInTransaction(
@@ -559,8 +559,7 @@ export function completeArtifactReadsBeforePanelActionInTransaction(
 ): ArtifactReadLocator[] {
   const scope = assistantActionFactScopeInTransaction(db, input.sessionID, input.assistantMessageID, input.toolPartID)
   return completeArtifactReadLocatorsForSessionInTransaction(db, input.sessionID, {
-    turnParentMessageID: scope.turnParentMessageID,
-    before: scope.before,
+    ...scope,
     panelTaskID: input.taskID,
     observation: input.observation,
   })
@@ -738,10 +737,7 @@ export function selectedArtifactLocatorsBeforePublicationInTransaction(
 ): ArtifactReadLocator[] {
   const scope = assistantActionFactScopeInTransaction(db, input.sessionID, input.assistantMessageID, input.toolPartID)
   const selected = new Map<string, ArtifactReadLocator>()
-  for (const fact of selectedArtifactFactsForSessionInTransaction(db, input.sessionID, {
-    turnParentMessageID: scope.turnParentMessageID,
-    before: scope.before,
-  })) {
+  for (const fact of selectedArtifactFactsForSessionInTransaction(db, input.sessionID, scope)) {
     selected.set(artifactReadLocatorKey(fact.locator), fact.locator)
   }
   return [...selected.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([, locator]) => locator)

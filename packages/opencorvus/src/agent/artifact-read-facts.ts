@@ -23,7 +23,6 @@ import {
   artifactProvenanceForAgentTurnInTransaction,
   artifactProvenanceForSessionInTransaction,
   artifactReadReferenceLocatorsBeforeActionInTransaction,
-  assistantActionFactScopeInTransaction,
   completeArtifactReadLocatorsForSessionInTransaction,
   completeArtifactReadsBeforePanelActionInTransaction,
   completeArtifactReadsBeforePublicationInTransaction,
@@ -73,10 +72,6 @@ const PanelArtifactContinuationFactSchema = z.object({
     }),
   ),
 })
-
-export function assistantActionFactScope(sessionID: string, assistantMessageID: string, toolPartID: string) {
-  return Database.use((db) => assistantActionFactScopeInTransaction(db, sessionID, assistantMessageID, toolPartID))
-}
 
 function completedToolOutputValuesBeforeAction(input: {
   sessionID: string

@@ -100,10 +100,16 @@ for (const deliveries of [["materialized_file"], ["materialized_file", "material
             title: result.title, metadata: result.metadata, time: { start: now + 3 + index * 3, end: now + 4 + index * 3 } } })
           await Session.updateMessage({ ...message, finish: "tool-calls", time: { ...message.time, completed: now + 5 + index * 3 } })
         }
-        const parent = differentTurn ? await Session.updateMessage({ id: Identifier.ascending("message"),
+        const corrected = !differentTurn && deliveries.at(-1) === "inline"
+        const parent = differentTurn || corrected ? await Session.updateMessage({ id: Identifier.ascending("message"),
+          deliveryLane: corrected ? "next_step" : "next_turn",
           sessionID: session.id, role: "user", author: "user", agent: "worker", time: { created: now + 20 },
           model: { providerID: "openai", modelID: "gpt-5.6-terra" } }) : user
-        const action = await assistantMessage({ sessionID: session.id, parentID: parent.id, created: now + 21, projectPath: project.path })
+        const action = await assistantMessage({
+          sessionID: session.id, parentID: parent.id, created: now + 21, projectPath: project.path,
+          acceptedInputMessageIDs: corrected ? [user.id, parent.id] : undefined,
+        })
+        if (corrected) expect(action).toMatchObject({ parentID: parent.id, acceptedInputMessageIDs: [user.id, parent.id] })
         const publishTool = await ArtifactPublishTool.init()
         const args = publishTool.parameters.parse({ artifact_type: "base/complete-resource-read", schema_version: 1,
           label: "Verified resource", payload_json: '{"status":"complete"}', resource_set: null, source_read_refs: references })
@@ -166,8 +172,11 @@ for (const deliveries of [["materialized_file"], ["materialized_file", "material
   }
 }
 
-async function assistantMessage(input: { sessionID: string; parentID: string; created: number; projectPath: string }) {
+async function assistantMessage(input: {
+  sessionID: string; parentID: string; created: number; projectPath: string; acceptedInputMessageIDs?: string[]
+}) {
   const message = await Session.updateMessage({
+    acceptedInputMessageIDs: input.acceptedInputMessageIDs,
     id: Identifier.ascending("message"),
     sessionID: input.sessionID,
     parentID: input.parentID,

@@ -117,6 +117,7 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         id: Identifier.ascending("message"),
         time: { created: now + 2 },
       })
+      if (toolMessage.role !== "assistant") throw new Error("Expected the worker tool step")
       const toolPart = await Session.updatePart({
         id: Identifier.ascending("part"),
         sessionID: worker.id,
@@ -143,6 +144,7 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         id: "msg_gMfinal",
         time: { created: now + 4 },
       })
+      if (workerFinal.role !== "assistant") throw new Error("Expected the final worker report")
       const reportBody = "The sheet contains an eligible candidate; inspect the rows before accepting the failure claim."
       const reportText = reportBody + '\n{"Authorization":"example","column":"eligible"}'
       const safeReport = reportBody + '\n{"Authorization":"<redacted>","column":"eligible"}'
@@ -215,7 +217,6 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
           .values({
             id: boundaryID,
             message_id: rootMessageID,
-            session_id: taskRoot.id,
             time_created: now + 5,
             data: { type: "step-start" },
           })
@@ -365,7 +366,7 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         agent: "mission",
         model: { providerID: "test", modelID: "test" },
       })
-      const caller = await Session.updateMessage({
+      let caller = await Session.updateMessage({
         id: Identifier.ascending("message"),
         sessionID: mission.id,
         parentID: missionInput.id,
@@ -409,6 +410,7 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         tool: query.id,
         state: { status: "running", input: { taskIDs: [taskID] }, time: { start: now + 10 } },
       })
+      if (queryPart.type !== "tool") throw new Error("Expected the Mission query tool request")
       const queried = await query.tool.execute({ taskIDs: [taskID] }, context(query.id, queryCallID))
       expect(JSON.parse(queried.output).tasks[0]).toMatchObject({
         taskID,
@@ -426,6 +428,18 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
           time: { start: now + 10, end: now + 11 },
         },
       })
+      if (caller.role !== "assistant" || missionInput.role !== "user") throw new Error("Expected the Mission query step")
+      await Session.updateMessage({ ...caller, finish: "tool-calls", time: { ...caller.time, completed: now + 11 } })
+      const { orderKey: inputKey, ...originalInput } = missionInput
+      const correction = await Session.updateMessage({
+        ...originalInput, id: Identifier.ascending("message"), deliveryLane: "next_step", time: { created: now + 12 },
+      })
+      const { orderKey: stepKey, ...step } = caller
+      caller = await Session.beginAssistantReply({
+        ...step, id: Identifier.ascending("message"), time: { created: now + 13 }, parentID: correction.id,
+        acceptedInputMessageIDs: [missionInput.id, correction.id],
+      })
+      expect(caller).toMatchObject({ parentID: correction.id, acceptedInputMessageIDs: [missionInput.id, correction.id] })
       const executeRead = async (input: Record<string, unknown>, callID: string) => {
         await Session.updatePart({
           id: Identifier.ascending("part"),
@@ -524,13 +538,13 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
       expect(mixed.origins).toEqual(originEvidence.origins)
       expect(mixed.evidence_reads.map((read: { content: string }) => read.content))
         .toEqual([earlier.text, readOrigin.evidence_reads[0].content])
-      const batches = []
+      const batches: [string, string[]][][] = []
       for (const [index, [input]] of batchRead.mock.calls.entries()) {
         if (input.sessionID !== worker.id && input.sessionID !== taskRoot.id) continue
         const result = batchRead.mock.results[index]!
         if (result.type !== "return") throw new Error("Expected a stored evidence batch")
         const rows = await result.value
-        batches.push(rows.map(row => [row.info.id, row.parts.map(part => part.id)]))
+        batches.push(rows.map((row): [string, string[]] => [row.info.id, row.parts.map(part => part.id)]))
       }
       expect(batches).toEqual([
         [[toolMessage.id, [toolPart.id]], [workerFinal.id, []]],
