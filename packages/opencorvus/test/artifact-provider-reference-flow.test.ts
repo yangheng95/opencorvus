@@ -15,6 +15,7 @@ import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import {
   ArtifactReferenceResolutionError,
+  artifactProvenanceForAgentTurn,
   completeArtifactReadsBeforePublication,
   resolveArtifactLocatorReferenceBeforeRead,
   resolveArtifactReadReferenceBeforeSelection,
@@ -737,6 +738,15 @@ describe("provider Artifact references", () => {
           toolInput: { artifact_transport_version: 2, artifact_read_ref: readRef, purpose },
           output: { artifact_transport_version: 2, selection, artifact_selection_ref: duplicateSelectionRef },
         })
+
+        const first = artifactProvenanceForAgentTurn(session.id, selectMessage.id)
+        const both = artifactProvenanceForAgentTurn(session.id, duplicateSelectMessage.id)
+        expect(first).toEqual({
+          observedArtifactLocators: [locator],
+          sourceArtifactLocators: [locator],
+          selections: [{ ...selection, references: [selectionRef] }],
+        })
+        expect(both.selections).toEqual([{ ...selection, references: [selectionRef, duplicateSelectionRef].sort() }])
 
         const publishMessage = await assistantMessage({
           sessionID: session.id,

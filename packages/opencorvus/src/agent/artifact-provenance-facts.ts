@@ -80,8 +80,7 @@ export type ArtifactFactScope = {
   after?: { timeCreated: number; partID: string }
   before?: { timeCreated: number; partID: string }
   turnParentMessageID?: string
-  excludeMessageID?: string
-  beforeMessage?: { timeCreated: number; messageID: string }
+  throughMessage?: { timeCreated: number; messageID: string }
   panelTaskID?: string
   observation?: TaskArtifactObservation
 }
@@ -107,17 +106,8 @@ function factScopeConditions(scope: ArtifactFactScope | undefined) {
     ...(scope?.turnParentMessageID !== undefined
       ? [sql`json_extract(${MessageTable.data}, '$.parentID') = ${scope.turnParentMessageID}`]
       : []),
-    ...(scope?.excludeMessageID !== undefined ? [sql`${PartTable.message_id} <> ${scope.excludeMessageID}`] : []),
-    ...(scope?.beforeMessage !== undefined
-      ? [
-          or(
-            sql`${MessageTable.time_created} < ${scope.beforeMessage.timeCreated}`,
-            and(
-              eq(MessageTable.time_created, scope.beforeMessage.timeCreated),
-              sql`${MessageTable.id} < ${scope.beforeMessage.messageID}`,
-            ),
-          )!,
-        ]
+    ...(scope?.throughMessage
+      ? [sql`(${MessageTable.time_created}, ${MessageTable.id}) <= (${scope.throughMessage.timeCreated}, ${scope.throughMessage.messageID})`]
       : []),
   ]
 }
@@ -141,7 +131,7 @@ function assistantTurnFactScopeInTransaction(
   }
   return {
     turnParentMessageID: parentID,
-    message: { timeCreated: row.timeCreated, messageID: assistantMessageID },
+    throughMessage: { timeCreated: row.timeCreated, messageID: assistantMessageID },
   }
 }
 
@@ -781,9 +771,7 @@ export function artifactProvenanceForAgentTurnInTransaction(
   finalAssistantMessageID: string,
 ) {
   const scope = assistantTurnFactScopeInTransaction(db, sessionID, finalAssistantMessageID)
-  return artifactProvenanceForSessionInTransaction(db, sessionID, {
-    turnParentMessageID: scope.turnParentMessageID,
-  })
+  return artifactProvenanceForSessionInTransaction(db, sessionID, scope)
 }
 
 export function artifactProvenanceFactHighWatermarkForSessionInTransaction(

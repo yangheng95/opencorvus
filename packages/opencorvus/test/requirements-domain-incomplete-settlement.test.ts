@@ -16,6 +16,9 @@ import { taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
 import { Instance } from "@/project/instance"
 import type { RequirementCoverageDeclaration, RequirementSet } from "@/requirements/types"
 import { Session } from "@/session"
+import { normalizeToolResult } from "@/session/tool-result-normalization"
+import type { Tool as AITool } from "ai"
+import z from "zod"
 import { exactEngineArtifactLocator } from "@/artifact-catalog"
 import {
   createArtifactReadAiTool,
@@ -68,7 +71,7 @@ afterAll(async () => {
   await resetMemoryDatabase()
 })
 
-async function fixture(title: string) {
+async function fixture(title: string, withEvidence = false) {
   const taskID = Identifier.ascending("task")
   const now = Date.now()
   const root = Session.prepareRootNext({
@@ -115,6 +118,8 @@ async function fixture(title: string) {
     type: "text",
     text: "Produce the exact typed Requirements delivery",
   })
+  if (control.type !== "text") throw new Error("Expected a text dispatch")
+  const selected = withEvidence ? await addSelectedEvidence(taskID, worker.id, input.id, now) : undefined
   const final = await Session.updateMessage({
     id: Identifier.ascending("message"),
     sessionID: worker.id,
@@ -181,7 +186,8 @@ async function fixture(title: string) {
       dispatchTurn: turn,
     },
   })
-  return { taskID, root, worker, final, dispatchID, turn }
+  if (final.role !== "assistant") throw new Error("Expected the Requirements reply")
+  return { taskID, root, worker, final, dispatchID, turn, selected }
 }
 
 const requirement: RequirementSet["requirements"][number] = {
@@ -203,9 +209,21 @@ function completeDeclaration(task: Awaited<ReturnType<typeof fixture>>): Require
   }
 }
 
-async function addSelectedEvidence(task: Awaited<ReturnType<typeof fixture>>) {
+async function executeTool(
+  tool: AITool | undefined,
+  input: unknown,
+  toolCallId: string,
+  opencorvus?: { sessionID: string; messageID: string; toolPartID: string },
+) {
+  if (!tool?.execute || !(tool.inputSchema instanceof z.ZodType)) throw new Error(`Expected executable tool for ${toolCallId}`)
+  const options = { toolCallId, messages: [], context: {}, abortSignal: new AbortController().signal, opencorvus }
+  const result = await tool.execute(tool.inputSchema.parse(input), options)
+  return normalizeToolResult(result)
+}
+
+async function addSelectedEvidence(taskID: string, sessionID: string, parentID: string, now: number) {
   const artifactID = recordEngineArtifact({
-    taskID: task.taskID,
+    taskID,
     kind: "expert_output",
     label: "Requirements evidence",
     payload: EngineArtifactEnvelopeSchema.parse({
@@ -222,197 +240,47 @@ async function addSelectedEvidence(task: Awaited<ReturnType<typeof fixture>>) {
       source_artifact_locators: [],
     }),
   })
-  const locator = exactEngineArtifactLocator({ taskID: task.taskID, artifactID })
-  // Each of these Messages is created open and completed only after its Tool
-  // Part is written: a completed assistant Message is immutable, so appending
-  // the Part first and stamping completion afterwards is the order the Host
-  // allows. Building them pre-completed made the fixture, not the code under
-  // test, the thing that failed.
-  const assistantMessage = (id: string, created: number) => ({
-    id,
-    sessionID: task.worker.id,
-    role: "assistant" as const,
-    author: identity.agentID,
-    parentID: task.final.parentID,
-    time: { created },
-    agent: identity.agentID,
-    providerID: "test",
-    modelID: "test-model",
-    path: { cwd: Instance.directory, root: Instance.directory },
-    cost: 0,
-    tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-    finish: "stop" as const,
-  })
-  const searchMessage = await Session.updateMessage(
-    assistantMessage(Identifier.ascending("message"), task.final.time.created - 6),
-  )
-  const searchTool = createArtifactSearchAiTool(task.taskID)
-  if (!searchTool.execute) throw new Error("artifact_search is missing its production execution boundary")
-  const searchInput = {
-    queries: [
-      {
-        artifact_types: ["requirements-test/source"],
-        version_scope: "current" as const,
-        limit: 10,
-      },
-    ],
+  const locator = exactEngineArtifactLocator({ taskID, artifactID })
+  async function step(name: string, definition: AITool, input: Record<string, unknown>, start: number) {
+    const message = await Session.updateMessage({
+      id: Identifier.ascending("message"), sessionID, parentID, time: { created: start },
+      role: "assistant", author: identity.agentID, agent: identity.agentID,
+      providerID: "test", modelID: "test-model", path: { cwd: Instance.directory, root: Instance.directory },
+      cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+    })
+    if (message.role !== "assistant") throw new Error("Expected a tool step")
+    const messageID = message.id
+    await Session.updatePart({ id: Identifier.ascending("part"), sessionID, messageID, type: "step-start" })
+    const part = {
+      id: Identifier.ascending("part"), sessionID, messageID,
+      type: "tool" as const, callID: `requirements-${name}`, tool: `artifact_${name}`,
+    }
+    await Session.updatePart({ ...part, state: { status: "running", input, time: { start } } })
+    const { output, title, metadata } = await executeTool(definition, input, part.callID, {
+      sessionID, messageID, toolPartID: part.id,
+    })
+    await Session.updatePart({
+      ...part, state: { status: "completed", input, output, title, metadata, time: { start, end: start + 1 } },
+    })
+    await Session.updateMessage({ ...message, finish: "tool-calls", time: { ...message.time, completed: start + 1 } })
+    return JSON.parse(output)
   }
-  await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID: task.worker.id,
-    messageID: searchMessage.id,
-    type: "step-start",
-  })
-  const searchPart = await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID: task.worker.id,
-    messageID: searchMessage.id,
-    type: "tool",
-    callID: "requirements-search",
-    tool: "artifact_search",
-    state: { status: "running", input: searchInput, time: { start: task.final.time.created - 6 } },
-  })
-  const searchOutput = await searchTool.execute(searchInput, {
-    toolCallId: "requirements-search",
-    messages: [],
-    abortSignal: new AbortController().signal,
-    opencorvus: { sessionID: task.worker.id, messageID: searchMessage.id, toolPartID: searchPart.id },
-  } as never)
-  await Session.updatePart({
-    id: searchPart.id,
-    sessionID: task.worker.id,
-    messageID: searchMessage.id,
-    type: "tool",
-    callID: "requirements-search",
-    tool: "artifact_search",
-    state: {
-      status: "completed",
-      input: searchInput,
-      output: searchOutput.output,
-      title: searchOutput.title,
-      metadata: searchOutput.metadata,
-      time: { start: task.final.time.created - 6, end: task.final.time.created - 5 },
-    },
-  })
-  const searchPage = JSON.parse(searchOutput.output).results[0].value as {
-    entries: Array<{ artifact_locator_ref: string }>
-  }
-  const artifactLocatorRef = searchPage.entries[0]?.artifact_locator_ref
-  if (!artifactLocatorRef) throw new Error("artifact_search did not return the persisted requirements evidence")
-  await Session.updateMessage({
-    ...searchMessage,
-    time: { ...searchMessage.time, completed: task.final.time.created - 5 },
-  })
-  const readMessage = await Session.updateMessage(
-    assistantMessage(Identifier.ascending("message"), task.final.time.created - 4),
-  )
-  const readTool = createArtifactReadAiTool(task.taskID)
-  if (!readTool.execute) throw new Error("artifact_read is missing its production execution boundary")
-  const readInput = {
-    reads: [
-      {
-        artifact_transport_version: 2 as const,
-        artifact_locator_ref: artifactLocatorRef,
-        byte_offset: 0,
-        max_bytes: 16_384,
-        delivery: "inline" as const,
-      },
-    ],
-  }
-  await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID: task.worker.id,
-    messageID: readMessage.id,
-    type: "step-start",
-  })
-  const readPart = await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID: task.worker.id,
-    messageID: readMessage.id,
-    type: "tool",
-    callID: "requirements-read",
-    tool: "artifact_read",
-    state: { status: "running", input: readInput, time: { start: task.final.time.created - 4 } },
-  })
-  const readOutput = await readTool.execute(readInput, {
-    toolCallId: "requirements-read",
-    messages: [],
-    abortSignal: new AbortController().signal,
-    opencorvus: { sessionID: task.worker.id, messageID: readMessage.id, toolPartID: readPart.id },
-  } as never)
-  await Session.updatePart({
-    id: readPart.id,
-    sessionID: task.worker.id,
-    messageID: readMessage.id,
-    type: "tool",
-    callID: "requirements-read",
-    tool: "artifact_read",
-    state: {
-      status: "completed",
-      input: readInput,
-      output: readOutput.output,
-      title: readOutput.title,
-      metadata: readOutput.metadata,
-      time: { start: task.final.time.created - 4, end: task.final.time.created - 3 },
-    },
-  })
-  const readResult = JSON.parse(readOutput.output).results[0].value as { artifact_read_ref?: string }
-  if (!readResult.artifact_read_ref) throw new Error("artifact_read did not return a persisted read reference")
-  await Session.updateMessage({
-    ...readMessage,
-    time: { ...readMessage.time, completed: task.final.time.created - 3 },
-  })
-  const selectMessage = await Session.updateMessage(
-    assistantMessage(Identifier.ascending("message"), task.final.time.created - 2),
-  )
-  const selectTool = createArtifactSelectAiTool(task.taskID)
-  if (!selectTool.execute) throw new Error("artifact_select is missing its production execution boundary")
-  const selectInput = {
-    artifact_transport_version: 2 as const,
-    artifact_read_ref: readResult.artifact_read_ref,
-    purpose: "Supports REQ-1",
-  }
-  await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID: task.worker.id,
-    messageID: selectMessage.id,
-    type: "step-start",
-  })
-  const selectPart = await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID: task.worker.id,
-    messageID: selectMessage.id,
-    type: "tool",
-    callID: "requirements-select",
-    tool: "artifact_select",
-    state: { status: "running", input: selectInput, time: { start: task.final.time.created - 2 } },
-  })
-  const selectOutput = await selectTool.execute(selectInput, {
-    toolCallId: "requirements-select",
-    messages: [],
-    abortSignal: new AbortController().signal,
-    opencorvus: { sessionID: task.worker.id, messageID: selectMessage.id, toolPartID: selectPart.id },
-  } as never)
-  await Session.updatePart({
-    id: selectPart.id,
-    sessionID: task.worker.id,
-    messageID: selectMessage.id,
-    type: "tool",
-    callID: "requirements-select",
-    tool: "artifact_select",
-    state: {
-      status: "completed",
-      input: selectInput,
-      output: selectOutput.output,
-      title: selectOutput.title,
-      metadata: selectOutput.metadata,
-      time: { start: task.final.time.created - 2, end: task.final.time.created - 1 },
-    },
-  })
-  await Session.updateMessage({
-    ...selectMessage,
-    time: { ...selectMessage.time, completed: task.final.time.created - 1 },
-  })
+  const search = await step("search", createArtifactSearchAiTool(taskID), {
+    queries: [{ artifact_types: ["requirements-test/source"], version_scope: "current", limit: 10 }],
+  }, now + 2)
+  const locatorRef = search.results[0].value.entries[0]?.artifact_locator_ref
+  if (!locatorRef) throw new Error("artifact_search did not return the persisted requirements evidence")
+  const read = await step("read", createArtifactReadAiTool(taskID), {
+    reads: [{
+      artifact_transport_version: 2, artifact_locator_ref: locatorRef,
+      byte_offset: 0, max_bytes: 16_384, delivery: "inline",
+    }],
+  }, now + 4)
+  const readRef = read.results[0].value.artifact_read_ref
+  if (!readRef) throw new Error("artifact_read did not return a persisted read reference")
+  await step("select", createArtifactSelectAiTool(taskID), {
+    artifact_transport_version: 2, artifact_read_ref: readRef, purpose: "Supports REQ-1",
+  }, now + 6)
   return locator
 }
 
@@ -438,6 +306,7 @@ async function run(input: {
     packageRevision,
     workScope: { kind: "task" },
     dispatchTurn: input.task.turn,
+    signal: new AbortController().signal,
   })
   recordDispatchSettlement({ taskID: input.task.taskID, dispatchID: input.task.dispatchID, outcome })
   return {
@@ -584,23 +453,9 @@ describe("Requirements domain-incomplete settlement", () => {
       fn: async () => {
         const task = await fixture("Wire-valid Requirements")
         const output = createRequirementsOutputToolFactory()
-        await output.materializeExact("register_requirement")!.execute?.(
-          {
-            ...requirement,
-            acceptance: "x",
-          },
-          {} as never,
-        )
-        await output
-          .materializeExact("register_decision")!
-          .execute?.({ key: "runtime", value: "Bun", reason: "" }, {} as never)
-        await output.materializeExact("finalize_requirements")!.execute?.(
-          {
-            ...completeDeclaration(task),
-            requirement_ids: [requirement.id],
-          },
-          {} as never,
-        )
+        await executeTool(output.materializeExact("register_requirement"), { ...requirement, acceptance: "x" }, "requirement")
+        await executeTool(output.materializeExact("register_decision"), { key: "runtime", value: "Bun", reason: "" }, "decision")
+        await executeTool(output.materializeExact("finalize_requirements"), completeDeclaration(task), "finalization")
         const collector = output.getCollector()
         const result = await run({
           task,
@@ -641,12 +496,10 @@ describe("Requirements domain-incomplete settlement", () => {
               "External study owner supplies twelve participant observations; final acceptance remains pending until that evidence exists.",
           },
         ].map((item, index) => ({ ...requirement, ...item, id: `REQ-${index + 1}` }))
-        for (const item of obligations)
-          await output.materializeExact("register_requirement")!.execute!(item, {} as never)
-        await output.materializeExact("finalize_requirements")!.execute!(
-          { ...completeDeclaration(task), requirement_ids: obligations.map((item) => item.id) },
-          {} as never,
-        )
+        for (const item of obligations) await executeTool(output.materializeExact("register_requirement"), item, item.id)
+        await executeTool(output.materializeExact("finalize_requirements"), {
+          ...completeDeclaration(task), requirement_ids: obligations.map(item => item.id),
+        }, "finalization")
         const collector = output.getCollector()
         const result = await run({
           task,
@@ -675,8 +528,9 @@ describe("Requirements domain-incomplete settlement", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const complete = await fixture("Selected Requirements evidence")
-        const locator = await addSelectedEvidence(complete)
+        const complete = await fixture("Selected Requirements evidence", true)
+        const locator = complete.selected
+        if (!locator) throw new Error("Expected a selected artifact before the final reply")
         const selectedRequirement = { ...requirement, evidence_refs: [locator] }
         const success = await run({
           task: complete,
@@ -812,6 +666,7 @@ describe("Requirements domain-incomplete settlement", () => {
           packageRevision,
           workScope: { kind: "task" },
           dispatchTurn: task.turn,
+          signal: new AbortController().signal,
         })
         expect({ outcome, requirementSets: listRequirementSetArtifacts(task.taskID) }).toMatchObject({
           outcome: { kind: "partial", failed_operation: "persist_requirement_set" },
