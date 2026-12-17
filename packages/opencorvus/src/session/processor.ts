@@ -1,5 +1,6 @@
 import { Message } from "./message"
 import { Log } from "@/util/log"
+import { FifoPermitPool } from "@/util/queue"
 import { sleepAbortable } from "@/util/abort"
 import { safeStringify } from "@/util/log-safety"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -2410,7 +2411,8 @@ export namespace SessionProcessor {
               const batchMonitor = beginToolBatch(activity.session_tool_idle_ms)
               const guardDecisions = new Map<CollectedToolCall, RepeatedToolCallDecision>()
               let calendarRecordedThisStep = false
-              let skillCatalogRecordedThisStep = false
+              let checkCatalog = input.resolvePendingSkillCatalogUpdate
+              const catalog = new FifoPermitPool(1)
               try {
                 const { fatalError } = await executeCollectedToolCalls({
                   calls: batchCalls,
@@ -2490,16 +2492,16 @@ export namespace SessionProcessor {
                         )
                       }
                     }
-                    if (!selfCommitted && !skillCatalogRecordedThisStep && input.resolvePendingSkillCatalogUpdate) {
-                      const skillUpdate = await input.resolvePendingSkillCatalogUpdate()
-                      if (skillUpdate) {
-                        skillCatalogRecordedThisStep = true
-                        notices.push(skillUpdate.text)
-                        persistedMetadata = SessionRuntimeContext.attachToolMetadata(
-                          persistedMetadata,
-                          skillUpdate.metadata,
-                        )
-                      }
+                    if (!selfCommitted && checkCatalog) {
+                      // Parallel completions share one update. An unchanged catalog
+                      // still needs a fresh check when the next tool settles.
+                      await catalog.run(async () => {
+                        const update = await checkCatalog?.()
+                        if (!update) return
+                        checkCatalog = undefined
+                        notices.push(update.text)
+                        persistedMetadata = SessionRuntimeContext.attachToolMetadata(persistedMetadata, update.metadata)
+                      })
                     }
                     if (notices.length) persistedMetadata = { ...persistedMetadata, [SESSION_TOOL_NOTICE]: notices.join("\n\n") }
                     const control = await completeToolPart(

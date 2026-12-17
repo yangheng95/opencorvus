@@ -4,17 +4,20 @@ import path from "node:path"
 import { Hono } from "hono"
 import { ConversationCapabilityRoutes } from "@/server/routes/conversation-capability"
 import { RUNTIME_CONTEXT_METADATA_KEY, RuntimeContextMetadataSchema } from "@opencorvus-ai/transport-protocol"
+import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { ConfigPaths } from "@/config/paths"
 import { ConversationCapability } from "@/conversation/capability"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"
+import { Message } from "@/session/message"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { Skill } from "@/skill/skill"
 import * as SkillSummary from "@/skill/catalog-summary"
 import { SkillManager } from "@/skill/manager"
+import { withTimeout } from "@/util/await-with-timeout"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 interface CapturedChatRequest {
@@ -24,7 +27,7 @@ interface CapturedChatRequest {
 }
 
 function createLocalStreamingProviderServer(
-  onRequest: (index: number, captured: CapturedChatRequest) => { text?: string; toolCall?: { id: string; name: string; args: Record<string, unknown> } },
+  onRequest: (index: number, captured: CapturedChatRequest) => { text?: string; toolCalls?: { id: string; name: string; args: Record<string, unknown> }[] },
 ) {
   const requests: CapturedChatRequest[] = []
   let requestIndex = 0
@@ -50,7 +53,7 @@ function createLocalStreamingProviderServer(
       const plan = onRequest(requestIndex++, captured)
       const id = `chatcmpl_live_skills_${requestIndex}`
       const chunks: string[] = []
-      if (plan.toolCall) {
+      if (plan.toolCalls) {
         chunks.push(
           `data: ${JSON.stringify({
             id,
@@ -60,14 +63,10 @@ function createLocalStreamingProviderServer(
                 index: 0,
                 delta: {
                   role: "assistant",
-                  tool_calls: [
-                    {
-                      index: 0,
-                      id: plan.toolCall.id,
-                      type: "function",
-                      function: { name: plan.toolCall.name, arguments: JSON.stringify(plan.toolCall.args) },
-                    },
-                  ],
+                  tool_calls: plan.toolCalls.map((call, index) => ({
+                    index, id: call.id, type: "function",
+                    function: { name: call.name, arguments: JSON.stringify(call.args) },
+                  })),
                 },
                 finish_reason: null,
               },
@@ -528,25 +527,19 @@ describe("Phase 2: independent capability configuration & live replacement skill
     }
   }, 90_000)
 
-  test("attaches <available_skills_update> to the settled ToolPart when skills change mid-turn during tool execution", async () => {
+  test.each(["together", "after first commit"] as const)("attaches <available_skills_update> once when reads settle %s", async timing => {
     await using project = await memoryProject("p0-4-mid-turn-skill-update")
     const noteFile = path.join(project.path, "note.txt")
     await fs.writeFile(noteFile, "hello mid-turn\n", "utf8")
 
-    let stepIndex = 0
-    const providerServer = createLocalStreamingProviderServer(() => {
-      stepIndex += 1
-      if (stepIndex === 1) {
-        return {
-          toolCall: {
-            id: "call_read_note",
-            name: "read",
-            args: { filePath: noteFile },
-          },
-        }
-      }
-      return { text: "mid-turn-complete" }
-    })
+    const nextFile = path.join(project.path, "next.txt")
+    await fs.writeFile(nextFile, "next note\n")
+    const providerServer = createLocalStreamingProviderServer(index => index === 0 ? {
+      toolCalls: [
+        { id: "call_read_note", name: "read", args: { filePath: noteFile } },
+        { id: "call_read_next", name: "read", args: { filePath: nextFile } },
+      ],
+    } : { text: "mid-turn-complete" })
 
     try {
       await Instance.provide({
@@ -582,7 +575,12 @@ describe("Phase 2: independent capability configuration & live replacement skill
             },
           })
 
-          // Intercept SkillTool / read: when read runs, concurrently disable research-report in project config.
+          const first = Promise.withResolvers<void>()
+          const stop = Bus.subscribe(Message.Event.PartUpdated, ({ properties: { part } }) => {
+            if (part.type === "tool" && part.callID === "call_read_note" && part.state.status === "completed") first.resolve()
+          })
+          let change: ReturnType<typeof ConversationCapability.update> | undefined
+          using checks = spyOn(SessionRuntimeContext, "skillCatalogUpdate")
           const { ReadTool } = await import("@/tool/read")
           const origInit = ReadTool.init
           const initSpy = spyOn(ReadTool, "init").mockImplementation(async (ctx) => {
@@ -592,11 +590,15 @@ describe("Phase 2: independent capability configuration & live replacement skill
               ...initialized,
               async execute(args, execCtx) {
                 const res = await origExecute(args, execCtx)
-                await ConversationCapability.update("work", {
+                if (timing === "after first commit") {
+                  if ("filePath" in args && args.filePath === noteFile) return res
+                  await withTimeout(first.promise, 30_000, "first read settlement")
+                }
+                await (change ??= ConversationCapability.update("work", {
                   kind: "skill",
                   ref: "research-report",
                   state: "disabled",
-                })
+                }))
                 return res
               },
             }
@@ -609,24 +611,29 @@ describe("Phase 2: independent capability configuration & live replacement skill
               author: "user",
               agent: "work",
               model: { providerID: "local-mid-turn", modelID: "mid-turn-model" },
-              parts: [{ type: "text", text: "Read note.txt and finish." }],
+              parts: [{ type: "text", text: "Read note.txt and next.txt and finish." }],
             })
 
             expect(providerServer.requests).toHaveLength(2)
             expect(providerServer.requests[1]!.system).toBe(providerServer.requests[0]!.system)
 
             const messages = await Session.messages({ sessionID: session.id })
-            const readPart = messages
-              .flatMap((msg) => msg.parts)
-              .find((part) => part.type === "tool" && part.callID === "call_read_note")
-            expect(readPart?.type === "tool" && readPart.state.status === "completed").toBe(true)
-            if (readPart?.type === "tool" && readPart.state.status === "completed") {
-              expect(readPart.state.output).toContain("<available_skills_update>")
-              expect(readPart.state.output).toContain("removed: research-report")
-              const meta = SessionRuntimeContext.readMetadata(readPart.state.metadata)
-              expect(meta?.kind).toBe("skills_catalog")
-            }
+            const results = messages.flatMap(msg => msg.parts).flatMap(part =>
+              part.type === "tool" && part.state.status === "completed" ? [part] : [])
+            expect(results.map(part => part.callID)).toEqual(["call_read_note", "call_read_next"])
+            const notices = results.flatMap(part => part.state.status === "completed" &&
+              SessionRuntimeContext.readMetadata(part.state.metadata)?.kind === "skills_catalog" ? [part.state.output] : [])
+            expect(notices).toEqual([expect.stringContaining("removed: research-report")])
+            const wire = JSON.stringify(providerServer.requests[1]!.messages)
+            expect(wire.match(/<available_skills_update>/g)).toHaveLength(1)
+            expect(checks.mock.calls.map(([input]) => [
+              input.previous.some(entry => entry.name === "research-report"),
+              input.entries.some(entry => entry.name === "research-report"),
+            ])).toEqual(timing === "together"
+              ? [[true, true], [true, false]]
+              : [[true, true], [true, true], [true, false]])
           } finally {
+            stop()
             initSpy.mockRestore()
           }
         },

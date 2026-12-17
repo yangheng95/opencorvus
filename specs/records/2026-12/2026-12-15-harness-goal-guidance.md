@@ -1761,3 +1761,11 @@
 - 以隔离仓库写入带真实空白的末行，分别按未跟踪与暂存方式读取，验证文件清单和最后的添加行。若复现，只移除 Git 输出的记录终止符，合并时保留各段文本，消除重复裁切。保持原始数据、差异路径、批次边界、上轮字符上限与脱敏契约。无调度、模型选择、审批、发布或持久格式变化。
 - 修前真实未跟踪文件末行为 Ticket 加制表符，暂存文件末行为 Ticket 加两个空格和换行。两次读取都只返回 +Ticket，1 项 3 断言失败。
 - 修后 Git 输出仅去掉一个终止换行，合并时原样保留，两个文件的末尾制表符、双空格均精确显示。复用单文件盘点测试，生产净减 1 行。进程监督器下 `bun test --timeout 180000 ./test/session/subagent-worktree.test.ts -t "delegated previews|committed renames keep both literal paths"` 3 项 25 断言通过，含三处跨界、中文路径提交与再次修改。两文件类型、文档、路由、架构、租约及差异通过。
+
+## 第一百六十八轮 Recall 与方案，并行工具结算时的技能目录更新
+
+- 衔接 155、161 轮与用户主循环要求，未委托。已读 06-provider 的上下文与结算、03-control 的工具分组，查 resolvePendingSkillCatalogUpdate、resolveMidTurnSkillCatalogUpdate、latestVisibleMidTurn、skillCatalogRecordedThisStep、calendarRecordedThisStep、executeCollectedToolCalls、resolveSkillSurface、参考锁、队列和真实技能热更新测试。主循环先按实际历史构造目录，工具执行时还需观察新变化。普通组可能并行，后继串行组单独准入，自行提交结果的工具不参与宿主追加。角色或任务合约不提供目录解析时不创建更新。
+- 多个普通工具同时完成，都可在标志仍为假时进入异步目录解析。主循环更新了最近目录，因此同一变化有时只写一份，但仍可能重复取配置、取得目录持有权、展开全部技能，且不同读取完成先后可能与提交先后不符。日历读取与标记为同步，本轮不改。失败、未变化时仍要允许较晚的结算看到新状态，不能把整个工具批次永久绑定到第一份空结果。
+- 用本地流式模型同批发两个真实读文件请求，配置发生一次改变，核对两条结果、后续请求、持久目录与真实更新次数。若复现，按批次收口目录检查和领取，不串行工具本体，不增加全局状态或跨步缓存。核对失败与取消、同批重试和串行结算、技能热更新、不同项目与会话、任务合约和新步骤；保留身份与目录变更的原件。
+- 修前同批两条实际文件读取都完成，下一次模型请求收到一份目录提醒，数据库也只有一个携带更新的结果。但原始比较顺序依次为启用到启用、启用到禁用、禁用到禁用，最后一次在本批已领取目录后重复计算。共享持有者本身只保护目录读取完整性，未对同批追加意图做原子领取。
+- 改后仅在工具结果阶段复用项目已有先进先出许可池，解析到变化后本批其余完成不再读取。两个工具本体仍并行，第一次未变化则第二次重新读取。进程监督器下 `bun test --timeout 180000 ./test/conversation/capability-and-live-skills.test.ts ./test/session/runtime-context-persistence.test.ts ./test/session/session-loop-tool-deadline.test.ts -t "attaches <available_skills_update>|preserves byte-identical|overlapping capability requests|mid-turn midnight crossing|a queued prompt leaves the current tool step|a settled tool retains|a rejected preview write"` 8 项 72 断言通过。按实际文件输入类型收窄新增的后到用例，再跑 `bun test --timeout 180000 ./test/conversation/capability-and-live-skills.test.ts -t "attaches <available_skills_update>"` 两种时序 2 项 12 断言通过，分别精确观察两次和三次比较。两个请求正文、目录与消息回执一致，类型、文档、路由、租约、架构、范围通过，生产净增 2 行。复审发现目录已被领取而工具结果提交失败时的可见性仍需核对。
