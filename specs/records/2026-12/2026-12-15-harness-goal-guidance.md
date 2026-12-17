@@ -1541,3 +1541,18 @@
 - 修后九个请求均给出 400 并精确定位字段。补上两个缺半游标和合法上限、正常使命分页，目录与账本两文件 9 项 117 断言通过，七文件类型零诊断。路由检查明确要求同步生成的 OpenAPI（开放应用接口描述）和 SDK（软件开发工具包）。已保存审查当前并行的预测路由、配置和生成文件差异，均为新增。使用现有 SDK 事务构建生成，按操作复核差异；并行预测相关块不进入本轮。
 
 - 按仓库 bun run --cwd packages/sdk/js build 完成事务生成。核对全局任务、会话、使命、账本与归档的请求参数及生成调用顺序。接口入口的时间要求正整数毫秒，保留会话和使命完整游标、任务 ID（标识）格式和账本置顶标记。全局任务 1 至 200 的约束仅在此公开路由，之前的重复裁剪移除，内部调用维持原读取范围。并行预测接口的导入、注册及三份生成文件内对应类型、配置、方法和路由分块均保留并排除。路由、文档、架构、租约、范围差异重跑通过。第 141 轮推送遇到本轮尚未生成的接口差异，随本轮重新全程核验。
+
+## 第一百四十三轮 Recall 与方案，批量派发重复读取外层请求
+
+- 继续 139、140 轮子代理实际执行路径，用户要求持续排查和可靠减法。已读 task-control-plane 批次交付、04-extensions 初次目录选择、dispatch-agent-tool、dispatch-agents-tool、dispatch-collection-contract、tools 的创建与接管、tool-execution-context、注册表、消息工具请求事实及前述回归。全仓查 dispatchAgentExecutionInputSchema、createDispatchAgentsTool、DispatchAgentsToolTestHooks、countFrontierWriteMembers、frontierWriteMemberCount、ownsWorktreeUsage、collectionMember 和所有手动构造者，包含跨进程恢复与工作量接续。未委托。
+- 集合已核对真实会话、消息、工具请求身份和持久化的完整输入；每个新建的可写工作者随后又独立读同一个工具请求，重新遍历成员。此处读取异常时直接当作零个写者，可能让首个工作者错误选用当前目录。此前修复已覆盖旧派发活动，未处理同批尚未接纳的后续成员。须按角色投影而非名称识别写权限，保留同角色重复成员；续接工作者继承既有目录，非 Git 与显式选择、任务停止、上次接纳重放、并行项目和恢复授权均不变。
+- 用真实集合请求和当前执行入口核对可写成员计数、持久索引、重放和取消。复用已校验的成员与角色绑定，聚合一次，和成员序号、总数一起在当前调用中传递，不能改变模型参数、持久协议或给客户端单独指定的权力。保留独立执行授权的真实消息复核。去掉再次查询和吞错逻辑。直接调用、重启与集合工具测试同时更新，继续测试不同项目和工作者恢复。
+
+- 修前用正式 dispatch_agents 已持久输入和两个可写投影做透传测量，两个成员各自的旧计数均为 2，合计两次 select 相同的请求。使用测试投影，测量范围不含授权读取和物理工作树。集合输入已由内层真实提交形状解析，并与持久记录比对。将在该边界按初次派发与投影能力计数，让严格成员上下文携带此轮的写入数量，原地复用至派发实例，数据库仍只记录原始序号、总数和请求。
+
+- 批量回执、直接派发与接续 14 项 63 断言通过。聚焦类型诊断显示跨进程进程脚本里手写的处理器丢失工具方法，且把 worker 能力直接传给需要实际角色投影的编排器。检查 SessionProcessor.create、withPreparedProcessorStep、resolveSkillProjection、projectAgent 与实际运行入口。改用原处理器，仅覆盖本机受控处理步骤，从同一专家团投影选择真实工作者及其包版本、工作流；本机受控回复仍只验证进程争用。
+
+- 独立进程接管与同一次外层请求加入原物理会话 2 项 4 断言通过，七文件类型无诊断。复审查 DispatchAgentToolTestHooks、orchestratorToolLineageHooks、openDispatchLineage 与测试使用点，前者只转发同一工具绑定，后者为组合对象重复登记一次。直接从所交付的派发工具取同一绑定，去掉两处转接和额外映射，验证现有生产协调测试与实际 build 能力，增加同角色重复成员、混合只读与续接计数。
+
+- 补强后 `bun test --timeout 180000 ./test/dispatch-agents-tool.test.ts ./test/orchestrator-tool-surface-contract.test.ts ./test/tool-result-control-protocol.test.ts ./test/goal-workload-coverage-contract.test.ts -t "dispatch_agents canonical collection occurrence|single and collection dispatch|persists one production coordination source|production continuation workload selection"` 在进程监督器下 13 项 68 断言通过。测试集合使用正式持久输入定义，初次可写、只读、同名角色再次初次派发、可写接续四个成员均观察到 2，重放同批结果一致。另验真实 build 投影认定写入能力。计数通过受控成员执行回调检查，没有实际创建用户工作树。两个内部映射与表面转接收为已有工具上的一份绑定，生产净减 37 行。跨进程过期准备再测 1 项 2 断言通过。路由、文档、架构、租约和范围通过。
+- 第 142 轮推送检查曾遇并行 composer-prediction.ts 将存储页与按标识读取的部件合并，排序键被静态类型放宽。并行提交 50da5e4ab 已修正 byIDs 的旧类型标注，本轮八文件及该调用方合计九文件零诊断。继续复查两种读取方式的快照一致性。

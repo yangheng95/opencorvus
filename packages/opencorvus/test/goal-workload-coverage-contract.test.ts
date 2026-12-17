@@ -47,8 +47,7 @@ import { Instance } from "@/project/instance"
 import { taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
 import {
   createDispatchAgentTool,
-  DispatchAgentToolTestHooks,
-  dispatchAgentExecutionInputSchema,
+  dispatchAgentExecutionContract,
 } from "@/orchestrator/dispatch-agent-tool"
 import { createOrchestratorTools } from "@/orchestrator/tools"
 import {
@@ -2052,7 +2051,7 @@ describe("production continuation workload selection", () => {
             dispatchAgents: [projectedWorkloadAgent],
           })
           const tool = surface.tools.dispatch_agent!
-          const parsed = dispatchAgentExecutionInputSchema(tool).parse({ dispatch }) as { dispatch: typeof dispatch }
+          const parsed = dispatchAgentExecutionContract(tool).inputSchema.parse({ dispatch }) as { dispatch: typeof dispatch }
           expect(parsed.dispatch.turn).toEqual(dispatch.turn)
           const toolName = mode === "collection" ? "dispatch_agents" : "dispatch_agent"
           const toolInput =
@@ -2093,7 +2092,7 @@ describe("production continuation workload selection", () => {
             { origin, childSessionID: previous.child.id },
             { completeAssistant: false, toolInput },
           )
-          const open = DispatchAgentToolTestHooks.openLineage(tool)
+          const open = dispatchAgentExecutionContract(tool).openLineage
           const options = {
             taskID: task.taskID,
             targetAgentID: workloadIdentity.agentID,
@@ -2111,7 +2110,7 @@ describe("production continuation workload selection", () => {
                 toolCallID: origin.toolCallID,
                 toolPartID: origin.toolPartID,
                 visibleToolName: toolName,
-                ...(mode === "collection" ? { collectionMember: { index: 0, count: 1 } } : {}),
+                ...(mode === "collection" ? { collectionMember: { index: 0, count: 1, writeCount: 0 } } : {}),
               },
             },
           }

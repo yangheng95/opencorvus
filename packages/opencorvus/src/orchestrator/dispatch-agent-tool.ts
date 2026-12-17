@@ -45,8 +45,7 @@ import { Log } from "@/util/log"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
 import { Project } from "@/project/project"
-import { ToolPartRequestTable } from "@/session/session.sql"
-import { Database, eq } from "@/storage/db"
+import { Database } from "@/storage/db"
 import { notifySubagentStop } from "@/hooks/runtime"
 
 const log = Log.create({ service: "dispatch-agent-tool" })
@@ -79,44 +78,6 @@ export function resolveConcurrentWriteWorktreeUsage(input: {
   return { useWorktree: false }
 }
 
-function countFrontierWriteMembers(input: {
-  options: unknown
-  agentsByID: ReadonlyMap<string, DispatchBinding>
-}): number {
-  const oc =
-    input.options && typeof input.options === "object" && !Array.isArray(input.options)
-      ? (input.options as { opencorvus?: unknown }).opencorvus
-      : undefined
-  if (!oc || typeof oc !== "object" || Array.isArray(oc)) return 0
-  const meta = oc as {
-    visibleToolName?: unknown
-    toolPartID?: unknown
-    collectionMember?: { count?: unknown }
-  }
-  if (meta.visibleToolName !== "dispatch_agents" || typeof meta.toolPartID !== "string") return 0
-  if (typeof meta.collectionMember?.count !== "number" || meta.collectionMember.count <= 1) return 0
-  let row: { data?: { input?: unknown } } | undefined
-  try {
-    row = Database.use((db) =>
-      db.select({ data: ToolPartRequestTable.data }).from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, meta.toolPartID as string)).get(),
-    )
-  } catch {
-    return 0
-  }
-  const dispatches = (row?.data?.input as { dispatches?: unknown } | undefined)?.dispatches
-  if (!Array.isArray(dispatches)) return 0
-  let count = 0
-  for (const item of dispatches) {
-    const member = (item as { dispatch?: { target?: unknown; turn?: { kind?: unknown } } } | undefined)?.dispatch
-    if (!member || member.turn?.kind !== "initial" || typeof member.target !== "string") continue
-    const projected = input.agentsByID.get(member.target)?.projectedAgent
-    if (projected && DispatchAdapterContractRegistry.ownsWorktreeUsage(projected.identity.dispatchAdapterID)) {
-      count += 1
-    }
-  }
-  return count
-}
-
 type DispatchBinding = {
   projectedAgent: PromptProfileResolver.ResolvedProjectedAgent
   execute: (args: unknown, context: DispatchAdapterExecutionContext) => unknown
@@ -138,6 +99,7 @@ export type LiveDispatchAgentLineageHandle = {
   readonly newSessionID?: string
   /** Placement retained from the initial invocation when resuming failed preparation. */
   readonly preparedUseWorktree?: boolean
+  readonly frontierWriteMemberCount?: number
   readonly adapterInput: Readonly<Record<string, unknown>>
   /** Combined caller and fenced admission cancellation for the physical effect. */
   readonly signal: AbortSignal
@@ -421,27 +383,19 @@ export async function detachDispatchExecution(input: {
   })
 }
 
-const dispatchAgentToolLineageHooks = new WeakMap<object, OpenDispatchAgentLineage>()
-const dispatchAgentToolExecutionInputSchemas = new WeakMap<object, z.ZodType>()
-
-/**
- * Return the canonical execution validator behind the Provider-facing compact
- * JSON Schema projection. Collection dispatch composes this validator instead
- * of treating the projection wrapper as a Zod schema.
- */
-export function dispatchAgentExecutionInputSchema(tool: object): z.ZodType {
-  const canonical = dispatchAgentToolExecutionInputSchemas.get(tool)
-  if (canonical) return canonical
-  throw new Error("Dispatch Agent Tool canonical execution input schema is unavailable")
+export type DispatchAgentExecutionContract = {
+  inputSchema: z.ZodType
+  ownsWorktreeUsage(target: string): boolean
 }
 
-export const DispatchAgentToolTestHooks = Object.freeze({
-  openLineage(tool: object): OpenDispatchAgentLineage {
-    const openLineage = dispatchAgentToolLineageHooks.get(tool)
-    if (!openLineage) throw new Error("Dispatch Agent Tool lineage hook is unavailable")
-    return openLineage
-  },
-})
+const dispatchAgentBindings = new WeakMap<object, DispatchAgentExecutionContract & { openLineage: OpenDispatchAgentLineage }>()
+
+/** Collection validation and placement use the very same projected targets as single dispatch. */
+export function dispatchAgentExecutionContract(tool: object) {
+  const binding = dispatchAgentBindings.get(tool)
+  if (!binding) throw new Error("Dispatch Agent Tool execution contract is unavailable")
+  return binding
+}
 
 export function createDispatchAgentTool(input: {
   taskID: string
@@ -771,7 +725,7 @@ export function createDispatchAgentTool(input: {
             isGitVcs = false
           }
           if (isGitVcs) {
-            const frontierWriteMemberCount = countFrontierWriteMembers({ options, agentsByID })
+            const { frontierWriteMemberCount } = dispatch
             const guarded = resolveConcurrentWriteWorktreeUsage({
               taskID: input.taskID,
               dispatchID: dispatch.dispatchID,
@@ -1161,7 +1115,14 @@ export function createDispatchAgentTool(input: {
       }
     },
   })
-  dispatchAgentToolLineageHooks.set(dispatchTool, input.openLineage)
-  dispatchAgentToolExecutionInputSchemas.set(dispatchTool, inputSchema)
+  dispatchAgentBindings.set(dispatchTool, {
+    inputSchema,
+    openLineage: input.openLineage,
+    ownsWorktreeUsage(target) {
+      const binding = agentsByID.get(target)
+      if (!binding) throw new Error(`Dispatch target ${target} is outside the projected agent set`)
+      return DispatchAdapterContractRegistry.ownsWorktreeUsage(binding.projectedAgent.identity.dispatchAdapterID)
+    },
+  })
   return dispatchTool
 }

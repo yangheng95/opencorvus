@@ -29,6 +29,7 @@ import { EngineTaskTable } from "../src/engine/engine.sql"
 import { Identifier } from "../src/id/id"
 import { ORCHESTRATOR_DECISION_TOOL_NAMES } from "../src/engine/decision-tool-names"
 import { createOrchestratorTools, OrchestratorToolsTestHooks } from "../src/orchestrator/tools"
+import { dispatchAgentExecutionContract } from "../src/orchestrator/dispatch-agent-tool"
 import { Instance } from "../src/project/instance"
 import { sendSchedulerMessage } from "../src/protocol/scheduler-message"
 import { Session } from "../src/session"
@@ -141,6 +142,9 @@ test("single and collection dispatch bind the projected build adapter", async ()
       const factories: string[] = []
       using observer = OrchestratorToolsTestHooks.replaceToolFactoryObserver(toolID => factories.push(toolID))
       const { tools } = await orchestratorToolSurface("Build dispatch", sendSchedulerMessage, id)
+      if (id === "dispatch_agent") {
+        expect(dispatchAgentExecutionContract(tools[id]!).ownsWorktreeUsage("base-developer")).toBe(true)
+      }
       bindings.push({ tools: Object.keys(tools), factories })
     }
     expect(bindings).toEqual([

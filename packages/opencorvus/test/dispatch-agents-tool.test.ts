@@ -8,14 +8,14 @@ import { Session } from "@/session"
 import { SessionLoop } from "@/session/loop"
 import { MessageStore } from "@/session/message-store"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
-import z from "zod"
+import { PersistedDispatchCollectionMemberInputSchema as childSchema } from "@/engine/dispatch-collection-contract"
 
 afterEach(async () => {
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
 
-function frontierInput(targets: readonly string[]) {
+function frontierInput(targets: readonly string[], continuation?: number) {
   return {
     team: targets.map((target, index) => ({
       name: `member-${index + 1}`,
@@ -25,11 +25,16 @@ function frontierInput(targets: readonly string[]) {
       expected_result: `Return the evidenced ${target} result`,
       depends_on: [],
     })),
-    dispatches: targets.map((target) => ({
+    dispatches: targets.map((target, index) => ({
       dispatch: {
         target,
         work_scope: { kind: "task" as const },
-        turn: {
+        turn: index === continuation ? {
+          kind: "continuation" as const,
+          authority: { kind: "prior_dispatch" as const, continuation_dispatch_id: Identifier.ascending("artifact") },
+          guidance: "Finish the prior assignment",
+          evidence_locators: [],
+        } : {
           kind: "initial" as const,
           workflow_subject: { kind: "direct" as const },
           use_worktree: false,
@@ -94,24 +99,10 @@ function executionOptions(identity: Awaited<ReturnType<typeof persistedOuter>>, 
   }
 }
 
-const childSchema = z
-  .object({
-    dispatch: z
-      .object({
-        target: z.string(),
-        work_scope: z.object({ kind: z.literal("task") }).strict(),
-        turn: z
-          .object({
-            kind: z.literal("initial"),
-            workflow_subject: z.object({ kind: z.literal("direct") }).strict(),
-            use_worktree: z.boolean(),
-            input: z.record(z.string(), z.unknown()),
-          })
-          .strict(),
-      })
-      .strict(),
-  })
-  .strict()
+const childContract = {
+  inputSchema: childSchema,
+  ownsWorktreeUsage: (target: string) => target === "a" || target === "b",
+}
 
 describe("dispatch_agents canonical collection occurrence", () => {
   test("binds every member to the one persisted model-authored Tool occurrence", async () => {
@@ -134,7 +125,7 @@ describe("dispatch_agents canonical collection occurrence", () => {
             },
           },
           {},
-          childSchema,
+          childContract,
         )
         if (!frontier.execute) throw new Error("dispatch_agents has no executor")
         const providerSchema = asSchema(frontier.inputSchema).jsonSchema as any
@@ -157,7 +148,7 @@ describe("dispatch_agents canonical collection occurrence", () => {
             toolCallID: identity.callID,
             toolPartID: identity.partID,
             visibleToolName: "dispatch_agents",
-            collectionMember: { index: 0, count: 2 },
+            collectionMember: { index: 0, count: 2, writeCount: 2 },
           },
           {
             sessionID: identity.sessionID,
@@ -165,7 +156,7 @@ describe("dispatch_agents canonical collection occurrence", () => {
             toolCallID: identity.callID,
             toolPartID: identity.partID,
             visibleToolName: "dispatch_agents",
-            collectionMember: { index: 1, count: 2 },
+            collectionMember: { index: 1, count: 2, writeCount: 2 },
           },
         ])
         expect(result.metadata).toMatchObject({ completed_count: 2, member_names: ["member-1", "member-2"] })
@@ -186,14 +177,15 @@ describe("dispatch_agents canonical collection occurrence", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const input = frontierInput(["a", "b", "c"])
+        const input = frontierInput(["a", "c", "a", "b"], 3)
         const identity = await persistedOuter(input)
         const observed: string[] = []
         const frontier = DispatchAgentsToolTestHooks.create(
           {
             inputSchema: childSchema,
             execute: async (request: { dispatch: { target: string } }, options: any) => {
-              observed.push(`${request.dispatch.target}:${options.opencorvus.collectionMember.index}`)
+              const { index, writeCount } = options.opencorvus.collectionMember
+              observed.push(`${request.dispatch.target}:${index}:${writeCount}`)
               return DispatchOutcome.accepted({
                 sessionID: Identifier.descending("session"),
                 dispatchLineageID: Identifier.ascending("artifact"),
@@ -201,13 +193,13 @@ describe("dispatch_agents canonical collection occurrence", () => {
             },
           },
           {},
-          childSchema,
+          childContract,
         )
         if (!frontier.execute) throw new Error("dispatch_agents has no executor")
         const first = await frontier.execute(input as never, executionOptions(identity) as never)
         const replay = await frontier.execute(input as never, executionOptions(identity) as never)
         expect({ observed, first, replay }).toEqual({
-          observed: ["a:0", "b:1", "c:2"],
+          observed: ["a:0:2", "c:1:2", "a:2:2", "b:3:2"],
           first,
           replay: first,
         })
@@ -232,7 +224,7 @@ describe("dispatch_agents canonical collection occurrence", () => {
               }),
           },
           {},
-          childSchema,
+          childContract,
         )
         if (!frontier.execute) throw new Error("dispatch_agents has no executor")
         await expect(
@@ -263,7 +255,7 @@ describe("dispatch_agents canonical collection occurrence", () => {
             },
           },
           {},
-          childSchema,
+          childContract,
         )
         if (!frontier.execute) throw new Error("dispatch_agents has no executor")
         const result = await frontier.execute(input as never, executionOptions(identity) as never)
@@ -297,7 +289,7 @@ describe("dispatch_agents canonical collection occurrence", () => {
             },
           },
           {},
-          childSchema,
+          childContract,
         )
         if (!frontier.execute) throw new Error("dispatch_agents has no executor")
         let failure: unknown

@@ -1,6 +1,6 @@
 import { Config } from "@/config/config"
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
-import { DispatchAgentToolTestHooks } from "@/orchestrator/dispatch-agent-tool"
+import { dispatchAgentExecutionContract } from "@/orchestrator/dispatch-agent-tool"
 import { findDispatchLineageByDispatchID } from "@/engine/dispatch-lineage"
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { joinProcessLiveness } from "@/engine/process-liveness"
@@ -84,11 +84,11 @@ const model = {
 } as Provider.Model
 
 Provider.getModel = (async () => model) as typeof Provider.getModel
-SessionProcessor.create = ((input: Parameters<typeof SessionProcessor.create>[0]) => {
+const createProcessor = SessionProcessor.create
+SessionProcessor.create = input => {
   const assistant = input.assistantMessage
   return {
-    message: assistant,
-    partFromToolCall() { return undefined },
+    ...createProcessor(input),
     process: withPreparedProcessorStep(async () => {
       if (mode === "execute-takeover-held") {
         fs.writeFileSync(path.join(barrierPath!, "worker-ready.json"), "ready")
@@ -106,8 +106,8 @@ SessionProcessor.create = ((input: Parameters<typeof SessionProcessor.create>[0]
       await Session.updateMessage(assistant)
       return "stop"
     }),
-  } as ReturnType<typeof SessionProcessor.create>
-}) as typeof SessionProcessor.create
+  }
+}
 
 function collectionInput(target: string) {
   return {
@@ -151,13 +151,9 @@ async function run() {
     directory: projectPath,
     fn: async () => {
       using _ingressRunner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
-      const scheduler = await PromptProfileResolver.resolveSchedulerCapability({ projectDirectory: projectPath, config })
-      const worker = await PromptProfileResolver.resolveWorkerCapability({
-        projectDirectory: projectPath,
-        config,
-        packageRevision: scheduler.packageRevision,
-        agentID: "base-researcher",
-      })
+      const projection = await PromptProfileResolver.resolveSkillProjection({ projectDirectory: projectPath, config })
+      const worker = projection.projectedAgents.find(agent => agent.identity.agentID === "base-researcher")
+      if (!worker) throw new Error("Expected the projected base researcher")
       const input = collectionInput(worker.identity.agentID)
       if (mode === "seed") {
         const ownerOccurrenceID = currentRuntimeOccurrenceID()
@@ -172,7 +168,7 @@ async function run() {
           metadata: {
             configOverlay: {
               model: "dispatch-admission-test-provider/dispatch-admission-test-model",
-              prompt_profile: { active: scheduler.packageRevision.id },
+              prompt_profile: { active: worker.packageRevision.id },
             },
           },
         })
@@ -187,13 +183,13 @@ async function run() {
           priority: "normal",
           metadata: {},
           projectID: Instance.project.id,
-          packageRevision: scheduler.packageRevision,
+          packageRevision: worker.packageRevision,
           executionCapsuleBinding: await prepareTaskProcessBinding({
             mode: "native",
             taskID: TASK_ID,
             projectID: Instance.project.id,
             rootDirectory: projectPath,
-            packageRevisionSHA256: scheduler.packageRevision.packageDigest,
+            packageRevisionSHA256: worker.packageRevision.packageDigest,
             timeCreated: now,
           }),
         })
@@ -304,11 +300,11 @@ async function run() {
           dispatchAgents: [worker],
         })
         if (mode === "execute-stale-preparation") {
-          const handle = await DispatchAgentToolTestHooks.openLineage(surface.tools.dispatch_agent!)({
+          const handle = await dispatchAgentExecutionContract(surface.tools.dispatch_agent!).openLineage({
             taskID: TASK_ID, targetAgentID: worker.identity.agentID, projectedAgent: worker, workScope: { kind: "task" },
-            deliverySliceRevisionIDs: [], workflowBinding: selectedWorkflowBinding({ projection: { packageRevision: scheduler.packageRevision, virtualWorkflows: scheduler.virtualWorkflows }, workflowID: null }), workflowNodeID: null,
+            deliverySliceRevisionIDs: [], workflowBinding: selectedWorkflowBinding({ projection: { packageRevision: worker.packageRevision, virtualWorkflows: worker.virtualWorkflows }, workflowID: null }), workflowNodeID: null,
             adapterInput: input.dispatches[0].dispatch.turn.input,
-            toolOptions: { toolCallId: TOOL_CALL_ID, opencorvus: { sessionID: ORCHESTRATOR_SESSION_ID, messageID: ASSISTANT_MESSAGE_ID, toolCallID: TOOL_CALL_ID, toolPartID: TOOL_PART_ID, visibleToolName: "dispatch_agents", collectionMember: { index: 0, count: 1 } } },
+            toolOptions: { toolCallId: TOOL_CALL_ID, opencorvus: { sessionID: ORCHESTRATOR_SESSION_ID, messageID: ASSISTANT_MESSAGE_ID, toolCallID: TOOL_CALL_ID, toolPartID: TOOL_PART_ID, visibleToolName: "dispatch_agents", collectionMember: { index: 0, count: 1, writeCount: 0 } } },
           })
           if (handle.replayOutcome) throw new Error("Expected new preparation admission")
           const lineage = findDispatchLineageByDispatchID({ taskID: TASK_ID, dispatchID: handle.dispatchID })!

@@ -20,12 +20,13 @@ import { isDeepStrictEqual } from "node:util"
 import z from "zod"
 import {
   createDispatchAgentsInputSchema,
+  type PersistedDispatchCollectionMemberInputSchema,
   readDispatchCollectionProgress,
   writeDispatchCollectionProgress,
   type DispatchCollectionMemberResult,
 } from "./dispatch-agents-contract"
 import { requireOrchestratorToolExecutionContext } from "./tool-execution-context"
-import { dispatchAgentExecutionInputSchema } from "./dispatch-agent-tool"
+import { dispatchAgentExecutionContract, type DispatchAgentExecutionContract } from "./dispatch-agent-tool"
 
 type DispatchAgentTool = {
   inputSchema: unknown
@@ -98,10 +99,10 @@ function readMemberSettlementAfterFailure(input: {
 function createDispatchAgentsToolWithRuntime(
   dispatchAgentTool: DispatchAgentTool,
   runtime: DispatchAgentsRuntime,
-  childInputSchema: z.ZodType,
+  child: DispatchAgentExecutionContract,
 ) {
   if (!dispatchAgentTool.execute) throw new Error("dispatch_agents requires an executable dispatch_agent Tool")
-  const inputSchema = createDispatchAgentsInputSchema(childInputSchema)
+  const inputSchema = createDispatchAgentsInputSchema(child.inputSchema)
   const providerInputSchema = jsonSchema<z.infer<typeof inputSchema>>(
     z.toJSONSchema(inputSchema, { cycles: "ref", reused: "ref" }) as unknown as JSONSchema7,
     {
@@ -157,7 +158,12 @@ function createDispatchAgentsToolWithRuntime(
         (optionRecord as { abortSignal?: unknown }).abortSignal instanceof AbortSignal
           ? (optionRecord as { abortSignal: AbortSignal }).abortSignal
           : undefined
-      const members = parsed.dispatches.map((request, index) => ({
+      // Include checkpointed siblings when resuming this same persisted collection.
+      const dispatches = parsed.dispatches as z.output<typeof PersistedDispatchCollectionMemberInputSchema>[]
+      const writeCount = dispatches.filter(({ dispatch }) =>
+        dispatch.turn.kind === "initial" && child.ownsWorktreeUsage(dispatch.target),
+      ).length
+      const members = dispatches.map((request, index) => ({
         index,
         request,
         name: parsed.team[index]!.name,
@@ -207,7 +213,7 @@ function createDispatchAgentsToolWithRuntime(
                   toolCallID: outer.toolCallID,
                   toolPartID: outer.toolPartID,
                   visibleToolName: "dispatch_agents",
-                  collectionMember: { index: member.index, count: members.length },
+                  collectionMember: { index: member.index, count: members.length, writeCount },
                 },
               }),
             )
@@ -283,13 +289,11 @@ export function createDispatchAgentsTool(dispatchAgentTool: DispatchAgentTool) {
   return createDispatchAgentsToolWithRuntime(
     dispatchAgentTool,
     productionRuntime,
-    dispatchAgentExecutionInputSchema(dispatchAgentTool),
+    dispatchAgentExecutionContract(dispatchAgentTool),
   )
 }
 
 export const DispatchAgentsToolTestHooks = Object.freeze({
-  create(dispatchAgentTool: DispatchAgentTool, input: DispatchAgentsRuntime, childInputSchema: z.ZodType) {
-    return createDispatchAgentsToolWithRuntime(dispatchAgentTool, input, childInputSchema)
-  },
+  create: createDispatchAgentsToolWithRuntime,
   readMemberSettlementAfterFailure,
 })

@@ -135,7 +135,7 @@ import {
 } from "./dispatch-adapter-execution-context"
 import {
   createDispatchAgentTool,
-  DispatchAgentToolTestHooks,
+  dispatchAgentExecutionContract,
   type OpenDispatchAgentLineage,
 } from "./dispatch-agent-tool"
 import { createDispatchAgentsTool } from "./dispatch-agents-tool"
@@ -189,7 +189,6 @@ import {
   type TaskAuthorityAnchor,
 } from "./dispatch-turn-projection"
 
-const orchestratorToolLineageHooks = new WeakMap<object, OpenDispatchAgentLineage>()
 
 type AgentCoordinationEffectAdmissionHook = (input: {
   taskID: string
@@ -230,10 +229,10 @@ let afterDispatchLineageClaimForTest:
 let toolFactoryObserverForTest: ((toolID: string) => void) | undefined
 
 export const OrchestratorToolsTestHooks = Object.freeze({
-  openDispatchLineage(surface: object): OpenDispatchAgentLineage {
-    const openLineage = orchestratorToolLineageHooks.get(surface)
-    if (!openLineage) throw new Error("Orchestrator Tools lineage hook is unavailable")
-    return openLineage
+  openDispatchLineage(surface: { tools: Record<string, unknown> }): OpenDispatchAgentLineage {
+    const tool = surface.tools.dispatch_agent
+    if (!tool || typeof tool !== "object") throw new Error("Orchestrator dispatch tool is unavailable")
+    return dispatchAgentExecutionContract(tool).openLineage
   },
   replaceAfterDispatchLineageClaim(callback: typeof afterDispatchLineageClaimForTest): Disposable {
     const prior = afterDispatchLineageClaimForTest
@@ -2557,6 +2556,7 @@ export function createOrchestratorTools(input: {
         existingSessionID,
         ...(existingSessionID ? {} : { newSessionID: claimedSessionID }),
         ...(preparedUseWorktree !== undefined ? { preparedUseWorktree } : {}),
+        ...(collectionMember ? { frontierWriteMemberCount: collectionMember.writeCount } : {}),
         turn,
         adapterInput: Object.freeze({ ...exactAdapterInput }),
         signal: admissionHold.signal,
@@ -2808,11 +2808,7 @@ export function createOrchestratorTools(input: {
   // is a projection, never a per-call gate: a stray lifecycle call lands on
   // the engine's own existing_terminal invariant and returns a model-visible
   // rejection with the actual status.
-  const surface = { tools: publicTools }
-  if (dispatchAgentToolCache) {
-    orchestratorToolLineageHooks.set(surface, DispatchAgentToolTestHooks.openLineage(dispatchAgentToolCache))
-  }
-  return surface
+  return { tools: publicTools }
 }
 
 export function createExactOrchestratorTool(

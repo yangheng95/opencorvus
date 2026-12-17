@@ -11,7 +11,7 @@ export type OrchestratorToolExecutionContext = {
   toolCallID: string
   toolPartID: string
   visibleToolName: string
-  collectionMember?: { index: number; count: number }
+  collectionMember?: { index: number; count: number; writeCount: number }
 }
 
 type TaskOrchestratorToolExecutionExpectation = {
@@ -65,8 +65,10 @@ const OrchestratorToolInvocationSchema = z
       .object({
         index: z.number().int().min(0),
         count: z.number().int().min(1),
+        writeCount: z.number().int().nonnegative(),
       })
       .strict()
+      .refine(member => member.writeCount <= member.count, "Write count exceeds the dispatch collection size")
       .optional(),
   })
   .loose()
