@@ -2,6 +2,12 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { DispatchOutcome } from "../src/agent/dispatch-outcome"
 import { Config } from "../src/config/config"
 import { createDispatchLineageOrigin, resolveDispatchOccurrenceAuthority } from "../src/engine/dispatch-lineage"
+import { resolveConcurrentWriteWorktreeUsage } from "../src/orchestrator/dispatch-agent-tool"
+import { Database } from "../src/storage/db"
+import { EngineProtocol } from "../src/engine/protocol"
+import { Event } from "../src/engine/model"
+import { latestTaskIngressFrontierInTransaction } from "../src/engine/task-stop-fence"
+import { acceptTaskRootIngressInTransaction } from "../src/engine/task-root-fact-store"
 import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
 import { describeTask } from "../src/engine/describe"
 import { recordDispatchSettlement } from "../src/engine/dispatch-settlement"
@@ -84,7 +90,7 @@ describe("dispatch occurrence recovery authority", () => {
         })
 
         const task = requireTask(taskID)
-        const lineage = recordTestDispatchLineage({
+        const record = (dispatchID: string) => recordTestDispatchLineage({
           origin: createDispatchLineageOrigin({
             dispatchID,
             taskID,
@@ -107,6 +113,14 @@ describe("dispatch occurrence recovery authority", () => {
           }),
           childSessionID: Identifier.ascending("session"),
         })
+        const lineage = record(dispatchID)
+        const placement = (id: string) => resolveConcurrentWriteWorktreeUsage({
+          taskID, dispatchID: id, adapterID: worker.identity.dispatchAdapterID, requestedUseWorktree: false, isGitVcs: true,
+        })
+        const peerID = Identifier.ascending("artifact")
+        const concurrent = { useWorktree: true, upgradedReason: "active_task_write_dispatch" as const }
+        expect(placement(dispatchID)).toEqual({ useWorktree: false })
+        expect(placement(peerID)).toEqual(concurrent)
         const afterCommit = resolveDispatchOccurrenceAuthority({ taskID, dispatchID })
         expect(
           DispatchOutcome.infrastructureFailure({
@@ -146,6 +160,33 @@ describe("dispatch occurrence recovery authority", () => {
             },
           ],
         })
+        expect(placement(peerID)).toEqual({ useWorktree: false })
+        record(peerID)
+        const nextID = Identifier.ascending("artifact")
+        expect(placement(nextID)).toEqual(concurrent)
+        Database.immediateTransaction(db => {
+          const { epoch, sequence } = latestTaskIngressFrontierInTransaction(db, taskID)
+          const boundary = {
+            taskID, stopped_through_epoch: epoch, stopped_through_sequence: sequence, reason: "Operator stop",
+          }
+          const source = { source: "task.cancel", correlationID: peerID, emittedAt: Date.now() }
+          const request = EngineProtocol.emitInTransaction(Event.TaskStopRequested, {
+            ...boundary, actor: "user", surface: "api", summary: "Stop the active worker",
+          }, source)
+          EngineProtocol.emitInTransaction(Event.TaskStopSettled, { ...boundary, summary: "Stopped" },
+            { ...source, causationID: request.id })
+        })
+        await Database.awaitEffectIdle(30_000)
+        Database.close()
+        Database.Client()
+        expect(placement(nextID)).toEqual({ useWorktree: false })
+        Database.immediateTransaction(db => acceptTaskRootIngressInTransaction(db, {
+          taskID, executionEpoch: 1, source: "inline", sourceID: "after-stop",
+          inlinePayload: { note: "Continue after the completed stop" },
+          semanticTurnLimit: 1, activationLimit: 1, now: Date.now(),
+        }))
+        record(Identifier.ascending("artifact"))
+        expect(placement(nextID)).toEqual(concurrent)
       },
     })
   }, 20_000)

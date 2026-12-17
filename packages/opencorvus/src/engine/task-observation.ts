@@ -1,4 +1,4 @@
-import { Database, and, desc, eq, isNull, sql } from "@/storage/db"
+import { Database, and, desc, eq, inArray, isNull, sql } from "@/storage/db"
 import { listTaskSessionIDsInTransaction, taskSessionRootSql, taskSessionTreeSql } from "./task-session-tree"
 import { SessionStatus } from "@/session/status"
 import {
@@ -22,25 +22,23 @@ import {
   type TaskObservationAnchor,
 } from "./task-observation-schema"
 
-export function taskWorkInTransaction(db: Database.TxOrDb, taskID: string): "stopping" | "unsettled" | "settled" {
-  const stop = taskStopBoundaryInTransaction(db, taskID)
-  if (!stop) return "stopping"
-
-  const unsettledIngress = db
-    .select({ id: EngineTaskRootIngressTable.id })
-    .from(EngineTaskRootIngressTable)
-    .where(and(eq(EngineTaskRootIngressTable.task_id, taskID), taskIngressWithoutDisposition()))
-    .limit(1)
-    .get()
-  if (unsettledIngress) return "unsettled"
-
-  const unsettledDispatch = db
+export function taskHasUnsettledDispatchInTransaction(
+  db: Database.TxOrDb,
+  taskID: string,
+  filter?: { excludeDispatchID: string; adapterIDs: readonly string[] },
+): boolean {
+  const dispatch = db
     .select({ id: EngineArtifactTable.id })
     .from(EngineArtifactTable)
     .where(
       and(
         eq(EngineArtifactTable.task_id, taskID),
         eq(EngineArtifactTable.kind, "dispatch_lineage"),
+        filter && sql`json_extract(${EngineArtifactTable.payload}, '$.dispatch_id') <> ${filter.excludeDispatchID}`,
+        filter && inArray(
+          sql<string>`json_extract(${EngineArtifactTable.payload}, '$.projected_worker_identity.dispatchAdapterID')`,
+          [...filter.adapterIDs],
+        ),
         sql`NOT EXISTS (
           SELECT 1 FROM engine_artifact settlement
           WHERE settlement.task_id = ${EngineArtifactTable.task_id}
@@ -72,7 +70,21 @@ export function taskWorkInTransaction(db: Database.TxOrDb, taskID: string): "sto
     )
     .limit(1)
     .get()
-  if (unsettledDispatch) return "unsettled"
+  return Boolean(dispatch)
+}
+
+export function taskWorkInTransaction(db: Database.TxOrDb, taskID: string): "stopping" | "unsettled" | "settled" {
+  const stop = taskStopBoundaryInTransaction(db, taskID)
+  if (!stop) return "stopping"
+
+  const unsettledIngress = db
+    .select({ id: EngineTaskRootIngressTable.id })
+    .from(EngineTaskRootIngressTable)
+    .where(and(eq(EngineTaskRootIngressTable.task_id, taskID), taskIngressWithoutDisposition()))
+    .limit(1)
+    .get()
+  if (unsettledIngress) return "unsettled"
+  if (taskHasUnsettledDispatchInTransaction(db, taskID)) return "unsettled"
 
   const wait = EngineTaskWaitRegistrationTable
   const creator = EngineTaskRootIngressTable

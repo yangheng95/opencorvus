@@ -39,10 +39,11 @@ import type { EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import { WorkerTurnSettlementError } from "@/agent/runner"
 import { taskCancellationAuthorityExecutionError } from "@/engine/cancellation-projection"
 import { exactEngineArtifactLocator } from "@/artifact-catalog"
-import { listDispatchLineage, resolveDispatchOccurrenceAuthority } from "@/engine/dispatch-lineage"
+import { resolveDispatchOccurrenceAuthority } from "@/engine/dispatch-lineage"
+import { taskHasUnsettledDispatchInTransaction } from "@/engine/task-observation"
 import { Log } from "@/util/log"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
-import { findDispatchSettlementByDispatchID, settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
+import { settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
 import { Project } from "@/project/project"
 import { ToolPartRequestTable } from "@/session/session.sql"
 import { Database, eq } from "@/storage/db"
@@ -50,13 +51,14 @@ import { dispatchLifecycleHook } from "@/hooks/runtime"
 
 const log = Log.create({ service: "dispatch-agent-tool" })
 
+const writeAdapters = DispatchAdapterContractRegistry.ids.filter(DispatchAdapterContractRegistry.ownsWorktreeUsage)
+
 export function resolveConcurrentWriteWorktreeUsage(input: {
   taskID: string
   dispatchID: string
   adapterID: string
   requestedUseWorktree: boolean
   isGitVcs: boolean
-  activeWriteLineages?: ReadonlyArray<{ dispatchID: string; adapterID: string; settled: boolean }>
   frontierWriteMemberCount?: number
 }): { useWorktree: boolean; upgradedReason?: "concurrent_frontier_writes" | "active_task_write_dispatch" } {
   if (input.requestedUseWorktree) return { useWorktree: true }
@@ -65,11 +67,11 @@ export function resolveConcurrentWriteWorktreeUsage(input: {
   if ((input.frontierWriteMemberCount ?? 0) > 1) {
     return { useWorktree: true, upgradedReason: "concurrent_frontier_writes" }
   }
-  const hasOtherActiveWrite = (input.activeWriteLineages ?? []).some(
-    (row) =>
-      row.dispatchID !== input.dispatchID &&
-      !row.settled &&
-      DispatchAdapterContractRegistry.ownsWorktreeUsage(row.adapterID),
+  const hasOtherActiveWrite = Database.use(db =>
+    taskHasUnsettledDispatchInTransaction(db, input.taskID, {
+      excludeDispatchID: input.dispatchID,
+      adapterIDs: writeAdapters,
+    }),
   )
   if (hasOtherActiveWrite) {
     return { useWorktree: true, upgradedReason: "active_task_write_dispatch" }
@@ -770,16 +772,6 @@ export function createDispatchAgentTool(input: {
           }
           if (isGitVcs) {
             const frontierWriteMemberCount = countFrontierWriteMembers({ options, agentsByID })
-            const activeWriteLineages =
-              frontierWriteMemberCount > 1
-                ? undefined
-                : listDispatchLineage(input.taskID).map((row) => ({
-                    dispatchID: row.dispatchID,
-                    adapterID: row.payload.projected_worker_identity.dispatchAdapterID,
-                    settled: Boolean(
-                      findDispatchSettlementByDispatchID({ taskID: input.taskID, dispatchID: row.dispatchID }),
-                    ),
-                  }))
             const guarded = resolveConcurrentWriteWorktreeUsage({
               taskID: input.taskID,
               dispatchID: dispatch.dispatchID,
@@ -787,7 +779,6 @@ export function createDispatchAgentTool(input: {
               requestedUseWorktree,
               isGitVcs,
               frontierWriteMemberCount,
-              activeWriteLineages,
             })
             useWorktree = guarded.useWorktree
             if (guarded.upgradedReason) {
