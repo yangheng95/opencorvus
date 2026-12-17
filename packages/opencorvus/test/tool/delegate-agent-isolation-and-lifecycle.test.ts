@@ -800,11 +800,12 @@ test("cancelling concurrent batch waits delivers the completed child's original 
       const hotel = await launch("Check the hotel receipt.")
       await review.request(2)
       const port = SessionHarnessDriver.open(parentID)
-      const waiters = [new AbortController(), new AbortController()].map(controller => ({
-        controller,
-        result: port.submit({ type: "subagent", action: "wait", sessionIDs: [train, hotel], waitMs: 60_000 },
-          { signal: controller.signal }),
-      }))
+      const waiters = [new Error("Stop waiting for both reviews"), Object.freeze({ request: "withdraw batch" })].map(reason => {
+        const controller = new AbortController()
+        const result = port.submit({ type: "subagent", action: "wait", sessionIDs: [train, hotel], waitMs: 60_000 },
+          { signal: controller.signal })
+        return { controller, result, reason }
+      })
       first.release()
       const completion = AbortSignal.timeout(30_000)
       while (SubagentRuntime.getManagedRun(parentID, train)?.status === "running") {
@@ -813,11 +814,9 @@ test("cancelling concurrent batch waits delivers the completed child's original 
       }
       const settled = SubagentRuntime.getManagedRun(parentID, train)!
       expect(settled).toMatchObject({ status: "completed", handoff: "Receipt reviewed." })
-      for (const waiter of waiters) {
-        const reason = new Error("Stop waiting for both reviews")
-        waiter.controller.abort(reason)
-        await expect(waiter.result).rejects.toBe(reason)
-      }
+      const rejections = Promise.allSettled(waiters.map(waiter => waiter.result))
+      for (const { controller, reason } of waiters) controller.abort(reason)
+      const outcomes = await rejections
       const wake = AbortSignal.timeout(5_000)
       while (!SessionInbox.state(parentID).nextTurn.length && !wake.aborted) await Bun.sleep(15)
       const [tool, protocol] = await Promise.allSettled([
@@ -884,6 +883,10 @@ test("cancelling concurrent batch waits delivers the completed child's original 
       }])
       const collectedMeal = await delegate.execute({ action: "wait", session_id: meal }, context())
       expect(JSON.parse(collectedMeal.output)).toMatchObject({ session_id: meal, handoff: result.handoff })
+      outcomes.forEach((outcome, index) => {
+        expect(outcome.status).toBe("rejected")
+        if (outcome.status === "rejected") expect(outcome.reason).toBe(waiters[index]!.reason)
+      })
     } finally {
       for (const child of review.provider.promptRequests().slice(1)) child.release()
       parentRequest.release()

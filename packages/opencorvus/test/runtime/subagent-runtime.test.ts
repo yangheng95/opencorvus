@@ -401,6 +401,17 @@ describe("SubagentRuntime unified seam", () => {
         })
         const initial = await SubagentRuntime.awaitResult(spawned)
         expect(initial.session.parentID).toBe(parent.id)
+        const reason = Object.freeze({ request: "withdrawn review" })
+        const withdrawn = { ...turn, signal: AbortSignal.abort(reason), promptText: "Withdrawn review" }
+        const rejected = await Promise.allSettled([
+          SubagentRuntime.spawn({ ...withdrawn, parentID: parent.id, directory, title: "Withdrawn" }),
+          SubagentRuntime.resume({ ...withdrawn, sessionID: initial.session.id }),
+          SubagentRuntime.fork({ ...withdrawn, sourceSessionID: parent.id }),
+        ])
+        for (const result of rejected) {
+          expect(result.status).toBe("rejected")
+          if (result.status === "rejected") expect(result.reason).toBe(reason)
+        }
         expect(SessionStatus.get(initial.session.id)).toMatchObject({
           type: "terminal", reason: "completed", final_message_id: initial.finalMessageID,
         })

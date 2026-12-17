@@ -207,10 +207,6 @@ interface ManagedSubagentEntry {
 const MAX_MANAGED_RUNS_PER_PARENT = 32
 const MAX_TRACKED_PARENTS = 256
 
-function defaultAbortError(signal: AbortSignal, fallbackMessage = "subagent aborted"): Error {
-  return signal.reason instanceof Error ? signal.reason : new DOMException(fallbackMessage, "AbortError")
-}
-
 async function defaultCancelSession(input: {
   session: SubagentSessionTarget
   origin: ExecutionCancellationOrigin
@@ -546,9 +542,7 @@ export namespace SubagentRuntime {
 
   /** Spawns a fresh child session and starts its bounded subagent turn. */
   export async function spawn(input: SubagentSpawnInput): Promise<SubagentRunHandle> {
-    if (input.signal?.aborted) {
-      throw defaultAbortError(input.signal)
-    }
+    input.signal?.throwIfAborted()
     const child = await Session.createNext({
       kind: input.kind ?? "assistant",
       parentID: input.parentID,
@@ -562,9 +556,7 @@ export namespace SubagentRuntime {
 
   /** Resumes an existing child session with an incremental turn. */
   export async function resume(input: SubagentResumeInput): Promise<SubagentRunHandle> {
-    if (input.signal?.aborted) {
-      throw defaultAbortError(input.signal)
-    }
+    input.signal?.throwIfAborted()
     const session = input.permission
       ? await Session.setPermission({ sessionID: input.sessionID, permission: input.permission, delegation: input.delegation })
       : await Session.get(input.sessionID)
@@ -573,9 +565,7 @@ export namespace SubagentRuntime {
 
   /** Forks a source session at an optional message boundary and runs a turn on the fork. */
   export async function fork(input: SubagentForkInput): Promise<SubagentRunHandle> {
-    if (input.signal?.aborted) {
-      throw defaultAbortError(input.signal)
-    }
+    input.signal?.throwIfAborted()
     const forked = await Session.fork({
       sessionID: input.sourceSessionID,
       ...(input.messageID !== undefined ? { messageID: input.messageID } : {}),
@@ -1136,7 +1126,7 @@ export namespace SubagentRuntime {
         await awaitWithAbort(Promise.all([followPeer(), ...active.map(entry => entry.settled.promise)]), deadline.signal)
       } catch (error) {
         if (!deadline.signal.aborted || error !== deadline.signal.reason) throw error
-        if (input.signal?.aborted) throw defaultAbortError(input.signal, "Subagent wait aborted")
+        input.signal?.throwIfAborted()
         if (observer) refresh()
       } finally {
         observer?.dispose()
