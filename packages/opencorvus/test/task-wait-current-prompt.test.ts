@@ -5,9 +5,9 @@ import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-bindi
 import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease } from "@/engine/task-root-fact-store"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
-import { createTaskWait, listTaskWaits } from "@/engine/task-wait"
+import { createTaskWait, listTaskWaits, type TaskWaitProjection } from "@/engine/task-wait"
 import { Identifier } from "@/id/id"
-import { currentOrchestratorControlMessage } from "@/orchestrator/agent"
+import { applyTaskProjectionDelta, currentOrchestratorControlMessage, renderTaskProjectionContext } from "@/orchestrator/agent"
 import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
 import { Session } from "@/session"
@@ -127,7 +127,7 @@ async function createWaitBatch(input: {
     time: { created: input.now + 2 },
     activationID: lease.activationID,
   })
-  const projections = []
+  const projections: TaskWaitProjection[] = []
   for (const [index, wait] of input.waits.entries()) {
     const toolPartID = Identifier.ascending("part")
     const toolCallID = Identifier.ascending("call")
@@ -240,6 +240,7 @@ test("Task prompt renders the five earliest active waits after a stop and follow
         execution_epoch: creationIngress.execution_epoch,
         sequence: creationIngress.sequence + 1,
       })
+      const baseline = await describeTask(task.taskID)
       const currentWaits = await createWaitBatch({
         taskID: task.taskID,
         sessionID: task.scheduler.id,
@@ -248,42 +249,40 @@ test("Task prompt renders the five earliest active waits after a stop and follow
         now: followUpTime + 20,
         waits: [
           { duration: 700_000, reason: "follow-up-seven" },
-          { duration: 100_000, reason: "follow-up-one-a" },
+          { duration: 1_000, reason: "follow-up-one-a" },
           { duration: 600_000, reason: "follow-up-six" },
-          { duration: 100_000, reason: "follow-up-one-b" },
+          { duration: 1_000, reason: "follow-up-one-b" },
           { duration: 500_000, reason: "follow-up-five" },
           { duration: 300_000, reason: "follow-up-three" },
           { duration: 400_000, reason: "follow-up-four" },
         ],
       })
 
-      const description = await describeTask(task.taskID)
-      const prompt = renderTaskDescription(description)
-      const promptWaitLines = prompt.split("\n").filter((line) => line.startsWith("- pending job="))
-      const promptWaitReasons = promptWaitLines.map((line) => line.slice(line.lastIndexOf(": ") + 2))
-      const history = listTaskWaits(task.taskID)
-      const orderedCurrentWaits = currentWaits.toSorted(
+      const ordered = currentWaits.toSorted(
         (left, right) => left.dueAt - right.dueAt || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
       )
-      const expectedCurrentRows = orderedCurrentWaits.slice(0, 5)
-
-      expect({
-        completeHistory: history.map(({ id, executionEpoch, status, ingressID }) => ({
-          id, executionEpoch, status, ingressID,
-        })),
-        promptWaits: description.task_scheduled_waits?.map((wait) => ({
-          reason: wait.reason,
-          nextRun: wait.next_run,
-        })),
-        promptWaitReasons,
-      }).toEqual({
-        completeHistory: [
-          ...orderedCurrentWaits.map(({ id, executionEpoch }) => ({ id, executionEpoch, status: "scheduled", ingressID: undefined })),
-          ...originalWaits.map(({ id, executionEpoch }) => ({ id, executionEpoch, status: "superseded", ingressID: followUpIngress.id })),
-        ],
-        promptWaits: expectedCurrentRows.map((row) => ({ reason: row.reason, nextRun: row.dueAt })),
-        promptWaitReasons: expectedCurrentRows.map((row) => row.reason),
-      })
+      await Bun.sleep(Math.max(0, ordered[0]!.dueAt - Date.now() + 1))
+      const current = ordered.map<TaskWaitProjection>((row, index) => ({ ...row, status: index < 2 ? "due" : "scheduled" }))
+      const history = listTaskWaits(task.taskID)
+      expect(history.map(({ id, executionEpoch, status, ingressID }) => ({ id, executionEpoch, status, ingressID })))
+        .toEqual([
+          ...current.map(({ id, executionEpoch, status }) => ({ id, executionEpoch, status, ingressID: undefined })),
+          ...originalWaits.map(({ id, executionEpoch }) => ({ id, executionEpoch, status: "superseded" as const, ingressID: followUpIngress.id })),
+        ])
+      const description = await describeTask(task.taskID)
+      const expected = current.slice(0, 5).map(({ id, status, dueAt, reason }) => ({ id, status, dueAt, reason }))
+      const live = renderTaskProjectionContext(baseline, description)
+      const replay = applyTaskProjectionDelta(JSON.parse(live.parts[0]!), live.parts[1]!)
+      const fresh = JSON.parse(renderTaskProjectionContext(undefined, description).parts[0]!)
+      for (const view of [fresh, replay]) {
+        expect(view.task_scheduled_waits).toEqual(expected)
+        expect(view.task_scheduled_waits_truncated).toBe(true)
+      }
+      const prompt = renderTaskDescription(description)
+      expect(prompt).toContain("## Active task waits (earliest 5 shown, more registered)")
+      expect(prompt.split("\n").filter(line => line.startsWith("- wait="))).toEqual(
+        expected.map(row => `- wait=${row.id} status=${row.status} due=${new Date(row.dueAt).toISOString()} reason=${row.reason}`),
+      )
     },
   })
 })

@@ -50,7 +50,7 @@ import { MessageTable, SessionTable } from "@/session/session.sql"
 import { taskSessionTreeSql } from "./task-session-tree"
 import { ProtocolEventTable, protocolEventBelongsToTask } from "@/protocol/protocol.sql"
 import { taskRewindCursor } from "./rewind"
-import { listCurrentTaskWaits } from "./task-wait"
+import { listCurrentTaskWaits, type TaskWaitProjection } from "./task-wait"
 
 /** Cap recent stream-failure entries surfaced into the orchestrator prompt.
  *  A chronically failing provider can write an artifact every wake; older
@@ -323,19 +323,6 @@ interface TaskDispatchExecutionDesc {
   dispatches: (TaskWorkflowDispatchDesc & { reference: SelectedWorkflowBinding; reference_node_id: string | null })[]
 }
 
-interface TaskScheduledWaitDesc {
-  job_id: string
-  name: string
-  reason: string
-  expression: string
-  enabled: boolean
-  one_shot: boolean
-  next_run: number
-  last_run?: number
-  failure_count: number
-  last_error?: string
-}
-
 export interface TaskDesc {
   id: string
   title: string
@@ -380,10 +367,9 @@ export interface TaskDesc {
    *  stop after a tool result is durable but before the enclosing message
    *  receives a completion timestamp. */
   completed_tool_call_refs?: CompletedToolCallRefDesc[]
-  /** Durable task-scoped scheduled waits created by the `wait` tool. These are
-   *  scheduling facts for the Large Language Model (LLM), not a host-side
-   *  flow gate. */
-  task_scheduled_waits?: TaskScheduledWaitDesc[]
+  /** Earliest unsettled waits for the current execution epoch. */
+  task_scheduled_waits?: Pick<TaskWaitProjection, "id" | "status" | "dueAt" | "reason">[]
+  task_scheduled_waits_truncated?: boolean
   /** Recent sub-agent session failures recorded in decision_log phase
    *  "agent_error". These are the model-visible counterpart to overlay red
    *  session cards: provider quota, network, schema, and terminal session
@@ -403,20 +389,6 @@ export interface TaskDesc {
    *  durable task evidence for the next natural scheduler wake, not a wake
    *  trigger, lifecycle transition, or pending decision request. */
   recent_mailbox_messages?: MailboxSchedulerMessage[]
-}
-
-function describeTaskScheduledWaits(taskID: string): TaskScheduledWaitDesc[] {
-  const rows = listCurrentTaskWaits({ taskID, limit: TASK_SCHEDULED_WAIT_PROMPT_CAP })
-  return rows.map((row) => ({
-    job_id: row.id,
-    name: "task wait",
-    reason: row.reason,
-    expression: `until ${new Date(row.dueAt).toISOString()}`,
-    enabled: true,
-    one_shot: true,
-    next_run: row.dueAt,
-    failure_count: 0,
-  }))
 }
 
 function listOpenToolCallsWithoutCurrentOwner(task: TaskRow): OpenToolCallDesc[] {
@@ -798,7 +770,7 @@ async function describeTaskFromRow(task: TaskRow): Promise<TaskDesc> {
   const openToolCallsWithoutCurrentOwner = listOpenToolCallsWithoutCurrentOwner(task)
   const completedToolCallRefs = listCompletedToolCallRefs(task)
   const agentMessageRefs = listAgentMessageRefs(task)
-  const taskScheduledWaits = describeTaskScheduledWaits(task.id)
+  const waits = listCurrentTaskWaits({ taskID: task.id, limit: TASK_SCHEDULED_WAIT_PROMPT_CAP + 1 })
 
   return {
     id: task.id,
@@ -820,7 +792,10 @@ async function describeTaskFromRow(task: TaskRow): Promise<TaskDesc> {
       openToolCallsWithoutCurrentOwner.length > 0 ? openToolCallsWithoutCurrentOwner : undefined,
     agent_message_refs: agentMessageRefs.length > 0 ? agentMessageRefs : undefined,
     completed_tool_call_refs: completedToolCallRefs.length > 0 ? completedToolCallRefs : undefined,
-    task_scheduled_waits: taskScheduledWaits.length > 0 ? taskScheduledWaits : undefined,
+    task_scheduled_waits: waits.length
+      ? waits.slice(0, TASK_SCHEDULED_WAIT_PROMPT_CAP).map(({ id, status, dueAt, reason }) => ({ id, status, dueAt, reason }))
+      : undefined,
+    task_scheduled_waits_truncated: waits.length > TASK_SCHEDULED_WAIT_PROMPT_CAP ? true : undefined,
     recent_agent_failures: recentAgentFailures.length > 0 ? recentAgentFailures : undefined,
     pending_agent_coordination: pendingAgentCoordination.length > 0 ? pendingAgentCoordination : undefined,
     pending_agent_coordination_total: pendingAgentCoordinationTotal > 0 ? pendingAgentCoordinationTotal : undefined,
@@ -876,27 +851,6 @@ function renderTaskDispatchExecution(execution: TaskDispatchExecutionDesc | unde
   }
   lines.push(
     "These real Tool/Session/dispatch observations establish execution and exact continuation authority. Package workflow references do not define readiness, require a node, restrict future dispatches, or create Host workflow state. Choose actual dependencies, branches and useful local continuations from current evidence.",
-  )
-  return lines
-}
-
-function renderTaskScheduledWaits(waits: TaskScheduledWaitDesc[] | undefined): string[] {
-  if (!waits || waits.length === 0) return []
-  const lines: string[] = []
-  lines.push(`## Scheduled task waits (${waits.length})`)
-  for (const wait of waits) {
-    const state = wait.enabled ? "pending" : wait.last_error ? "failed" : "fired"
-    const due = new Date(wait.next_run).toISOString()
-    const lastRun = wait.last_run ? ` last_run=${new Date(wait.last_run).toISOString()}` : ""
-    const error = wait.last_error ? ` error=${truncate(wait.last_error, 180)}` : ""
-    lines.push(
-      `- ${state} job=${wait.job_id} name=${wait.name} due=${due}${lastRun} delay=${wait.expression} failures=${wait.failure_count}${error}: ${truncate(wait.reason, 240)}`,
-    )
-  }
-  lines.push(
-    `These entries are durable scheduled waits created by \`wait\`. ` +
-      `A pending entry is the future wake source; a fired or failed entry is current evidence. ` +
-      `Do not use \`wait\` to poll live child agents, sibling goals, or ordinary in-task state.`,
   )
   return lines
 }
@@ -1052,10 +1006,14 @@ export function renderTaskDescription(desc: TaskDesc): string {
     lines.push(...workflowExecutionLines)
   }
 
-  const taskScheduledWaitLines = renderTaskScheduledWaits(desc.task_scheduled_waits)
-  if (taskScheduledWaitLines.length > 0) {
-    lines.push("")
-    lines.push(...taskScheduledWaitLines)
+  const waits = desc.task_scheduled_waits
+  if (waits?.length) {
+    const count = desc.task_scheduled_waits_truncated ? `earliest ${waits.length} shown, more registered` : waits.length
+    lines.push("", `## Active task waits (${count})`)
+    for (const wait of waits) {
+      lines.push(`- wait=${wait.id} status=${wait.status} due=${new Date(wait.dueAt).toISOString()} reason=${truncate(wait.reason, 240)}`)
+    }
+    lines.push("Scheduled waits have a future deadline. Due waits are awaiting wake acceptance.")
   }
 
   if (desc.clarifications) {
