@@ -405,32 +405,30 @@ export namespace MessageStore {
     })
   }
 
-  /** Apply the caller's selection before loading Part bodies, preserving stream order. */
-  export function matching(sessionID: string, condition: SQL) {
+  type MessageSelection = { sessionID: string; messageIDs: string[]; partIDs?: string[] }
+
+  /** Apply scope before hydration. Explicit IDs drive primary-key lookups even in long Sessions. */
+  export function matching(input: { sessionID: string; condition: SQL; messageIDs?: string[]; partIDs?: string[] } |
+    (MessageSelection & { condition?: SQL })) {
+    const ids = input.messageIDs && [...new Set(input.messageIDs)]
+    if (ids?.length === 0) return []
     return Database.readSnapshot(db => {
-      const rows = db.select().from(MessageTable)
-        .where(and(eq(MessageTable.session_id, sessionID), condition))
-        .orderBy(MessageTable.time_created, MessageTable.id)
-        .all()
-      return hydrateMessages(db, rows)
+      const select = db.select(getColumns(MessageTable))
+      const query = ids
+        ? select.from(sql`json_each(${JSON.stringify(ids)}) as requested`).crossJoin(MessageTable)
+        : select.from(MessageTable)
+      const rows = query.where(and(
+        eq(MessageTable.session_id, input.sessionID),
+        ids && eq(MessageTable.id, sql`requested.value`),
+        input.condition,
+      )).orderBy(MessageTable.time_created, MessageTable.id).all()
+      return hydrateMessages(db, rows, { partIDs: input.partIDs })
     })
   }
 
   /** An explicit Part selection keeps message metadata and projects only the named Parts. */
-  export async function byIDs(input: { sessionID: string; messageIDs: string[]; partIDs?: string[] }) {
-    const messageIDs = [...new Set(input.messageIDs)]
-    if (messageIDs.length === 0) return []
-    return Database.transaction(db => {
-      // Drive primary-key lookups from the requested IDs, even in long Sessions.
-      // SQLite must break timestamp ties in the same order as stream().
-      const rows = db.select(getColumns(MessageTable))
-        .from(sql`json_each(${JSON.stringify(messageIDs)}) as requested`)
-        .crossJoin(MessageTable)
-        .where(and(eq(MessageTable.id, sql`requested.value`), eq(MessageTable.session_id, input.sessionID)))
-        .orderBy(MessageTable.time_created, MessageTable.id)
-        .all()
-      return hydrateMessages(db, rows, { partIDs: input.partIDs })
-    })
+  export async function byIDs(input: MessageSelection) {
+    return matching(input)
   }
 
   export function forkSnapshot(db: Database.TxOrDb, sessionID: string) {

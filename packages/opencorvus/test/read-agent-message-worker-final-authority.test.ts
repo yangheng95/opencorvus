@@ -451,6 +451,14 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
           message_id: final.id, session_id: worker.id,
           text: { content: quoted, total_chars: quoted.length, redacted: mode === "completed" },
         }])
+        async function checkPeerRead() {
+          const peerRead = { message_id: otherActor.message.id, part_id: otherTool.id, field: "output" }
+          await expect(readAgentMessages(taskID, { sources, mode: "reads_only", evidence_reads: [peerRead] }))
+            .rejects.toMatchObject({
+              code: "TASK_EVIDENCE_SOURCE_INVALID",
+              message: `Evidence Part ${otherTool.id} of Message ${otherActor.message.id} is not causal to the selected sources`,
+            })
+        }
         if (mode === "completed") {
           const stored = await MessageStore.get({ sessionID: worker.id, messageID: otherActor.message.id })
           expect(stored).toMatchObject({
@@ -459,12 +467,7 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
           })
           const digest = JSON.parse(await readAgentMessages(taskID, { sources, mode: "digest" }))
           expect(digest.digests[0].tool_summary).toMatchObject({ total_calls: 1, completed_calls: 1, tools_used: ["read"] })
-          const peerRead = { message_id: otherActor.message.id, part_id: otherTool.id, field: "output" }
-          await expect(readAgentMessages(taskID, { sources, mode: "reads_only", evidence_reads: [peerRead] }))
-            .rejects.toMatchObject({
-              code: "TASK_EVIDENCE_SOURCE_INVALID",
-              message: `Evidence Part ${otherTool.id} of Message ${otherActor.message.id} is not causal to the selected sources`,
-            })
+          await checkPeerRead()
         }
         expect(read.causal_part_reference_index.refs.map((part: { part_id: string }) => part.part_id)).toEqual([
           earlier.part.id, earlierTool.id, textOnly.part.id, ...partIDs,
@@ -764,6 +767,7 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
           }).run())
           await expect(MessageStore.get({ sessionID: worker.id, messageID: otherActor.message.id }))
             .rejects.toThrow(`Part ${otherTool.id} has conflicting persisted owners`)
+          await checkPeerRead()
           const digest = JSON.parse(await readAgentMessages(taskID, { sources, mode: "digest" }))
           expect(digest.digests[0]).toMatchObject({
             message_id: final.id, tool_summary: { total_calls: 1, completed_calls: 1, tools_used: ["read"] },

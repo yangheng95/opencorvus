@@ -498,7 +498,7 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         redacted: true, content: safeReport, total_chars: safeReport.length, next_offset: null,
       })
       expect(inventory.messages[0].text).toEqual([safeReport])
-      using batchRead = spyOn(MessageStore, "byIDs")
+      using batchRead = spyOn(MessageStore, "matching")
       const evidence = await executeRead(
         {
           ...selected,
@@ -543,7 +543,7 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         if (input.sessionID !== worker.id && input.sessionID !== taskRoot.id) continue
         const result = batchRead.mock.results[index]!
         if (result.type !== "return") throw new Error("Expected a stored evidence batch")
-        const rows = await result.value
+        const rows = result.value
         batches.push(rows.map((row): [string, string[]] => [row.info.id, row.parts.map(part => part.id)]))
       }
       expect(batches).toEqual([

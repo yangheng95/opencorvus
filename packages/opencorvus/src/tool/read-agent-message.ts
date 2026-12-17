@@ -525,13 +525,11 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
     const { source, session_id, message_id, origin } = selection
     const group = groups.get(session_id)!
     // Preserve source order, releasing each Session's history at its last report.
-    const history = batches.get(session_id) ?? (partIDs
-      ? await MessageStore.byIDs({
-          sessionID: session_id,
-          messageIDs: [...group.map(item => item.message_id), ...requested.keys()],
-          partIDs,
-        })
-      : MessageStore.matching(session_id, or(...group.map(evidenceMessages))!))
+    const history = batches.get(session_id) ?? MessageStore.matching({
+      sessionID: session_id,
+      condition: or(...group.map(evidenceMessages))!,
+      ...(partIDs && { messageIDs: [...group.map(item => item.message_id), ...requested.keys()], partIDs }),
+    })
     if (selection === group.at(-1)) batches.delete(session_id)
     else batches.set(session_id, history)
     // The batch contains the anchor even when none of its Parts were requested.
