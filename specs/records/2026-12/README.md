@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Codex 的 Tab 下一句预测与 OpenCorvus 补全方案](2026-12-18-codex-composer-predictions.md)
+
 - [OpenCorvus 0.2.3beta 发布](2026-12-17-release-0.2.3beta.md)
 
 - [全生态外部 Skill、指令、命令与 MCP 资产自动扫描及受控集成方案](2026-12-17-external-skill-and-asset-auto-discovery.md)
