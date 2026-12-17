@@ -8,6 +8,7 @@ import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Message, Session } from "../../src/session"
 import { SessionEventLog } from "../../src/session/event-log"
+import { Database } from "../../src/storage/db"
 import { MessageStore } from "../../src/session/message-store"
 import type { LiveCapabilityCatalog, McpToolParentBindingV2 } from "../../src/capability/catalog-binding"
 import { createCapabilityCatalogSnapshot } from "../../src/capability/catalog"
@@ -21,8 +22,10 @@ import {
 import { bindHarnessProjection, createHarnessGrantSet } from "../../src/capability/harness-projection"
 import {
   CapabilityRevealConflictError,
+  canReplayCapability,
   createCapabilityRevealOwner,
   exactLiveCapabilityDescriptor,
+  persistedPriorSessionRevealedCapabilities,
 } from "../../src/capability/reveal-owner"
 import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY, capabilityRevealState, foldCapabilityRevealReceipts } from "../../src/capability/reveal-receipt"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -215,13 +218,13 @@ async function boundOccurrence(snapshot = catalogSnapshot()) {
   return { session, userMessageID, snapshot, first }
 }
 
-function revealOwner(input: {
-  occurrenceID: string
+type CatalogInput = {
   snapshot: ReturnType<typeof catalogSnapshot>
   mcpToolParentBindings?: readonly McpToolParentBindingV2[]
   extraGrants?: readonly (typeof readRef)[]
-  barrier?: () => Promise<void>
-}) {
+}
+
+function liveBinding(input: CatalogInput) {
   const catalog: LiveCapabilityCatalog = {
     snapshot: input.snapshot,
     mcpToolParentBindings: input.mcpToolParentBindings ?? [],
@@ -237,6 +240,11 @@ function revealOwner(input: {
     }),
     { catalogRevision: input.snapshot.catalog_revision },
   )
+  return { catalog, harness }
+}
+
+function revealOwner(input: CatalogInput & { occurrenceID: string; barrier?: () => Promise<void> }) {
+  const { catalog, harness } = liveBinding(input)
   return createCapabilityRevealOwner({
     occurrenceID: input.occurrenceID,
     initialState: capabilityRevealState([], PERMANENT_BASE_DEFINITION, new Map()),
@@ -567,6 +575,33 @@ describe("occurrence capability reveal owner", () => {
         expect(result.metadata).toMatchObject({ active_ref_count: 1, reveal_revision: 1 })
       },
     })
+  })
+
+  test("restores the direct task tool after a squad sharing it leaves the catalog", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { session, userMessageID, first, snapshot } = await boundOccurrence(catalogSnapshot({ includeExpertSquad: true }))
+      const params = CapabilitySearchInput.parse({ queries: [], exact_refs: [baseSquadRef, createTaskRef] })
+      const owner = revealOwner({ occurrenceID: userMessageID, snapshot, extraGrants: [createTaskRef] })
+      const part = await runningSearchPart({ sessionID: session.id, messageID: first.id, callID: "shared_task", params })
+      const result = await owner.execute(params, {
+        sessionID: session.id, messageID: first.id, toolPartID: part.id, callID: part.callID,
+      })
+      expect(JSON.parse(result.output).active_refs).toEqual([baseSquadRef, createTaskRef])
+      const next = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "user", agent: "work",
+        model: { providerID: "test-provider", modelID: "test-model" }, time: { created: Date.now() },
+      })
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const { catalog, harness } = liveBinding({ snapshot: catalogSnapshot(), extraGrants: [createTaskRef] })
+      const restored = persistedPriorSessionRevealedCapabilities({
+        sessionID: session.id, agentID: "work", occurrenceID: next.id,
+      }).filter(ref => canReplayCapability(catalog, harness, ref.requestedRef, ref.executableRef, ref.providerName))
+      expect(restored).toEqual([{
+        requestedRef: createTaskRef, executableRef: createTaskRef, providerName: createTaskRef.local_ref,
+      }])
+    } })
   })
 
   test("commits a receipt on one assistant step and monotonically appends on subsequent steps", async () => {

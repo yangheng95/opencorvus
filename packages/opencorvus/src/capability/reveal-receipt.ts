@@ -386,9 +386,8 @@ export function priorCapabilitiesFromSearches(searches: readonly PriorSearch[], 
     receipts.sort((left, right) => left.revision - right.revision)
     for (const receipt of receipts) {
       for (const capability of receipt.capabilities) {
-        // A replacement with the same public name can have a different owner.
-        const key = CapabilityRefCodec.encode(capability.executableRef)
-        if (!candidates.has(key)) candidates.set(key, capability)
+        // Distinct requests may share one executable but have different live eligibility.
+        candidates.set(canonicalJSONValue(capability), capability)
       }
     }
   }

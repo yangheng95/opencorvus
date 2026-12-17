@@ -1810,3 +1810,10 @@
 - 在原搜索用例中用真实在途普通工具验证冲突，再结算后按原调用重试，观测正式读取返回的具体分片与激活版本。若确认，同一轮查询只取搜索记录及尚无结算的其他工具，复用现有批投影和写事务，删去投影后的重复状态筛选。检查已结算、串并行和独立进程争用、重放、普通工具历史与按轮关停。
 - 修前由真实搜索准备和写入事务复现。并行 read 运行时返回带准确调用号的冲突，完成并写入 49,152 字符正文后重试，提交查询仍投影 browse、auto、parallel_read 三条完整工具。将“选中工具或任何未结算请求”放入同一查询，继续用原顺序与结果表，不修改授权和执行输入范围。
 - 回验。搜索提交在普通读取仍运行时选到三个调用，给出 parallel_read 的准确冲突。该读完成后相同搜索提交只选到两条搜索，激活正确工具、修订为 2，重放一致。监督器下 `bun test --timeout 180000 ./test/capability/reveal-owner.test.ts ./test/session/tool-result-recovery.test.ts ./test/tool-part-fact-storage.test.ts` 22 项 164 断言通过，含并发及双进程修订、工具结果恢复与来源。解构查询范围后补测同一搜索、R16-4 八步工具顺序、权限工厂并发重放与跨项目进程关停 5 项 22 断言通过。三文件类型、路由、文档、架构、租约与差异通过。上轮提交 72ac11a9d 后首次拉取连接中断，重试成功。并行消息读取改动已独立提交，未计入本轮。
+
+## 第一百七十四轮 Recall 与方案，多个请求共用同一执行工具
+
+- 延续用户真实工具恢复要求，未委托。重读 capability-search-runtime 第 105–111、405–417 行、03-control、12 月 14 日第 131 轮、上轮及 P0-3。全仓核对 priorCapabilitiesFromSearches、decodeSearch、persistedPriorSessionRevealedCapabilities、canReplayCapability、behaviorExecutableRef、当前与跨输入回执、能力注册、专家团 create_task、权限、挂载与工具预算、分叉恢复及压缩测试。旧实现修复同名异主工具，却在复核可用性前只按执行引用保留首次记录。
+- 生产目录中多个专家团和直接工具都可指向 panel_create_task。若最早请求的专家团后来下架，当前目录会拒绝该记录；直接工具即使仍有独立的有效激活也可能消失。当前输入按请求逐项复核，跨输入用持久回执恢复时才会出现。用正式搜索所有者将两项写入同一回执，重开后按变化的目录、当前授权与原调用事实检查。若复现，先按真正相同的绑定去重，再由现有工具装配确定唯一可挂载定义。保留激活顺序、同一命名的不同归属、预算、权限与缓存的实时核对，不加兼容名、持久字段或路由。验证相同会话多轮、真实工具开关、压缩、分叉与回执重放。
+- 修前首次调用 active_refs 正确包含 base 专家团和直接工具。关闭数据库后按同一授权、只移除专家团的当前目录重放，得到空数组。当前能力候选仅有 requestedRef、executableRef、providerName 三个身份字段，改用既有 canonicalJSONValue 按完整绑定去重，Map 保留第一次出现的位置。
+- 回验。相同专家团和直接工具共用一个定义，重开后下架前者，仍得到唯一 panel_create_task，三项身份均为直接工具。监督器下 `bun test --timeout 180000 ./test/capability/reveal-owner.test.ts ./test/capability/live-surface-and-monotonic-reveal.test.ts` 12 项 68 断言通过，包括真实流式激活顺序、热更新和跨进程争用。P0-3、P0-4 及分叉连续性对应 `./test/harness-p0-p1-p2-deep-convergence.test.ts ./test/harness-intuitiveness-subtraction.test.ts ./test/session/sota-session-fork.test.ts -t "P0-3: persisted searches|P0-4: list is a core tool|KV cache continuity preserves"` 3 项 16 断言通过。两文件类型、路由、文档、架构、租约与范围差异通过。第 170、171 轮确认在上游 1695a4f28，远端并发后已重拉、合并与复核重推。
