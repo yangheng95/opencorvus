@@ -5,7 +5,7 @@ import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
 import { Provider } from "../provider/provider"
 import { Message } from "./message"
-import { attachmentIndexText, indexedUserParts, recordedFileChanges } from "./attachment-index"
+import { attachmentIndexText, indexedUserParts, recordedFileChanges, recordedReadSnapshots } from "./attachment-index"
 import { MessageStore } from "./message-store"
 import z from "zod"
 import { Token } from "../util/token"
@@ -324,23 +324,33 @@ export namespace SessionCompaction {
 
   function compactToolMetadata(part: Message.ToolPart, metadata: { part: unknown; state: Record<string, unknown> }) {
     const { state } = part
-    const files = metadata.state.files
-    if (part.tool !== "run_script" || (state.status !== "completed" && state.status !== "error") ||
-      !Array.isArray(files) || !files.length) return compactJsonProjection(metadata)
-    const changes = Message.observedFileChanges(part)
-    if (!changes?.some(change => change.isText === false)) return compactJsonProjection(metadata)
+    const { files, snapshots } = metadata.state
+    if (state.status !== "completed" && state.status !== "error") return compactJsonProjection(metadata)
+    const reads = state.status === "completed" && Array.isArray(snapshots) && snapshots.length > 0 &&
+      (part.tool === "run_script" || part.tool === "read" || part.tool === "vision_inspect")
+    const writes = part.tool === "run_script" && Array.isArray(files) ? Message.observedFileChanges(part) : undefined
+    const changes = writes?.some(change => change.isText === false) ? writes : undefined
+    if (!reads && !changes) return compactJsonProjection(metadata)
 
-    // Generic array sampling drops later writes, and a JSON excerpt can
-    // separate a replacement from one or both of its recorded versions.
-    if (files.length <= TOOL_INPUT_COLLECTION_MAX_ITEMS) {
+    // Preserve the original shape when generic projection keeps every row.
+    if ((!reads || snapshots.length <= TOOL_INPUT_COLLECTION_MAX_ITEMS) &&
+      (!changes || changes.length <= TOOL_INPUT_COLLECTION_MAX_ITEMS)) {
       const projected = projectToolInputValue(metadata, 0, new WeakSet())
       if (JSON.stringify(projected).length <= TOOL_INPUT_JSON_MAX_CHARS) return projected
     }
-    const { files: _files, ...rest } = metadata.state
-    const budget = Math.floor(TOOL_INPUT_JSON_MAX_CHARS / 2)
+    const rest = { ...metadata.state }
+    if (reads) delete rest.snapshots
+    if (changes) delete rest.files
+    const lists = reads && changes ? 2 : 1
+    const other = compactJsonProjection({ part: metadata.part, state: rest }, Math.floor(TOOL_INPUT_JSON_MAX_CHARS / (lists + 1)))
+    // Let mixed scripts spend unused metadata space on complete records.
+    // Keep the same per-list cap as a read-only or write-only script.
+    const remaining = TOOL_INPUT_JSON_MAX_CHARS - JSON.stringify(other).length
+    const budget = Math.floor(Math.min(TOOL_INPUT_JSON_MAX_CHARS / 2, remaining / lists))
     return {
-      metadata: compactJsonProjection({ part: metadata.part, state: rest }, budget),
-      recordedFileChanges: recordedFileChanges(part, state, changes, budget),
+      metadata: other,
+      ...(reads ? { recordedReadSnapshots: recordedReadSnapshots(part, state, budget) } : {}),
+      ...(changes ? { recordedFileChanges: recordedFileChanges(part, state, changes, budget) } : {}),
     }
   }
 

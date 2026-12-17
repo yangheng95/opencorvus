@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Config } from "@/config/config"
+import { ConversationHistory } from "@/memory/conversation-history"
 import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -14,6 +15,67 @@ import { configurePermissionProject, startControlledStreamingProvider } from "..
 import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test.each(["read", "copy"] as const)("compaction keeps original input positions distinct from delivered media (%s)", async mode => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const model = { providerID: "local-snapshot-fold", modelID: "session-prompt-owner-model" }
+  const calls = [{
+    id: "inspect", name: "run_script", arguments: {
+      timeout_ms: 120_000, allow_mutations: mode === "copy",
+      code: `for (let i = 0; i < 34; i++) await tools.read({filePath:"icon.png", asAttachment:i%2===0})
+        await tools.read({filePath:"icon.ts"})
+        await tools.read({filePath:"icon.png", imageRegion:{x1:0,y1:0,x2:500,y2:500}})
+        const saved = await tools.read({filePath:"icon.png", asAttachment:true})
+        ${mode === "copy" ? 'await tools.write({filePath:"copy.png", attachmentUrl:saved.metadata.source.url})' : ""}
+        return 36`,
+    },
+  }]
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
+  try {
+    await configurePermissionProject(directory, model, provider.apiURL)
+    await Instance.provide({ directory, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      await fs.copyFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"), path.join(directory, "icon.png"))
+      await fs.writeFile(path.join(directory, "icon.ts"), "export const width = 128")
+      const session = await Session.create({ kind: "assistant", title: "Inspect icon revisions" })
+      await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text: "Check the icon and its crop.", agent: "coding", model, wait: true })
+      const history = await Session.messages({ sessionID: session.id })
+      const part = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "inspect")
+      if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed snapshot script")
+      const refs = ConversationHistory.readContext({ projectId: Instance.project.id, messageID: part.messageID, before: 0, after: 0 })!.messages[0]!.attachmentRefs!
+      const originals = refs.filter(r => r.role === "original")
+      expect(originals).toHaveLength(36)
+      const transcript = SessionCompaction.TestHooks.createCompactionTranscript(history)
+      const result = transcript.render({ system: [], promptText: "Summarize", maxTokens: 10000, expandFields: false })
+      expect(result.fits).toBe(true)
+      const text = result.messages.flatMap(m => typeof m.content === "string" ? [m.content] :
+        m.content.flatMap(p => p.type === "text" ? [p.text] : [])).join("\n")
+      const metadata = JSON.parse(text.split("<metadata>")[1]!.split("</metadata>")[0]!)
+      if (mode === "copy") {
+        expect(metadata.recordedFileChanges).toMatchObject({
+          messageID: part.messageID, total: 1, omittedEarlier: 0,
+          files: [{ fileIndex: 0, status: "added", after: refs.find(r => r.role === "after")!.locator }],
+        })
+        expect(await fs.readFile(path.join(directory, "copy.png"))).toEqual(await fs.readFile(path.join(directory, "icon.png")))
+      }
+      const reads = metadata.recordedReadSnapshots
+      expect(reads).toMatchObject({ messageID: part.messageID, total: 36, omittedEarlier: 0 })
+      expect(reads.files).toHaveLength(36)
+      expect(reads.files.slice(-3)).toMatchObject([
+        { fileIndex: 33, filePath: "icon.png", attachmentIndex: 16 },
+        { fileIndex: 35, filePath: "icon.png", attachmentIndex: 17,
+          original: originals.find(r => r.fileIndex === 35)!.locator, imageRegion: { left: 0, top: 0, width: 64, height: 64 } },
+        { fileIndex: 36, filePath: "icon.png", original: originals.find(r => r.fileIndex === 36)!.locator },
+      ])
+      const media = JSON.parse("[" + text.split("<attachments>")[1]!.split("</attachments>")[0]! + "]")
+      expect(media[16].url).toBe(originals.find(r => r.fileIndex === 33)!.url)
+      expect(media[17].url).toBe(refs.find(r => r.role === "region" && r.fileIndex === 35)!.url)
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 180_000)
 
 function handleNotices(messages: Message.WithParts[]) {
   return messages.flatMap(message => message.parts.flatMap(part => {
