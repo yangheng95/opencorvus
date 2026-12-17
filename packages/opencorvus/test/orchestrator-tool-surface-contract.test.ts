@@ -24,6 +24,7 @@
 import { afterAll, expect, test } from "bun:test"
 import { ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS, TASK_OWNER_REGISTRY_TOOL_IDS } from "../src/agent/tool-pool-data"
 import { PlatformCapabilitySetRegistry } from "../src/agent/platform-capability-sets"
+import { createDecisionLog, DecisionLogTable } from "../src/decision-log"
 import { EngineTaskTable } from "../src/engine/engine.sql"
 import { Identifier } from "../src/id/id"
 import { ORCHESTRATOR_DECISION_TOOL_NAMES } from "../src/engine/decision-tool-names"
@@ -178,6 +179,93 @@ test("exposes delivery slice management actions on the public management Tool", 
   })
 })
 
+async function readDecisionPage(
+  surface: Awaited<ReturnType<typeof orchestratorToolSurface>>,
+  input: unknown = { scope: "decisions" },
+) {
+  const tool = surface.tools.read_context as {
+    inputSchema: { parse(value: unknown): Record<string, unknown> }
+    execute(args: unknown, options: unknown): Promise<string>
+  }
+  const args = tool.inputSchema.parse(input)
+  const toolCallID = Identifier.ascending("call")
+  return withTaskToolInvocation(
+    {
+      projectID: Instance.project.id,
+      sessionID: surface.root.id,
+      messageID: Identifier.ascending("message"),
+      toolCallID,
+      toolPartID: Identifier.ascending("part"),
+      providerName: "read_context",
+      providerID: "read_context",
+      providerKind: "internal",
+      args,
+    },
+    { toolIDs: ["read_context"], permission: [] },
+    () => tool.execute(args, { toolCallId: toolCallID, messages: [] }),
+  )
+}
+
+test("read_context pages the latest decisions and resumes inside a long entry after reopen", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const surface = await orchestratorToolSurface("Decision history", sendSchedulerMessage, "read_context")
+      const log = createDecisionLog(surface.taskID)
+      const earlier = Array.from({ length: 22 }, (_, i) => ({
+        phase: "plan", key: `decision-${i}`, value: `choice ${i}`, reason: "task tradeoff".repeat(24),
+      }))
+      const newest = { phase: "execute", key: "latest", value: "初版🦉".repeat(2900), reason: "Keep the original schedule" }
+      for (const entry of [...earlier, newest]) log.append(entry)
+      log.append({ phase: "review", key: "review", value: "Separate review record", reason: "review" })
+      let page = await readDecisionPage(surface)
+      expect(page.indexOf("- **latest**")).toBe("## Decision Log (newest first)\n\n".length)
+      Database.close()
+      log.append({ phase: "execute", key: "new arrival", value: "after page one", reason: "fresh input" })
+      const peer = await orchestratorToolSurface("Other task", sendSchedulerMessage, "read_context")
+      const marker = "\nContinue with read_context "
+      let body = ""
+      let pages = 0
+      while (true) {
+        expect(page.length).toBeLessThanOrEqual(5_500)
+        expect(page.isWellFormed()).toBe(true)
+        const end = page.lastIndexOf(marker)
+        body += page.slice(page.indexOf("\n\n") + 2, end < 0 ? page.length : end)
+        if (end < 0) break
+        const next = JSON.parse(page.slice(end + marker.length))
+        if (pages++ === 0) await expect(readDecisionPage(peer, next)).rejects.toThrow("Invalid decision cursor")
+        if (pages > 8) throw new Error("Decision pages failed to advance")
+        page = await readDecisionPage(surface, next)
+      }
+      expect(body).toBe([newest, ...earlier.reverse()].map(e => `- **${e.key}**: ${e.value} (${e.reason})\n`).join(""))
+      expect((await readDecisionPage(surface)).split("\n")[2]).toBe("- **new arrival**: after page one (fresh input)")
+    },
+  })
+}, 60_000)
+
+test("read_context continues from the exact decision at a same-millisecond page boundary", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const surface = await orchestratorToolSurface("Decision order", sendSchedulerMessage, "read_context")
+      const time = Date.now()
+      const rows = Array.from({ length: 21 }, (_, index) => ({
+        id: Identifier.ascending("decision_log"), task_id: surface.taskID, time_created: time,
+        phase: "plan", key: `entry-${index}`, value: "chosen", reason: "required",
+      })).sort((a, b) => a.id < b.id ? 1 : -1)
+      Database.immediateTransaction(db => db.insert(DecisionLogTable).values(rows).run())
+      const [body, step] = (await readDecisionPage(surface)).split("\nContinue with read_context ")
+      const line = (entry: typeof rows[number]) => `- **${entry.key}**: chosen (required)`
+      expect(body!.trim().split("\n").slice(2)).toEqual(rows.slice(0, 20).map(line))
+      const next = JSON.parse(step!)
+      expect(next).toEqual({ scope: "decisions", cursor: { id: rows[20]!.id, offset: 0 } })
+      expect((await readDecisionPage(surface, next)).trim().split("\n").slice(2)).toEqual([line(rows[20]!)])
+    },
+  })
+}, 45_000)
+
 test("retains Core origin on exact Task readers and executes persisted context in Ask mode", async () => {
   await using project = await memoryProject()
   await Instance.provide({
@@ -196,25 +284,7 @@ test("retains Core origin on exact Task readers and executes persisted context i
         )
         expect(nativeTaskToolBindingOf(tools[toolName])).toEqual({ taskID, sessionID: root.id, toolName, providerKind })
         if (toolName !== "read_context") continue
-        const args = { scope: "decisions" }
-        const result = await withTaskToolInvocation(
-          {
-            projectID: Instance.project.id,
-            sessionID: root.id,
-            messageID: "msg_native-context",
-            toolCallID: "call_native-context",
-            toolPartID: "prt_native-context",
-            providerName: toolName,
-            providerID: toolName,
-            providerKind,
-            args,
-          },
-          { toolIDs: [toolName], permission: [] },
-          async () => {
-            const tool = tools[toolName] as { execute: (args: unknown, options: unknown) => Promise<unknown> }
-            return tool.execute(args, { toolCallId: "call_native-context", messages: [] })
-          },
-        )
+        const result = await readDecisionPage({ taskID, root, tools })
         expect(result).toBe("No context available yet.")
       }
     },

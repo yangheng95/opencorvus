@@ -14,7 +14,7 @@
  * 3. Subsequent Task workers read the applicable decisions to avoid re-discovery.
  */
 
-import { Database, eq, and, desc, inArray } from "@/storage/db"
+import { Database, eq, and, desc, inArray, ne, sql } from "@/storage/db"
 import { DecisionLogTable } from "./schema"
 import { Identifier } from "@/id/id"
 import { Log } from "@/util/log"
@@ -52,24 +52,8 @@ interface DecisionLogReader {
   readByPhaseAndGoal(phase: string, goalID: string): DecisionEntry[]
   /** Read the latest decision for a specific key. */
   readByKey(key: string): DecisionEntry | undefined
-  /**
-   * Format all decisions as a text block for LLM context injection.
-   * When `options.limit` is given, keeps the latest N entries (by
-   * time_created, desc) and appends a short note about how many older
-   * entries were omitted. Callers on hot paths (orchestrator read_context)
-   * must pass a limit to avoid unbounded prompt growth as the log grows.
-   */
-  toPromptSection(options?: {
-    limit?: number
-    valueCap?: number
-    /** Phases to omit from the section. Useful when the caller renders
-     *  some phases in their own dedicated sections (e.g. `phase=review`
-     *  surfaces as "## Architecture review history") and wants the
-     *  general decision-log section to skip those — otherwise the
-     *  high-frequency phase eats the latest-N window and pushes
-     *  architect / requirements decisions out of prompt. */
-    excludePhases?: string[]
-  }): string
+  /** Chronological decision summary for the architect. */
+  toPromptSection(): string
   /**
    * Format all decisions for a specific phase as a text block for prompt
    * injection. Includes both Task-wide entries and Delivery Slice entries
@@ -128,19 +112,33 @@ export function deleteDecisionLogsForTasks(taskIDs: string[], db?: Database.TxOr
  */
 const DEFAULT_ENTRY_VALUE_CAP = 600
 
-/**
- * Single source of truth for the `toPromptSection({ limit })` entry cap used
- * by every late-stage / per-task consumer (orchestrator read_context,
- * operator correction, projected reviewer). Rationale: these prompts persist
- * for the life of a session; an unbounded decision log was the dominant
- * contributor to the orchestrator session growing ~10K → 125K tokens across
- * 16 turns. Caps preserve the LATEST state rather than full history.
- *
- * This MUST stay one exported constant — three call sites previously carried
- * divergent literals (20 vs 30), a rule-8 double-source. Do not reintroduce a
- * local literal; import this instead (rule 10 / rule 35).
- */
 export const DECISION_LOG_PROMPT_LIMIT = 20
+
+/** Include the cursor entry so a long value can resume inside its rendered line.
+ * Keep one more row to identify the next page even at the entry limit. */
+export function decisionContextWindow(taskID: string, fromID?: string): DecisionEntry[] {
+  const entry = DecisionLogTable
+  return Database.use(db => db
+    .select()
+    .from(entry)
+    .where(and(
+      eq(entry.task_id, taskID),
+      ne(entry.phase, "review"),
+      fromID === undefined ? undefined : sql`(${entry.time_created}, ${entry.id}) <= (
+        SELECT time_created, id FROM decision_log WHERE task_id = ${taskID} AND id = ${fromID}
+      )`,
+    ))
+    .orderBy(desc(entry.time_created), desc(entry.id))
+    .limit(DECISION_LOG_PROMPT_LIMIT + 1)
+    .all()
+    .map(rowToEntry))
+}
+
+export function renderDecisionLine(entry: DecisionEntry, valueCap = Number.POSITIVE_INFINITY): string {
+  const value = capEntryValue(entry.value, valueCap)
+  const reason = redactInlinePayloads(entry.reason)
+  return `- **${entry.key}**: ${value}${reason ? ` (${reason})` : ""}${entry.goalID ? ` [goal:${entry.goalID.slice(-8)}]` : ""}`
+}
 
 /**
  * Default entry-count cap for `phasePromptSectionForGoal`. Architect
@@ -272,38 +270,11 @@ export function createDecisionLog(taskID: string): DecisionLog {
       return row ? rowToEntry(row) : undefined
     },
 
-    toPromptSection(options?: { limit?: number; valueCap?: number; excludePhases?: string[] }): string {
-      const allRaw = this.read()
-      if (allRaw.length === 0) return ""
-      // Filter excluded phases first so the latest-N slice is taken AFTER
-      // exclusion. Otherwise a high-frequency excluded phase would still
-      // push other entries out of the read() ascending window before the
-      // limit is applied.
-      const excludeSet = new Set(options?.excludePhases ?? [])
-      const all = excludeSet.size > 0 ? allRaw.filter((e) => !excludeSet.has(e.phase)) : allRaw
-      if (all.length === 0) return ""
-      const limit = options?.limit
-      // `read()` returns ascending by time_created. Keep the latest slice so
-      // recent decisions win when the log outgrows the budget.
-      const entries = typeof limit === "number" && all.length > limit ? all.slice(all.length - limit) : all
-      const omitted = all.length - entries.length
-      // Per-entry value cap. Without this, a single LLM-written architect
-      // decision of 20K chars would dominate the prompt even though entry
-      // count is bounded. 600 chars ≈ one interface contract paragraph —
-      // the full untruncated body is materialized to
-      // the task-scoped runtime decision-log projection (DecisionLogBundle) so a shell/worktree
-      // agent can read it directly when it needs the complete WHY.
-      const valueCap = options?.valueCap ?? DEFAULT_ENTRY_VALUE_CAP
-      const lines = entries.map((e) => {
-        const value = capEntryValue(e.value, valueCap)
-        const reason = redactInlinePayloads(e.reason)
-        return `- **${e.key}**: ${value}${reason ? ` (${reason})` : ""}${e.goalID ? ` [goal:${e.goalID.slice(-8)}]` : ""}`
-      })
-      const header =
-        omitted > 0
-          ? `## Decision Log (latest ${entries.length} of ${all.length}; ${omitted} older omitted)`
-          : `## Decision Log (${entries.length} entries)`
-      return `${header}\n\n${lines.join("\n")}`
+    toPromptSection() {
+      const entries = this.read()
+      if (!entries.length) return ""
+      const lines = entries.map(entry => renderDecisionLine(entry, DEFAULT_ENTRY_VALUE_CAP))
+      return `## Decision Log (${entries.length} entries)\n\n${lines.join("\n")}`
     },
 
     phasePromptSection(phase: string, heading: string, options?: { limit?: number; valueCap?: number }): string {

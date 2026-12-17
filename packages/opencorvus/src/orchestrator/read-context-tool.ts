@@ -2,104 +2,59 @@ import { tool } from "ai"
 import z from "zod"
 import { requireTask } from "@/engine/store"
 import { PromptProjectionObservation } from "@/prompt/projection-observation"
+import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 
-const READ_CONTEXT_OUTPUT_CHAR_BUDGET = PromptProjectionObservation.CHARACTER_TARGET
 const READ_CONTEXT_DECISION_GENERAL_CHAR_CAP = 5_500
+const Cursor = z.object({ id: z.string().min(1), offset: z.number().int().nonnegative() }).strict()
 
-type ReadContextAddOptions = {
-  pointer: string
-  sectionCap?: number
+const ReadContextInput = z.object({
+  scope: z.literal("decisions"),
+  cursor: Cursor.optional().describe("Omit on the first page. Reuse the returned cursor to continue."),
+})
+
+function continuation(id: string, offset: number) {
+  return `\nContinue with read_context ${JSON.stringify({ scope: "decisions", cursor: { id, offset } })}`
 }
 
-type ReadContextOutput = ReturnType<typeof createReadContextOutput>
+async function decisions(taskID: string, cursor?: z.infer<typeof Cursor>): Promise<string> {
+  const { decisionContextWindow, renderDecisionLine, DECISION_LOG_PROMPT_LIMIT } = await import("@/decision-log")
+  const entries = decisionContextWindow(taskID, cursor?.id)
+  if (cursor && entries[0]?.id !== cursor.id) throw new Error("Invalid decision cursor for this task")
+  if (!entries.length) return "No context available yet."
 
-function createReadContextOutput() {
-  const sections: string[] = []
-  let usedChars = 0
-
-  function add(...input: Array<string | ReadContextAddOptions | undefined>): boolean {
-    const options = input[input.length - 1]
-    if (!options || typeof options !== "object" || !("pointer" in options)) {
-      throw new Error("read_context output block missing pointer")
+  const cap = READ_CONTEXT_DECISION_GENERAL_CHAR_CAP
+  let result = "## Decision Log (newest first)\n\n"
+  for (const [index, entry] of entries.entries()) {
+    if (index === DECISION_LOG_PROMPT_LIMIT) return result + continuation(entry.id, 0)
+    const line = renderDecisionLine(entry) + "\n"
+    const offset = index === 0 ? cursor?.offset ?? 0 : 0
+    if (offset >= line.length || splitsSurrogatePair(line, offset)) throw new Error("Invalid decision cursor offset")
+    const next = entries[index + 1]
+    const reserve = next ? continuation(next.id, 0).length : 0
+    if (result.length + line.length - offset + reserve <= cap) {
+      result += line.slice(offset)
+      continue
     }
-    const rawLines = input.slice(0, -1) as Array<string | undefined>
-    const block = normalizeReadContextBlock(rawLines)
-    if (!block) return true
-    const bounded =
-      typeof options.sectionCap === "number" ? readContextTrimText(block, options.pointer, options.sectionCap) : block
-    if (!bounded) return true
-
-    const separatorChars = sections.length > 0 ? 1 : 0
-    const remaining = READ_CONTEXT_OUTPUT_CHAR_BUDGET - usedChars - separatorChars
-    if (remaining <= 0) return false
-    const fits = bounded.length <= remaining
-    const rendered = fits ? bounded : readContextTrimText(bounded, options.pointer, remaining)
-    if (!rendered) return false
-    sections.push(rendered)
-    usedChars += separatorChars + rendered.length
-    return fits
+    // Defer a whole entry whenever possible. Only split the first entry,
+    // reserving space for the largest offset its continuation can need.
+    if (index > 0) return result + continuation(entry.id, 0)
+    const available = cap - result.length - continuation(entry.id, line.length).length
+    const fragment = sliceUtf16(line, offset, offset + available)
+    if (!fragment) throw new Error("Decision cursor exceeds the page budget")
+    return result + fragment + continuation(entry.id, offset + fragment.length)
   }
-
-  function result(): string {
-    return sections.length > 0 ? sections.join("\n") : "No context available yet."
-  }
-
-  return { add, result }
+  return result
 }
 
-function normalizeReadContextBlock(lines: Array<string | undefined>): string {
-  return lines
-    .filter((line): line is string => typeof line === "string")
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-}
-
-function readContextTrimText(text: string, pointer: string, cap: number): string {
-  if (cap <= 0) return ""
-  if (text.length <= cap) return text
-  const marker = `\n[read_context omitted ${text.length - cap} chars; full detail: ${pointer}]`
-  if (marker.length >= cap) return `[read_context output budget reached; full detail: ${pointer}]`.slice(0, cap)
-  const sliceLength = Math.max(0, cap - marker.length)
-  return `${text.slice(0, sliceLength)}${marker}`
-}
-
-export function createReadContextTool(input: { taskID: string }) {
-  const { taskID } = input
+export function createReadContextTool({ taskID }: { taskID: string }) {
   return {
     read_context: tool({
       description:
-        "Drill into persisted Decision Log context that is not already rendered in the scheduler prompt. Artifact discovery, exact reads, and semantic source declarations belong exclusively to artifact_search, artifact_read, and artifact_select.",
-      inputSchema: z.object({
-        scope: z.literal("decisions").describe("Persisted non-Artifact Decision Log surface to drill into"),
-      }),
-      execute: async ({ scope }) => {
+        "Read task decisions newest first. For another page, pass the exact continuation input returned by this tool. Use artifact_search, artifact_read and artifact_select for artifacts.",
+      inputSchema: ReadContextInput,
+      execute: async ({ cursor }: z.infer<typeof ReadContextInput>) => {
         requireTask(taskID)
-        const output = createReadContextOutput()
-        // This tool intentionally excludes ordinary scheduler state. Current
-        // ordinary Task, Goal, and research facts are rendered on every wake by
-        // renderTaskDescription() and the latest-result context block in
-        // orchestrator/agent.ts. Keeping those facts here would recreate a
-        // second task-state refresh path.
-
-        if (scope === "decisions") {
-          const { createDecisionLog, DECISION_LOG_PROMPT_LIMIT } = await import("@/decision-log")
-          const log = createDecisionLog(taskID)
-          const section = log.toPromptSection({
-            limit: DECISION_LOG_PROMPT_LIMIT,
-            excludePhases: ["review"],
-          })
-          if (section)
-            output.add(section, {
-              pointer: "read_context scope=decisions",
-              sectionCap: READ_CONTEXT_DECISION_GENERAL_CHAR_CAP,
-            })
-        }
-
-        const result = output.result()
-        // Telemetry: read_context is structurally bounded by the per-section
-        // caps above, but if a future change blows through the budget the
-        // observability layer surfaces it instead of letting it slip silently.
+        const result = await decisions(taskID, cursor)
         PromptProjectionObservation.record(result, "tool:read_context")
         return result
       },

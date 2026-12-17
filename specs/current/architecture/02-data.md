@@ -1124,6 +1124,7 @@ revision、Session/dispatch、Artifact、review 与 Task decision 的真实事�
 - 精确动态 worker 通过各自 typed adapter 写入事实与契约；Orchestrator 根据 active package guidance 和当前证据选择后续 projected consumer。
 - Adapter ID 与 SessionKind 只描述 ABI 或会话形态，不构成固定 Agent 身份、成员顺序或调度拓扑。
 - **传 WHY 不只 WHAT**。
+- 编排器的 `read_context` 按当前任务读取非 `review` 决策，按创建时间和编号降序排列。每页至多 20 条、5500 个 UTF-16（16 位 Unicode 转换格式）码元。首读传 `{"scope":"decisions"}`。若有下页，结果末尾提供包含 `cursor` 的完整参数，按原记录编号及该行已交付的偏移续读。记录追加不改变此前的续读位置。跨任务、已清理记录或拆开字符的偏移须返回明确错误。原始决策和完整文档保留原顺序。
 
 ## Task Input 与 Design Resource 语义
 
