@@ -10,7 +10,7 @@ import { Filesystem } from "../../util/filesystem"
 import { createOpenCorvusClient, type OpenCorvusClient, type PermissionRequest, type ToolPart } from "@opencorvus-ai/sdk"
 import { Identifier } from "../../id/id"
 import { Command } from "../../command"
-import { deriveTitle } from "../../title/derive"
+import { deriveFileTitle, deriveTitle } from "../../title/derive"
 import { Provider } from "../../provider/provider"
 import { PrimaryAssistantRegistry } from "../../agent/primary-assistant-registry"
 import { CapabilityRules } from "../../capability/rules"
@@ -364,8 +364,9 @@ export const RunCommand = cmd({
       const piped = process.stdin.isTTY ? "" : await Bun.stdin.text()
       const message = [positional, piped].filter(Boolean).join("\n")
 
-      if (message.trim().length === 0 && !args.command) {
-        throw new Error("You must provide a message or a command")
+      const text = message.trim() ? { type: "text" as const, text: message } : undefined
+      if (!text && !files.length && !args.command) {
+        throw new Error("You must provide a message, a file, or a command")
       }
 
       if (args.fork && !args.continue && !args.session) {
@@ -386,7 +387,8 @@ export const RunCommand = cmd({
           : args.session
 
         if (baseID && !args.fork) return baseID
-        const title = args.title === "" && message.trim() ? deriveTitle(message) : args.title
+        let title = args.title
+        if (title === "") title = text ? deriveTitle(text.text) : deriveFileTitle(files[0]?.filename ?? "")
         if (baseID) {
           const forked = await runRequest(
             "session.fork",
@@ -708,7 +710,7 @@ export const RunCommand = cmd({
                     agent,
                     model,
                     variant: args.variant,
-                    parts: [...files, { type: "text", text: message }],
+                    parts: text ? [...files, text] : files,
                   },
                   { signal: requestAbort.signal },
                 ),

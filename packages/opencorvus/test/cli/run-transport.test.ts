@@ -5,6 +5,7 @@ import { currentTestChildEnvironment } from "../fixture/current-test-child-envir
 // Transport fault injection complements the real server/provider checker.
 // These cases validate client ownership and deliberately do not claim model E2E.
 for (const scenario of [
+  "empty-input",
   "session-stall",
   "permission-stall",
   "stream-closed",
@@ -140,7 +141,7 @@ for (const scenario of [
         process.execPath,
         path.resolve(import.meta.dir, "../../src/index.ts"),
         "run",
-        "hello",
+        scenario === "empty-input" ? "   " : "hello",
         "--attach",
         server.url.origin,
         ...(attaching ? ["--session", sessionID] : []),
@@ -174,7 +175,12 @@ for (const scenario of [
         .split(/\r?\n/)
         .filter(Boolean)
         .map((line) => JSON.parse(line))
-      if (
+      if (scenario === "empty-input") {
+        expect(exit).toBe(1)
+        expect(events).toMatchObject([
+          { type: "error", error: { name: "Error", data: { message: "You must provide a message, a file, or a command" } } },
+        ])
+      } else if (
         scenario === "session-stall" ||
         scenario === "permission-stall" || scenario === "attach-stall" ||
         scenario === "stream-closed" ||

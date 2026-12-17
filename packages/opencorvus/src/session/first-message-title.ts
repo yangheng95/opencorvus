@@ -1,9 +1,8 @@
-import path from "node:path"
 import { Session } from "."
 import type { Message } from "./message"
 import { MessageStore } from "./message-store"
 import { attachmentIndexText } from "./attachment-index"
-import { boundTitleLine, deriveTitle } from "@/title/derive"
+import { deriveFileTitle, deriveTitle } from "@/title/derive"
 import { Database, NotFoundError, eq } from "@/storage/db"
 import { SessionTable } from "./session.sql"
 import {
@@ -38,9 +37,8 @@ function openingTitle(parts: Message.Part[]): string | undefined {
   if (text) return deriveTitle(text.text)
   for (const part of parts) {
     if (part.type !== "file" || !part.filename || !attachmentIndexText(part)) continue
-    // A filename is a literal label, even when it looks like a mention directive.
-    const name = path.win32.basename(part.filename).replace(/[\r\n]+/g, " ").trim()
-    if (name) return boundTitleLine(name)
+    const title = deriveFileTitle(part.filename)
+    if (title) return title
   }
 }
 

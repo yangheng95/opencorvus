@@ -1572,3 +1572,12 @@
 
 - EB6i9L 未改产品再次实测。在返回已观察的请求时作出决定，拒绝和撤销均先读取、再决定、最后才接通，两次均输出旧请求并在一秒后以 event_stream_stalled 退出。修改后等连接首帧再取一次持久列表，接通后的通知仍从存储核对，移除重复全表读取与额外连接标志。拒绝、撤销均直接继续，允许仍等原助手终态再提交，其他助手的完成不解锁。
 - packages/opencorvus 经监督器执行 bun test --timeout 90000 test/cli/run-transport.test.ts test/permission-transport-hydration.test.ts，13 项 62 断言。真实数据库重开和双项目隔离通过，传输注入验证事件顺序。bun run check:permission-modes 独立通过，本机实际服务 hBt3gq 在 22:33:44.589 世界协调时接通事件，44.616 开始读取权限，持久请求、会话事件、命令行通知、代理客户端答复、写入原件与运行时结算一致。两文件类型、文档、架构、路由、租约及差异通过，生产净减 12 行。下一轮检查命令行附件和流式输入是否保留相同事实。
+
+## 第一百五十一轮 Recall 与计划，2026-12-18 只附文件的命令行输入
+
+- 续原要求与 dca8c07e3。已读 runtime/harness-protocol、02-data、12 月 12 日纯附件记录、命令行解析与文件类型、首条消息命名、公开会话及模型流式请求、压缩和项目记忆测试。全仓查 run --file、错误文本、user_turn、只有附件、title/derive、boundTitleLine、FilePart 与数据入口，未委托。
+- 用户输入合同允许正文或真实部件，历史回放、压缩、目标分支和记忆均处理纯附件。run 已读文件路径和类型，却按正文与命令两项判空，随后还无条件构造文字部件。旧测试始终提供正文或命令。显式自动命名仅有文件时也没有采用现有首个文件名规则。
+- 增加真实进程仅提供 --file 和无值 --title 的用例，核对会话名称、落盘部件、原件字节、文件与回复事件、实际流式输入。若复现，按真实部件判断是否有输入，只有非空白正文才产生文本部件，完全空输入仍给明确错误，显式自动标题复用字面文件名规则。混合输入保留正文原样，命令参数、路径上下文、模型与工具契约、权限和历史记录不变。下一轮单独处理公开接口显式选择上传索引时的丢失。无调度、恢复、迁移、界面、外部提供方或发布变更。
+
+- ukNhTl 真实进程只提供文件，返回 You must provide a message or a command 和退出码 1。修后 vX8cYV 文件名、原件、事件和消息正确，只有单一文本块的实测流式输入为字符串。对照已装 openai-compatible 的单文本编码，修正测试按字符串精确比较。普通文件仍按原有本地上下文投影。复核未添加空白正文，文件标签使用同一字面量规则。
+- packages/opencorvus 经监督器运行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts test/session/opening-intent-title.test.ts test/title/derive.test.ts -t "run (file only|new title|--command|mixed)|names a new conversation with attachments|title length|title prefix|reference"，上述断言校正前另外 16 项通过。校正后运行 test/cli/run-transport.test.ts test/server/session-prompt-attachments.test.ts -t "empty-input|run file only" 两项 15 断言通过，合计去重 18 项。真实命令、附带文件、文字与管道混合、分支、自动标题、公开会话服务与本地受控流式回复。五文件类型零诊断，文档、架构、路由、租约及差异通过。

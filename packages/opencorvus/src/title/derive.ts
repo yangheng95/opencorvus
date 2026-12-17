@@ -1,8 +1,15 @@
+import path from "node:path"
 import { visibleMentionDirectiveRanges } from "@opencorvus-ai/transport-protocol"
 import { sliceUtf16 } from "@/util/utf8"
 
 export function boundTitleLine(line: string) {
   return line.length <= 80 ? line : sliceUtf16(line, 0, 77) + "..."
+}
+
+/** Filenames are literal labels, even when they look like mention directives. */
+export function deriveFileTitle(filename: string) {
+  const name = path.win32.basename(filename).replace(/[\r\n]+/g, " ").trim()
+  return name ? boundTitleLine(name) : undefined
 }
 
 export function deriveTitle(request: string, prefix = "") {
