@@ -2,6 +2,7 @@ import { etag } from "hono/etag"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { HttpCursorTime, HttpQueryLimit } from "../query-schema"
 import { streamGlobalSSE } from "../sse"
 import { HTTPException } from "hono/http-exception"
 import z from "zod"
@@ -347,15 +348,13 @@ export const EngineRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z
-          .object({
+        TaskListQuery
+          .extend({
             taskID: Task.shape.id.optional(),
             directory: z.string().optional(),
-            q: z.string().optional(),
-            status: z.string().optional(),
-            limit: z.coerce.number().optional(),
-            cursor: z.coerce.number().optional(),
-            cursorTaskID: z.string().optional(),
+            limit: HttpQueryLimit.optional(),
+            cursor: HttpCursorTime.optional(),
+            cursorTaskID: Task.shape.id.optional(),
           })
           .refine((query) => (query.cursor === undefined) === (query.cursorTaskID === undefined), {
             message: "cursor and cursorTaskID must be provided together",

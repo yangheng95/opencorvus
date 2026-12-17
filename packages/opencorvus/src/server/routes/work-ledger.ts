@@ -2,6 +2,7 @@ import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { HttpCursorTime, HttpQueryBoolean, HttpQueryLimit } from "../query-schema"
 import path from "node:path"
 import z from "zod"
 import {
@@ -44,13 +45,10 @@ const WorkLedgerListQuery = z
   .object({
     directory: z.string().optional(),
     search: z.string().optional(),
-    limit: z.coerce.number().int().min(1).max(200).optional(),
-    cursorUpdated: z.coerce.number().optional(),
-    cursorPinned: z
-      .enum(["true", "false"])
-      .transform((value) => value === "true")
-      .optional(),
-    cursorRowKey: z.string().optional(),
+    limit: HttpQueryLimit.optional(),
+    cursorUpdated: HttpCursorTime.optional(),
+    cursorPinned: HttpQueryBoolean.optional(),
+    cursorRowKey: z.string().refine(key => key.trim().length > 0, "Expected a work ledger row key").optional(),
   })
   .refine(
     (query) =>

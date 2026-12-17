@@ -1052,7 +1052,7 @@ function readTaskPage(input: GlobalTaskListFilter, limit: number, projectID?: st
       .orderBy(desc(taskUpdatedTimeSql), desc(EngineTaskTable.id))
 
     // Locale-aware title matching and live activity must precede the page limit.
-    if (!query && !input.status && Number.isSafeInteger(limit) && limit >= 0) rows.limit(limit)
+    if (!query && !input.status) rows.limit(limit)
     const result: TaskRow[] = []
     for (const { task, updated } of rows.all()) {
       if (result.length === limit) break
@@ -1060,7 +1060,7 @@ function readTaskPage(input: GlobalTaskListFilter, limit: number, projectID?: st
       const row = taskWithActivity(db, task, updated)
       if (!input.status || row.activity_status === input.status) result.push(row)
     }
-    return result.slice(0, limit)
+    return result
   })
 }
 

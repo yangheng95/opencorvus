@@ -8279,11 +8279,11 @@ export class Global2 extends HeyApiClient {
    */
   public list<ThrowOnError extends boolean = false>(
     parameters?: {
-      taskID?: string
-      directory?: string
       q?: string
       status?: string
       limit?: number
+      taskID?: string
+      directory?: string
       cursor?: number
       cursorTaskID?: string
     },
@@ -8294,11 +8294,11 @@ export class Global2 extends HeyApiClient {
       [
         {
           args: [
-            { in: "query", key: "taskID" },
-            { in: "query", key: "directory" },
             { in: "query", key: "q" },
             { in: "query", key: "status" },
             { in: "query", key: "limit" },
+            { in: "query", key: "taskID" },
+            { in: "query", key: "directory" },
             { in: "query", key: "cursor" },
             { in: "query", key: "cursorTaskID" },
           ],
@@ -10740,10 +10740,10 @@ export class Mission extends HeyApiClient {
   public list<ThrowOnError extends boolean = false>(
     parameters?: {
       directory?: string
-      search?: string
-      limit?: number
       cursorUpdated?: number
       cursorSessionID?: string
+      search?: string
+      limit?: number
       archived?: "true" | "false"
     },
     options?: Options<never, ThrowOnError>,
@@ -10754,10 +10754,10 @@ export class Mission extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
-            { in: "query", key: "search" },
-            { in: "query", key: "limit" },
             { in: "query", key: "cursorUpdated" },
             { in: "query", key: "cursorSessionID" },
+            { in: "query", key: "search" },
+            { in: "query", key: "limit" },
             { in: "query", key: "archived" },
           ],
         },
@@ -13703,13 +13703,13 @@ export class Session4 extends HeyApiClient {
   public listGlobal<ThrowOnError extends boolean = false>(
     parameters?: {
       directory?: string
-      roots?: "true" | "false"
-      start?: number
       cursorUpdated?: number
       cursorSessionID?: string
       search?: string
       limit?: number
       archived?: "true" | "false"
+      roots?: "true" | "false"
+      start?: number
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -13719,13 +13719,13 @@ export class Session4 extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
-            { in: "query", key: "roots" },
-            { in: "query", key: "start" },
             { in: "query", key: "cursorUpdated" },
             { in: "query", key: "cursorSessionID" },
             { in: "query", key: "search" },
             { in: "query", key: "limit" },
             { in: "query", key: "archived" },
+            { in: "query", key: "roots" },
+            { in: "query", key: "start" },
           ],
         },
       ],

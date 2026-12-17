@@ -154,6 +154,35 @@ test.skipIf(process.platform !== "win32")("Windows lexical filters preserve real
   expect(listGlobalTasks({ directory: spellings[1], status: taskRows[0].activity_status }).map((item) => item.task.id).sort()).toEqual([...a.tasks].sort())
 }, 90_000)
 
+test("global pages identify invalid limits and malformed cursor fields", async () => {
+  await using project = await memoryProject()
+  const group = await records(project.path, "invalid-page", 3)
+  const cases: [string, Record<string, string>, string][] = [
+    ["/global/tasks", { limit: "-1" }, "limit"],
+    ["/global/tasks", { limit: "1.5" }, "limit"],
+    ["/global/tasks", { limit: "201" }, "limit"],
+    ["/global/tasks", { cursor: "10", cursorTaskID: "" }, "cursorTaskID"],
+    ["/global/tasks", { cursor: "-1", cursorTaskID: group.tasks[0]! }, "cursor"],
+    ["/mission", { cursorUpdated: "10", cursorSessionID: "" }, "cursorSessionID"],
+    ["/mission", { cursorSessionID: group.mission.id }, "cursorUpdated"],
+    ["/session/global", { cursorUpdated: "10" }, "cursorSessionID"],
+    ["/session/global", { cursorUpdated: "0.25", cursorSessionID: group.mission.id }, "cursorUpdated"],
+    ["/work-ledger", { cursorUpdated: "10", cursorPinned: "false", cursorRowKey: " " }, "cursorRowKey"],
+    ["/work-ledger/archive", { cursorUpdated: "-1", cursorPinned: "true", cursorRowKey: "task:" + group.tasks[0] }, "cursorUpdated"],
+  ]
+  const results: [number, string[], string][] = []
+  for (const [route, query] of cases) {
+    const { status, body } = await get(route, group.directory, query)
+    results.push([status, body.error?.[0]?.path, body.data?.message])
+  }
+  expect(results).toEqual(cases.map(([, , field]) => [400, [field], "Request validation failed"]))
+  const full = await get("/global/tasks", group.directory, { limit: "200" })
+  expect(full.body.tasks.map((item: any) => item.task.id).sort()).toEqual([...group.tasks].sort())
+  const cursor = { cursorSessionID: group.mission.id, cursorUpdated: String(group.mission.time.updated + 1) }
+  const missions = await get("/mission", group.directory, cursor)
+  expect(missions.body.map((entry: any) => entry.sessionID)).toEqual([group.mission.id])
+}, 60_000)
+
 test("Task pages use the same order as their cursor for mixed-case IDs updated together", async () => {
   await using project = await memoryProject()
   const tasks = ["tsk_PageA", "tsk_PageZ", "tsk_Pagea"]

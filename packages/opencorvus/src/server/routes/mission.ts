@@ -53,7 +53,7 @@ import { requestID as resolveRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { NotFoundError } from "@/storage/db"
 import { MissionDurableActivityCursorSchema, readMissionDurableActivity } from "@/engine/durable-activity"
-import { HttpQueryBoolean, HttpQueryLimit } from "../query-schema"
+import { HttpSessionListQuery } from "../query-schema"
 import {
   TaskArchiveRequestBody,
   TaskCancellationRequestBody,
@@ -124,20 +124,6 @@ const MissionDispatchInput = z
 const MissionDraftEditInput = z
   .object({ request: MissionPendingPrompt.shape.text, expectedRequest: MissionPendingPrompt.shape.text })
   .strict()
-
-const MissionListQuery = z
-  .object({
-    directory: z.string().optional(),
-    search: z.string().optional(),
-    limit: HttpQueryLimit.optional(),
-    cursorUpdated: z.coerce.number().optional(),
-    cursorSessionID: z.string().optional(),
-    archived: HttpQueryBoolean.optional(),
-  })
-  .refine((query) => (query.cursorUpdated === undefined) === (query.cursorSessionID === undefined), {
-    message: "cursorUpdated and cursorSessionID must be provided together",
-    path: ["cursorUpdated"],
-  })
 
 const MissionParam = z.object({
   missionID: MissionID,
@@ -265,18 +251,11 @@ export function MissionRoutes() {
           },
         },
       }),
-      validator("query", MissionListQuery),
+      validator("query", HttpSessionListQuery),
       async (c) => {
         const query = c.req.valid("query")
         const records: z.infer<typeof MissionRecord>[] = []
-        for await (const session of listGlobalMissionSessions({
-          directory: query.directory,
-          search: query.search,
-          limit: query.limit,
-          cursorUpdated: query.cursorUpdated,
-          cursorSessionID: query.cursorSessionID,
-          archived: query.archived,
-        })) {
+        for await (const session of listGlobalMissionSessions(query)) {
           records.push(missionRecord(session))
         }
         return c.json(records)

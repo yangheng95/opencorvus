@@ -24783,11 +24783,11 @@ export type TaskGlobalListData = {
   body?: never
   path?: never
   query?: {
-    taskID?: string
-    directory?: string
     q?: string
     status?: string
     limit?: number
+    taskID?: string
+    directory?: string
     cursor?: number
     cursorTaskID?: string
   }
@@ -26909,13 +26909,28 @@ export type MissionListData = {
   body?: never
   path?: never
   query?: {
+    /**
+     * Filter sessions by project directory
+     */
     directory?: string
-    search?: string
-    limit?: number
+    /**
+     * Compound cursor updated timestamp (milliseconds since epoch)
+     */
     cursorUpdated?: number
+    /**
+     * Compound cursor session ID
+     */
     cursorSessionID?: string
     /**
-     * Strict HTTP query boolean. Accepts only "true" or "false".
+     * Case-insensitive text search
+     */
+    search?: string
+    /**
+     * Maximum number of sessions to return
+     */
+    limit?: number
+    /**
+     * Include archived sessions (default false)
      */
     archived?: "true" | "false"
   }
@@ -31015,14 +31030,6 @@ export type SessionListGlobalData = {
      */
     directory?: string
     /**
-     * Only return root sessions (no parentID)
-     */
-    roots?: "true" | "false"
-    /**
-     * Filter sessions updated on or after this timestamp (milliseconds since epoch)
-     */
-    start?: number
-    /**
      * Compound cursor updated timestamp (milliseconds since epoch)
      */
     cursorUpdated?: number
@@ -31031,7 +31038,7 @@ export type SessionListGlobalData = {
      */
     cursorSessionID?: string
     /**
-     * Filter sessions by title (case-insensitive)
+     * Case-insensitive text search
      */
     search?: string
     /**
@@ -31042,6 +31049,14 @@ export type SessionListGlobalData = {
      * Include archived sessions (default false)
      */
     archived?: "true" | "false"
+    /**
+     * Only return root sessions (no parentID)
+     */
+    roots?: "true" | "false"
+    /**
+     * Filter sessions updated on or after this timestamp (milliseconds since epoch)
+     */
+    start?: number
   }
   url: "/session/global"
 }
@@ -43052,6 +43067,9 @@ export type WorkLedgerListData = {
     search?: string
     limit?: number
     cursorUpdated?: number
+    /**
+     * Strict HTTP query boolean. Accepts only "true" or "false".
+     */
     cursorPinned?: "true" | "false"
     cursorRowKey?: string
   }
@@ -43198,6 +43216,9 @@ export type WorkLedgerListArchivedData = {
     search?: string
     limit?: number
     cursorUpdated?: number
+    /**
+     * Strict HTTP query boolean. Accepts only "true" or "false".
+     */
     cursorPinned?: "true" | "false"
     cursorRowKey?: string
   }

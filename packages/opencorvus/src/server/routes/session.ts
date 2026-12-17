@@ -103,7 +103,7 @@ import {
 } from "@/mission/public-session-authority"
 import { Question } from "@/question"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
-import { HttpQueryBoolean, HttpQueryLimit } from "../query-schema"
+import { HttpQueryBoolean, HttpQueryLimit, HttpSessionListQuery } from "../query-schema"
 import { visibleComposerReferences } from "@opencorvus-ai/transport-protocol"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { createHash } from "node:crypto"
@@ -872,33 +872,12 @@ export const SessionRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z
-          .object({
-            directory: z.string().optional().meta({ description: "Filter sessions by project directory" }),
-            roots: HttpQueryBoolean.optional().meta({ description: "Only return root sessions (no parentID)" }),
-            start: z.coerce
-              .number()
-              .optional()
-              .meta({ description: "Filter sessions updated on or after this timestamp (milliseconds since epoch)" }),
-            cursorUpdated: z.coerce
-              .number()
-              .optional()
-              .meta({ description: "Compound cursor updated timestamp (milliseconds since epoch)" }),
-            cursorSessionID: z.string().trim().min(1).optional().meta({ description: "Compound cursor session ID" }),
-            search: z.string().optional().meta({ description: "Filter sessions by title (case-insensitive)" }),
-            limit: HttpQueryLimit.optional().meta({ description: "Maximum number of sessions to return" }),
-            archived: HttpQueryBoolean.optional().meta({ description: "Include archived sessions (default false)" }),
-          })
-          .superRefine((value, ctx) => {
-            const hasUpdated = value.cursorUpdated !== undefined
-            const hasSessionID = value.cursorSessionID !== undefined
-            if (hasUpdated === hasSessionID) return
-            ctx.addIssue({
-              code: z.ZodIssueCode.custom,
-              path: hasUpdated ? ["cursorSessionID"] : ["cursorUpdated"],
-              message: "cursorUpdated and cursorSessionID must be supplied together",
-            })
+        HttpSessionListQuery.safeExtend({
+          roots: HttpQueryBoolean.optional().meta({ description: "Only return root sessions (no parentID)" }),
+          start: z.coerce.number().optional().meta({
+            description: "Filter sessions updated on or after this timestamp (milliseconds since epoch)",
           }),
+        }),
       ),
       async (c) => {
         const query = c.req.valid("query")
