@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { CapabilityRules } from "@/capability/rules"
+import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { FileTime } from "@/file/time"
 import { ToolResultDelivery } from "@/tool/execution-mode"
 import { Identifier } from "@/id/id"
@@ -29,9 +30,11 @@ async function inProject(directory: string, check: (ctx: Tool.Context) => Promis
         abort: new AbortController().signal,
         messages: [],
         metadata: async () => {},
-        executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+        executionAuthority: await resolveSessionExecutionAuthority({
+          sessionID: session.id, projectID: Instance.project.id, expected: { kind: "conversation" },
+        }),
         executionSurface: Tool.executionSurface(["read", "run_script"], []),
-      } as Tool.Context)
+      })
     },
   })
 }
@@ -62,7 +65,7 @@ test("the worker publishes observed stdout while a script can still be stopped",
         controller.abort()
       },
     })
-    await expect(result).rejects.toThrow("PTC script aborted")
+    expect(await result.catch(error => error)).toBe(controller.signal.reason)
     expect(progress).toEqual(["Stdout:\n样本一：蓝色"])
   })
 })
@@ -203,6 +206,7 @@ test("cancels active synchronous computation while the calling thread processes 
     const tool = await RunScriptTool.init()
     const controller = new AbortController()
     const events: string[] = []
+    const progress: unknown[] = []
     const source = path.join(project.path, "entered.txt")
     await fs.writeFile(source, "THREAD_ENTERED", "utf8")
     const execution = tool
@@ -211,7 +215,7 @@ test("cancels active synchronous computation while the calling thread processes 
           code: 'await tools.read({filePath:"entered.txt",limit:1}); console.log("CPU_ENTERED"); const end=Date.now()+10000; while(Date.now()<end){}; return "finished";',
           timeout_ms: 15000,
         },
-        { ...ctx, abort: controller.signal },
+        { ...ctx, abort: controller.signal, metadata: value => progress.push(value.metadata?.output) },
       )
       .catch((cause: unknown) => cause)
     expect(await waitForRead(ctx.sessionID, source)).toBeString()
@@ -223,9 +227,8 @@ test("cancels active synchronous computation while the calling thread processes 
     try {
       const error = await execution
       events.push("settled")
-      expect(error).toBeInstanceOf(Error)
-      expect((error as Error).message).toContain("PTC script aborted")
-      expect((error as Error).message).toContain("CPU_ENTERED")
+      expect(error).toBe(controller.signal.reason)
+      expect(progress.at(-1)).toBe("Stdout:\nCPU_ENTERED")
       expect(events).toEqual(["heartbeat", "cancel", "settled"])
       const next = await tool.execute({ code: "return { afterCancellation: 37 };" }, ctx)
       expect(next.output).toBe('Result:\n{\n  "afterCancellation": 37\n}')

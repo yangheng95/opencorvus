@@ -574,13 +574,17 @@ test("reports the configured execution timeout after the VM settles", async () =
   })
 })
 
-test("reports an explicit cancellation after the VM settles", async () => {
+test("preserves the caller's exact stop before startup and after the VM settles", async () => {
   await inProject(async (tool, ctx) => {
+    const stopped = { source: "user" }
+    await expect(tool.execute({ code: "return 1" }, { ...ctx, abort: AbortSignal.abort(stopped) }))
+      .rejects.toBe(stopped)
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 500)
+    const reason = new DOMException("caller deadline", "TimeoutError")
+    const timer = setTimeout(() => controller.abort(reason), 500)
     try {
       await expect(tool.execute({ code: "await new Promise(resolve=>setTimeout(resolve,30000));" }, { ...ctx, abort: controller.signal }))
-        .rejects.toThrow("PTC script aborted")
+        .rejects.toBe(reason)
     } finally { clearTimeout(timer) }
   })
 })

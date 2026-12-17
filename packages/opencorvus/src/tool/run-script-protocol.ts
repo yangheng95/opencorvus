@@ -15,7 +15,6 @@ export type SandboxOutcome =
   | { kind: "json"; raw: string }
   | { kind: "unserializable"; detail: string }
   | { kind: "script_error"; message: string }
-  | { kind: "aborted" }
   | { kind: "timeout" }
 
 export type ScriptInput = {

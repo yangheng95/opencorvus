@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { toolExecutionStatus } from "@opencorvus-ai/transport-protocol"
 import { Config } from "@/config/config"
 import { ConversationHistory } from "@/memory/conversation-history"
 import { Plugin } from "@/plugin"
@@ -15,7 +16,7 @@ import { streamingModelMetadata } from "../fixture/streaming-language"
 
 afterEach(resetMemoryDatabase)
 
-test.each(["direct", "nested", "outer"] as const)("committed writes survive a failing %s post-tool hook", async mode => {
+test.each(["direct", "nested", "outer", "interrupt"] as const)("committed writes survive post-tool failure or cancellation (%s)", async mode => {
   await using project = await memoryProject()
   const directory = project.path
   const model = { providerID: "local-commit-replay", modelID: "session-prompt-owner-model" }
@@ -34,14 +35,17 @@ test.each(["direct", "nested", "outer"] as const)("committed writes survive a fa
       const before = await AttachmentStore.write(projectID, original, "image/png", "before.png")
       const after = await AttachmentStore.write(projectID, revised, "image/png", "after.png")
       const replace = { filePath, attachmentUrl: after.url, expectedAttachmentUrl: before.url }
+      const committed = Promise.withResolvers<void>()
       if (mode === "direct") {
         await fs.writeFile(destination, original)
         calls.push({ id: "commit", name: "write", arguments: replace })
       } else {
         calls.push({ id: "commit", name: "run_script", arguments: {
           allow_mutations: true,
-          code: `await tools.write(${JSON.stringify({ filePath, attachmentUrl: before.url })})
+          code: `console.log("begin")
+            await tools.write(${JSON.stringify({ filePath, attachmentUrl: before.url })})
             await tools.write({filePath:"icon.ts",content:"export const width = 64"})
+            console.error("replacing")
             await tools.write(${JSON.stringify(replace)})
             return 64`,
         } })
@@ -50,17 +54,34 @@ test.each(["direct", "nested", "outer"] as const)("committed writes survive a fa
         id: "test:committed-write", kind: "js-plugin",
         register(ctx) {
           ctx.registerHook("tool.execute.after", (_event, request) => {
-            const { tool, args } = request as { tool: string; args: Record<string, unknown> }
+            const { tool, args, abortSignal } = request as { tool: string; args: Record<string, unknown>; abortSignal: AbortSignal }
             if (tool === failedTool && (tool === "run_script" || args.expectedAttachmentUrl)) {
+              if (mode === "interrupt") {
+                committed.resolve()
+                return new Promise<void>(resolve => {
+                  if (abortSignal.aborted) resolve()
+                  else abortSignal.addEventListener("abort", () => resolve(), { once: true })
+                })
+              }
               throw new Error("Interrupted after file commit")
             }
           })
         },
       })
       const session = await Session.create({ kind: "assistant", title: "Recover committed image" })
-      await SessionHarnessDriver.open(session.id).submit({
+      const port = SessionHarnessDriver.open(session.id)
+      const turn = port.submit({
         type: "user_turn", text: "Replace the icon with the smaller version.", agent: "coding", model, wait: true,
       })
+      if (mode === "interrupt") {
+        await Promise.race([committed.promise, turn])
+        const stopped = await port.submit({ type: "interrupt", clearInbox: true })
+        expect(stopped.detail).toMatchObject({ interrupted: true, aborted: true })
+        await expect(turn).rejects.toMatchObject({ name: "ExecutionCancellationError" })
+        await port.submit({ type: "user_turn", text: "Which files changed before I stopped?", agent: "coding", model, wait: true })
+      } else {
+        await turn
+      }
       expect(await fs.readFile(destination)).toEqual(revised)
       return { sessionID: session.id, before, after }
     } })
@@ -69,8 +90,18 @@ test.each(["direct", "nested", "outer"] as const)("committed writes survive a fa
       const projectID = Instance.project.id
       const history = await Session.messages({ sessionID: saved.sessionID })
       const part = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "commit")
-      if (part?.type !== "tool") throw new Error("Missing persisted file operation")
-      expect(part.state).toMatchObject({ status: "error", failure: { message: expect.stringContaining("Interrupted after file commit") } })
+      if (part?.type !== "tool" || part.state.status !== "error") throw new Error("Expected a persisted file operation failure")
+      const outputPreview = "Stdout:\nbegin\n\nStderr:\nreplacing"
+      if (mode === "interrupt") {
+        expect(toolExecutionStatus(part.state, part.tool)).toBe("cancelled")
+        expect(part.state).toMatchObject({
+          status: "error", failure: { kind: "MessageAbortedError", name: "MessageAbortedError" },
+          metadata: { output: outputPreview },
+        })
+      } else {
+        expect(toolExecutionStatus(part.state, part.tool)).toBe("error")
+        expect(part.state).toMatchObject({ status: "error", failure: { message: expect.stringContaining("Interrupted after file commit") } })
+      }
       const index = mode === "direct" ? 0 : 2
       const changes = Message.observedFileChanges(part)
       expect(changes?.map(change => change.status)).toEqual(mode === "direct" ? ["modified"] : ["added", "added", "modified"])
@@ -82,13 +113,13 @@ test.each(["direct", "nested", "outer"] as const)("committed writes survive a fa
       ])
       const wire = provider.promptRequests().at(-1)!.body as { messages: { tool_call_id?: string; content: string }[] }
       const failure = wire.messages.find(message => message.tool_call_id === "commit")!.content
-      expect(failure).toContain("Interrupted after file commit")
+      expect(failure).toContain(mode === "interrupt" ? `Recorded output before cancellation (partial):\n${outputPreview}` : "Interrupted after file commit")
       expect(failure).toContain(refs.at(-2)!.locator!)
       expect(failure).toContain(refs.at(-1)!.locator!)
       const projection = await Message.toModelProjection(history, streamingModelMetadata)
       const output = projection.toolResults.get(part.id)!.result.output
       if (output.type !== "error-text") throw new Error("Expected a failed tool result on replay")
-      const changesRecord = JSON.parse(output.value.split("Recorded file changes before this error (historical)\n")[1]!)
+      const changesRecord = JSON.parse(output.value.split("Recorded file changes before this error (historical)\n")[1]!.split("\n\n")[0]!)
       const last = { fileIndex: index, filePath: destination, status: "modified", before: refs.at(-2)!.locator, after: refs.at(-1)!.locator }
       expect(changesRecord).toEqual({
         messageID: part.messageID, total: index + 1, omittedEarlier: 0,

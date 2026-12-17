@@ -342,12 +342,14 @@ export const RunScriptTool = Tool.define("run_script", {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
     using deadline = createToolExecutionDeadline({ timeoutMs, settlementMs: PROCESS_SETTLEMENT_TIMEOUT_MS, signal: ctx.abort })
     await observeToolExecutionDeadline(ctx.extra, deadline)
-    const interruption = () => deadline.signal.reason === deadline.timeoutReason ? "timeout" : "aborted"
     let rpcCount = 0
-    const failureText = (kind: "timeout" | "aborted") => kind === "timeout"
-      ? `PTC run_script timed out after ${timeoutMs}ms (tool RPC calls: ${rpcCount})`
-      : "PTC script aborted"
-    if (deadline.signal.aborted) throw new Error(failureText(interruption()))
+    const timeoutText = () => `PTC run_script timed out after ${timeoutMs}ms (tool RPC calls: ${rpcCount})`
+    const checkDeadline = () => {
+      const signal = deadline.refresh()
+      if (signal.reason === deadline.timeoutReason) throw new Error(timeoutText())
+      signal.throwIfAborted()
+    }
+    checkDeadline()
     const allowMutations = params.allow_mutations === true
     const [{ bindings, availableTools }, wasmModule] = await joinAll([
       scriptBindings(ctx, allowMutations),
@@ -381,16 +383,19 @@ export const RunScriptTool = Tool.define("run_script", {
         commitProgress()
       },
     }
-    let outcome: SandboxOutcome | undefined
+    // Caller cancellation belongs to the host. Its exact reason must stay
+    // on this side of the worker boundary for the batch to recognize it.
+    let outcome: SandboxOutcome | { kind: "aborted"; reason: unknown } | undefined
     let workerError: Error | undefined
     let exited = false
     let lastProgressAt = -Infinity
     let pendingProgress: ReturnType<typeof setTimeout> | undefined
+    const outputPreview = () => liveOutputPreview([logs.render("Stdout"), stderrLogs.render("Stderr")].filter(Boolean).join("\n\n"))
     const publishProgress = () => {
       pendingProgress = undefined
       if (outcome || exited || ctx.abort.aborted) return
       lastProgressAt = performance.now()
-      const output = liveOutputPreview([logs.render("Stdout"), stderrLogs.render("Stderr")].filter(Boolean).join("\n\n"))
+      const output = outputPreview()
       if (output === lastPreview) return
       lastPreview = output
       commitProgress()
@@ -403,7 +408,7 @@ export const RunScriptTool = Tool.define("run_script", {
       if (wait <= 0) publishProgress()
       else pendingProgress = setTimeout(publishProgress, wait)
     }
-    if (deadline.refresh().aborted) throw new Error(failureText(interruption()))
+    checkDeadline()
     const worker = new Worker(workerURL("script"), {
       workerData: {
         wasmModule,
@@ -421,8 +426,9 @@ export const RunScriptTool = Tool.define("run_script", {
       }
     }
     const onAbort = () => {
-      if (outcome || exited) return
-      outcome = { kind: interruption() }
+      if (outcome || exited || workerError) return
+      const reason = deadline.signal.reason
+      outcome = reason === deadline.timeoutReason ? { kind: "timeout" } : { kind: "aborted", reason }
       void worker.terminate().catch((error) => {
         workerError = error
       })
@@ -522,18 +528,25 @@ export const RunScriptTool = Tool.define("run_script", {
     deadline.signal.removeEventListener("abort", onAbort)
     await Promise.allSettled([...pendingHostRpcs])
     const files = edits.flat()
-    if (files.length && !isDeepStrictEqual(nestedProgress.metadata?.files, files)) {
+    const aggregate = files.length > 0 && !isDeepStrictEqual(nestedProgress.metadata?.files, files)
+    if (aggregate) {
       // The outer post-tool hook can fail even after the worker succeeds.
       // Keep a complete native patch receipt, including its diff, when it
       // already covers all writes. Otherwise publish the ordered aggregate.
       nestedProgress = { metadata: { files } }
+    }
+    // Finalize coalesced logs as data without wrapping the caller's reason.
+    const finalPreview = outcome?.kind === "aborted" ? outputPreview() : lastPreview
+    if (aggregate || finalPreview !== lastPreview) {
+      lastPreview = finalPreview
       commitProgress()
     }
+    if (outcome?.kind === "aborted") throw outcome.reason
     const stdoutSection = logs.render("Stdout")
     const stderrSection = stderrLogs.render("Stderr")
     const diagnostic = (message: string) => [message, stdoutSection, stderrSection].filter(Boolean).join("\n\n")
 
-    if (!outcome || (outcome.kind !== "aborted" && outcome.kind !== "timeout" && (workerError || exitCode !== 0))) {
+    if (!outcome || (outcome.kind !== "timeout" && (workerError || exitCode !== 0))) {
       throw new RunScriptWorkerError({
         reason: "worker_exit",
         exitCode,
@@ -543,9 +556,7 @@ export const RunScriptTool = Tool.define("run_script", {
       })
     }
 
-    if (outcome.kind === "aborted" || outcome.kind === "timeout") {
-      throw new Error(diagnostic(failureText(outcome.kind)))
-    }
+    if (outcome.kind === "timeout") throw new Error(diagnostic(timeoutText()))
     if (outcome.kind === "unserializable") {
       throw new RunScriptWorkerError({
         reason: "worker_result",
