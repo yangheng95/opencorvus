@@ -26,6 +26,7 @@ import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
+import { PartTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { Database, eq } from "@/storage/db"
 import { createToolExecutionSurface } from "@/tool/execution-surface"
 import { ArtifactPublishTool, ArtifactReadTool, ArtifactSelectTool } from "@/tool/artifact-catalog"
@@ -383,12 +384,16 @@ describe("provider Artifact references", () => {
           output: { entries: [{ locator, artifact_locator_ref: reference }] },
           completeAssistant: false,
         })
-        await Session.updatePart({
+        const pending = await actionBoundary({
+          sessionID: session.id, messageID: assistant.id, created: now + 2, tool: "artifact_search",
+        })
+        const nextStep = () => Session.updatePart({
           id: Identifier.ascending("part"),
           sessionID: session.id,
           messageID: assistant.id,
           type: "step-start",
         })
+        const boundary = await nextStep()
         const read = await actionBoundary({
           sessionID: session.id,
           messageID: assistant.id,
@@ -396,28 +401,39 @@ describe("provider Artifact references", () => {
           tool: "artifact_read",
         })
 
-        let earlyFailure: unknown
-        try {
-          resolveArtifactLocatorReferenceBeforeRead({
-            sessionID: session.id,
-            assistantMessageID: assistant.id,
-            toolPartID: earlyRead.id,
-            reference,
-          })
-        } catch (error) { earlyFailure = error }
-        expect(earlyFailure).toBeInstanceOf(ArtifactReferenceResolutionError)
-        expect(earlyFailure).toMatchObject({
-          code: "ARTIFACT_REFERENCE_UNRESOLVED", reference,
-          message: `Artifact locator reference is not a prior persisted catalog or snapshot fact in the current physical Turn of Session ${session.id}: ${reference}`,
+        const lateReference = mintArtifactLocatorReference()
+        const started = Database.use(db => db.select({ time: PartTable.time_created }).from(PartTable)
+          .where(eq(PartTable.id, boundary.id)).get()!.time)
+        await Bun.sleep(Math.max(1, started - Date.now() + 2))
+        await Session.updatePart({
+          ...pending,
+          state: {
+            status: "completed", input: {}, title: "Late catalog result", metadata: {},
+            output: JSON.stringify({ entries: [{ locator, artifact_locator_ref: lateReference }] }),
+            time: { start: now + 2, end: Date.now() },
+          },
         })
-        expect(
-          resolveArtifactLocatorReferenceBeforeRead({
-            sessionID: session.id,
-            assistantMessageID: assistant.id,
-            toolPartID: read.id,
-            reference,
-          }),
-        ).toEqual(locator)
+        const settled = Database.use(db => db.select({ time: ToolPartOutcomeTable.time_created }).from(ToolPartOutcomeTable)
+          .where(eq(ToolPartOutcomeTable.request_part_id, pending.id)).get()!.time)
+        expect(settled).toBeGreaterThan(started)
+        await nextStep()
+        const laterRead = await actionBoundary({
+          sessionID: session.id, messageID: assistant.id, created: Date.now(), tool: "artifact_read",
+        })
+        const resolve = (toolPartID: string, ref: string) => resolveArtifactLocatorReferenceBeforeRead({
+          sessionID: session.id, assistantMessageID: assistant.id, toolPartID, reference: ref,
+        })
+        expect(resolve(read.id, reference)).toEqual(locator)
+        expect(resolve(laterRead.id, lateReference)).toEqual(locator)
+        for (const [id, ref] of [[earlyRead.id, reference], [read.id, lateReference]] as const) {
+          let failure: unknown
+          try { resolve(id, ref) } catch (error) { failure = error }
+          expect(failure).toBeInstanceOf(ArtifactReferenceResolutionError)
+          expect(failure).toMatchObject({
+            code: "ARTIFACT_REFERENCE_UNRESOLVED", reference: ref,
+            message: `Artifact locator reference is not a prior persisted catalog or snapshot fact in the current physical Turn of Session ${session.id}: ${ref}`,
+          })
+        }
       },
     })
   })

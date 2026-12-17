@@ -99,7 +99,11 @@ function factScopeConditions(scope: ArtifactFactScope | undefined) {
       ? [sql`(${PartTable.time_created}, ${PartTable.id}) > (${scope.after.timeCreated}, ${scope.after.partID})`]
       : []),
     ...(scope?.before
-      ? [sql`(${PartTable.time_created}, ${PartTable.id}) < (${scope.before.timeCreated}, ${scope.before.partID})`]
+      ? [
+          sql`(${PartTable.time_created}, ${PartTable.id}) < (${scope.before.timeCreated}, ${scope.before.partID})`,
+          // An earlier request may settle after the next provider step has begun.
+          sql`${ToolPartOutcomeTable.time_created} <= ${scope.before.timeCreated}`,
+        ]
       : []),
     ...(scope?.turn
       ? [
