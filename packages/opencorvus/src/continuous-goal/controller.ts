@@ -177,20 +177,15 @@ function idleGoalFrontier(owner: GoalOwner, goal: ContinuousGoalView | undefined
   }
   const user = latestGoalInput(owner.sessionID)
   if (!user) return "start"
-  const assistant = Database.use((db) =>
-    db
-      .select()
-      .from(MessageTable)
-      .where(
-        and(
-          eq(MessageTable.session_id, owner.sessionID),
-          completedAssistantForInput({ data: sql`${MessageTable.data}`, userMessageID: sql`${user.id}` }),
-        ),
-      )
-      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-      .get(),
-  )
-  const info = assistant && Message.Assistant.parse({ ...assistant.data, id: assistant.id, sessionID: assistant.session_id })
+  const assistant = Database.use(db => db.select({ id: MessageTable.id, data: MessageTable.data }).from(MessageTable)
+    .where(and(
+      eq(MessageTable.session_id, owner.sessionID),
+      MessageStore.afterPosition(user),
+      completedAssistantForInput({ data: sql`${MessageTable.data}`, userMessageID: sql`${user.id}` }),
+    ))
+    .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+    .limit(1).get())
+  const info = assistant && Message.Assistant.parse({ ...assistant.data, id: assistant.id, sessionID: owner.sessionID })
   const retryableFailure = isRetryableTransientAssistantFailure(info)
   if (info && ((info.finish === "stop" && !info.error) || retryableFailure)) {
     if (retryableFailure) {

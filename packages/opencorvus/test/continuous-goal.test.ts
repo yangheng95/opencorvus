@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { MessageTable } from "@/session/session.sql"
 import { Hono } from "hono"
 import { randomUUID } from "node:crypto"
 import { Instance } from "@/project/instance"
@@ -359,6 +360,48 @@ describe("durable continuous goal contracts", () => {
       await provider.server.stop(true)
     }
   }, 120_000)
+
+  test.each(["chat", "mission"] as const)("%s goal waits for the newest input after a long history reopens", async kind => {
+    await using project = await memoryProject()
+    const saved = await Instance.provide({ directory: project.path, fn: async () => {
+      const owner = kind === "mission" ? (await missionOwner()).owner
+        : resolveGoalOwner({ kind, id: (await Session.create({ kind: "assistant" })).id })
+      const sessionID = owner.sessionID
+      const stamp = Date.now()
+      const model = { providerID: "test", modelID: "test" }
+      const rows = Array.from({ length: 2048 }, (_, index) => {
+        const created = stamp - 2048 + index
+        return {
+          id: Identifier.ascending("message"), session_id: sessionID, time_created: created, time_updated: created,
+          data: { role: "user" as const, author: "user" as const, agent: kind, model, time: { created } },
+        }
+      })
+      Database.immediateTransaction(db => db.insert(MessageTable).values(rows).run())
+      const input = await Session.updateMessage({
+        id: Identifier.ascending("message"), role: "user", author: "user", sessionID, agent: kind, model,
+        time: { created: stamp },
+      })
+      createContinuousGoal(owner, { requestID: "long-history", objective: "Finish the current review" }, "user")
+      return { id: owner.id, input }
+    } })
+    await Database.awaitEffectIdle(10_000)
+    await Instance.disposeAll()
+    Database.close()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const owner = resolveGoalOwner({ kind, id: saved.id })
+      const goal = readContinuousGoal(owner)!
+      expect(await reconcileContinuousGoal(owner)).toBe("waiting")
+      const at = Date.now()
+      const reply = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID: owner.sessionID, role: "assistant", author: kind, agent: kind,
+        parentID: saved.input.id, acceptedInputMessageIDs: [saved.input.id], finish: "stop",
+        time: { created: at, completed: at }, providerID: "test", modelID: "test",
+        path: { cwd: project.path, root: project.path }, cost: 0,
+        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      })
+      expect(goalContinuationFrontier(owner, goal)).toBe(reply.id)
+    } })
+  }, 90_000)
 
   test("an attachment-only fork keeps copied history visible and gives its goal a fresh start", async () => {
     await using project = await memoryProject()

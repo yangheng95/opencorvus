@@ -350,14 +350,20 @@ export namespace MessageStore {
     )
   }
 
+  type MessagePosition = { timeCreated: number; id: string }
+
+  /** SQLite's binary tie-break matches stream(), including imported message IDs. */
+  export function afterPosition(position: MessagePosition) {
+    return sql`(${MessageTable.time_created}, ${MessageTable.id}) > (${position.timeCreated}, ${position.id})`
+  }
+
   export function hasUserMessageAfter(sessionID: string, afterOrderKey: string): boolean {
     const key = afterOrderKey.trim()
     const after = key ? requireTimelineEntityOrderKey(key, "message", null) : undefined
-    // Use the same binary tie-break as stream(), even for imported message IDs.
     return Database.use(db => db.select({ id: MessageTable.id }).from(MessageTable)
       .where(and(
         eq(MessageTable.session_id, sessionID),
-        after && sql`(${MessageTable.time_created}, ${MessageTable.id}) > (${after.timeCreated}, ${after.id})`,
+        after && afterPosition(after),
         sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
       )).limit(1).get() !== undefined)
   }
@@ -419,8 +425,6 @@ export namespace MessageStore {
     const tools = new Map<string, CopiedToolFacts>()
     return { messages: hydrateMessages(db, rows, { copies: tools }), tools }
   }
-
-  type MessagePosition = { timeCreated: number; id: string }
 
   /** A page and its parts share a read snapshot. Release it before yielding to callers. */
   function readPage(sessionIDs: string[], limit: number, before?: MessagePosition, beforeOrAt?: number | null) {

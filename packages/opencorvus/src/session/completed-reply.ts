@@ -193,7 +193,7 @@ function stoppedInputs(
   const rows = db.select({ id: MessageTable.id, data: MessageTable.data }).from(MessageTable)
     .where(and(
       eq(MessageTable.session_id, sessionID),
-      sql`(${MessageTable.time_created}, ${MessageTable.id}) > (${position.timeCreated}, ${position.id})`,
+      MessageStore.afterPosition(position),
       sql`coalesce(json_extract(${MessageTable.data}, '$.summary'), 0) <> 1`,
       sql`coalesce(json_extract(${MessageTable.data}, '$.pendingDelivery'), 0) <> 1`,
     )).orderBy(MessageTable.time_created, MessageTable.id).all()
