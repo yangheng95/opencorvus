@@ -1084,7 +1084,12 @@ test("older live and settled children keep their exact status beyond the recent 
     }
     const collected: string = (await record({ instruction: "Review the meal claim.", background: true })).session_id
     await request(2)
-    await SubagentRuntime.cancelManagedRun({ parentSessionID: parentID, sessionID: collected })
+    const settled = await SubagentRuntime.cancelManagedRun({ parentSessionID: parentID, sessionID: collected })
+    const immediate = {
+      single: SubagentRuntime.getManagedRun(parentID, collected),
+      listed: SubagentRuntime.listManagedRuns(parentID).find(run => run.sessionID === collected),
+      poll: await SubagentRuntime.waitManagedRuns({ parentSessionID: parentID, sessionIDs: [collected], waitMs: 0 }),
+    }
     const receipt = await record({ action: "wait", session_ids: [` ${collected}`, `${collected} `], wait_ms: 30_000 })
     await Session.persistMessage({
       info: {
@@ -1118,6 +1123,10 @@ test("older live and settled children keep their exact status beyond the recent 
     await Session.setTitle({ sessionID: running, title: "Final rail review" })
     activeRequest.release()
     const completed = (await waiting).snapshots[0]!
+    expect(settled).toMatchObject({ sessionID: collected, status: "aborted" })
+    expect(immediate).toEqual({
+      single: settled, listed: settled, poll: { allSettled: true, timedOut: false, snapshots: [settled] },
+    })
     expect(receipt).toMatchObject({
       kind: "wait_settled", subagents: [{ sessionID: collected, status: "aborted" }],
     })

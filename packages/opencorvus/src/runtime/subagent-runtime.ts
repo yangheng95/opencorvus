@@ -101,6 +101,7 @@ interface TurnReceipt {
   time: Message.Assistant["time"]
   finalMessageID?: string
   cancellationReason?: string
+  promptGeneration?: string
 }
 
 export interface SubagentRunHandle {
@@ -108,6 +109,7 @@ export interface SubagentRunHandle {
   readonly inputMessageID: string
   readonly finalMessageID?: string
   readonly cancellationReason?: string
+  readonly promptGeneration?: string
   readonly time: Readonly<Message.Assistant["time"]>
   readonly signal: AbortSignal
   readonly completion: Promise<SubagentTurnOutcome>
@@ -414,7 +416,10 @@ export namespace SubagentRuntime {
           },
         })
       }
-      const result = input.withExecutionContext ? await input.withExecutionContext(runPrompt) : await runPrompt()
+      const execute = () => SessionPrompt.withPromptOwnerCapture(session.id, (_owner, _started, generation) => {
+        receipt.promptGeneration = generation
+      }, runPrompt)
+      const result = input.withExecutionContext ? await input.withExecutionContext(execute) : await execute()
       if (
         result.info.role !== "assistant" || result.info.sessionID !== session.id ||
         !Message.acceptsInputMessage(result.info, messageID)
@@ -522,6 +527,7 @@ export namespace SubagentRuntime {
       time: receipt.time,
       get finalMessageID() { return receipt.finalMessageID },
       get cancellationReason() { return receipt.cancellationReason },
+      get promptGeneration() { return receipt.promptGeneration },
       signal,
       completion,
       cancel: async (override) => {
@@ -817,7 +823,7 @@ export namespace SubagentRuntime {
         SessionPromptOwner.executionCandidate(db, sql`${SessionTable.id}`),
       )).all())
     const active = new Set<string>()
-    const liveReplies = new Set<string>()
+    const liveReplies = new Map<string, string | undefined>()
     const preparing: string[] = []
     // The latest user row may be queued for a later turn. A wait keeps the
     // input it first observed even after that owner becomes idle or advances.
@@ -827,7 +833,10 @@ export namespace SubagentRuntime {
       const execution = SessionPromptOwner.activeExecution(id)
       if (!execution) continue
       const inputID = execution.inputMessageID
-      if (execution.assistantMessageID) liveReplies.add(execution.assistantMessageID)
+      if (execution.assistantMessageID) {
+        const owner = execution.authority
+        liveReplies.set(execution.assistantMessageID, owner.inbox_closing ? owner.generation : undefined)
+      }
       if (inputID && !inputs.has(id)) inputs.set(id, inputID)
       if (!inputs.has(id) || inputs.get(id) === inputID) active.add(id)
       else if (inputID && !execution.assistantMessageID) preparing.push(inputID)
@@ -860,7 +869,7 @@ export namespace SubagentRuntime {
       // input. A later independent reply still has to match its own batch.
       const target = { data: sql`m.data`, userMessageID: sql`${delegatedInput.id}` }
       const reply = or(
-        liveReplies.size ? and(inArray(sql`m.id`, [...liveReplies]), assistantAcceptsInputSql(target)) : undefined,
+        liveReplies.size ? and(inArray(sql`m.id`, [...liveReplies.keys()]), assistantAcceptsInputSql(target)) : undefined,
         completedReplyPredicateSql({ ...target, messageID: sql`m.id`, includeFailedReply: true }),
       )
       const observed = db
@@ -906,9 +915,18 @@ export namespace SubagentRuntime {
       for (const row of observed) {
         if (row.replyID ? liveReplies.has(row.replyID) : steering?.has(row.id)) active.add(row.id)
       }
+      const replyOf = (row: typeof observed[number]) => row.reply as Omit<Message.Assistant, "id" | "sessionID"> | null
       const rows = observed.filter(row => {
         const local = options.local?.get(row.id)
-        if (!local || active.has(row.id)) return true
+        if (!local) return true
+        if (active.has(row.id)) {
+          // The cancelled generation still owns cleanup. A retry of the same
+          // input under a successor must remain visible as a new live run.
+          const closing = row.replyID && liveReplies.get(row.replyID)
+          if (!closing || local.status !== "aborted" || closing !== local.handle.promptGeneration) return true
+          const reply = replyOf(row)
+          return !reply || !Message.acceptedInputMessageIDs(reply).includes(local.handle.inputMessageID)
+        }
         if (local.status === "running" || !row.inputID) return false
         // A correction can change the parent input without creating another
         // handoff. Keep its local notification attached to the same reply.
@@ -919,7 +937,6 @@ export namespace SubagentRuntime {
 
       // The step accepting the handoff can belong to a steering input. A late
       // cancellation settles that exact reply even when its text is complete.
-      const replyOf = (row: typeof rows[number]) => row.reply as Omit<Message.Assistant, "id" | "sessionID"> | null
       const executions = new Map<string, string>()
       for (const row of rows) {
         if (active.has(row.id) || !row.inputID) continue
