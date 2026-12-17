@@ -36,7 +36,7 @@ import { SessionRuntimeContractBusyError, SessionRuntimeContractStore } from "@/
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
 import { materializeUserMessage, preparedUserMessageFromPreflight } from "@/session/prompt/parts"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
-import { reconstructProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
+import { prepareProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
 import { taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
 import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
@@ -477,9 +477,9 @@ test.each([false, true])(
         await Session.updateMessage({ ...later.info, extra: { workerTurnDescriptor: { id: next.id, hash: next.hash } } })
         const request = { id: Identifier.ascending("permission"), toolName: "read" }
         const recover = async (reply: typeof assistant) => {
-          const restored = await reconstructProjectedPermissionRuntime({ session, request, assistant: reply, config })
-          await using owned = restored?.recovered
-          return restored?.contract.identity
+          const runtime = await prepareProjectedPermissionRuntime({ session, request, assistant: reply })
+          await using owned = await runtime.reconstruct?.(config)
+          return (owned?.contract ?? runtime.contract)?.identity
         }
         const oldID = descriptor.payload.messageAuthority.user_message_id
         expect(WorkerTurnDescriptor.latestForSession(session.id)?.id).toBe(next.id)
@@ -491,8 +491,8 @@ test.each([false, true])(
         })
         if (successorReply.role !== "assistant") throw new Error("Expected a continuation reply")
         {
-          const active = await reconstructProjectedPermissionRuntime({ session, assistant: successorReply, request, config })
-          await using owned = active?.recovered
+          const runtime = await prepareProjectedPermissionRuntime({ session, assistant: successorReply, request })
+          await using active = await runtime.reconstruct?.(config)
           expect(active?.contract.identity).toMatchObject({ workerTurnDescriptorID: next.id })
           await expect(recover(assistant)).rejects.toBeInstanceOf(SessionRuntimeContractBusyError)
           expect(await recover(successorReply)).toBe(active!.contract.identity)

@@ -22,6 +22,11 @@ import { Log } from "@/util/log"
 
 export type PermissionContinuationOutcome = "resumed" | "unresumable" | "live"
 
+export type PermissionRuntime = {
+  contract?: SessionRuntimeContract
+  reconstruct?: (config: Config.Info) => Promise<AsyncDisposable & { contract: SessionRuntimeContract }>
+}
+
 export type PermissionContinuationDependencies = {
   resolveOccurrenceHarnessGrants: (input: {
     runtimeContract?: SessionRuntimeContract
@@ -52,12 +57,11 @@ export type PermissionContinuationDependencies = {
     assistantMessageID: string
     onSuccess: (output: unknown) => void
   }) => { name: string; owner: ProviderToolNameOwner; tool: AITool } | undefined
-  reconstructProjectedRuntime: (input: {
+  prepareProjectedPermissionRuntime: (input: {
     session: Session.Info
     request: PermissionAuthority.Request
     assistant: Message.Assistant
-    config: Config.Info
-  }) => Promise<{ contract: SessionRuntimeContract; recovered?: AsyncDisposable } | undefined>
+  }) => Promise<PermissionRuntime>
   resumeLoop: (input: { sessionID: string; resume_existing: true }) => Promise<unknown>
 }
 
@@ -105,9 +109,9 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       throw new Error(`Permission continuation ${request.id} parent ${assistant.parentID} is not a user message`)
     }
     const config = await EffectiveConfig.effective({ sessionID: request.sessionID })
-    const runtime = await deps.reconstructProjectedRuntime({ session, request, assistant, config })
-    await using _recoveredRuntime = runtime?.recovered
-    const continuationRuntimeContract = runtime?.contract
+    const runtime = await deps.prepareProjectedPermissionRuntime({ session, request, assistant })
+    await using recovered = await runtime.reconstruct?.(config)
+    const continuationRuntimeContract = recovered?.contract ?? runtime.contract
     using _runtimeUse = SessionRuntimeContractStore.claimOperation(
       request.sessionID, continuationRuntimeContract, "permission continuation",
     )
@@ -328,10 +332,9 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
         })
         if (settled.status !== "waiting") PermissionAuthority.retireMessageContinuations(request)
         if (recoveredAny && !primaryFailure && settled.status === "completed" && settled.disposition === "continue") {
-          const config = await EffectiveConfig.effective({ sessionID: session.id })
-          const runtime = await deps.reconstructProjectedRuntime({ session, request, assistant: settled.info, config })
-          await using recovered = runtime?.recovered
-          if (!recovered) {
+          // A detached projected turn belongs to its Task owner. No Tool remains to reconstruct.
+          const runtime = await deps.prepareProjectedPermissionRuntime({ session, request, assistant: settled.info })
+          if (!runtime.reconstruct) {
             // The first reply can resolve while the loop is delivering a
             // queued turn. Its own finalizer now owns the prompt generation.
             await deps.resumeLoop({ sessionID: session.id, resume_existing: true })

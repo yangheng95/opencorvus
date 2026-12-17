@@ -99,7 +99,7 @@ import {
   createPermissionContinuationRunner,
   type PermissionContinuationOutcome as SessionPermissionContinuationOutcome,
 } from "./permission-continuation"
-import { reconstructProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
+import { prepareProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
 import { settleSessionDelaysAtAssistantAcceptanceInTransaction } from "@/scheduler/session-delay-admission"
 import {
   advancedFailedReplyID,
@@ -2225,7 +2225,7 @@ export namespace SessionLoop {
     resolveOccurrenceHarnessGrants,
     resolveTools,
     structuredOutputReservation,
-    reconstructProjectedRuntime: reconstructProjectedPermissionRuntime,
+    prepareProjectedPermissionRuntime,
     resumeLoop: (input) => loop(input),
   })
 

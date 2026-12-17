@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import { createServer } from "node:http"
 import { once } from "node:events"
+import { PermissionAuthority } from "../../src/permission/authority"
 import { HostAgentRegistry } from "../../src/agent/host-agent-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
 import type { LLM } from "../../src/session/llm"
@@ -38,6 +39,7 @@ async function expectResult(value: Awaited<ReturnType<typeof completedReadResult
   })
   expect(message.parts.filter((part) => part.type === "source-file" || part.type === "source-url")).toMatchObject(value.result.sources!)
   expect(value.executeCount()).toBe(1)
+  if (message.info.role !== "assistant") throw new Error("Expected recovered assistant")
   expect(message.info.time.completed).toBeNumber()
 }
 
@@ -94,7 +96,7 @@ test("Task-root retry closes the retained attempt before reusing its stream iden
     using stream = mockPreparedStream(async () => {
       attempts++
       if (attempts === 2) retained = await MessageStore.parts(message.id)
-      return { stream: (async function* () {
+      const events = (function* () {
         yield { type: "start" }
         yield { type: "text-start", id: "answer" }
         if (attempts === 1) {
@@ -107,7 +109,15 @@ test("Task-root retry closes the retained attempt before reusing its stream iden
         yield { type: "text-end", id: "answer" }
         yield { type: "finish-step", finishReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
         yield { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
-      })() } as LLM.StreamResult
+      })()
+      const stream = new ReadableStream({
+        pull(controller) {
+          const event = events.next()
+          if (event.done) controller.close()
+          else controller.enqueue(event.value)
+        },
+      }, { highWaterMark: 0 })
+      return { stream } as LLM.StreamResult
     })
     await processor.process({ user, agentID: "orchestrator", agent, abort, sessionID: session.id,
       system: [], messages: [], tools: {}, model })
@@ -129,7 +139,7 @@ test("Task-root retry closes the retained attempt before reusing its stream iden
   })
 }, 60_000)
 
-test("Task-root recovery settles the accepted web result after its activation is released", async () => {
+test.each(["interrupted", "approved"] as const)("Task-root %s recovery settles the accepted web result after its activation is released", async mode => {
   await scope(async (directory) => {
     const { session, message, taskID, release } = await activatedAssistant(directory)
     const server = createServer((_request, response) => {
@@ -140,12 +150,25 @@ test("Task-root recovery settles the accepted web result after its activation is
     const address = server.address()
     if (!address || typeof address === "string") throw new Error("Owned HTTP source address required")
     let value: Awaited<ReturnType<typeof completedReadResult>>
+    let request: PermissionAuthority.Request | undefined
     try {
-      value = await completedReadResult({ mode: "ask", url: `http://127.0.0.1:${address.port}/source`, session, message, taskID })
+      value = await completedReadResult({
+        mode: "ask", url: `http://127.0.0.1:${address.port}/source`, session, message, taskID,
+        approve: async asked => {
+          request = asked
+          await PermissionAuthority.reply({ requestID: asked.id, decision: "allow_once", actorID: "owned-recovery-contract" })
+        },
+      })
     } finally { await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())) }
     expect(release()).toBe(true)
-    await SessionLoop.terminalizeRecoveredIncompleteAssistant(session.id, undefined,
-      [{ messageID: message.id, completedAt: Date.now() }])
+    if (mode === "approved") {
+      if (!request) throw new Error("Missing approved web read")
+      expect(await SessionLoop.resumePermissionContinuation(request)).toBe("resumed")
+      expect(await SessionLoop.resumePermissionContinuation(request)).toBe("resumed")
+    } else {
+      await SessionLoop.terminalizeRecoveredIncompleteAssistant(session.id, undefined,
+        [{ messageID: message.id, completedAt: Date.now() }])
+    }
     await expectResult(value)
   })
 }, 60_000)
