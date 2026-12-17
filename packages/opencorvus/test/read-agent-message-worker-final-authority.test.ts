@@ -11,7 +11,8 @@ import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-bindi
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
-import { loadTargetMessageText } from "@/fact-check"
+import { FactCheckAgent, loadTargetMessageText } from "@/fact-check"
+import * as AgentRunner from "@/agent/runner"
 import { controlTextSHA256 } from "@/orchestrator/dispatch-turn-projection"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
@@ -381,6 +382,24 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
           await expect(loadTargetMessageText(worker.id, final.id, earlierTarget.contentHash)).rejects.toThrow(
             `fact-check: target message ${final.id} content hash changed`,
           )
+          const prompts: string[] = []
+          const stop = new Error("Stop at the agent runner boundary")
+          using runner = spyOn(AgentRunner, "runAgentSession").mockImplementation(async run => {
+            prompts.push(await run.buildUserPrompt())
+            throw stop
+          })
+          for (const snapshot of [earlierTarget, target]) {
+            await expect(FactCheckAgent.run({
+              taskID, orchestratorSessionID: root.id, agentID: "research-studio-fact-checker",
+              workScope: { kind: "task" }, packageRevision: cap.packageRevision,
+              reason: "Verify the worker's source evidence.",
+              targetSessionID: worker.id, targetAgent: snapshot.agentID, targetMessageID: snapshot.messageID,
+              targetMessageContentHash: snapshot.contentHash,
+            })).rejects.toBe(stop)
+          }
+          const excerpts = prompts.map(prompt => prompt.split("# Target message content\n\n```\n")[1]?.split("\n```\n")[0])
+          expect(excerpts).toEqual([page + "\n\n…(truncated; 7 UTF-16 code units remaining)", body])
+          for (const prompt of prompts) expect(prompt).toContain(`Search Task ${taskID}'s Artifact catalog`)
         }
         const report = readAgentMessages(taskID, { sources })
         if (mode === "pending" || mode === "no_final") {

@@ -6,12 +6,8 @@ export interface FactCheckCollector {
   review?: FactCheckReview
 }
 
-function emptyCollector(): FactCheckCollector {
-  return {}
-}
-
-export function createFactCheckOutputTools(onMaterialize?: (toolID: string) => void) {
-  let collector = emptyCollector()
+export function createFactCheckOutputTools() {
+  const collector: FactCheckCollector = {}
   const toolFactories = {
     record_fact_check_review: () => tool({
       description:
@@ -33,11 +29,8 @@ export function createFactCheckOutputTools(onMaterialize?: (toolID: string) => v
     }),
   }
   return {
-    materializeExact: (toolID: string) => materializeExactTool(toolFactories, toolID, onMaterialize),
+    stageOwnedToolIDs: Object.keys(toolFactories),
+    materializeExact: (toolID: string) => materializeExactTool(toolFactories, toolID),
     getCollector: () => collector,
-    reset() {
-      collector = emptyCollector()
-      return collector
-    },
   }
 }

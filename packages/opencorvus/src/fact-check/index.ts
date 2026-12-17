@@ -18,28 +18,19 @@ import { renderPromptSections } from "@/agent/prompt-projection"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { createFactCheckOutputTools, type FactCheckCollector } from "./tools"
 import type { FactCheckReview } from "./schema"
-import { projectFactCheckFacts, type FactCheckFactProjection } from "./discovery-instruction"
+import { factCheckDiscoveryInstruction } from "./discovery-instruction"
+import { sliceUtf16 } from "@/util/utf8"
 import { requireTask } from "@/engine/store"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 
 const log = Log.create({ service: "fact-check-agent" })
 
-/** Maximum number of characters of target-message text injected into the
- *  fact-check user prompt.  Bounded because the message can be large
- *  (e.g. an architect goal graph dump) and an unbounded copy would blow
- *  the prompt budget. The fact-check agent has `read` etc. if it
- *  needs to inspect more.
- *
- *  Module-scope so buildFactCheckUserPrompt (also at module scope) can
- *  see it. Previously a duplicate lived inside FactCheckAgent namespace
- *  — buildFactCheckUserPrompt could not reach it from outside the
- *  namespace, producing TS2552 against the local `targetMessageText`. */
+// Prompt excerpts and evidence offsets both use UTF-16 code units.
 const TARGET_MESSAGE_TEXT_CAP = 8000
 
 function buildFactCheckUserPrompt(
   input: FactCheckAgent.RunInput,
   targetMessageText: string,
-  projection: FactCheckFactProjection,
 ): string {
   const sections: string[] = []
   sections.push("# Delegation")
@@ -59,19 +50,17 @@ function buildFactCheckUserPrompt(
       "The target is an exact persisted assistant-message snapshot, not a claim about Session liveness. " +
       "Use the message id and content hash below to detect any reference mismatch.",
   )
-  if (targetMessageText.trim().length > 0) {
-    const truncated = targetMessageText.length > TARGET_MESSAGE_TEXT_CAP
-    const body = truncated
-      ? targetMessageText.slice(0, TARGET_MESSAGE_TEXT_CAP) +
-        `\n\n…(truncated; ${targetMessageText.length - TARGET_MESSAGE_TEXT_CAP} more chars)`
-      : targetMessageText
-    sections.push(`# Target message content\n\n\`\`\`\n${body}\n\`\`\``)
+  if (targetMessageText) {
+    const excerpt = sliceUtf16(targetMessageText, 0, TARGET_MESSAGE_TEXT_CAP)
+    const remaining = targetMessageText.length - excerpt.length
+    const notice = remaining ? `\n\n…(truncated; ${remaining} UTF-16 code units remaining)` : ""
+    sections.push(`# Target message content\n\n\`\`\`\n${excerpt}${notice}\n\`\`\``)
   } else {
     sections.push(
       "# Target message content\n\n_(The target assistant message had no text parts. Inspect the exact selected domain-artifact facts below and use your retrieval tools to verify the claims directly.)_",
     )
   }
-  sections.push(`# Durable Artifact discovery\n\n${projection.discoveryInstruction}`)
+  sections.push(`# Durable Artifact discovery\n\n${factCheckDiscoveryInstruction(input.taskID)}`)
   const contextSection = renderPromptSections(input.contextSections)
   if (contextSection) sections.push(contextSection)
   sections.push(
@@ -111,12 +100,6 @@ export async function loadTargetMessageText(
 }
 
 export namespace FactCheckAgent {
-  export function sessionCreatedObserver(
-    callback: RunInput["onSessionCreated"],
-  ): ((session: { id: string }) => void | Promise<void>) | undefined {
-    return callback ? (session) => callback(session.id) : undefined
-  }
-
   export interface RunInput {
     /** Target worker session owning the exact assistant message being verified. */
     targetSessionID: string
@@ -132,8 +115,7 @@ export namespace FactCheckAgent {
     /** Orchestrator session id (used as the persistence idempotency key and
      *  as the parent for the child fact-check session). */
     orchestratorSessionID: string
-    /** Optional explicit task id; otherwise inherits from the orchestrator
-     *  session via runAgentSession internals. */
+    /** Task owning the target and this review. */
     taskID: string
     workScope: import("@/agent/projected-agent-work-scope").ProjectedAgentWorkScope
     agentID: string
@@ -161,15 +143,12 @@ export namespace FactCheckAgent {
       targetAgent: input.targetAgent,
     })
 
-    const outputToolKit = createFactCheckOutputTools()
-    const factProjection = projectFactCheckFacts({ taskID: input.taskID })
     const targetMessageText = await loadTargetMessageText(
       input.targetSessionID,
       input.targetMessageID,
       input.targetMessageContentHash,
     )
 
-    let runErrored = false
     try {
       const out = await runAgentSession<FactCheckCollector>({
         agentID: input.agentID,
@@ -184,17 +163,13 @@ export namespace FactCheckAgent {
         taskID: input.taskID,
         workScope: input.workScope,
         signal: input.signal,
-        onSessionCreated: sessionCreatedObserver(input.onSessionCreated),
+        onSessionCreated: input.onSessionCreated ? (session) => input.onSessionCreated!(session.id) : undefined,
         onDispatchAuthorityCommit: input.onDispatchAuthorityCommit
           ? (session, descriptor) => input.onDispatchAuthorityCommit!(session.id, descriptor)
           : undefined,
         onRuntimeReady: input.onRuntimeReady ? (session) => input.onRuntimeReady!(session.id) : undefined,
-        toolKit: {
-          stageOwnedToolIDs: ["record_fact_check_review"],
-          materializeExact: (toolID) => outputToolKit.materializeExact(toolID),
-          getCollector: () => outputToolKit.getCollector(),
-        },
-        buildUserPrompt: () => buildFactCheckUserPrompt(input, targetMessageText, factProjection),
+        toolKit: createFactCheckOutputTools(),
+        buildUserPrompt: () => buildFactCheckUserPrompt(input, targetMessageText),
       })
 
       const coordinationHandoff = agentCoordinationHandoffResult(out)
@@ -215,26 +190,10 @@ export namespace FactCheckAgent {
         ...(review ? { review } : {}),
       }
     } catch (err) {
-      runErrored = true
-      if (input.signal?.aborted) {
-        log.info("fact-check aborted", {
-          targetSessionID: input.targetSessionID,
-          error: err instanceof Error ? err.message : String(err),
-        })
-      } else {
-        log.error("fact-check tool error", {
-          targetSessionID: input.targetSessionID,
-          error: err instanceof Error ? err.message : String(err),
-        })
-      }
+      const fields = { targetSessionID: input.targetSessionID, error: err instanceof Error ? err.message : String(err) }
+      if (input.signal?.aborted) log.info("fact-check aborted", fields)
+      else log.error("fact-check tool error", fields)
       throw err
-    } finally {
-      if (runErrored) {
-        // Reset the collector so a retry from the orchestrator side
-        // doesn't accidentally see stale state. (The runtime is one-shot
-        // per call; collector is local to this invocation.)
-        outputToolKit?.reset()
-      }
     }
   }
 }

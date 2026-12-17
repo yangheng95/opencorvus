@@ -1434,3 +1434,16 @@
 - LFotY2 普通工作者通过，补充输入失败。回复 msg_g0Ve23l9t00EWgUMrlLt 在任务引用中有真实的末输入 msg_g0Ve23l9d00LfQrrqUhF，却缺派发 wtd_g0Ve23l7S00VB1UPVBCF，核查同时返回 worker_descriptor_reference_missing。作为同一读取契约，批量查询按接收输入的主键联接同会话描述，每个输入校验一次，单条和任务共用结果。核查内部直接消费已验证的描述，不再二次回库。推送 53df05701 在原钩子的后端类型检查再次被并行任务的发现、记忆和技能等未提交改动阻止，尚未推送。
 
 - 3QdJZt 尝试事后改写被引用输入得到 immutable_message，符合会话不可变约束。改为在新建时记录错绑，再用独立完成步骤和二者同批的完成步骤核查错误，保留正确的原输入及终态。工作者 7 项 117 断言、任务投影 1 项 2 断言、事实核查领域结算 5 项 5 断言通过。收紧测试的消息角色类型后，M5Nehd 在启动期遇到共享图像缓存参数尚未同步，确认调用点已同步后原命令重跑 2 项 49 断言通过。六文件类型通过。并行会话历史的 400 响应补齐生成文档后，原文档、架构和路由检查重跑通过。只提交 message.ts 中接受输入函数的参数类型收窄，保留并行图像缓存及其他暂存改动。
+
+## 第 118 轮　核查模型收到的长报告
+
+### Recall
+
+- 继续用户要求，承接第 116、117 轮。读 04-extensions、08-13 领域结算、09-27 监督机制、docs/algorithm-layer-architecture-antipatterns 中核查取证决策、fact-check/index、tools、discovery-instruction、orchestrator/fact-check-tool、agent/runner、exact-tool-factory、util/utf8 及两个核查和工作者测试。全仓查 TARGET_MESSAGE_TEXT_CAP、buildFactCheckUserPrompt、sliceUtf16、FactCheckAgent.run、projectFactCheckFacts、createFactCheckOutputTools、sessionCreatedObserver、收集器读写和 reset。无委托。
+- 前轮核查已拿到准确原文，但构造提示直接按 8000 处切分，遇到补充平面字符可能送出孤立的代理码元。旧验收止于报告读取或直接注入评审结果。正式工作者用例已有接近边界的真实存储报告。通过 FactCheckAgent.run 重新核对快照，在 runAgentSession 的请求构造处观察真实 buildUserPrompt 的结果，核对正文边界、剩余量、短报告和任务材料发现指引。仅在运行器交接处隔离外部模型，不宣称外部模型端到端。
+- 若复现，复用项目的 UTF-16（16 位 Unicode 转换格式）安全切片，按实际展示长度报告余量。保留精确快照、原取证范围、现有 8000 预算和流式运行。核查独立材料发现文案只有一处调用，不需要单字段输入输出类型及中间投影，保留独立指引和原材料工具。每次调用都新建独立收集器，失败后重置同一局部变量不会影响下一次调用。删除旧重置、错误标志、未用回调与纯转发，合并重复的日志分支。测试以交接失败后再次调用和领域结算核对。无存储升级、调度终态改动、工具权限、模型和界面改动。
+
+- EDVFMA 正式运行器中的两份交接均到达提示构造。短报告完整，长报告的 🪶 在 7999 和 8000 两个码元之间被切断，实际尾部为文文文文�，显示 6 more chars。完整保留边界内的 7999 个码元，余量为 7 个码元。后续断言直接对照完整交接正文。
+
+- 第 117 轮范围审查可用 git show 37bb5a9f0 -- packages/opencorvus/src/agent/persisted-execution-identity.ts packages/opencorvus/src/engine/describe.ts packages/opencorvus/src/orchestrator/tools.ts packages/opencorvus/src/session/index.ts packages/opencorvus/src/session/message.ts packages/opencorvus/test/read-agent-message-worker-final-authority.test.ts specs/records/2026-12/2026-12-15-harness-observation-and-context.md。并行提交在本轮独立索引提交完成前收录了共享暂存区中的 7 个文件，逐项复核增删 163/123 行，其中 message.ts 只有 1 行类型。已存在的并行提交不改写。
+- 第 118 轮长短报告正常与补充输入两组在生产核查代理至运行器交接处共 2 项 59 断言通过，真实领域结算 5 项 5 断言通过。四文件类型及精简后的用例复查、文档 390 项、架构索引和 37 文件路由清单通过，生产净减 57 行。复审发现 read_agent_message 的可见文本和工具事实按不同的作者范围筛选，后续检查统一归属与核查摘录的脱敏。
