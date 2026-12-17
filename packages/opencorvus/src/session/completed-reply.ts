@@ -5,7 +5,7 @@ import { SessionEventLog } from "./event-log"
 import { MessageStore } from "./message-store"
 import { TOOL_RESULT_CONTROL_METADATA_KEY, toolResultControl } from "./tool-result-control"
 import { MessageTable, SessionEventTable } from "./session.sql"
-import { Database, and, desc, eq, sql, type SQL } from "@/storage/db"
+import { Database, and, desc, eq, getColumns, sql, type SQL } from "@/storage/db"
 import { alias } from "drizzle-orm/sqlite-core"
 import { timelineOrderKey } from "@/timeline/order"
 
@@ -169,7 +169,7 @@ export function continuationInputs(user: Message.User): string[] | undefined {
 function stoppedInputs(
   db: Database.TxOrDb,
   active: Message.Info,
-  position: { id: string; timeCreated: number } | undefined,
+  previous: typeof MessageTable.$inferSelect | undefined,
 ) {
   const inputs = active.role === "assistant"
     ? [...Message.acceptedInputMessageIDs(active)]
@@ -178,7 +178,7 @@ function stoppedInputs(
   const { sessionID } = active
   if (active.role === "user") {
     if (active.deliveryLane !== "next_step") return inputs
-    position = db.select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
+    previous = db.select()
       .from(MessageTable)
       .where(and(
         eq(MessageTable.session_id, sessionID),
@@ -189,11 +189,11 @@ function stoppedInputs(
       .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
       .limit(1).get()
   } else if (active.time.completed === undefined || (active.finish && active.finish !== "tool-calls")) return inputs
-  if (!position) return inputs
+  if (!previous) return inputs
   const rows = db.select({ id: MessageTable.id, data: MessageTable.data }).from(MessageTable)
     .where(and(
       eq(MessageTable.session_id, sessionID),
-      MessageStore.afterPosition(position),
+      MessageStore.afterPosition({ id: previous.id, timeCreated: previous.time_created }),
       sql`coalesce(json_extract(${MessageTable.data}, '$.summary'), 0) <> 1`,
       sql`coalesce(json_extract(${MessageTable.data}, '$.pendingDelivery'), 0) <> 1`,
     )).orderBy(MessageTable.time_created, MessageTable.id).all()
@@ -211,7 +211,7 @@ function stoppedInputs(
   }
   if (active.role === "assistant") return inputs.concat(corrections)
   if (!corrections.includes(active.id)) return inputs
-  const step = unfinishedToolStep(MessageStore.getInTransaction(db, { sessionID, messageID: position.id }))
+  const step = unfinishedToolStep(MessageStore.fromRowInTransaction(db, previous))
   return step ? [...Message.acceptedInputMessageIDs(step), ...corrections] : corrections
 }
 
@@ -228,18 +228,18 @@ export function recordOperatorInputStop(
 ) {
   Database.requireActiveTransaction("recordOperatorInputStop")
   if (!isOperatorSessionStop(origin, sessionID)) return
-  const position = latestReplyPosition(db, sessionID, messageID, sql`
+  const row = latestReplyQuery(db, sessionID, messageID, sql`
     json_extract(${MessageTable.data}, '$.role') = 'assistant'
     AND json_extract(${MessageTable.data}, '$.parentID') = ${messageID}
     AND coalesce(json_extract(${MessageTable.data}, '$.summary'), 0) <> 1
-  `)
-  const step = position && MessageStore.info({ sessionID, messageID: position.id })
+  `).get()
+  const step = row && MessageStore.infoFromRow(row)
   if (step?.role === "assistant" && step.time.completed !== undefined &&
-    latestReplyPosition(db, sessionID, messageID, completedReplyPredicateSql({
+    replyExists(db, sessionID, messageID, completedReplyPredicateSql({
       data: sql`${MessageTable.data}`, messageID: sql`${MessageTable.id}`, userMessageID: sql`${replyInput.id}`,
     }))) return
   const active = step ?? MessageStore.info({ sessionID, messageID })
-  const ids = stoppedInputs(db, active, position)
+  const ids = stoppedInputs(db, active, row)
   const inputs = MessageStore.inputRowsByIDInTransaction(db, ids)
   const events = ids.flatMap(refID => {
     const row = inputs.get(refID)
@@ -292,9 +292,9 @@ export function throwIfOperatorStoppedInput(sessionID: string, messageID: string
 const replyInput = alias(MessageTable, "reply_input_message")
 
 /** Bound the search to this input's later history, using the same order as MessageStore.stream. */
-function latestReplyPosition(db: Database.TxOrDb, sessionID: string, userMessageID: string, predicate: SQL) {
+function latestReplyQuery(db: Database.TxOrDb, sessionID: string, userMessageID: string, predicate: SQL) {
   return db
-    .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
+    .select(getColumns(MessageTable))
     .from(MessageTable)
     .innerJoin(replyInput, eq(replyInput.session_id, MessageTable.session_id))
     .where(and(
@@ -306,7 +306,11 @@ function latestReplyPosition(db: Database.TxOrDb, sessionID: string, userMessage
     ))
     .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
     .limit(1)
-    .get()
+}
+
+function replyExists(db: Database.TxOrDb, sessionID: string, userMessageID: string, predicate: SQL) {
+  const query = latestReplyQuery(db, sessionID, userMessageID, predicate)
+  return db.get<{ found: number }>(sql`SELECT EXISTS (${query.getSQL()}) AS found`).found === 1
 }
 
 export function settledRecoveryReplyExistsInTransaction(
@@ -314,27 +318,27 @@ export function settledRecoveryReplyExistsInTransaction(
   input: { sessionID: string; messageID: string },
 ): boolean {
   if (operatorInputStop(input.sessionID, input.messageID)) return true
-  return latestReplyPosition(db, input.sessionID, input.messageID, settledRecoveryReplyPredicateSql({
+  return replyExists(db, input.sessionID, input.messageID, settledRecoveryReplyPredicateSql({
     data: sql`${MessageTable.data}`,
     messageID: sql`${MessageTable.id}`,
     userMessageID: sql`${replyInput.id}`,
-  })) !== undefined
+  }))
 }
 
 /** A peer may publish both a successful retry and the next input between reads. */
 export function readReplyForAdmission(sessionID: string, userMessageID: string, mode: "success" | "settled" | "retry") {
   return Database.readSnapshot((db) => {
-    const position = latestReplyPosition(db, sessionID, userMessageID, completedReplyPredicateSql({
+    const row = latestReplyQuery(db, sessionID, userMessageID, completedReplyPredicateSql({
       data: sql`${MessageTable.data}`,
       messageID: sql`${MessageTable.id}`,
       userMessageID: sql`${replyInput.id}`,
       includeFailedReply: mode !== "success",
-    }))
-    if (!position) return {}
-    const reply = MessageStore.getInTransaction(db, { sessionID, messageID: position.id })
+    })).get()
+    if (!row) return {}
+    const reply = MessageStore.fromRowInTransaction(db, row)
     if (mode === "retry" && !isCompletedReplyToUserMessage(reply, userMessageID)) {
-      const key = timelineOrderKey({ domain: "message", time: position.timeCreated, id: position.id })
-      if (MessageStore.hasUserMessageAfter(sessionID, key)) return { reply, advancedFailureID: position.id }
+      const key = timelineOrderKey({ domain: "message", time: row.time_created, id: row.id })
+      if (MessageStore.hasUserMessageAfter(sessionID, key)) return { reply, advancedFailureID: row.id }
     }
     return { reply }
   })

@@ -204,7 +204,7 @@ function hydrateMessages(
   const sessions = new Map(rows.map(row => [row.id, row.session_id]))
   const parts = partsByMessageIDsInTransaction(db, [...sessions.keys()], sessions, options)
   return rows.map(row => ({
-    info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
+    info: MessageStore.infoFromRow(row),
     parts: parts.get(row.id) ?? [],
   }))
 }
@@ -659,27 +659,34 @@ export namespace MessageStore {
     messageID: Identifier.schema("message"),
   })
 
-  function readInfo(db: Database.TxOrDb, input: z.infer<typeof messageIdentity>): Message.Info {
-    const row = db.select().from(MessageTable)
-      .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID))).get()
-    if (!row) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
+  export function infoFromRow(row: typeof MessageTable.$inferSelect): Message.Info {
     return { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info
   }
 
-  export const info = fn(messageIdentity, input => Database.use(db => readInfo(db, input)))
+  function readRow(db: Database.TxOrDb, input: z.infer<typeof messageIdentity>) {
+    const row = db.select().from(MessageTable)
+      .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID))).get()
+    if (!row) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
+    return row
+  }
+
+  export const info = fn(messageIdentity, input => Database.use(db => infoFromRow(readRow(db, input))))
 
   export const toolInvocation = fn(messageIdentity.extend({ callID: z.string() }), input =>
     Database.transaction(db => ({
-      info: readInfo(db, input),
+      info: infoFromRow(readRow(db, input)),
       toolPart: toolPartByCall(input),
     })),
   )
 
+  export function fromRowInTransaction(db: Database.TxOrDb, row: typeof MessageTable.$inferSelect): Message.WithParts {
+    Database.requireActiveTransaction("MessageStore.fromRowInTransaction")
+    return hydrateMessages(db, [row])[0]!
+  }
+
   export function getInTransaction(db: Database.TxOrDb, input: z.infer<typeof messageIdentity>): Message.WithParts {
     Database.requireActiveTransaction("MessageStore.getInTransaction")
-    const info = readInfo(db, input)
-    const parts = partsByMessageIDsInTransaction(db, [info.id], new Map([[info.id, info.sessionID]])).get(info.id) ?? []
-    return { info, parts }
+    return fromRowInTransaction(db, readRow(db, input))
   }
 
   export const get = fn(messageIdentity, async input => Database.transaction(db => getInTransaction(db, input)))

@@ -12,7 +12,7 @@
  * looping the model on one Tool call forever (Mission ses_-zUXWiACkzzlEtt8eqES,
  * 2026-08-17: `messagePayloadChars: 445377` unchanged across 29 steps).
  */
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -261,7 +261,10 @@ describe("markPendingDeliveryIfTurnInFlight", () => {
         cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         finish: "error",
       }
-      await Session.persistMessage({ info: failed, parts: [] })
+      const persist = (info: Message.Assistant, text: string) => Session.persistMessage({
+        info, parts: [{ id: Identifier.ascending("part"), type: "text", text, messageID: info.id, sessionID }],
+      })
+      await persist(failed, "Interrupted response")
       // Historical imports can retain equal creation times. New appends advance the clock.
       const { author, agent, model } = userInfo(sessionID)
       const data = { role: "user" as const, author, agent, model, time: { created: now } }
@@ -273,10 +276,27 @@ describe("markPendingDeliveryIfTurnInFlight", () => {
       const history = await Session.messages({ sessionID })
       expect(history.map(row => row.info.id)).toEqual([first.id, low, high])
       const afterOrderKey = timelineMessageOrderKey({ info: failed })
+      const read = () => Database.readSnapshot(db => {
+        using queries = spyOn(db, "select")
+        const admission = readReplyForAdmission(sessionID, first.id, "retry")
+        return { ...admission, reads: queries.mock.calls.length }
+      })
+      const decision = read()
       expect({
         newInput: MessageStore.hasUserMessageAfter(sessionID, afterOrderKey),
-        supersededFailure: readReplyForAdmission(sessionID, first.id, "retry").advancedFailureID,
+        supersededFailure: decision.advancedFailureID,
       }).toEqual({ newInput: later, supersededFailure: later ? failed.id : undefined })
+      expect(decision.reply).toMatchObject({
+        info: { id: failed.id, sessionID, finish: "error" }, parts: [{ text: "Interrupted response" }],
+      })
+      if (!later) {
+        const id = Identifier.ascending("message")
+        await persist({ ...failed, id, finish: "stop", time: { created: now + 2, completed: now + 3 } }, "Retry completed")
+        const success = read()
+        expect(success.reply).toMatchObject({ info: { id, sessionID, finish: "stop" }, parts: [{ text: "Retry completed" }] })
+        expect(success.reads).toBe(3)
+      }
+      expect(decision.reads).toBe(4)
       if (later) {
         const controller = new AbortController()
         const deadline = setTimeout(() => controller.abort(), 2_000)
