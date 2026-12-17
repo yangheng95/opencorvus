@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { ssim } from "ssim.js"
 import { PlatformCapabilitySetRegistry } from "../../src/agent/platform-capability-sets"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
@@ -105,6 +106,30 @@ afterEach(async () => {
 })
 
 describe("builtin:vision-toolkit and flagship built-in skills", () => {
+  test("even and odd analysis strides agree with the reference SSIM filter at partial boundaries", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const tool = await VisionInspectTool.init(), ctx = await createSessionToolContext()
+      for (const [width, height] of [[389, 447], [681, 673]] as const) {
+        const signal = async (phase: number) => {
+          const data = new Uint8ClampedArray(width * height * 4)
+          for (let i = 0; i < width * height; i++) {
+            const value = (i * 13 + Math.floor(i / width) * 7 + phase) % 256
+            data[4 * i] = data[4 * i + 1] = data[4 * i + 2] = value
+            data[4 * i + 3] = 255
+          }
+          const encoded = await getSharp()(Buffer.from(data), { raw: { width, height, channels: 4 } }).png().toBuffer()
+          const source = await AttachmentStore.write(Instance.project.id, encoded, "image/png", "wave.png")
+          return { image: { width, height, data }, url: source.url }
+        }
+        const a = await signal(0), b = await signal(19)
+        const reference = ssim(a.image, b.image).mssim
+        const result = await tool.execute({ action: "diff", filePath: a.url, comparePath: b.url }, ctx)
+        expect(result.metadata.ssimScore).toBe(Number(reference.toFixed(4)))
+      }
+    } })
+  }, 60_000)
+
   test("structural similarity measures visible luminance across narrow and interleaved signals", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

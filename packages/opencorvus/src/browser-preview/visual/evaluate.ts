@@ -94,18 +94,42 @@ async function resizePng(src: Raster, width: number, height: number): Promise<Ra
   return { width, height, data }
 }
 
+function reflected(index: number, length: number) {
+  if (index < 0) return -index - 1
+  return index < length ? index : 2 * length - index - 1
+}
+
 /**
- * Consume the private decoded pixels after pixelmatch. Its white background
- * also applies to BT.709 luminance. ssim.js reads RGBA even for gray images.
+ * Fuse BT.709 over white with the ssim.js symmetric box filter. Only the
+ * centers at multiples of the stride survive the library's downsampling.
+ * Round each luminance before the mean, then round the mean for Weber SSIM.
  */
-function luminanceImage({ data, width, height }: Raster) {
-  for (let i = 0; i < data.length; i += 4) {
-    const gray = 0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!
-    const visible = Math.round(255 + (gray - 255) * (data[i + 3]! / 255))
-    data[i] = data[i + 1] = data[i + 2] = visible
-    data[i + 3] = 255
+function luminanceImage(src: Raster, stride: number) {
+  const width = Math.ceil(src.width / stride)
+  const height = Math.ceil(src.height / stride)
+  const data = new Uint8ClampedArray(width * height * 4)
+  const offset = Math.floor(stride / 2)
+  const weight = 1 / (stride * stride)
+  const pixels = src.data
+  let out = 0
+  for (let y = 0; y < src.height; y += stride) {
+    for (let x = 0; x < src.width; x += stride) {
+      let sum = 0
+      for (let dy = 0; dy < stride; dy++) {
+        const row = reflected(y + dy - offset, src.height) * src.width
+        for (let dx = 0; dx < stride; dx++) {
+          const i = 4 * (row + reflected(x + dx - offset, src.width))
+          const gray = 0.2126 * pixels[i]! + 0.7152 * pixels[i + 1]! + 0.0722 * pixels[i + 2]!
+          sum += Math.round(255 + (gray - 255) * (pixels[i + 3]! / 255))
+        }
+      }
+      // The public comparison API reads RGBA even for a gray image.
+      data[out] = data[out + 1] = data[out + 2] = Math.round(sum * weight)
+      data[out + 3] = 255
+      out += 4
+    }
   }
-  return { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) }
+  return { width, height, data }
 }
 
 // ─── Public API ──────────────────────────────────────────────────────────
@@ -141,8 +165,12 @@ export async function evaluateVisual(input: EvaluateInput): Promise<EvaluationRe
   const diffBuffer = PNG.sync.write(diffPng)
   const diffImageDataUrl = `data:image/png;base64,${diffBuffer.toString("base64")}`
 
-  const windowSize = Math.min(getOptions().windowSize, compWidth, compHeight)
-  const ssimScore = ssim(luminanceImage(original), luminanceImage(rendered), { windowSize }).mssim
+  const defaults = getOptions()
+  const stride = Math.max(1, Math.round(Math.min(compWidth, compHeight) / defaults.maxSize!))
+  const reference = luminanceImage(original, stride)
+  const candidate = luminanceImage(rendered, stride)
+  const windowSize = Math.min(defaults.windowSize, reference.width, reference.height)
+  const ssimScore = ssim(reference, candidate, { windowSize, downsample: false }).mssim
 
   let overallScore = Math.round(ssimScore * 50 + (100 - pixelDiffPercent) * 0.5)
 
