@@ -958,7 +958,8 @@ export namespace SessionCompaction {
             : {}
         const state = part.state
         if (state.status !== "completed" && state.status !== "error") continue
-        for (const change of Message.observedFileChanges(part) ?? []) {
+        const changes = Message.observedFileChanges(part)
+        for (const change of changes ?? []) {
           writes.set(change.filePath, true)
           if (change.movePath) writes.set(change.movePath, true)
         }
@@ -970,7 +971,7 @@ export namespace SessionCompaction {
           if (state.status === "error") unresolvedByKey.set(key, {
             tool: part.tool,
             target: failureLabel(part, toolInput),
-            detail: sliceUtf16(toolFailureModelText(part.tool, state), 0, 240),
+            detail: sliceUtf16(toolFailureModelText(part, state, changes), 0, 240),
           })
         }
 

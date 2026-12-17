@@ -1556,7 +1556,7 @@ export namespace Message {
               })
             }
             if (part.state.status === "error") {
-              const errorText = toolFailureModelText(part.tool, part.state)
+              const errorText = toolFailureModelText(part, part.state, observedFileChanges(part))
               assistantMessage.parts.push({
                 type: ("tool-" + part.tool) as `tool-${string}`,
                 state: "output-error",

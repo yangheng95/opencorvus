@@ -11,6 +11,7 @@ import { Message } from "@/session/message"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { streamingModelMetadata } from "../fixture/streaming-language"
 
 afterEach(resetMemoryDatabase)
 
@@ -79,12 +80,31 @@ test.each(["direct", "nested", "outer"] as const)("committed writes survive a fa
         { role: "before", fileIndex: index, url: saved.before.url },
         { role: "after", fileIndex: index, url: saved.after.url },
       ])
+      const wire = provider.promptRequests().at(-1)!.body as { messages: { tool_call_id?: string; content: string }[] }
+      const failure = wire.messages.find(message => message.tool_call_id === "commit")!.content
+      expect(failure).toContain("Interrupted after file commit")
+      expect(failure).toContain(refs.at(-2)!.locator!)
+      expect(failure).toContain(refs.at(-1)!.locator!)
+      const projection = await Message.toModelProjection(history, streamingModelMetadata)
+      const output = projection.toolResults.get(part.id)!.result.output
+      if (output.type !== "error-text") throw new Error("Expected a failed tool result on replay")
+      const changesRecord = JSON.parse(output.value.split("Recorded file changes before this error (historical)\n")[1]!)
+      const last = { fileIndex: index, filePath: destination, status: "modified", before: refs.at(-2)!.locator, after: refs.at(-1)!.locator }
+      expect(changesRecord).toEqual({
+        messageID: part.messageID, total: index + 1, omittedEarlier: 0,
+        files: mode === "direct" ? [last] : [
+          { fileIndex: 0, filePath: destination, status: "added", after: refs[0]!.locator },
+          { fileIndex: 1, filePath: path.join(directory, "icon.ts"), status: "added" },
+          last,
+        ],
+      })
       for (const scope of [projectID, undefined]) {
         const retained = AttachmentStore.collectReferencedShas(scope).get(projectID)!
         expect(retained.has(saved.before.sha)).toBe(true)
         expect(retained.has(saved.after.sha)).toBe(true)
       }
-      const restore = { filePath, attachmentUrl: refs.at(-2)!.locator, expectedAttachmentUrl: refs.at(-1)!.locator }
+      const change = changesRecord.files.at(-1)
+      const restore = { filePath, attachmentUrl: change.before, expectedAttachmentUrl: change.after }
       calls[provider.promptRequests().length] = { id: "restore", name: "write", arguments: restore }
       const recovery = await Session.create({ kind: "assistant", title: "Use the saved endpoints" })
       await SessionHarnessDriver.open(recovery.id).submit({

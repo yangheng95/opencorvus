@@ -953,7 +953,7 @@ function buildContextComposition(input: {
             outputChars += (attachment.filename ?? attachment.mime).length
           }
         } else if (part.state.status === "error") {
-          const errText = toolFailureModelText(part.tool, part.state)
+          const errText = toolFailureModelText(part, part.state, Message.observedFileChanges(part))
           const errMeasure = textWeightAndChars(errText)
           outputWeight += errMeasure.weight
           outputChars += errMeasure.chars
