@@ -8,6 +8,7 @@ import { Instance } from "@/project/instance"
 import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
 import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 import { MessageStore } from "@/session/message-store"
+import { PartTable } from "@/session/session.sql"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
 import { BackgroundWakeup } from "@/session/background-wakeup"
@@ -109,6 +110,12 @@ describe("SubagentRuntime unified seam", () => {
       } })
       await Instance.disposeAll()
       await Instance.provide({ directory, fn: async () => {
+        if (expected.status === "completed") {
+          using owners = spyOn(PartTable.message_id, "mapFromDriverValue")
+          const run = SubagentRuntime.getManagedRun(expected.parentSessionID, expected.sessionID)
+          expect(run).toMatchObject({ finalMessageID: expected.finalMessageID, handoff: "provider reply 2" })
+          expect(owners.mock.calls).toEqual([[expected.finalMessageID]])
+        }
         const restored = await SubagentRuntime.waitManagedRuns({
           parentSessionID: expected.parentSessionID, sessionIDs: [expected.sessionID], waitMs: 0,
         })

@@ -924,19 +924,20 @@ export namespace SubagentRuntime {
       }
       const chunks = new Map<string, string[]>()
       if (replyIDs.length) {
-        // Restrict the lookup by reply ID. A type predicate can scan every text part in the database.
-        const parts = db
-          .select({
-            id: PartTable.message_id,
-            text: sql<string | null>`CASE WHEN json_extract(${PartTable.data}, '$.type') = 'text'
-              THEN json_extract(${PartTable.data}, '$.text') END`,
-          })
-          .from(PartTable)
-          .where(inArray(PartTable.message_id, replyIDs))
+        // Drive the lookup by reply ID, not the global Part type index.
+        const parts = db.select({
+          id: PartTable.message_id,
+          text: sql<string>`json_extract(${PartTable.data}, '$.text')`,
+        }).from(sql`json_each(${JSON.stringify(replyIDs)}) AS replies`)
+          .crossJoin(PartTable)
+          .where(and(
+            eq(PartTable.message_id, sql`replies.value`),
+            sql`json_extract(${PartTable.data}, '$.type') = 'text'`,
+            sql`json_type(${PartTable.data}, '$.text') = 'text'`,
+          ))
           .orderBy(asc(PartTable.message_id), asc(PartTable.time_created), asc(PartTable.id))
           .all()
         for (const { id, text } of parts) {
-          if (text === null) continue
           const bucket = chunks.get(id)
           if (bucket) bucket.push(text)
           else chunks.set(id, [text])

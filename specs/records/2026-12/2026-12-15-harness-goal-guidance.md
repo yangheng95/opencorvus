@@ -1737,3 +1737,11 @@
 - 以同会话多目标、旧请求重提、当前目标多个续轮实测协议负载解码。若复现，在现有事务与读快照内按所属聚合、精确目标和请求筛选。计数及最后续轮交给数据库，保留真实决策顺序、用量聚合、取消、已完成目标交接、并发恢复和跨项目隔离。不新增缓存、持久投影或状态机。核对默认读、指定目标、流式接纳、重开后重放、预算和多属主。
 - 修前在同一隔离会话先完成目标 A，再让目标 B 受理两轮，关闭数据库并重开。重提 A 的更新和创建返回 A 完成状态，读取 B 得到正确两轮和最后一条续轮，但实际解码六份载荷，包含 A 定义、A 续轮、A 完成和 B 第一轮。应只解码 B 定义与 B 最后一轮。
 - 修后相同重开读取只解码新定义与最后一份续轮，计数仍为 2。旧创建、旧更新两个编号仍精确重放已完成目标。读投影由整批事件改为同快照内分开选择定义、该目标更新以及带实际计数的末条续轮，增加两次窄查询，未测量所有数据库规模的耗时。删除旧事件全量载入、内存筛选与重复找请求，生产净减 3 行。进程监督器下 `bun test --timeout 180000 ./test/continuous-goal.test.ts -t "goal writes and retries|replacing a queued goal|concurrent goal delivery|recovery follows the latest goal|execution candidates preserve accepted|token usage selects|Chat creation|one exact continuation|usage references count|explicit blocking wins|different Projects retain|a settled assistant batch|public route and native Tool|chat goal resolves its streamed selection after user input and retain"` 19 项 139 断言通过，覆盖多属主、并发重放、已完成目标交接、预算、重开、公开接口与实际流式请求。两文件类型、路由、文档、架构、租约、范围差异通过。
+
+## 第一百六十五轮 Recall 与方案，子代理重开后的交接读取
+
+- 继续模型、工具及子代理路径，未委托。已读 03-control 的委派、领取和通知、57–58、92–95、127 与 150 轮，回看真实指令纠正、重开后长交接和超限领取。全仓查 extractTextHandoff、handoffText、readPersistedManagedRuns、resolveManagedRuns、listManagedRuns、waitManagedRuns、按消息读取分片与相关索引。取得状态、历史等待、摘要、工具列表、诊断和会话入口共享这次恢复。助手失败、取消、物理执行者、本地已领取和复制历史沿用现有判定；Task、Mission 调度与跨项目范围不改。
+- 现有重开恢复先查回复编号，后以条件表达式把非文本分片改为 null，仍将每一行送回宿主并逐行丢弃。直接给原 IN 条件加类型过滤会沿所有项目的同类型分片检索。实测在当前迁移重建库上单个、2 个和 100 个编号均选择 part_type_time_idx，加 likely 同样如此。沿已有 json_each 明确给定编号并交叉连接时三种规模都使用 part_message_idx。
+- 用真实工具步骤、执行中纠正与最终回复重开，记录实际返回的分片归属及交接内容。若复现，改为按精确回复编号取文本，删除空占位和逐行筛选，按原顺序组合。复查成功、空白、终态错误、重试、多子会话等待、完整归档，保证每一份交接仍保留原始缩进和换行。无消息格式、权限、租约或界面变更。
+- 修前隔离项目实际子代理执行读取、接收纠正并完成。重开后交接为 provider reply 2，一条实际文本，定位同一回复的分片归属却被解码 3 次。修复在数据库内按所选编号和实际文本类型过滤，宿主不再接收步骤占位。
+- 修后重开获取指定回复只解码 1 条归属，交接保留原文，内容过滤仍返回终态错误。进程监督器下 `bun test --timeout 180000 ./test/runtime/subagent-runtime.test.ts ./test/tool/delegate-agent-isolation-and-lifecycle.test.ts -t "a tool-step correction|cancellation during|an oversized handoff|a reopened parent can list|a queued child input|a model can correct conflicting|a delegate wait that expired|spawn, resume, and fork"` 10 项 138 断言通过，覆盖多轮纠正、取消、重试、排队、首次与分叉、模型通过列表与批量等待领取、长交接与归档。两文件类型、文档、路由、架构、租约与范围通过。以一条编号关系代替占位筛选，生产净增 1 行。第 162 轮普通推送成功，最新上游 662e1d8d4 已含第 163–164 轮。
