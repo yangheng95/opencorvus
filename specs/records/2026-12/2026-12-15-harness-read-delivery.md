@@ -1194,3 +1194,14 @@
 - bcUOIr 通过注册后的 SessionStatus.getActivity 实测。第二次运行声明 live 暂停后看到的是 retired，恢复 live 后仍显示 retired 且暂停深度为 1。原尝试迟到的首字节还会用过期监视器覆盖当前注册。在清理前将该次尝试标记为已结算，停止接收迟到进度和暂停变更，不改变后继尝试及外层总时限规则。
 
 - 修后活动、实际工具期限和暂停 46 项 121 断言。真实处理器重试、迟到预读和 SessionLoop 静默 Bash 组合在 4urH6V 中 4 项通过，模型活动 17:09:21.977 UTC 已结束，17:09:23.524 工具批次暂停 1 秒被取消，持有者 real-managed-bash。独跑通过，aOdK08 重跑在进入循环时即超过整项 40 秒。未改变时限，原组合再次重跑 5 项 22 断言通过。前次暂停具体发生在哪段准备尚待测量，独立于模型活动的工具批次将内部时限报成 AbortError，纳入下一轮。三文件类型、文档、架构索引、租约、路由和范围差异通过，生产净减 19 行。
+
+## 第一百一十四轮 Recall 与计划，2026-12-18 工具批次超时不能作为用户停止结算
+
+- 沿总 Recall 与 5a57b2575 的真实故障继续。全仓检索 withStreamActivity、timedOut、session_tool_idle_ms、createToolExecutionBatchMonitor、beginRecoveredToolCall、MessageAbortedError、buildHardErrorFromFinalMessage、toolFailureCauseFromMessageError、授权、终态和重开调用。读 03-control 第 667 至 680 行、06-provider、goal-guidance 第 51 至 56 轮、b235229ef、4f66d5f3d、现有实际处理器和工具管线用例。无委托、外部模型、界面或演示。
+- 4urH6V 的 session-tool 超过 1,000 毫秒，监视器为停止实际执行而发 AbortError。准备期空闲与执行期暂停都走同一机制。executeCollectedToolCalls 保留胜出的信号，SessionProcessor 却直接把原因交给 Message.fromError，后者把 AbortError 统一存为 MessageAbortedError。主代理、子代理含重开读取 buildHardErrorFromFinalMessage 时忽略该错误，Agent Client Protocol（代理客户端协议）投影为 cancelled。旧断言只校验工具文案及错误分类，遗漏持久回复及其消费者。模型请求、Provider 与指标检查已有各自的内部超时识别。准备实际慢在哪个环节、生产发生频度未知，不凭一次失败调整计时。
+- 横审普通会话、Task、Mission、子代理和同一输入下多步任务，共用批次但每次按活动独立创建。串行与并行波次、预读和准入、用户取消、致命错误、重试、新会话与跨项目均须保持原终态归属。授权重启的单调用经 beginRecoveredToolCall 独立保留 tool-execution 结果，不经批次返回或模型重试。先从 MessageStore 重读回复和工具结果，再按恢复时同一入口判定是否硬失败。如复现，仅在返回监视器本身的超时原因时用现有非取消失败契约和工具分类结算，复用明确的时限判据，不匹配文案，不改变底层停止信号、用户取消、外部契约、数据格式或重试政策。复跑原时限、外部取消、批次顺序、授权和真实会话。
+
+- hmZf5o 两个阶段都复现。消息与工具锚点为 MessageAbortedError，准备的持久消息 finish=error，buildHardErrorFromFinalMessage 返回 null。批次仍以原信号停止执行。收敛时只将监视器首先超时且原因与返回失败一致的情形映射为现有 UnknownError，保留诊断和 tool-execution，验证真实 AgentRunError 及其 cause。原错误与调用方取消继续按原契约。消去跨 try 保存的批次结果。
+- 两文件类型检查发现 10bee23eaf 引入的静态工具抛错用例推断输出为 never，工具重载选择无输出协议，连带拒绝空对象输入。对齐同文件静态工具的返回声明，保留实际抛错，回归软件开发工具包的输入、执行和成功分支。
+
+- 修后并行、撤销和准备 6 项 13 断言，权限重启及终态、项目隔离、重读锚点和真实静默命令 6 项 20 断言，工具管线及期限 22 项 43 断言。类型修正后两阶段及输入、执行 3 项 17 断言。含复跑共 37 次 93 断言，两文件类型零诊断，文档、架构、路由、租约和差异通过。前置钩子调用链未传递执行中的取消信号，导致已停止的工具仍可能等待钩子，下一轮通过本机流式服务验证。第 112 轮已推送到 76389c6bd。

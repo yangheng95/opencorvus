@@ -22,6 +22,7 @@ import { Bus } from "@/bus"
 import { Message } from "@/session/message"
 import { Snapshot } from "@/snapshot"
 import { MessageStore } from "@/session/message-store"
+import { buildHardErrorFromFinalMessage } from "@/runtime/run-error"
 import { LLM } from "@/session/llm"
 import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
 import { ProtocolStore } from "@/protocol/store"
@@ -65,7 +66,7 @@ test("real SDK input rejection and dynamic execution failures persist their actu
       }),
       "static-execution": tool({
         inputSchema: z.object({}),
-        execute: async () => { throw new Error("Actual static source execution failed") },
+        execute: async (): Promise<string> => { throw new Error("Actual static source execution failed") },
       }),
       successful: dynamicTool({
         inputSchema: z.object({}),
@@ -255,20 +256,16 @@ test.each(["preparation", "execution"])("an unmanaged SDK Tool reports the timeo
           },
         }),
       })
-      expect(
-        (await MessageStore.parts(processor.message.id))
-          .filter((part) => part.type === "tool")
-          .map((part) => part.state),
-      ).toMatchObject([
-        {
-          status: "error",
-          failure: {
-            classification: "llm-activity",
-            message: phase === "preparation"
-              ? `stream idle > ${toolIdleMs}ms (session-tool)`
-              : `stream paused > ${toolIdleMs}ms without resume (session-tool; owners: tool-call:unmanaged-call)`,
-          },
-        },
+      const finalMessage = await MessageStore.get({ sessionID: processor.message.sessionID, messageID: processor.message.id })
+      const message = phase === "preparation"
+        ? `stream idle > ${toolIdleMs}ms (session-tool)`
+        : `stream paused > ${toolIdleMs}ms without resume (session-tool; owners: tool-call:unmanaged-call)`
+      const failure = buildHardErrorFromFinalMessage({ kind: "assistant", agentName: "coding", finalMessage })
+      const error = { name: "UnknownError", data: { message } }
+      expect(finalMessage.info).toMatchObject({ finish: "error", error, failureOccurrence: { error_name: error.name } })
+      expect(failure).toMatchObject({ name: "AgentRunError", cause: error })
+      expect(finalMessage.parts.filter(part => part.type === "tool").map(part => part.state)).toMatchObject([
+        { status: "error", failure: { classification: "tool-execution", name: error.name, message } },
       ])
     } finally {
       controller.abort(new DOMException("Close the owned unmanaged Tool case", "AbortError"))

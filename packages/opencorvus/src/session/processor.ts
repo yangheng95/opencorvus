@@ -145,6 +145,9 @@ export namespace SessionProcessor {
     recordFailure?: (error: unknown, settledAt?: number) => string | undefined
   }
 
+  // Keep the existing wire error while identifying the failed stage at convergence.
+  class ToolBatchTimeout extends NamedError.Unknown {}
+
   class RepeatedToolCallSoftWarningError extends Error {
     constructor(message: string) {
       super(message)
@@ -2403,9 +2406,8 @@ export namespace SessionProcessor {
               const guardDecisions = new Map<CollectedToolCall, RepeatedToolCallDecision>()
               let calendarRecordedThisStep = false
               let skillCatalogRecordedThisStep = false
-              let batchResult: Awaited<ReturnType<typeof executeCollectedToolCalls>>
               try {
-                batchResult = await executeCollectedToolCalls({
+                const { fatalError } = await executeCollectedToolCalls({
                   calls: batchCalls,
                   tools: streamInput.tools,
                   messages: stepMessages,
@@ -2547,12 +2549,13 @@ export namespace SessionProcessor {
                     return { fatal, error: persistedError }
                   },
                 })
+                // Distinguish the monitor's own timeout from caller cancellation.
+                if (batchMonitor.monitor.timedOut() && fatalError === batchMonitor.signal.reason) {
+                  throw new ToolBatchTimeout({ message: batchMonitor.signal.reason.message }, { cause: fatalError })
+                }
+                if (fatalError !== undefined) throw fatalError
               } finally {
                 endToolBatch(batchMonitor)
-              }
-
-              if (batchResult.fatalError !== undefined) {
-                throw batchResult.fatalError
               }
 
               const finishSnapshot = await captureStepEnd()
@@ -2683,7 +2686,7 @@ export namespace SessionProcessor {
                   error,
                   occurrence: failureOccurrence,
                   originSite: "session.processor.catch",
-                  classification: "llm-activity",
+                  classification: original instanceof ToolBatchTimeout ? "tool-execution" : "llm-activity",
                   data: {
                     sessionID: input.sessionID,
                   },
