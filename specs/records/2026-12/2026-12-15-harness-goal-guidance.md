@@ -1878,3 +1878,11 @@
 - 向原双读取测试添加一次真实目录变更。若确认，原生临时点名只取安装清单交集，与授权使用同一份已读清单。保留对当前持久引用、配置、真实投影完整性的校验，同时去掉提供既定执行范围后仍计算并丢弃的默认技能表。检查两个实际结果、一份移除通知、下一次本机流式请求，以及默认与显式配置回归。无数据库、调度、界面、工具授权或发布变更。
 - 修前两次在 Work 工具中途移走隔离项目内的 temporary-audit 文件并刷新实际安装清单。两次均抛出 ConversationCapabilityInvalidAssignmentError。第二次在抛出点回查正式消息，模型请求仅 1 次，首个 read 为 completed，第二个 read 在其真实执行函数已成功返回后被标为 error。已检视 resolveEffectiveSkills，只读配置和计算默认候选；确有 activeSkillNames 的输入已绑定执行范围，之前的默认结果被直接丢弃。
 - 回验。仅在临时点名处取安装交集，具名执行集合仍严格解析，省去已给执行范围时重复计算默认清单。相同中途卸载两项读取均 completed，第二项保留 next note 及一次移除通知，下一请求只见一份通知。监督器下 `bun test --timeout 180000 ./test/conversation/capability-and-live-skills.test.ts` 12 项 105 断言通过。work-artifact/review-skill-access、config-candidate-skill-catalog、session/permission-message-recovery 按 `an explicitly requested Work artifact|a removed sole Skill source|a global source removal|an approved command after process exit` 4 项 17 断言通过。两文件类型、路由、文档、架构、租约和差异通过。上一普通推送遇远端并发更新，已重拉与合并，提交集合重新复核。
+
+## 第一百八十三轮 Recall 与方案，清单复核尊重用户显式禁用
+
+- 继续第 180、182 轮的同一输入真实交付。核对 04-extensions 827–836、05-config 586、声明与有效技能设置、单项更新、工具投影、工作产物兼容性及公开路由测试。全仓查 resolveEffectiveSkills、declared、explicit_disabled、policy_denied、resolveSkillSurface、skillDisabledReason、SkillManager.installed、可见引用与工具热更新。未委托。
+- 默认集合从当前设置排除显式禁用项，但临时引用直接合入。若用户在含有技能引用的轮次主动禁用同名技能，下一次清单复核可能继续报告它仍有效；新请求也可能把明确禁用和单纯未默认分配混淆。上轮的安装清单交集只能识别卸载。保留用户文字、未默认分配但允许临时点名的技能、任务和 Mission 独立授权、缺少必要工具的明确原因。仅查原生会话和实时设置的一致性，不改存储、接口、权限决策流程或界面。
+- 在同一真实双工具调用里，让技能曾被点名并在第二个读结果提交前通过正式入口禁用。若实测不同步，将临时点名纳入已存在的有效策略，核对配置、工具返回、通知和重开。复测原无点名、重放、临时未分配和其他角色隔离。
+- 修前设置读取已明确为 effective: false、override: disabled、source: explicit_disabled。重开两次读取均完成，但通知为零，预期的 removed: research-report 丢失。共用已安装项策略拒绝和显式禁用判定，设置来源仍保留拒绝、兼容性、禁用的优先级，消除来源与生效布尔值在各分支重复赋值。
+- 回验。相同显式引用在本轮运行中被禁用，原始读结果 next note 和一次移除通知共同存在，重开设置与消息一致。监督器下 `bun test --timeout 180000 ./test/conversation/capability-and-live-skills.test.ts ./test/server/conversation-capability-route.test.ts ./test/work-artifact/review-skill-access.test.ts -t "reads settle after explicit disable|reads settle after uninstall|mentions follow the accepted batch|toggling a single|an explicitly requested Work artifact|truthful default auto-authorized"`，8 项 76 断言通过，覆盖真实配置入口和未默认分配的临时点名。两文件类型、路由、文档、架构、租约与差异通过。

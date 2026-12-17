@@ -587,10 +587,11 @@ describe("Phase 2: independent capability configuration & live replacement skill
     }
   }, 90_000)
 
-  test.each(["together", "after first commit", "after rollback", "after uninstall"] as const)("attaches <available_skills_update> once when reads settle %s", async timing => {
+  test.each(["together", "after first commit", "after rollback", "after uninstall", "after explicit disable"] as const)("attaches <available_skills_update> once when reads settle %s", async timing => {
     await using project = await memoryProject("p0-4-mid-turn-skill-update")
     const uninstall = timing === "after uninstall"
     const changedName = uninstall ? "temporary-audit" : "research-report"
+    const mention = uninstall || timing === "after explicit disable" ? `@skill("${changedName}") ` : ""
     const skillFile = path.join(project.path, ".opencorvus", "skills", changedName, "SKILL.md")
     if (uninstall) {
       await fs.mkdir(path.dirname(skillFile), { recursive: true })
@@ -698,13 +699,19 @@ describe("Phase 2: independent capability configuration & live replacement skill
               author: "user",
               agent: "work",
               model: { providerID: "local-mid-turn", modelID: "mid-turn-model" },
-              parts: [{ type: "text", text: `${uninstall ? `@skill("${changedName}") ` : ""}Read note.txt and next.txt and finish.` }],
+              parts: [{ type: "text", text: `${mention}Read note.txt and next.txt and finish.` }],
             })
 
             expect(providerServer.requests).toHaveLength(2)
             expect(providerServer.requests[1]!.system).toBe(providerServer.requests[0]!.system)
 
-            if (rollback) {
+            if (timing === "after explicit disable") {
+              const current = await ConversationCapability.settings("work")
+              expect(current.skills.items.find(item => item.ref === changedName)).toMatchObject({
+                source: "explicit_disabled", override: "disabled", effective: false,
+              })
+            }
+            if (rollback || timing === "after explicit disable") {
               await Database.awaitEffectIdle(30_000)
               Database.close()
             }
@@ -720,7 +727,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
               SessionRuntimeContext.readAllMetadata(part.state.metadata).some(entry => entry.kind === "skills_catalog")
               ? [part.state.output] : [])
             expect(notices).toEqual([expect.stringContaining(`removed: ${changedName}`)])
-            if (uninstall) expect(notices[0]).toContain("next note")
+            if (mention) expect(notices[0]).toContain("next note")
             const wire = JSON.stringify(providerServer.requests[1]!.messages)
             expect(wire.match(/<available_skills_update>/g)).toHaveLength(1)
             if (rollback) {

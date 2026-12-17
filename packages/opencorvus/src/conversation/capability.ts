@@ -184,6 +184,11 @@ export namespace ConversationCapability {
     }
   }
 
+  function skillExclusion(skill: SkillManager.Installed, disabled: ReadonlySet<string>) {
+    if (skill.policy === "deny") return "policy_denied"
+    if (disabled.has(skill.name)) return "explicit_disabled"
+  }
+
   function resolveEffectiveSkills(input: {
     config: Pick<Config.Info, "primary_assistant_capabilities">
     agentID: ConversationAgentID
@@ -209,10 +214,9 @@ export namespace ConversationCapability {
         : disabledSet.has(skill.name)
           ? "disabled"
           : "inherit"
-      let effective = false
+      const exclusion = skillExclusion(skill, disabledSet)
       let source: SkillCapabilitySource
-      if (skill.policy === "deny") {
-        effective = false
+      if (exclusion === "policy_denied") {
         source = "policy_denied"
       } else if (
         skillDisabledReason({
@@ -223,21 +227,17 @@ export namespace ConversationCapability {
           availableToolNames: input.availableToolNames,
         }) !== undefined
       ) {
-        effective = false
         source = "incompatible"
-      } else if (override === "disabled") {
-        effective = false
-        source = "explicit_disabled"
+      } else if (exclusion) {
+        source = exclusion
       } else if (override === "enabled") {
-        effective = true
         source = "explicit_enabled"
       } else if (domain.policy === "auto") {
-        effective = true
         source = "default_inherited"
       } else {
-        effective = false
         source = "unassigned"
       }
+      const effective = source === "explicit_enabled" || source === "default_inherited"
       if (effective) effectiveRefs.push(skill.name)
       items.push({ ref: skill.name, effective, override, source })
     }
@@ -388,8 +388,12 @@ export namespace ConversationCapability {
       const installedByName = new Map(installed.map((skill) => [skill.name, skill]))
       // Mentions are turn-local. A skill can leave the live inventory while
       // other tools are still settling. Persisted grants must still resolve.
-      const mentioned = unique([...(input.explicitSkillNames ?? [])], `${input.agentID} explicit Skill names`)
-        .filter(name => installedByName.has(name))
+      const explicit = unique([...(input.explicitSkillNames ?? [])], `${input.agentID} explicit Skill names`)
+      const disabled = new Set(declared(input.config, input.agentID).skills.disabled)
+      const mentioned = explicit.filter(name => {
+        const skill = installedByName.get(name)
+        return skill && !skillExclusion(skill, disabled)
+      })
       const granted = input.activeSkillNames
         ? unique([...input.activeSkillNames], `${input.agentID} active Skill names`)
         : resolveEffectiveSkills({
