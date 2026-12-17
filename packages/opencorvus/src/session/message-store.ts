@@ -403,7 +403,7 @@ export namespace MessageStore {
   }
 
   /** An explicit Part selection keeps message metadata and projects only the named Parts. */
-  export async function byIDs(input: { sessionID: string; messageIDs: string[]; partIDs?: string[] }): Promise<Message.WithParts[]> {
+  export async function byIDs(input: { sessionID: string; messageIDs: string[]; partIDs?: string[] }) {
     const messageIDs = [...new Set(input.messageIDs)]
     if (messageIDs.length === 0) return []
     return Database.use(db => {

@@ -3,7 +3,7 @@ import { conversationHistoryBoundary, conversationHistoryState } from "../src/co
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { MessageStore } from "../src/session/message-store"
-import { MessageTable } from "../src/session/session.sql"
+import { MessageTable, PartTable } from "../src/session/session.sql"
 import { Database } from "../src/storage/db"
 import { timelineOrderKey } from "../src/timeline/order"
 import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
@@ -80,6 +80,32 @@ describe("conversation history coverage", () => {
       hasMore: false,
       limit: 10,
     })
+  })
+
+  test("selected history rejoins the tail page with its persisted part positions", async () => {
+    await using project = await memoryDirectory()
+    const transcript = [message(0, 2000), message(1, 2000), message(2, 2000)]
+    const [sessionID] = await persist(project.path, transcript)
+    Database.immediateTransaction(db => {
+      for (const { info } of transcript) {
+        db.insert(PartTable).values(["b", "a"].map(suffix => ({
+          id: `prt_${info.id}_${suffix}`, message_id: info.id, time_created: 2100,
+          data: { type: "text" as const, text: `${info.id} ${suffix}` },
+        }))).run()
+      }
+    })
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    const page = await MessageStore.pageAcrossSessions({ sessionIDs: [sessionID!], limit: 1 })
+    const earlier = await MessageStore.byIDs({
+      sessionID: sessionID!, messageIDs: ["msg_001", "msg_000", "msg_001"],
+      partIDs: ["prt_msg_001_b", "prt_msg_000_a"],
+    })
+    page.messages.unshift(...earlier)
+    const positions = page.messages.flatMap(m => m.parts.map(p => [m.info.id, p.orderKey]))
+    expect(positions).toEqual(["000_a", "001_b", "002_a", "002_b"].map(key => [
+      `msg_${key.slice(0, 3)}`, timelineOrderKey({ domain: "part", time: 2100, id: `prt_msg_${key}` }),
+    ]))
   })
 
   test("equal timestamps advance by canonical message order across a protected gap", async () => {
