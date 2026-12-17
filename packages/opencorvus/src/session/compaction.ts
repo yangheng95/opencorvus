@@ -47,7 +47,7 @@ import { LruCache } from "@/util/lru-cache"
 import { lazy } from "@/util/lazy"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { toolFailureModelText } from "./tool-failure-cause"
-import { inspectedImagePaths, readInputPaths } from "./tool-input-norm"
+import { inspectedImagePaths, readInputPaths, returnedReadPaths, scriptReadPaths } from "./tool-input-norm"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
@@ -974,13 +974,11 @@ export namespace SessionCompaction {
           })
         }
 
-        if ((part.tool === "read" || part.tool === "vision_inspect") && state.status === "completed") {
-          const { redirectedReadPaths, missingIndexes: missing } = state.metadata
-          const paths = part.tool === "vision_inspect"
-            ? inspectedImagePaths(state.metadata)
-            : readInputPaths(toolInput, redirectedReadPaths)
-          for (const [index, file] of paths.entries()) {
-            if (Array.isArray(missing) && missing.includes(index)) continue
+        if ((part.tool === "read" || part.tool === "vision_inspect" || part.tool === "run_script") && state.status === "completed") {
+          const paths = part.tool === "run_script" ? scriptReadPaths(state.metadata)
+            : part.tool === "vision_inspect" ? inspectedImagePaths(state.metadata)
+            : returnedReadPaths(readInputPaths(toolInput, state.metadata.redirectedReadPaths), state.metadata.missingIndexes)
+          for (const file of paths) {
             if (typeof file !== "string" || !file) continue
             // A path may return to the window after many other reads. Keep its full count.
             const reads = readCounts.get(file) ?? 0

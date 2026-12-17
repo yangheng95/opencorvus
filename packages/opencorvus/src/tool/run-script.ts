@@ -6,7 +6,7 @@ import { scriptInputJsonSchema } from "@/provider/tool-execution-input"
 import z from "zod"
 import { CapabilityRules } from "@/capability/rules"
 import type { Message } from "@/session/message"
-import { inspectedImagePaths, readInputPaths } from "@/session/tool-input-norm"
+import { inspectedImagePaths, readInputPaths, returnedReadPaths } from "@/session/tool-input-norm"
 import { PermissionAuthority } from "@/permission/authority"
 import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { Plugin } from "@/plugin"
@@ -300,7 +300,8 @@ async function invokeBridgedTool(
       executed,
     )
     const paths = binding.source === "builtin" && builtinName === "vision_inspect"
-      ? inspectedImagePaths(executed.metadata) : readPaths
+      ? inspectedImagePaths(executed.metadata)
+      : readPaths && returnedReadPaths(readPaths, executed.metadata.missingIndexes)
     if (!paths) return executed
     const { source, imageRegion, snapshots } = executed.metadata
     const records: ReadSnapshot[] = Array.isArray(snapshots) ? snapshots : []
@@ -568,12 +569,19 @@ export const RunScriptTool = Tool.define("run_script", {
     const observedFiles = evidence.flatMap((result) => result.observedFiles ?? [])
     const attachments: NonNullable<BridgedInvocationOutcome["attachments"]> = []
     const snapshots: (ReadSnapshot & { tool: string; filePath?: string })[] = []
+    const readPages: { index: number; filePath: string }[] = []
     let readOffset = 0
     // Read slots include missing entries, directories and text. Media slots
     // include attachments from other tools. Both follow invocation order.
     for (const item of evidence) {
       if (!item) continue
       if (item.read) {
+        // Originals already carry their executed paths. Keep only the other
+        // delivered pages here, including directories and repeated windows.
+        const originals = new Set(item.read.snapshots.map(snapshot => snapshot.index))
+        for (const [index, filePath] of item.read.paths.entries()) {
+          if (filePath && !originals.has(index)) readPages.push({ index: readOffset + index, filePath })
+        }
         for (const { index, attachmentIndex, source, imageRegion } of item.read.snapshots) {
           snapshots.push({
             tool: item.read.tool, index: readOffset + index, filePath: item.read.paths[index], source,
@@ -597,6 +605,7 @@ export const RunScriptTool = Tool.define("run_script", {
         availableToolCount: availableTools.length,
         allowMutations,
         hasResult: true,
+        ...(readPages.length ? { readPages } : {}),
         ...(snapshots.length ? { snapshots } : {}),
         ...(files.length ? { files } : {}),
       },

@@ -35,6 +35,27 @@ export function readInputPaths(input: unknown, redirectedReadPaths?: unknown) {
   })
 }
 
+/** Missing entries keep their slots for page, snapshot and citation indexes. */
+export function returnedReadPaths(paths: ReturnType<typeof readInputPaths>, missingIndexes: unknown) {
+  if (!Array.isArray(missingIndexes)) return paths
+  return paths.map((path, index) => missingIndexes.includes(index) ? undefined : path)
+}
+
+/** A script can interleave text pages, directories and inspected originals.
+ * Use the recorded input order even when parallel calls finished out of order. */
+export function scriptReadPaths(metadata: Record<string, unknown>) {
+  const byIndex = new Map<number, string>()
+  for (const entries of [metadata.readPages, metadata.snapshots]) {
+    if (!Array.isArray(entries)) continue
+    for (const entry of entries) {
+      if (!isPlainObject(entry) || typeof entry.filePath !== "string") continue
+      const index = entry.index
+      if (typeof index === "number" && Number.isSafeInteger(index) && index >= 0) byIndex.set(index, entry.filePath)
+    }
+  }
+  return [...byIndex.entries()].sort(([a], [b]) => a - b).map(([, filePath]) => filePath)
+}
+
 /** Vision receipts capture the paths after tool hooks, including the optional
  * comparison input. A generated image occupies a different output sequence. */
 export function inspectedImagePaths(metadata: Record<string, unknown>) {

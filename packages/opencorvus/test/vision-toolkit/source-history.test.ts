@@ -30,6 +30,7 @@ test("a second coding session can reuse the inspected original after a same-path
         tools.vision_inspect({ action: "inspect", filePath: ${JSON.stringify(filePath)} }),
         tools.read({ files: ["notes.txt", "missing.txt"] }),
         tools.vision_inspect({ action: "inspect", filePath: ${JSON.stringify(comparison)} }),
+        tools.read({ files: [".", { filePath: "notes.txt", limit: 1 }] }),
       ])
       return [last.metadata.width, first.metadata.width]`,
     } },
@@ -54,7 +55,12 @@ test("a second coding session can reuse the inspected original after a same-path
       const call = parts.find(part => part.type === "tool" && part.callID === "inspect")
       expect(call).toMatchObject({ state: { status: "completed", metadata: { width: 128, height: 128 } } })
       const script = parts.find(part => part.type === "tool" && part.callID === "measure")
-      expect(script).toMatchObject({ state: { status: "completed", metadata: { rpcCalls: 3 } } })
+      expect(script).toMatchObject({ state: { status: "completed", metadata: {
+        rpcCalls: 4,
+        readPages: [
+          { index: 1, filePath: "notes.txt" }, { index: 4, filePath: "." }, { index: 5, filePath: "notes.txt" },
+        ],
+      } } })
       const sent = provider.promptRequests().at(-1)!.body as {
         stream: boolean
         messages: { role: string; tool_call_id?: string; content: string }[]
@@ -70,6 +76,7 @@ test("a second coding session can reuse the inspected original after a same-path
       expect(fold.status).toBe("completed")
       const summaryRequest = provider.promptRequests().at(-1)!.body as { messages: { content: string }[] }
       const transcript = summaryRequest.messages.map(message => message.content).join("\n")
+      expect(transcript).toContain(`- ${filePath} (read 2x)\n- ${comparison}\n- .\n- notes.txt (read 2x)`)
       const inspection = transcript.split('call_id="inspect"')[1]!.split("</tool>")[0]!
       const metadata = JSON.parse(inspection.split("<metadata>")[1]!.split("</metadata>")[0]!)
       const reference = JSON.parse(inspection.split("<output>")[1]!.split("</output>")[0]!)
@@ -127,7 +134,10 @@ test("a second coding session can reuse the inspected original after a same-path
       const sessionID = page!.session.id
       const selectedHead = await Session.messages({ sessionID })
       expect(SessionCompaction.extractDeterministicExecutionLedger({ sessionID, selectedHead }).filesRead)
-        .toContainEqual({ path: filePath, reads: 1 })
+        .toEqual([
+          { path: filePath, reads: 2 }, { path: comparison, reads: 1 },
+          { path: ".", reads: 1 }, { path: "notes.txt", reads: 2 },
+        ])
     } })
   } finally {
     provider.server.stop(true)
