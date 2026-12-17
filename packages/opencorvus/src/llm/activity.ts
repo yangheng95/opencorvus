@@ -534,9 +534,12 @@ function readAbortCause(reason: unknown) {
   if (cause === "external_abort" || cause === "total_timeout" || cause === "first_byte" || cause === "idle") return cause
 }
 
-/** Both the processor and streamed helpers retain the deadline's marked reason. */
-export function activityTimeout(error: unknown) {
-  const reason = error instanceof LLMActivityError ? error.cause : error
+/** Keep the activity wrapper for diagnostics when the attempt supplied no cause. */
+export function activityFailureCause(error: unknown) {
+  return error instanceof LLMActivityError ? error.cause ?? error : error
+}
+
+export function activityTimeout(reason: unknown) {
   if (!(reason instanceof DOMException)) return
   const code = readAbortCause(reason)
   if (!code || code === "external_abort") return

@@ -24,6 +24,7 @@ import { SessionLoop } from "@/session/loop"
 import { LLM } from "@/session/llm"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { createExecutionCancellationOrigin, ExecutionCancellationError } from "@/session/prompt/cancellation"
 import { SystemPrompt } from "@/session/system"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { Database } from "@/storage/db"
@@ -776,10 +777,11 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     }
   }, 60_000)
 
-  test.each(["plain", "files", "hook evidence", "long anchor", "corrections", "full tail", "long segments", "repeat", "length", "content_filter", "empty"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
+  test.each(["plain", "files", "hook evidence", "long anchor", "corrections", "full tail", "long segments", "repeat", "length", "content_filter", "empty", "cancelled"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
     type WireMessage = { role: "user" | "assistant"; content: string }
     const requests: { messages: [{ role: "system"; content: string }, ...WireMessage[]]; stream: boolean }[] = []
-    let segmentFailure: "length" | "content_filter" | "empty" | undefined
+    let segmentFailure: "length" | "content_filter" | "empty" | ExecutionCancellationError | undefined
+    const owner = new AbortController()
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -794,6 +796,10 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         const text = isFinalPass
           ? "Final folded checkpoint: preserved CHUNK_ALPHA and CHUNK_OMEGA milestones."
           : `Folded chunk digest #${segment![1]}: ${mode === "long segments" ? "x".repeat(4_000) : "retained CHUNK_ALPHA facts."} End ${segment![1]}`
+        if (segmentFailure instanceof ExecutionCancellationError) {
+          if (!isFinalPass) owner.abort(segmentFailure)
+          return foldResponse(requests.length, text)
+        }
         if (!isFinalPass && segmentFailure === "empty") return foldResponse(requests.length, "  ")
         return foldResponse(requests.length, text, isFinalPass ? "stop" : segmentFailure ?? "stop")
       },
@@ -875,7 +881,8 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
               control,
               sessionID: session.id,
               run: () => SessionCompaction.process({
-                sessionID: session.id, parentID: latest.info.id, abort: AbortSignal.timeout(30_000), auto: true, model: target,
+                sessionID: session.id, parentID: latest.info.id, auto: true, model: target,
+                abort: segmentFailure instanceof ExecutionCancellationError ? owner.signal : AbortSignal.timeout(30_000),
               }),
             })
             expect(outcome).toBe("continue")
@@ -946,20 +953,34 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             expect(finalRequestSerialized).toContain(rules.at(-1)!)
             expect(finalRequestSerialized).toContain("instruction file references omitted")
           }
-          if (mode === "length" || mode === "content_filter" || mode === "empty") {
+          if (mode === "length" || mode === "content_filter" || mode === "empty" || mode === "cancelled") {
             await addHistory(latest.info.id)
-            segmentFailure = mode
-            const expected = mode === "empty"
-              ? { name: "CompactionContinuationMissingError", data: { sessionID: session.id } }
-              : { name: "CompactionSummaryInvalidError", data: { reason: "incomplete", finish: mode === "length" ? "length" : "content-filter" } }
+            segmentFailure = mode === "cancelled" ? new ExecutionCancellationError({
+              source: "session_prompt", sessionID: session.id, message: "Stop the active compaction",
+              origin: createExecutionCancellationOrigin({
+                actor: "user", source: "session.abort", surface: "fold", targetSessionID: session.id,
+                reason: "Stop the active compaction", messageID: latest.info.id,
+              }),
+            }) : mode
             const rejection = await fold().catch((error: unknown) => error)
             Database.close()
             expect(SessionControl.get(lastControlID)?.status).toBe("failed")
             const history = await Session.messages({ sessionID: session.id })
             const failed = history.findLast(({ info }) => info.role === "assistant" && info.agent === "compaction")!.info
-            const error = { name: expected.name, data: { ...expected.data, assistantMessageID: failed.id } }
-            expect(failed).toMatchObject({ finish: "error", summary: false, error })
-            expect(rejection).toMatchObject(error)
+            expect(failed).toMatchObject({ finish: "error", summary: false })
+            if (segmentFailure instanceof ExecutionCancellationError) {
+              expect(failed).toMatchObject({ error: {
+                name: "MessageAbortedError", data: { message: segmentFailure.message, cancellation: segmentFailure.origin },
+              } })
+              expect(rejection).toBe(segmentFailure)
+            } else {
+              const identity = { sessionID: session.id, assistantMessageID: failed.id }
+              const error = mode === "empty"
+                ? { name: "CompactionContinuationMissingError", data: identity }
+                : { name: "CompactionSummaryInvalidError", data: { ...identity, reason: "incomplete", finish: mode === "length" ? "length" : "content-filter" } }
+              expect(failed).toMatchObject({ error })
+              expect(rejection).toMatchObject(error)
+            }
             expect((await SessionMemory.read(session.id))?.sourceMessageID).toBe(originalSummary)
             segmentFailure = undefined
             const retry = await fold()

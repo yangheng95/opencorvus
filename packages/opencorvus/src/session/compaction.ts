@@ -15,7 +15,7 @@ import { LLM } from "./llm"
 import type { SystemPrompt } from "./system"
 import { CapabilityRules } from "@/capability/rules"
 import { visibleExecutionToolIDs } from "@/tool/execution-surface"
-import { collectLLMText } from "@/llm/activity"
+import { collectLLMText, LLMActivityAbortedError } from "@/llm/activity"
 import { fn } from "@/util/fn"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
@@ -69,6 +69,7 @@ export namespace SessionCompaction {
   export type ProcessResult = ProcessSuccess | ProcessFailure
 
   function processFailureError(error: unknown): Error {
+    if (error instanceof LLMActivityAbortedError && error.cause instanceof Error) return error.cause
     if (error instanceof Error) return error
     const canonical = Message.Assistant.shape.error.unwrap().safeParse(error)
     if (canonical.success) {

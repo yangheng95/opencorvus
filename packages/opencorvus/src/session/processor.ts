@@ -25,7 +25,7 @@ import {
   chunkRequiresReplayProtection,
   reasoningDeltaHasSemanticContent,
   DefaultLLMActivityPolicy,
-  LLMActivityError,
+  activityFailureCause,
   type LLMActivityEvent,
   type LLMActivityPolicy,
 } from "@/llm/activity"
@@ -2590,14 +2590,7 @@ export namespace SessionProcessor {
                 await retireStagedPhase1Calls("Provider stream terminated before Phase-2 Tool execution").catch(() => {})
               }
             }
-            // withLLMActivity rethrows LLMActivityError only after exhausting
-            // its retry budget or hitting a non-retryable class (or as
-            // LLMActivityAbortedError on external_abort). The processor sees
-            // the underlying cause shape; map to Message.fromError / handle
-            // ContextOverflowError as a special-case compaction trigger;
-            // anything else terminates the processor turn with the error
-            // attached to the assistant message.
-            let original = e instanceof LLMActivityError ? (e.cause ?? e) : e
+            let original = activityFailureCause(e)
             try {
               await settleStreamedPartFlush()
             } catch (flushError) {

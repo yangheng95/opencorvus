@@ -20,7 +20,7 @@ import { APICallError, convertToModelMessages, LoadAPIKeyError, type ModelMessag
 import { RangeSchema } from "./range"
 import { SnapshotEmptyTreeError, SnapshotIntegrityError } from "@/snapshot/errors"
 import { fn } from "@/util/fn"
-import { activityTimeout } from "@/llm/activity"
+import { activityFailureCause, activityTimeout } from "@/llm/activity"
 import { ProviderError } from "@/provider/error"
 import {
   ProviderAuthOAuthExchangeActiveError,
@@ -1957,7 +1957,8 @@ export namespace Message {
 
   const AssistantErrorSchema = Assistant.shape.error.unwrap()
 
-  export function fromError(e: unknown, ctx: { providerID: string }) {
+  export function fromError(error: unknown, ctx: { providerID: string }) {
+    const e = activityFailureCause(error)
     // Persisted failures and reconstructed exceptions share the same wire
     // contract. A matching name alone does not imply a toObject method exists.
     const canonical = AssistantErrorSchema.safeParse(e)

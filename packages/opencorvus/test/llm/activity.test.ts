@@ -223,6 +223,9 @@ describe("LLM semantic activity", () => {
     ])
     expect(failure).toMatchObject({ name: "LLMActivityAbortedError", cls: "external_abort", attempts: 0 })
     expect(failure.cause).toBe(reason)
+    expect(Message.fromError(failure, { providerID: "test" })).toEqual({
+      name: "MessageAbortedError", data: { message: reason.message },
+    })
   })
 
   test.each(["cleaned", "rejected", "cancelled"] as const)("the total deadline expires during %s retry cleanup", async boundary => {
@@ -530,21 +533,19 @@ describe("LLM semantic activity", () => {
   test("terminates a typed missing Provider credential after one attempt", async () => {
     const events: LLMActivityEvent[] = []
     let attempts = 0
-    await expect(
-      withLLMActivity(
-        { sessionID: "session-auth-required", provider: "openai", model: "gpt-5.6-terra" },
-        policy,
-        new AbortController().signal,
-        async () => {
-          attempts += 1
-          throw new ProviderAuthRequiredError({
-            providerID: "openai",
-            message: "OpenAI Codex OAuth credential is required",
-          })
-        },
-        (event) => events.push(event),
-      ),
-    ).rejects.toMatchObject({ name: "LLMActivityError", cls: "auth_required", attempts: 0 })
+    const data = { providerID: "openai", message: "OpenAI Codex OAuth credential is required" }
+    const failure = await withLLMActivity(
+      { sessionID: "session-auth-required", provider: "openai", model: "gpt-5.6-terra" },
+      policy,
+      new AbortController().signal,
+      async () => {
+        attempts += 1
+        throw new ProviderAuthRequiredError(data)
+      },
+      (event) => events.push(event),
+    ).catch((error: unknown) => error)
+    expect(failure).toMatchObject({ name: "LLMActivityError", cls: "auth_required", attempts: 0 })
+    expect(Message.fromError(failure, { providerID: data.providerID })).toEqual({ name: "ProviderAuthError", data })
     expect(attempts).toBe(1)
     expect(events.at(-1)).toMatchObject({ type: "terminal", outcome: "failed", cls: "auth_required" })
   })
