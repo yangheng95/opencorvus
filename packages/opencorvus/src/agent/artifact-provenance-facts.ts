@@ -27,7 +27,7 @@ import {
 import { completedToolOutcomeOutput } from "@/session/tool-outcome-facts"
 import { PermissionExecutionResultTable } from "@/permission/permission.sql"
 import type { Database } from "@/storage/db"
-import { and, asc, desc, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm"
 import { isDeepStrictEqual } from "node:util"
 import z from "zod"
 import {
@@ -119,20 +119,37 @@ function assistantTurnFactScopeInTransaction(
   db: Database.TxOrDb,
   sessionID: string,
   assistantMessageID: string,
+  toolPartID?: string,
 ) {
-  const row = db
-    .select({
-      firstInputID: firstInputID(),
-      agent: sql<string>`json_extract(${MessageTable.data}, '$.agent')`,
-      timeCreated: MessageTable.time_created,
-    })
-    .from(MessageTable)
-    .where(and(
-      eq(MessageTable.session_id, sessionID),
-      eq(MessageTable.id, assistantMessageID),
-      sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
-    ))
-    .get()
+  const fields = {
+    firstInputID: firstInputID(),
+    agent: sql<string>`json_extract(${MessageTable.data}, '$.agent')`,
+    timeCreated: MessageTable.time_created,
+  }
+  const owner = and(
+    eq(MessageTable.session_id, sessionID),
+    eq(MessageTable.id, assistantMessageID),
+    sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+  )
+  const action = toolPartID === undefined ? undefined : db
+      .select({
+        ...fields,
+        requestID: PartTable.id,
+        stepID: SessionPartTable.id,
+        stepTime: SessionPartTable.time_created,
+      })
+      .from(MessageTable)
+      .leftJoin(PartTable, and(eq(PartTable.message_id, MessageTable.id), eq(PartTable.id, toolPartID)))
+      .leftJoin(SessionPartTable, and(
+        eq(SessionPartTable.message_id, PartTable.message_id),
+        sql`json_extract(${SessionPartTable.data}, '$.type') = 'step-start'`,
+        sql`(${SessionPartTable.time_created}, ${SessionPartTable.id}) < (${PartTable.time_created}, ${PartTable.id})`,
+      ))
+      .where(owner)
+      .orderBy(desc(SessionPartTable.time_created), desc(SessionPartTable.id))
+      .limit(1)
+      .get()
+  const row = toolPartID === undefined ? db.select(fields).from(MessageTable).where(owner).get() : action
   if (typeof row?.firstInputID !== "string" || typeof row.agent !== "string") {
     throw new Error(
       `Artifact provenance requires persisted assistant message ${assistantMessageID} in Session ${sessionID}.`,
@@ -141,6 +158,7 @@ function assistantTurnFactScopeInTransaction(
   return {
     turn: { firstInputID: row.firstInputID, agent: row.agent },
     throughMessage: { timeCreated: row.timeCreated, messageID: assistantMessageID },
+    action,
   }
 }
 
@@ -150,41 +168,18 @@ export function assistantActionFactScopeInTransaction(
   assistantMessageID: string,
   toolPartID: string,
 ) {
-  const scope = assistantTurnFactScopeInTransaction(db, sessionID, assistantMessageID)
-  const part = db
-    .select({ messageID: PartTable.message_id, timeCreated: PartTable.time_created })
-    .from(PartTable)
-    .where(and(eq(PartTable.id, toolPartID), eq(PartTable.message_id, assistantMessageID)))
-    .get()
-  if (!part || part.messageID !== assistantMessageID) {
+  const { turn, action } = assistantTurnFactScopeInTransaction(db, sessionID, assistantMessageID, toolPartID)
+  if (action?.requestID !== toolPartID) {
     throw new Error(
       `Artifact provenance requires persisted Tool Part ${toolPartID} on assistant ${assistantMessageID} in Session ${sessionID}.`,
     )
   }
-  const stepStart = db
-    .select({ id: SessionPartTable.id, timeCreated: SessionPartTable.time_created })
-    .from(SessionPartTable)
-    .where(
-      and(
-        eq(SessionPartTable.message_id, assistantMessageID),
-        sql`json_extract(${SessionPartTable.data}, '$.type') = 'step-start'`,
-        or(
-          sql`${SessionPartTable.time_created} < ${part.timeCreated}`,
-          and(eq(SessionPartTable.time_created, part.timeCreated), sql`${SessionPartTable.id} < ${toolPartID}`),
-        ),
-      ),
-    )
-    .orderBy(desc(SessionPartTable.time_created), desc(SessionPartTable.id))
-    .get()
-  if (!stepStart) {
+  if (action.stepID === null || action.stepTime === null) {
     throw new Error(
       `Artifact provenance requires a persisted Provider step boundary before Tool Part ${toolPartID} on assistant ${assistantMessageID}.`,
     )
   }
-  return {
-    turn: scope.turn,
-    before: { timeCreated: stepStart.timeCreated, partID: stepStart.id },
-  }
+  return { turn, before: { timeCreated: action.stepTime, partID: action.stepID } }
 }
 
 function completedArtifactTools(

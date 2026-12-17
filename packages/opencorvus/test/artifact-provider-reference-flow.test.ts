@@ -433,6 +433,19 @@ describe("provider Artifact references", () => {
         })
         expect(resolve(read.id, reference)).toEqual(locator)
         expect(resolve(laterRead.id, lateReference)).toEqual(locator)
+        const { orderKey, ...reply } = assistant
+        const other = await Session.updateMessage({ ...reply, id: Identifier.ascending("message"), time: { created: Date.now() } })
+        const beforeStep = await actionBoundary({
+          sessionID: session.id, messageID: other.id, created: Date.now(), tool: "artifact_read",
+        })
+        const locate = (assistantMessageID: string, toolPartID: string) =>
+          resolveArtifactLocatorReferenceBeforeRead({ sessionID: session.id, assistantMessageID, toolPartID, reference })
+        expect(() => locate(user.id, earlyRead.id))
+          .toThrow(`Artifact provenance requires persisted assistant message ${user.id} in Session ${session.id}.`)
+        expect(() => locate(other.id, earlyRead.id))
+          .toThrow(`Artifact provenance requires persisted Tool Part ${earlyRead.id} on assistant ${other.id} in Session ${session.id}.`)
+        expect(() => locate(other.id, beforeStep.id))
+          .toThrow(`Artifact provenance requires a persisted Provider step boundary before Tool Part ${beforeStep.id} on assistant ${other.id}.`)
         for (const [id, ref] of [[earlyRead.id, reference], [read.id, lateReference]] as const) {
           let failure: unknown
           try { resolve(id, ref) } catch (error) { failure = error }
@@ -774,7 +787,13 @@ describe("provider Artifact references", () => {
         })
 
         const first = artifactProvenanceForAgentTurn(session.id, selectMessage.id)
-        const both = artifactProvenanceForAgentTurn(session.id, duplicateSelectMessage.id)
+        const both = Database.transaction(db => {
+          using queries = spyOn(db, "select")
+          const result = artifactProvenanceForAgentTurn(session.id, duplicateSelectMessage.id)
+          // Assistant, reads, selections and one boundary plus one read per selection.
+          expect(queries.mock.calls).toHaveLength(7)
+          return result
+        })
         expect(first).toEqual({
           observedArtifactLocators: [locator],
           sourceArtifactLocators: [locator],

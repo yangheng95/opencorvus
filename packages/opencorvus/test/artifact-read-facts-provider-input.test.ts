@@ -423,8 +423,8 @@ describe("Artifact read facts from provider Tool input", () => {
             taskID, observation: { task_observation: taskObservation },
             references: [batchReferences[1]!, ...deferredRefs, readRef, batchReferences[0]!],
           })
-          // Assistant, request, provider boundary and one joined read of all receipts.
-          expect(queries.mock.calls).toHaveLength(4)
+          // Exact action boundary, then the joined read of all receipts.
+          expect(queries.mock.calls).toHaveLength(2)
           expect([...selected.entries()]).toEqual([
             [batchReferences[1], batchLocators[1]], ...deferredRefs.map<[string, typeof locator]>(reference => [reference, locator]),
             [readRef, locator], [batchReferences[0], batchLocators[0]],
@@ -437,7 +437,7 @@ describe("Artifact read facts from provider Tool input", () => {
             toolNames: ["panel_read_task_artifact"],
           })
           expect(outputs).toEqual(expect.arrayContaining(deferredRefs.map(deferredValue)))
-          expect(queries.mock.calls).toHaveLength(4)
+          expect(queries.mock.calls).toHaveLength(2)
         })
         let partialReadError: unknown
         try {
