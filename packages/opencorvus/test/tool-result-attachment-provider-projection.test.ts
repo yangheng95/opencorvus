@@ -113,6 +113,35 @@ describe("tool-result attachment provider projection", () => {
     } })
   })
 
+  test("same-name images with identical trimmed pixels keep distinct placements in replay and direct input", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const sessionID = Identifier.ascending("session"), messageID = Identifier.ascending("message")
+      const filename = "design.png", mime = "image/png"
+      const parts = await Promise.all([3, 42].map(async left => {
+        const bytes = await sharp({ create: { width: 20, height: 15, channels: 3, background: "#124d87" } })
+          .extend({ left, right: 60 - left, top: 7, bottom: 8, background: "white" }).png().toBuffer()
+        const { url } = await AttachmentStore.write(Instance.project.id, bytes, mime, filename)
+        return { id: Identifier.ascending("part"), messageID, sessionID, type: "file" as const, url, mime, filename }
+      }))
+      const [history] = await Message.toModelMessages([{ info: {
+        id: messageID, sessionID, role: "user", author: "user", time: { created: Date.now() }, agent: "coding",
+        model: { providerID: openAIModel.providerID, modelID: openAIModel.id },
+      }, parts }], openAIModel)
+      const [direct] = await ProviderTransform.message([{ role: "user", content: parts.map(part => ({
+        type: "file" as const, data: part.url, mediaType: mime, filename,
+      })) }], openAIModel)
+      for (const message of [history, direct]) {
+        expect(message?.content).toMatchObject([
+          { type: "file", filename, mediaType: mime },
+          { type: "text", text: expect.stringContaining("x[3,23) y[7,22) -> 20x15") },
+          { type: "file", filename, mediaType: mime },
+          { type: "text", text: expect.stringContaining("x[42,62) y[7,22) -> 20x15") },
+        ])
+      }
+    } })
+  })
+
   test("keeps ordered healthy pixels and attributes each decode failure to its original file", async () => {
     const make = (background: string) => sharp({ create: { width: 48, height: 36, channels: 3, background } }).png().toBuffer()
     const orange = await make("#db620e"), blue = await make("#2264b9")

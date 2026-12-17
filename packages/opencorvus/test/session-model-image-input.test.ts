@@ -42,6 +42,29 @@ describe("model image input preparation", () => {
   })
 
   test.each([
+    [1, "x[7,47) y[11,31)"],
+    [2, "x[33,73) y[11,31)"],
+    [3, "x[33,73) y[29,49)"],
+    [4, "x[7,47) y[29,49)"],
+    [5, "x[11,31) y[7,47)"],
+    [6, "x[29,49) y[7,47)"],
+    [7, "x[29,49) y[33,73)"],
+    [8, "x[11,31) y[33,73)"],
+  ] as const)("maps a trimmed single image from upright orientation %i to the final encoded dimensions", async (orientation, bounds) => {
+    const bytes = await sharp({ create: { width: 40, height: 20, channels: 3, background: "#124d87" } })
+      .extend({ left: 7, right: 33, top: 11, bottom: 29, background: "white" })
+      .png().withMetadata({ orientation }).toBuffer()
+    const image = await prepareModelImageInput({ mime: "image/png", bytes, source: "frame.png", maxDimension: 20 })
+    const original = orientation < 5 ? "80x60" : "60x80"
+    const sent = orientation < 5 ? "20x10" : "10x20"
+    const encoded = await sharp(image.bytes).metadata()
+    expect(`${encoded.width}x${encoded.height}`).toBe(sent)
+    expect(image.note).toBe(
+      `[model-image-input] Cropped blank margins for frame.png; upright ${original} px; upright bounds (zero-based) -> sent WxH: ${bounds} -> ${sent}`,
+    )
+  })
+
+  test.each([
     [1, [40, 90, 140, 190]],
     [2, [90, 40, 190, 140]],
     [3, [190, 140, 90, 40]],

@@ -804,6 +804,10 @@ orientation as attachment previews, including mirror transforms. Panel order,
 dimensions and pixel limits refer to the upright image. Orientation alone is
 not a crop. Margin trimming treats only pure white as blank and preserves
 thin rules and colored edge bands. Originals retain their exact bytes and metadata.
+When trimming a typed user image or a directly supplied file, the adjacent
+note identifies the upright original dimensions and the zero-based, half-open
+source rectangle represented by the final encoded image. The mapping uses
+the actual dimensions after resizing, as it does for tool results.
 
 For upright, unprofiled 8-bit sRGB inputs in a supported format within the
 single-image pixel budget, preparation can establish the full bounds from

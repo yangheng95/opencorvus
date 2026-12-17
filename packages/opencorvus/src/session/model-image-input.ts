@@ -186,11 +186,6 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
       notes.push(`${regions.length} overlapping panels, ${direction}`)
     }
   } else if (normalized.note) notes.push(normalized.note)
-  if (crop && !allowPanels) {
-    notes.push(
-      `[model-image-input] Cropped blank margins for ${input.source}: original ${crop.originalWidth}x${crop.originalHeight}, model input ${crop.width}x${crop.height}. Original attachment remains unchanged.`,
-    )
-  }
   const parts: PreparedModelImageInput[] = []
   // Process one region at a time so a long document doesn't multiply peak decoder memory.
   for (const region of regions.length ? regions : [undefined]) {
@@ -202,7 +197,7 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
     const resize = resized?.resize
     assertModelImageInputWithinLimits({ mime: normalized.mime, bytes: output, source: input.source, ...limits }, crop)
     const sent = resized?.dimensions ?? dimensions
-    if (allowPanels && (crop || region)) {
+    if (crop || region) {
       const x = (region?.left ?? 0) - (crop?.trimOffsetLeft ?? 0)
       const y = (region?.top ?? 0) - (crop?.trimOffsetTop ?? 0)
       const { width, height } = region ?? dimensions
@@ -222,7 +217,12 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
       ...(resize ? { resize } : {}),
     })
   }
-  if (views.length) notes.push(`upright bounds (zero-based) -> sent WxH: ${views.join(" | ")}`)
+  if (views.length) {
+    const mapping = `upright bounds (zero-based) -> sent WxH: ${views.join(" | ")}`
+    notes.push(crop && !allowPanels
+      ? `[model-image-input] Cropped blank margins for ${input.source}; upright ${crop.originalWidth}x${crop.originalHeight} px; ${mapping}`
+      : mapping)
+  }
   if (notes.length) parts[0]!.note = notes.join(allowPanels ? "; " : "\n")
   return parts
 }
