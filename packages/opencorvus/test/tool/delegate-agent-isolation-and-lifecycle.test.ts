@@ -237,6 +237,7 @@ test("the parent reads an applied worktree revision in the same model step", asy
   const filePath = "review.txt"
   const approved = "Approved by the reviewer."
   let childID = ""
+  let beforeRetry: unknown
   let delivered: unknown
   const stream = startControlledStreamingServer((body, step) => {
     if (step === 1) return { toolCalls: [
@@ -244,11 +245,19 @@ test("the parent reads an applied worktree revision in the same model step", asy
       { id: "call_approve", name: "write", args: { filePath, content: approved } },
     ] }
     if (step === 2) return { text: "Finished the review." }
-    if (step === 3) return { toolCalls: [
-      { id: "call_apply", name: "delegate_agent", args: { action: "apply", session_id: childID } },
-      { id: "call_verify", name: "read", args: { filePath } },
-    ] }
+    if (step === 3) return { toolCalls: [{
+      id: "conflict", name: "delegate_agent", args: { action: "apply", session_id: childID, read_only: true },
+    }] }
     const messages = body.messages as Array<{ role: string; tool_call_id?: string; content?: unknown }>
+    if (step === 4) return {
+      wait: readFile(path.join(directory, filePath), "utf8").then(content => {
+        beforeRetry = { content, feedback: messages.find(message => message.tool_call_id === "conflict")?.content }
+      }),
+      toolCalls: [
+        { id: "call_apply", name: "delegate_agent", args: { action: "apply", session_id: childID } },
+        { id: "call_verify", name: "read", args: { filePath } },
+      ],
+    }
     delivered = messages.find(message => message.role === "tool" && message.tool_call_id === "call_verify")?.content
     return { text: "Reviewed the applied file." }
   })
@@ -273,6 +282,13 @@ test("the parent reads an applied worktree revision in the same model step", asy
       const parts = turns.flatMap(turn => turn.parts).filter(part => part.type === "tool")
       const applied = parts.find(part => part.callID === "call_apply")
       const read = parts.find(part => part.callID === "call_verify")
+      const conflict = "read_only can only be specified when action is 'spawn' or 'resume'"
+      expect(beforeRetry).toEqual({ content: "Draft awaiting review.", feedback: expect.stringContaining(conflict) })
+      expect(parts.find(part => part.callID === "conflict")?.state).toMatchObject({
+        status: "error",
+        input: { action: "apply", session_id: childID, read_only: true },
+        failure: { classification: "tool-input-invalid", message: expect.stringContaining(conflict) },
+      })
       expect(applied?.state).toMatchObject({ status: "completed", output: expect.stringContaining('"applied"') })
       expect(await readFile(path.join(directory, filePath), "utf8")).toBe(approved)
       expect({ saved: read?.state, delivered }).toMatchObject({
@@ -323,6 +339,15 @@ test("a model can correct conflicting wait targets in the same turn and collect 
       await expect(port.submit({ type: "subagent", action: "wait" }))
         .rejects.toMatchObject({ issues: [{ code: "custom", path: ["sessionID"], message: "Specify exactly one of sessionID or sessionIDs for wait" }] })
       await expect(delegate.execute({ action: "list", session_id }, ctx())).rejects.toThrow("session_id cannot be specified for list")
+      await expect(port.submit({ type: "subagent", action: "list", waitMs: 0 }))
+        .rejects.toMatchObject({ issues: [{ code: "custom", path: ["waitMs"], message: "waitMs can only be specified for wait" }] })
+      await expect(delegate.execute({ action: "list", wait_ms: 0 }, ctx())).rejects.toThrow("wait_ms can only be specified for wait")
+      for (const option of [{ instruction: "Check again." }, { background: false }, { model: "local-p1/coder" }]) {
+        await expect(delegate.execute({ action: "wait", session_id, ...option }, ctx()))
+          .rejects.toThrow(`${Object.keys(option)[0]} can only be specified when action is 'spawn' or 'resume'`)
+      }
+      await expect(delegate.execute({ action: "resume", session_id, instruction: "Check again.", fork_context: true }, ctx()))
+        .rejects.toThrow("fork_context can only be specified when action is 'spawn'")
       await expect(delegate.execute({ action: "resume", instruction: "Recheck." }, ctx())).rejects.toThrow("session_id is required")
       const observed = await port.submit({ type: "subagent", action: "wait", sessionIDs: [` ${session_id} `, session_id] })
       expect(observed.detail).toMatchObject({

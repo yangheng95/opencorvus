@@ -74,7 +74,7 @@ const DelegateAgentParameters = z
     read_only: z
       .boolean()
       .optional()
-      .describe("Research only: disable writes and shell. Defaults to false on spawn. Resume preserves earlier restrictions."),
+      .describe("Spawn or resume without writes or shell. Defaults to false on spawn. Resume preserves earlier restrictions."),
     fork_context: z
       .boolean()
       .optional()
@@ -82,24 +82,24 @@ const DelegateAgentParameters = z
     background: z
       .boolean()
       .optional()
-      .describe("Return session_id immediately. Scheduling only, with the same access and workspace."),
+      .describe("Spawn or resume and return session_id immediately. Access and workspace stay the same."),
     wait_ms: z.coerce
       .number()
       .int()
       .min(0)
       .max(MAX_SUBAGENT_WAIT_MS)
       .optional()
-      .describe(`Wait ms (default ${DEFAULT_SUBAGENT_WAIT_MS}, max ${MAX_SUBAGENT_WAIT_MS})`),
+      .describe(`Only for wait, in ms (default ${DEFAULT_SUBAGENT_WAIT_MS}, max ${MAX_SUBAGENT_WAIT_MS})`),
     model: z
       .string()
       .trim()
       .min(1)
       .optional()
-      .describe("Optional `providerID/modelID` override"),
+      .describe("`providerID/modelID` override for spawn or resume"),
     isolation: z
       .enum(["shared", "worktree"])
       .optional()
-      .describe(`Shared workspace by default. ${WORKTREE_CONTEXT}`),
+      .describe(`Spawn only. Shared workspace by default. ${WORKTREE_CONTEXT}`),
     cleanup: z
       .boolean()
       .optional()
@@ -115,22 +115,21 @@ const DelegateAgentParameters = z
         message: `instruction is required when action is '${action}'`,
       })
     }
-    validateSubagentTargets(ctx, action, value.session_id, value.session_ids, ["session_id", "session_ids"])
-    if (value.isolation !== undefined && action !== "spawn") {
-      ctx.addIssue({
-        code: "custom",
-        path: ["isolation"],
-        message: "isolation can only be specified when action is 'spawn'",
-      })
+    validateSubagentTargets(ctx, action, value.session_id, value.session_ids, value.wait_ms, ["session_id", "session_ids", "wait_ms"])
+    function only(fields: (keyof typeof value)[], ...actions: (typeof action)[]) {
+      if (actions.includes(action)) return
+      for (const field of fields) {
+        if (value[field] !== undefined) ctx.addIssue({
+          code: "custom",
+          path: [field],
+          message: `${field} can only be specified when action is '${actions.join("' or '")}'`,
+        })
+      }
     }
-    if (value.cleanup !== undefined && action !== "apply") {
-      ctx.addIssue({
-        code: "custom",
-        path: ["cleanup"],
-        message: "cleanup can only be specified when action is 'apply'",
-      })
-    }
-    if (value.isolation === "worktree" && value.read_only === true) {
+    only(["instruction", "background", "model", "read_only"], "spawn", "resume")
+    only(["isolation", "fork_context"], "spawn")
+    only(["cleanup"], "apply")
+    if (action === "spawn" && value.isolation === "worktree" && value.read_only === true) {
       ctx.addIssue({
         code: "custom",
         path: ["isolation"],
@@ -392,7 +391,7 @@ async function settleManagedSubagentRun(input: {
 
 export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, DelegateAgentMetadata>(DELEGATE_AGENT_TOOL_ID, {
   description:
-    "Manage session-local child agents (`spawn`|`resume`|`wait`|`cancel`|`apply`|`discard`|`list`). Supports `read_only`, `isolation:'worktree'`, `fork_context`, `background`, `model`; `apply` merges isolated worktree edits cleanly, `cancel` keeps worktree, `discard` deletes it.",
+    "Manage session-local child agents. Spawn or resume a child, list status, or wait for results. `apply` merges isolated worktree edits, `cancel` keeps the worktree, and `discard` deletes it.",
   parameters: DelegateAgentParameters,
   async execute(input, ctx) {
     const executionAuthority = Tool.requireExecutionAuthority(ctx)

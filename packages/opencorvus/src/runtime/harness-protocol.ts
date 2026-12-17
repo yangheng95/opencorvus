@@ -36,7 +36,8 @@ export function validateSubagentTargets(
   action: string,
   id: string | undefined,
   ids: string[] | undefined,
-  [single, batch]: [string, string] = ["sessionID", "sessionIDs"],
+  waitMs: number | undefined,
+  [single, batch, duration]: [string, string, string] = ["sessionID", "sessionIDs", "waitMs"],
 ) {
   const invalid = (field: string, message: string) => ctx.addIssue({ code: "custom", path: [field], message })
   if (action === "wait") {
@@ -46,6 +47,7 @@ export function validateSubagentTargets(
     return
   }
   if (ids) invalid(batch, `${batch} can only be specified for wait`)
+  if (waitMs !== undefined) invalid(duration, `${duration} can only be specified for wait`)
   if (action === "spawn" || action === "list") {
     if (id) invalid(single, `${single} cannot be specified for ${action}`)
   } else if (!id) {
@@ -147,7 +149,7 @@ export const HarnessOpSchema = z
       .strict(),
   ])
   .superRefine((op, ctx) => {
-    if (op.type === "subagent") validateSubagentTargets(ctx, op.action, op.sessionID, op.sessionIDs)
+    if (op.type === "subagent") validateSubagentTargets(ctx, op.action, op.sessionID, op.sessionIDs, op.waitMs)
     if (op.type === "user_turn" && !op.text && (!op.parts || op.parts.length === 0)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
