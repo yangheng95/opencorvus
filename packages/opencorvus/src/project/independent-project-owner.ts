@@ -59,15 +59,14 @@ export async function provideInitializedProjectExecution<R>(input: {
   fn: () => R
 }): Promise<Awaited<R>> {
   const { InstanceBootstrap } = await import("./bootstrap")
-  input.signal?.throwIfAborted()
   return await Instance.provide({
     directory: Filesystem.resolve(input.directory),
     signal: input.signal,
-    fn: async () => {
+    fn: () => {
+      // Initialization can outlive admission. Once started, the caller owns
+      // settlement and needs the result even if a stop races its return.
       input.signal?.throwIfAborted()
-      const result = await input.fn()
-      input.signal?.throwIfAborted()
-      return result
+      return input.fn()
     },
     init: InstanceBootstrap,
   })

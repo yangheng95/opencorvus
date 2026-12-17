@@ -211,6 +211,7 @@ describe("delegate_agent", () => {
               (error: Error) => ({ kind: "failed", error }),
             )
           await awaitTaskMessageProtocolBridgeIdle()
+          if (failure.cancelParent) expect("error" in outcome && outcome.error).toBe(parentAbort.signal.reason)
           const terminal = ProtocolStore.latestSessionOccurrenceEvent(
             childID,
             "agent.execution.lifecycle",
