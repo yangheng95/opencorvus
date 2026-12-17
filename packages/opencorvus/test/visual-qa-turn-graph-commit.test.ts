@@ -49,6 +49,11 @@ test("visual QA commits parallel check and dependent coverage as one turn-local 
     check_items: [{ id: "check-layout" }],
     coverage: [{ region: "main", check_ids: ["check-layout"] }],
   })
+  await execute("register_visual_qa_coverage", {
+    ...snapshot.review.coverage[0], region: "secondary", check_ids: ["check-layout", "check-missing"],
+  })
+  expect((await output.snapshotReview()).completenessFindings)
+    .toContain('coverage "secondary#2" references unknown check_ids: check-missing.')
 })
 
 test("review judgment identity follows the exact completed turn when a child Session is reused", async () => {
@@ -61,6 +66,8 @@ test("review judgment identity follows the exact completed turn when a child Ses
       const sessionID = child.id
       const agent = "reviewer"
       const now = Date.now()
+      const missing = "visual QA report has no registered check_items; register each inspected region/problem first."
+      const rejected = "accepted=false was recorded without production_blockers or open critical/major findings."
       const turn = async (created: number, summaries: string[]) => {
         const parent = await Session.updateMessage({
           id: Identifier.ascending("message"), sessionID, role: "user", author: "orchestrator", time: { created },
@@ -86,6 +93,8 @@ test("review judgment identity follows the exact completed turn when a child Ses
           const result = await update.execute!(
             input, { toolCallId: callID, messages: [], context: {} },
           )
+          // Permission recovery compares this exact collector receipt with its committed Tool Part.
+          expect(result).toBe(`RECORDED: reviewer judgment updated (accepted=false). Graph findings: ${missing} Findings: ${missing}; ${rejected}`)
           await Session.updatePart({
             sessionID, messageID, id, type: "tool", tool, callID,
             state: { status: "completed", input, output: String(result), title: tool, metadata: {},
@@ -111,14 +120,16 @@ test("review judgment identity follows the exact completed turn when a child Ses
       const foreign = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Separate task" })
       await expect(persistVisualReview({ ...initial.input, taskID: foreign }))
         .rejects.toThrow(`Producer session ${sessionID} does not belong to Task ${foreign}`)
-      expect(payload(initial.artifactID)).toMatchObject({ judgment_tool: initial.last })
+      expect(payload(initial.artifactID)).toMatchObject({
+        judgment_tool: initial.last, completeness_findings: [missing, rejected],
+      })
       expect(payload(next.artifactID)).toMatchObject({
         review: { accepted: false, summary: "Revised assessment" }, judgment_tool: next.last,
       })
       expect(payload(open.artifactID)).toEqual({
         session_id: sessionID, final_message_id: open.input.finalMessageID, goal_ids: [],
         source_artifact_locators: [], observed_artifact_locators: [], evidence_artifact_locators: [],
-        completeness_findings: open.input.completenessFindings, review: open.input.review,
+        completeness_findings: [missing], review: open.input.review,
       })
     },
   })

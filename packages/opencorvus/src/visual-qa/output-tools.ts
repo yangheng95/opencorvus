@@ -98,7 +98,7 @@ function upsertByID<T extends { id: string }>(items: T[], item: T): "registered"
 }
 
 function unknownVisualCheckIDs(
-  knownCheckIDs: ReadonlySet<string>,
+  knownCheckIDs: ReadonlyMap<string, VisualReview["check_items"][number]>,
   label: string,
   id: string,
   checkIDs: readonly string[],
@@ -106,10 +106,6 @@ function unknownVisualCheckIDs(
   if (checkIDs.length === 0) return [`${label} "${id}" has no check_ids; register a check item and reference it.`]
   const unknown = checkIDs.filter((checkID) => !knownCheckIDs.has(checkID))
   return unknown.length > 0 ? [`${label} "${id}" references unknown check_ids: ${unknown.join(", ")}.`] : []
-}
-
-function unknownCheckIDs(report: VisualReview, label: string, id: string, checkIDs: readonly string[]): string[] {
-  return unknownVisualCheckIDs(new Set(report.check_items.map((item) => item.id)), label, id, checkIDs)
 }
 
 function visualQaEvidenceRefIssues(report: VisualReview): string[] {
@@ -451,7 +447,7 @@ function visualQaCheckGraphIssues(report: VisualReview, context: VisualQaOutputT
       checkIDs: row.check_ids,
     })),
   ]
-  for (const row of checkRows) issues.push(...unknownCheckIDs(report, row.label, row.id, row.checkIDs))
+  for (const row of checkRows) issues.push(...unknownVisualCheckIDs(checkByID, row.label, row.id, row.checkIDs))
   issues.push(...visualQaEvidenceRefIssues(report))
   for (const blocker of report.production_blockers) {
     const linked = blocker.check_ids.map((checkID) => checkByID.get(checkID)).filter((item) => item !== undefined)
@@ -479,12 +475,11 @@ function visualQaCheckGraphIssues(report: VisualReview, context: VisualQaOutputT
 async function summarizeVisualReviewFeedback(
   report: VisualReview,
   context: VisualQaOutputToolContext,
-): Promise<{ blockers: string[]; advisories: string[] }> {
-  const blockers: string[] = [...visualReviewConsistencyFindings(report), ...visualQaCheckGraphIssues(report, context)]
+) {
+  const graphIssues = visualQaCheckGraphIssues(report, context)
+  const blockers = [...visualReviewConsistencyFindings(report), ...graphIssues]
   blockers.push(...(await visualQaToolResultAcceptanceIssues(report, context)))
-  const advisories: string[] = []
-  const openBlocking = visualQaOpenBlockingFindings(report)
-  if (!report.accepted && report.production_blockers.length === 0 && openBlocking.length === 0) {
+  if (report.accepted === false && report.production_blockers.length === 0 && visualQaOpenBlockingFindings(report).length === 0) {
     blockers.push("accepted=false was recorded without production_blockers or open critical/major findings.")
   }
   const referenceParityRequired = context.referenceParityRequired === true
@@ -574,7 +569,7 @@ async function summarizeVisualReviewFeedback(
       )
     }
   }
-  return { blockers, advisories }
+  return { blockers, graphIssues }
 }
 
 function snapshotVisualQaReview(collector: VisualQaCollector): VisualReview {
@@ -659,7 +654,7 @@ export function createVisualQaOutputTools(
   context: VisualQaOutputToolContext = {},
   onMaterialize?: (toolID: string) => void,
 ) {
-  let collector = emptyCollector()
+  const collector = emptyCollector()
   const toolFactories = {
     register_visual_qa_check_item: () => tool({
       description:
@@ -853,13 +848,12 @@ export function createVisualQaOutputTools(
       inputSchema: z.object({ accepted: z.boolean(), summary: z.string().min(1) }).strict(),
       execute: async (judgment) => {
         const report = snapshotVisualQaReview({ ...collector, judgment })
-        const checkGraphIssues = visualQaCheckGraphIssues(report, context)
-        const feedback = await summarizeVisualReviewFeedback(report, context)
+        const { blockers, graphIssues } = await summarizeVisualReviewFeedback(report, context)
         collector.judgment = judgment
-        const blockerText = feedback.blockers.length > 0 ? ` Findings: ${feedback.blockers.join("; ")}` : ""
-        const advisoryText = feedback.advisories.length > 0 ? ` Advisories: ${feedback.advisories.join("; ")}` : ""
-        const graphText = checkGraphIssues.length > 0 ? ` Graph findings: ${checkGraphIssues.join("; ")}` : ""
-        return `RECORDED: reviewer judgment updated (accepted=${judgment.accepted}).${graphText}${blockerText}${advisoryText}`
+        // Permission recovery replays the two categories in the recorded tool receipt.
+        const graphText = graphIssues.length > 0 ? ` Graph findings: ${graphIssues.join("; ")}` : ""
+        const blockerText = blockers.length > 0 ? ` Findings: ${blockers.join("; ")}` : ""
+        return `RECORDED: reviewer judgment updated (accepted=${judgment.accepted}).${graphText}${blockerText}`
       },
     }),
   }
@@ -869,20 +863,8 @@ export function createVisualQaOutputTools(
     getCollector: () => collector,
     async snapshotReview() {
       const review = snapshotVisualQaReview(collector)
-      const feedback = await summarizeVisualReviewFeedback(review, context)
-      return {
-        review,
-        completenessFindings: [
-          ...visualReviewConsistencyFindings(review),
-          ...visualQaCheckGraphIssues(review, context),
-          ...feedback.blockers,
-        ],
-        advisories: feedback.advisories,
-      }
-    },
-    reset() {
-      collector = emptyCollector()
-      return collector
+      const { blockers } = await summarizeVisualReviewFeedback(review, context)
+      return { review, completenessFindings: [...new Set(blockers)] }
     },
   }
 }

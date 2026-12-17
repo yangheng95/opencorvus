@@ -50,7 +50,6 @@ export namespace VisualQaAgent {
     outcome: "observed"
     review: VisualReview
     completenessFindings: string[]
-    advisories: string[]
     sessionID: string
     finalMessageID: string
   }
@@ -130,7 +129,6 @@ export namespace VisualQaAgent {
       outcome: "observed",
       review: snapshot.review,
       completenessFindings: snapshot.completenessFindings,
-      advisories: snapshot.advisories,
       sessionID: out.session.id,
       finalMessageID: out.finalMessage.info.id,
     }

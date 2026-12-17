@@ -2074,3 +2074,15 @@
 - 复核 createVisualQaStageDispatcher 的唯一创建点只传父任务、会话与 signal，实际已从每次 dispatch 显式传 signal。analyze 与 persistReview 均无注入调用，删除分支和重复信号。用精确范围内已完成的工具请求原参数匹配，内容重复时按持久化分片顺序取最后一条，沿用任务工具完成事实。首轮运行 2 项 8 断言通过，类型检查发现旧测试自造签名断言、消息角色未收窄和空数组推断，按实际工具与消息类型整理。
 
 - 第 165 轮验收。后端收集器同轮并发与重开后 3 次评审 2 项 8 断言，真实保存的修订值与三个工具编号一致，无判断的整份产物与空收集器一致，借用上一轮判断和另一个任务分别得到具体来源错误。相邻同助手定位及分页来源 2 项 15 断言，完整性评审目标换版 1 项 4 断言，共 5 项 27 断言。6 文件类型、文档、架构、路由、租约、差异通过，生产净减 43 行。本轮仅测非界面代码，未执行产品页面交互。下一轮追查显式拒绝和未判断混淆及重复边界反馈。
+
+## 第 166 轮　显式拒绝与待判断分离，评审结果按事实汇总一次
+
+### Recall
+
+- 继续按总 Recall，用户要求削减 Harness 执行负担。承接第 165 轮 2d99f2c37 重开数据库观察。全仓搜索 visualReviewConsistencyFindings、visualQaCheckGraphIssues、summarizeVisualReviewFeedback、unknownVisualCheckIDs、accepted=false、advisories、createVisualQaOutputTools、collectorReducerVersion、replayCollectorHistory、createRecoveredDispatchStageToolFactory、deriveDispatchStageOccurrenceBindingsFromPayload。查看 visual-qa 的 schema、acceptance-semantics、output-tools、agent、persist、workbench/board 和验收读端、派发恢复工具工厂、权限重建、目录绑定、8 月 30 日 A2、当前 04-extensions 及收集器、权限延续测试。无委托。
+- 收集器的可选 accepted 只有工具调用时才为布尔值。未记录判断的重开评审缺少字段，面板将其视为待定，汇总却把 !report.accepted 解释成用户记录了拒绝。summarizeVisualReviewFeedback 已汇总一致性、检查图和证据，snapshotReview 又拼接前两种，工具调用也会另算检查图。未决检查同时违反两种约束时存在逐字相同发现。每一条对检查编号的引用还会重建全部编号集合，引用越多开销越大。advisories 只初始化为 []，没有写入者或最终消费者，reset 没有使用点，生产每轮创建新收集器。
+- 对照恢复后发现 stage 工具回放按实际原始输出精确比较，变更现行工具原回执会触发 DispatchStageRecoveryAuthorityError 和旧权限退役。保留已冻结的工具分组和内容，复用一次计算得到的分类，领域结果使用单次汇总并按精确发现去重。拒绝证据只评估明确 false，未决定沿用真实检查、待核实区域和材料反馈，不推断结论。用已有编号 Map 处理每一行，删除空字段、空分支和未使用重置。验证落盘重开与回执、未知引用、缺失和明确判断、恢复及现有范围。无持久化格式、工具版本、授权、发布和界面变动。研究时还发现三个恢复工厂在异步回放完成前就发布变量，可能使失败重试或并行请求拿到半成品。已横查唯一生产入口 projected-permission-runtime 及调用、各适配器和同轮输入边界，下一轮专门复现并验证。
+
+- 旧路径 O3ImfK 三次实际拒绝工具回执均符合已冻结的回放协议，数据库重开后第一份报告的 completeness_findings 多出相同的缺失检查，之前 XpcJy6 已复现未判断也报告拒绝。保留两种工具反馈分类只计算一次，同一发现只写入领域结果一次。
+
+- 第 166 轮通过。重开后待判断仅保留缺项，明确拒绝记录缺项和具体拒绝依据各一次，覆盖行精确指出缺失编号。三次实际工具输出与回放要求一致。后端收集、重开与工具回执 2 项 12 断言，真实工厂与权限恢复 6 项 19 断言，权限版本漂移、项目隔离 2 项 6 断言，共 10 项 37 断言。3 文件类型、文档、架构、路由、租约和差异通过，生产净减 20 行。工具回执仍保留现行分类展示，同一问题可在图和总体分类中各出现一次，落盘只列一次。未变更版本合同或存量授权。
