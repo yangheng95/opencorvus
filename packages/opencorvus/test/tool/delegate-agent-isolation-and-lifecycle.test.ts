@@ -1047,7 +1047,7 @@ test("older live and settled children keep their exact status beyond the recent 
   using review = controlledReview()
   const { provider, request } = review
   await writeProviderConfig(directory, provider.server.port!)
-  const { parentID, running, cancelled, liveTitles } = await Instance.provide({ directory, fn: async () => {
+  const { parentID, running, cancelled, collected, liveTitles } = await Instance.provide({ directory, fn: async () => {
     const { id: parentID } = await Session.create({ kind: "assistant", title: "Audit owner" })
     const model = await Provider.getModel("local-p1", "coder")
     const target = { providerID: model.providerID, modelID: model.id }
@@ -1082,6 +1082,10 @@ test("older live and settled children keep their exact status beyond the recent 
       expect(receipt.subagents.map((run: { sessionID: string; status: string }) => [run.sessionID, run.status]).sort())
         .toEqual([[running, "running"], [cancelled, "running"]].sort())
     }
+    const collected: string = (await record({ instruction: "Review the meal claim.", background: true })).session_id
+    await request(2)
+    await SubagentRuntime.cancelManagedRun({ parentSessionID: parentID, sessionID: collected })
+    const receipt = await record({ action: "wait", session_ids: [` ${collected}`, `${collected} `], wait_ms: 30_000 })
     await Session.persistMessage({
       info: {
         id: messageID, sessionID: parentID, role: "assistant", author: "coding", agent: "coding",
@@ -1104,7 +1108,7 @@ test("older live and settled children keep their exact status beyond the recent 
       sessionID: parentID, agent: "coding", author: "user", model: target,
       parts: [{ type: "text", text: "Check review status." }],
     })
-    const sent = await request(2)
+    const sent = await request(3)
     sent.release()
     await followUp
     const latest = (await Session.messages({ sessionID: parentID })).findLast((m) => m.info.role === "user")!
@@ -1114,6 +1118,9 @@ test("older live and settled children keep their exact status beyond the recent 
     await Session.setTitle({ sessionID: running, title: "Final rail review" })
     activeRequest.release()
     const completed = (await waiting).snapshots[0]!
+    expect(receipt).toMatchObject({
+      kind: "wait_settled", subagents: [{ sessionID: collected, status: "aborted" }],
+    })
     expect(completed).toMatchObject({ status: "completed", handoff: "Receipt reviewed." })
     expect({
       running: active.map((run) => run.sessionID),
@@ -1127,7 +1134,7 @@ test("older live and settled children keep their exact status beyond the recent 
       completed: completed.title, cancelled: stopped.title,
       stored: (await Session.get(running)).title,
     }
-    return { parentID, running, cancelled, liveTitles }
+    return { parentID, running, cancelled, collected, liveTitles }
   } })
   await Instance.disposeAll()
   await Instance.provide({ directory, fn: async () => {
@@ -1139,16 +1146,18 @@ test("older live and settled children keep their exact status beyond the recent 
       restored: ["Final rail review", "Hotel review"],
     })
     const history = await Session.messages({ sessionID: parentID })
-    const lostFrom = (action: "spawn" | "list" | "wait") => {
+    const lostFrom = (action?: "spawn" | "list" | "wait") => {
       const turn = history[1]!
-      const parts = turn.parts.filter((p) => p.type === "tool" && ((p.state.input as { action?: string }).action ?? "spawn") === action)
+      const parts = turn.parts.filter((p) => p.type === "tool" &&
+        (!action || ((p.state.input as { action?: string }).action ?? "spawn") === action))
       const update = SessionRuntimeContext.ephemeralHandlesUpdate({
         messages: [{ ...turn, parts }], liveProcesses: [], liveShells: [],
         resolveSubagents: (ids) => SubagentRuntime.listManagedRuns(parentID, ids),
       })
       return update && JSON.parse(update.snapshot).lostSubagents
     }
-    expect([lostFrom("spawn"), lostFrom("list"), lostFrom("wait")]).toEqual([[cancelled], [cancelled], [cancelled]])
+    expect(lostFrom("spawn")).toEqual([cancelled, collected].sort())
+    expect([lostFrom("list"), lostFrom("wait"), lostFrom()]).toEqual([[cancelled], [cancelled], [cancelled]])
   } })
 }, 120_000)
 

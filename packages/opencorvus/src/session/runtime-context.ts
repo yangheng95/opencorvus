@@ -11,7 +11,6 @@ import { CompactionHandoff } from "./compaction-handoff"
 import { SessionEventLog, type SessionEventRecord } from "./event-log"
 import type { Message } from "./message"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
-import { normalizeToolInput } from "./tool-input-norm"
 import { readSubagentReport } from "./tool-output-authority"
 import { RUNTIME_CONTEXT_UPDATES_METADATA_KEY } from "./tool-result-normalization"
 import { EPHEMERAL_HANDLES_CONTEXT_METADATA_KEY, isHostRuntimeContextPart } from "./runtime-context-part"
@@ -848,17 +847,10 @@ export namespace SessionRuntimeContext {
             else expectedRunningSubagents.delete(meta.childSessionID)
             continue
           }
-          const parsed = normalizeToolInput(part.state.input)
-          if (!parsed.ok) continue
-          const request = parsed.value
-          if (request.action === "wait" && meta.allSettled === true) {
-            const ids = Array.isArray(request.session_ids) ? request.session_ids : [request.session_id]
-            for (const id of ids) if (typeof id === "string") expectedRunningSubagents.delete(id)
-            continue
-          }
-          if (request.action !== "list" && request.action !== "wait") continue
+          // The receipt names the children actually observed after argument
+          // normalization and deduplication, including fully settled waits.
           const receipt = readSubagentReport(part.state.output)
-          if (receipt?.kind !== (request.action === "list" ? "subagent_list" : "wait_pending")) continue
+          if (!receipt || !("subagents" in receipt)) continue
           if (meta.truncated === true && receipt.truncated !== true) continue
           // A retained observation can outlive the launch. Lists are bounded,
           // so only the children named by this receipt change state.
