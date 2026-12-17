@@ -1676,3 +1676,12 @@
 
 - 首版临时输入遗漏必填 total，补齐后 sW2ZJW 原代码复现。msg_g0Ve6eM5o00Uhm1CUWgr 的序号 2、3 对应启动与完成，重开后第二项有 completed_at、24 个词元和 5 个缓存读取，时间线两条均标记 started。沿用计分使用的完成事实，共用助手步骤用量解析；消息与执行控制不动。新测试的开始回复返回消息联合类型，经既有助手结构核对后再完成。
 - packages/opencorvus 进程监督器下 bun test --timeout 90000 test/session/p2-harness-telemetry.test.ts test/sota-harness-alignment.test.ts test/session/completed-failure-write.test.ts -t "completion without a finish reason|cache attribution follows|projects capability_search|projects repeat-call advisory|SessionEventLog.projectTimeline|completed assistant failure evidence"，7 项 36 断言通过，收窄助手类型和复用原用量类型后原组合重跑仍为 7 项 36 断言。重开后先开始再完成，首步 18、输出 4、推理 2，实际流式工具的能力激活及重复调用计分仍正确。生产净减 20 行。两文件类型、文档、架构、路由、租约和差异通过。下一轮检查计分生成多余标签及多次解析的成本。
+
+## 第一百六十二轮 Recall 与计划，2026-12-18 长轨迹计分重复工作
+
+- 续原要求和 6288b2b3d。查 02-data、04-extensions、计分和时间线命令、所有 projectSummary、projectTimeline、evaluateHarnessScorecard、assistantStep、SessionEventLog.list 及输入预载、工具耗时、能力激活与微压缩计数。未委托。纯投影保留原事件，不变更存储、调度、终态、模型及界面。
+- 真正评分只消费摘要和计量，却先分配每个显示条目、工具回指表与格式化文本，再二次解出助手计量且另扫控制事件。标签数随整个历史增长，短测试只看计分输出。使用处理器持久化的真实重试事件和独立投影，检查评分结果、工具和缓存数据；临时在其上记录标记访问次数和重复投影耗时，告知放大方式，移除计时代码。时间仅为观察，不作门槛。
+- 若复现，将已有的统计与标签呈现分开，在同一遍计量更新需要的助手样本，计分中工具与压缩同遍收集。保留预载时跨项目会话筛选、迟到回执、模型切换、首次和后续计算、已完成样本按编号归一以及时间线输出，聚焦重放和现有计分回归。
+
+- RMMIAH 实际处理器写入 30 条事件后回读，14 条助手事件在评分中访问用量 28 次；改后每条一次，带访问计数的完整分数与直接读库结果相同。仅作本机成本观察，同一批 30 条记录数组重复 1024 次作为已载入事件，13 次 evaluateHarnessScorecard 的中位数从 50.13 毫秒至 7.02 毫秒。重复批次重用身份，计时不代表 30720 个独立事件的生产吞吐。计时代码已删除，保留次数与实际输出。
+- 计量路径选择输出时间线条目或已完成样本，合并微压缩与工具遍历，生产净减 3 行。packages/opencorvus 监督器执行 bun test --timeout 90000 test/session/p2-harness-telemetry.test.ts test/sota-harness-alignment.test.ts test/session/session-event-log.test.ts test/sota-wave2-thinking-microcompaction-ast-worktree-lsp-eval.test.ts -t "completion without a finish reason|cache attribution follows|projects capability_search|projects repeat-call advisory|SessionEventLog.projectTimeline|canonical Session writes append|SessionEventLog.evaluateHarnessScorecard"，7 项 78 断言通过。两文件类型、文档、架构、路由、租约和差异通过。复审另发现没有后续提示词用量时，后续命中率会借用首轮，下一轮核对。

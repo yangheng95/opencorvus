@@ -933,6 +933,21 @@ export namespace SessionEventLog {
    * directly from the append-only session event log.
    */
   export function projectTimeline(events: readonly SessionEventRecord[]): SessionEventTimeline {
+    const entries: SessionEventTimelineEntry[] = []
+    return { ...projectMetrics(events, { entries }), entries }
+  }
+
+  interface CompletedAssistantSample {
+    readonly refID: string
+    readonly identity: SessionEventRecord["payload"]
+    readonly promptTokens: number
+    readonly cacheReadTokens: number
+  }
+
+  function projectMetrics(
+    events: readonly SessionEventRecord[],
+    output: { entries: SessionEventTimelineEntry[] } | { samples: Map<string, CompletedAssistantSample> },
+  ) {
     const summary = projectSummary(events)
     let inputTokens = 0
     let outputTokens = 0
@@ -945,27 +960,12 @@ export namespace SessionEventLog {
     let assistantErrorCount = 0
     const toolByPartID = new Map<string, string>()
 
-    const entries: SessionEventTimelineEntry[] = events.map((event) => {
+    for (const event of events) {
       const p = event.payload
-      if (event.kind === "tool_call" && typeof p.tool === "string") {
-        toolByPartID.set(event.ref_id, p.tool)
-      }
-      const tool =
-        typeof p.tool === "string"
-          ? p.tool
-          : event.kind === "tool_result"
-            ? toolByPartID.get(event.ref_id)
-            : undefined
       const finish = typeof p.finish === "string" ? p.finish : undefined
       const outcome = typeof p.outcome === "string" ? p.outcome : undefined
       const durationMs =
         typeof p.duration_ms === "number" && Number.isFinite(p.duration_ms) ? p.duration_ms : undefined
-      const model =
-        typeof p.provider_id === "string" && typeof p.model_id === "string"
-          ? `${p.provider_id}/${p.model_id}`
-          : typeof p.model_id === "string"
-            ? p.model_id
-            : undefined
       const error =
         typeof p.error_name === "string"
           ? p.error_name
@@ -990,6 +990,30 @@ export namespace SessionEventLog {
         if (outcome === "failed" || outcome === "error") toolErrorCount += 1
       }
 
+      if ("samples" in output) {
+        if (step?.completed) {
+          output.samples.set(event.ref_id, {
+            refID: event.ref_id, identity: p, promptTokens: step.prompt, cacheReadTokens: step.read,
+          })
+        }
+        continue
+      }
+
+      if (event.kind === "tool_call" && typeof p.tool === "string") {
+        toolByPartID.set(event.ref_id, p.tool)
+      }
+      const tool =
+        typeof p.tool === "string"
+          ? p.tool
+          : event.kind === "tool_result"
+            ? toolByPartID.get(event.ref_id)
+            : undefined
+      const model =
+        typeof p.provider_id === "string" && typeof p.model_id === "string"
+          ? `${p.provider_id}/${p.model_id}`
+          : typeof p.model_id === "string"
+            ? p.model_id
+            : undefined
       const label = (() => {
         switch (event.kind) {
           case "user_input":
@@ -1011,7 +1035,7 @@ export namespace SessionEventLog {
         }
       })()
 
-      return {
+      output.entries.push({
         seq: event.seq,
         kind: event.kind,
         refID: event.ref_id,
@@ -1024,8 +1048,8 @@ export namespace SessionEventLog {
         ...(model ? { model } : {}),
         ...(step?.total !== undefined ? { totalTokens: step.total, cacheReadTokens: step.read } : {}),
         ...(error ? { error } : {}),
-      }
-    })
+      })
+    }
 
     return {
       summary,
@@ -1040,7 +1064,6 @@ export namespace SessionEventLog {
         toolErrorCount,
         assistantErrorCount,
       },
-      entries,
     }
   }
 
@@ -1056,20 +1079,16 @@ export namespace SessionEventLog {
     preloadedEvents?: readonly SessionEventRecord[],
   ): HarnessBenchmarkScorecard {
     const events = preloadedEvents?.filter((event) => event.session_id === sessionID) ?? list(sessionID)
-    const timeline = projectTimeline(events)
-
-    interface CompletedAssistantSample {
-      readonly refID: string
-      readonly identity: SessionEventRecord["payload"]
-      readonly promptTokens: number
-      readonly cacheReadTokens: number
-    }
     const completedAssistantByRef = new Map<string, CompletedAssistantSample>()
+    const timeline = projectMetrics(events, { samples: completedAssistantByRef })
     const revealAssistantRefIDs = new Set<string>()
     let repeatCallAdvisories = 0
     let repeatCallSoftWarnings = 0
     let repeatCallHardBreaks = 0
     let capabilityToolRevealEvents = 0
+    let microCompactionEvents = 0
+    let microCompactionPartsMasked = 0
+    let microCompactionCharsSaved = 0
 
     for (const event of events) {
       if (event.kind === "tool_result") {
@@ -1093,18 +1112,11 @@ export namespace SessionEventLog {
           // owner can associate a reveal with an assistant step.
           if (typeof p.message_id === "string" && p.message_id) revealAssistantRefIDs.add(p.message_id)
         }
-        continue
+      } else if (event.kind === "session_control" && event.payload.control_kind === ToolContextPruning.CONTROL_KIND) {
+        microCompactionEvents += 1
+        if (typeof event.payload.part_count === "number") microCompactionPartsMasked += event.payload.part_count
+        if (typeof event.payload.chars_saved === "number") microCompactionCharsSaved += event.payload.chars_saved
       }
-      if (event.kind !== "assistant_turn") continue
-      const p = event.payload
-      const step = assistantStep(p)
-      if (!step.completed) continue
-      completedAssistantByRef.set(event.ref_id, {
-        refID: event.ref_id,
-        identity: p,
-        promptTokens: step.prompt,
-        cacheReadTokens: step.read,
-      })
     }
 
     const completedSamples = [...completedAssistantByRef.values()]
@@ -1180,21 +1192,6 @@ export namespace SessionEventLog {
     const toolErrorRatePct = toolCalls > 0 ? Number(((toolErrorCount / toolCalls) * 100).toFixed(2)) : 0
     const ptcScriptCalls = timeline.summary.toolCallCounts["run_script"] ?? 0
     const capabilitySearchCalls = timeline.summary.toolCallCounts["capability_search"] ?? 0
-
-    let microCompactionEvents = 0
-    let microCompactionPartsMasked = 0
-    let microCompactionCharsSaved = 0
-    for (const event of events) {
-      if (event.kind === "session_control" && event.payload.control_kind === ToolContextPruning.CONTROL_KIND) {
-        microCompactionEvents += 1
-        if (typeof event.payload.part_count === "number") {
-          microCompactionPartsMasked += event.payload.part_count
-        }
-        if (typeof event.payload.chars_saved === "number") {
-          microCompactionCharsSaved += event.payload.chars_saved
-        }
-      }
-    }
 
     const findings: string[] = []
     let verdict: HarnessScorecardVerdict = "sota_healthy"

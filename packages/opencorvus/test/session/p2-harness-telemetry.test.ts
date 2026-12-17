@@ -196,6 +196,19 @@ describe("P2 harness observability: repeat-call guard & capability_search cache 
           ])
 
           const scorecard = SessionEventLog.evaluateHarnessScorecard(session.id)
+          let usageReads = 0
+          const measured = events.map((event) => event.kind !== "assistant_turn" ? event : {
+            ...event,
+            payload: {
+              ...event.payload,
+              get tokens() {
+                usageReads++
+                return event.payload.tokens
+              },
+            },
+          })
+          expect(SessionEventLog.evaluateHarnessScorecard(session.id, measured)).toEqual(scorecard)
+          expect(usageReads).toBe(events.filter((event) => event.kind === "assistant_turn").length)
           expect(scorecard.repeatCallAdvisories).toBe(3)
           expect(scorecard.repeatCallSoftWarnings).toBe(0)
           expect(scorecard.repeatCallHardBreaks).toBe(1)
