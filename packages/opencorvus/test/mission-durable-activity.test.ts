@@ -4,7 +4,7 @@ import { readMissionDurableActivity } from "../src/engine/durable-activity"
 import { EngineTaskTable } from "../src/engine/engine.sql"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
 import { Identifier } from "../src/id/id"
-import { ensureMissionSession, MissionExpertSquadSnapshotMismatchError } from "../src/mission/session"
+import { ensureMissionSession, MissionExpertSquadSnapshotMismatchError, requireMissionSession } from "../src/mission/session"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { MessageTable, SessionTable, ToolPartOutcomeTable, ToolPartProgressTable } from "../src/session/session.sql"
@@ -41,6 +41,15 @@ afterAll(async () => {
   await resetMemoryDatabase()
 })
 
+function serveMissionRoutes(directory: string) {
+  const app = new Hono().route("/mission", MissionRoutes())
+  return Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (request) => Instance.provide({ directory, fn: () => app.fetch(request) }),
+  })
+}
+
 describe("Mission durable activity", () => {
   test("archives a fresh Mission draft through the production route without inventing an opened occurrence", async () => {
     await using project = await memoryProject()
@@ -62,8 +71,8 @@ describe("Mission durable activity", () => {
           }),
         )
         expect(draftResponse.status).toBe(200)
-        const draft = (await draftResponse.json()) as { missionID: string; sessionID: string; archived?: number }
-        expect(draft.archived).toBeUndefined()
+        const draft = (await draftResponse.json()) as { missionID: string; sessionID: string }
+        expect((await requireMissionSession(draft.sessionID)).missionID).toBe(draft.missionID)
 
         const archiveUpdates: number[] = []
         const archiveUpdated = Promise.withResolvers<void>()
@@ -72,8 +81,9 @@ describe("Mission durable activity", () => {
           archiveUpdates.push(properties.info.time.updated)
           archiveUpdated.resolve()
         })
-        const archiveResponse = await app
-          .fetch(
+        let archiveResponse: Response
+        try {
+          archiveResponse = await app.fetch(
             new Request(`http://opencorvus.test/mission/${draft.missionID}/archive`, {
               method: "PATCH",
               headers: { "content-type": "application/json", "x-opencorvus-request-id": "archive-fresh-draft" },
@@ -84,12 +94,13 @@ describe("Mission durable activity", () => {
               }),
             }),
           )
-          .then(async (response) => {
-            await withTimeout(archiveUpdated.promise, 5_000, "Mission archive Session update")
-            return response
-          })
-          .finally(unsubscribe)
+          if (!archiveResponse.ok) throw new Error(`Archive returned ${archiveResponse.status}: ${await archiveResponse.text()}`)
+          await withTimeout(archiveUpdated.promise, 5_000, "Mission archive Session update")
+        } finally {
+          unsubscribe()
+        }
         const archived = (await archiveResponse.json()) as { archived?: number }
+        if (typeof archived.archived !== "number") throw new Error("Expected the persisted archive time")
         const lifecycle = Database.use((db) =>
           db
             .select({
@@ -195,10 +206,11 @@ describe("Mission durable activity", () => {
               }),
             },
           )
-          const retentionRequest =
+          const retentionRequest = Promise.resolve(
             retention === "delete"
               ? PersistedProjectContext.provide({ directory: project.path, fn: () => app.fetch(retentionInput) })
-              : app.fetch(retentionInput)
+              : app.fetch(retentionInput),
+          )
           await Promise.race([
             reachedClosed,
             retentionRequest.then(async (response) => {
@@ -658,7 +670,8 @@ describe("Mission durable activity", () => {
             signal: AbortSignal.abort(new Error("injected close interruption")),
           }),
         ).rejects.toThrow("injected close interruption")
-        expect(currentMissionExecutionClosure(mission.id)).toMatchObject({ state: "closing" })
+        const closing = currentMissionExecutionClosure(mission.id)!
+        expect(closing).toMatchObject({ state: "closing" })
 
         const app = new Hono().route("/mission", MissionRoutes())
         app.onError(serverErrorResponse)
@@ -677,7 +690,7 @@ describe("Mission durable activity", () => {
           status: 409,
           body: {
             name: "MissionExecutionClosingError",
-            data: { missionID, sessionID: mission.id },
+            data: { missionID, sessionID: mission.id, operationID: closing.operationID, closureEventID: closing.eventID },
           },
         })
         expect((await Session.get(mission.id)).metadata?.configOverlay).toEqual(initial.metadata?.configOverlay)
@@ -749,10 +762,8 @@ describe("Mission durable activity", () => {
       const sessionID = kind === "root" ? mission.id : (await Session.create({
         kind: "assistant", parentID: mission.id, title: "Mission worker",
       })).id
-      const app = new Hono().route("/mission", MissionRoutes())
-      const client = createOpenCorvusClient({
-        baseUrl: "http://opencorvus.test", directory: project.path, fetch: request => app.fetch(request),
-      })
+      using server = serveMissionRoutes(project.path)
+      const client = createOpenCorvusClient({ baseUrl: server.url.origin, directory: project.path })
       const cursor = async () => (await client.mission.activityCursor({ missionID }, { throwOnError: true })).data
       const user = await Session.updateMessage({
         id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "chat",
@@ -816,7 +827,7 @@ describe("Mission durable activity", () => {
           productPillar: "code",
           heldExpertSquadIDs: ["base"],
         })
-        const taskSession = Session.prepareRootNext({
+        const taskSession = await Session.prepareNext({
           kind: "root",
           directory: Instance.directory,
           parentID: mission.id,
@@ -858,7 +869,7 @@ describe("Mission durable activity", () => {
               .where(eq(SessionTable.id, taskSession.id))
               .run()
             tx.update(EngineTaskTable)
-              .set({ time_created: taskActivityTime, time_updated: taskActivityTime })
+              .set({ time_created: taskActivityTime })
               .where(eq(EngineTaskTable.id, taskID))
               .run()
           }),
@@ -982,12 +993,8 @@ describe("Mission durable activity", () => {
             sameRowSameMillisecondActivity.activity_sha256,
           ]).size,
         ).toBe(3)
-        const app = new Hono().route("/mission", MissionRoutes())
-        const client = createOpenCorvusClient({
-          baseUrl: "http://opencorvus.test",
-          directory: project.path,
-          fetch: (request) => app.fetch(request),
-        })
+        using server = serveMissionRoutes(project.path)
+        const client = createOpenCorvusClient({ baseUrl: server.url.origin, directory: project.path })
         expect((await client.mission.activityCursor({ missionID }, { throwOnError: true })).data).toEqual(
           readMissionDurableActivity({
             projectID: Instance.project.id,
@@ -1004,7 +1011,7 @@ describe("Mission durable activity", () => {
               .where(eq(SessionTable.id, taskSession.id))
               .run()
             tx.update(EngineTaskTable)
-              .set({ time_archived: messageActivityTime + 2_000, time_updated: messageActivityTime + 2_000 })
+              .set({ time_archived: messageActivityTime + 2_000 })
               .where(eq(EngineTaskTable.id, taskID))
               .run()
           }),

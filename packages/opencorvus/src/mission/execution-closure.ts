@@ -743,24 +743,17 @@ export function prepareMissionInboxReopen(input: {
     source: "mission.wake",
     acceptedInput,
     requestFingerprint: operatorAcceptedInputFingerprint(acceptedInput),
-    resumeClosedEventID: closure.eventID,
+    boundary: operatorWakeBoundary(closure, closure.eventID),
   })
 }
 
-function prepareOperatorWakeAdmission(input: MissionOperatorWakeIdentity & {
-  requestFingerprint: string
-  acceptedInput: z.output<typeof MissionOperatorAcceptedInput>
-  commitInputInTransaction?: (db: Database.TxOrDb) => void
-  resumeClosedEventID?: string
-}): MissionOperatorWakeAdmission {
-  const occurrenceIdentityKey = `mission-operator-wake\0${input.sessionID}\0${input.source}\0${input.requestID}\0${input.requestFingerprint}`
-  const requestIdentityKey = operatorRequestIdentityKey(input)
-  const plannedOpenedEventID = Identifier.deterministic("protocol_event", `${occurrenceIdentityKey}\0opened`)
-  const plannedMessageID = Identifier.deterministic("message", `${requestIdentityKey}\0message`)
-  const exactRequest = exactOperatorRequestClosure({ ...input, messageID: plannedMessageID })
+function operatorWakeBoundary(
+  input: { sessionID: string; missionID: string },
+  resumeClosedEventID?: string,
+) {
   const current = currentMissionExecutionClosure(input.sessionID)
-  if (input.resumeClosedEventID && (current?.state !== "closed" ||
-    current.source !== "mission.abort" || current.eventID !== input.resumeClosedEventID)) {
+  if (resumeClosedEventID && (current?.state !== "closed" ||
+    current.source !== "mission.abort" || current.eventID !== resumeClosedEventID)) {
     throw new MissionExecutionWakeNotOpenedError({
       sessionID: input.sessionID,
       missionID: input.missionID,
@@ -769,9 +762,6 @@ function prepareOperatorWakeAdmission(input: MissionOperatorWakeIdentity & {
   }
   if (current && current.missionID !== input.missionID) {
     throw new Error(`Mission execution closure for Session ${input.sessionID} belongs to Mission ${current.missionID}`)
-  }
-  if (exactRequest) {
-    return missionExecutionWakeAdmission(assertExactOperatorRequestOpen(input, exactRequest, current), requestIdentityKey, input)
   }
   if (current?.state === "closing") {
     throw new MissionExecutionClosingError({
@@ -782,8 +772,27 @@ function prepareOperatorWakeAdmission(input: MissionOperatorWakeIdentity & {
       closureEventID: current.eventID,
     })
   }
+  return current
+}
+
+function prepareOperatorWakeAdmission(input: MissionOperatorWakeIdentity & {
+  boundary: ReturnType<typeof operatorWakeBoundary>
+  requestFingerprint: string
+  acceptedInput: z.output<typeof MissionOperatorAcceptedInput>
+  commitInputInTransaction?: (db: Database.TxOrDb) => void
+}): MissionOperatorWakeAdmission {
+  const requestIdentityKey = operatorRequestIdentityKey(input)
+  const plannedMessageID = Identifier.deterministic("message", `${requestIdentityKey}\0message`)
+  const exactRequest = exactOperatorRequestClosure({ ...input, messageID: plannedMessageID })
+  if (exactRequest) {
+    const opened = assertExactOperatorRequestOpen(input, exactRequest, currentMissionExecutionClosure(input.sessionID))
+    return missionExecutionWakeAdmission(opened, requestIdentityKey, input)
+  }
+  const current = input.boundary
   if (current?.state === "opened") return missionExecutionWakeAdmission(current, requestIdentityKey, input)
 
+  const occurrenceIdentityKey = `mission-operator-wake\0${input.sessionID}\0${input.source}\0${input.requestID}\0${input.requestFingerprint}`
+  const plannedOpenedEventID = Identifier.deterministic("protocol_event", `${occurrenceIdentityKey}\0opened`)
   const planned: Extract<MissionExecutionClosure, { state: "opened" }> = {
     missionID: input.missionID,
     sessionID: input.sessionID,
@@ -802,15 +811,7 @@ function prepareOperatorWakeAdmission(input: MissionOperatorWakeIdentity & {
       Database.use((db) => {
         Database.requireActiveTransaction("prepareOperatorWakeAdmission.preflightBundle")
         const before = currentMissionExecutionClosureInTransaction(db, input.sessionID)
-        if (before?.eventID === planned.eventID) {
-          assertMissionExecutionWakeAdmissionInTransaction(db, {
-            sessionID: input.sessionID,
-            missionID: input.missionID,
-            closureEventID: planned.eventID,
-            operationID: planned.operationID,
-          })
-          return admission.preflightBundle(message, parts)
-        }
+        if (before?.eventID === planned.eventID) return admission.preflightBundle(message, parts)
         if (before?.eventID !== baselineEventID || (before && before.state !== "closed")) {
           const winningRequest = exactOperatorRequestClosure({
             sessionID: input.sessionID,
@@ -876,6 +877,9 @@ export async function openMissionExecutionWithWake(input: MissionOperatorWakeIde
   const part = message?.parts.find((part) => part.id === textPartID)
   const userMessage = message?.info.role === "user" && part?.type === "text" ? { info: message.info, text: part.text } : undefined
   if (message && !userMessage) throw new Error(`Mission operator Message ${messageID} has no accepted user text Part`)
+  // Stop can finish during model resolution or attachment materialization.
+  // Only an input submitted after that stop may reopen the Mission.
+  const boundary = message ? undefined : operatorWakeBoundary(input)
   const acceptedInput = MissionOperatorAcceptedInput.parse(
     typeof input.acceptedInput === "function"
       ? await input.acceptedInput(userMessage)
@@ -916,6 +920,7 @@ export async function openMissionExecutionWithWake(input: MissionOperatorWakeIde
   })
   const admission = prepareOperatorWakeAdmission({
     ...input,
+    boundary,
     acceptedInput,
     requestFingerprint,
     commitInputInTransaction: (db) => {

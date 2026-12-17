@@ -155,18 +155,21 @@ describe("Mission operator wake occurrence", () => {
         using _loop = SessionWake.TestHooks.installWakeLoopExecutor(async ({ messageID }) => {
           activated.push(messageID)
         })
-        const wake = (requestID: string, prompt: string) =>
+        const wake = (requestID: string, prompt: string, duringPreparation?: () => Promise<unknown>) =>
           openMissionExecutionWithWake({
             missionID: mission.missionID,
             sessionID: mission.id,
             source: "mission.wake",
             requestID,
-            acceptedInput: {
-              text: prompt,
-              model: null,
-              attachments: [],
-              configPatch: {},
-              context: { surface: "test.operator-wake" },
+            acceptedInput: async () => {
+              await duringPreparation?.()
+              return {
+                text: prompt,
+                model: null,
+                attachments: [],
+                configPatch: {},
+                context: { surface: "test.operator-wake" },
+              }
             },
             wake: (admission) => {
               admissions.push(admission)
@@ -257,7 +260,7 @@ describe("Mission operator wake occurrence", () => {
           }),
         })
 
-        const closed = await closeMissionExecutionOperation({
+        const stopDuringPreparation = () => closeMissionExecutionOperation({
           missionID: mission.missionID,
           sessionID: mission.id,
           source: "mission.abort",
@@ -269,6 +272,11 @@ describe("Mission operator wake occurrence", () => {
           },
           signal: AbortSignal.timeout(20_000),
         })
+        await expect(wake("operator-preparing", "Submitted before Stop", stopDuringPreparation))
+          .rejects.toBeInstanceOf(MissionExecutionWakeClosedError)
+        const closed = currentMissionExecutionClosure(mission.id)!
+        expect((await Session.messages({ sessionID: mission.id })).filter(({ info }) => info.role === "user")
+          .map(({ info }) => info.id)).toEqual([first.messageID, second.messageID])
         const other = await Session.create({ kind: "assistant", title: "Independent prompt" })
         const closedWake = admissions[0]!
         await SessionPromptState.withPromptOwnerCapture(mission.id, () => {}, async () => {
