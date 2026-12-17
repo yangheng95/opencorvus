@@ -27,7 +27,7 @@ export const ConversationHistoryQuery = z.object({
   if (query.before_id !== undefined && query.before_id !== before.id) {
     ctx.addIssue({ code: "custom", path: ["before_id"], message: "Message ID must match before_order_key" })
   }
-  return { before, beforeOrderKey: query.before_order_key, limit: query.limit }
+  return { before, limit: query.limit }
 })
 
 function conversationItemTimestamp(item: any): number {

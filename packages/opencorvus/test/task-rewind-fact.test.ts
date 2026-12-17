@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { ProtocolStore } from "@/protocol/store"
+import { timelineMessageOrderKey, timelineOrderKey } from "@/timeline/order"
 import { conforms, documentFor, request as requestJSON } from "./fixture/openapi"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { clearRewindCursor, rewindTask, taskRewindCursor } from "@/engine/rewind"
@@ -10,6 +12,7 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Session } from "@/session"
+import type { Message } from "@/session/message"
 import { Database, asc, eq } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -125,6 +128,74 @@ describe("Task rewind fact projection", () => {
     const restored = await request("conversation?tail_limit=2")
     const expected = kind === "assistant" ? [...ids.slice(3, 5), ...ids.slice(-2)] : ids.slice(-2)
     expect(messageIDs(restored)).toEqual(expected)
+  }, 120_000)
+
+  test("Task history places late completions by input and errors by Session creation across a rewind", async () => {
+    await using project = await memoryProject("task-history-event-window")
+    const { taskID, sessionID, before, lifecycle, error } = await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Execution window" })
+        const owner = await Session.create({
+          kind: "orchestrator", parentID: requireTask(taskID).session_id!, title: "Agent: orchestrator",
+        })
+        const child = await Session.create({ kind: "assistant", parentID: owner.id, title: "Later member" })
+        const time = owner.time.created
+        const inputs: Message.VisibleInfo[] = []
+        // Session writes advance monotonically. A real timestamp tie spans two Sessions.
+        for (const [session, offset] of [
+          [owner, 0], [owner, 1], [owner, 2], [owner, 3], [owner, 4], [child, 1], [child, 5],
+        ] as const) {
+          inputs.push(await Session.updateMessage({
+            id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "user",
+            time: { created: time + offset }, agent: session === owner ? "orchestrator" : "chat",
+            model: { providerID: "test", modelID: "test" },
+          }))
+        }
+        const error = await ProtocolStore.appendEvent({
+          kind: "event", type: "session.error", aggregate: "task", aggregate_id: taskID, session_id: owner.id,
+          source: "session.bridge", emitted_at: time + 1,
+          order_key: timelineOrderKey({ domain: "session", time, id: owner.id }),
+          payload: { summary: "Execution interrupted" },
+        })
+        expect([inputs[1]!.time.created, inputs[5]!.time.created]).toEqual([time + 1, time + 1])
+        const lifecycle: string[] = []
+        for (const input of inputs) {
+          const event = await ProtocolStore.appendEvent({
+            kind: "event", type: "agent.execution.lifecycle", aggregate: "task", aggregate_id: taskID,
+            source: "session.bridge", session_id: input.sessionID, emitted_at: time + 10,
+            order_key: timelineOrderKey({ domain: "session", time: input.time.created, id: input.id }),
+            payload: { inputMessageID: input.id, status: { type: "terminal", reason: "completed" } },
+          })
+          lifecycle.push(event.id)
+        }
+        return { taskID, sessionID: owner.id, before: inputs[2]!, lifecycle, error }
+      },
+    })
+    await Database.awaitEffectIdle(10_000)
+    await Instance.disposeAll()
+    Database.close()
+    const params = new URLSearchParams({
+      before: String(before.time.created), before_order_key: timelineMessageOrderKey({ info: before }), limit: "3",
+    })
+    const read = async (suffix: string) => {
+      const response = await requestJSON(project.path, "GET", `/task/${taskID}/conversation/${suffix}`)
+      expect(response.status).toBe(200)
+      return response.body.events.map((event: { event_id: string }) => event.event_id)
+    }
+    const history = `history?${params}`
+    const session = `session/${sessionID}`
+    expect(await read(history)).toEqual([error.id, lifecycle[0], lifecycle[1], lifecycle[5]])
+    // Both lifecycle keys follow every message at their millisecond.
+    params.set("limit", "1")
+    expect(await read(`history?${params}`)).toEqual([lifecycle[1], lifecycle[5]])
+    expect(await read(session)).toEqual([error.id, ...lifecycle.slice(0, 5)])
+    const rewind = await requestJSON(project.path, "POST", `/task/${taskID}/rewind`, {
+      anchor: { kind: "message", sessionID, messageID: before.id },
+    })
+    expect(rewind.status).toBe(200)
+    expect(await read(history)).toEqual([error.id])
+    expect(await read(session)).toEqual([error.id])
   }, 120_000)
 
   test("projects rewind and clear from the append-only protocol facts", async () => {

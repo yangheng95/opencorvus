@@ -4,7 +4,7 @@ import { Context } from "@/util/context"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { runOutsideInstanceContext } from "@/project/instance"
-import { SessionTable } from "@/session/session.sql"
+import { MessageTable, SessionTable } from "@/session/session.sql"
 import { ProtocolEventTable } from "./protocol.sql"
 import { ProtocolAggregate, type ProtocolKind } from "./schema"
 import { requireTimelineOrderKeyDomain, timelineOrderKey } from "@/timeline/order"
@@ -506,27 +506,50 @@ export namespace ProtocolStore {
     return event
   }
 
-  export function listTaskEventsAfter(taskID: string, sequence: number, opts?: { until?: number; limit?: number }) {
-    const conditions = [
-      eq(ProtocolEventTable.aggregate_type, "task"),
-      eq(ProtocolEventTable.aggregate_id, taskID),
-      gt(ProtocolEventTable.seq, sequence),
-    ]
-    if (typeof opts?.until === "number") {
-      conditions.push(lte(ProtocolEventTable.seq, opts.until))
-    }
-    return readEventWindow((db) => {
-      const query = db
-        .select()
-        .from(ProtocolEventTable)
-        .where(and(...conditions))
-        .orderBy(asc(ProtocolEventTable.seq), asc(ProtocolEventTable.id))
-      return typeof opts?.limit === "number" ? query.limit(opts.limit).all() : query.all()
+  function taskEventsWhere(taskID: string, conditions: (SQL | undefined)[], limit?: number) {
+    const events = ProtocolEventTable
+    return readEventWindow(db => {
+      const query = db.select().from(events)
+        .where(and(eq(events.aggregate_type, "task"), eq(events.aggregate_id, taskID), ...conditions))
+        .orderBy(asc(events.seq), asc(events.id))
+      return limit === undefined ? query.all() : query.limit(limit).all()
     })
+  }
+
+  export function listTaskEventsAfter(taskID: string, sequence: number, opts?: { until?: number; limit?: number }) {
+    return taskEventsWhere(taskID, [
+      gt(ProtocolEventTable.seq, sequence),
+      opts?.until === undefined ? undefined : lte(ProtocolEventTable.seq, opts.until),
+    ], opts?.limit)
   }
 
   export function listTaskEvents(taskID: string) {
     return listTaskEventsAfter(taskID, 0)
+  }
+
+  export function taskExecutionEvents(
+    taskID: string,
+    scope: { sessionID: string } | { from: number; before: number },
+    rewindCursor: number | null,
+  ) {
+    const events = ProtocolEventTable
+    // At equal time a Session key follows every Message key. Lifecycle events
+    // sit at their input, errors at Session creation. Only rewind uses emission.
+    // Leave missing identities for readEventWindow to diagnose.
+    const selected = "sessionID" in scope ? eq(events.session_id, scope.sessionID) : sql`(
+      case when ${events.type} = 'agent.execution.lifecycle' then
+        (select ${MessageTable.time_created} from ${MessageTable}
+          where ${MessageTable.id} = json_extract(${events.payload}, '$.inputMessageID')
+            and ${MessageTable.session_id} = ${events.session_id})
+      else
+        (select ${SessionTable.time_created} from ${SessionTable} where ${SessionTable.id} = ${events.session_id})
+      end between ${scope.from} and ${scope.before - 1}
+    ) is not false`
+    return taskEventsWhere(taskID, [
+      inArray(events.type, [...sessionExecutionEventTypes]),
+      rewindCursor == null ? undefined : lte(events.emitted_at, rewindCursor),
+      selected,
+    ])
   }
 
   /** A connection can span aggregates with independent sequence spaces.

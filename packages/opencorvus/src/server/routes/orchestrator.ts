@@ -91,7 +91,7 @@ import { BusEvent } from "@/bus/bus-event"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { taskRootDirectory } from "@/engine/task-directory"
-import { compareTimelineOrderKeys, requireTimelineOrderKeyDomain, timelineOrderKey } from "@/timeline/order"
+import { requireTimelineOrderKeyDomain, timelineOrderKey } from "@/timeline/order"
 import { TaskArchiveRequestBody, TaskCancellationRequestBody } from "@opencorvus-ai/transport-protocol"
 import { TaskCancellationProjection } from "@/engine/cancellation-origin"
 import {
@@ -1117,7 +1117,7 @@ export const EngineRoutes = lazy(() =>
           lastLiveSequence,
           liveEpoch,
           transcriptMode: delta ? "delta" : "snapshot",
-          events: delta ? [] : conversationSessionEvents(taskID, sessionID, { rewindCursor }),
+          events: delta ? [] : ProtocolStore.taskExecutionEvents(taskID, { sessionID }, rewindCursor).map(protocolTaskEvent),
           view: projectConversationView({ transcript, ledgerSessions: listTaskConversationAgentSessions(taskID) }),
           history: conversationHistoryBoundary(delta ? null : transcript[0], false, Math.max(1, transcript.length)),
         })
@@ -1160,11 +1160,9 @@ export const EngineRoutes = lazy(() =>
           .sort(conversationTranscriptMessageOrder)
           .map(message => projectPersistedTaskMessage(message, taskID))
         const history = conversationHistoryBoundary(transcript[0], hasMore, query.limit)
-        const events = conversationHistoryEvents(taskID, {
-          beforeOrderKey: query.beforeOrderKey,
-          oldestOrderKey: history.oldestOrderKey,
-          rewindCursor,
-        })
+        const events = history.oldestTimestamp == null ? [] : ProtocolStore.taskExecutionEvents(
+          taskID, { from: history.oldestTimestamp, before: query.before.timeCreated }, rewindCursor,
+        ).map(protocolTaskEvent)
         const agentSessions = listTaskConversationAgentSessions(taskID)
         return c.json({
           transcript: projectConversationTransportTranscript(transcript),
@@ -1994,51 +1992,6 @@ function conversationEventPage(
       sinceTimestamp: input.sinceTimestamp ?? null,
     },
   }
-}
-
-function conversationSessionEvents(
-  taskID: string,
-  sessionID: string,
-  input: {
-    rewindCursor: number | null
-  },
-) {
-  return ProtocolStore.listTaskEvents(taskID)
-    .filter(
-      (event) =>
-        event.sessionID === sessionID &&
-        (event.type === "agent.execution.lifecycle" || event.type === "session.error") &&
-        (input.rewindCursor == null || event.time.emitted <= input.rewindCursor),
-    )
-    .map(protocolTaskEvent)
-}
-
-function conversationHistoryEvents(
-  taskID: string,
-  input: {
-    beforeOrderKey: string
-    oldestOrderKey: string | null
-    rewindCursor: number | null
-  },
-) {
-  if (input.oldestOrderKey == null) return []
-  return ProtocolStore.listTaskEvents(taskID)
-    .filter(
-      (event) =>
-        (event.type === "agent.execution.lifecycle" || event.type === "session.error") &&
-        (input.rewindCursor == null || event.time.emitted <= input.rewindCursor),
-    )
-    .map(protocolTaskEvent)
-    .filter((event) => {
-      const orderKey = event.orderKey
-      if (typeof orderKey !== "string" || orderKey.length === 0) {
-        throw new Error(`conversation history event ${event.event_id} missing orderKey`)
-      }
-      return (
-        compareTimelineOrderKeys(orderKey, input.oldestOrderKey!) >= 0 &&
-        compareTimelineOrderKeys(orderKey, input.beforeOrderKey) < 0
-      )
-    })
 }
 
 export function taskListProtocolEvent(event: ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]) {

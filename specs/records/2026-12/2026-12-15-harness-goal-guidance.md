@@ -1344,3 +1344,16 @@
 - 合并响应后运行 bun test --timeout 180000 ./test/task-rewind-fact.test.ts ./test/inspect-task-live-observation.test.ts ./test/orchestrator-mission-root-message-read.test.ts ./test/task-live-replay-retention.test.ts，13 项 107 断言通过，137.43 秒。两种回退快照各为前五条和空，跨库重开并清除后恢复全部 88 条、83 条，再次续读进入增量。终态退休后接回、移动和删除、活跃推理、跨项目、待处理工具和真实过期重放通过。5 个后端文件类型检查零诊断，37 个路由文件、390 项文档、20 篇架构与范围通过。生产代码净减 60 行。已核对并行使命修复 945e6096a，原关闭与重启扩展路径等 27 项 160 断言通过。
 
 - 改完存储与快照后启动的上述四文件加 compaction-user-chronology 共 43 项 288 断言，332.54 秒通过。覆盖压缩时队列、后续输入、停止前后接回、重开收件、跨项目与同毫秒排序。合并返回对象之后再次跑了上述四文件，两个组有重叠。回退期间每次请求读取截至锚点的完整可见会话；后续跟进事件选择成本。
+
+## 第一百二十八轮 Recall 与方案，任务历史只投影窗口内的执行事件
+
+- 2026-12-18 续总 Recall 与用户的真实执行要求，不做演示，无委托。上轮 964e721d9 已提交，获取远端 5b4b1949b 已含 125 轮，合并后核对全部待推送记录。已重读 03-control、07-panel-reactivity、12 月 5 日 conversation-change-history、125 至 127 轮、跨重连与持久执行身份用例。全仓搜 conversationHistoryEvents、conversationSessionEvents、listTaskEvents、listTaskEventsAfter、readEventWindow、sessionExecutionEventTypes、projectLifecycleEvents、projectSessionErrorEvent、executionIdentities、protocolTaskEvent 和会话时间排序。并行工作在使命与其他模块，检查范围干净。
+- 任务的历史页和子会话快照各自读取并投影全任务协议事件，再分别过滤两种事件、回退时刻、所属会话或时间线窗口。回退时一次轮询也会重复这项开销。生命周期位置绑定原始输入消息的落盘创建时间，错误位置绑定会话创建时间，两者同毫秒均排在消息之后。历史从最旧消息时刻起、到请求边界时刻之前；回退独立按事件实际发出时间截断。不能用发出时间替代这两个位置，不能按消息条数限制事件。任务实时流、主尾页的协议序号推进与全量导出另有契约；普通会话与使命历史按执行输入取状态，保持原有重连、终态和项目隔离。
+- 用真实任务、不同会话和持久生命周期事件复核一页内外的输入、迟到事件、相同时间、空页、重开与回退，用透传观测确认投影读取量。共用协议查询，先限定任务、类型、回退、会话或时间范围，再进入原事务真实身份与错误检查，保留协议顺序；缺失归属仍须交由既有检查报错。删除重复过滤和多余查询返回值。验收覆盖历史与子会话路由、移动、跨项目、使命、协议重放和边界排序，不引入新表、持久辅助状态、角色约束、界面或发布变化。风险为同毫秒事件误选、迟到完成被裁、非法输入被吞、查询计划扫描其他任务。
+
+- 补充用例以真实写入器保存两个会话七条输入、一个错误和七条生命周期，完成发出在原始输入之后且越过翻页时间。重开后四次请求均返回正确事件编号，9 断言通过，但每次进入身份解析的输入都是 5 和 2。历史实际只需 3，子会话只需 5，回退后二者都只剩错误、所需生命周期为 0。协议没有存第二份顺序键，按消息和会话主键取时间来约束查询。现有会话域在同一毫秒位于消息域之后，从而可以对两类位置用同一左闭右开时间范围。
+
+- 修后同一组四次请求依次只进入所需的 3、5、0、0 条输入身份读取，9 个事件顺序及返回断言通过。查询计划先按 protocol_event_aggregate_seq_idx 定位任务，再对命中的事件按 message 或 session 主键取时间，未给未选中事件做完整内容投影。仍需在单一任务内筛选其协议索引，不能将结果表述为固定成本。
+- 去掉临时观测并追加一条消息的同毫秒分页用例，六文件首跑 24 通过 1 失败。原期望两个执行事件，实际一个。查 Session.nextMessageCreatedInTransaction，写入器在同会话内取请求值和前条时间加一的较大值，因此原构造的两条并不同毫秒。改为不同会话由真实写入器各自写入，先验证回传时间，再关闭重开并按公开页读取。旧版数组被推断为 never，给输入和事件编号指定真实类型。新用例单跑 12 断言通过，含迟到完成、同时间边界、按会话筛选及回退两条路由。文档、路由、架构索引及差异通过，重跑原六文件。
+
+- 最终按原命令 bun test --timeout 180000 ./test/task-rewind-fact.test.ts ./test/inspect-task-live-observation.test.ts ./test/orchestrator-mission-root-message-read.test.ts ./test/protocol-scheduler-message-delivery.test.ts ./test/mission-message-origin-projection.test.ts ./test/server/session-event-connection-snapshot.test.ts 重跑 25 项 158 断言，229.27 秒通过。包含两项目、普通与使命断线、关闭重放、委派、同毫秒事件、移动和回退。四文件类型零诊断。复审核对公开前页仍返回原协议顺序。后续检查普通和使命技能正文在读取到真实工具输出时的差异，以及外部同名技能的来源判定。
