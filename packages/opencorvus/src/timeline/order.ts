@@ -119,15 +119,16 @@ export function requireTimelineOrderKeyDomain(
 }
 
 /** Validate the complete canonical key and its entity, including the encoded rank. */
-export function requireTimelineEntityOrderKey(value: unknown, domain: "message" | "part", id: string): string {
-  if (typeof value !== "string") throw new Error(`timeline order ${domain}/${id} key is required`)
+export function requireTimelineEntityOrderKey(value: unknown, domain: "message" | "part", expectedID: string | null) {
+  if (typeof value !== "string") throw new Error(`timeline order ${domain}/${expectedID} key is required`)
   const fields = value.split(":")
-  if (fields.length !== 6 || fields[4] !== domain || fields[5] !== entityID(id) ||
-    value !== timelineOrderKey({domain,id,time:Number(fields[1]),sequence:Number(fields[3])}) ||
-    Number(fields[3]) !== 0) {
+  const id = expectedID === null ? fields[5] : entityID(expectedID)
+  const timeCreated = Number(fields[1])
+  if (fields.length !== 6 || fields[4] !== domain || !id || fields[5] !== id ||
+    value !== timelineOrderKey({ domain, id, time: timeCreated })) {
     throw new Error(`timeline order ${domain}/${id} key is not canonical: ${value}`)
   }
-  return value
+  return { id, timeCreated }
 }
 
 import { compareCanonicalStrings } from "@/util/canonical-digest"

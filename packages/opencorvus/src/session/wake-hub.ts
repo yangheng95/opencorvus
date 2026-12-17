@@ -23,9 +23,7 @@ export type SessionWakeSource =
   | "control_lease_release"
   | "external_db"
 
-export type SessionWakeNotification =
-  | { source: "message_updated"; message: Message.Info }
-  | { source: Exclude<SessionWakeSource, "message_updated"> }
+export type SessionWakeNotification = { source: SessionWakeSource }
 
 /**
  * Single authoritative multi-source wake coordinator for session Standby
@@ -244,7 +242,7 @@ export namespace SessionWakeHub {
       unsubscribers.push(
         Bus.subscribe(Message.Event.Updated, (event) => {
           if (event.properties.info.sessionID === input.sessionID) {
-            input.onWake({ source: "message_updated", message: event.properties.info })
+            input.onWake({ source: "message_updated" })
           }
         }),
       )

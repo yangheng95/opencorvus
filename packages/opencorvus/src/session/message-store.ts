@@ -4,7 +4,7 @@ import { Database, NotFoundError, and, desc, eq, getColumns, inArray, isNull, lt
 import { MessageTable, PartTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { fn } from "@/util/fn"
 import { Bus } from "@/bus"
-import { compareTimelineOrderKeys, timelineMessageOrderKey, timelineOrderKey } from "@/timeline/order"
+import { compareTimelineOrderKeys, requireTimelineEntityOrderKey, timelineMessageOrderKey, timelineOrderKey } from "@/timeline/order"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { Message } from "./message"
 import { VISIBLE_PART_TYPE } from "./part-types"
@@ -456,12 +456,15 @@ export namespace MessageStore {
   }
 
   export function hasUserMessageAfter(sessionID: string, afterOrderKey: string): boolean {
-    const latestUser = latestPosition(sessionID, "user")
-    if (!latestUser) return false
-    const trimmedAfter = String(afterOrderKey || "").trim()
-    if (!trimmedAfter) return true
-    const orderKey = timelineOrderKey({ domain: "message", time: latestUser.timeCreated, id: latestUser.id })
-    return compareTimelineOrderKeys(orderKey, trimmedAfter) > 0
+    const key = afterOrderKey.trim()
+    const after = key ? requireTimelineEntityOrderKey(key, "message", null) : undefined
+    // Use the same binary tie-break as stream(), even for imported message IDs.
+    return Database.use(db => db.select({ id: MessageTable.id }).from(MessageTable)
+      .where(and(
+        eq(MessageTable.session_id, sessionID),
+        after && sql`(${MessageTable.time_created}, ${MessageTable.id}) > (${after.timeCreated}, ${after.id})`,
+        sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+      )).limit(1).get() !== undefined)
   }
 
   export async function earliestInSession(input: { sessionID: string; limit: number }): Promise<Message.WithParts[]> {

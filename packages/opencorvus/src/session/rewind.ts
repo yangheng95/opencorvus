@@ -76,7 +76,7 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
     let end: { snapshot?: string; time: number } | undefined
     for (const part of msg.parts) {
       if (part.type !== "step-start" && part.type !== "step-finish" && part.type !== "patch") continue
-      const time = Number(requireTimelineEntityOrderKey(part.orderKey, "part", part.id).split(":")[1])
+      const { timeCreated: time } = requireTimelineEntityOrderKey(part.orderKey, "part", part.id)
       if (part.type === "step-start") {
         collect(time)
         end = undefined

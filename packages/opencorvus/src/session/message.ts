@@ -1909,7 +1909,8 @@ export namespace Message {
         }
       }
     }
-    return { messages: result, inputHistory }
+    // The input stream is newest first. A checkpoint may move or cover its first row.
+    return { messages: result, inputHistory, newest: sources.values().next().value?.info }
   }
 
   const AssistantErrorSchema = Assistant.shape.error.unwrap()

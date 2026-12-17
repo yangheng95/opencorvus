@@ -92,7 +92,7 @@ import {
   type ProviderToolSource as SurfaceProviderToolSource,
   type TurnToolSurfaceCache,
 } from "@/tool/surface-resolver"
-import { compareTimelineOrderKeys, timelineMessageOrderKey } from "@/timeline/order"
+import { timelineMessageOrderKey } from "@/timeline/order"
 import type { PermissionAuthority } from "@/permission/authority"
 import {
   createPermissionContinuationRunner,
@@ -1667,7 +1667,7 @@ export namespace SessionLoop {
                 touch(sessionID, directory)
                 log.info("loop", { step: currentStep, sessionID })
                 if (abort.aborted) return { kind: "break", result: { type: "stop", finalized: false } }
-                const { messages: durableMessages, inputHistory } = await Message.compactedHistory(MessageStore.stream(sessionID))
+                const { messages: durableMessages, inputHistory, newest } = await Message.compactedHistory(MessageStore.stream(sessionID))
                 const attachedTargets = new Set(attachedReplyTargets(sessionID, directory))
                 const { visible: msgs, deliver } = partitionPendingDelivery(
                   durableMessages, attachedTargets,
@@ -1912,14 +1912,10 @@ export namespace SessionLoop {
                   const target = { sessionID, sourceMessageID: sourceUserMessageID, controlID: compactionControl.id }
                   if (typeof result === "object") {
                     // Deferred input was observed even though it belongs to the next turn.
-                    const observedOrderKey = durableMessages.reduce((latest, message) => {
-                      const key = timelineMessageOrderKey(message)
-                      return compareTimelineOrderKeys(key, latest) > 0 ? key : latest
-                    }, timelineMessageOrderKey({ info: lastUser }))
                     const { waitForWake } = await beginStandby({
                       sessionID,
                       abort,
-                      afterOrderKey: observedOrderKey,
+                      afterOrderKey: timelineMessageOrderKey({ info: newest }),
                       waitingControlID: compactionControl.id,
                       observedRuntimeContract: runRuntimeContractTurn ? currentRuntimeContract : undefined,
                       wakeAt: result.expiresAt,
@@ -2171,28 +2167,17 @@ export namespace SessionLoop {
         "external_db",
       ],
       isReady(notification) {
-        if (
-          notification?.source === "message_updated" &&
-          notification.message.role === "user" &&
-          notification.message.orderKey !== undefined &&
-          compareTimelineOrderKeys(notification.message.orderKey, afterOrderKey) > 0
-        ) {
-          return true
-        }
         if (hasUnobservedRuntimeWake()) return true
         if (notification?.source === "runtime_contract") return false
+        if (MessageStore.hasUserMessageAfter(sessionID, afterOrderKey)) return true
         // Later controls cannot pass the control holding this turn.
         if (waitingControlID !== undefined) {
-          if (
-            SessionControl.get(waitingControlID)?.status !== "pending" ||
+          return SessionControl.get(waitingControlID)?.status !== "pending" ||
             (currentControlLease("session_control", waitingControlID)?.expires_at ?? 0) <= Date.now()
-          ) return true
-        } else if (
-          MessageStore.hasPendingInput(sessionID) ||
+        }
+        return MessageStore.hasPendingInput(sessionID) ||
           SessionInbox.shouldWakeFromStandby(sessionID, abort) ||
           SessionControl.pending(sessionID).some(isActionableSessionControl)
-        ) return true
-        return MessageStore.hasUserMessageAfter(sessionID, afterOrderKey)
       },
     })
   }

@@ -17,6 +17,8 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionLoop } from "@/session/loop"
+import { advancedFailedReplyID } from "@/session/completed-reply"
+import { timelineMessageOrderKey } from "@/timeline/order"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { MessageStore } from "@/session/message-store"
 import { MessageTable } from "@/session/session.sql"
@@ -183,6 +185,50 @@ describe("markPendingDeliveryIfTurnInFlight", () => {
       model: { providerID: "test", modelID: "test" },
     }
   }
+
+  test.each(["earlier", "later"])("retry and wake use stored order for a same-time %s input", async position => {
+    const later = position === "later"
+    await using project = await memoryDirectory()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Recovered turn" })
+      const now = Date.now()
+      const first = await Session.updateMessage({ ...userInfo(sessionID), time: { created: now - 1 } })
+      const [low, high] = ["msg_\uE000", "msg_\u{10000}"]
+      const failed: Message.Assistant = {
+        id: later ? low : high, sessionID, author: "chat", agent: "chat", role: "assistant",
+        parentID: first.id, acceptedInputMessageIDs: [first.id], providerID: "test", modelID: "test",
+        path: { cwd: project.path, root: project.path }, time: { created: now, completed: now + 1 },
+        cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+        finish: "error",
+      }
+      await Session.persistMessage({ info: failed, parts: [] })
+      // Historical imports can retain equal creation times. New appends advance the clock.
+      const { author, agent, model } = userInfo(sessionID)
+      const data = { role: "user" as const, author, agent, model, time: { created: now } }
+      Database.immediateTransaction(db => db.insert(MessageTable).values({
+        id: later ? high : low, session_id: sessionID, time_created: now, time_updated: now, data,
+      }).run())
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const history = await Session.messages({ sessionID })
+      expect(history.map(row => row.info.id)).toEqual([first.id, low, high])
+      const afterOrderKey = timelineMessageOrderKey({ info: failed })
+      expect({
+        newInput: MessageStore.hasUserMessageAfter(sessionID, afterOrderKey),
+        supersededFailure: advancedFailedReplyID(sessionID, first.id),
+      }).toEqual({ newInput: later, supersededFailure: later ? failed.id : undefined })
+      if (later) {
+        const controller = new AbortController()
+        const deadline = setTimeout(() => controller.abort(), 2_000)
+        try {
+          await SessionLoop.TestHooks.waitForUserMessage({ sessionID, afterOrderKey, abort: controller.signal })
+          expect(controller.signal.aborted ? "timeout" : "ready").toBe("ready")
+        } finally {
+          clearTimeout(deadline)
+        }
+      }
+    } })
+  }, 60_000)
 
   test("standby and snapshots agree on local queued inputs across long history and reopen", async () => {
     await using project = await memoryDirectory()
