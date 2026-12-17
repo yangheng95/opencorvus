@@ -20,7 +20,7 @@ import { MessageStore } from "../src/session/message-store"
 import { SessionPrompt } from "../src/session/prompt"
 import { Database } from "../src/storage/db"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
-import { dispatchPostToolFailureHook } from "../src/tool/dispatcher"
+import { dispatchPostToolFailureHook, finalizeStandardToolResult, triggerToolBeforeHook } from "../src/tool/dispatcher"
 import { controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 
 async function trustProjectHooks(projectDir: string) {
@@ -28,9 +28,9 @@ async function trustProjectHooks(projectDir: string) {
 }
 
 afterEach(async () => {
-  await Config.updateGlobalPatch({ trusted_hook_projects: null, hooks: null }).catch(() => undefined)
-  await Instance.disposeAll()
+  // Retire the registrations for disposed fixture directories before global validation.
   await resetMemoryDatabase()
+  await Config.updateGlobalPatch({ trusted_hook_projects: null, hooks: null })
 })
 
 describe("Declarative Lifecycle Hooks (B2)", () => {
@@ -728,6 +728,55 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
       globalThis.fetch = originalFetch
     }
   })
+
+  test.each(["PreToolUse", "PostToolUse", "PostToolUseFailure"] as const)(
+    "%s releases the active HTTP hook on tool cancellation and keeps the winning outcome",
+    async event => {
+      await using project = await memoryProject()
+      const controller = new AbortController()
+      const stop = new DOMException("Stop this tool", "AbortError")
+      const receipt = Promise.withResolvers<{ event: string; ended: string }>()
+      const receiver = Bun.serve({
+        hostname: "127.0.0.1", port: 0,
+        async fetch(request) {
+          const payload = await request.json() as { event: string }
+          const response = new Promise<string>(resolve => {
+            const timer = setTimeout(() => resolve("response"), 2_000)
+            request.signal.addEventListener("abort", () => {
+              clearTimeout(timer)
+              resolve("disconnect")
+            }, { once: true })
+          })
+          controller.abort(stop)
+          receipt.resolve({ event: payload.event, ended: await response })
+          return Response.json({ decision: "block", reason: "Late hook response" })
+        },
+      })
+      try {
+        const hook = { type: "http", url: receiver.url.href, allow_private_network: true, fail_closed: true }
+        await Config.updateGlobalPatch({ hooks: { [event]: [hook] } })
+        await Instance.provide({ directory: project.path, fn: async () => {
+          const input = { tool: "read", sessionID: "ses_hook", callID: "call_hook", args: {}, abortSignal: controller.signal }
+          if (event === "PreToolUse") {
+            await expect(triggerToolBeforeHook(input)).rejects.toBe(stop)
+          } else if (event === "PostToolUse") {
+            const result = await finalizeStandardToolResult({
+              ...input, projectID: Instance.project.id, messageID: "msg_hook",
+              rawResult: { title: "Read", output: "Actual file", metadata: {} },
+            })
+            expect(result.output).toBe("Actual file")
+          } else {
+            const error = new Error("File read failed")
+            expect(await dispatchPostToolFailureHook({ ...input, error })).toBe(error)
+          }
+          expect(await receipt.promise).toEqual({ event, ended: "disconnect" })
+        } })
+      } finally {
+        await receiver.stop(true)
+      }
+    },
+    40_000,
+  )
 
   test("tool hooks receive complete characters at the preview boundary and preserve the full result", async () => {
     await using project = await memoryDirectory()

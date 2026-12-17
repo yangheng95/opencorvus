@@ -269,7 +269,7 @@ async function invokeBridgedTool(
   const parsedArgs = initialized.parameters.parse(args)
   assertAccess(parsedArgs)
   const updated = await triggerToolBeforeHook({
-    tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID, args: parsedArgs,
+    tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID, args: parsedArgs, abortSignal: ctx.abort,
   })
   const effectiveArgs = isDeepStrictEqual(parsedArgs, updated) ? parsedArgs : initialized.parameters.parse(updated)
   if (effectiveArgs !== parsedArgs) assertAccess(effectiveArgs)
@@ -296,7 +296,7 @@ async function invokeBridgedTool(
     )
     await Plugin.trigger(
       "tool.execute.after",
-      { tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID, args: effectiveArgs },
+      { tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID, args: effectiveArgs, abortSignal: ctx.abort },
       executed,
     )
     const paths = binding.source === "builtin" && builtinName === "vision_inspect"

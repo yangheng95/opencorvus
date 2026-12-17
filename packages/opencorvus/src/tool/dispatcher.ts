@@ -44,30 +44,27 @@ function containsInlineBase64DataUrl(value: unknown, seen = new WeakSet<object>(
  * lifecycle callbacks, part stamping, and single-pass inline attachment
  * materialization.
  */
-export async function triggerToolBeforeHook<TArgs = unknown>(input: {
+type ToolHookInput<TArgs = unknown> = {
   tool: string
   sessionID: string
   callID: string
   args: TArgs
-  skip?: boolean
-}): Promise<TArgs> {
+  abortSignal?: AbortSignal
+}
+
+export async function triggerToolBeforeHook<TArgs = unknown>(input: ToolHookInput<TArgs> & { skip?: boolean }): Promise<TArgs> {
+  input.abortSignal?.throwIfAborted()
   if (input.skip) return input.args
   const output = await Plugin.trigger(
     "tool.execute.before",
-    { tool: input.tool, sessionID: input.sessionID, callID: input.callID },
+    { tool: input.tool, sessionID: input.sessionID, callID: input.callID, abortSignal: input.abortSignal },
     { args: cloneToolInputForPersistence(input.args) },
   )
+  input.abortSignal?.throwIfAborted()
   return output.args as TArgs
 }
 
-export async function dispatchPostToolFailureHook(input: {
-  tool: string
-  sessionID: string
-  callID: string
-  args: unknown
-  error: unknown
-  abortSignal?: AbortSignal
-}): Promise<unknown> {
+export async function dispatchPostToolFailureHook(input: ToolHookInput & { error: unknown }): Promise<unknown> {
   if (input.abortSignal?.aborted || isExecutionCancellationError(input.error)) {
     return input.error
   }
@@ -90,6 +87,7 @@ export async function dispatchPostToolFailureHook(input: {
         callID: input.callID,
         args: input.args,
         error: primaryMessage,
+        abortSignal: input.abortSignal,
       },
       output: failureOutput,
     })
@@ -135,13 +133,9 @@ export function stampSessionToolParts<T>(
 
 export async function finalizeStandardToolResult<
   TResult extends { metadata?: unknown; attachments?: unknown; display?: unknown },
->(input: {
+>(input: ToolHookInput & {
   projectID: string
-  sessionID: string
   messageID: string
-  tool: string
-  callID: string
-  args: unknown
   rawResult: TResult
   runAfterHook?: boolean
   preserveUnsetFields?: boolean
@@ -175,7 +169,7 @@ export async function finalizeStandardToolResult<
   if (input.runAfterHook !== false) {
     await Plugin.trigger(
       "tool.execute.after",
-      { tool: input.tool, sessionID: input.sessionID, callID: input.callID, args: input.args },
+      { tool: input.tool, sessionID: input.sessionID, callID: input.callID, args: input.args, abortSignal: input.abortSignal },
       output as never,
     )
     assertToolResultControlPreserved(hostControl, output.metadata)
@@ -187,12 +181,7 @@ export async function finalizeStandardToolResult<
   return output
 }
 
-export async function runWithMcpAppFailureGuard<T>(input: {
-  tool: string
-  sessionID: string
-  callID: string
-  args: unknown
-  abortSignal?: AbortSignal
+export async function runWithMcpAppFailureGuard<T>(input: ToolHookInput & {
   assertExactMcpCurrent?: () => Promise<void>
   mcpAppLifecycle?: McpAppToolLifecycleController
   execute: () => Promise<T>
@@ -222,13 +211,6 @@ export async function runWithMcpAppFailureGuard<T>(input: {
         await input.mcpAppLifecycle.fail(input.callID, mcpInput, error)
       }
     }
-    throw await dispatchPostToolFailureHook({
-      tool: input.tool,
-      sessionID: input.sessionID,
-      callID: input.callID,
-      args: input.args,
-      error,
-      abortSignal: input.abortSignal,
-    })
+    throw await dispatchPostToolFailureHook({ ...input, error })
   }
 }

@@ -724,6 +724,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
   const toolName =
     typeof meta.tool === "string" ? meta.tool : typeof meta.toolName === "string" ? meta.toolName : undefined
   const sessionID = typeof meta.sessionID === "string" ? meta.sessionID : undefined
+  const signal = meta.abortSignal instanceof AbortSignal ? meta.abortSignal : undefined
   const callID =
     typeof meta.callID === "string" ? meta.callID : typeof meta.toolCallID === "string" ? meta.toolCallID : undefined
   const userPromptText = event === "UserPromptSubmit" ? promptPreview(out.parts) : undefined
@@ -732,6 +733,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
   let mergedUpdatedInput: Record<string, unknown> | undefined
 
   for (const { source, entry } of hooks) {
+    if (signal?.aborted) break
     if (TOOL_MATCHED_EVENTS.has(event) && !matchesTool(entry.matcher, toolName)) {
       continue
     }
@@ -848,7 +850,10 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       payload,
       projectDir: input.projectDir,
       sessionID,
+      signal,
     })
+    // A cancelled observation cannot change the outcome already returned by the tool.
+    if (signal?.aborted) break
 
     if (result.timedOut) {
       log.warn("declarative hook timed out", {

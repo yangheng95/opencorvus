@@ -762,8 +762,13 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     return { ctx, metadataSink }
   }
 
-  const prepareInvocation = async <T>(tool: string, callID: string, args: T, skip?: boolean) => {
-    const effectiveArgs = await triggerToolBeforeHook({ tool, sessionID: input.session.id, callID, args, skip })
+  const prepareInvocation = async <T>(
+    tool: string,
+    { toolCallId: callID, abortSignal }: Pick<ToolExecutionOptions<Record<string, unknown>>, "toolCallId" | "abortSignal">,
+    args: T,
+    skip?: boolean,
+  ) => {
+    const effectiveArgs = await triggerToolBeforeHook({ tool, sessionID: input.session.id, callID, args, skip, abortSignal })
     // The request is immutable. Authorization and execution share the hook result.
     const toolPart = await input.processor.ensureToolPart(callID, tool, args)
     return { effectiveArgs, toolPart }
@@ -802,7 +807,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         if (!toolCallID) throw new Error(`${item.id}: registry execution requires a tool call ID.`)
         const integrityOwnedReveal = item.id === CAPABILITY_SEARCH_TOOL_ID
         const prepare = async () => {
-          const { effectiveArgs, toolPart } = await prepareInvocation(item.id, toolCallID, args, integrityOwnedReveal)
+          const { effectiveArgs, toolPart } = await prepareInvocation(item.id, opts, args, integrityOwnedReveal)
           const projectID = Instance.project.id
           const executionSurface = buildExecutionSurface()
           const invocationIdentity = {
@@ -845,6 +850,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               callID: toolCallID,
               args: effectiveArgs,
               rawResult,
+              abortSignal: ctx.abort,
               runAfterHook: !integrityOwnedReveal,
             })
           }, opts.abortSignal)
@@ -1016,7 +1022,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     const mcpTool = {
       ...(item as any),
       async execute(args: any, opts: ToolExecutionOptions<Record<string, unknown>>) {
-        const { effectiveArgs, toolPart } = await prepareInvocation(key, opts.toolCallId, args)
+        const { effectiveArgs, toolPart } = await prepareInvocation(key, opts, args)
         const executionSurface = buildExecutionSurface()
         const invocationIdentity = {
           projectID: Instance.project.id,
@@ -1043,7 +1049,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               const result = await execute(effectiveArgs, opts)
               await Plugin.trigger(
                 "tool.execute.after",
-                { tool: key, sessionID: input.session.id, callID: opts.toolCallId, args: effectiveArgs },
+                { tool: key, sessionID: input.session.id, callID: opts.toolCallId, args: effectiveArgs, abortSignal: opts.abortSignal },
                 result,
               )
               await mcpAppLifecycle?.complete(opts.toolCallId, effectiveArgs, result)
@@ -1095,6 +1101,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
             sessionID: input.session.id,
             callID: bridgedCallID,
             args: rawArgs,
+            abortSignal: abort,
           })
           if (assertExactMcpCurrent) {
             await assertExactMcpCurrent()
@@ -1123,7 +1130,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           )
           await Plugin.trigger(
             "tool.execute.after",
-            { tool: key, sessionID: input.session.id, callID: bridgedCallID, args: effectiveArgs },
+            { tool: key, sessionID: input.session.id, callID: bridgedCallID, args: effectiveArgs, abortSignal: abort },
             result,
           )
           const materialized = await materializeMcpToolResult({
