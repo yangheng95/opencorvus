@@ -933,7 +933,7 @@ process.stdin.on("data", (chunk) => {
       LspManager.queryCodeIntelligence(query),
     ])
     const expectedFailure = {
-      status: "rejected",
+      status: "rejected" as const,
       reason: expect.objectContaining({
         message: expect.stringContaining("No Language Server available for sample.broken."),
       }),
@@ -1050,13 +1050,35 @@ process.stdin.on("data", (chunk) => {
           { action: "document_symbols", filePath: insideFile },
           { ...context, executionAuthority },
         )
-        expect(capped.metadata.truncated).toBe(true)
+        expect(capped.metadata).toMatchObject({ truncated: true, coordinateBase: 1 })
         const [header, head, notice, tail] = capped.output.split("\n\n")
         expect(header).toBe("LSP server: huge\nAction: document_symbols (1-based coordinates)")
         expect(head).toContain('"name": "sym_0_')
         expect(notice).toMatch(/^\.\.\.truncated \(\d+ bytes \/ 2805 lines omitted from \d+ bytes \/ 4805 lines;/)
         expect(tail).toContain('"name": "sym_1199_')
         expect(Buffer.byteLength(`${header}\n\n${head}${tail}`)).toBeLessThanOrEqual(64 * 1024)
+
+        const scope = {
+          ...context, executionAuthority,
+          executionSurface: Tool.executionSurface(["run_script", "code_intel", "read"], []),
+        }
+        const script = await RunScriptTool.init()
+        const aggregated = await script.execute({
+          code: `const result = await tools.code_intel({ action: "document_symbols", filePath: "large.ts" })
+            const rows = JSON.parse(result.output.split("\\n\\n")[1])
+            return [result.metadata.truncated, rows.length, rows[0].name, rows[600].name, rows.at(-1).name]`,
+        }, scope)
+        const names = [0, 600, 1199].map(index => `sym_${index}_${"x".repeat(80)}`)
+        expect(JSON.parse(aggregated.output.slice("Result:\n".length))).toEqual([false, 1200, ...names])
+
+        const direct = await tool.execute({ action: "document_symbols", filePath: insideFile }, scope)
+        expect(direct.output.split("\n\n")[0]).toBe(header!)
+        expect(direct.output).toContain(names[2]!)
+        const metadata: Record<string, unknown> = direct.metadata
+        if (typeof metadata.outputPath !== "string") throw new Error("Expected saved document symbols")
+        const original = await readFile(metadata.outputPath, "utf8")
+        const rows = JSON.parse(original.split("\n\n")[1]!)
+        expect([rows.length, rows[0].name, rows[600].name, rows.at(-1).name]).toEqual([1200, ...names])
       },
     })
 

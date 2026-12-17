@@ -70,6 +70,7 @@ export namespace Tool {
       repeatCallPolicy?: ToolRepeatCallPolicyResolver
       selfCommittedCompletion?: boolean
       previewDirection?: Truncate.Options["direction"]
+      previewMaxBytes?: Truncate.Options["maxBytes"]
       previewSamplePath?: Truncate.Options["samplePath"]
       execute(
         args: z.infer<Parameters>,
@@ -160,6 +161,7 @@ export namespace Tool {
                 sessionID: ctx.sessionID,
                 executionAuthority: ctx.executionAuthority,
                 direction: toolInfo.previewDirection,
+                maxBytes: toolInfo.previewMaxBytes,
                 samplePath: toolInfo.previewSamplePath,
               },
               ctx.executionSurface,

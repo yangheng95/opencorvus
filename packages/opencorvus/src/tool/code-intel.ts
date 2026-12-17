@@ -6,9 +6,6 @@ import { Filesystem } from "@/util/filesystem"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { assertExternalDirectory } from "./external-directory"
 import { Tool } from "./tool"
-import { Truncate } from "./truncation"
-
-const MAX_CODE_INTEL_OUTPUT_BYTES = 64 * 1024
 
 const DIAGNOSTIC_SEVERITY_LABELS: Record<number, "error" | "warning" | "information" | "hint"> = {
   1: "error",
@@ -137,6 +134,8 @@ export const CodeIntelTool = Tool.define("code_intel", {
   description:
     "Query an on-demand Language Server Protocol (LSP) server for go-to-definition, references, hover types, document/workspace symbols, and diagnostics. Diagnostics also check small JavaScript files locally for lexical initialization errors. Local-only results cover just that check. All inputs and returned ranges are 1-based.",
   parameters: CodeIntelParams,
+  previewDirection: "both",
+  previewMaxBytes: 64 * 1024,
   async execute(params, ctx) {
     ctx.abort.throwIfAborted()
     const normalizedPath =
@@ -164,34 +163,17 @@ export const CodeIntelTool = Tool.define("code_intel", {
     const serialized = redactInlinePayloads(JSON.stringify(normalizedResult, null, 2))
     const source = response.serverID ? `LSP server: ${response.serverID}` : "Local JavaScript check only: lexical initialization"
     const header = `${source}\nAction: ${params.action} (1-based coordinates)`
-    const fullText = `${header}\n\n${serialized}`
-    const truncatedResult = ctx.executionAuthority
-      ? await Truncate.output(
-          fullText,
-          {
-            maxBytes: MAX_CODE_INTEL_OUTPUT_BYTES,
-            maxLines: Truncate.MAX_LINES,
-            sessionID: ctx.sessionID,
-            executionAuthority: ctx.executionAuthority,
-          },
-          ctx.executionSurface,
-        )
-      : await Truncate.output(fullText, { maxBytes: MAX_CODE_INTEL_OUTPUT_BYTES, maxLines: Truncate.MAX_LINES })
     const label = resolvedFilePath
       ? path.relative(Instance.worktree, resolvedFilePath).replaceAll("\\", "/")
       : (params.query ?? "workspace")
     return {
       title: `${response.serverID ? "LSP" : "JavaScript"} ${params.action} (${label})`,
-      output: truncatedResult.content,
+      output: `${header}\n\n${serialized}`,
       metadata: {
         ...(response.serverID ? { serverID: response.serverID } : {}),
         ...(response.localChecks ? { localChecks: response.localChecks } : {}),
         action: params.action,
         coordinateBase: 1,
-        truncated: truncatedResult.truncated,
-        ...(truncatedResult.truncated && truncatedResult.outputPath
-          ? { outputPath: truncatedResult.outputPath }
-          : {}),
       },
     }
   },
