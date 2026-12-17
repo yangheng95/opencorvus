@@ -463,12 +463,22 @@ describe("Codex V2 progressive cross-session memory", () => {
           const cited = SessionRolloutMemory.recordPassiveCitations({
             projectID,
             consumerSessionID: consumerSession.id,
-            text: `Continuing from rollout:${sessionB.id} with verified migration state.`,
+            text: `Continuing from rollout:${sessionB.id} and rollout:${sessionB.id}. ` +
+              "Labels rollout:sqlite-v8-migration and rollout:auth-token-refresh.",
           })
-          expect(cited).toEqual([sessionB.id])
-          expect(
-            SessionRolloutMemory.list(projectID).find((item) => item.sessionID === sessionB.id)?.usageCount,
-          ).toBe(2)
+          expect({
+            cited, counts: SessionRolloutMemory.list(projectID).map(item => [item.sessionID, item.usageCount]),
+          }).toEqual({ cited: [sessionB.id], counts: [[sessionB.id, 2], [sessionA.id, 0]] })
+          expect(SessionRolloutMemory.read(projectID, { sessionID: "sqlite-v8-migration" })).toMatchObject({
+            sessionID: sessionB.id, usageCount: 2,
+          })
+          expect(SessionRolloutMemory.recordPassiveCitations({
+            projectID, consumerSessionID: consumerSession.id,
+            text: `rollout:${sessionB.id} rollout:${sessionA.id} rollout:${sessionB.id}`,
+          })).toEqual([sessionB.id, sessionA.id])
+          expect(SessionRolloutMemory.recordPassiveCitations({
+            projectID, consumerSessionID: sessionA.id, text: `rollout:${sessionA.id} rollout:${sessionB.id}`,
+          })).toEqual([sessionB.id])
 
           // Surgical forgetting: removing sessionA rollout produces REMOVED diff and updates MEMORY.MD.
           const removed = SessionRolloutMemory.remove(projectID, sessionA.id)

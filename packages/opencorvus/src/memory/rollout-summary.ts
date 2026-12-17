@@ -796,38 +796,23 @@ export namespace SessionRolloutMemory {
       if (candidate && candidate !== input.consumerSessionID) matches.add(candidate)
     }
     if (matches.size === 0) return []
-    const now = Date.now()
-    return Database.immediateTransaction((db) => {
-      const updated: string[] = []
-      for (const target of matches) {
-        const found = db
-          .select({ sessionID: MemoryRolloutSummaryTable.session_id, usageCount: MemoryRolloutSummaryTable.usage_count })
-          .from(MemoryRolloutSummaryTable)
-          .where(
-            and(
-              eq(MemoryRolloutSummaryTable.project_id, input.projectID),
-              eq(MemoryRolloutSummaryTable.extraction_status, "ready"),
-              or(
-                eq(MemoryRolloutSummaryTable.session_id, target),
-                eq(MemoryRolloutSummaryTable.slug, target),
-              ),
-              sessionNotDeletedSql(MemoryRolloutSummaryTable.session_id),
-            ),
-          )
-          .get()
-        if (!found || found.sessionID === input.consumerSessionID) continue
-        db.update(MemoryRolloutSummaryTable)
-          .set({ usage_count: found.usageCount + 1, last_used_at: now })
-          .where(
-            and(
-              eq(MemoryRolloutSummaryTable.session_id, found.sessionID),
-              eq(MemoryRolloutSummaryTable.project_id, input.projectID),
-            ),
-          )
-          .run()
-        updated.push(found.sessionID)
-      }
-      return updated
+    // Slugs are search labels and may describe several Sessions. Only exact
+    // sibling IDs in the visible reply establish a passive citation.
+    const ids = [...matches]
+    const summary = MemoryRolloutSummaryTable
+    return Database.immediateTransaction(db => {
+      const updated = db.update(summary)
+        .set({ usage_count: sql`${summary.usage_count} + 1`, last_used_at: Date.now() })
+        .where(and(
+          eq(summary.project_id, input.projectID),
+          eq(summary.extraction_status, "ready"),
+          sql`${summary.session_id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
+          sessionNotDeletedSql(summary.session_id),
+        ))
+        .returning({ id: summary.session_id })
+        .all()
+      const recorded = new Set(updated.map(row => row.id))
+      return ids.filter(id => recorded.has(id))
     })
   }
 
