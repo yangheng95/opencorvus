@@ -207,7 +207,14 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
         })
         const otherInput = await narration("Another input occurrence.", differentInput.id)
         const compactor = await narration("Compactor context.", input.id, "compaction")
-        for (const item of [earlier, textOnly, otherInput, compactor]) {
+        const otherActor = await narration("Independent file review.", input.id, "base-developer")
+        const otherTool = await Session.updatePart({
+          id: Identifier.ascending("part"), sessionID: worker.id, messageID: otherActor.message.id,
+          type: "tool", tool: "read", callID: "call_peer_read",
+          state: { status: "completed", input: { filePath: "implementation.md" }, output: "Separate review.",
+            title: "Read implementation", metadata: {}, time: { start: Date.now() - 1, end: Date.now() } },
+        })
+        for (const item of [earlier, textOnly, otherInput, compactor, otherActor]) {
           await Session.updateMessage({
             ...item.message, time: { ...item.message.time, completed: Date.now() }, finish: "tool-calls",
           })
@@ -427,6 +434,21 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
           { source: "session_message", session_id: worker.id, message_id: final.id },
         ])
         expect(quotes?.reports).toMatchObject([{ message_id: final.id, session_id: worker.id, text: { content: body } }])
+        if (mode === "completed") {
+          const stored = await MessageStore.get({ sessionID: worker.id, messageID: otherActor.message.id })
+          expect(stored).toMatchObject({
+            info: { parentID: input.id, agent: "base-developer" },
+            parts: [{ id: otherActor.part.id }, { id: otherTool.id, state: { output: "Separate review." } }],
+          })
+          const digest = JSON.parse(await readAgentMessages(taskID, { sources, mode: "digest" }))
+          expect(digest.digests[0].tool_summary).toMatchObject({ total_calls: 1, completed_calls: 1, tools_used: ["read"] })
+          const peerRead = { message_id: otherActor.message.id, part_id: otherTool.id, field: "output" }
+          await expect(readAgentMessages(taskID, { sources, mode: "reads_only", evidence_reads: [peerRead] }))
+            .rejects.toMatchObject({
+              code: "TASK_EVIDENCE_SOURCE_INVALID",
+              message: `Evidence Part ${otherTool.id} of Message ${otherActor.message.id} is not causal to the selected sources`,
+            })
+        }
         expect(read.causal_part_reference_index.refs.map((part: { part_id: string }) => part.part_id)).toEqual([
           earlier.part.id, earlierTool.id, textOnly.part.id, ...partIDs,
         ])

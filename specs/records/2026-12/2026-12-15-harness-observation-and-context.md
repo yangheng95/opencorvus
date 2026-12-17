@@ -1447,3 +1447,15 @@
 
 - 第 117 轮范围审查可用 git show 37bb5a9f0 -- packages/opencorvus/src/agent/persisted-execution-identity.ts packages/opencorvus/src/engine/describe.ts packages/opencorvus/src/orchestrator/tools.ts packages/opencorvus/src/session/index.ts packages/opencorvus/src/session/message.ts packages/opencorvus/test/read-agent-message-worker-final-authority.test.ts specs/records/2026-12/2026-12-15-harness-observation-and-context.md。并行提交在本轮独立索引提交完成前收录了共享暂存区中的 7 个文件，逐项复核增删 163/123 行，其中 message.ts 只有 1 行类型。已存在的并行提交不改写。
 - 第 118 轮长短报告正常与补充输入两组在生产核查代理至运行器交接处共 2 项 59 断言通过，真实领域结算 5 项 5 断言通过。四文件类型及精简后的用例复查、文档 390 项、架构索引和 37 文件路由清单通过，生产净减 57 行。复审发现 read_agent_message 的可见文本和工具事实按不同的作者范围筛选，后续检查统一归属与核查摘录的脱敏。
+
+## 第 119 轮　报告证据中工具与正文的执行者
+
+### Recall
+
+- 继续修复实际 OpenCorvus。复核 04-extensions 的 worker-transport、task-control-plane、4fe90e895、c186a082d、f2f44d785、read-agent-message、panel、artifact-provenance-facts、task-worker-terminal-facts、completed-reply、工作者与使命读取和预算测试。全仓查 readAgentMessages、projectAgentMessageEvidence、dispatch_origin、causal_part_reference_index、causal_part_message_inventory、acceptsInputMessage 及工具统计。无委托。
+- 正文已经只读同一输入轮次的目标工作者。工具则在消息参与者筛选前直接放行，可能让同一输入下的另一执行者工具进入索引、摘要、分页与定向读取。旧用例中另一执行者只有文本。根会话的派发前证据按物理工具编号及完成边界筛选，不适用工作者限制。相同输入上另一执行者产生工具的现网频率未知，先在隔离任务写入真实工具请求和结果，对照固定角色与实际存储事实。
+- 若复现，以消息身份先确定所属工作者，再统一选正文与工具。核对真实完成、补充输入、错误、中止、协调交接、待处理与无最终消息的原行为。保留 Mission 的派发来源及跨项目限制，确保单独按编号请求错误执行者时得到具体的来源错误。只修改证据读取，不改生命周期、调度、重启、持久化或界面。另行核查按父输入查找材料来源以及核查模型片段的脱敏一致性。
+
+- Yed9s4 用同一会话同一输入的 base-developer 与 base-researcher 各一条真实 read 工具，前者的请求编号与结果经 MessageStore 复读。选中后者时摘要把 1 次计为 2 次，带补充输入的索引还多出 prt_g0Ve29V26001J9j0qcMT。将工作者约束前移到所属消息层，对文本和工具一次生效，根证据继续走原派发前精确编号范围。
+
+- 工作会话及错误编号的定向读取 7 项 130 断言，Mission 子任务报告、根工具 1 项 49 断言，预算、目录、游标及脱敏 5 项 30 断言，共 13 项 209 断言通过。两文件类型、文档、架构索引、路由和范围差异通过。第 117 轮独立提交因并发分支前移而由 Git 正常拒绝，所核对的 7 文件已随 37bb5a9f0 收录。第 118 轮 252ccdf9d 已独立提交，正在执行原推送钩子。

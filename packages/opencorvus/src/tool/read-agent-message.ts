@@ -522,14 +522,14 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
         (candidate, index) =>
           index <= last &&
           candidate.info.role === "assistant" &&
-          (origin || Message.acceptsInputMessage(candidate.info, selection.inputMessageID)),
+          (origin || (candidate.info.agent === info.agent && Message.acceptsInputMessage(candidate.info, selection.inputMessageID))),
       )
       .map((candidate) => ({
         ...candidate,
         parts: candidate.parts.filter((part): part is Message.ToolPart | Message.TextPart =>
           origin
             ? part.type === "tool" && origin.partIDs.has(part.id)
-            : part.type === "tool" || (part.type === "text" && candidate.info.agent === info.agent),
+            : part.type === "tool" || part.type === "text",
         ),
       }))
     for (const candidate of occurrenceMessages) {
