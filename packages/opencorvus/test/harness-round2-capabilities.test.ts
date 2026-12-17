@@ -13,12 +13,10 @@ import type { Message } from "../src/session/message"
 import { SessionRewind } from "../src/session/rewind"
 import { Snapshot } from "../src/snapshot"
 import { snapshotStep } from "./fixture/snapshot-step"
+import { recordSubagentStops } from "./fixture/hooks"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
-afterEach(async () => {
-  await Instance.disposeAll()
-  await resetMemoryDatabase()
-})
+afterEach(resetMemoryDatabase)
 
 describe("Harness Round 2: hardening and feature completeness", () => {
   test("B1 hardening: Sandbox defers to active Execution Capsule instead of double-wrapping", () => {
@@ -38,30 +36,20 @@ describe("Harness Round 2: hardening and feature completeness", () => {
 
   test("B2 hardening: DeclarativeHooks dispatches SubagentStop lifecycle event", async () => {
     await using project = await memoryProject("hooks-subagent-stop")
-    const hooksDir = path.join(project.path, ".opencorvus")
-    await mkdir(hooksDir, { recursive: true })
-    const markerFile = path.join(project.path, "subagent-stop-receipt.txt")
-    await writeFile(
-      path.join(hooksDir, "hooks.json"),
-      JSON.stringify({
-        hooks: {
-          SubagentStop: [
-            {
-              name: "record-subagent-stop",
-              command: `${JSON.stringify(process.execPath)} -e "const fs=require('fs'),p=require('path'); const chunks=[]; process.stdin.on('data',c=>chunks.push(c)); process.stdin.on('end',()=>{ const d=JSON.parse(Buffer.concat(chunks).toString()); fs.writeFileSync(p.join(process.env.OPENCORVUS_PROJECT_DIR,'subagent-stop-receipt.txt'), d.event + ':' + d.session_id); });"`,
-            },
-          ],
-        },
-      }),
-    )
+    const receipts = await recordSubagentStops(project.path)
     await DeclarativeHooks.dispatchPluginLifecycle({
       name: "subagent.stop",
       projectDir: project.path,
       trustedProjects: [project.path],
-      input: { sessionID: "ses_sub_99" },
+      input: {
+        sessionID: "ses_sub_99", taskID: "tsk_42", dispatchID: "dsp_17", target: "reviewer", outcomeKind: "terminal_success",
+      },
       output: {},
     })
-    expect(await readFile(markerFile, "utf8")).toBe("SubagentStop:ses_sub_99")
+    expect(await receipts()).toEqual([{
+      event: "SubagentStop", project_dir: project.path, session_id: "ses_sub_99",
+      task_id: "tsk_42", dispatch_id: "dsp_17", target: "reviewer", outcome_kind: "terminal_success",
+    }])
   })
 
   test("A4: ProviderTransform enables promptCacheKey across openai, opencorvus, and @ai-sdk/azure (including GPT-6.x) unless explicitly disabled", () => {
@@ -297,6 +285,7 @@ describe("Harness Round 2: hardening and feature completeness", () => {
             time: { created: 200 },
             finish: "stop",
           })
+          if (msg2.role !== "assistant") throw new Error("Expected assistant message for the rewind step")
           const step = await snapshotStep(session.id, msg2.id, baseHash)
           expect(step[1].files).toEqual(["notes.txt"])
           for (const part of step) await Session.updatePart(part)

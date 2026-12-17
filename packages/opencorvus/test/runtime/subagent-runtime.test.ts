@@ -20,9 +20,10 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { SessionStatus } from "@/session/status"
 import { timelineOrderKey } from "@/timeline/order"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
-import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { recordSubagentStops, resetHookProjects, trustProjectHooks } from "../fixture/hooks"
+import { memoryDirectory, memoryProject } from "../fixture/memory"
 
-afterEach(resetMemoryDatabase)
+afterEach(resetHookProjects)
 
 describe("SubagentRuntime unified seam", () => {
   test.each(["stop", "content_filter"] as const)("a tool-step correction preserves delegated handoff identity on %s", async finish => {
@@ -399,6 +400,8 @@ describe("SubagentRuntime unified seam", () => {
   test("spawn, resume, and fork return their own persisted inputs and real child replies", async () => {
     await using project = await memoryProject()
     const directory = project.path
+    await trustProjectHooks(directory)
+    const receipts = await recordSubagentStops(directory)
     const model = { providerID: "local-delegation", modelID: "session-prompt-owner-model" }
     const provider = startControlledStreamingProvider({ autoRelease: true })
     try {
@@ -406,7 +409,7 @@ describe("SubagentRuntime unified seam", () => {
       await Instance.provide({ directory, fn: async () => {
         const parent = await Session.createNext({ kind: "assistant", directory, title: "Parent session" })
         const turn = {
-          parentSessionID: parent.id, agent: "coding", model, dispatchStopHook: false,
+          parentSessionID: parent.id, agent: "coding", model,
           fallbackCancellation: {
             actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled",
           },
@@ -440,6 +443,10 @@ describe("SubagentRuntime unified seam", () => {
           permission: CapabilityRules.fromConfig({ edit: "deny", write: "deny", bash: "deny" }),
         })
         const branch = await SubagentRuntime.awaitResult(forked)
+        expect(await receipts()).toEqual([initial, next, branch].map(outcome => ({
+          event: "SubagentStop", project_dir: directory, session_id: outcome.session.id,
+          parent_session_id: parent.id, agent: "coding", final_message_id: outcome.finalMessageID,
+        })))
         const reloaded = await Session.get(branch.session.id)
         expect(reloaded).toMatchObject({ parentID: parent.id, title: "Parent session (fork #1)" })
         expect(CapabilityRules.evaluate("edit", "*", reloaded.permission).action).toBe("deny")

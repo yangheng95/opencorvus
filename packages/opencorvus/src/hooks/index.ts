@@ -721,12 +721,11 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       ? (input.output as Record<string, unknown>)
       : {}
 
-  const toolName =
-    typeof meta.tool === "string" ? meta.tool : typeof meta.toolName === "string" ? meta.toolName : undefined
-  const sessionID = typeof meta.sessionID === "string" ? meta.sessionID : undefined
+  const textField = (value: unknown) => typeof value === "string" ? value : undefined
+  const toolName = textField(meta.tool) ?? textField(meta.toolName)
+  const sessionID = textField(meta.sessionID)
   const signal = meta.abortSignal instanceof AbortSignal ? meta.abortSignal : undefined
-  const callID =
-    typeof meta.callID === "string" ? meta.callID : typeof meta.toolCallID === "string" ? meta.toolCallID : undefined
+  const callID = textField(meta.callID) ?? textField(meta.toolCallID)
   const userPromptText = event === "UserPromptSubmit" ? promptPreview(out.parts) : undefined
 
   const collectedFeedback: string[] = []
@@ -757,6 +756,15 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       ...(userPromptText ? { prompt_preview: userPromptText } : {}),
       ...(event === "PermissionRequest" && typeof meta.summary === "string" ? { summary: meta.summary } : {}),
       ...(event === "Notification" && typeof meta.message === "string" ? { message: meta.message } : {}),
+      ...(event === "SubagentStop" && {
+        parent_session_id: textField(meta.parentSessionID),
+        agent: textField(meta.agent),
+        final_message_id: textField(meta.finalMessageID),
+        task_id: textField(meta.taskID),
+        dispatch_id: textField(meta.dispatchID),
+        target: textField(meta.target),
+        outcome_kind: textField(meta.outcomeKind),
+      }),
       ...(event === "Stop" && typeof out.text === "string"
         ? { text_preview: sliceUtf16(out.text, 0, MAX_OUTPUT_PREVIEW_CHARS) }
         : {}),
