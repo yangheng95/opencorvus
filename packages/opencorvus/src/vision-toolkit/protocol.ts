@@ -7,6 +7,7 @@ export const VISION_TOOLKIT_TOOL_ID_SET = new Set<string>(VISION_TOOLKIT_TOOL_ID
 
 export const MAX_VISION_IMAGE_DIMENSION = 16_384
 export const MAX_VISION_IMAGE_PIXELS = 67_108_864
+export const MAX_VISION_COLORS = 16
 
 export const VisionErrorCodeSchema = z.enum([
   "VISION_INVALID_ARGUMENT",
@@ -57,9 +58,9 @@ export const VisionInspectParamsSchema = z
       .number()
       .int()
       .min(3)
-      .max(16)
+      .max(MAX_VISION_COLORS)
       .optional()
-      .describe("Max dominant palette colors for `inspect` (3..16, default 8)."),
+      .describe(`Max dominant palette colors for \`inspect\` (3..${MAX_VISION_COLORS}, default 8).`),
     gridDivisions: z.coerce
       .number()
       .int()

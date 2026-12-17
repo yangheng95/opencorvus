@@ -13,8 +13,11 @@ import { fileSource } from "@/tool/source"
 import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
 import { normalizedImageInterval } from "@/util/image-region"
+import { LruCache } from "@/util/lru-cache"
 import { decodePNGBuffer, pixelStatistics, type DecodedPNG } from "@/util/pixel-stats"
+import { MAX_PREPARED_IMAGES } from "@/util/prepared-image-cache"
 import {
+  MAX_VISION_COLORS,
   MAX_VISION_IMAGE_DIMENSION,
   MAX_VISION_IMAGE_PIXELS,
   VisionToolkitError,
@@ -108,7 +111,41 @@ function isMissingFileError(error: unknown): boolean {
   return code === "ENOENT" || code === "ENOTDIR"
 }
 
-async function loadRasterImage(ctx: Tool.Context, rawPath: string, output: "rgba" | "png") {
+interface RasterInput {
+  bytes: Buffer
+  displayName: string
+  signal: AbortSignal
+  projectID: string
+  mime: string
+  verifiedSha?: string
+}
+
+function preparePng(input: RasterInput) {
+  return decodeRasterImage(input.bytes, input.displayName, "png", input.signal)
+}
+
+async function measureImage(input: RasterInput) {
+  const { width, height, format, hasAlpha, bytes } = await decodeRasterImage(input.bytes, input.displayName, "rgba", input.signal)
+  const analysis = analyzeDecodedImage({ width, height, data: bytes }, MAX_VISION_COLORS)
+  return { width, height, format, hasAlpha, analysis }
+}
+
+// Only bounded numeric reports are shared. A caller owns its decode error,
+// abort signal and any mutations to the returned tool metadata.
+const inspections = new LruCache<string, Awaited<ReturnType<typeof measureImage>>>(MAX_PREPARED_IMAGES.tool)
+
+async function prepareInspection(input: RasterInput) {
+  const sha = input.verifiedSha ?? AttachmentStore.describe(input.projectID, input.bytes, input.mime).reference.sha
+  const key = JSON.stringify([input.projectID, sha])
+  const cached = inspections.get(key)
+  if (cached) return structuredClone(cached)
+  const report = await measureImage(input)
+  input.signal.throwIfAborted()
+  inspections.set(key, structuredClone(report))
+  return report
+}
+
+async function loadRasterImage<T>(ctx: Tool.Context, rawPath: string, prepare: (input: RasterInput) => Promise<T>) {
   ctx.abort.throwIfAborted()
   const location = resolveAttachmentPath(rawPath)
   const filepath = location?.path ?? (path.isAbsolute(rawPath) ? rawPath : path.resolve(Instance.directory, rawPath))
@@ -150,10 +187,12 @@ async function loadRasterImage(ctx: Tool.Context, rawPath: string, output: "rgba
     AttachmentStore.createContentVerifier(original).finish(rawBytes)
   }
 
-  const image = await decodeRasterImage(rawBytes, displayName, output, ctx.abort)
+  const projectID = Tool.requireExecutionAuthority(ctx).projectID
+  const image = await prepare({
+    bytes: rawBytes, displayName, signal: ctx.abort, projectID, mime: declaredMime, verifiedSha: original?.sha,
+  })
   // Bind the exact input we decoded. The path may already point to the
   // next revision, and neither a grid nor a heatmap is the input image.
-  const projectID = Tool.requireExecutionAuthority(ctx).projectID
   const filename = original ? displayName : path.basename(filepath)
   const source = original && location?.projectID === projectID
     ? { ...original, filename }
@@ -401,17 +440,13 @@ export class VisionToolkitService {
       )
     }
 
-    const primary = await loadRasterImage(ctx, params.filePath, params.action === "inspect" ? "rgba" : "png")
-    const snapshots = [{ index: 0, ...primary.snapshot }]
-    const projectID = Tool.requireExecutionAuthority(ctx).projectID
-
     if (params.action === "inspect") {
-      const maxColors = params.maxColors ?? 8
-      const analysis = analyzeDecodedImage({ width: primary.width, height: primary.height, data: primary.bytes }, maxColors)
+      const primary = await loadRasterImage(ctx, params.filePath, prepareInspection)
+      const { analysis } = primary
       const payload = {
         action: "inspect" as const,
         file: primary.displayName,
-        snapshots,
+        snapshots: [{ index: 0, ...primary.snapshot }],
         width: primary.width,
         height: primary.height,
         aspectRatio: Number((primary.width / primary.height).toFixed(4)),
@@ -423,7 +458,7 @@ export class VisionToolkitService {
         uniqueColorBuckets: analysis.uniqueColorBuckets,
         background: analysis.background,
         contentBounds: analysis.contentBounds,
-        palette: analysis.palette,
+        palette: analysis.palette.slice(0, params.maxColors ?? 8),
       }
       return {
         title: `Inspect image ${primary.displayName} (${primary.width}x${primary.height})`,
@@ -433,6 +468,9 @@ export class VisionToolkitService {
       }
     }
 
+    const primary = await loadRasterImage(ctx, params.filePath, preparePng)
+    const snapshots = [{ index: 0, ...primary.snapshot }]
+    const projectID = Tool.requireExecutionAuthority(ctx).projectID
     if (params.action === "grid") {
       const divisions = params.gridDivisions ?? 10
       const svg = buildCoordinateGridSvg(primary.width, primary.height, divisions)
@@ -467,7 +505,7 @@ export class VisionToolkitService {
       }
     }
 
-    const candidate = await loadRasterImage(ctx, params.comparePath!, "png")
+    const candidate = await loadRasterImage(ctx, params.comparePath!, preparePng)
     snapshots.push({ index: 1, ...candidate.snapshot })
     const threshold = params.threshold ?? 0.1
     const report = await evaluateVisual({

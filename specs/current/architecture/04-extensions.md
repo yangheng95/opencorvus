@@ -866,6 +866,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   filePath 为 0，diff 的 comparePath 为 1。工作区原件按解码时实际读取的字节
   发布，已有本项目引用通过校验后沿用。后续读取和写入可直接使用 source.url。
   原件引用与网格、热力图等返回媒体分别编号。压缩账本按实际检查路径记录读取。
+  inspect 可按项目及已读内容身份复用完成的分析，采用工具图片的条目上限，
+  每份最多保存 16 个色组及数值结果。每次重新读取原件并执行对应的校验或发布，
+  返回本次名称、路径、原件和请求的色组数。调用方各自持有返回对象与取消信号。
   Office 文件
   按同一 profile.inputBytes 在 stat 和实际读取后检查大小，再经唯一 AttachmentStore 保存精确字节，
   返回 profile/规范 source 引用及既有 binary 读取事实；来源仍绑定真实本地路径。

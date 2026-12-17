@@ -105,6 +105,46 @@ afterEach(async () => {
 })
 
 describe("builtin:vision-toolkit and flagship built-in skills", () => {
+  test("repeated inspections bind the requested palette, current bytes and each caller's own labels", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const ctx = await createSessionToolContext()
+      const tool = await VisionInspectTool.init()
+      const inspect = (filePath: string, maxColors: number) => tool.execute({ action: "inspect", filePath, maxColors }, ctx)
+      const original = await createSyntheticPng({
+        width: 30, height: 24, background: [255, 255, 255, 255],
+        rects: [1, 2, 3, 4].map(n => ({ x: 2 * n, y: 3, width: 1, height: n, rgba: [32 * n, 0, 0, 255] })),
+      })
+      const replacement = await createSyntheticPng({ width: 16, height: 20, background: [0, 0, 0, 255], rects: [] })
+      const target = path.join(project.path, "original.png")
+      await fs.writeFile(target, original)
+      await fs.writeFile(path.join(project.path, "copy.png"), original)
+      const first = await inspect("original.png", 3)
+      const receipt = JSON.parse(first.output)
+      expect(receipt.palette).toHaveLength(3)
+      const url = receipt.snapshots[0].source.url
+      // A tool consumer can edit its own metadata after delivery.
+      Object.assign(first.metadata.background as object, { hex: "#112233" })
+      const copy = await inspect("copy.png", 16)
+      expect(copy.metadata).toMatchObject({
+        file: "copy.png", background: { hex: "#FFFFFF" },
+        snapshots: [{ index: 0, filePath: "copy.png", source: { filename: "copy.png", url } }],
+      })
+      expect(copy.metadata.palette).toHaveLength(5)
+      await fs.writeFile(target, replacement)
+      expect((await inspect("original.png", 3)).metadata).toMatchObject({ width: 16, height: 20, background: { hex: "#000000" } })
+      await fs.writeFile(target, original)
+      expect((await inspect("original.png", 3)).output).toEqual(first.output)
+      const location = AttachmentStore.nameFromUrl(url)!
+      const changed = Buffer.from(original)
+      changed[0] = 0
+      await fs.writeFile(AttachmentStore.resolveAbsolute(Instance.project.id, location.name)!, changed)
+      await expect(inspect(url, 3)).rejects.toThrow("attachment blob digest does not match canonical metadata")
+      expect((await inspect("original.png", 3)).output).toEqual(first.output)
+      expect((await inspect(url, 3)).metadata).toMatchObject({ width: 30, height: 24, background: { hex: "#FFFFFF" } })
+    } })
+  }, 60_000)
+
   test("inspection identifies broken headers and pixel streams and still reads the next oriented grayscale image", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
