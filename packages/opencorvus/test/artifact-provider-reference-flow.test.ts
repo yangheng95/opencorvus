@@ -162,7 +162,12 @@ for (const deliveries of [["materialized_file"], ["materialized_file", "material
           expect(EngineArtifactEnvelopeSchema.parse(row?.payload)).toMatchObject({ payload: { status: "complete" },
             source_artifact_locators: [locator], observed_artifact_locators: [locator] })
         } else {
+          using queries = spyOn(Database.use(db => db), "select")
           const result = JSON.parse((await execution()).output)
+          const evidence = queries.mock.calls.filter(([fields]) =>
+            fields && "outcome" in fields && fields.outcome === ToolPartOutcomeTable.data,
+          )
+          expect(evidence).toHaveLength(1)
           const row = Database.use((db) => db.select({ payload: EngineArtifactTable.payload }).from(EngineArtifactTable)
             .where(eq(EngineArtifactTable.id, result.locator.artifact_id)).get())
           expect(EngineArtifactEnvelopeSchema.parse(row?.payload)).toMatchObject({ payload: { status: "complete" },

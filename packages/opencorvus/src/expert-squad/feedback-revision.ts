@@ -10,14 +10,12 @@ import {
   EngineArtifactEnvelopeSchema,
   EvolutionArtifactSchemas,
   ArtifactReadReferenceSchema,
-  artifactReadLocatorKey,
   type ArtifactReadLocator,
   type EngineArtifactLocator,
 } from "@opencorvus-ai/plugin"
 import {
   ArtifactReferenceResolutionError,
-  completeArtifactReadsBeforePublication,
-  resolveArtifactReadReferenceBeforeSelection,
+  publicationEvidence,
 } from "@/agent/artifact-read-facts"
 import { exactEngineArtifactLocator } from "@/artifact-catalog"
 import { insertEngineArtifact } from "@/engine/artifact"
@@ -170,15 +168,13 @@ export async function reviseInstalledExpertSquadFromFeedback(input: {
   const target = parseFeedbackRevisionTarget(request.target_squad_id)
   const id = target.id
   const evidenceScope = input.evidenceScope && { sessionID: input.sessionID, ...input.evidenceScope }
-  const sourceByLocator = new Map<string, ArtifactReadLocator>()
-  for (const reference of request.source_read_refs) {
-    if (!evidenceScope)
-      throw new ArtifactReferenceResolutionError(reference, "Feedback revision requires persisted invocation identity for evidence reads")
-    const locator = resolveArtifactReadReferenceBeforeSelection({ ...evidenceScope, reference })
-    sourceByLocator.set(artifactReadLocatorKey(locator), locator)
+  if (!evidenceScope && request.source_read_refs.length) {
+    throw new ArtifactReferenceResolutionError(request.source_read_refs[0]!,
+      "Feedback revision requires persisted invocation identity for evidence reads")
   }
-  const sourceArtifactLocators = [...sourceByLocator.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, value]) => value)
-  const observedArtifactLocators = evidenceScope ? completeArtifactReadsBeforePublication(evidenceScope) : []
+  const { sourceArtifactLocators, observedArtifactLocators } = evidenceScope
+    ? publicationEvidence({ ...evidenceScope, references: request.source_read_refs })
+    : { sourceArtifactLocators: [], observedArtifactLocators: [] }
 
   const installed = await installedProjectPackage(target)
   const parentSnapshot = await ExpertSquadRegistry.loadPackageRevisionSnapshot(installed.packageDigest)

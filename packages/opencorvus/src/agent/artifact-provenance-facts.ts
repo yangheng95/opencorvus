@@ -238,29 +238,6 @@ export function completedToolOutputValuesBeforeActionInTransaction(
   return completedToolOutputsBeforeActionInTransaction(db, input).flatMap(artifactResultValues)
 }
 
-export function artifactReadReferenceLocatorsBeforeActionInTransaction(
-  db: Database.TxOrDb,
-  input: { sessionID: string; assistantMessageID: string; toolPartID: string },
-): Map<string, ArtifactReadLocator> {
-  const found = new Map<string, ArtifactReadLocator>()
-  for (const value of completedToolOutputValuesBeforeActionInTransaction(db, {
-    ...input,
-    toolNames: ["artifact_read"],
-  })) {
-    const parsed = ArtifactReadReferenceChunkSchema.safeParse(value)
-    if (!parsed.success) continue
-    const prior = found.get(parsed.data.artifact_read_ref)
-    if (prior && artifactReadLocatorKey(prior) !== artifactReadLocatorKey(parsed.data.locator)) {
-      throw new ArtifactReferenceAmbiguityError(
-        parsed.data.artifact_read_ref,
-        "Persisted Artifact read reference is ambiguous",
-      )
-    }
-    found.set(parsed.data.artifact_read_ref, parsed.data.locator)
-  }
-  return found
-}
-
 type ReadAtom = {
   request: z.infer<typeof ArtifactReadReferenceInputSchema>
   chunk: z.infer<typeof ArtifactReadReferenceChunkSchema>
@@ -488,18 +465,14 @@ function selectedArtifactFactsForSessionInTransaction(
     }
     const key = artifactReadLocatorKey(canonical.locator)
     const selectionScope = assistantActionFactScopeInTransaction(db, sessionID, row.messageID, row.id)
-    const completedBeforeSelection = completeArtifactReadLocatorsForSessionInTransaction(db, sessionID, selectionScope)
-    if (!completedBeforeSelection.some((locator) => artifactReadLocatorKey(locator) === key)) {
+    const reads = workerReadFacts(db, sessionID, selectionScope)
+    if (!reads.complete.has(key)) {
       throw new Error(
         `Completed artifact_select tool part ${row.id} selected a locator that was not completely read in the same Turn.`,
       )
     }
     if (readReference) {
-      const prior = artifactReadReferenceLocatorsBeforeActionInTransaction(db, {
-        sessionID,
-        assistantMessageID: row.messageID,
-        toolPartID: row.id,
-      }).get(readReference)
+      const prior = reads.byReference.get(readReference)
       if (!prior || artifactReadLocatorKey(prior) !== key) {
         throw new Error(`Completed artifact_select tool part ${row.id} does not reference its canonical prior read.`)
       }
@@ -521,30 +494,49 @@ function selectedArtifactFactsForSessionInTransaction(
   )
 }
 
-export function completeArtifactReadsBeforePublicationInTransaction(
-  db: Database.TxOrDb,
-  input: { sessionID: string; assistantMessageID: string; toolPartID: string },
-): ArtifactReadLocator[] {
-  const scope = assistantActionFactScopeInTransaction(db, input.sessionID, input.assistantMessageID, input.toolPartID)
-  return completeArtifactReadLocatorsForSessionInTransaction(db, input.sessionID, scope)
+function workerReadFacts(db: Database.TxOrDb, sessionID: string, scope: ArtifactFactScope) {
+  const byReference = new Map<string, ArtifactReadLocator>()
+  const facts: ArtifactReadWindowFact[] = []
+  for (const row of readRowsForSession(db, sessionID, scope)) {
+    for (const { taskID, chunk, fact } of row.atoms) {
+      if (taskID !== undefined) continue
+      const reference = chunk.artifact_read_ref
+      const prior = byReference.get(reference)
+      if (prior && artifactReadLocatorKey(prior) !== artifactReadLocatorKey(chunk.locator)) {
+        throw new ArtifactReferenceAmbiguityError(reference, "Persisted Artifact read reference is ambiguous")
+      }
+      byReference.set(reference, chunk.locator)
+      facts.push(fact)
+    }
+  }
+  // The coverage audit already returns unique locators in canonical order.
+  const complete = new Map(auditArtifactReadLocatorsFromFacts(facts).completeLocators
+    .map(locator => [artifactReadLocatorKey(locator), locator] as const))
+  return { byReference, complete }
 }
 
-export function resolveArtifactReadReferenceBeforeSelectionInTransaction(
+export function publicationEvidenceInTransaction(
   db: Database.TxOrDb,
-  input: { sessionID: string; assistantMessageID: string; toolPartID: string; reference: string },
-): ArtifactReadLocator {
-  const locator = artifactReadReferenceLocatorsBeforeActionInTransaction(db, input).get(input.reference)
-  const complete = completeArtifactReadsBeforePublicationInTransaction(db, input)
-  if (
-    !locator ||
-    !complete.some((candidate) => artifactReadLocatorKey(candidate) === artifactReadLocatorKey(locator))
-  ) {
-    throw new ArtifactReferenceResolutionError(
-      input.reference,
-      `Artifact read reference is not backed by complete persisted reads in the current physical Turn of Session ${input.sessionID}`,
-    )
+  input: { sessionID: string; assistantMessageID: string; toolPartID: string; references: readonly string[] },
+) {
+  const scope = assistantActionFactScopeInTransaction(db, input.sessionID, input.assistantMessageID, input.toolPartID)
+  const { byReference, complete } = workerReadFacts(db, input.sessionID, scope)
+  const selected = new Set<string>()
+  for (const reference of input.references) {
+    const locator = byReference.get(reference)
+    const key = locator && artifactReadLocatorKey(locator)
+    if (!key || !complete.has(key)) {
+      throw new ArtifactReferenceResolutionError(
+        reference,
+        `Artifact read reference is not backed by complete persisted reads in the current physical Turn of Session ${input.sessionID}`,
+      )
+    }
+    selected.add(key)
   }
-  return locator
+  return {
+    observedArtifactLocators: [...complete.values()],
+    sourceArtifactLocators: [...complete].flatMap(([key, locator]) => selected.has(key) ? [locator] : []),
+  }
 }
 
 export function resolvePanelArtifactReadReferencesBeforeActionInTransaction(

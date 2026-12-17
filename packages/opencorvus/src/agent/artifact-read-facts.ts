@@ -23,9 +23,8 @@ import {
   artifactProvenanceForAgentTurnInTransaction,
   artifactProvenanceForSessionInTransaction,
   completeArtifactReadLocatorsForSessionInTransaction,
-  completeArtifactReadsBeforePublicationInTransaction,
   completedToolOutputValuesBeforeActionInTransaction,
-  resolveArtifactReadReferenceBeforeSelectionInTransaction,
+  publicationEvidenceInTransaction,
   resolveMissionArtifactReadAcceptancesBeforeCompletionInTransaction,
   resolvePanelArtifactReadReferencesBeforeActionInTransaction,
   selectedArtifactLocatorsBeforePublicationInTransaction,
@@ -235,12 +234,16 @@ export function artifactProvenanceForAgentTurn(sessionID: string, finalAssistant
   return Database.use((db) => artifactProvenanceForAgentTurnInTransaction(db, sessionID, finalAssistantMessageID))
 }
 
+export function publicationEvidence(input: Parameters<typeof publicationEvidenceInTransaction>[1]) {
+  return Database.use(db => publicationEvidenceInTransaction(db, input))
+}
+
 export function completeArtifactReadsBeforePublication(input: {
   sessionID: string
   assistantMessageID: string
   toolPartID: string
 }): ArtifactReadLocator[] {
-  return Database.use((db) => completeArtifactReadsBeforePublicationInTransaction(db, input))
+  return publicationEvidence({ ...input, references: [] }).observedArtifactLocators
 }
 
 export function resolveArtifactReadReferenceBeforeSelection(input: {
@@ -249,7 +252,7 @@ export function resolveArtifactReadReferenceBeforeSelection(input: {
   toolPartID: string
   reference: string
 }): ArtifactReadLocator {
-  return Database.use((db) => resolveArtifactReadReferenceBeforeSelectionInTransaction(db, input))
+  return publicationEvidence({ ...input, references: [input.reference] }).sourceArtifactLocators[0]!
 }
 
 export function resolvePanelArtifactReadReferencesBeforeAction(input: {

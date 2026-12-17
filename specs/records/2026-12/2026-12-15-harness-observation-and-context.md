@@ -1529,3 +1529,17 @@
 - 正式面板材料读取 1 项 17 断言，使命验收扩展、丢失激活后恢复及停止 2 项 57 断言，终态目录与跨轮使命完成 2 项 50 断言，共 5 项 124 断言通过。清理后重跑混合回执 1 项 17 断言，四文件类型、文档、路由、架构和范围差异通过，生产净减 75 行。上次推送的完整检查包括内容扫描全部通过，远端并发更新导致拒绝；重新获取合并确认上游 04f521bcf 已包含第 119 与 120 轮，将复核剩余提交重推。同类逐项查库还出现在通用发布和专家团反馈修订。
 
 - 首次提交被 13:55:19 的零字节索引锁阻止。等待超过 5 分钟后两次独占读取均成功，Windows 资源查询两次核实持有者为 0，创建及末写时间未变，暂存为空。只在 .git 内将原锁改名保留为 index.lock.orphan-20261217-135519，未修改索引或其他进程。
+
+## 第 125 轮　发布与反馈修订复用同一份证据
+
+### Recall
+
+- 按原用户目标从第 124 轮追查。复核 04-extensions 与 task-control-plane 的来源、观察范围、通用发布及专家团反馈约束，agent/artifact-provenance-facts、artifact-read-facts、expert-squad/feedback-revision、tool/artifact-catalog、plugin-tool-host、插件目录的 auditArtifactReadLocatorsFromFacts，真实资源发布、分页回执、专家团反馈修订用例。全仓查 source_read_refs、resolveArtifactReadReferenceBeforeSelection 及事务入口、artifactReadReferenceLocatorsBeforeActionInTransaction、completeArtifactReadsBeforePublication、selectedArtifactFactsForSessionInTransaction 和 artifactReadLocatorKey。无委托。
+- 通用发布与专家团修订都先逐引用查询定位与覆盖，再独立获取全部观察。恢复 artifact_select 又重复取同样的步骤、引用及查询。这样会多次扫描同轮全部请求响应，并在各次读取间给同一发布造成不同的观察范围。上一轮 Mission 专属修复需要任务落点与观察版本，通用发布读取另有自己的来源约束，不能把两种条件混用。插件宿主另合并当前调用内的真实读取，保留其逻辑。
+- 对一次和多次真实文件读取的发布计量实际工具结果查询，并核对正式存储的发布封套。若复现，沿用现有步骤和已配对的读取事实，单批复核引用、歧义、完整覆盖和去重，直接交付已排序的选择来源及全部已观察材料。单引用选择、恢复、通用发布与修订共用同一个读取结果，移除两套循环与重复解析。保留错误类型、未传范围时的反馈契约、跨轮重读和工具参数。无用户数据重写、队列、终态、权限及界面改动。
+
+- AoHsUt 真实单次读取后发布构造 3 次结果查询，两次读取为 5 次，三组都失败。XEEQK8 反馈修订在实际读取前因 input 属于根会话而 assistant 属于另一会话失败。核对该文件仅一处创建子会话及跨会话父输入，调整为在该子会话内先写输入再开始助手消息，保留 Session.checkReplyInputs 真实归属验证。
+
+- 修订长证据真实分块和封套已通过 1 项 8 断言。复核 Identifier.deterministic、feedback-revision.ts 的结构化编辑错误和全仓调用，同一测试文件还将二进制标识材料视为字符串、把错误码扩大成任意字符串。仅在字符串输入上应用现有命名冲突注入，保留确切例子错误码类型，重跑相应实际安装、撤销和错误响应。
+
+- 正式资源发布、短引用、分片、补充输入和重开 9 项 58 断言，单次与双次读取后的发布实际结果查询均为 1 次。需求绑定 1 项 2 断言，专家团修订、冲突、安装、撤销和长材料 3 项 31 断言，合计 13 项 91 断言。六文件类型、文档、路由、架构和范围差异通过。重新确认 90ed2dbcd 为 origin/main 的 932b42afd 祖先。复审返回第 110 轮的任务等待投影，发现已到期事实也被投影为未来等待，且携带旧式字段。

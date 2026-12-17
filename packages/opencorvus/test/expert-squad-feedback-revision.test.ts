@@ -191,7 +191,7 @@ describe("revising an installed expert squad from operator feedback", () => {
         expect(replay.locator).toEqual(revision.locator)
         const deterministic = Identifier.deterministic
         const collision = spyOn(Identifier, "deterministic").mockImplementation((kind, material) =>
-          kind === "artifact" && material.startsWith("feedback-revision\0")
+          kind === "artifact" && typeof material === "string" && material.startsWith("feedback-revision\0")
             ? revision.locator.artifact_id
             : deterministic(kind, material),
         )
@@ -707,8 +707,8 @@ describe("revising an installed expert squad from operator feedback", () => {
           { edit: exactEdit("agents/missing/system.md", "old", "new"), code: "target_missing" },
           { edit: exactEdit(PROMPT_PATH, "baseline", "baseline"), code: "no_change" },
           ...["../escape.md", "/absolute.md", "agents/../../escape.md", " padded.md", ".", "C:/escape.md", "agents/file.md:stream", "agents/CON.md"]
-            .map((name) => ({ edit: exactEdit(name, "", "New content"), code: "invalid_path" })),
-        ]
+            .map((name) => ({ edit: exactEdit(name, "", "New content"), code: "invalid_path" as const })),
+        ] as const
         for (const example of examples) {
           let observed: unknown
           try {
@@ -750,11 +750,11 @@ describe("revising an installed expert squad from operator feedback", () => {
         const task = await createTask({
           namespace: "evolution-test", id: SQUAD_ID, version: "2026.08.13.1", packageDigest: installed.after.packageDigest,
         })
+        const session = await Session.create({ kind: "assistant", parentID: task.session.id, title: "Revision evidence contract" })
         const user = await Session.updateMessage({
-          id: Identifier.ascending("message"), sessionID: task.session.id, role: "user", author: "user",
+          id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "user",
           time: { created: Date.now() }, agent: "orchestrator", model: { providerID: "test", modelID: "test" },
         })
-        const session = await Session.create({ kind: "assistant", parentID: task.session.id, title: "Revision evidence contract" })
         const assistant = await Session.updateMessage({
           id: Identifier.ascending("message"), sessionID: session.id, parentID: user.id,
           role: "assistant", author: "orchestrator", agent: "orchestrator", time: { created: Date.now() },

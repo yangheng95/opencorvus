@@ -9,12 +9,10 @@ import {
   ArtifactSearchBatchInputSchema,
   ArtifactSearchReferenceTransportPageSchema,
   EngineArtifactPublishInputSchema,
-  artifactReadLocatorKey,
   mintArtifactLocatorReference,
   mintArtifactReadReference,
   mintArtifactSelectionReference,
   type ArtifactReadInput,
-  type ArtifactReadLocator,
   type ArtifactReadReferenceInput,
   type ArtifactSelectReferenceInput,
   type ArtifactSearchInput,
@@ -43,7 +41,7 @@ import {
   type TaskToolExecutionScope,
 } from "./task-tool-execution-scope"
 import {
-  completeArtifactReadsBeforePublication,
+  publicationEvidence,
   resolveArtifactLocatorReferenceBeforeRead,
   resolveArtifactReadReferenceBeforeSelection,
 } from "@/agent/artifact-read-facts"
@@ -605,30 +603,18 @@ export const ArtifactPublishTool = Tool.define("artifact_publish", {
           resourceSet: resource_set,
         })
       : []
-    const sourceByLocator = new Map<string, ArtifactReadLocator>()
-    for (const reference of source_read_refs) {
-      const locator = resolveArtifactReadReferenceBeforeSelection({
-        sessionID: scope.sessionID,
-        assistantMessageID: scope.messageID,
-        toolPartID: scope.toolPartID,
-        reference,
-      })
-      sourceByLocator.set(artifactReadLocatorKey(locator), locator)
-    }
-    const sourceArtifactLocators = [...sourceByLocator.entries()]
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([, locator]) => locator)
+    const { sourceArtifactLocators, observedArtifactLocators } = publicationEvidence({
+      sessionID: scope.sessionID,
+      assistantMessageID: scope.messageID,
+      toolPartID: scope.toolPartID,
+      references: source_read_refs,
+    })
     const artifact = EngineArtifactPublishInputSchema.parse({
       ...metadata,
       payload: parseArtifactPublishJSON(payload_json),
       resources,
       source_artifact_locators: sourceArtifactLocators,
       idempotent: true,
-    })
-    const observedArtifactLocators = completeArtifactReadsBeforePublication({
-      sessionID: scope.sessionID,
-      assistantMessageID: scope.messageID,
-      toolPartID: scope.toolPartID,
     })
     const published = await publishExpertArtifact({
       scope,
