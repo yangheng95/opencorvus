@@ -42,9 +42,7 @@ import {
   type ArchitectContractRef,
   type ArchitectContractGraph,
 } from "./contract-graph"
-import { ContractIRSchema } from "./contract-ir"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { discriminatorRepairHint } from "@/llm/repair-hint"
 import { materializeExactTool } from "@/agent/exact-tool-factory"
 
 const RegisterContractToolInputBaseSchema = z.object(ArchitectContractRefSchema.shape).omit({
@@ -230,29 +228,15 @@ function normalizedManageGoalActionInput(
 
 function parseRegisterContractInput(
   input: unknown,
-  inputSchema: ReturnType<typeof registerContractToolInputSchema> = RegisterContractToolInputBaseSchema,
+  inputSchema: ReturnType<typeof registerContractToolInputSchema>,
 ): ArchitectContractRef {
-  const parsed = inputSchema.parse(input) as z.infer<typeof RegisterContractToolInputBaseSchema>
-  const typed = parsed.kind === "type" || parsed.kind === "function" || parsed.kind === "enum"
-  const base = { ...parsed }
-  delete (base as { ir_json?: string }).ir_json
-  delete (base as { route_json?: string }).route_json
-  delete (base as { component_json?: string }).component_json
-  const route = parsed.route_json ? parseJSONToolField(parsed.route_json, "route_json") : undefined
-  const component = parsed.component_json ? parseJSONToolField(parsed.component_json, "component_json") : undefined
-  if (!typed) return ArchitectContractRefSchema.parse({ ...base, route, component })
-  if (!parsed.ir_json) {
-    throw new z.ZodError([
-      {
-        code: "custom",
-        path: ["ir_json"],
-        message: `${parsed.kind} contract requires ir_json containing a JSON ContractIR object`,
-      },
-    ])
-  }
-  const rawIR = parseJSONToolField(parsed.ir_json, "ir_json")
-  const ir = ContractIRSchema.parse(rawIR)
-  return ArchitectContractRefSchema.parse({ ...base, ir, route, component })
+  const { ir_json, route_json, component_json, ...base } = inputSchema.parse(input)
+  return ArchitectContractRefSchema.parse({
+    ...base,
+    ...(ir_json && { ir: parseJSONToolField(ir_json, "ir_json") }),
+    ...(route_json && { route: parseJSONToolField(route_json, "route_json") }),
+    ...(component_json && { component: parseJSONToolField(component_json, "component_json") }),
+  })
 }
 
 function parseJSONToolField(value: string, field: string): unknown {
@@ -269,29 +253,11 @@ function parseJSONToolField(value: string, field: string): unknown {
   }
 }
 
-function registerContractValidationError(error: z.ZodError, input: unknown): string {
-  let rawIR: unknown
-  if (input && typeof input === "object" && typeof (input as { ir_json?: unknown }).ir_json === "string") {
-    try {
-      rawIR = JSON.parse((input as { ir_json: string }).ir_json)
-    } catch {
-      rawIR = undefined
-    }
-  }
-  const irSchema = z.toJSONSchema(ContractIRSchema as any) as Record<string, any>
-  const details = error.issues.map((issue) => {
-    if (issue.code === "invalid_union" && rawIR !== undefined) {
-      const hint = discriminatorRepairHint(irSchema, issue as any, rawIR)
-      if (hint) {
-        return (
-          `ir_json.${hint.at} must be exactly one of ` +
-          `${hint.values.map((value) => JSON.stringify(value)).join(" | ")}; ` +
-          `received ${JSON.stringify(hint.supplied)}`
-        )
-      }
-    }
-    const pathLabel = issue.path.length > 0 ? issue.path.join(".") : "input"
-    return `${pathLabel}: ${issue.message}`
+function registerContractValidationError(error: z.ZodError): string {
+  const details = error.issues.map(({ path, message }) => {
+    const [field, ...nested] = path
+    const name = field === "ir" || field === "route" || field === "component" ? `${field}_json` : field
+    return `${[name, ...nested].join(".") || "input"}: ${message}`
   })
   return `Error: register_contract validation failed; ${details.join("; ")}; collector unchanged.`
 }
@@ -727,7 +693,7 @@ export function createArchitectOutputTools(input: {
         try {
           contract = parseRegisterContractInput(input, registerContractInputSchema)
         } catch (error) {
-          if (error instanceof z.ZodError) return registerContractValidationError(error, input)
+          if (error instanceof z.ZodError) return registerContractValidationError(error)
           throw error
         }
         const byID = collectorGoalByID(collector)

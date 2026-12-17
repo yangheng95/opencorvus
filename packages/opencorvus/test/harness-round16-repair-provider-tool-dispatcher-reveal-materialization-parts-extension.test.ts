@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { createOpenAI } from "@ai-sdk/openai"
 import { asSchema, InvalidToolInputError, tool, type Tool as AITool, type ToolSet } from "ai"
 import z from "zod"
+import { createArchitectOutputTools } from "../src/architect/output-tools"
 import { capabilityRevealOccurrenceParts } from "../src/capability/reveal-owner"
 import { Identifier } from "../src/id/id"
 import { streamText } from "../src/llm/api"
@@ -90,6 +91,42 @@ describe("Harness Round 16: Safe Tool Repair, Provider Tool Bindings, Dispatcher
       await endpoint.server.stop(true)
     }
   }, 90_000)
+
+  test("register_contract locates nested schema issues in ir_json and accepts the corrected contract", async () => {
+    await using project = await memoryProject("contract-issues")
+    const architect = createArchitectOutputTools({
+      workDir: project.path,
+      selectedExistingGoals: () => ({ sourceKey: "selected", goals: [{
+        id: "review", title: "Review", objective: "Report the final review status and document its possible values.",
+        priority: "blocking", kind: "feature", owned_paths: ["review.ts"],
+        acceptance_specs: [{
+          id: "status", severity: "essential", title: "Status has a closed domain",
+          scorers: [{ type: "llm_judge", name: "domain", criteria: "Does the review declare its status values?" }],
+        }],
+      }] }),
+    })
+    const register = architect.materializeExact("register_contract")!
+    const contract = {
+      id: "review-status", kind: "type", name: "Review", summary: "Review status", producer_goal_id: "review",
+    }
+    const submit = (toolCallId: string, fields: Record<string, string>) =>
+      register.execute!({ ...contract, ...fields }, { messages: [], context: {}, toolCallId })
+    const domain = (kind: string) => JSON.stringify({ kind: "type", name: "Review", fields: [{
+      name: "status", typeExpr: "string", valueDomain: { kind, values: ["open", "closed"] },
+    }] })
+    const valid = domain("literal_union")
+    expect(await submit("wrong-kind", { kind: "route", ir_json: valid })).toContain("ir_json")
+    expect(await submit("missing-path", { kind: "route", route_json: '{"method":"GET"}' })).toContain("route_json.path")
+    const invalid = await submit("unknown-domain", { ir_json: domain("enum") })
+    expect(invalid).toContain("ir_json.fields.0.valueDomain.kind")
+    expect(invalid).toContain("literal_union")
+    const missing = await submit("missing-brand", { ir_json: domain("branded") })
+    expect(missing).toContain("ir_json.fields.0.valueDomain.brand")
+    expect(await submit("valid", { ir_json: valid })).toContain('contract "review-status" registered')
+    expect(architect.getCollector().contract_graph.contracts).toMatchObject([{
+      id: "review-status", ir: { fields: [{ valueDomain: { kind: "literal_union", values: ["open", "closed"] } }] },
+    }])
+  })
 
   test("R16-2: a prepared tool executes with the declaration it advertised before a lazy factory changes", async () => {
     const model = makeModel("gpt-local")

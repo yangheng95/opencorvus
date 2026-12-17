@@ -445,10 +445,7 @@ export namespace LLM {
               error,
             })
           },
-          // Tool-call repair (name-normalization + discriminated-union legal-value
-          // enumeration) is installed once at the `@/llm/api` streamText wrapper —
-          // single source for every caller (see llm/repair-hint.ts
-          // createToolCallRepair). Do not re-add a per-call repair here.
+          // The shared stream wrapper handles unambiguous tool name corrections.
           temperature: params.temperature,
           topP: params.topP,
           topK: params.topK,

@@ -29,6 +29,7 @@ import { ProtocolStore } from "@/protocol/store"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { AgentTrace } from "@/trace"
 import { completedReadResult } from "../fixture/completed-read-result"
+import { controlledProviderDefinition, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { createToolExecutionDeadline } from "@/tool/execution-deadline"
 import { bindToolExecutionMode } from "@/tool/execution-mode"
@@ -46,6 +47,39 @@ afterEach(async () => {
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
+
+test("a nested discriminator reports the actual branch when both versions share the first literal", async () => {
+  const input = { version: 1, target: "task", change: { action: "unknown" } }
+  const provider = startControlledStreamingProvider({
+    autoRelease: true, promptToolCalls: [{ id: "nested", name: "select_change", arguments: input }],
+  })
+  try {
+    await processorFixture(async ({ process, processor }) => {
+      await process({
+        select_change: tool({
+          inputSchema: z.discriminatedUnion("target", [
+            z.object({ version: z.literal(1), target: z.literal("file"), change: z.discriminatedUnion("action", [
+              z.object({ action: z.literal("read") }), z.object({ action: z.literal("write") }),
+            ]) }),
+            z.object({ version: z.literal(1), target: z.literal("task"), change: z.discriminatedUnion("action", [
+              z.object({ action: z.literal("pause") }), z.object({ action: z.literal("resume") }),
+            ]) }),
+          ]),
+          execute: async value => value.change.action,
+        }),
+      })
+      const call = (await MessageStore.parts(processor.message.id)).find(part => part.type === "tool" && part.callID === "nested")
+      if (call?.type !== "tool" || call.state.status !== "error") throw new Error("Expected a rejected nested operation")
+      expect(call.state.input).toEqual(input)
+      expect(call.state.failure.message).toContain("pause")
+      expect(JSON.parse(call.state.failure.message)).toMatchObject([{
+        code: "invalid_union", discriminator: "action", path: ["change", "action"], options: ["pause", "resume"],
+      }])
+    }, { provider: controlledProviderDefinition("deterministic", provider.apiURL) })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 60_000)
 
 test("an exact tool name with a missing argument keeps its own input error across case collisions", async () => {
   await processorFixture(async ({ process, processor }) => {
@@ -115,7 +149,9 @@ test("real SDK input rejection and dynamic execution failures persist their actu
       const outcome = outcomes.find((row) => row.request_part_id === part.id)
       expect(outcome?.data).toMatchObject({ outcome: "failed", failure: part.state.failure })
       if (name === "branch-input") {
-        expect(part.state.failure.message).toContain('discriminator field "action" must be exactly one of "open" | "close"')
+        expect(JSON.parse(part.state.failure.message)).toMatchObject([{
+          code: "invalid_union", path: ["action"], options: ["open", "close"],
+        }])
       } else if (classification === "tool-input-invalid") {
         expect(JSON.parse(part.state.failure.message)).toMatchObject([{
           code: "invalid_type", path: [name === "static-input" ? "filename" : "query"], expected: "string",
@@ -486,7 +522,7 @@ async function processorFixture(
       prepareStep?: Parameters<ReturnType<typeof SessionProcessor.create>["process"]>[0]["prepareStep"],
     ) => ReturnType<ReturnType<typeof SessionProcessor.create>["process"]>
   }) => Promise<void>,
-  options: { bindTask?: boolean; toolIdleMs?: number; userContent?: string } = {},
+  options: { bindTask?: boolean; toolIdleMs?: number; userContent?: string; provider?: Config.Provider } = {},
 ) {
   await using project = await memoryProject()
   await Instance.provide({
@@ -497,7 +533,7 @@ async function processorFixture(
         model: `${ref.providerID}/${ref.modelID}`,
         ...(options.toolIdleMs && { assistant: { activity: { session_tool_idle_ms: options.toolIdleMs } } }),
         provider: {
-          [ref.providerID]: {
+          [ref.providerID]: options.provider ?? {
             name: "Producer boundary",
             npm: "@ai-sdk/openai-compatible",
             api: "http://127.0.0.1:1/v1",
