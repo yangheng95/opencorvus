@@ -48,7 +48,7 @@ test("a second coding session can reuse the inspected original after a same-path
     await fs.mkdir(path.join(directory, "candidate"))
     await fs.writeFile(path.join(directory, comparison), revised)
     await fs.writeFile(path.join(directory, "notes.txt"), "Compare icon sizes")
-    const { messageID, scriptID, measured } = await Instance.provide({ directory, fn: async () => {
+    const { messageID, scriptID, measured, readOriginal } = await Instance.provide({ directory, fn: async () => {
       await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
       const history = await submit("Measure the project icon")
       const parts = history.flatMap(message => message.parts)
@@ -86,7 +86,10 @@ test("a second coding session can reuse the inspected original after a same-path
       expect(metadata.state).toEqual({ ...measured, truncated: false })
       const { truncated, ...report } = metadata.state
       expect(JSON.stringify(report, null, reference.indent)).toBe(receipt.content)
-      return { messageID: call!.messageID, scriptID: script!.messageID, measured }
+      const scriptBody = transcript.split('call_id="measure"')[1]!.split("</tool>")[0]!
+      const scriptMetadata = JSON.parse(scriptBody.split("<metadata>")[1]!.split("</metadata>")[0]!)
+      const readOriginal = scriptMetadata.state.snapshots[1].read
+      return { messageID: call!.messageID, scriptID: script!.messageID, measured, readOriginal }
     } })
     await Instance.disposeAll()
     await fs.writeFile(target, revised)
@@ -114,9 +117,10 @@ test("a second coding session can reuse the inspected original after a same-path
       expect(snapshots![1]!.read).toEqual({
         filePath: snapshots![1]!.locator!, imageRegion: { x1: 0, y1: 0, x2: 1000, y2: 1000 },
       })
+      expect(readOriginal).toEqual(snapshots![1]!.read)
       const next = provider.promptRequests().length
       calls[next] = {
-        id: "read_originals", name: "read", arguments: { files: [snapshots![1]!.read, "notes.txt", ref.read] },
+        id: "read_originals", name: "read", arguments: { files: [readOriginal, "notes.txt", ref.read] },
       }
       calls[next + 1] = {
         id: "reuse", name: "write", arguments: { filePath: "deliverable/icon.png", attachmentUrl: ref.locator },

@@ -6,6 +6,8 @@ import {
   type ConversationToolFileChange,
 } from "@opencorvus-ai/transport-protocol"
 import { Identifier } from "@/id/id"
+import { inspectedImageRead } from "@/util/image-region"
+import z from "zod"
 import type { Message } from "./message"
 
 export const attachmentLocatorPattern = new RegExp(
@@ -16,6 +18,47 @@ export const attachmentLocatorPattern = new RegExp(
 export function attachmentLocator(partID: string, url: string, role: string, position: number) {
   const locator = `attachment:${partID}/${role}/${position}`
   if (ATTACHMENT_WRITE_URL_PATTERN.test(url) && attachmentLocatorPattern.test(locator)) return locator
+}
+
+// Keep actual, oriented pixels distinct from normalized read coordinates.
+const dimension = z.number().int().positive()
+const recordedRegion = z.object({
+  sourceWidth: dimension, sourceHeight: dimension,
+  left: z.number().int().nonnegative(), top: z.number().int().nonnegative(),
+  width: dimension, height: dimension,
+  outputWidth: dimension, outputHeight: dimension,
+}).refine(r => r.left + r.width <= r.sourceWidth && r.top + r.height <= r.sourceHeight)
+export type RecordedRegion = z.infer<typeof recordedRegion>
+
+/** A script can mix arbitrary saved files and decoded rasters. Only the
+ * producing operation or a verified crop establishes image inspection. */
+export function recordedReadEvidence(tool: string, snapshot: {
+  source?: { mime?: unknown }
+  imageRegion?: { detail?: unknown }
+  tool?: unknown
+} | undefined) {
+  const source = recordedAttachmentEndpoint(snapshot?.source)
+  if (!source || !snapshot) return
+  const detail = recordedAttachmentEndpoint(snapshot.imageRegion?.detail)
+  const region = detail?.projectID === source.projectID ? recordedRegion.safeParse(snapshot.imageRegion).data : undefined
+  const producer = tool === "run_script" ? snapshot.tool : tool
+  const inspectedMime = (producer === "vision_inspect" || region) && typeof snapshot.source?.mime === "string"
+    ? snapshot.source.mime : undefined
+  return { source, detail, region, inspectedMime }
+}
+
+/** Ordinary image locators are already sufficient. An inspected generic
+ * binary needs explicit whole-image coordinates to read its pixels. */
+export function explicitSnapshotRead(
+  partID: string,
+  index: number,
+  evidence: ReturnType<typeof recordedReadEvidence>,
+) {
+  if (!evidence?.inspectedMime) return
+  const locator = attachmentLocator(partID, evidence.source.url, "original", index)
+  if (!locator) return
+  const read = inspectedImageRead(locator, evidence.inspectedMime)
+  if (read.imageRegion) return read
 }
 
 /** Keep the newest complete rows in execution order, without renumbering
@@ -63,27 +106,27 @@ export function recordedFileChanges(
 /** The fixed attachments list already supplies delivered media. An original
  * saved without media, or alongside a crop, needs its own read locator. */
 export function recordedReadSnapshots(
-  part: Pick<Message.ToolPart, "id" | "messageID">,
+  part: Pick<Message.ToolPart, "id" | "messageID" | "tool">,
   state: Message.ToolStateCompleted,
   maxBytes: number,
 ) {
   const snapshots = state.metadata.snapshots
   return recentFiles(part.messageID, snapshots.length, maxBytes, i => {
     const snapshot = snapshots[i]
-    const source = recordedAttachmentEndpoint(snapshot?.source)
-    if (!source || !Number.isSafeInteger(snapshot.index) || snapshot.index < 0) return
-    const { index, filePath, attachmentIndex, imageRegion, tool, profile } = snapshot
-    const detail = recordedAttachmentEndpoint(imageRegion?.detail)
+    const evidence = recordedReadEvidence(part.tool, snapshot)
+    if (!evidence || !Number.isSafeInteger(snapshot.index) || snapshot.index < 0) return
+    const { source, detail, region } = evidence
+    const { index, filePath, attachmentIndex, tool, profile } = snapshot
     const delivered = Number.isSafeInteger(attachmentIndex) && attachmentIndex >= 0 &&
       state.attachments?.[attachmentIndex]?.url === (detail ?? source).url
     const item: Record<string, unknown> = { fileIndex: index, filePath, profile }
     if (tool === "vision_inspect") item.tool = tool
     if (delivered) item.attachmentIndex = attachmentIndex
-    if (detail || !delivered) item.original = attachmentLocator(part.id, source.url, "original", index)
-    if (detail && delivered) {
-      const { detail: _detail, ...box } = imageRegion
-      item.imageRegion = box
+    if (detail || !delivered) {
+      item.original = attachmentLocator(part.id, source.url, "original", index)
+      item.read = explicitSnapshotRead(part.id, index, evidence)
     }
+    if (region && delivered) item.imageRegion = region
     return item
   })
 }

@@ -16,16 +16,17 @@ import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
-test.each(["read", "copy"] as const)("compaction keeps original input positions distinct from delivered media (%s)", async mode => {
+test.each(["read", "copy", "binary"] as const)("compaction keeps original input positions distinct from delivered media (%s)", async mode => {
   await using project = await memoryDirectory()
   const directory = project.path
   const model = { providerID: "local-snapshot-fold", modelID: "session-prompt-owner-model" }
+  const cropPath = mode === "binary" ? "source.dat" : "icon.png"
   const calls = [{
     id: "inspect", name: "run_script", arguments: {
       timeout_ms: 120_000, allow_mutations: mode === "copy",
       code: `for (let i = 0; i < 34; i++) await tools.read({filePath:"icon.png", asAttachment:i%2===0})
         await tools.read({filePath:"icon.ts"})
-        await tools.read({filePath:"icon.png", imageRegion:{x1:0,y1:0,x2:500,y2:500}})
+        await tools.read({filePath:${JSON.stringify(cropPath)}, imageRegion:{x1:0,y1:0,x2:500,y2:500}})
         const saved = await tools.read({filePath:"icon.png", asAttachment:true})
         ${mode === "copy" ? 'await tools.write({filePath:"copy.png", attachmentUrl:saved.metadata.source.url})' : ""}
         return 36`,
@@ -37,6 +38,9 @@ test.each(["read", "copy"] as const)("compaction keeps original input positions 
     await Instance.provide({ directory, fn: async () => {
       await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
       await fs.copyFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"), path.join(directory, "icon.png"))
+      if (mode === "binary") {
+        await fs.copyFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/64x64.png"), path.join(directory, cropPath))
+      }
       await fs.writeFile(path.join(directory, "icon.ts"), "export const width = 128")
       const session = await Session.create({ kind: "assistant", title: "Inspect icon revisions" })
       await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text: "Check the icon and its crop.", agent: "coding", model, wait: true })
@@ -62,15 +66,32 @@ test.each(["read", "copy"] as const)("compaction keeps original input positions 
       const reads = metadata.recordedReadSnapshots
       expect(reads).toMatchObject({ messageID: part.messageID, total: 36, omittedEarlier: 0 })
       expect(reads.files).toHaveLength(36)
+      const edge = mode === "binary" ? 32 : 64
       expect(reads.files.slice(-3)).toMatchObject([
         { fileIndex: 33, filePath: "icon.png", attachmentIndex: 16 },
-        { fileIndex: 35, filePath: "icon.png", attachmentIndex: 17,
-          original: originals.find(r => r.fileIndex === 35)!.locator, imageRegion: { left: 0, top: 0, width: 64, height: 64 } },
+        { fileIndex: 35, filePath: cropPath, attachmentIndex: 17,
+          original: originals.find(r => r.fileIndex === 35)!.locator, imageRegion: { left: 0, top: 0, width: edge, height: edge } },
         { fileIndex: 36, filePath: "icon.png", original: originals.find(r => r.fileIndex === 36)!.locator },
       ])
       const media = JSON.parse("[" + text.split("<attachments>")[1]!.split("</attachments>")[0]! + "]")
       expect(media[16].url).toBe(originals.find(r => r.fileIndex === 33)!.url)
       expect(media[17].url).toBe(refs.find(r => r.role === "region" && r.fileIndex === 35)!.url)
+      if (mode === "binary") {
+        const input = reads.files.at(-2).read
+        expect(input).toEqual({
+          filePath: originals.find(r => r.fileIndex === 35)!.locator,
+          imageRegion: { x1: 0, y1: 0, x2: 1000, y2: 1000 },
+        })
+        await fs.writeFile(path.join(directory, cropPath), "replacement")
+        const restored = await Session.create({ kind: "assistant", title: "Read the original full image" })
+        calls[provider.promptRequests().length] = { id: "original", name: "read", arguments: input }
+        await SessionHarnessDriver.open(restored.id).submit({ type: "user_turn", text: "Show the original.", agent: "coding", model, wait: true })
+        const reply = await Session.messages({ sessionID: restored.id })
+        const read = reply.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "original")
+        expect(read).toMatchObject({ state: { status: "completed", metadata: {
+          imageRegion: { left: 0, top: 0, width: 64, height: 64, outputWidth: 64, outputHeight: 64 },
+        } } })
+      }
     } })
   } finally {
     await provider.server.stop(true)

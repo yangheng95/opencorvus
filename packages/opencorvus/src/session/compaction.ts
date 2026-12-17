@@ -5,7 +5,9 @@ import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
 import { Provider } from "../provider/provider"
 import { Message } from "./message"
-import { attachmentIndexText, indexedUserParts, recordedFileChanges, recordedReadSnapshots } from "./attachment-index"
+import {
+  attachmentIndexText, explicitSnapshotRead, indexedUserParts, recordedFileChanges, recordedReadEvidence, recordedReadSnapshots,
+} from "./attachment-index"
 import { MessageStore } from "./message-store"
 import z from "zod"
 import { Token } from "../util/token"
@@ -373,8 +375,20 @@ export namespace SessionCompaction {
     return weight <= 0 ? full : { full, compact, delta, weight, priority }
   }
 
-  function transcriptMetadata(state: Record<string, unknown>, input: unknown, output: string | undefined) {
+  function transcriptMetadata(part: Message.ToolPart, input: unknown, output: string | undefined) {
+    const state = "metadata" in part.state ? (part.state.metadata ?? {}) : {}
     const result = { ...state }
+    if (part.state.status === "completed" && (part.tool === "read" || part.tool === "run_script")) {
+      if (Array.isArray(state.snapshots)) {
+        result.snapshots = state.snapshots.map(snapshot => {
+          const read = explicitSnapshotRead(part.id, snapshot?.index, recordedReadEvidence(part.tool, snapshot))
+          return read ? { ...snapshot, read } : snapshot
+        })
+      } else if (part.tool === "read" && state.imageRegion) {
+        const read = explicitSnapshotRead(part.id, 0, recordedReadEvidence(part.tool, state))
+        if (read) result.read = read
+      }
+    }
     const reference = (target: Record<string, unknown>, key: string, location: string) => {
       const marker = { kind: "compaction_repeated_tool_field", location }
       const value = target[key]
@@ -481,11 +495,7 @@ export namespace SessionCompaction {
             ? part.state.output : undefined
           const metadata = {
             part: part.metadata ?? {},
-            state: transcriptMetadata(
-              "metadata" in part.state ? (part.state.metadata ?? {}) : {},
-              input,
-              visibleOutput,
-            ),
+            state: transcriptMetadata(part, input, visibleOutput),
           }
           const segment = field(jsonForTranscript(metadata), compactToolMetadata(part, metadata), 3)
           // Only a fixed segment keeps the entire target at every transcript budget.

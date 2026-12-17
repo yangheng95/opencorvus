@@ -1,8 +1,7 @@
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import path from "node:path"
-import z from "zod"
 import { attachmentNameFromUrl, conversationAttachmentWriteChange, recordedAttachmentEndpoint } from "@opencorvus-ai/transport-protocol"
-import { attachmentLocator, attachmentLocatorPattern } from "@/session/attachment-index"
+import { attachmentLocator, attachmentLocatorPattern, recordedReadEvidence, type RecordedRegion } from "@/session/attachment-index"
 import { recordedAttachmentWrites } from "@/session/tool-attachment-facts"
 import { readInputPaths } from "@/session/tool-input-norm"
 import { inspectedImageRead } from "@/util/image-region"
@@ -44,16 +43,6 @@ export namespace ConversationHistory {
   const MAX_READ_MAX_CHARS = 4000
   const PART_SEPARATOR = "\n\n"
 
-  // Project only recorded pixel geometry. The nested detail endpoint already
-  // has its own verified reference, and requested zoom can exceed the pixel budget.
-  const dimension = z.number().int().positive()
-  const recordedRegion = z.object({
-    sourceWidth: dimension, sourceHeight: dimension,
-    left: z.number().int().nonnegative(), top: z.number().int().nonnegative(),
-    width: dimension, height: dimension,
-    outputWidth: dimension, outputHeight: dimension,
-  }).refine(r => r.left + r.width <= r.sourceWidth && r.top + r.height <= r.sourceHeight)
-
   export type AttachmentRef = {
     partID: string
     locator?: string
@@ -65,7 +54,7 @@ export namespace ConversationHistory {
     fileIndex?: number
     filePath?: string
     bytes?: number
-    imageRegion?: z.infer<typeof recordedRegion>
+    imageRegion?: RecordedRegion
   }
 
   type AttachmentScope = { projectID: string; directory: string; toolPartID?: string }
@@ -467,11 +456,9 @@ export namespace ConversationHistory {
         const extra: { file: PartDataLike; observation: Observation }[] = []
         if (Array.isArray(snapshots)) for (const snapshot of snapshots) {
           const fileIndex = snapshot?.index
-          const source = recordedAttachmentEndpoint(snapshot?.source)
-          if (!Number.isSafeInteger(fileIndex) || fileIndex < 0 || source?.projectID !== scope.projectID) continue
-          const detail = recordedAttachmentEndpoint(snapshot.imageRegion?.detail)
-          const region = detail?.projectID === scope.projectID && !scope.toolPartID
-            ? recordedRegion.safeParse(snapshot.imageRegion) : undefined
+          const evidence = recordedReadEvidence(request.tool, snapshot)
+          if (!Number.isSafeInteger(fileIndex) || fileIndex < 0 || evidence?.source.projectID !== scope.projectID) continue
+          const { source, detail, region, inspectedMime } = evidence
           const returned = detail ?? source
           // Only a standalone read can match a source by URL. Script siblings
           // and generated visualizations have independent media slots.
@@ -483,15 +470,10 @@ export namespace ConversationHistory {
           if (delivered) {
             const role = detail ? "region" : snapshot.single ? undefined : "original"
             const observation: Observation = { role, fileIndex, filePath, bytes: returned.bytes }
-            if (region?.success) observation.imageRegion = region.data
+            if (region && !scope.toolPartID) observation.imageRegion = region
             matched.set(at, observation)
           }
           if (detail || !delivered) {
-            // A script can mix inspected images with arbitrary binary snapshots.
-            // Only the producing operation can establish that decoding succeeded.
-            const producer = request.tool === "run_script" ? snapshot.tool : request.tool
-            const inspected = producer === "vision_inspect" || region?.success
-            const inspectedMime = inspected && typeof snapshot.source.mime === "string" ? snapshot.source.mime : undefined
             extra.push({ file: source, observation: { role: "original", fileIndex, filePath, bytes: source.bytes, inspectedMime } })
           }
         }
