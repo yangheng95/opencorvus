@@ -227,11 +227,11 @@ export function artifactProvenanceForSession(
   sourceArtifactLocators: ArtifactReadLocator[]
   selections: ArtifactSelectionFact[]
 } {
-  return Database.use((db) => artifactProvenanceForSessionInTransaction(db, sessionID, options))
+  return Database.readSnapshot((db) => artifactProvenanceForSessionInTransaction(db, sessionID, options))
 }
 
 export function artifactProvenanceForAgentTurn(sessionID: string, finalAssistantMessageID: string) {
-  return Database.use((db) => artifactProvenanceForAgentTurnInTransaction(db, sessionID, finalAssistantMessageID))
+  return Database.readSnapshot((db) => artifactProvenanceForAgentTurnInTransaction(db, sessionID, finalAssistantMessageID))
 }
 
 export function publicationEvidence(input: Parameters<typeof publicationEvidenceInTransaction>[1]) {
@@ -280,7 +280,7 @@ export function selectedArtifactLocatorsBeforePublication(input: {
   assistantMessageID: string
   toolPartID: string
 }): ArtifactReadLocator[] {
-  return Database.use((db) => selectedArtifactLocatorsBeforePublicationInTransaction(db, input))
+  return Database.readSnapshot((db) => selectedArtifactLocatorsBeforePublicationInTransaction(db, input))
 }
 
 /**

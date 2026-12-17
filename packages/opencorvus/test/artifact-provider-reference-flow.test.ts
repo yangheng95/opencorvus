@@ -787,11 +787,11 @@ describe("provider Artifact references", () => {
         })
 
         const first = artifactProvenanceForAgentTurn(session.id, selectMessage.id)
-        const both = Database.transaction(db => {
+        const counts = (messageID: string, expected: number) => Database.transaction(db => {
           using queries = spyOn(db, "select")
-          const result = artifactProvenanceForAgentTurn(session.id, duplicateSelectMessage.id)
-          // Assistant, reads, selections and one boundary plus one read per selection.
-          expect(queries.mock.calls).toHaveLength(7)
+          const result = artifactProvenanceForAgentTurn(session.id, messageID)
+          // Assistant, observations, selections, one read history and each action boundary.
+          expect(queries.mock.calls).toHaveLength(expected)
           return result
         })
         expect(first).toEqual({
@@ -799,7 +799,26 @@ describe("provider Artifact references", () => {
           sourceArtifactLocators: [locator],
           selections: [{ ...selection, references: [selectionRef] }],
         })
-        expect(both.selections).toEqual([{ ...selection, references: [selectionRef, duplicateSelectionRef].sort() }])
+        const references = [selectionRef, duplicateSelectionRef]
+        expect(counts(duplicateSelectMessage.id, 6).selections).toEqual([{ ...selection, references: [...references].sort() }])
+
+        const together = await assistantMessage({
+          sessionID: session.id, parentID: user.id, created: now + 9, projectPath: project.path,
+        })
+        for (let i = 0; i < 4; i++) {
+          const ref = mintArtifactSelectionReference()
+          references.push(ref)
+          await completedToolPart({
+            sessionID: session.id, messageID: together.id, created: now + 9, tool: "artifact_select",
+            toolInput: { artifact_transport_version: 2, artifact_read_ref: finalReadRef, purpose },
+            output: { artifact_transport_version: 2, selection, artifact_selection_ref: ref },
+            completeAssistant: i === 3,
+          })
+        }
+        expect(counts(together.id, 10)).toEqual({
+          observedArtifactLocators: [locator], sourceArtifactLocators: [locator],
+          selections: [{ ...selection, references: references.sort() }],
+        })
 
         const publishMessage = await assistantMessage({
           sessionID: session.id,
@@ -835,6 +854,51 @@ describe("provider Artifact references", () => {
           source_artifact_locators: [locator],
           evidence_artifact_locators: [locator],
         })
+
+        // The first turn is fully covered, but a second turn starts with a pending read.
+        const second = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "orchestrator",
+          time: { created: now + 12 }, agent: "worker", model: { providerID: "openai", modelID: "gpt-5.6-terra" },
+        })
+        const step = (created: number) => assistantMessage({
+          sessionID: session.id, parentID: second.id, created, projectPath: project.path,
+        })
+        const pendingMessage = await step(now + 13)
+        const pendingInput = {
+          artifact_transport_version: 2, artifact_locator_ref: locatorRef, byte_offset: 0, max_bytes: 8, delivery: "inline",
+        }
+        const pending = await actionBoundary({
+          sessionID: session.id, messageID: pendingMessage.id, created: now + 13, tool: "artifact_read", toolInput: pendingInput,
+        })
+        const late = mintArtifactReadReference()
+        const select = async (created: number) => {
+          const message = await step(created)
+          return completedToolPart({
+            sessionID: session.id, messageID: message.id, created, tool: "artifact_select",
+            toolInput: { artifact_transport_version: 2, artifact_read_ref: late, purpose },
+            output: { artifact_transport_version: 2, selection, artifact_selection_ref: mintArtifactSelectionReference() },
+          })
+        }
+        const premature = await select(now + 14)
+        await Bun.sleep(2)
+        await Session.updatePart({
+          ...pending, state: {
+            status: "completed", input: pendingInput, title: "Late read", metadata: {},
+            time: { start: now + 13, end: Date.now() },
+            output: JSON.stringify({
+              artifact_transport_version: 2, locator, artifact_locator_ref: locatorRef, artifact_read_ref: late,
+              media_type: "text/markdown", byte_start: 0, byte_end: 8, next_offset: null, total_bytes: 8,
+              complete: true, sha256: locator.ref.sha256, text: "casedata", attachment: false,
+            }),
+          },
+        })
+        const valid = await select(now + 16)
+        expect(resolveArtifactReadReferenceBeforeSelection({
+          sessionID: session.id, assistantMessageID: valid.messageID, toolPartID: valid.id, reference: late,
+        })).toEqual(locator)
+        expect(() => artifactProvenanceForAgentTurn(session.id, valid.messageID)).toThrow(
+          `Completed artifact_select tool part ${premature.id} selected a locator that was not completely read in the same Turn.`,
+        )
       },
     })
   })

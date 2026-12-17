@@ -29,6 +29,7 @@ import { PermissionExecutionResultTable } from "@/permission/permission.sql"
 import type { Database } from "@/storage/db"
 import { and, asc, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm"
 import { isDeepStrictEqual } from "node:util"
+import { compareCanonicalStrings } from "@/util/canonical-digest"
 import z from "zod"
 import {
   TaskArtifactObservationFields,
@@ -194,6 +195,8 @@ function completedArtifactTools(
       id: PartTable.id,
       messageID: PartTable.message_id,
       request: PartTable.data,
+      requested: PartTable.time_created,
+      completed: ToolPartOutcomeTable.time_created,
       outcome: ToolPartOutcomeTable.data,
       storedResult: PermissionExecutionResultTable.result,
     })
@@ -368,7 +371,10 @@ function readRowsForSession(
   return completedArtifactTools(db, sessionID, scope, ["artifact_read", "panel_read_task_artifact"], filter)
     .limit(references ? references.length + 1 : -1)
     .all()
-    .map(row => ({ id: row.id, atoms: readAtoms(row.request, decodeArtifactOutput(row, row.request.tool)) }))
+    .map(row => ({
+      id: row.id, requested: row.requested, completed: row.completed,
+      atoms: readAtoms(row.request, decodeArtifactOutput(row, row.request.tool)),
+    }))
 }
 
 export function completeArtifactReadLocatorsForSessionInTransaction(
@@ -391,14 +397,40 @@ export type ArtifactSelectionFact = {
   references: ArtifactSelectionReference[]
 }
 
+function* selectionReads(db: Database.TxOrDb, sessionID: string, scope?: ArtifactFactScope) {
+  const selections = completedArtifactTools(db, sessionID, scope, ["artifact_select"]).all()
+    .map(row => ({ row, ...assistantActionFactScopeInTransaction(db, sessionID, row.messageID, row.id) }))
+  for (const group of Map.groupBy(selections, action => JSON.stringify(action.turn)).values()) {
+    group.sort((a, b) => a.before.timeCreated - b.before.timeCreated ||
+      compareCanonicalStrings(a.before.partID, b.before.partID))
+    const { turn, before } = group[group.length - 1]!
+    // A request is visible only after both its own position and its outcome.
+    const receipts = readRowsForSession(db, sessionID, { turn, before }).sort((a, b) =>
+      Math.max(a.requested, a.completed) - Math.max(b.requested, b.completed) ||
+      a.requested - b.requested || compareCanonicalStrings(a.id, b.id))
+    let count = 0
+    let reads: ReturnType<typeof workerReadFacts> | undefined
+    for (const { row, before } of group) {
+      const previous = count
+      while (count < receipts.length) {
+        const receipt = receipts[count]!
+        if (receipt.completed > before.timeCreated || receipt.requested > before.timeCreated ||
+          (receipt.requested === before.timeCreated && receipt.id >= before.partID)) break
+        count++
+      }
+      if (!reads || count !== previous) reads = workerReadFacts(receipts.slice(0, count))
+      yield { row, reads }
+    }
+  }
+}
+
 function selectedArtifactFactsForSessionInTransaction(
   db: Database.TxOrDb,
   sessionID: string,
   options?: ArtifactFactScope,
 ): ArtifactSelectionFact[] {
-  const rows = completedArtifactTools(db, sessionID, options, ["artifact_select"]).all()
-  const facts = new Map<string, ArtifactSelectionFact>()
-  for (const row of rows) {
+  const facts = new Map<string, { locator: ArtifactReadLocator; purpose: string; references: Set<ArtifactSelectionReference> }>()
+  for (const { row, reads } of selectionReads(db, sessionID, options)) {
     const input = row.request.input
     const decoded = decodeArtifactOutput(row, "artifact_select")
     const transportVersion =
@@ -428,8 +460,6 @@ function selectedArtifactFactsForSessionInTransaction(
       }
     }
     const key = artifactReadLocatorKey(canonical.locator)
-    const selectionScope = assistantActionFactScopeInTransaction(db, sessionID, row.messageID, row.id)
-    const reads = workerReadFacts(db, sessionID, selectionScope)
     if (!reads.complete.has(key)) {
       throw new Error(
         `Completed artifact_select tool part ${row.id} selected a locator that was not completely read in the same Turn.`,
@@ -442,26 +472,21 @@ function selectedArtifactFactsForSessionInTransaction(
       }
     }
     const factKey = `${key}\0${canonical.purpose}`
-    const prior = facts.get(factKey)
-    const references = new Set(prior?.references ?? [])
-    if (reference) references.add(reference)
-    facts.set(factKey, {
-      locator: canonical.locator,
-      purpose: canonical.purpose,
-      references: [...references].sort(),
-    })
+    const fact = facts.get(factKey) ?? { ...canonical, references: new Set<ArtifactSelectionReference>() }
+    if (reference) fact.references.add(reference)
+    facts.set(factKey, fact)
   }
-  return [...facts.values()].sort(
+  return Array.from(facts.values(), fact => ({ ...fact, references: [...fact.references].sort() })).sort(
     (left, right) =>
       artifactReadLocatorKey(left.locator).localeCompare(artifactReadLocatorKey(right.locator)) ||
       left.purpose.localeCompare(right.purpose),
   )
 }
 
-function workerReadFacts(db: Database.TxOrDb, sessionID: string, scope: ArtifactFactScope) {
+function workerReadFacts(rows: ReturnType<typeof readRowsForSession>) {
   const byReference = new Map<string, ArtifactReadLocator>()
   const facts: ArtifactReadWindowFact[] = []
-  for (const row of readRowsForSession(db, sessionID, scope)) {
+  for (const row of rows) {
     for (const { taskID, chunk, fact } of row.atoms) {
       if (taskID !== undefined) continue
       const reference = chunk.artifact_read_ref
@@ -484,7 +509,7 @@ export function publicationEvidenceInTransaction(
   input: { sessionID: string; assistantMessageID: string; toolPartID: string; references: readonly string[] },
 ) {
   const scope = assistantActionFactScopeInTransaction(db, input.sessionID, input.assistantMessageID, input.toolPartID)
-  const { byReference, complete } = workerReadFacts(db, input.sessionID, scope)
+  const { byReference, complete } = workerReadFacts(readRowsForSession(db, input.sessionID, scope))
   const selected = new Set<string>()
   for (const reference of input.references) {
     const locator = byReference.get(reference)
