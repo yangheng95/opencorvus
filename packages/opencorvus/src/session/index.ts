@@ -3286,7 +3286,15 @@ export namespace Session {
   export const importSnapshot = fn(
     z.object({
       info: Info,
-      messages: z.array(Message.WithParts),
+      messages: z.array(Message.WithParts).superRefine((messages, ctx) => {
+        const seen = new Set<string>()
+        for (const [index, { info }] of messages.entries()) {
+          if (seen.has(info.id)) {
+            ctx.addIssue({ code: "custom", path: [index, "info", "id"], message: "Duplicate message ID in session snapshot" })
+          }
+          seen.add(info.id)
+        }
+      }),
     }),
     async (input) => {
       Database.immediateTransaction((db) => {

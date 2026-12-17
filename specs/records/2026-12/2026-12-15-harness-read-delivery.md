@@ -1631,3 +1631,12 @@
 
 - 经监督器在 packages/opencorvus 执行 bun test --timeout 90000 test/server/session-command-idempotency.test.ts test/session/completed-failure-write.test.ts test/acp-prompt-response.test.ts test/accepted-input-part-immutability.test.ts，24 项 75 断言。另复跑公开输入重复编号与改正提交 1 项 12 断言。5 文件类型、文档、架构、路由、租约与差异通过。完整消息解析仅维护一处定义，生产净减 4 行，单独的流式更新不经过数组校验。下一轮核对导入时同号消息是否合并及命令行重复解析。
 - 01b2d575d 的推送检查在 secret-scan 读取远端清单时遇到 github.com:443 的 SSL_ERROR_SYSCALL，保留原钩子并重新拉取、合并、核对和推送。
+
+## 第一百五十七轮 Recall 与计划，2026-12-18 拒绝单份快照中的重复消息
+
+- 续原要求与 e6e162103。已查 02-data、92e204aa5、命令行 import、export、pr 对回执的使用、fn、Filesystem、Message.WithParts、Session.importSnapshot、writeMessageContent、事件日志导入、已接受输入冻结和快照回放。全仓搜 ImportCommand、ImportFileMissingError、ImportFileInvalidJsonError、SessionImportData、importSessionData、isEnoent、importSnapshot.schema、重复消息检查与独立入口。未委托。session/index.ts 有另一项压缩检查点改动，保留。
+- 已接受的整条记录允许在不同请求间幂等重放；同一份历史中的两条同号记录会写到同一消息行。逐次写入校验各自的归属与分片，无法辨别同一次导入中的重复。事件日志导入已有唯一编号检查。文件导入手写客户端结构，先调 schema.parse，接着 fn 再解析全部信息和部件，文件不存在判断又和 Filesystem 重复。
+- 在隔离项目通过真实命令进程导入两条同号但正文不同的输入，读取物理历史。若复现，在导入结构检查重复消息的位置，保留重放、同号不同归属的事务错误、独立分片与项目约束。直接使用已有读取与导入契约，删去平行定义及重复解析，保留找不到文件、格式错误和成功回执。核验更正后的文件、关闭重开以及既有快照和归属回归。不更改数据结构、命令格式、权限、调度、界面和发布。
+
+- 5PdNlX 原命令进程返回成功，数据库把两条同号输入合为一条消息。修复后完整快照在进入事务前按消息编号指出重复位置，独立快照的正常重放仍按原逻辑处理。命令行仅调用一次已有导入过程，文件读取和文件不存在判断沿用 Filesystem，删除平行接口类型和重复校验，生产净减 17 行。
+- packages/opencorvus 经监督器执行 bun test --timeout 90000 test/cli/import.test.ts test/session/completed-failure-write.test.ts test/accepted-input-part-immutability.test.ts，8 项 49 断言。真实命令行进程拒绝重复文件、更正后报告导入编号、数据库重开后按消息读到 West 41 与 East 42。缺失和格式错误均给出文件名及准确原因。归属事务、助手终态与重放通过，4 文件类型无诊断，文档、架构、路由、租约及差异通过。下一轮核对反向导出异常被归为会话不存在。
