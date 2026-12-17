@@ -47,6 +47,25 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
+test("an exact tool name with a missing argument keeps its own input error across case collisions", async () => {
+  await processorFixture(async ({ process, processor }) => {
+    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(["Lookup", "lookup"]))
+    await process({
+      lookup: tool({ inputSchema: z.object({}), execute: async () => "List all" }),
+      Lookup: tool({ inputSchema: z.object({ item: z.string() }), execute: async ({ item }) => item }),
+    })
+    const parts = (await MessageStore.parts(processor.message.id)).filter(part => part.type === "tool")
+    expect(parts.find(part => part.callID === "Lookup-call")).toMatchObject({
+      tool: "Lookup", state: { status: "error", failure: {
+        classification: "tool-input-invalid", message: expect.stringContaining('"path":["item"]'),
+      } },
+    })
+    expect(parts.find(part => part.callID === "lookup-call")).toMatchObject({
+      tool: "lookup", state: { status: "completed", output: "List all" },
+    })
+  }, { bindTask: true })
+}, 60_000)
+
 test("real SDK input rejection and dynamic execution failures persist their actual failure stage", async () => {
   await processorFixture(async ({ process, processor }) => {
     const names = ["dynamic-execution", "static-input", "dynamic-input", "static-execution", "branch-input", "successful"]

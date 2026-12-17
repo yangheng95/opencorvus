@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { asSchema, InvalidToolInputError, type Tool as AITool } from "ai"
+import { createOpenAI } from "@ai-sdk/openai"
+import { asSchema, InvalidToolInputError, tool, type Tool as AITool, type ToolSet } from "ai"
 import z from "zod"
 import { capabilityRevealOccurrenceParts } from "../src/capability/reveal-owner"
 import { Identifier } from "../src/id/id"
-import { createToolCallRepair } from "../src/llm/repair-hint"
+import { streamText } from "../src/llm/api"
 import { Instance } from "../src/project/instance"
 import type { Provider } from "../src/provider/provider"
 import { ExtensionHost } from "../src/runtime/extension-host"
@@ -15,8 +16,6 @@ import {
   promptInputFingerprint,
 } from "../src/session/prompt/parts"
 import { PromptInput } from "../src/session/prompt/schema"
-import { MessageTable, PartTable } from "../src/session/session.sql"
-import { Database } from "../src/storage/db"
 import { finalizeStandardToolResult } from "../src/tool/dispatcher"
 import { MemoryTool } from "../src/tool/memory"
 import { prepareProviderTool, providerBoundInputSchema } from "../src/tool/provider-tool"
@@ -24,11 +23,9 @@ import { materializeToolResultInlineAttachments } from "../src/tool/result-attac
 import { SkillTool } from "../src/tool/skill"
 import { findNextInlineBase64DataUrl } from "../src/util/inline-base64"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 
-afterEach(async () => {
-  await Instance.disposeAll()
-  await resetMemoryDatabase()
-})
+afterEach(resetMemoryDatabase)
 
 function makeModel(id: string): Provider.Model {
   return {
@@ -57,29 +54,40 @@ function makeModel(id: string): Provider.Model {
 }
 
 describe("Harness Round 16: Safe Tool Repair, Provider Tool Bindings, Dispatcher Single-Pass Attachments, SQL Reveal Occurrence Pushdown, Linear Base64 Materialization, Streaming PromptInput SHA-256 & Bucketed ExtensionHost Hooks", () => {
-  test("R16-1: createToolCallRepair matches mixed-case & padded own tool names and rejects Object.prototype names", async () => {
-    const repair = createToolCallRepair({
-      read: {} as AITool,
-      mcp_github_listPRs: {} as AITool,
+  test("R16-1: streamed tool names use exact spelling or a unique correction", async () => {
+    const report = (label: string) => tool({ inputSchema: z.object({}), execute: async () => label })
+    const read = report("lowercase")
+    const Read = report("mixed")
+    const both = { read, Read, mcp_github_listPRs: report("reviews") }
+    const calls: [string, ToolSet][] = [
+      ["  Read ", both], ["READ", both], ["READ", { Read, read }], ["Read", both],
+      ["MCP_GITHUB_LISTPRS", both], ["Constructor", both], ["READ", { read }],
+    ]
+    const endpoint = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: calls.map(([name], index) => ({ name, id: `call_${index}`, arguments: {} })),
     })
-
-    const call = (toolName: string) =>
-      repair({
-        toolCall: { type: "tool-call", toolCallId: "c1", toolName, input: "{}" },
-        tools: {},
-        inputSchema: async () => ({}),
-        messages: [],
-        error: new Error("no such tool") as never,
-      })
-
-    expect((await call("READ"))?.toolName).toBe("read")
-    expect((await call("  read "))?.toolName).toBe("read")
-    expect((await call("mcp_github_listprs"))?.toolName).toBe("mcp_github_listPRs")
-    expect((await call("MCP_GITHUB_LISTPRS"))?.toolName).toBe("mcp_github_listPRs")
-    expect(await call("Constructor")).toBeNull()
-    expect(await call("ToString")).toBeNull()
-    expect(await call("ValueOf")).toBeNull()
-  })
+    try {
+      const model = createOpenAI({ baseURL: endpoint.apiURL, apiKey: "local-controlled-provider" }).chat("deterministic")
+      const results: unknown[] = []
+      for (const [, tools] of calls) {
+        const result = streamText({ model, tools, prompt: "Report the selected entry.", abortSignal: AbortSignal.timeout(30_000) })
+        for await (const part of result.stream) {
+          if (part.type === "error") throw part.error
+          if (part.type === "tool-result") results.push([part.toolName, part.output])
+          if (part.type === "tool-error") results.push([part.toolName, part.error])
+        }
+      }
+      expect(results).toEqual([
+        ["Read", "mixed"], ["READ", expect.stringContaining("AI_NoSuchToolError")],
+        ["READ", expect.stringContaining("AI_NoSuchToolError")],
+        ["Read", "mixed"], ["mcp_github_listPRs", "reviews"],
+        ["Constructor", expect.stringContaining("AI_NoSuchToolError")], ["read", "lowercase"],
+      ])
+    } finally {
+      await endpoint.server.stop(true)
+    }
+  }, 90_000)
 
   test("R16-2: a prepared tool executes with the declaration it advertised before a lazy factory changes", async () => {
     const model = makeModel("gpt-local")
@@ -97,7 +105,7 @@ describe("Harness Round 16: Safe Tool Repair, Provider Tool Bindings, Dispatcher
     declaration = nullable
     const second = bind()
     const args = { note: null }
-    const options = { toolCallId: "sample", messages: [] }
+    const options = { toolCallId: "sample", messages: [], context: {} }
     expect(await first.execute!(args, options)).toEqual({})
     expect(await second.execute!(args, options)).toEqual({ note: null })
   })
@@ -124,7 +132,7 @@ describe("Harness Round 16: Safe Tool Repair, Provider Tool Bindings, Dispatcher
     })
     let caught: unknown
     try {
-      await prepared.execute!({ count: 42n }, { toolCallId: "t1", messages: [] })
+      await prepared.execute!({ count: 42n }, { toolCallId: "t1", messages: [], context: {} })
     } catch (error) {
       caught = error
     }
@@ -187,53 +195,33 @@ describe("Harness Round 16: Safe Tool Repair, Provider Tool Bindings, Dispatcher
       directory: project.path,
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "R16 Reveal SQL" })
-        const occ1 = Identifier.ascending("message")
-        const occ2 = Identifier.ascending("message")
-        const asst1 = Identifier.ascending("message")
-        const asst2 = Identifier.ascending("message")
-        const now = Date.now()
-
-        Database.immediateTransaction((db) => {
-          for (const [id, parentID] of [
-            [asst1, occ1],
-            [asst2, occ2],
-          ] as const) {
-            db.insert(MessageTable)
-              .values({
-                id,
-                session_id: session.id,
-                time_created: now,
-                time_updated: now,
-                data: {
-                  role: "assistant",
-                  parentID,
-                  modelID: "m",
-                  providerID: "p",
-                  mode: "coding",
-                  agent: "coding",
-                  path: { cwd: project.path, root: project.path },
-                  cost: 0,
-                  tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-                  time: { created: now },
-                },
-              })
-              .run()
-            db.insert(PartTable)
-              .values({
-                id: Identifier.ascending("part"),
-                message_id: id,
-                time_created: now,
-                time_updated: now,
-                data: { type: "text", text: `occ_${parentID}` } as never,
-              })
-              .run()
-          }
-        })
-
-        const partsOcc1 = await capabilityRevealOccurrenceParts({ sessionID: session.id, occurrenceID: occ1 })
-        const partsOcc2 = await capabilityRevealOccurrenceParts({ sessionID: session.id, occurrenceID: occ2 })
-        expect(partsOcc1.map((p) => p.messageID)).toEqual([asst1])
-        expect(partsOcc2.map((p) => p.messageID)).toEqual([asst2])
+        const sessionID = session.id
+        const model = { providerID: "p", modelID: "m" }
+        const turns: { occurrenceID: string; messageID: string }[] = []
+        for (const text of ["Find the source", "Read the source"]) {
+          const occurrenceID = Identifier.ascending("message")
+          await Session.persistMessage({
+            info: {
+              id: occurrenceID, sessionID, role: "user", author: "user", agent: "coding", model, time: { created: Date.now() },
+            },
+            parts: [{ id: Identifier.ascending("part"), sessionID, messageID: occurrenceID, type: "text", text }],
+          })
+          const messageID = Identifier.ascending("message")
+          await Session.persistMessage({
+            info: {
+              id: messageID, sessionID, parentID: occurrenceID, role: "assistant", author: "coding", agent: "coding", ...model,
+              path: { cwd: project.path, root: project.path }, cost: 0,
+              tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              time: { created: Date.now(), completed: Date.now() }, finish: "stop",
+            },
+            parts: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "text", text: `Completed: ${text}` }],
+          })
+          turns.push({ occurrenceID, messageID })
+        }
+        for (const { occurrenceID, messageID } of turns) {
+          const parts = await capabilityRevealOccurrenceParts({ sessionID, occurrenceID })
+          expect(parts.map(part => part.messageID)).toEqual([messageID])
+        }
       },
     })
   })

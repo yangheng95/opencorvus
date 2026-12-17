@@ -1,5 +1,5 @@
 /** Recover the accepted discriminator values from the same schema that rejected the tool call. */
-import { InvalidToolInputError } from "ai"
+import { InvalidToolInputError, NoSuchToolError } from "ai"
 import type { ToolCallRepairFunction, ToolSet } from "ai"
 
 export type JsonSchemaNode = Record<string, any>
@@ -109,26 +109,30 @@ export function discriminatorRepairHint(
   return { at: path.join("."), field: disc, values: unique, supplied: valueAtPath(input, path) }
 }
 
+function correctedToolName(tools: ToolSet, rawName: string) {
+  const trimmed = rawName.trim()
+  if (Object.hasOwn(tools, trimmed)) return trimmed
+  const folded = trimmed.toLowerCase()
+  let match: string | undefined
+  for (const name of Object.keys(tools)) {
+    if (name.toLowerCase() !== folded) continue
+    if (match !== undefined) return
+    match = name
+  }
+  return match
+}
+
 /** The shared stream wrapper can correct tool name casing or report the allowed
  * discriminator values. Other input errors retain their structured issues. */
 export function createToolCallRepair(
-  tools: ToolSet,
-  log?: { info: (message: string, extra?: Record<string, unknown>) => void },
+  log: { info: (message: string, extra?: Record<string, unknown>) => void },
 ): ToolCallRepairFunction<ToolSet> {
-  // Own-property case-folded map prevents Object.prototype matches (e.g. "Constructor" -> "constructor")
-  // and repairs mixed-case MCP/extension tool names as well as lowercase built-ins in O(1).
-  const canonicalByLower = new Map<string, string>()
-  for (const name of Object.keys(tools)) {
-    const folded = name.toLowerCase()
-    if (!canonicalByLower.has(folded)) canonicalByLower.set(folded, name)
-  }
-
   return async (failed) => {
-    const rawName = failed.toolCall.toolName
-    const trimmedLower = rawName.trim().toLowerCase()
-    const canonical = canonicalByLower.get(trimmedLower)
-    if (canonical !== undefined && canonical !== rawName) {
-      log?.info("repairing tool call", { tool: rawName, repaired: canonical })
+    if (NoSuchToolError.isInstance(failed.error)) {
+      const rawName = failed.toolCall.toolName
+      const canonical = correctedToolName(failed.tools, rawName)
+      if (canonical === undefined || canonical === rawName) return null
+      log.info("repairing tool call", { tool: rawName, repaired: canonical })
       return { ...failed.toolCall, toolName: canonical }
     }
     const issues = toolInputIssues(failed.error)
@@ -149,7 +153,7 @@ export function createToolCallRepair(
         }
         const hint = jsonSchema ? discriminatorRepairHint(jsonSchema, union, submitted) : undefined
         if (hint) {
-          log?.info("repair: enumerating discriminator legal values", {
+          log.info("repair: enumerating discriminator legal values", {
             tool: failed.toolCall.toolName,
             at: hint.at,
             values: hint.values,

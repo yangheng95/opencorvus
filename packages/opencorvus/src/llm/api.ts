@@ -15,14 +15,7 @@ import { Log } from "@/util/log"
 import { ProviderLLM } from "@/provider/llm"
 import type { UsagePurpose } from "@/usage/usage.sql"
 
-// Single source for tool-call repair across every production streamText
-// caller that registers tools (rule 8). Installing it here makes per-call
-// omission structurally impossible for src/.
-// Out of scope on purpose: one-off diagnostic scripts under
-// script/cache-probe/ (e.g. trace-aisdk-wire.ts) deliberately import the
-// raw SDK because their job is to observe UNWRAPPED wire behaviour;
-// wrapping them would defeat the probe.
-const repairLog = Log.create({ service: "llm-repair" })
+const defaultToolCallRepair = createToolCallRepair(Log.create({ service: "llm-repair" }))
 
 type StreamTextOnAbortCallback<TOOLS extends ToolSet> = (event: {
   readonly steps: StepResult<TOOLS>[]
@@ -59,17 +52,11 @@ export function streamText<
     onUsageRecorded,
     abortSignal,
     onStepEnd: callerOnStepEnd,
+    repairToolCall = defaultToolCallRepair,
     ...rest
   } = input
   type StreamTextInput = Parameters<typeof streamTextBase<TOOLS, Record<string, unknown>, STRUCTURED_OUTPUT>>[0]
-  type StreamTextInputWithRepair = StreamTextInput & {
-    repairToolCall?: ReturnType<typeof createToolCallRepair>
-  }
-  const restInput = rest as StreamTextInputWithRepair
-  const repairToolCall =
-    restInput.repairToolCall ??
-    createToolCallRepair((restInput.tools ?? {}) as Parameters<typeof createToolCallRepair>[0], repairLog)
-  const trackedModel = ProviderLLM.model(restInput.model)
+  const trackedModel = ProviderLLM.model(rest.model)
   const onStepEnd: GenerateTextOnStepEndCallback<TOOLS> | undefined = trackedModel
     ? async (event) => {
         const failures: unknown[] = []
@@ -108,15 +95,12 @@ export function streamText<
       }
     : callerOnStepEnd
   const result = streamTextBase({
-    ...restInput,
+    ...rest,
     abortSignal,
     // Omit streamRetries. Even zero enables SDK callback-directed retries with onError.
     maxRetries: 0,
     onStepEnd,
-    // Caller-supplied repair wins (none currently); otherwise the single
-    // wrapper-level repair covers this call. `tools` is read off the same
-    // input so name-normalization keeps working.
-    repairToolCall: repairToolCall,
+    repairToolCall,
   } as StreamTextInput)
   // The AI SDK's stream/textStream/fullStream are AsyncIterableStreams whose
   // backing reader.read() can park indefinitely on a stalled upstream

@@ -759,6 +759,11 @@ Session processor 通过统一流式调用的 `prepareStep` 在每个 Provider �
 
 会话将工具声明交给 SDK 7，实际调用由 SessionProcessor 管理。`model-call-end` 只表示本次模型调用的结束事件。除前导只读工具的提前执行外，工具须等模型流正常结束后再执行。验证写入后断流时，先正常完成产生工具调用的流，在下一次携带真实工具回执的请求中验证持久写入并中断。HTTP 成功响应正文的物理读取错误由 SDK 包装在 `APICallError.cause` 中，统一 LLMActivity 分类器在保留明确 HTTP/Host/取消优先级后沿该 typed cause 分类，并终止循环 cause。只有原有可重试类别能进入同一 attempt cleanup；未知/语义错误仍按明确终态结算，已开始工具执行的 attempt 继续由原保护拒绝重放。
 
+The shared stream wrapper corrects unavailable tool names using the tools supplied
+with that call. A trimmed exact match wins. A case-insensitive match must be unique.
+Ambiguous names retain the original lookup error. Input validation errors always
+belong to the tool that received the call.
+
 Tool failure classification follows the actual streamed validation fact: within
 one processor attempt, `tool-call.invalid === true` identifies the exact call
 whose subsequent `tool-error` is `tool-input-invalid`. The SDK stringifies that
