@@ -10,8 +10,8 @@ import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionWake } from "@/session/wake"
-import { Database, and, desc, eq, inArray, sql } from "@/storage/db"
-import { MessageTable } from "@/session/session.sql"
+import { Database, and, desc, eq, sql } from "@/storage/db"
+import { MessageTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
 import { abortAfterAny } from "@/util/abort"
 import { admitMissionExecutionWake, currentMissionExecutionClosure } from "./execution-closure"
 import { applyMissionControlPromptOverlay, requireMissionSession } from "./session"
@@ -33,8 +33,7 @@ function readTrailingIncompleteAssistantMessageIDs(sessionID: string): string[] 
       .where(
         and(
           eq(MessageTable.session_id, sessionID),
-          sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
-          sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
+          unfinishedLocalAssistantSql(),
           sql`NOT EXISTS (
             SELECT 1 FROM message AS newer_user
             WHERE newer_user.session_id = ${sessionID}
@@ -82,25 +81,9 @@ function recoveryPrompt(interruptedCount: number): string {
   )
 }
 
-function assertExactIncompleteFrontierInTransaction(
-  db: Database.TxOrDb,
-  input: { sessionID: string; messageIDs: readonly string[] },
-): void {
+function assertExactIncompleteFrontierInTransaction(input: { sessionID: string; messageIDs: readonly string[] }): void {
   Database.requireActiveTransaction("assertExactIncompleteFrontierInTransaction")
-  if (input.messageIDs.length === 0) return
-  const rows = db
-    .select({ id: MessageTable.id })
-    .from(MessageTable)
-    .where(
-      and(
-        eq(MessageTable.session_id, input.sessionID),
-        inArray(MessageTable.id, [...input.messageIDs]),
-        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
-        sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
-      ),
-    )
-    .all()
-  const exact = new Set(rows.map((row) => row.id))
+  const exact = new Set(readIncompleteMissionAssistantMessageIDs(input.sessionID, input.messageIDs))
   if (exact.size !== input.messageIDs.length || input.messageIDs.some((id) => !exact.has(id))) {
     throw new Error(`Mission Session ${input.sessionID} interrupted assistant frontier changed before recovery claim`)
   }
@@ -303,7 +286,7 @@ export async function recoverMissionProcessSession(
                       ownerOccurrenceID,
                       now: Date.now(),
                     })
-                    assertExactIncompleteFrontierInTransaction(db, {
+                    assertExactIncompleteFrontierInTransaction({
                       sessionID,
                       messageIDs: exactIncompleteFrontier,
                     })
@@ -330,7 +313,7 @@ export async function recoverMissionProcessSession(
               ownerOccurrenceID,
               now: Date.now(),
             })
-            assertExactIncompleteFrontierInTransaction(db, {
+            assertExactIncompleteFrontierInTransaction({
               sessionID,
               messageIDs: exactIncompleteFrontier,
             })

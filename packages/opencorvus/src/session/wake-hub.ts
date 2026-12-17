@@ -10,7 +10,7 @@ import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
-import { MessageTable, SessionPromptOwnerTable } from "./session.sql"
+import { MessageTable, SessionPromptOwnerTable, unfinishedLocalAssistantSql } from "./session.sql"
 import { SessionRuntimeContractStore } from "./runtime-contract"
 import { SessionStatus } from "./status"
 
@@ -146,7 +146,7 @@ export namespace SessionWakeHub {
               continue
             }
             const { info } = message
-            if (info.role !== "assistant" || info.summary || info.error || isSettledReplyToUserMessage(message, info.parentID)) {
+            if (info.role !== "assistant" || info.copySources || info.summary || info.error || isSettledReplyToUserMessage(message, info.parentID)) {
               refresh.add(sessionID)
               continue
             }
@@ -161,7 +161,7 @@ export namespace SessionWakeHub {
               eq(SessionPromptOwnerTable.project_id, projectID),
               eq(ProjectTable.generation, projectGeneration),
               sql`${SessionPromptOwnerTable.owner_occurrence_id} <> ${local}`,
-              sql`json_extract(${MessageTable.data}, '$.role') = 'assistant' AND json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
+              unfinishedLocalAssistantSql(),
             )).all()
           for (const turn of turns) {
             if (updates.has(turn.messageID) || !subscribers.some((listener) => listener.ownsSession(turn.sessionID))) continue

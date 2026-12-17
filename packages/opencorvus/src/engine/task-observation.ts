@@ -1,5 +1,6 @@
 import { Database, and, desc, eq, inArray, isNull, sql } from "@/storage/db"
 import { listTaskSessionIDsInTransaction, taskSessionRootSql, taskSessionTreeSql } from "./task-session-tree"
+import { unfinishedLocalAssistantSql } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
 import {
   EngineArtifactTable,
@@ -112,8 +113,7 @@ export function taskHasIncompleteAssistantMessageInTransaction(db: Database.TxOr
     SELECT m.id AS id
     FROM message m
     JOIN session_tree st ON st.id = m.session_id
-    WHERE json_extract(m.data, '$.role') = 'assistant'
-      AND json_extract(m.data, '$.time.completed') IS NULL
+    WHERE ${unfinishedLocalAssistantSql(sql`m.data`)}
     LIMIT 1
   `)
   return Boolean(incomplete)

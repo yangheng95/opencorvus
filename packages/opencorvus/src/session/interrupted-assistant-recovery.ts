@@ -95,7 +95,9 @@ export async function terminalizeRecoveredIncompleteAssistant(
     if (message.info.role !== "assistant") {
       throw new Error(`Recovered incomplete Message ${messageID} in Session ${sessionID} is not an assistant`)
     }
-    if (message.info.time.completed === undefined) candidates.push({ message, completedAt: exactByID?.get(messageID) })
+    if (message.info.copySources === undefined && message.info.time.completed === undefined) {
+      candidates.push({ message, completedAt: exactByID?.get(messageID) })
+    }
   }
   if (candidates.length === 0) return false
 

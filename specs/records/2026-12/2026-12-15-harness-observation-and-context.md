@@ -2285,3 +2285,17 @@
 - 同毫秒成功及失败改后分别 3、4 次查询，双连接重试与压缩原例通过。停止发生在 next_step 用户输入交接之后，stoppedInputs 按编号取完前一工具回复位置又经 getInTransaction 读取；改传同一事务选中的消息行，继续按其物理时间过滤、按原工具结果判断交接。交接前后及结构化重试都须覆盖。
 
 - 第 181 轮复核。同毫秒及跨连接 3 项 13 断言，压缩交接及工具步骤 3 项 27 断言，公开停止和失败重试 3 项 16 断言。复审增改补充输入路径后，压缩后的停止和交接前后 3 项 29 断言，结构化输出重试中止 2 项 24 断言，公开操作员停止 1 项 14 断言。后组与前组重合 3 项。三文件类型、文档、架构、路由、租约及差异通过。生产净增 11 行，消息行转身份复用分页与单条读取，存在性查询保留库内判断。message-store.ts 中并行改动的工具筛选与 import 保留原处。下一轮沿复制历史与恢复继续。
+
+## 第 182 轮　分叉时复制的进行中回复是来源历史
+
+### Recall
+
+- 承接 954818ef1 和总 Recall，复查 03-control 的分叉、目标、子代理与后台回执、02-data 的历史证据、task-control-plane 及过往复制历史记录。全仓检索 Session.fork、selectSettledHistory、IncompleteSessionForkError、copySources、unfinishedAssistantMessageIDs、terminalizeRecoveredIncompleteAssistant、activeExecutionForObservedOwnerInTransaction、executionCandidate 和 time.completed 判定。阅读 Session 默认和显式边界、公开路由、Harness 驱动、命令、侧聊、回退、SubagentRuntime、message-store、copy-evidence、prompt/owner、SessionLoop、interrupted-assistant-recovery、Mission 恢复、Task 观察、唤醒、压缩以及 fork 和交付测试。无委托。session/index.ts 有另一任务的用户分片时间排序修改，独立保留。
+- 普通 full 分叉保留选中时的真实快照；子代理活跃分叉在未完成助手前截断，侧聊只取已结算历史，throughMessageID 有明确未完成错误。前者若带未完成回复，SessionPromptOwner 按角色和完成时间判断，未查 copySources；恢复执行者可能把分叉前已存在的母会话工具写成当前会话中断，甚至恢复其效果。空来源数组也是副本。无须更改原有完整分叉的内容或边界。公开消息重放的原请求指纹与新编号不同，尚无证据说明可直接重复该请求。
+- 核查当前持有、并发重开、已完成与未完成、本地和跨进程、工具授权、会话/子代理/Task/Mission 的恢复源和结束。使用正式分叉、带工具或空白助手、重开后真实恢复验证副本和本地未完成消息。若复现，在共享未完成工作查询排除副本，显式列表也按消息事实核验，保留源状态、显示、可见内容和本地中断事实。按实测继续横查唤醒、记忆、祖先和嵌套分叉。无新协议、持久字段、索引、界面、外部模型或发布操作。
+
+- wVYTJC 两个用例失败。完整分叉在本地创建另一条未完成消息，重开后恢复本地回复还会把历史快照改成 ProcessExecutionInterruptedError，包括 copySources 为空的 msg_g0Ve6TGdp01Z1Ul6jatY。调用前副本有实际 running 工具或空分片，必须照原内容保留。横查发现 owner、wake-hub、任务未完成观察、Mission 候选及精确核验、记忆提取前置检查均重复同一未完成定义。使用依赖底层消息表的统一查询条件，角色和完成时间两项保持现有部分索引形式，加上本地来源；不修改已交付的索引。精确指定的恢复也复核副本标志。Mission 精确输入核查复用其已有按编号列表查询。补测子代理与目标活跃、流式唤醒、记忆、派发和 Mission。另发现子代理从已有分叉再分叉时按第一条未完成历史切断，独立列入下轮。
+
+- 四项分叉 22 断言通过。聚焦类型揭示同文件原测试第 234 行可选 snapshot 无法对照必需区间。全仓核对 snapshotStep 定义与 13 个调用、Snapshot.trackRequired 和 SessionSummary.snapshotRangesForSession。夹具必取真实快照才返回，返回类型误用通用可选字段，收窄夹具输出并去掉调用处非空断言，原文件还原与区间对照继续保留。
+
+- 第 182 轮复核。默认及指定恢复列表均保留完整副本，本地未完回复正常中断，源会话仍拥有自己的进行中回复。分叉 4 项 22 断言、Mission 3 项 8 断言、跨项目 Task 2 项 8 断言、工作者跨轮 1 项 10 断言、记忆 2 项 12 断言、委派 3 项 20 断言、跨进程流式更正 1 项 9 断言，共 16 项 89 断言。收窄测试夹具后复跑分叉两例与实际快照还原 3 项 19 断言。11 个文件类型、文档、架构、路由、租约、版本 13 迁移回放、差异通过。生产净减 11 行。明确保留 full 分叉的进行中历史外观，未改 UI（User Interface，用户界面）。后续追踪嵌套委派切断历史。前次推送检查的附件 source 类型错误在并行提交 241471f8b 已修正，重跑后端类型通过。

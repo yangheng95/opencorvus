@@ -5,7 +5,7 @@ import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from
 import { Database, and, desc, eq, exists, gt, inArray, isNotNull, or, sql, type SQL } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { assistantAcceptsInputSql } from "../completed-reply"
-import { MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable } from "../session.sql"
+import { MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable, unfinishedLocalAssistantSql } from "../session.sql"
 import { readActionableMissionProcessRecoveryWake } from "@/mission/process-recovery-facts"
 import { assertSessionDeletionAdmissionInTransaction } from "../deletion-cleanup"
 
@@ -198,10 +198,10 @@ export namespace SessionPromptOwner {
       .where(
         and(
           eq(MessageTable.session_id, sessionID),
+          unfinishedLocalAssistantSql(),
           inputMessageID === undefined
-            ? sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`
+            ? undefined
             : assistantAcceptsInputSql({ data: sql`${MessageTable.data}`, userMessageID: sql`${inputMessageID}` }),
-          sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
         ),
       )
       .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))

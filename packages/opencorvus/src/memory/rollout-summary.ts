@@ -8,7 +8,7 @@ import type { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
-import { MessageTable, SessionPromptOwnerTable } from "@/session/session.sql"
+import { MessageTable, SessionPromptOwnerTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
 import { Database, and, asc, desc, eq, gt, or, sql, type SQL, type SQLWrapper } from "@/storage/db"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Log } from "@/util/log"
@@ -850,8 +850,7 @@ export namespace SessionRolloutMemory {
           AND NOT EXISTS (
             SELECT 1 FROM ${MessageTable} open_m
             WHERE open_m.session_id = s.id
-              AND json_extract(open_m.data, '$.role') = 'assistant'
-              AND json_extract(open_m.data, '$.time.completed') IS NULL
+              AND ${unfinishedLocalAssistantSql(sql`open_m.data`)}
           )
           AND EXISTS (
             SELECT 1 FROM ${MessageTable} user_m

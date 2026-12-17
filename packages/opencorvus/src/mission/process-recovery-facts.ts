@@ -4,7 +4,7 @@ import {
   MissionProcessRecoveryWakeReason,
   type MissionProcessRecoveryWakeReason as MissionProcessRecoveryReason,
 } from "@/session/mission-process-recovery-schema"
-import { MessageTable } from "@/session/session.sql"
+import { MessageTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
 import { Database, and, desc, eq, inArray, sql, type SQL } from "@/storage/db"
 
 export type { MissionProcessRecoveryReason }
@@ -27,8 +27,7 @@ export function readIncompleteMissionAssistantMessageIDs(
         and(
           eq(MessageTable.session_id, sessionID),
           inArray(MessageTable.id, [...messageIDs]),
-          sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
-          sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
+          unfinishedLocalAssistantSql(),
         ),
       )
       .all()

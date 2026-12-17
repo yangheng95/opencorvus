@@ -18,6 +18,8 @@ import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
 import { SessionEventLog } from "../../src/session/event-log"
+import { SessionLoop } from "../../src/session/loop"
+import { SessionPromptOwner } from "../../src/session/prompt/owner"
 import { SessionHarnessDriver } from "../../src/session/harness-driver"
 import { SESSION_FORKED_CONTROL_KIND } from "../../src/session/fork-lineage"
 import type { Message } from "../../src/session/message"
@@ -148,6 +150,48 @@ function makeAssistantMessage(
 }
 
 describe("SOTA Session Fork contracts", () => {
+  test.each(["running tool", "empty assistant"])("a full fork retains its source snapshot through local recovery (%s)", async mode => {
+    await using project = await memoryProject("fork-incomplete-history")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const source = await Session.create({ kind: "assistant", title: "Source" })
+      const user = makeUserMessage(source.id, "Review the latest changes.")
+      await Session.persistMessage(user)
+      const pending = makeAssistantMessage(source.id, user.info.id, "Inspecting the changes.", {
+        finish: "unknown", acceptedInputMessageIDs: [user.info.id],
+        extraParts: messageID => [{
+          type: "tool", id: Identifier.ascending("part"), messageID, sessionID: source.id,
+          tool: "read", callID: Identifier.ascending("tool"),
+          state: { status: "running", input: { filePath: "notes.txt" }, time: { start: Date.now() } },
+        }],
+      })
+      if (mode === "empty assistant") pending.parts = []
+      await Session.persistMessage(pending)
+      const fork = await Session.fork({ sessionID: source.id })
+      const inherited = await Session.messages({ sessionID: fork.id })
+      expect(inherited[1]).toMatchObject({
+        info: { role: "assistant", finish: "unknown" },
+        parts: mode === "empty assistant" ? [] : [{ text: "Inspecting the changes." }, { state: { status: "running" } }],
+      })
+      expect(inherited[1]!.info.copySources).toHaveLength(mode === "empty assistant" ? 0 : 2)
+      const local = makeUserMessage(fork.id, "Check a separate change.")
+      await Session.persistMessage(local)
+      const interrupted = makeAssistantMessage(fork.id, local.info.id, "Checking.", { finish: "unknown" })
+      await Session.persistMessage(interrupted)
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const recoveryIDs = SessionPromptOwner.unfinishedAssistantMessageIDs(fork.id)
+      await SessionLoop.terminalizeRecoveredIncompleteAssistant(fork.id)
+      await SessionLoop.terminalizeRecoveredIncompleteAssistant(fork.id, undefined, [
+        { messageID: inherited[1]!.info.id, completedAt: Date.now() },
+      ])
+      const recovered = await Session.messages({ sessionID: fork.id })
+      expect(recovered.at(-1)?.info).toMatchObject({ id: interrupted.info.id, finish: "error" })
+      expect(recovered.slice(0, 2)).toEqual(inherited)
+      expect(recoveryIDs).toEqual([interrupted.info.id])
+      expect(SessionPromptOwner.unfinishedAssistantMessageIDs(source.id)).toEqual([pending.info.id])
+    } })
+  }, 60_000)
+
   test("copied snapshots remain visible while rewind and comparison use the child's own changes", async () => {
     await using project = await memoryProject("snapshot-ownership")
     await Instance.provide({ directory: project.path, fn: async () => {
@@ -173,7 +217,7 @@ describe("SOTA Session Fork contracts", () => {
       const answer = makeAssistantMessage(sessionID, local.info.id, "changed", { created: 400 })
       await Session.persistMessage(local)
       await writeFile(own, "mine")
-      const step = await snapshotStep(sessionID, answer.info.id, finish.snapshot!)
+      const step = await snapshotStep(sessionID, answer.info.id, finish.snapshot)
       answer.parts.push(...step)
       await Session.persistMessage(answer)
       await writeFile(shared, "child")

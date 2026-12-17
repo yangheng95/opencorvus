@@ -8,7 +8,7 @@ import { Project } from "@/project/project"
 import { Session } from "@/session"
 import { sessionDirectoryFilterCondition } from "@/session/directory-filter"
 import { activeSessionDeletionFenceInTransaction, assertSessionDeletionAdmissionInTransaction } from "@/session/deletion-cleanup"
-import { MessageTable, SessionTable } from "@/session/session.sql"
+import { MessageTable, SessionTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Filesystem } from "@/util/filesystem"
 import { Identifier } from "@/id/id"
@@ -556,8 +556,7 @@ export function listGlobalMissionProcessRecoveryCandidates(input: {
               SELECT 1
               FROM ${MessageTable}
               WHERE ${MessageTable.session_id} = ${SessionTable.id}
-                AND json_extract(${MessageTable.data}, '$.role') = 'assistant'
-                AND json_extract(${MessageTable.data}, '$.time.completed') IS NULL
+                AND ${unfinishedLocalAssistantSql()}
                 AND NOT EXISTS (
                   SELECT 1
                   FROM message AS newer_user

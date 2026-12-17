@@ -6,7 +6,7 @@ export async function snapshotStep(
   sessionID: string,
   messageID: string,
   before: string,
-): Promise<[Message.StepFinishPart, Message.PatchPart]> {
+): Promise<[Message.StepFinishPart & { snapshot: string }, Message.PatchPart]> {
   const snapshot = await Snapshot.trackRequired()
   const patch = await Snapshot.patch(before, snapshot)
   return [

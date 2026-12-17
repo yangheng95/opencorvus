@@ -193,6 +193,13 @@ export const MessageTable = sqliteTable(
   ],
 )
 
+/** Copied history is evidence from its source, including an empty copySources list. */
+export function unfinishedLocalAssistantSql(data = sql`${MessageTable.data}`) {
+  return sql`(json_extract(${data}, '$.role') = 'assistant'
+    AND json_extract(${data}, '$.time.completed') IS NULL
+    AND json_type(${data}, '$.copySources') IS NULL)`
+}
+
 export const PartTable = sqliteTable(
   "part",
   {
