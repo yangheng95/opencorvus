@@ -28,14 +28,14 @@ import { Provider } from "@/provider/provider"
 import type { Session } from "@/session"
 import type { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
-import { SessionRuntimeContractStore, type SessionRuntimeContract } from "@/session/runtime-contract"
+import { SessionRuntimeContractBusyError, SessionRuntimeContractStore, type SessionRuntimeContract } from "@/session/runtime-contract"
 import { bindRuntimeToolFactories, createRuntimeToolOwner } from "@/session/runtime-tool-owner"
 
 function installPermissionRuntime(sessionID: string, runtime: SessionRuntimeContract) {
   const contract = SessionRuntimeContractStore.set(sessionID, runtime)
   return {
     contract,
-    [Symbol.asyncDispose]: () => SessionRuntimeContractStore.dispose(sessionID, contract),
+    recovered: { [Symbol.asyncDispose]: () => SessionRuntimeContractStore.dispose(sessionID, contract) },
   }
 }
 
@@ -46,15 +46,12 @@ export type ProjectedPermissionRuntimeInput = {
   config: Config.Info
 }
 
-/**
- * Reconstruct the exact projected worker or orchestrator/scheduler
- * `SessionRuntimeContract` needed to resume an approved permission-bearing
- * invocation after process restart. Owned outside `session/loop.ts` so the core
- * session loop stays free of domain-specific projection builders.
- */
+/** Borrow the installed occurrence or return a disposal handle for the one we reconstruct. */
 export async function reconstructProjectedPermissionRuntime(
   input: ProjectedPermissionRuntimeInput,
-): Promise<ReturnType<typeof installPermissionRuntime> | undefined> {
+): Promise<{ contract: SessionRuntimeContract; recovered?: AsyncDisposable } | undefined> {
+  const installed = await SessionRuntimeContractStore.prepareForUse(input.session.id)
+  if (installed && installed.identity.identityKind !== "projected-worker") return { contract: installed }
   if (input.session.kind === "orchestrator" && input.assistant.agent === "orchestrator") {
     return reconstructProjectedSchedulerPermissionRuntime(input)
   }
@@ -82,6 +79,13 @@ export async function reconstructProjectedPermissionRuntime(
       input.request.id,
       "The persisted projected worker identity or model changed after restart",
     )
+  }
+  if (installed) {
+    const { workerTurnDescriptorID, workerTurnDescriptorHash } = installed.identity
+    if (workerTurnDescriptorID !== descriptor.id || workerTurnDescriptorHash !== descriptor.hash) {
+      throw new SessionRuntimeContractBusyError(input.session.id, `Session ${input.session.id} is serving another worker turn`)
+    }
+    return { contract: installed }
   }
   const projectDirectory = await EffectiveConfig.directory({ sessionID: input.session.id })
   const capabilityProjectDirectory = await EffectiveConfig.capabilityProjectDirectory({ sessionID: input.session.id })

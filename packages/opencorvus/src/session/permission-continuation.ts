@@ -57,7 +57,7 @@ export type PermissionContinuationDependencies = {
     request: PermissionAuthority.Request
     assistant: Message.Assistant
     config: Config.Info
-  }) => Promise<(AsyncDisposable & { contract: SessionRuntimeContract }) | undefined>
+  }) => Promise<{ contract: SessionRuntimeContract; recovered?: AsyncDisposable } | undefined>
   resumeLoop: (input: { sessionID: string; resume_existing: true }) => Promise<unknown>
 }
 
@@ -105,12 +105,9 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       throw new Error(`Permission continuation ${request.id} parent ${assistant.parentID} is not a user message`)
     }
     const config = await EffectiveConfig.effective({ sessionID: request.sessionID })
-    const installedRuntimeContract = await SessionRuntimeContractStore.prepareForUse(request.sessionID)
-    const recoveredRuntimeContract = installedRuntimeContract
-      ? undefined
-      : await deps.reconstructProjectedRuntime({ session, request, assistant, config })
-    await using _recoveredRuntime = recoveredRuntimeContract
-    const continuationRuntimeContract = installedRuntimeContract ?? recoveredRuntimeContract?.contract
+    const runtime = await deps.reconstructProjectedRuntime({ session, request, assistant, config })
+    await using _recoveredRuntime = runtime?.recovered
+    const continuationRuntimeContract = runtime?.contract
     using _runtimeUse = SessionRuntimeContractStore.claimOperation(
       request.sessionID, continuationRuntimeContract, "permission continuation",
     )
@@ -332,12 +329,9 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
         if (settled.status !== "waiting") PermissionAuthority.retireMessageContinuations(request)
         if (recoveredAny && !primaryFailure && settled.status === "completed" && settled.disposition === "continue") {
           const config = await EffectiveConfig.effective({ sessionID: session.id })
-          const installed = await SessionRuntimeContractStore.prepareForUse(session.id)
-          const recoveredRuntime = installed
-            ? undefined
-            : await deps.reconstructProjectedRuntime({ session, request, assistant: settled.info, config })
-          await using _recoveredRuntime = recoveredRuntime
-          if (!recoveredRuntime) {
+          const runtime = await deps.reconstructProjectedRuntime({ session, request, assistant: settled.info, config })
+          await using recovered = runtime?.recovered
+          if (!recovered) {
             // The first reply can resolve while the loop is delivering a
             // queued turn. Its own finalizer now owns the prompt generation.
             await deps.resumeLoop({ sessionID: session.id, resume_existing: true })

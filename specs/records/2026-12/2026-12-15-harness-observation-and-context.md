@@ -2111,3 +2111,15 @@
 - 先前未携带后续派发时，数据库按 worker_turn_descriptor_task_project_insert 拒绝不完整测试，pMcJPy。核对 ddl 与 dispatch-lineage 后用原工作流、同一父子会话和正式后续派发写入第二轮。kyB2Mm 实测带验收义务和普通任务两例均恢复到另一描述，旧助手在两轮角色、模型、工具与提示相同的情况下装上了最新编号与哈希。未调用外部模型或实际执行授权操作。
 
 - 修复后真实派发、工作者描述、模型配置和工具投影重建 2 项 43 断言。旧助手和带补充输入的批次均装入旧派发，混有两个已绑定输入和缺少描述分别明确给出 worker_descriptor_ambiguous 和 worker_descriptor_reference_missing。校验补充输入的实际存储与证据 1 项 32 断言，权限结算、当前代次、交接及候选消息范围 4 项 6 断言，共 7 项 81 断言。两文件类型、文档、架构、路由、租约与差异通过。测试使用正式核验与安装，供应方与处理步骤沿用该用例本地替身；没有声称外部服务执行。复审已装合约路径，它会跳过此次重建入口，下一轮验证原持有者隔离与重试。
+
+## 第 169 轮　已有工作者合约仅供同一次派发使用
+
+### Recall
+
+- 按总 Recall 及 168 轮续查，上一提交 03cfa277e。已读 task-control-plane 模型与工具收尾、运行合约安装和释放、12 月 14 日合约处置、167 至 168 轮。全仓搜 prepareForUse、claimOperation、reconstructProjectedPermissionRuntime、reconstructProjectedRuntime、ProjectedPermissionRuntimeInput、createPermissionContinuationRunner、workerReplyBindings、validateSessionRuntimeContractForContinuation、SessionRuntimeContractBusyError、resumeExactContinuation、StaleContinuationError 及重启与收尾测试。核对 session/runtime-contract、runtime-contract-validation、message-identity、permission-continuation、loop、agent/projected-permission-runtime、permission/authority、worker-turn-descriptor、runner 与真实派发测试。无委托。
+- 同一后端两处先查已装合约，命中则整段跳过投影重建校验。claimOperation 防止对象被换走，只比传入对象与当前合约是否同一个。resolveSessionMessageIdentity 在未传期望描述时以合约自身作期望，角色不变时无法为旧助手排除新的派发。可能导致错误地使用另一轮的工厂、工作范围或资源，后续权限复核不能替代输入归属。实际使用频率未知，不能推断已执行任何误授权工具。
+- 横查每次批准、同消息多项并发、重试和重启、收尾后接续两个入口，普通 Session、编排器、Mission 以及 Task 工作子会话。已完成调用直接回执、Mission 恢复、活动提示所有者和跨项目检查都在准备合约前，保留。已安装的另一轮有独立生命周期，不能关闭或替换，也不能把本次合法请求当损坏而退役。Busy 错误由既有权限路径作为可再次恢复的失败，缺失或歧义仍走既有过期错误。通过真实安装的两轮合约验证旧入口选择错误、当前合约同一对象继续使用、另一个输入得到具体占用、原所有者退出后原输入仍可重建，复核普通会话真实流式权限及结算。计划统一执行与收尾的准备方法，只释放本次创建的资源。无数据、审批分类、调度策略、界面或发布改动。
+
+- IE9mH9 在第二轮已装合约上执行原 prepareForUse、claimOperation 及 resolveSessionMessageIdentity。普通和带验收义务两次都选到后继的编号，尽管恢复对象是首轮。统一在原投影准备方法内取已有合约，以现有编号和哈希检查占用，不改并行编辑的 loop.ts；只有本次实际安装的返回释放对象。
+
+- 第 169 轮两种真实派发、跨轮拒接、同轮对象复用、释放后原派发恢复 2 项 51 断言，普通会话剩余工具、并行权限收敛和本地流式服务正常及中断恢复 4 项 32 断言，共 6 项 83 断言。三文件与调用方类型、文档、架构、路由、租约、差异通过。生产净减 2 行，未触碰并行 loop.ts。实际核对已安装合约的保持与归还，本次未重新签发权限。复读 e08017392 与 385 号计划，物理消息收尾有意将临时重建的任务运行交还原执行者，但当前实现为判明归属还会创建随后立即关闭的合约，下一轮确认实际开销与错误边界。
