@@ -4,7 +4,7 @@ import { Config } from "@/config/config"
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { createDispatchLineageOrigin, resolveDispatchOccurrenceAuthority } from "@/engine/dispatch-lineage"
-import { settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
+import { findDispatchSettlementByDispatchID, settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
 import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { TestHooks as Control } from "@/engine/task-root-ingress-delivery"
@@ -15,6 +15,7 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
 import { Session } from "@/session"
+import { MessageStore } from "@/session/message-store"
 import { SessionStatus } from "@/session/status"
 import { Database, eq } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -39,6 +40,7 @@ async function establishWorker() {
     packageRevision: scheduler.packageRevision,
     agentID: "base-developer",
   })
+  const request = "Exact old and new worker occurrences"
   const taskID = Identifier.ascending("task"),
     now = Date.now()
   const root = Session.prepareRootNext({
@@ -52,7 +54,7 @@ async function establishWorker() {
     rootSession: root,
     now,
     title: "Settled lifecycle",
-    request: "Exact old and new worker occurrences",
+    request,
     productPillar: "code",
     source: "test",
     priority: "normal",
@@ -114,7 +116,7 @@ async function establishWorker() {
       messageID: info.id,
       sessionID: worker.id,
       type: "text",
-      text: "Exact old and new worker occurrences",
+      text: request,
     })
     const descriptor = recordTestAcceptedWorkerTurn({
       taskID,
@@ -125,7 +127,7 @@ async function establishWorker() {
       controlPartID: part.id,
       dispatchID,
       workflowBinding,
-      request: part.text,
+      request,
     })
     SessionStatus.beginExecutionOccurrence(worker.id, info.id)
     await SessionStatus.set(worker.id, { type: "streaming" }, { taskID, inputMessageID: info.id })
@@ -290,6 +292,68 @@ describe("settled worker lifecycle recovery", () => {
       },
     })
   }, 30_000)
+
+  test("recovers a lost dispatch while another process runs a later input in the same worker", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const fixture = await establishWorker()
+        const sessionID = fixture.worker.id
+        const old = await fixture.turn()
+        const agent = old.descriptor!.payload.identity.agentID
+        const correction = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID, agent, role: "user", author: "orchestrator",
+          time: { created: Date.now() }, model: { providerID: "test", modelID: "test" },
+        })
+        const start = async (...acceptedInputMessageIDs: string[]) => {
+          const messageID = Identifier.ascending("message")
+          await Session.beginAssistantReply({
+            id: messageID, sessionID, parentID: acceptedInputMessageIDs.at(-1)!, acceptedInputMessageIDs,
+            role: "assistant", author: agent, agent, providerID: "test", modelID: "test",
+            time: { created: Date.now() }, path: { cwd: project.path, root: project.path },
+            cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+          })
+          await Session.updatePart({
+            id: Identifier.ascending("part"), sessionID, messageID, type: "tool", tool: "read",
+            callID: Identifier.ascending("tool"),
+            state: { status: "running", input: { filePath: "input.txt" }, time: { start: Date.now() } },
+          })
+          return () => MessageStore.get({ sessionID, messageID })
+        }
+        const interrupted = await start(old.inputMessageID!, correction.id)
+        const deliveryOwnerID = `runtime:parallel-worker:${Identifier.ascending("call")}`
+        const current = await fixture.turn(true, deliveryOwnerID)
+        await using peer = childProcessIdentity(deliveryOwnerID)
+        const active = await start(current.inputMessageID!)
+        using failure = Control.replaceBeforeDispatchSettlementDelivery(() => {
+          throw new Error("Retry after the durable settlement")
+        })
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await Control.reconcileAbandonedDispatches(fixture.taskID)
+          expect((await active()).parts).toMatchObject([{ type: "tool", state: { status: "running" } }])
+          expect(await interrupted()).toMatchObject({
+            info: { parentID: correction.id, finish: "error" },
+            parts: [{ type: "tool", state: { status: "error" } }],
+          })
+          const identity = { taskID: fixture.taskID, sessionID, dispatchID: old.dispatchID }
+          expect(findDispatchSettlementByDispatchID(identity)?.payload.outcome).toMatchObject({
+            kind: "infrastructure_failure",
+            worker_turn: {
+              descriptor_id: old.descriptor!.id, descriptor_hash: old.descriptor!.hash,
+              input_message_id: old.inputMessageID, current_dispatch_id: old.dispatchID,
+            },
+          })
+          expect(readTaskWorkerTerminalOccurrence(identity)).toMatchObject({
+            kind: "terminal", inputMessageID: old.inputMessageID, status: { reason: "error" },
+          })
+          expect(SessionStatus.executionOccurrence(sessionID)).toMatchObject({
+            inputMessageID: current.inputMessageID, status: { type: "streaming" },
+          })
+        }
+      },
+    })
+  }, 45_000)
 
   test("settles an old epoch while a new exact input remains streaming", async () => {
     await using project = await memoryProject()

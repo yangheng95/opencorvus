@@ -2175,3 +2175,21 @@
 - 首轮改动中对实际选择查询执行 EXPLAIN QUERY PLAN，五次都出现 SEARCH p USING INDEX part_type_time_idx，按全库步骤时间回扫至命中消息，缺步骤时尤其不利。核对 session.sql 与 storage/ddl 的已交付索引及 db、automation-projection、agent-coordination 的指定索引做法，改为显式使用 part_message_time_idx 限定本消息并核验执行计划。泛型选择字段遇到 Drizzle 联接类型推导失败，改用静态字段和按需投影步骤。
 
 - 第 173 轮复核。改后五次执行计划均显示 SEARCH p USING INDEX part_message_time_idx (message_id=? AND time_created<?)。查一、二、六次选择由 5、6、10 次分别到 4 次，投影与各自前驱仍由数据库逐行计算。已撤去临时诊断输出。原始资源、分片、发布、跨轮、更正、错误归属 9 项 68 断言，Mission 1 项 26 断言，收到补充输入的工作者 1 项 32 断言，共 11 项 126 断言。两文件类型、文档、架构、路由、租约与差异通过。生产净增 5 行。下一轮按会话复用追踪收尾失败的实际轮次。
+
+## 第 174 轮　失去执行者的派发只收尾自己接收的输入
+
+### Recall
+
+- 按总 Recall 接续 09e863363，转查失败收尾和恢复。复读 task-control-plane 的派发、真实进程、精确输入与准备失败契约、02-data、提交 385a2bae4 和 c186a082d。全仓搜 terminalizeRecoveredIncompleteAssistant、unfinishedAssistantMessageIDs、assistantAcceptsInputSql、readTaskWorkerTerminalOccurrence、readSettledTaskWorkerLifecycleInTransaction、WorkerTurnSettlementError、WorkerTurnDescriptor 的最新、按输入及按派发查询、recordAbandonedDispatchSettlement、settleDispatchOrReturnExisting 和 worker_turn。核对 runner、dispatch-agent-tool、task-agent-lifecycle、dispatch-delivery-disposition、task-root-ingress-delivery、task-worker-terminal-facts、SessionPromptOwner、SessionLoop、interrupted-assistant-recovery、completed-reply、Mission 进程恢复、settled-worker-lifecycle、task-control-cross-process-dispatch、orchestrator-streamed-dispatch-settlement 和测试事实构造。无委托。
+- 同一工作者会话可有多次持久派发。恢复页按任务和描述符检查每个派发的交付进程；确认旧进程消失后 recordAbandonedDispatchSettlement 却只把会话编号交给未完成回复恢复，默认枚举该会话所有未完回复，还可能恢复其他轮的工具。缺失 worker_turn 又让普通结算抓取会话最新描述符，旧输入的生命周期核验要求精确匹配，可能导致失败重试而新输入被打断。现有两轮测试先结算旧轮再创建新轮，没覆盖反过来的顺序。是否能从全部正常入口触发仍待核实。
+- 横查同一恢复机制。普通 Session 代际独占后处理前代未完集合；Task 根按激活编号，Mission 重启和退出按校验后的消息集合；工作者的错误及中止终态已精确传描述符，已有终态、成功、协调、预算、集合、交付重试和准备未被接受各有独立权威。保留准备失败可附前一轮恢复来源及既有结算优先。进程存活或未知、同进程在执行者保持复查，校验派发、任务、会话、角色和接收输入，项目沿既有关系检查。使用当前精确恢复列表和同一个描述符形成失败快照，不改协议或旧数据。串行重复、并行扫描、重启重读、跨任务和不同进程隔离以真实数据库、同会话先后输入、补充输入、工具状态、独立进程与生命周期检查。复跑关联聚焦回归、类型、文档、路由、架构和租约。无界面、发布、外部模型凭据或新框架。
+
+- XRZ4iZ 的初次测试先登记独立进程，再为派发写入暂借相同身份导致登记冲突，按已有测试顺序先完成派发事务再记录独立进程。gvK5Hf 实际进入恢复，仍有独立进程持有的新消息 msg_g0Ve6CjxT00JsPZvtrKg 上 read 工具由 running 被改为 error，记录 ProcessExecutionInterruptedError，来源 SessionLoop.terminalizeRecoveredIncompleteAssistant。先收窄 SessionPromptOwner 未完成列表到已接受该派发输入的回复，复用 assistantAcceptsInputSql，查验另一处快照。复查全仓两处默认会话调用和测试读取，保持原契约。将终态与失主恢复重复的四个字段投影归入 WorkerTurnDescriptor，以已验证描述符为唯一来源。
+
+- 在只修正未完成消息选择的 Dz5V6z 中，两条真实工具状态正确，但旧派发 art_g0Ve6D1q000gHU03dfbi 的结算把 worker_turn.current_dispatch_id 指向新派发 art_g0Ve6D1ua00y4jVUnV7j，描述符、输入和原件校验值全部错轮。应同错误及中止终态恢复一样显式传入该派发已接受的执行事实，保留准备失败原有前序语义。
+
+- 新增复现通过，旧输入已接受补充消息且原始 parentID 为补充输入，两次重扫后旧工具和生命周期为 error，新进程的工具为 running 且会话 streaming。该文件 6 项 25 断言通过。按文件类型检查揭示原测试第 129 行直接对联合分片取 text 无类型收窄；Task 请求和控制分片原来重复写同一句请求，改成一个固定输入同时供真实消息和描述符构造，仍核对持久化发生的调用。
+
+- 扩检 rHjAe7 复现修正中引入的回归。34 个描述符里 32 个派发留在恢复页，dev.log 有 126 次同一归属错误，涉及恰好 32 个派发。测试第 631 行显式创建相同根会话的另一 Task 校验污染隔离。taskIDForLineage 在多条匹配时以会话为键构造 Map，后写覆盖先写，无法反推已经明确的 Task。改按 readSettledTaskWorkerLifecycleInTransaction 同样的正向归属，从派发给定的 Task 读取根并验证在本项目的会话谱系内，同时保留描述符、角色与派发检查。重跑原检查，不延长轮询。反向映射歧义列入后续独立调查。
+
+- 第 174 轮复核。原 34 个描述符检查在既有时限内恢复 33 个待处理派发、28 个预算处置与零剩余，26 断言通过。复跑新旧轮隔离、前序保留、集合重启、跨轮次重新打开 4 项 38 断言。按唯一用例计，settled-worker-lifecycle 6 项 25 断言、task-control-cross-process-dispatch 8 项 39 断言、task-control-abandoned-dispatch 三个目标 52 断言、session/tool-result-recovery 12 项 53 断言，共 29 项 169 断言。四文件类型、文档、架构、路由、租约和差异通过。已更新 task-control-plane 的恢复与快照边界。覆盖真实存储和持有进程的重扫，未声称复现常规交互下的并行准入。下一轮追踪 runner 的同类最新描述符误归属。7ccb32f38 和 09e863363 已在上游 662e1d8d4。

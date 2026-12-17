@@ -701,6 +701,11 @@ while its original owner is live. Owner death still permits recovery of the exac
 unsettled occurrence without rewriting any previously committed outcome.
 
 An accepted infrastructure settlement also closes its exact input lifecycle.
+When a dispatch loses its delivery owner, recovery resolves its accepted
+descriptor by Session and dispatch. Only unfinished replies that accepted that
+input, including replies with a later correction, may settle their tools and
+close. The same descriptor supplies the failure snapshot. A peer can still own
+a different input in that Session.
 The recovery reader validates its complete Worker Turn snapshot, original
 dispatch/Session/Task/Project ancestry and durable user Message before publishing
 the missing error terminal through the existing Session Bus/protocol owner.
@@ -732,7 +737,7 @@ Task-input source completeness is Host-owned. Intent Analysis, Requirements and 
 
 Worker continuation materialization combines current guidance and the canonical Task attachment inventory into one visible text Part before computing control-text authority. The exact-one-Part and exact-content checks apply to that complete canonical text, including follow-up attachments, rather than a pre-attachment string.
 
-Infrastructure settlement snapshots the last accepted physical descriptor in the existing `worker_turn` outcome field. Its `current_dispatch_id` is the explicit continuation source; `recovery_authority` continues to identify the failed dispatch for immutable accounting. When preparation fails on an existing Session, Session existence alone does not imply that the attempted Turn was accepted: its outcome omits `session_id` and admission-owned preparation settlement consumes the lease. With no accepted descriptor, recovery uses the reserved failed-dispatch identity. Durable replay returns the original snapshot, while a later accepted Turn still makes older continuation sources stale. No host substitution, new recovery protocol or historical rewrite is involved.
+Infrastructure settlement records the accepted physical Turn in `worker_turn`. Its `current_dispatch_id` is the explicit continuation source. The failed dispatch retains its own `recovery_authority` for accounting. When preparation fails on an existing Session before the attempted Turn is accepted, settlement captures the last accepted descriptor, omits `session_id` from the outcome and consumes the admission lease. With no accepted descriptor, recovery uses the reserved failed-dispatch identity. Durable replay returns the original snapshot. A later accepted Turn makes older continuation sources stale.
 
 Requirement coverage finalization measures complete requirement definitions and acceptance obligations, independently of downstream product acceptance. Known future implementation, browser, screenshot, version-locking and external-study obligations stay in the RequirementSet with their owners and observation methods. Their pending evidence alone is not a definition-coverage gap; genuine unresolved scope, source conflicts and operator decisions remain incomplete. Coverage completion never claims delivered or verified product behavior.
 

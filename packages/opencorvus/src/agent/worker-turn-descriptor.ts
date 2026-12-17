@@ -31,6 +31,15 @@ export namespace WorkerTurnDescriptor {
     .strict()
   export type Info = z.infer<typeof Info>
 
+  export function settlementEvidence(descriptor: Info) {
+    return {
+      descriptorID: descriptor.id,
+      descriptorHash: descriptor.hash,
+      inputMessageID: descriptor.payload.messageAuthority.user_message_id,
+      currentDispatchID: descriptor.payload.dispatchTurn?.current_dispatch_id,
+    }
+  }
+
   export function hash(payload: Payload): string {
     return workerTurnDescriptorHash(payload)
   }

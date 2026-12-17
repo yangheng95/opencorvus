@@ -34,6 +34,8 @@ import {
 import { RuntimeExecutionSettlement, type RuntimeExecutionReservation } from "@/runtime/execution-settlement"
 import { Message } from "@/session/message"
 import { isSettledReplyToUserMessage } from "@/session/completed-reply"
+import { sessionLineageIdentity, taskSession } from "./task-session-lineage"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionStatus } from "@/session/status"
 import {
   MessageTable,
@@ -1733,8 +1735,25 @@ async function recordAbandonedDispatchSettlement(input: {
   lineage: { artifactID: string; dispatchID: string; payload: { child_session_id: string; target_agent_id: string } }
 }): Promise<DispatchSettlementRow> {
   const childSessionID = input.lineage.payload.child_session_id
-  const { SessionLoop } = await import("@/session/loop")
-  await SessionLoop.terminalizeRecoveredIncompleteAssistant(childSessionID)
+  const descriptor = WorkerTurnDescriptor.findForDispatch({ sessionID: childSessionID, dispatchID: input.lineage.dispatchID })
+  const ancestry = sessionLineageIdentity(childSessionID)
+  const root = taskSession(input.taskID)
+  if (
+    !descriptor || descriptor.payload.lifecycle.taskID !== input.taskID ||
+    descriptor.payload.identity.agentID !== input.lineage.payload.target_agent_id ||
+    ancestry?.projectID !== Instance.project.id || !root || !ancestry.sessionIDs.includes(root)
+  ) {
+    throw new Error(`Abandoned dispatch ${input.lineage.dispatchID} requires its accepted worker in Task ${input.taskID}`)
+  }
+  // A peer can own a later turn in this same Session. Settle only replies to this dispatch.
+  const ids = SessionPromptOwner.unfinishedAssistantMessageIDs(childSessionID, descriptor.payload.messageAuthority.user_message_id)
+  if (ids.length) {
+    const { SessionLoop } = await import("@/session/loop")
+    const completedAt = Date.now()
+    await SessionLoop.terminalizeRecoveredIncompleteAssistant(
+      childSessionID, undefined, ids.map((messageID) => ({ messageID, completedAt })),
+    )
+  }
   const reason =
     `Worker Session ${childSessionID} for dispatch ${input.lineage.dispatchID} lost its delivery owner ` +
     `before any terminal lifecycle was recorded`
@@ -1758,6 +1777,7 @@ async function recordAbandonedDispatchSettlement(input: {
     message: reason,
     errorName: "AbandonedDispatchError",
     sessionID: childSessionID,
+    workerTurn: WorkerTurnDescriptor.settlementEvidence(descriptor),
     recoveryAuthority: resolveDispatchOccurrenceAuthority({
       taskID: input.taskID,
       dispatchID: input.lineage.dispatchID,
@@ -2720,12 +2740,7 @@ function settleTerminalAgentLifecycleFailure(input: {
         taskID: input.taskID,
         artifactID: infrastructureFactID,
       }),
-      workerTurn: {
-        descriptorID: input.descriptor.id,
-        descriptorHash: input.descriptor.hash,
-        inputMessageID: input.descriptor.payload.messageAuthority.user_message_id,
-        currentDispatchID: input.dispatchID,
-      },
+      workerTurn: WorkerTurnDescriptor.settlementEvidence(input.descriptor),
       failureIssues: [
         {
           code: input.lifecycleStatus.reason,

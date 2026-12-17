@@ -4,6 +4,7 @@ import { Identifier } from "@/id/id"
 import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Database, and, desc, eq, exists, gt, inArray, isNotNull, or, sql, type SQL } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
+import { assistantAcceptsInputSql } from "../completed-reply"
 import { MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable } from "../session.sql"
 import { readActionableMissionProcessRecoveryWake } from "@/mission/process-recovery-facts"
 import { assertSessionDeletionAdmissionInTransaction } from "../deletion-cleanup"
@@ -187,7 +188,7 @@ export namespace SessionPromptOwner {
 
   // A successor must still settle unfinished steps even after their owner
   // has died. These rows do not cover the gaps between model requests.
-  function unfinishedAssistants(db: Database.TxOrDb, sessionID: string | SQL) {
+  function unfinishedAssistants(db: Database.TxOrDb, sessionID: string | SQL, inputMessageID?: string) {
     return db
       .select({
         id: MessageTable.id,
@@ -197,7 +198,9 @@ export namespace SessionPromptOwner {
       .where(
         and(
           eq(MessageTable.session_id, sessionID),
-          sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+          inputMessageID === undefined
+            ? sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`
+            : assistantAcceptsInputSql({ data: sql`${MessageTable.data}`, userMessageID: sql`${inputMessageID}` }),
           sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
         ),
       )
@@ -213,8 +216,8 @@ export namespace SessionPromptOwner {
     )))
   }
 
-  export function unfinishedAssistantMessageIDs(sessionID: string): string[] {
-    return Database.use((db) => unfinishedAssistants(db, sessionID).all().map((row) => row.id))
+  export function unfinishedAssistantMessageIDs(sessionID: string, inputMessageID?: string): string[] {
+    return Database.use((db) => unfinishedAssistants(db, sessionID, inputMessageID).all().map((row) => row.id))
   }
 
   /**
