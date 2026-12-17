@@ -843,6 +843,11 @@ pricing the retained tail and projecting the source. Cancelling one reader
 preserves its original stop reason and leaves other readers' image preparation
 and locks under their own owners. Already admitted work settles before the
 cancelled projection returns.
+An unrecoverable attachment failure also withdraws pending lock waits in
+the same projection, live result or direct file batch. Nested readers
+share the batch signal. After they settle, the earliest actual failure in
+input order takes precedence over withdrawals caused by the batch itself.
+Per-image decode diagnostics remain local to the affected image.
 
 After verifying the original, typed user files, direct provider files and
 tool attachments share a process-local cache of prepared images. Its key

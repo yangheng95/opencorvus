@@ -1,7 +1,34 @@
 import { describe, expect, test } from "bun:test"
-import { FifoPermitPool, mapBounded, settledWork } from "@/util/queue"
+import { cancellableBatch, FifoPermitPool, mapBounded, settledWork } from "@/util/queue"
 
 describe("work-conserving physical admission", () => {
+  test("nested waits settle under the earliest independent failure and the caller can start another batch", async () => {
+    const owner = new AbortController()
+    const batch = cancellableBatch(owner.signal)
+    const first = new Error("first input failed")
+    const second = new Error("later input failed first")
+    const withdrawn = Promise.withResolvers<void>()
+    batch.signal.addEventListener("abort", () => withdrawn.resolve(), { once: true })
+    const trace: string[] = []
+    const pending = batch.join([
+      withdrawn.promise.then(() => batch.signal.throwIfAborted()),
+      withdrawn.promise.then(async () => {
+        await Bun.sleep(1)
+        trace.push("closed")
+        throw first
+      }),
+      batch.join([Promise.reject(second)]),
+    ]).catch(error => {
+      trace.push("reported")
+      return error
+    })
+    expect(await pending).toBe(first)
+    expect(trace).toEqual(["closed", "reported"])
+    const retry = cancellableBatch(owner.signal)
+    retry.signal.throwIfAborted()
+    expect(await retry.join([Promise.resolve("ready")])).toEqual(["ready"])
+  })
+
   test("bounded array mapping joins active readers before returning the original failure", async () => {
     const failed = Promise.withResolvers<void>()
     const reason = new Error("source file changed")

@@ -60,11 +60,35 @@ export async function settledWork<T, R>(input: {
 }
 
 /** Keep the owning scope open until every operation started together has settled. */
-export async function joinAll<const T extends readonly Promise<unknown>[]>(operations: T) {
+export function joinAll<const T extends readonly Promise<unknown>[]>(operations: T) {
+  return joinOperations(operations)
+}
+
+/** A failed member can withdraw waits in the same batch, including nested
+ * joins that share a reader. The parent and unrelated batches stay independent. */
+export function cancellableBatch(parent?: AbortSignal) {
+  const stop = new AbortController()
+  return {
+    signal: parent ? AbortSignal.any([parent, stop.signal]) : stop.signal,
+    join<const T extends readonly Promise<unknown>[]>(operations: T) {
+      return joinOperations(operations, stop)
+    },
+  }
+}
+
+async function joinOperations<const T extends readonly Promise<unknown>[]>(operations: T, stop?: AbortController) {
   try {
     return await Promise.all(operations)
   } catch (error) {
-    await Promise.allSettled(operations)
+    stop?.abort()
+    const settled = await Promise.allSettled(operations)
+    if (stop) {
+      // Preserve input order for real failures. An earlier reader may have
+      // rejected solely because a later one failed and ended its lock wait.
+      for (const result of settled) {
+        if (result.status === "rejected" && result.reason !== stop.signal.reason) throw result.reason
+      }
+    }
     throw error
   }
 }

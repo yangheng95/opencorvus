@@ -7,7 +7,7 @@ import type { JSONSchema } from "zod/v4/core"
 import type { ProviderModel } from "./model-schema"
 import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { iife } from "@/util/iife"
-import { joinAll } from "@/util/queue"
+import { cancellableBatch } from "@/util/queue"
 import { Flag } from "@/flag/flag"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { ProjectInstanceContext } from "@/project/instance-context"
@@ -512,12 +512,13 @@ export namespace ProviderTransform {
         continue
       }
       signal?.throwIfAborted()
-      const resolved = await joinAll(
+      const batch = cancellableBatch(signal)
+      const resolved = await batch.join(
         msg.content.map(async (part) => {
           if (!part || typeof part !== "object" || (part as { type?: unknown }).type !== "file") {
             return { part, note: undefined as string | undefined }
           }
-          return inlineLocalFilePart(part, signal).catch((error: unknown) => {
+          return inlineLocalFilePart(part, batch.signal).catch((error: unknown) => {
             if (!(error instanceof ModelImagePreparationError)) throw error
             return { part: { type: "text", text: error.message }, note: undefined }
           })

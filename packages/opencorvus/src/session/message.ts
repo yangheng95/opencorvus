@@ -4,7 +4,7 @@ import { BusEvent } from "@/bus/bus-event"
 import { createHash } from "node:crypto"
 import { createPreparedImageCache } from "@/util/prepared-image-cache"
 import { AsyncLruCache } from "@/util/lru-cache"
-import { joinAll } from "@/util/queue"
+import { cancellableBatch } from "@/util/queue"
 import type { AttachmentStore } from "@/storage/attachment-store"
 import z from "zod"
 import {
@@ -1042,7 +1042,7 @@ export namespace Message {
     const load = createPreparedImageCache<VerifiedOriginal>("tool", (original) => original.bytes.length)
     const encoded = new WeakMap<Buffer, string>()
     return {
-      signal,
+      batch: cancellableBatch(signal),
       observe(attachments: readonly ToolResultAttachment[]) {
         for (const { url, mime } of attachments) {
           if (mediaInputModality(mime) !== "image" || !attachmentNameFromUrl(url)) continue
@@ -1180,12 +1180,13 @@ export namespace Message {
     // repeated image reads across the results of this single projection.
     const originals = rawAttachments.length > 1 ? new AsyncLruCache<string, VerifiedOriginal>(rawAttachments.length) : undefined
     const batchLoad = originals?.load.bind(originals)
-    const verified = await joinAll(rawAttachments.map(async (value, index) => ({
-      ...await resolveToolResultAttachment(value, replay?.forAttachment(value) ?? batchLoad, replay?.signal),
+    const batch = replay?.batch ?? cancellableBatch()
+    const verified = await batch.join(rawAttachments.map(async (value, index) => ({
+      ...await resolveToolResultAttachment(value, replay?.forAttachment(value) ?? batchLoad, batch.signal),
       ordinal: index + 1,
       indexText: attachmentIndexText({ ...value, type: "file" }),
     })))
-    replay?.signal?.throwIfAborted()
+    batch.signal.throwIfAborted()
     const resolvedAttachments = verified.filter((attachment) => !attachment.indexText)
     const textAttachments = resolvedAttachments.filter((attachment) =>
       mediaInputModality(attachment.mime) !== "image" && isDecodableText(attachment.mime, attachment.filename),
@@ -1224,7 +1225,7 @@ export namespace Message {
     // Every occurrence has passed verification. Within this result only,
     // address identical original image bytes by their first transport slot.
     const firstImage = new Map<string, number>()
-    const encodedAttachments = await joinAll(
+    const encodedAttachments = await batch.join(
       transports.map(
         async ({ attachment, transport }, index): Promise<{
           parts: ToolResultAttachmentContentPart[]
@@ -1256,7 +1257,7 @@ export namespace Message {
           }
           // A prepared image can be shared with other projections. Only
           // this consumer's encoding belongs to its cancellation scope.
-          replay?.signal?.throwIfAborted()
+          batch.signal.throwIfAborted()
           return {
             parts: images.map((image) => ({
               type: "image-data",
@@ -1627,9 +1628,7 @@ export namespace Message {
       while (end < pending.length && width + pending[end]!.width <= REPLAY_ATTACHMENT_WINDOW) {
         width += pending[end++]!.width
       }
-      const results = await Promise.allSettled(pending.slice(start, end).map(job => job.prepare()))
-      // A faster failure must not mask a preceding result's error.
-      for (const result of results) if (result.status === "rejected") throw result.reason
+      await replay.batch.join(pending.slice(start, end).map(job => job.prepare()))
       start = end
     }
     signal?.throwIfAborted()

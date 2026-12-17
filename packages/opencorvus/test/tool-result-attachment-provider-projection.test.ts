@@ -17,6 +17,7 @@ import { Database } from "@/storage/db"
 import sharp from "sharp"
 import { Identifier } from "../src/id/id"
 import { acquireProcessLock } from "../src/util/process-lock"
+import { withTimeout } from "../src/util/await-with-timeout"
 
 const openAIModel = {
   id: "gpt-5",
@@ -458,6 +459,46 @@ describe("tool-result attachment provider projection", () => {
       }
     } })
   }, 60_000)
+
+  test("corrupt original ends sibling lock waits across repeated history, live results and direct files", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const projectID = Instance.project.id
+      const bytes = await sharp({ create: { width: 32, height: 24, channels: 3, background: "#226699" } }).png().toBuffer()
+      const locked = await AttachmentStore.write(projectID, bytes, "image/png", "locked.png")
+      const original = await sharp({ create: { width: 32, height: 24, channels: 3, background: "#338855" } }).png().toBuffer()
+      const other = await AttachmentStore.write(projectID, original, "image/png", "second.png")
+      const pathOf = (ref: AttachmentStore.Reference) =>
+        AttachmentStore.resolveAbsolute(projectID, AttachmentStore.nameFromUrl(ref.url)!.name)!
+      const damaged = Buffer.from(original)
+      damaged[0] = 0
+      await fs.writeFile(pathOf(other), damaged)
+      const owner = new AbortController()
+      const history = imageHistory([locked, other, locked].map(ref => ({ ref, filename: ref.filename! })))
+      const replay = () => Message.toModelProjection(history, openAIModel, { signal: owner.signal })
+      const unlock = await acquireProcessLock(pathOf(locked), { realpath: false })
+      try {
+        const refs = [locked, other]
+        const failure = `attachment blob digest does not match canonical metadata: ${other.url}`
+        await expect(withTimeout(replay(), 5_000, "historical images")).rejects.toThrow(failure)
+        await expect(withTimeout(Message.toolResultToModelOutput({ attachments: refs }, openAIModel),
+          5_000, "live images")).rejects.toThrow(failure)
+        const direct = ProviderTransform.message([{ role: "user", content: refs.map(ref => ({
+          type: "file" as const, data: ref.url, mediaType: ref.mime,
+        })) }], openAIModel, owner.signal)
+        await expect(withTimeout(direct, 5_000, "direct images")).rejects.toThrow(failure)
+      } finally {
+        await unlock()
+      }
+      await AttachmentStore.write(projectID, original, other.mime, other.filename)
+      const { toolResults } = await replay()
+      expect([...toolResults.values()].map(({ result }) => result.output)).toMatchObject(
+        [bytes, original, bytes].map(image => ({ type: "content", value: [
+          { type: "text" }, { type: "image-data", data: image.toString("base64") },
+        ] })),
+      )
+    } })
+  }, 30_000)
 
   test("stopping an image replay withdraws a blocked reader and permits an independent retry", async () => {
     await using project = await memoryProject("cancel-image-history")
