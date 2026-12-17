@@ -17,10 +17,14 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionLoop } from "@/session/loop"
+import { SessionHarnessDriver } from "@/session/harness-driver"
+import { MessageStore } from "@/session/message-store"
+import { MessageTable } from "@/session/session.sql"
+import { Database } from "@/storage/db"
 import type { Message } from "@/session/message"
 import { markPendingDeliveryIfTurnInFlight } from "@/session/prompt/parts"
 import { SessionPromptState } from "@/session/prompt/state"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 const { partitionPendingDelivery, currentUnacceptedInputBatch } = SessionLoop.TestHooks
 
@@ -168,7 +172,7 @@ describe("markPendingDeliveryIfTurnInFlight", () => {
     await resetMemoryDatabase()
   })
 
-  function userInfo(sessionID: string): Message.Info {
+  function userInfo(sessionID: string): Message.User {
     return {
       id: Identifier.ascending("message"),
       role: "user",
@@ -177,8 +181,46 @@ describe("markPendingDeliveryIfTurnInFlight", () => {
       time: { created: Date.now() },
       agent: "conversation",
       model: { providerID: "test", modelID: "test" },
-    } as Message.Info
+    }
   }
+
+  test("standby and snapshots agree on local queued inputs across long history and reopen", async () => {
+    await using project = await memoryDirectory()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Long conversation" })
+      const other = await Session.create({ kind: "assistant", title: "Independent conversation" })
+      const queue = async (sessionID: string, copied = false) => {
+        const info = userInfo(sessionID)
+        await Session.persistMessage({
+          info: { ...info, pendingDelivery: true, ...(copied ? { copySources: [] } : {}) }, parts: [],
+        })
+      }
+      const read = async (id: string) => [
+        MessageStore.hasPendingInput(id), (await SessionHarnessDriver.open(id).snapshot()).pendingDirectMessageCount,
+      ]
+      await queue(other.id)
+      const created = Date.now() - 10_000
+      Database.immediateTransaction(db => {
+        for (let page = 0; page < 32; page++) {
+          db.insert(MessageTable).values(Array.from({ length: 64 }, (_, index) => {
+            const { id, sessionID, ...info } = userInfo(session.id)
+            const time = created + page * 64 + index
+            return { id, session_id: sessionID, time_created: time, time_updated: time, data: { ...info, time: { created: time } } }
+          })).run()
+        }
+      })
+      await queue(session.id, true)
+      expect(await read(session.id)).toEqual([false, 0])
+      await queue(session.id)
+      await queue(session.id)
+      await queue(session.id, true)
+      expect(await read(session.id)).toEqual([true, 2])
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      expect(await read(session.id)).toEqual([true, 2])
+      expect(await read(other.id)).toEqual([true, 1])
+    } })
+  }, 60_000)
 
   test("queues a Message persisted while the Session is answering an earlier one", async () => {
     await using project = await memoryProject()
@@ -192,7 +234,7 @@ describe("markPendingDeliveryIfTurnInFlight", () => {
         try {
           const info = userInfo(session.id)
           markPendingDeliveryIfTurnInFlight(info)
-          expect(info.role === "user" && info.pendingDelivery).toBe(true)
+          expect(info.pendingDelivery).toBe(true)
         } finally {
           await SessionPromptState.finish(session.id, abort ?? undefined)
         }

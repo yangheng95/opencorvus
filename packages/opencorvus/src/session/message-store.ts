@@ -417,28 +417,25 @@ export namespace MessageStore {
     Bus.publishOwnedInTransaction(Message.Event.Updated, { info: persisted })
   }
 
-  /** Queued input remains actionable even when a later assistant belongs to the prior Turn. */
-  export function hasPendingInput(sessionID: string): boolean {
-    return pendingInputCount(sessionID) > 0
+  /** Fork history belongs to its source, even if the copy carries a queue marker. */
+  function pendingInput(sessionID: string) {
+    return and(
+      eq(MessageTable.session_id, sessionID),
+      sql`json_extract(${MessageTable.data}, '$.pendingDelivery') = 1`,
+      sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+      sql`json_type(${MessageTable.data}, '$.copySources') IS NULL`,
+    )
   }
 
-  /** Count only inputs this session can actually deliver. Fork history belongs to its source. */
+  /** Search from the tail, including arrivals older than the last assistant. */
+  export function hasPendingInput(sessionID: string): boolean {
+    return Database.use(db => db.select({ id: MessageTable.id }).from(MessageTable)
+      .where(pendingInput(sessionID)).orderBy(desc(MessageTable.time_created)).limit(1).get() !== undefined)
+  }
+
   export function pendingInputCount(sessionID: string): number {
-    return Database.use(
-      (db) =>
-        db
-          .select({ count: sql<number>`count(*)` })
-          .from(MessageTable)
-          .where(
-            and(
-              eq(MessageTable.session_id, sessionID),
-              sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
-              sql`json_extract(${MessageTable.data}, '$.pendingDelivery') = 1`,
-              sql`json_type(${MessageTable.data}, '$.copySources') IS NULL`,
-            ),
-          )
-          .get()?.count ?? 0,
-    )
+    return Database.use(db => db.select({ count: sql<number>`count(*)` }).from(MessageTable)
+      .where(pendingInput(sessionID)).get()?.count ?? 0)
   }
 
   /** Same order as stream(), without hydrating message bodies or loading the page of parts. */
