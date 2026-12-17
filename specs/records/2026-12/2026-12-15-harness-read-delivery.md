@@ -1601,3 +1601,13 @@
 
 - ozOVA2 先复现普通标记语言和未标明类型的目录组合也返回 500。只改原始输入归属后 OSAXLA 中两次发送相同输入共享同一回复，目录与行范围正确；显式上传仍将原始 text/csv 存为 text/plain 与本地地址。第二步按 07-panel 快照约定，通过 asAttachment 取得原件，不改范围语义。使用已有部件定义核验读工具的通用元数据三字段和项目归属。
 - 在 packages/opencorvus 经监督器运行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts test/read-attachment-source.test.ts -t "public Session (file|local text|data|canonical) attachment|ordinary local snapshots retain|local file context groups|public Session replay|public command keeps|coexisting projects|a foreign attachment"，10 项 112 断言通过，最后收窄读取结果类型后运行 test/server/session-prompt-attachments.test.ts -t "local file context groups|public Session local text attachment"，2 项 26 断言再次通过。两文件类型零诊断，文档、架构、路由、租约和差异通过。复审仅改物化阶段，保留原始提交与幂等校验，移除重复文件部件拼装。
+
+## 第一百五十四轮 Recall 与计划，2026-12-18 同一资源的多个二进制原件
+
+- 续原要求。已读 02-data、04-extensions、官方 Model Context Protocol（模型上下文协议）客户端本地资源读取与取消、用户消息物化、Message.FilePart 和 ResourceSource、writeMessageContent、updatePartRow、MessageStore、协议工具结果、代理客户端嵌入资源与公开流式测试。全仓查 MCP.readResource、decodeMcpResourceBlob、materializedResourceContent、Reading MCP resource、文件来源与重复分片身份。未委托。
+- 公开输入可附带部件编号。资源展开为多段文字或原件时，每个二进制项都展开同一个输入对象，assign 仅为无编号的项分配身份。存储按编号更新，两个有相同编号的二进制项可能合并为最后一条或导致整条消息失败。旧用例一次只有一个二进制项，且没有外部编号。工具结果和代理客户端对各项单独物化。
+- 先经官方资源客户端、真实服务、受控模型流与数据库，以带编号的请求返回两份不同原件和夹在中间的文字。核对部件顺序、独立身份、字节、模型定位和同号重放。若复现，首个文件沿用传入编号，后续由现有 assign 分配，不引入额外持久标识。删除冗余内容布尔量，保留空文本及空二进制、出错与撤回、来源和调用者身份。无数据结构、模型选择、权限、调度、界面和发布改动。
+
+- W80UBg 两个不同文件共用 prt_g0Ve6TBFj00dWs1pfAku，Session.updatePartRow 确认第二次改写不可变文件并返回 500，事务失败。保留存储校验，首个文件使用输入编号，其余交给既有分配器。复查 FilePartSourceBase、ResourceSource、PromptInput、服务端与驱动用例，来源选区为必填，原始部件已经携带该数据。删除使用资源地址合成选区的重复代码，保留输入中的实际来源并以重放复验。
+
+- 经监督器在 packages/opencorvus 运行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts -t "identified resource|official SDK user resource|withdrawn user input|an SDK resource with no content"，7 项 68 断言。删除来源重建并用与地址不同的选区值后，-t "an identified resource|ordered mixed text|a withdrawn user input" 3 项 37 断言通过。实际使用官方资源服务、项目原件、公开输入、受控流式请求与同号重放，两个文件独立，来源、字节和顺序可回读，撤回原因为原对象。两文件类型、文档、架构、路由、租约及差异通过，生产净减 22 行。下一轮检查显式提交重复编号时的存储和重放。

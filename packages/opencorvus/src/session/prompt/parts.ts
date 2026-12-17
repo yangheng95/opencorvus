@@ -427,22 +427,7 @@ export async function materializeUserMessage(
             // before checking the protocol we check if this is an mcp resource because it needs special handling
             if (part.source?.type === "resource") {
               const { clientName, uri } = part.source
-              const resourceSource = {
-                type: "resource" as const,
-                clientName,
-                uri,
-                text: part.source.text ?? { value: uri, start: 0, end: uri.length },
-              }
               log.info("mcp resource", { clientName, uri, mime: part.mime })
-
-              const pieces: Draft<Message.Part>[] = [
-                {
-                  messageID: info.id,
-                  sessionID: input.sessionID,
-                  type: "text",
-                  text: `Reading MCP resource: ${part.filename} (${uri})`,
-                },
-              ]
 
               const resourceContent = await MCP.readResource(clientName, uri, signal)
               signal.throwIfAborted()
@@ -450,21 +435,17 @@ export async function materializeUserMessage(
                 throw new Error(`Resource not found: ${clientName}/${uri}`)
               }
 
-              let materializedResourceContent = false
-
+              const owner = { messageID: info.id, sessionID: input.sessionID }
+              const pieces: Draft<Message.Part>[] = []
+              // Only the first file can reuse the caller's part identity.
+              let fileID = part.id
               for (const content of resourceContent.contents) {
                 signal.throwIfAborted()
                 if (!content || typeof content !== "object") {
                   throw new Error(`MCP resource content for ${clientName}/${uri} must be an object`)
                 }
                 if ("text" in content && typeof content.text === "string") {
-                  pieces.push({
-                    messageID: info.id,
-                    sessionID: input.sessionID,
-                    type: "text",
-                    text: content.text as string,
-                  })
-                  materializedResourceContent = true
+                  pieces.push({ ...owner, type: "text", text: content.text })
                 } else if ("blob" in content && typeof content.blob === "string") {
                   const mimeType =
                     "mimeType" in content && typeof content.mimeType === "string" && content.mimeType
@@ -477,30 +458,27 @@ export async function materializeUserMessage(
                     part.filename,
                     signal,
                   )
-                  pieces.push({
-                    messageID: info.id,
-                    sessionID: input.sessionID,
-                    type: "text",
-                    text: `[Binary content: ${mimeType}]`,
-                  })
+                  pieces.push({ ...owner, type: "text", text: `[Binary content: ${mimeType}]` })
                   pieces.push({
                     ...part,
-                    messageID: info.id,
-                    sessionID: input.sessionID,
+                    ...owner,
+                    id: fileID,
                     url: fileRef.url,
                     mime: fileRef.mime,
                     filename: fileRef.filename ?? part.filename,
-                    source: resourceSource,
                   })
-                  materializedResourceContent = true
+                  fileID = undefined
                 }
               }
 
-              if (!materializedResourceContent) {
+              if (pieces.length === 0) {
                 throw new Error(`MCP resource ${clientName}/${uri} did not return usable text or blob content`)
               }
 
-              return pieces
+              return [
+                { ...owner, type: "text", text: `Reading MCP resource: ${part.filename} (${uri})` },
+                ...pieces,
+              ]
             }
             const stored = AttachmentStore.nameFromUrl(part.url)
             if (stored) {

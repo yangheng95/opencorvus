@@ -835,6 +835,45 @@ for (const scenario of resourceCases) {
   }, 60_000)
 }
 
+test("an identified resource keeps each binary item in order through replay", async () => {
+  const originals = [Buffer.from("west,41\n"), Buffer.from("east,42\n")]
+  const blob = (bytes: Buffer) => ({ uri: resourceURI, mimeType: "text/csv", blob: bytes.toString("base64") })
+  await scope(async ({ session, errors, provider, resources, send, body }) => {
+    const part = {
+      id: Identifier.ascending("part"), type: "file" as const, filename: "input.csv",
+      mime: "text/csv", url: resourceURI, presentation: "attachment-index" as const,
+      source: {
+        type: "resource" as const, clientName: "public_inputs", uri: resourceURI,
+        text: { value: "@reports", start: 5, end: 13 },
+      },
+    }
+    const input = body([part])
+    const first = await completed(await send(input), errors, provider)
+    const saved = await MessageStore.get({ sessionID: session.id, messageID: input.messageID })
+    const files = saved.parts.filter((item) => item.type === "file")
+    expect(files.map((item) => item.source)).toEqual([part.source, part.source])
+    expect(files[0]!.id).toBe(part.id)
+    expect(new Set(files.map((item) => item.id)).size).toBe(2)
+    const contents = await Promise.all(files.map((item) =>
+      AttachmentStore.readVerifiedReference({ projectID: session.projectID, url: item.url, mime: item.mime }),
+    ))
+    expect(contents.map((item) => item.bytes)).toEqual(originals)
+    const request = provider.promptRequests().at(-1)!.body as { messages: { role: string; content: unknown }[] }
+    const index = (item: Message.FilePart, position: number) =>
+      `[Attached file index ${position}: input.csv — text/csv — read/write: attachment:${item.id}/file/0 — link: ${item.url}]`
+    expect(request.messages.findLast((item) => item.role === "user")?.content).toEqual([
+      "Read the attached public input.",
+      `Reading MCP resource: input.csv (${resourceURI})`,
+      "[Binary content: text/csv]", index(files[0]!, 1),
+      "Between results",
+      "[Binary content: text/csv]", index(files[1]!, 2),
+    ].map((text) => ({ type: "text", text })))
+    const replay = await completed(await send(input), errors, provider)
+    expect(replay.info.id).toBe(first.info.id)
+    expect(resources!.reads).toEqual([resourceURI])
+  }, [blob(originals[0]!), { uri: resourceURI, text: "Between results" }, blob(originals[1]!)])
+}, 60_000)
+
 test("a withdrawn user input returns its exact cause during an SDK resource read and can be submitted again", async () => {
   const entered = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
