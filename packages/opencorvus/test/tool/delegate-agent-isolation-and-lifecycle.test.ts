@@ -409,7 +409,7 @@ test("an oversized handoff keeps its child and final message through direct deli
   await using project = await memoryDirectory()
   const directory = project.path
   const model = { providerID: "local-p1", modelID: "coder" }
-  const handoff = "Review opened.\n" + "行程核对 🧾 ".repeat(4000) + "\nReview closed."
+  const handoff = "Review opened.\n" + "行程核对 🧾 ".repeat(4000) + "差额 18 元。\nReview closed."
   const delivered: string[] = []
   let page = ""
   let filePath: string
@@ -452,7 +452,7 @@ test("an oversized handoff keeps its child and final message through direct deli
       expect(page).toMatch(/Use offset=1, column=\d+ to continue/)
       const restored = await Session.create({ kind: "assistant", title: "Imported review" })
       await SessionEventLog.importJsonl(restored.id, await SessionEventLog.exportJsonl(parentID))
-      const preview = { ...identity, truncated: true, handoff_preview: expect.stringMatching(/^Review opened\.[\s\S]+Review closed\.$/) }
+      const preview = { ...identity, truncated: true, handoff_preview: expect.stringMatching(/^Review opened\.[\s\S]+差额 18 元。\nReview closed\.$/) }
       for (const content of delivered) expect(JSON.parse(content)).toMatchObject(preview)
       for (const sessionID of [parentID, restored.id]) {
         const records = (await Session.messages({ sessionID })).flatMap(turn => turn.parts)

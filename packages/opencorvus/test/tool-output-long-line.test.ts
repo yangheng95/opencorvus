@@ -217,6 +217,20 @@ test("returns a deterministic 40/60 head+tail preview when the execution surface
   })
 })
 
+test.each([
+  ["HEAD🙂", "乙🚀TAIL\n"],
+  ["OK\nOPEN:", "乙🚀OK\nGO"],
+])("a split long line after %s keeps the conclusion ahead of a short final line", async (head, tail) => {
+  const text = head + "0123456789" + tail
+  const lines = text.split("\n").length
+  const result = await Truncate.output(text, { maxBytes: 20 }, Tool.executionSurface(["process"], []))
+  expect(result).toEqual({
+    truncated: true,
+    content: `${head}\n\n...truncated (10 bytes / 0 lines omitted from 30 bytes / ${lines} lines; ` +
+      `active execution surface cannot read a saved copy — narrow your query, filter, or range if you need the omitted middle)...\n\n${tail}`,
+  })
+})
+
 test("returns a UTF-8 safe single-line head+tail preview without surface and handles maxLines=1 cleanly", async () => {
   const text = "HEAD🙂甲_MIDDLE_PAYLOAD_乙🚀TAIL"
   const totalBytes = Buffer.byteLength(text, "utf8")

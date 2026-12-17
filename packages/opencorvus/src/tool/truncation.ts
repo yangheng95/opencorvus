@@ -17,7 +17,7 @@ import type { ToolExecutionSurface } from "./execution-surface"
 import { Database, sql } from "@/storage/db"
 import { ToolPartOutcomeTable, ToolPartProgressTable, ToolPartRequestTable } from "@/session/session.sql"
 import { PermissionExecutionResultTable } from "@/permission/permission.sql"
-import { decodeUtf8Prefix } from "@/util/utf8"
+import { decodeUtf8Prefix, sliceUtf16 } from "@/util/utf8"
 
 export namespace Truncate {
   export const MAX_LINES = 2000
@@ -289,6 +289,38 @@ export namespace Truncate {
     }
   }
 
+  function previewWindow(lines: readonly string[], direction: "head" | "tail", maxLines: number, maxBytes: number) {
+    const head = direction === "head"
+    const out: string[] = []
+    let bytes = 0
+    let hitBytes = false
+    for (let i = 0; i < Math.min(lines.length, maxLines); i++) {
+      const line = lines[head ? i : lines.length - 1 - i]!
+      const separator = i === 0 ? 0 : 1
+      const remaining = maxBytes - bytes - separator
+      const size = line.length > remaining ? line.length : Buffer.byteLength(line)
+      if (size <= remaining) {
+        out.push(line)
+        bytes += separator + size
+        continue
+      }
+      hitBytes = true
+      if (remaining <= 0) break
+      // One byte can cover at most one UTF-16 unit. Bound the allocation
+      // before encoding a fragment of a potentially very long line.
+      const edge = head ? sliceUtf16(line, 0, remaining) : sliceUtf16(line, line.length - remaining)
+      const encoded = Buffer.from(edge)
+      const fragment = head ? decodeUtf8Prefix(encoded, remaining) : decodeUtf8Suffix(encoded, remaining)
+      if (fragment) {
+        out.push(fragment)
+        bytes += separator + Buffer.byteLength(fragment)
+      }
+      break
+    }
+    if (!head) out.reverse()
+    return { text: out.join("\n"), count: out.length, bytes, hitBytes }
+  }
+
   export function headTailPreview(text: string, input: {
     recoverable?: boolean
     samplePath?: Options["samplePath"]
@@ -304,82 +336,26 @@ export namespace Truncate {
     const lines = input.samplePath && headLineBudget > 2
       ? fitReceiptSample(original, input.samplePath, headLineBudget, headByteBudget)
       : original
-    let headText = ""
-    let tailText = ""
-    let headConsumedLines = 0
-    let tailConsumedLines = 0
-
-    // If reducing the sample was sufficient, keep the entire observation
-    // together and put the omission notice after its closing boundary.
     const reduced = lines !== original && lines.length <= maxLines ? lines.join("\n") : undefined
+    let headText: string
+    let tailText = ""
+    let keptLines: number
     if (reduced !== undefined && Buffer.byteLength(reduced) <= maxBytes) {
       headText = reduced
-      headConsumedLines = lines.length
-    } else if (lines.length === 1) {
-      const encoded = Buffer.from(lines[0]!, "utf8")
-      headText = headByteBudget > 0 ? decodeUtf8Prefix(encoded, headByteBudget) : ""
-      const headKeptBytes = Buffer.byteLength(headText, "utf8")
-      const tailByteBudget = Math.max(0, Math.min(maxBytes - headKeptBytes, encoded.length - headKeptBytes))
-      tailText = tailByteBudget > 0 ? decodeUtf8Suffix(encoded, tailByteBudget) : ""
-      if (headText.length > 0 || tailText.length > 0) headConsumedLines = 1
+      keptLines = lines.length
     } else {
-      const tailLineBudget = maxLines - headLineBudget
-      const headOut: string[] = []
-      let headBytes = 0
-      // Reserve the final line for tail so multi-line outputs never lose their trailing context.
-      const headMaxIndex = lines.length - 1
-      for (let i = 0; i < headMaxIndex && headOut.length < headLineBudget && headByteBudget > 0; i++) {
-        const line = lines[i]!
-        const separatorBytes = headOut.length > 0 ? 1 : 0
-        const size = Buffer.byteLength(line, "utf8") + separatorBytes
-        if (headBytes + size > headByteBudget) {
-          const budget = Math.max(0, headByteBudget - headBytes - separatorBytes)
-          if (budget > 0) {
-            const fragment = decodeUtf8Prefix(Buffer.from(line, "utf8"), budget)
-            if (fragment.length > 0) {
-              headOut.push(fragment)
-              headBytes += Buffer.byteLength(fragment, "utf8") + separatorBytes
-              headConsumedLines = i + 1
-            }
-          }
-          break
-        }
-        headOut.push(line)
-        headBytes += size
-        headConsumedLines = i + 1
-      }
-
-      const tailByteBudget = Math.max(0, maxBytes - headBytes)
-      const tailOut: string[] = []
-      let tailBytes = 0
-      for (let i = lines.length - 1; i >= headConsumedLines && tailOut.length < tailLineBudget && tailByteBudget > 0; i--) {
-        const line = lines[i]!
-        const separatorBytes = tailOut.length > 0 ? 1 : 0
-        const size = Buffer.byteLength(line, "utf8") + separatorBytes
-        if (tailBytes + size > tailByteBudget) {
-          const budget = Math.max(0, tailByteBudget - tailBytes - separatorBytes)
-          if (budget > 0) {
-            const fragment = decodeUtf8Suffix(Buffer.from(line, "utf8"), budget)
-            if (fragment.length > 0) {
-              tailOut.push(fragment)
-              tailBytes += Buffer.byteLength(fragment, "utf8") + separatorBytes
-              tailConsumedLines += 1
-            }
-          }
-          break
-        }
-        tailOut.push(line)
-        tailBytes += size
-        tailConsumedLines += 1
-      }
-
-      headText = headOut.join("\n")
-      tailText = tailOut.reverse().join("\n")
+      // Each side spends part of one byte budget. They may share a line
+      // but never a byte. Count that line just once.
+      const headLimit = lines.length === 1 ? 1 : Math.min(headLineBudget, lines.length - 1)
+      const head = previewWindow(lines, "head", headLimit, headByteBudget)
+      const tail = previewWindow(lines, "tail", Math.max(1, maxLines - head.count), maxBytes - head.bytes)
+      headText = head.text
+      tailText = tail.text
+      keptLines = Math.min(lines.length, head.count + tail.count)
     }
 
-    const keptBytes = Buffer.byteLength(headText, "utf8") + Buffer.byteLength(tailText, "utf8")
-    const omittedBytes = Math.max(0, totalBytes - keptBytes)
-    const omittedLines = Math.max(0, original.length - (headConsumedLines + tailConsumedLines))
+    const omittedBytes = Math.max(0, totalBytes - Buffer.byteLength(headText) - Buffer.byteLength(tailText))
+    const omittedLines = original.length - keptLines
     const counts = `${omittedBytes} bytes / ${omittedLines} lines omitted from ${totalBytes} bytes / ${original.length} lines`
     const notice = input.recoverable
       ? `...truncated (${counts})...`
@@ -454,49 +430,9 @@ export namespace Truncate {
     }
 
     const lines = text.split("\n")
-    const out: string[] = []
-    let i = 0
-    let bytes = 0
-    let hitBytes = false
-    const addPartialLine = (line: string) => {
-      const separatorBytes = out.length > 0 ? 1 : 0
-      const budget = Math.max(0, Math.floor(maxBytes - bytes - separatorBytes))
-      if (budget === 0) return
-      const encoded = Buffer.from(line, "utf8")
-      const fragment = direction === "head" ? decodeUtf8Prefix(encoded, budget) : decodeUtf8Suffix(encoded, budget)
-      if (fragment.length === 0) return
-      bytes += Buffer.byteLength(fragment, "utf8") + separatorBytes
-      out.push(fragment)
-    }
-
-    if (direction === "head") {
-      for (i = 0; i < lines.length && i < maxLines; i++) {
-        const size = Buffer.byteLength(lines[i], "utf-8") + (i > 0 ? 1 : 0)
-        if (bytes + size > maxBytes) {
-          hitBytes = true
-          addPartialLine(lines[i])
-          break
-        }
-        out.push(lines[i])
-        bytes += size
-      }
-    } else {
-      for (i = lines.length - 1; i >= 0 && out.length < maxLines; i--) {
-        const size = Buffer.byteLength(lines[i], "utf-8") + (out.length > 0 ? 1 : 0)
-        if (bytes + size > maxBytes) {
-          hitBytes = true
-          addPartialLine(lines[i])
-          break
-        }
-        out.push(lines[i])
-        bytes += size
-      }
-      out.reverse()
-    }
-
-    const removed = hitBytes ? totalBytes - bytes : lines.length - out.length
+    const { text: preview, bytes, count, hitBytes } = previewWindow(lines, direction, maxLines, maxBytes)
+    const removed = hitBytes ? totalBytes - bytes : lines.length - count
     const unit = hitBytes ? "bytes" : "lines"
-    const preview = out.join("\n")
 
     const message =
       direction === "head"
