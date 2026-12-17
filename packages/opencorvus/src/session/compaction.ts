@@ -5,7 +5,7 @@ import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
 import { Provider } from "../provider/provider"
 import { Message } from "./message"
-import { attachmentIndexText, indexedUserParts } from "./attachment-index"
+import { attachmentIndexText, indexedUserParts, recordedFileChanges } from "./attachment-index"
 import { MessageStore } from "./message-store"
 import z from "zod"
 import { Token } from "../util/token"
@@ -295,10 +295,10 @@ export namespace SessionCompaction {
     return keys
   }
 
-  function compactJsonProjection(value: unknown): unknown {
+  function compactJsonProjection(value: unknown, maxChars = TOOL_INPUT_JSON_MAX_CHARS): unknown {
     const projected = projectToolInputValue(value, 0, new WeakSet())
     const serialized = JSON.stringify(projected)
-    if (serialized.length <= TOOL_INPUT_JSON_MAX_CHARS) return projected
+    if (serialized.length <= maxChars) return projected
 
     const topLevel =
       value !== null && typeof value === "object" && !Array.isArray(value)
@@ -313,13 +313,35 @@ export namespace SessionCompaction {
       ...topLevel,
       excerpt: compactTranscriptField(
         serialized,
-        Math.min(TOOL_INPUT_JSON_MAX_CHARS, DISPATCH_ANCHOR_REFERENCE_MAX_CHARS),
+        Math.min(Math.floor(maxChars / 2), DISPATCH_ANCHOR_REFERENCE_MAX_CHARS),
       ),
     }
   }
 
   export function projectToolInputForCompaction(value: unknown): unknown {
     return compactJsonProjection(value)
+  }
+
+  function compactToolMetadata(part: Message.ToolPart, metadata: { part: unknown; state: Record<string, unknown> }) {
+    const { state } = part
+    const files = metadata.state.files
+    if (part.tool !== "run_script" || (state.status !== "completed" && state.status !== "error") ||
+      !Array.isArray(files) || !files.length) return compactJsonProjection(metadata)
+    const changes = Message.observedFileChanges(part)
+    if (!changes?.some(change => change.isText === false)) return compactJsonProjection(metadata)
+
+    // Generic array sampling drops later writes, and a JSON excerpt can
+    // separate a replacement from one or both of its recorded versions.
+    if (files.length <= TOOL_INPUT_COLLECTION_MAX_ITEMS) {
+      const projected = projectToolInputValue(metadata, 0, new WeakSet())
+      if (JSON.stringify(projected).length <= TOOL_INPUT_JSON_MAX_CHARS) return projected
+    }
+    const { files: _files, ...rest } = metadata.state
+    const budget = Math.floor(TOOL_INPUT_JSON_MAX_CHARS / 2)
+    return {
+      metadata: compactJsonProjection({ part: metadata.part, state: rest }, budget),
+      recordedFileChanges: recordedFileChanges(part, state, changes, budget),
+    }
   }
 
   type TranscriptField = {
@@ -455,7 +477,7 @@ export namespace SessionCompaction {
               visibleOutput,
             ),
           }
-          const segment = field(jsonForTranscript(metadata), compactJsonProjection(metadata), 3)
+          const segment = field(jsonForTranscript(metadata), compactToolMetadata(part, metadata), 3)
           // Only a fixed segment keeps the entire target at every transcript budget.
           if (typeof segment === "string" && visibleOutput !== undefined) {
             reportReference = repeatedReport(metadata.state, visibleOutput)

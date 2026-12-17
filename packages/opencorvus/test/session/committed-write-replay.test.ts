@@ -7,6 +7,7 @@ import { ConversationHistory } from "@/memory/conversation-history"
 import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { SessionCompaction } from "@/session/compaction"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { Message } from "@/session/message"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -16,14 +17,15 @@ import { streamingModelMetadata } from "../fixture/streaming-language"
 
 afterEach(resetMemoryDatabase)
 
+const loadIcon = (size: number) => fs.readFile(path.resolve(import.meta.dir, `../../../overlay/src-tauri/icons/${size}x${size}.png`))
+
 test.each(["direct", "nested", "outer", "interrupt"] as const)("committed writes survive post-tool failure or cancellation (%s)", async mode => {
   await using project = await memoryProject()
   const directory = project.path
   const model = { providerID: "local-commit-replay", modelID: "session-prompt-owner-model" }
   const calls: { id: string; name: string; arguments: Record<string, unknown> }[] = []
   const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
-  const load = (size: number) => fs.readFile(path.resolve(import.meta.dir, `../../../overlay/src-tauri/icons/${size}x${size}.png`))
-  const original = await load(128), revised = await load(64)
+  const original = await loadIcon(128), revised = await loadIcon(64)
   const filePath = "icon.png"
   const destination = path.join(directory, filePath)
   const failedTool = mode === "outer" ? "run_script" : "write"
@@ -142,6 +144,73 @@ test.each(["direct", "nested", "outer", "interrupt"] as const)("committed writes
         type: "user_turn", text: "Restore the earlier icon.", agent: "coding", model, wait: true,
       })
       expect(await fs.readFile(destination)).toEqual(original)
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 180_000)
+
+test.each(["completed", "error"] as const)("compact %s script history retains the latest complete image replacement", async status => {
+  await using project = await memoryProject()
+  const directory = project.path
+  const model = { providerID: "local-change-window", modelID: "session-prompt-owner-model" }
+  const calls: { id: string; name: string; arguments: Record<string, unknown> }[] = []
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
+  try {
+    await configurePermissionProject(directory, model, provider.apiURL)
+    await Instance.provide({ directory, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const projectID = Instance.project.id
+      const original = await loadIcon(128)
+      const before = await AttachmentStore.write(projectID, original, "image/png", "icon.png")
+      const after = await AttachmentStore.write(projectID, await loadIcon(64), "image/png", "icon.png")
+      const filePath = "icon.png"
+      // Exercise both array sampling and the JSON size limit below that threshold.
+      const revisions = status === "completed" ? 33 : 23
+      await fs.writeFile(path.join(directory, filePath), original)
+      calls.push({ id: "updates", name: "run_script", arguments: {
+        allow_mutations: true, timeout_ms: 120_000,
+        code: `const versions = ${JSON.stringify([before.url, after.url])}
+          for (let i = 0; i < ${revisions}; i++) {
+            await tools.write({filePath:"icon.png", attachmentUrl:versions[(i+1)%2], expectedAttachmentUrl:versions[i%2]})
+          }
+          await tools.write({filePath:"icon.ts", content:"export const width = 64"})
+          ${status === "error" ? 'throw new Error("Review needed")' : "return 64"}`,
+      } })
+      const session = await Session.create({ kind: "assistant", title: "Review successive image revisions" })
+      await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text: "Update the icon.", agent: "coding", model, wait: true })
+      const history = await Session.messages({ sessionID: session.id })
+      const part = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "updates")
+      if (part?.type !== "tool") throw new Error("Expected an image script")
+      expect(part.state.status).toBe(status)
+      const refs = ConversationHistory.readContext({ projectId: projectID, messageID: part.messageID, before: 0, after: 0 })!.messages[0]!.attachmentRefs!
+      const transcript = SessionCompaction.TestHooks.createCompactionTranscript(history)
+      const metadata = (maxTokens: number) => {
+        const result = transcript.render({ system: [], promptText: "Summarize", maxTokens })
+        expect(result.fits).toBe(true)
+        const text = result.messages.flatMap(m => typeof m.content === "string" ? [m.content] :
+          m.content.flatMap(p => p.type === "text" ? [p.text] : [])).join("\n")
+        return JSON.parse(text.split("<metadata>")[1]!.split("</metadata>")[0]!)
+      }
+      const compact = metadata(3500).recordedFileChanges
+      expect(compact.messageID).toBe(part.messageID)
+      expect(compact.total).toBe(revisions + 1)
+      expect(compact.omittedEarlier).toBeGreaterThan(0)
+      expect(compact.files.length + compact.omittedEarlier).toBe(revisions + 1)
+      expect(compact.files.slice(-2)).toEqual([
+        { fileIndex: revisions - 1, filePath: path.join(directory, filePath), status: "modified", before: refs.at(-2)!.locator, after: refs.at(-1)!.locator },
+        { fileIndex: revisions, filePath: path.join(directory, "icon.ts"), status: "added" },
+      ])
+      const expanded = metadata(100_000).state.files
+      expect(expanded).toHaveLength(revisions + 1)
+      expect(expanded[revisions - 1]).toMatchObject({ previousSource: { url: before.url }, source: { url: after.url } })
+      const change = compact.files.at(-2)
+      calls[provider.promptRequests().length] = {
+        id: "restore", name: "write", arguments: { filePath, attachmentUrl: change.before, expectedAttachmentUrl: change.after },
+      }
+      const recovery = await Session.create({ kind: "assistant", title: "Restore the compacted revision" })
+      await SessionHarnessDriver.open(recovery.id).submit({ type: "user_turn", text: "Restore the original.", agent: "coding", model, wait: true })
+      expect(await fs.readFile(path.join(directory, filePath))).toEqual(original)
     } })
   } finally {
     await provider.server.stop(true)

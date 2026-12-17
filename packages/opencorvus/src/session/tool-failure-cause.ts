@@ -2,14 +2,13 @@ import z from "zod"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { redactToolDiagnosticValue } from "@/tool/diagnostic-value"
 import { LIVE_OUTPUT_PREVIEW_BYTES, liveOutputPreview } from "@/tool/live-metadata-sink"
-import { attachmentLocator } from "./attachment-index"
+import { recordedFileChanges } from "./attachment-index"
 import type { Message } from "./message"
 import { NamedError } from "@opencorvus-ai/util/error"
 import {
   ToolFailureCause as SharedToolFailureCause,
   ToolFailureClassification as SharedToolFailureClassification,
   renderToolFailureCause,
-  recordedAttachmentEndpoint,
   toolExecutionStatus,
   type ConversationToolFileChange,
   type ToolFailureCause as SharedToolFailureCauseType,
@@ -24,35 +23,6 @@ export { renderToolFailureCause }
 
 type FailedCall = Pick<Message.ToolPart, "id" | "messageID" | "tool">
 
-function recordedChanges(
-  part: FailedCall,
-  state: Message.ToolStateError,
-  changes: readonly ConversationToolFileChange[],
-) {
-  // Keep the newest complete rows. An interrupted replacement can refer to
-  // two distinct originals even when they share a path or display name.
-  const total = changes.length
-  const files: Record<string, unknown>[] = []
-  const receipt = () => JSON.stringify({ messageID: part.messageID, total, omittedEarlier: total - files.length, files })
-  let remaining = LIVE_OUTPUT_PREVIEW_BYTES - Buffer.byteLength(receipt())
-  for (let i = total - 1; i >= 0; i--) {
-    const { fileIndex, filePath, movePath, status, isText } = changes[i]!
-    const item: Record<string, unknown> = { fileIndex, filePath, movePath, status }
-    if (isText === false) {
-      const write = part.tool === "write" ? state.metadata : state.metadata?.files?.[fileIndex]
-      const before = recordedAttachmentEndpoint(write?.previousSource)
-      const after = recordedAttachmentEndpoint(write?.source)
-      if (before) item.before = attachmentLocator(part.id, before.url, "before", fileIndex)
-      if (after) item.after = attachmentLocator(part.id, after.url, "after", fileIndex)
-    }
-    remaining -= Buffer.byteLength(JSON.stringify(item)) + (files.length ? 1 : 0)
-    if (remaining < 0) break
-    files.push(item)
-  }
-  files.reverse()
-  return receipt()
-}
-
 export function toolFailureModelText(
   part: FailedCall,
   state: Message.ToolStateError,
@@ -60,7 +30,8 @@ export function toolFailureModelText(
 ): string {
   const sections = [renderToolFailureCause(state.failure)]
   if (changes?.length) {
-    sections.push(`Recorded file changes before this error (historical)\n${recordedChanges(part, state, changes)}`)
+    const receipt = recordedFileChanges(part, state, changes, LIVE_OUTPUT_PREVIEW_BYTES)
+    sections.push(`Recorded file changes before this error (historical)\n${JSON.stringify(receipt)}`)
   }
   if ((part.tool === "bash" || part.tool === "run_script") && toolExecutionStatus(state, part.tool) === "cancelled") {
     const output = state.metadata?.output
