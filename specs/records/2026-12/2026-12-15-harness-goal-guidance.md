@@ -1659,3 +1659,12 @@
 - 以本机真实六轮流式用例在更新一项原生技能时观察该独有描述的格式化及送达内容。核对工具执行期间的热更新、空目录、重开和嵌套回执。若复现，将两个生产入口复用同一更新函数，在数据进入当前目录时规范化一次，保留公开快照序列化调用的字段选择、明确输入输出与已交付数据格式。
 - 修前通过格式化入口的透传观察，第四轮真实修改 custom-audit，模型目录和持久正文已正确，但同一独有版本描述收到三次完全相同的格式化调用。两处均使用 SystemPrompt.sessionSkills 或实时表面规范化的条目，没有需要再次折叠的其他生产来源。序列化仍只写 name 与 description，前轮交付的历史原样回读。
 - 修后更新一项技能时相同描述仅格式化一次，用户输入和已结束工具使用同一份变更投影。去掉空差异的不可达文案和重复目录排序、转换及重复字段复制。生产净减 20 行。进程监督器下 `bun test --timeout 180000 ./test/conversation/capability-and-live-skills.test.ts ./test/session/runtime-context-persistence.test.ts ./test/harness-logic-coherence-and-subtraction.test.ts -t "previously delivered catalog|preserves byte-identical|attaches <available_skills_update>|only visible system context|Pillar 7: Composed"` 5 项 46 断言通过，含首次及变更请求、禁用、空列表、重新启用、执行中变更、日历与目录共同落盘、历史读取。三文件零诊断，路由、文档、架构、租约及差异通过。
+
+## 第一百五十六轮 Recall 与方案，压缩边界与日历恢复
+
+- 沿用户真实请求、恢复和主循环继续，未委托。已读 02-data、06-provider 日历与检查点约定、144/151/152/155 轮、Session.persistMessage / publishCompactionCheckpoint、CompactionHandoff、Message.compactedHistory、输入接纳、工具完成与现有运行时上下文测试。全仓检索 activeCompactionWindowInTransaction、latestActiveCalendarInTransaction、pendingCalendarUpdate、visibleUpdates、attachToolMetadata、isValidSummaryMessage、尾部与源输入。工具完成实际按日历优先附加，目录不会挤掉主日历。正常输入持久化与工具完成查询同一数据库边界，排队输入接纳以模型可见历史为准。
+- 现有数据库逻辑先枚举 finish 等状态满足约定的助手摘要，再单读标记，标记缺失也会选择摘要时间为界。模型历史只有读到有效摘要的压缩标记和更早的同会话来源用户输入才会投影检查点。未发布标记、导入局部历史缺来源时两者可能选择不同的日历，重复持久化同日提醒。正式发布在同一事务校验父输入与标记，导入、失败中断或单独写入的摘要并不能证明该检查点已发布。复查重开、已有真实检查点、保留尾部、取消/重试、跨项目与会话；不改变压缩格式、时间排序、租约、整轮投影或有效摘要的标记语义。
+- 先用真实数据库写入带日历的输入、两种不完整检查点，重开后对照模型可见历史和持久日历查询，再看新输入的实际分片。若复现，把同会话来源与标记筛选并入查询，复用已有有效摘要判定，移除重复字段转接与另一次取标记。
+- 修前真实写入后两种情况都能从 Message.filterCompacted 读回用户原文和 12 月 18 日提醒；数据库日历却回到 12 月 17 日，给后续的 Next step 输入多写一条 18 日系统上下文。2 项 4 断言失败。允许标记与来源缺失的局部历史保留，不能将它们当成已覆盖原文的检查点。
+- 两个缺失场景与原有正常尾部、工具排序共 4 项 13 断言通过。类型检查发现原排队跨日用例传 PermissionAuthority.reply 缺少 autoReply；查 Reply 定义、replyUser 及同类权限恢复用例，运行时默认 false，类型却按解析完成值推断。该用例显式写入人工批准语义，生产权限流程保持。后续核对是否为共享函数包装类型问题。
+- 修后只用有标记且能匹配更早同会话用户来源的摘要作为候选，标记与消息同查，保留原有效摘要和尾部判断。重开后查询日期与原可见日期一致，下一条输入只有请求正文。进程监督器下 `bun test --timeout 180000 ./test/session/runtime-context-persistence.test.ts ./test/compaction-user-chronology.test.ts` 41 项 251 断言通过，含检查点前后补充输入、恢复中断、停止转交、跨项目和同毫秒顺序。显式批准参数后单独复跑排队跨日 1 项 19 断言。两文件类型、路由、文档、架构、租约、差异通过，生产净减 15 行。上游 54920c842 已含第 155 轮。

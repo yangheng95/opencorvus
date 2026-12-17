@@ -296,6 +296,50 @@ describe("Persisted append-only runtime context", () => {
     })
   }, 30_000)
 
+  for (const missing of ["marker", "source"] as const) {
+    test(`calendar replay keeps visible history across a summary missing its ${missing}`, async () => {
+      await using project = await memoryProject()
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Incomplete checkpoint" })
+        const sessionID = session.id
+        const day = new Date(session.time.created)
+        day.setDate(day.getDate() + 1)
+        day.setHours(12, 0, 0, 0)
+        const created = day.getTime()
+        const user = await persistUserTurn({ sessionID, text: "Continue the analysis", created })
+        const messageID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: messageID, sessionID, role: "assistant", author: "compaction", agent: "compaction",
+            parentID: missing === "source" ? Identifier.ascending("message") : user.info.id,
+            summary: true, finish: "stop", time: { created: created + 1, completed: created + 2 },
+            ...modelRef, path: { cwd: project.path, root: project.path }, cost: 0,
+            tokens: { input: 1, output: 1, reasoning: 0, total: 2, cache: { read: 0, write: 0 } },
+          },
+          parts: [
+            { id: Identifier.ascending("part"), sessionID, messageID, type: "text", text: "Partial summary" },
+            ...(missing === "source" ? [{
+              id: Identifier.ascending("part"), sessionID, messageID, type: "compaction" as const, auto: true,
+            }] : []),
+          ],
+        })
+        await Database.awaitEffectIdle(30_000)
+        Database.close()
+        const history = await Message.filterCompacted(MessageStore.stream(sessionID))
+        const calendar = SessionRuntimeContext.formatCalendar(day)
+        expect(history[0]!.parts).toMatchObject([
+          { type: "text", text: "Continue the analysis" },
+          { type: "text", text: SessionRuntimeContext.formatCalendarUpdateText(calendar) },
+        ])
+        const recovered = Database.transaction(db =>
+          SessionRuntimeContext.latestActiveCalendarInTransaction(db, sessionID, session.time.created))
+        const next = await persistUserTurn({ sessionID, text: "Next step", created: created + 3 })
+        expect({ recovered, parts: next.parts.map(part => part.type === "text" ? part.text : part.type) })
+          .toEqual({ recovered: calendar, parts: ["Next step"] })
+      } })
+    })
+  }
+
   test("re-records calendar after compaction drops an older calendar update, and skips duplication when retained in compaction tail", async () => {
     await using project = await memoryProject("runtime-context-compaction")
     await Instance.provide({
@@ -670,7 +714,7 @@ describe("Persisted append-only runtime context", () => {
         })
         const stop = Bus.subscribe(PermissionAuthority.Event.Asked, async ({ properties }) => {
           if (properties.sessionID === sessionID && properties.toolCallID === callID) {
-            await PermissionAuthority.reply({ requestID: properties.id, decision: "allow_once", actorID: "notice-test" })
+            await PermissionAuthority.reply({ requestID: properties.id, decision: "allow_once", actorID: "notice-test", autoReply: false })
           }
         })
         const stopQueue = Bus.subscribe(Message.Event.Created, ({ properties }) => {

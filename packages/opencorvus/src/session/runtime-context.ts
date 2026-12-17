@@ -4,6 +4,7 @@ import {
   type RuntimeContextMetadata,
 } from "@opencorvus-ai/transport-protocol"
 import { shellTermination } from "@opencorvus-ai/util/shell-result"
+import { alias } from "drizzle-orm/sqlite-core"
 import { Identifier } from "@/id/id"
 import { skillCatalogSummary } from "@/skill/catalog-summary"
 import { ProjectMemory } from "@/memory/project-memory"
@@ -364,52 +365,36 @@ export namespace SessionRuntimeContext {
     db: Database.TxOrDb,
     sessionID: string,
   ): ActiveWindowBoundary | undefined {
-    const summaryCandidates = db
-      .select({
-        id: MessageTable.id,
-        timeCreated: MessageTable.time_created,
-        data: MessageTable.data,
-      })
-      .from(MessageTable)
-      .where(
-        and(
-          eq(MessageTable.session_id, sessionID),
-          sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
-          sql`json_extract(${MessageTable.data}, '$.summary') = 1`,
-        ),
-      )
-      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+    // Match compactedHistory: a summary is a boundary only when its marker
+    // and the earlier user input it covers are both in this Session.
+    const source = alias(MessageTable, "source")
+    const latestSummary = db.select({
+      id: MessageTable.id,
+      timeCreated: MessageTable.time_created,
+      data: MessageTable.data,
+      tailStartID: sql<unknown>`json_extract(${PartTable.data}, '$.tail_start_id')`,
+    }).from(MessageTable)
+      .crossJoin(PartTable)
+      .innerJoin(source, and(
+        eq(source.id, sql`json_extract(${MessageTable.data}, '$.parentID')`),
+        eq(source.session_id, MessageTable.session_id),
+        sql`json_extract(${source.data}, '$.role') = 'user'`,
+        sql`(${source.time_created}, ${source.id}) < (${MessageTable.time_created}, ${MessageTable.id})`,
+      ))
+      .where(and(
+        eq(MessageTable.session_id, sessionID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+        sql`json_extract(${MessageTable.data}, '$.summary') = 1`,
+        eq(PartTable.message_id, MessageTable.id),
+        sql`json_extract(${PartTable.data}, '$.type') = 'compaction'`,
+      ))
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id), PartTable.time_created, PartTable.id)
       .all()
-
-    const latestSummary = summaryCandidates.find(
-      (row) =>
-        row.data.role === "assistant" &&
-        row.data.summary === true &&
-        CompactionHandoff.isValidSummaryMessage({
-          role: "assistant",
-          summary: true,
-          finish: "finish" in row.data ? row.data.finish : undefined,
-          error: "error" in row.data ? row.data.error : undefined,
-          structured: "structured" in row.data ? row.data.structured : undefined,
-        }),
-    )
+      .find(({ data }) => CompactionHandoff.isValidSummaryMessage({ ...data, summary: data.summary === true }))
     if (!latestSummary) return undefined
 
-    const compactionPart = db
-      .select({ data: PartTable.data })
-      .from(PartTable)
-      .where(
-        and(
-          eq(PartTable.message_id, latestSummary.id),
-          sql`json_extract(${PartTable.data}, '$.type') = 'compaction'`,
-        ),
-      )
-      .get()
-    const tailStartID =
-      compactionPart?.data && "tail_start_id" in compactionPart.data && typeof compactionPart.data.tail_start_id === "string"
-        ? compactionPart.data.tail_start_id
-        : undefined
-    if (tailStartID) {
+    const { tailStartID } = latestSummary
+    if (typeof tailStartID === "string" && tailStartID) {
       const tailRow = db
         .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
         .from(MessageTable)
