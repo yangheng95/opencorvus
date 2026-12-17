@@ -1723,3 +1723,19 @@
 - 首次活动存储三项通过，重复运行时 0WFKKg 在等 ready 期间报告数据库清理 EBUSY 和悬挂子进程。原父进程给整个用例 30 秒，两个文件阶段各 15 秒，再加建库、独立写锁、退出和回收，可能先触发外层清理。文件轮询吞掉全部 stat 错误且退出后才读输出。未取得当次子进程现场，确切启动耗时未知。查全仓该专用 worker 只有这一处调用，参阅 task-outer-writer-cross-process、fixture/json-barrier 和 withTimeout。拟用测试子进程的进程间通信直接通知两个阶段，去掉三个临时文件和轮询，单独限制启动、尝试、退出，持续收集管道和早退原因，保留独立 SQLite 写锁竞争、子进程回收和两表断言并重复真跑。只涉及已有 Bun 测试夹具。
 
 - 首次活动存储 3 项 11 断言、权限消息 4 项 11 断言、真实等待 1 项 8 断言、调度工具恢复 2 项 12 断言，共 10 项 42 断言。修好跨进程检查后，活动存储完整重复两次各 3 项 11 断言，独立写者分别用时 16.83、16.60 秒，验证真实请求、唯一终态和迟到竞争。三文件类型零诊断，文档、架构、路由通过。复审保留原事务和逐个遗留请求写入者，生产净减 7 行。第 137 轮已推至 669a44b71。
+
+## 第 139 轮　已交付等待的激活在现场与重开后都应结清
+
+### Recall
+
+- 继续用户对真实执行、恢复和轻量等价实现的要求。已读 task-control-plane 关于每次激活对应唯一助手、已接受请求、等待、同轮并行和停止的约束，02-data、03-control、第 90、130、131、137、138 轮、task-root-turn-adapter、task-root-fact-store、task-stop-fence、task-root-ingress-delivery、task-root-ingress-reducer、session/index、completed-reply、provider-activity-facts、session-wake-state、tool-result-control、真实等待与租约测试。全仓检索 assertTaskRootActivationLeaseFenceInTransaction、assertTaskRootAssistantActivationFenceInTransaction、renewTaskRootIngressLease、taskRootIngressActivationConsumed、readTaskRootIngressEvidence、completedReplyPredicateSql、各请求结果表、停止波次及回复调用方。无委托。
+- 实际等待由完成工具结果中的类型化控制与助手终态共同确认，模型的 finish 仍为 tool-calls。入口投影先用 isSettledReplyToUserMessage 确认回复，后按含 tool 的字符串划为中间步。决策优先结清入口，掩盖了恢复仍会把它当作在途的矛盾。续租、Session 助手和工具写入、模型新请求共用的写事务也按子串推断。普通中间步和仅有部分兄弟回执须保留执行权，错误或正式回复须遵循同一零未决条件。检查接管、重试、过期、停止和项目关闭，Task 根与 Mission 所属 Task 同路，普通 Session、成员和子代理无根激活时走原有各自路径。唯一激活、任务、项目、父消息和执行轮次检验保持。
+- 先以真实编排等待检查旧执行续租，再用实际丢回执恢复的消息在重开后检查轮次与激活投影。沿用已有回复查询和 wait 分类，对照未结活动和错误。重复逐请求查询及停止波次读取按同一事务中的唯一结果关系合并。验证等候、取消、普通工具步骤、同级任务、接管及中断恢复。保持既有事件、接口、数据结构、提示与调度策略，不改界面和发布。
+
+- 7PLStW 真实编排 wait 的入口已 resolved，仍允许同一 owner 续租至 end + 120000。另一个原生 Wait Tool 结果由 SessionLoop 恢复，重开数据库后 act_g0Ve4zEQz00oh1nXs3TZ 对应 msg_g0Ve4zERH00lz9NPFmq2，已写完成时间 1797526315295，投影却为 tool_calls 且 consumed 为 false。两处旧行为均由正式运行器复现。用既有 completedReplyPredicateSql 含错误回复的模式，按接受的父消息、类型化控制和完成时间识别，再以两次唯一关联汇总未结活动。过期执行结算另外要求至少一条已经接受的活动。
+
+- 四项对账中三项通过。lmBggx 的 art_h2p3gyLHQOXlafGbnx36 已按普通助手回答结清，调试投影决策为空。全仓查 decision committed、Wait for worker、executeWait、completedWaitToolResult、orchestratorDecisionToolCompletionEffect 和注册表，发现该文件两处手写 seconds、空 metadata、普通 stop 与过期回执，顺序用例误判，时钟回拨用例用任意字符串接收助手编号也能过。两处改由正式 executeWait 登记，核对真实工具编号。另见数据库处置触发器按 wait 名字认可回执，下一轮用实际取消结果和结清凭证单独复核，涉及持久化升级需先审计迁移。
+
+- vYTntt 在真实登记后回拨用例通过，顺序用例的旧断言仍把任务进度等同于可立即续做目标。已核对 continuous-goal、idleGoalFrontier、planGoalReconciliation、taskRootIngressContinuationFrontier。分别验证队列推进到第二个入口以及目标控制器返回 waiting。该文件原有 25 条类型错误，主要是未收窄消息与工具联合类型、过期结果字段、直接拿请求当可结算交互。按现有持久化投影修复并跑该文件后端检查，原有数据库拒绝用例继续以确切错误验收。
+
+- 真实等待、取消及重开 4 项 16 断言，入口投影 12 项 16 断言，事实存储 2 项 11 断言，用户和 Mission 中止及同级隔离 3 项 11 断言，中断恢复 2 项 5 断言，真实输入排队 1 项 8 断言，完整控制面对账 14 项 56 断言。共 38 项 123 断言通过。补齐工具编号收窄后顺序与回拨两项 7 断言再次通过。四文件类型零诊断，架构索引、路由、文档、差异检查通过。生产净减 35 行。复审确认查询使用已有激活表达式索引，活动按唯一回执统计，保留新输入及已接受回执的原边界。第 138 轮推送遇到并发更新，重新拉取合并确认 a129c2d36 已含 db455a0ad。

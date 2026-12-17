@@ -6,8 +6,9 @@ import {
   EngineInteractionRequestTable,
   EngineTaskTable,
 } from "@/engine/engine.sql"
+import { projectInteractionRowInTransaction } from "@/engine/store"
 import { insertEngineArtifact } from "@/engine/artifact"
-import { goalContinuationFrontier, reconcileContinuousGoal } from "@/continuous-goal/controller"
+import { reconcileContinuousGoal } from "@/continuous-goal/controller"
 import { createContinuousGoal, resolveGoalOwner } from "@/continuous-goal/store"
 import { insertEngineInteractionRequest, resolveEngineInteractionRequest } from "@/engine/interaction-request"
 import { recordTaskInfrastructureErrorInTransaction } from "@/engine/persist"
@@ -21,6 +22,7 @@ import {
   reconcileTaskControlPlane,
   readTaskRootIngressEvidence,
   taskRootIngressDebugProjection,
+  taskRootIngressContinuationFrontier,
   TestHooks as TaskControlTestHooks,
 } from "@/engine/task-root-ingress-delivery"
 import {
@@ -36,6 +38,7 @@ import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
+import { executeWait } from "@/tool/wait"
 import { MessageTable, ToolPartOutcomeTable, ToolPartRequestTable } from "@/session/session.sql"
 import { recordProviderActivityEvent } from "@/session/provider-activity-facts"
 import { Database, and, asc, eq, sql } from "@/storage/db"
@@ -46,6 +49,64 @@ afterEach(async () => {
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
+
+async function completeTool(
+  fixture: { orchestrator: { id: string }; assistantID: string },
+  tool: string,
+  input: Message.ToolInput,
+  output = "completed",
+) {
+  const request = await Session.updatePart({
+    id: Identifier.ascending("part"),
+    sessionID: fixture.orchestrator.id,
+    messageID: fixture.assistantID,
+    type: "tool",
+    callID: `call_${tool}_${Identifier.ascending("part")}`,
+    tool,
+    state: { status: "running", input, time: { start: Date.now() } },
+  })
+  if (request.type !== "tool" || request.state.status !== "running") throw new Error("Expected running tool")
+  await Session.updatePart({
+    ...request,
+    state: {
+      status: "completed",
+      input,
+      output,
+      title: tool,
+      metadata: {},
+      time: { start: request.state.time.start, end: Math.max(Date.now(), request.state.time.start + 1) },
+    },
+  })
+  return request.id
+}
+
+async function commitTaskWait(taskID: string, assistant: Message.Info) {
+  const input = { duration_ms: 60_000, reason: "Wait for worker progress." }
+  const start = Date.now()
+  const request: Message.ToolPart = {
+    id: Identifier.ascending("part"),
+    sessionID: assistant.sessionID,
+    messageID: assistant.id,
+    type: "tool",
+    callID: Identifier.ascending("call"),
+    tool: "wait",
+    state: { status: "running", input, time: { start } },
+  }
+  await Session.updatePart(request)
+  const result = await executeWait({
+    ...input,
+    taskID,
+    sessionID: request.sessionID,
+    occurrence: {
+      sessionID: request.sessionID, messageID: request.messageID, toolPartID: request.id, toolCallID: request.callID,
+    },
+  })
+  await Session.updatePart({
+    ...request,
+    state: { status: "completed", input, ...result, time: { start, end: Date.now() } },
+  })
+  return request.id
+}
 
 async function createExpiredDecisionGapFixture(input: {
   projectPath: string
@@ -499,35 +560,12 @@ describe("Task-control reconciliation", () => {
             .where(eq(EngineControlActivationLeaseTable.id, fixture.lease.activationID))
             .run(),
         )
-        const completedTool = async (tool: string, input: Record<string, unknown>, output = "completed") => {
-          const request = await Session.updatePart({
-            id: Identifier.ascending("part"),
-            sessionID: fixture.orchestrator.id,
-            messageID: fixture.assistantID,
-            type: "tool",
-            callID: `call_${tool}_${Identifier.ascending("part")}`,
-            tool,
-            state: { status: "running", input, time: { start: Date.now() } },
-          })
-          await Session.updatePart({
-            ...request,
-            state: {
-              status: "completed",
-              input,
-              output,
-              title: tool,
-              metadata: {},
-              time: { start: request.state.time.start, end: Math.max(Date.now(), request.state.time.start + 1) },
-            },
-          })
-          return request.id
-        }
-        const ordinary = await completedTool("read_task_message", {})
-        const question = await completedTool("question", { questions: [{ question: "Continue?" }] })
-        const mutation = await completedTool("manage_task", { action: "add_goal", goal: { title: "More" } })
-        const decision = await completedTool("wait", { seconds: 1, reason: "Wait for worker progress." })
-        const malformedSingle = await completedTool("dispatch_agent", {}, JSON.stringify({ kind: "accepted" }))
-        const malformedCollection = await completedTool("dispatch_agents", {}, JSON.stringify({ members: [{ status: "completed", outcome: { kind: "accepted" } }] }))
+        const ordinary = await completeTool(fixture, "read_task_message", {})
+        const question = await completeTool(fixture, "question", { questions: [{ question: "Continue?" }] })
+        const mutation = await completeTool(fixture, "manage_task", { action: "add_goal", goal: { title: "More" } })
+        const decision = await completeTool(fixture, "wait", { seconds: 1, reason: "Wait for worker progress." })
+        const malformedSingle = await completeTool(fixture, "dispatch_agent", {}, JSON.stringify({ kind: "accepted" }))
+        const malformedCollection = await completeTool(fixture, "dispatch_agents", {}, JSON.stringify({ members: [{ status: "completed", outcome: { kind: "accepted" } }] }))
         const assistant = (await Session.messages({ sessionID: fixture.orchestrator.id })).find(
           (message) => message.info.id === fixture.assistantID,
         )
@@ -651,7 +689,7 @@ describe("Task-control reconciliation", () => {
           Database.use((db) =>
             db
               .update(MessageTable)
-              .set({ data: { ...control.extra, author: "drift" } })
+              .set({ data: sql`json_set(${MessageTable.data}, '$.author', 'drift')` })
               .where(eq(MessageTable.id, control.messageID))
               .run(),
           ),
@@ -788,7 +826,6 @@ describe("Task-control reconciliation", () => {
               id: Identifier.ascending("part"),
               request_part_id: requestID,
               data: {
-                type: "tool-outcome",
                 outcome: "completed",
                 output: "accepted",
                 title: "Dispatch Agent",
@@ -852,31 +889,8 @@ describe("Task-control reconciliation", () => {
             .where(eq(EngineControlActivationLeaseTable.id, fixture.lease.activationID))
             .run(),
         )
-        const completedTool = async (tool: string, input: unknown) => {
-          const request = await Session.updatePart({
-            id: Identifier.ascending("part"),
-            sessionID: fixture.orchestrator.id,
-            messageID: fixture.assistantID,
-            type: "tool",
-            callID: Identifier.ascending("call"),
-            tool,
-            state: { status: "running", input, time: { start: Date.now() } },
-          })
-          await Session.updatePart({
-            ...request,
-            state: {
-              status: "completed",
-              input,
-              output: "completed",
-              title: tool,
-              metadata: {},
-              time: { start: request.state.time.start, end: Math.max(Date.now(), request.state.time.start + 1) },
-            },
-          })
-          return request.id
-        }
-        const valid = await completedTool("dispatch_agent", { agent: "base-researcher" })
-        await completedTool("respond_agent_coordination", { decision: "not-a-decision" })
+        const valid = await completeTool(fixture, "dispatch_agent", { agent: "base-researcher" })
+        await completeTool(fixture, "respond_agent_coordination", { decision: "not-a-decision" })
         const assistant = (await Session.messages({ sessionID: fixture.orchestrator.id })).find(
           (message) => message.info.id === fixture.assistantID,
         )
@@ -988,7 +1002,7 @@ describe("Task-control reconciliation", () => {
               .where(eq(EngineInteractionRequestTable.id, interactionID))
               .get()!
             resolveEngineInteractionRequest(db, {
-              row,
+              row: projectInteractionRowInTransaction(db, row),
               status: "answered",
               response: { answer: "repaired" },
               eventSource: "test.host-fault-ordering",
@@ -1063,6 +1077,7 @@ describe("Task-control reconciliation", () => {
         })
 
         const activatedIngresses: string[] = []
+        let waitID: string | undefined
         using _runner = TaskControlTestHooks.replaceTaskIngressRunner({
           runner: async ({ event, wakeID, activationID, predecessorID }) => {
             if (!event || !wakeID || !activationID || !predecessorID)
@@ -1093,7 +1108,7 @@ describe("Task-control reconciliation", () => {
                 } satisfies Message.TextPart,
               ],
             })
-            let assistant = await Session.updateMessage({
+            const assistant = await Session.updateMessage({
               id: Identifier.ascending("message"),
               sessionID: orchestrator.id,
               parentID: control.messageID,
@@ -1109,6 +1124,7 @@ describe("Task-control reconciliation", () => {
               finish: "tool-calls",
               activationID,
             })
+            if (assistant.role !== "assistant") throw new Error("Expected the active assistant")
             if (wakeID === first.id) {
               await Session.updatePart({
                 id: Identifier.ascending("part"),
@@ -1119,30 +1135,11 @@ describe("Task-control reconciliation", () => {
                 time: { start: Date.now(), end: Date.now() },
               })
             } else {
-              const request = await Session.updatePart({
-                id: Identifier.ascending("part"),
-                sessionID: orchestrator.id,
-                messageID: assistant.id,
-                type: "tool",
-                callID: "call_wait",
-                tool: "wait",
-                state: { status: "running", input: { seconds: 1, reason: "Wait for worker." }, time: { start: Date.now() } },
-              })
-              await Session.updatePart({
-                ...request,
-                state: {
-                  status: "completed",
-                  input: { seconds: 1, reason: "Wait for worker." },
-                  output: "decision committed",
-                  title: "Wait",
-                  metadata: {},
-                  time: { start: request.state.time.start, end: Math.max(Date.now(), request.state.time.start + 1) },
-                },
-              })
+              waitID = await commitTaskWait(taskID, assistant)
             }
-            assistant = await Session.updateMessage({
+            await Session.updateMessage({
               ...assistant,
-              finish: "stop",
+              finish: wakeID === first.id ? "stop" : "tool-calls",
               time: { ...assistant.time, completed: Date.now() },
             })
             return { finalMessageID: assistant.id }
@@ -1160,7 +1157,11 @@ describe("Task-control reconciliation", () => {
             .where(eq(EngineArtifactTable.kind, "task_root_ingress_disposition"))
             .all(),
         )
-        expect(goalContinuationFrontier(resolveGoalOwner({ kind: "task", id: taskID }))).toBe(second.id)
+        if (!waitID) throw new Error("Expected the second ingress to register its wait")
+        expect(taskRootIngressContinuationFrontier(taskID)).toBe(second.id)
+        const owner = resolveGoalOwner({ kind: "task", id: taskID })
+        createContinuousGoal(owner, { requestID: "ordered-wait", objective: "Follow worker progress" }, "user")
+        expect(await reconcileContinuousGoal(owner)).toBe("waiting")
         expect({
           activatedIngresses,
           firstProjection: projectTaskRootIngress(first.id, Date.now(), readTaskRootIngressEvidence),
@@ -1180,7 +1181,7 @@ describe("Task-control reconciliation", () => {
           firstProjection: { state: "resolved", decisionIDs: [expect.any(String)] },
           firstDecisions: [],
           firstTurns: [expect.any(String)],
-          secondProjection: { state: "resolved", decisionIDs: [expect.any(String)] },
+          secondProjection: { state: "resolved", decisionIDs: [waitID] },
           dispositions: expect.arrayContaining([
             expect.objectContaining({ ingress_id: first.id, disposition: "resolved" }),
             expect.objectContaining({ ingress_id: second.id, disposition: "resolved" }),
@@ -1256,6 +1257,7 @@ describe("Task-control reconciliation", () => {
           })
         })
 
+        let decisionID: string | undefined
         const calls: Array<{ activationID: string; predecessorID: string; assistantID: string }> = []
         using _runner = TaskControlTestHooks.replaceTaskIngressRunner({
           runner: async ({ event, wakeID, activationID, predecessorID }) => {
@@ -1305,32 +1307,14 @@ describe("Task-control reconciliation", () => {
               finish: calls.length < 2 ? "error" : "tool-calls",
               activationID,
             }
-            let assistant = await Session.updateMessage(assistantInput)
+            const assistant = await Session.updateMessage(assistantInput)
+            if (assistant.role !== "assistant") throw new Error("Expected a retry assistant")
             calls.push({ activationID, predecessorID, assistantID: assistant.id })
             if (calls.length <= 2) return { finalMessageID: assistant.id }
-            const request = await Session.updatePart({
-              id: Identifier.ascending("part"),
-              sessionID: orchestrator.id,
-              messageID: assistant.id,
-              type: "tool",
-              callID: "call_wait_decision",
-              tool: "wait",
-              state: { status: "running", input: { seconds: 1, reason: "Wait for worker." }, time: { start: Date.now() } },
-            })
-            await Session.updatePart({
-              ...request,
-              state: {
-                status: "completed",
-                input: { seconds: 1, reason: "Wait for worker." },
-                output: "decision committed",
-                title: "Wait",
-                metadata: {},
-                time: { start: request.state.time.start, end: Math.max(Date.now(), request.state.time.start + 1) },
-              },
-            })
-            assistant = await Session.updateMessage({
+            decisionID = await commitTaskWait(taskID, assistant)
+            await Session.updateMessage({
               ...assistant,
-              finish: "stop",
+              finish: "tool-calls",
               time: { ...assistant.time, completed: Date.now() },
             })
             return { finalMessageID: assistant.id }
@@ -1338,6 +1322,7 @@ describe("Task-control reconciliation", () => {
         })
 
         expect(await reconcileTaskControlPlane(taskID)).toBe(3)
+        if (!decisionID) throw new Error("Expected the retry to register its wait")
 
         const leases = Database.use((db) =>
           db
@@ -1358,7 +1343,7 @@ describe("Task-control reconciliation", () => {
           predecessors: [ingress.id, calls[0]!.assistantID, calls[1]!.assistantID],
           activations: leases.map((lease) => lease.id),
           leaseIDs: leases.map((lease) => lease.id),
-          projection: { state: "resolved", decisionIDs: [expect.any(String)] },
+          projection: { state: "resolved", decisionIDs: [decisionID] },
         })
       },
     })
@@ -1408,7 +1393,7 @@ describe("Task-control reconciliation", () => {
               ],
             })
             const assistantID = Identifier.deterministic("message", `task-root-assistant-v1\0${control.messageID}`)
-            let assistant = await Session.updateMessage({
+            const assistant = await Session.updateMessage({
               id: assistantID,
               sessionID: fixture.orchestrator.id,
               parentID: control.messageID,
@@ -1424,6 +1409,7 @@ describe("Task-control reconciliation", () => {
               finish: "tool-calls",
               activationID,
             })
+            if (assistant.role !== "assistant") throw new Error("Expected a successor assistant")
             const request = await Session.updatePart({
               id: Identifier.ascending("part"),
               sessionID: fixture.orchestrator.id,
@@ -1433,6 +1419,7 @@ describe("Task-control reconciliation", () => {
               tool: "manage_task",
               state: { status: "running", input: { action: "inspect" }, time: { start: Date.now() } },
             })
+            if (request.type !== "tool" || request.state.status !== "running") throw new Error("Expected successor tool")
             const providerID = Identifier.ascending("part")
             recordProviderActivityEvent(assistant.id, {
               type: "started", id: providerID, ts: Date.now(), sessionID: assistant.sessionID,
@@ -1457,7 +1444,7 @@ describe("Task-control reconciliation", () => {
                 time: { start: request.state.time.start, end: Math.max(Date.now(), request.state.time.start + 1) },
               },
             })
-            assistant = await Session.updateMessage({
+            await Session.updateMessage({
               ...assistant,
               finish: "stop",
               time: { ...assistant.time, completed: Date.now() },
@@ -1504,7 +1491,7 @@ describe("Task-control reconciliation", () => {
             oldAssistant?.info.role === "assistant" && oldAssistant.info.error?.name === "UnknownError"
               ? oldAssistant.info.error.data.message
               : undefined,
-          oldCompleted: oldAssistant?.info.time.completed,
+          oldCompleted: oldAssistant?.info.role === "assistant" ? oldAssistant.info.time.completed : undefined,
           successor,
           assistantIDs,
           controlIDs,
@@ -1624,7 +1611,7 @@ describe("Task-control reconciliation", () => {
             oldAssistant?.info.role === "assistant" && oldAssistant.info.error?.name === "UnknownError"
               ? oldAssistant.info.error.data.message
               : undefined,
-          oldCompleted: oldAssistant?.info.time.completed,
+          oldCompleted: oldAssistant?.info.role === "assistant" ? oldAssistant.info.time.completed : undefined,
           leaseIDs: leases.map((lease) => lease.id),
           providerActivity: {
             requests: evidence.activityRequests.map((request) => request.id),

@@ -14,6 +14,7 @@ import {
 import { deleteEngineTasksForProjectSessions } from "../src/engine/task"
 import {
   dispatchTaskLoop,
+  readTaskRootIngressEvidence,
   reconcileTaskControlPlane,
   taskControlDriverSnapshot,
   taskRootIngressDebugProjection,
@@ -25,7 +26,14 @@ import { createTaskWait, listTaskWaits, TaskWaitIngressLineageError } from "../s
 import { Event } from "../src/engine/model"
 import { EngineProtocol } from "../src/engine/protocol"
 import { acquireControlLease, releaseControlLease } from "../src/engine/control-lease"
-import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease } from "../src/engine/task-root-fact-store"
+import {
+  acceptTaskRootIngressInTransaction,
+  acquireTaskRootIngressLease,
+  renewTaskRootIngressLease,
+  taskRootIngressFactsInTransaction,
+} from "../src/engine/task-root-fact-store"
+import { TaskRootActivationSupersededError } from "../src/engine/task-root-ingress-integrity"
+import { taskRootIngressActivationConsumed } from "../src/engine/task-root-ingress-reducer"
 import { Identifier } from "../src/id/id"
 import { childProcessIdentity } from "./fixture/process-liveness"
 import { Instance } from "../src/project/instance"
@@ -709,6 +717,13 @@ describe("native Task wait occurrence", () => {
               disposition: "park", commits: true, projection: { state: "resolved", decisionIDs: [part.id] },
             })
             expect(await recoverScheduledToolPart(part)).toEqual(live)
+            expect(() => renewTaskRootIngressLease({
+              ingressID: occurrence.ingressID,
+              activationID: occurrence.activationID,
+              ownerOccurrenceID: occurrence.ownerOccurrenceID,
+              now: end + 1,
+              expiresAt: end + 120_000,
+            })).toThrow(TaskRootActivationSupersededError)
           } else {
             expect({ title, disposition, commits, projection }).toMatchObject({
               title: "Wait Not Scheduled", disposition: "continue", commits: false,
@@ -778,6 +793,17 @@ describe("native Task wait occurrence", () => {
           .map(event => ({ at: event.time_created, completed: event.payload.completed_at, finish: event.payload.finish }))
         expect(completions).toEqual([{ at: completedAt, completed: completedAt, finish: "tool-calls" }])
         expect(recovered.info).toMatchObject({ finish: "tool-calls", time: { completed: completedAt } })
+        Database.close()
+        const facts = Database.transaction(db =>
+          taskRootIngressFactsInTransaction(db, occurrence.ingressID, readTaskRootIngressEvidence),
+        )
+        expect({
+          turns: facts.turns,
+          consumed: taskRootIngressActivationConsumed(facts, occurrence.activationID),
+        }).toMatchObject({
+          turns: [{ id: occurrence.messageID, activationID: occurrence.activationID, boundary: "wait" }],
+          consumed: true,
+        })
         expect(recovered.parts.find((candidate) => candidate.id === occurrence.toolPartID)).toMatchObject({
           type: "tool",
           state: { status: "completed", title: live.title, output: live.output, metadata: live.metadata },

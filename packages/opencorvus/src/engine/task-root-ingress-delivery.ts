@@ -753,12 +753,13 @@ export function readTaskRootIngressEvidence(
         `Completed Task-root assistant ${assistant.id} has no durable reply to ${assistant.parentID}`,
       )
     }
-    const outstanding = toolParts.some((part) => part.state.status === "running")
+    // The settled-reply check above requires committed turn control for tool-calls.
+    // The reducer checks all outstanding Tool and Provider requests together.
     const boundary: AssistantTurnFact["boundary"] =
       assistant.error || assistant.finish === "error"
         ? "provider_error"
-        : assistant.finish?.includes("tool") || outstanding || !assistant.finish || assistant.summary === true
-          ? "tool_calls"
+        : assistant.finish === "tool-calls"
+          ? "wait"
           : "final"
     continuations.set(predecessorID, {
       id: assistant.id,

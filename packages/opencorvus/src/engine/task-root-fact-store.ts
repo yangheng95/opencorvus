@@ -2,6 +2,7 @@ import { MissionAcceptanceGapIntegrityError } from "@/mission/acceptance-ledger"
 import { applyMissionAcceptanceExtensionAtLease, readMissionAcceptanceExtensionOutcome } from "@/mission/acceptance-extension"
 import { Identifier } from "@/id/id"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
+import { completedReplyPredicateSql } from "@/session/completed-reply"
 import {
   MessageTable,
   ProviderActivityOutcomeTable,
@@ -10,7 +11,7 @@ import {
   ToolPartRequestTable,
   SessionTable,
 } from "@/session/session.sql"
-import { Database, and, asc, eq, lt, sql } from "@/storage/db"
+import { Database, and, asc, count, eq, lt, sql } from "@/storage/db"
 import {
   EngineControlActivationLeaseTable,
   EngineArtifactTable,
@@ -34,7 +35,6 @@ import {
 } from "./task-root-ingress-reducer"
 import {
   latestTaskIngressFrontierInTransaction,
-  findPendingTaskStopWaveInTransaction,
   listTaskStopWavesInTransaction,
   taskStopCoversIngress,
 } from "./task-stop-fence"
@@ -530,6 +530,25 @@ export function renewTaskRootIngressLease(input: {
   })
 }
 
+// Each request has at most one outcome. A final reply can have no activities,
+// but an expired lease can only finish activities it previously accepted.
+function assistantActivityState(db: Database.TxOrDb, messageID: string) {
+  const tools = db
+    .select({ total: count(), settled: count(ToolPartOutcomeTable.id) })
+    .from(ToolPartRequestTable)
+    .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
+    .where(eq(ToolPartRequestTable.message_id, messageID))
+    .get()!
+  const providers = db
+    .select({ total: count(), settled: count(ProviderActivityOutcomeTable.id) })
+    .from(ProviderActivityRequestTable)
+    .leftJoin(ProviderActivityOutcomeTable, eq(ProviderActivityOutcomeTable.request_id, ProviderActivityRequestTable.id))
+    .where(eq(ProviderActivityRequestTable.assistant_message_id, messageID))
+    .get()!
+  if (tools.total !== tools.settled || providers.total !== providers.settled) return "pending"
+  return tools.total + providers.total > 0 ? "settled" : "empty"
+}
+
 export function assertTaskRootActivationLeaseFenceInTransaction(
   db: Database.TxOrDb,
   input: { activationID: string; now: number; allowAcceptedActivitySettlement?: boolean },
@@ -556,54 +575,29 @@ export function assertTaskRootActivationLeaseFenceInTransaction(
       wave.settledEventID !== undefined &&
       taskStopCoversIngress(wave, { executionEpoch: ingress.execution_epoch, sequence: ingress.sequence }),
   )
-  const pendingStop = findPendingTaskStopWaveInTransaction(db, ingress.task_id)
+  const pendingStop = stops.find((wave) => !wave.settledEventID)
   const policy = db
     .select({ absoluteDeadline: EngineTaskRootIngressPolicyTable.absolute_deadline })
     .from(EngineTaskRootIngressPolicyTable)
     .where(eq(EngineTaskRootIngressPolicyTable.id, ingress.policy_id))
     .get()
   if (!policy) throw new Error(`Task-root ingress ${ingress.id} references missing policy ${ingress.policy_id}`)
-  const activationMessages = db
-    .select()
+  const activationConsumed = db
+    .select({ id: MessageTable.id })
     .from(MessageTable)
-    .where(sql`json_extract(${MessageTable.data}, '$.activationID') = ${input.activationID}`)
+    .where(
+      and(
+        sql`json_extract(${MessageTable.data}, '$.activationID') = ${input.activationID}`,
+        completedReplyPredicateSql({
+          data: sql`${MessageTable.data}`,
+          messageID: sql`${MessageTable.id}`,
+          userMessageID: sql`json_extract(${MessageTable.data}, '$.parentID')`,
+          includeFailedReply: true,
+        }),
+      ),
+    )
     .all()
-  const activationConsumed = activationMessages.some((row) => {
-    const message = row.data as {
-      role?: string
-      time?: { completed?: number }
-      finish?: string
-      error?: unknown
-    }
-    if (message.role !== "assistant" || !message.time?.completed) return false
-    const toolRequests = db
-      .select({ id: ToolPartRequestTable.id })
-      .from(ToolPartRequestTable)
-      .where(eq(ToolPartRequestTable.message_id, row.id))
-      .all()
-    const providerRequests = db
-      .select({ id: ProviderActivityRequestTable.id })
-      .from(ProviderActivityRequestTable)
-      .where(eq(ProviderActivityRequestTable.assistant_message_id, row.id))
-      .all()
-    const outstandingTool = toolRequests.some(
-      (request) =>
-        !db
-          .select({ id: ToolPartOutcomeTable.id })
-          .from(ToolPartOutcomeTable)
-          .where(eq(ToolPartOutcomeTable.request_part_id, request.id))
-          .get(),
-    )
-    const outstandingProvider = providerRequests.some(
-      (request) =>
-        !db
-          .select({ id: ProviderActivityOutcomeTable.id })
-          .from(ProviderActivityOutcomeTable)
-          .where(eq(ProviderActivityOutcomeTable.request_id, request.id))
-          .get(),
-    )
-    return !outstandingTool && !outstandingProvider && (Boolean(message.error) || !message.finish?.includes("tool"))
-  })
+    .some((row) => assistantActivityState(db, row.id) !== "pending")
   if (
     latest?.id !== lease.id ||
     (!input.allowAcceptedActivitySettlement && lease.expires_at <= input.now) ||
@@ -756,40 +750,10 @@ export function assertTaskRootAssistantActivationFenceInTransaction(
       `Task-root continuation ${assistant.parentID} has multiple assistant Messages`,
     )
   }
-  if (acceptedActivitySettlementRequired) {
-    const providerRequests = db
-      .select({ id: ProviderActivityRequestTable.id })
-      .from(ProviderActivityRequestTable)
-      .where(eq(ProviderActivityRequestTable.assistant_message_id, input.assistantMessageID))
-      .all()
-    const toolRequests = db
-      .select({ id: ToolPartRequestTable.id })
-      .from(ToolPartRequestTable)
-      .where(eq(ToolPartRequestTable.message_id, input.assistantMessageID))
-      .all()
-    const providerSettled = providerRequests.every((request) =>
-      Boolean(
-        db
-          .select({ id: ProviderActivityOutcomeTable.id })
-          .from(ProviderActivityOutcomeTable)
-          .where(eq(ProviderActivityOutcomeTable.request_id, request.id))
-          .get(),
-      ),
+  if (acceptedActivitySettlementRequired && assistantActivityState(db, input.assistantMessageID) !== "settled") {
+    throw new Error(
+      `Task-root assistant ${input.assistantMessageID} cannot settle before every accepted activity has an exact outcome`,
     )
-    const toolsSettled = toolRequests.every((request) =>
-      Boolean(
-        db
-          .select({ id: ToolPartOutcomeTable.id })
-          .from(ToolPartOutcomeTable)
-          .where(eq(ToolPartOutcomeTable.request_part_id, request.id))
-          .get(),
-      ),
-    )
-    if (providerRequests.length + toolRequests.length === 0 || !providerSettled || !toolsSettled) {
-      throw new Error(
-        `Task-root assistant ${input.assistantMessageID} cannot settle before every accepted activity has an exact outcome`,
-      )
-    }
   }
 }
 
