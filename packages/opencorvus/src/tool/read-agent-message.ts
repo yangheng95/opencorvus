@@ -457,13 +457,8 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
   const requested = Map.groupBy(evidence_reads, read => read.message_id)
   const partIDs = mode === "reads_only" ? [...new Set(evidence_reads.map(read => read.part_id))] : undefined
   const selections = sources.map(source => selectTaskEvidenceSource(taskID, source, partIDs))
+  const groups = Map.groupBy(selections, selection => selection.session_id)
   const batches = new Map<string, Message.WithParts[]>()
-  if (partIDs) {
-    for (const [sessionID, group] of Map.groupBy(selections, selection => selection.session_id)) {
-      const messageIDs = [...new Set([...group.map(item => item.message_id), ...requested.keys()])]
-      batches.set(sessionID, await MessageStore.byIDs({ sessionID, messageIDs, partIDs }))
-    }
-  }
   type Report = {
     source: EvidenceSource
     session_id: string
@@ -504,9 +499,17 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
   const readable = new Map<z.infer<typeof EvidenceRead>, Message.ToolPart | Message.TextPart>()
   for (const selection of selections) {
     const { source, session_id, message_id, origin } = selection
-    const history = mode === "reads_only"
-      ? batches.get(session_id)!
-      : await Session.messages({ sessionID: session_id })
+    const group = groups.get(session_id)!
+    // Preserve source order, releasing each Session's history at its last report.
+    const history = batches.get(session_id) ?? (partIDs
+      ? await MessageStore.byIDs({
+          sessionID: session_id,
+          messageIDs: [...group.map(item => item.message_id), ...requested.keys()],
+          partIDs,
+        })
+      : await Session.messages({ sessionID: session_id }))
+    if (selection === group.at(-1)) batches.delete(session_id)
+    else batches.set(session_id, history)
     // The batch contains the anchor even when none of its Parts were requested.
     const anchor = history.findIndex(item => item.info.id === message_id)
     const message = history[anchor]

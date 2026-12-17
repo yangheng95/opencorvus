@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
@@ -568,7 +568,17 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
             status: { type: "terminal", reason: "completed", final_message_id: nextFinal.id },
           })
           const bothSources = [final.id, nextFinal.id].map(message_id => ({ kind: "dispatch_result" as const, message_id }))
+          using history = spyOn(Session, "messages")
           const both = JSON.parse(await readAgentMessages(taskID, { sources: bothSources }))
+          const fullCalls = history.mock.calls.slice()
+          history.mockClear()
+          const digest = JSON.parse(await readAgentMessages(taskID, { sources: [...bothSources].reverse(), mode: "digest" }))
+          expect(digest.digests).toMatchObject([
+            { message_id: nextFinal.id, text_digest: { text: nextBody } },
+            { message_id: final.id, text_digest: { text: body } },
+          ])
+          const sessionRead: typeof fullCalls = [[{ sessionID: worker.id }]]
+          expect({ full: fullCalls, digest: history.mock.calls }).toEqual({ full: sessionRead, digest: sessionRead })
           const nextRead = { message_id: nextFinal.id, part_id: nextText.id, field: "text" }
           const chunks = JSON.parse(await readAgentMessages(taskID, {
             sources: bothSources, mode: "reads_only",
