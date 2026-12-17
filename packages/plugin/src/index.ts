@@ -244,6 +244,7 @@ export interface Hooks {
   "chat.message"?: (
     input: {
       sessionID: string
+      abortSignal?: AbortSignal
       agent?: string
       model?: { providerID: string; modelID: string }
       messageID?: string

@@ -692,6 +692,7 @@ export async function materializeUserMessage(
     "chat.message",
     {
       sessionID: input.sessionID,
+      abortSignal: signal,
       agent: input.agent,
       model: input.model,
       messageID: input.messageID,

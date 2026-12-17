@@ -4,6 +4,7 @@ import path from "node:path"
 import { Bus } from "../src/bus"
 import { Config } from "../src/config/config"
 import { DeclarativeHooks } from "../src/hooks"
+import { Identifier } from "../src/id/id"
 import {
   activeHookDirectory,
   dispatchLifecycleHook,
@@ -725,17 +726,18 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     }
   })
 
-  test.each(["PreToolUse", "PostToolUse", "PostToolUseFailure"] as const)(
-    "%s releases the active HTTP hook on tool cancellation and keeps the winning outcome",
+  test.each(["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure"] as const)(
+    "%s releases the active HTTP hook on cancellation and keeps the winning outcome",
     async event => {
       await using project = await memoryProject()
       const controller = new AbortController()
-      const stop = new DOMException("Stop this tool", "AbortError")
+      const stop = new DOMException("Stop this operation", "AbortError")
       const receipt = Promise.withResolvers<{ event: string; ended: string }>()
       const receiver = Bun.serve({
         hostname: "127.0.0.1", port: 0,
         async fetch(request) {
           const payload = await request.json() as { event: string }
+          if (controller.signal.aborted) return new Response(null, { status: 204 })
           const response = new Promise<string>(resolve => {
             const timer = setTimeout(() => resolve("response"), 2_000)
             request.signal.addEventListener("abort", () => {
@@ -753,6 +755,24 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
         await Config.updateGlobalPatch({ hooks: { [event]: [hook] } })
         await Instance.provide({ directory: project.path, fn: async () => {
           const input = { tool: "read", sessionID: "ses_hook", callID: "call_hook", args: {}, abortSignal: controller.signal }
+          if (event === "UserPromptSubmit") {
+            const model = { providerID: "local-input", modelID: "local-fixture" }
+            await Config.updateProjectPatch({ provider: {
+              [model.providerID]: controlledProviderDefinition(model.modelID, receiver.url.href),
+            } })
+            const session = await Session.create({ kind: "assistant", title: "Withdraw and resubmit" })
+            const port = await Plugin.openHarnessPort(session.id)
+            const messageID = Identifier.ascending("message")
+            const turn = { type: "user_turn" as const, noReply: true, text: "Check my input.", agent: "chat", messageID, model }
+            const withdrawn = await port.submit(turn, { signal: controller.signal }).catch(error => error)
+            expect(await receipt.promise).toEqual({ event, ended: "disconnect" })
+            expect(withdrawn).toBe(stop)
+            const accepted = await port.submit(turn)
+            expect(accepted.detail).toMatchObject({ messageID, role: "user" })
+            const saved = await MessageStore.get({ sessionID: session.id, messageID })
+            expect(saved.parts).toMatchObject([{ type: "text", text: turn.text }])
+            return
+          }
           if (event === "PreToolUse") {
             await expect(triggerToolBeforeHook(input)).rejects.toBe(stop)
           } else if (event === "PostToolUse") {
