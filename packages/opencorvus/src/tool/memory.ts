@@ -10,6 +10,7 @@ import { Instance, runInstanceBackgroundWork } from "@/project/instance"
 import { Database } from "@/storage/db"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Tool } from "./tool"
+import { RolloutReadInput, RolloutSearchInput, rolloutMemoryResult } from "./rollout-memory"
 
 const MemoryKinds = ["note", "episode", "fact", "lesson", "profile"] as const
 const historySessionFilter = z.string().min(1).optional().describe(
@@ -37,20 +38,8 @@ export const MemoryTool = Tool.define("memory", {
       action: z.literal("rollout_list"),
       limit: z.coerce.number().int().min(1).max(100).optional(),
     }),
-    z.object({
-      action: z.literal("rollout_search"),
-      query: z.string().min(1),
-      maxResults: z.coerce.number().int().min(1).max(50).optional(),
-    }),
-    z.object({
-      action: z.literal("rollout_read"),
-      sessionId: z
-        .string()
-        .min(1)
-        .describe("Session ID, rollout:<sessionID>, or rollout slug from Project MEMORY.MD"),
-      offset: z.coerce.number().int().nonnegative().optional(),
-      limit: z.coerce.number().int().min(200).max(20000).optional(),
-    }),
+    RolloutSearchInput,
+    RolloutReadInput,
     z.object({
       action: z.literal("global_note"),
       content: z.string().min(1),
@@ -163,51 +152,9 @@ export const MemoryTool = Tool.define("memory", {
         }
       }
 
-      case "rollout_search": {
-        const response = SessionRolloutMemory.search(projectId, {
-          query: params.query,
-          limit: params.maxResults,
-        })
-        return {
-          title:
-            response.results.length > 0
-              ? `${response.results.length} session rollout matches`
-              : "No session rollout matches",
-          output: JSON.stringify({
-            scope: "project",
-            authority: "historical_evidence_only",
-            ...response,
-          }),
-          metadata: {},
-        }
-      }
-
-      case "rollout_read": {
-        const rollout = SessionRolloutMemory.read(projectId, {
-          sessionID: params.sessionId,
-          offset: params.offset,
-          limit: params.limit,
-          recordUsage: true,
-        })
-        if (!rollout) {
-          return {
-            title: "Rollout summary not found",
-            output: JSON.stringify({
-              error: `Session rollout summary ${params.sessionId} not found in this Project`,
-            }),
-            metadata: {},
-          }
-        }
-        return {
-          title: `Rollout: ${rollout.title}`,
-          output: JSON.stringify({
-            scope: "project",
-            authority: "historical_evidence_only",
-            rollout,
-          }),
-          metadata: {},
-        }
-      }
+      case "rollout_search":
+      case "rollout_read":
+        return rolloutMemoryResult(projectId, params)
 
       case "global_read": {
         const document = GlobalUserMemory.read()

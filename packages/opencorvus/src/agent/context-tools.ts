@@ -13,6 +13,7 @@ import { tool } from "ai"
 import z from "zod"
 import { createCodebaseToolFactory } from "@/engine/codebase-tools"
 import { Memory } from "@/memory"
+import { RolloutReadInput, RolloutSearchInput, rolloutMemoryResult } from "@/tool/rollout-memory"
 import { SessionRolloutMemory } from "@/memory/rollout-summary"
 import { memoryQueryTerms } from "@/memory/search-text"
 import { Instance } from "@/project/instance"
@@ -38,9 +39,8 @@ export function createAgentContextToolFactory(taskWorkDir?: string, onMaterializ
   const materializeMemory = () => tool({
       description:
         "Read-only scoped memory for prior work, session rollout handoffs, known patterns, gotchas, and architectural decisions. " +
-        "ALWAYS search memory before planning to leverage past experience. " +
         "Search labels each hit full_file or excerpt. Get retrieves the complete file for an excerpt. " +
-        "Use rollout_search and rollout_read to inspect verified cross-session rollout summaries.",
+        "Use rollout_search and rollout_read for historical handoffs. Verify them against current files.",
       inputSchema: z.discriminatedUnion("action", [
         z.object({
           action: z.literal("search"),
@@ -52,17 +52,8 @@ export function createAgentContextToolFactory(taskWorkDir?: string, onMaterializ
           action: z.literal("get"),
           fileId: z.string().describe("Memory file ID from memory search results"),
         }),
-        z.object({
-          action: z.literal("rollout_search"),
-          query: z.string().min(1).describe("Keywords, paths, or symbols to search across session rollout summaries"),
-          maxResults: z.coerce.number().int().min(1).max(20).default(5),
-        }),
-        z.object({
-          action: z.literal("rollout_read"),
-          sessionId: z.string().min(1).describe("Session ID, rollout:<sessionID>, or rollout slug"),
-          offset: z.coerce.number().int().nonnegative().optional(),
-          limit: z.coerce.number().int().min(200).max(20000).optional(),
-        }),
+        RolloutSearchInput.extend({ maxResults: z.coerce.number().int().min(1).max(20).default(5) }),
+        RolloutReadInput,
       ]),
       execute: async (params) => {
         if (params.action === "search") {
@@ -82,31 +73,8 @@ export function createAgentContextToolFactory(taskWorkDir?: string, onMaterializ
             .join("\n\n---\n\n")
         }
 
-        if (params.action === "rollout_search") {
-          const response = SessionRolloutMemory.search(projectId, {
-            query: params.query,
-            limit: params.maxResults,
-          })
-          if (response.results.length === 0) return "No session rollout summaries matched this query."
-          return response.results
-            .map(
-              (r, i) =>
-                `[${i + 1}] ${r.citation} (${r.slug}) | outcome: ${r.outcome} | uses: ${r.usageCount}\n` +
-                `Title: ${r.title}\nHandoff: ${r.handoffSummary}\nExcerpt: ${r.excerpt}`,
-            )
-            .join("\n\n---\n\n")
-        }
-
-        if (params.action === "rollout_read") {
-          const rollout = SessionRolloutMemory.read(projectId, {
-            sessionID: params.sessionId,
-            offset: params.offset,
-            limit: params.limit,
-            recordUsage: true,
-          })
-          if (!rollout) throw new Error(`Session rollout summary ${params.sessionId} not found`)
-          const refs = rollout.pointers.length > 0 ? `\nPointers: ${rollout.pointers.join(", ")}` : ""
-          return `# ${rollout.title} (${rollout.citation})\nOutcome: ${rollout.outcome} | Updated: ${new Date(rollout.sourceUpdatedAt).toISOString()}${refs}\nHandoff: ${rollout.handoffSummary}\n\n${rollout.content}`
+        if (params.action === "rollout_search" || params.action === "rollout_read") {
+          return rolloutMemoryResult(projectId, params).output
         }
 
         const record = Memory.readFileInProject({ fileId: params.fileId, projectId })

@@ -354,6 +354,8 @@ describe("Codex V2 progressive cross-session memory", () => {
           )
         }
 
+        const prefix = "## Verified Changes\n- Added `OCV2` v8 migration in `src/storage/migrations/index.ts`".padEnd(199, "文")
+        const tail = "🦉 复核下一次启动"
         const organizerPrompts: string[] = []
         const streamSpy = mockPreparedStream(async (input) => {
           const agentPrompt = input.agent.prompt ?? ""
@@ -370,7 +372,7 @@ describe("Codex V2 progressive cross-session memory", () => {
                   : "OCV2 v8 migration and FTS5 derived index verified.",
                 rolloutSummary: isA
                   ? "## Tasks & Status\n- Landed refresh mutex in `src/auth/refresh.ts`\n- Next: handle 401 revocation"
-                  : "## Verified Changes\n- Added `OCV2` v8 migration in `src/storage/migrations/index.ts`",
+                  : prefix + tail,
                 keywords: isA ? ["refreshMutex", "401"] : ["OCV2", "memory_rollout_fts"],
                 pointers: isA ? ["src/auth/refresh.ts"] : ["src/storage/migrations/index.ts"],
                 globalPreferenceSignals: isA ? ["Always verify database migrations before committing"] : [],
@@ -432,7 +434,7 @@ describe("Codex V2 progressive cross-session memory", () => {
           const consumerSession = await Session.create({ kind: "assistant", title: "Handoff consumer" })
           const toolInstance = await MemoryTool.init()
           const readOut = await toolInstance.execute(
-            { action: "rollout_read", sessionId: `rollout:${sessionB.id}` },
+            { action: "rollout_read", sessionId: `rollout:${sessionB.id}`, limit: 200 },
             {
               sessionID: consumerSession.id,
               messageID: Identifier.ascending("message"),
@@ -445,6 +447,7 @@ describe("Codex V2 progressive cross-session memory", () => {
           )
           const parsedRead = JSON.parse(readOut.output)
           expect(parsedRead.rollout).toMatchObject({
+            content: prefix, offset: 0, nextOffset: 199, truncated: true,
             sessionID: sessionB.id,
             usageCount: 1,
             pointers: ["src/storage/migrations/index.ts"],
@@ -480,6 +483,28 @@ describe("Codex V2 progressive cross-session memory", () => {
             projectID, consumerSessionID: sessionA.id, text: `rollout:${sessionA.id} rollout:${sessionB.id}`,
           })).toEqual([sessionB.id])
 
+          const page = async (offset: number) => {
+            if (!(stageMemory.inputSchema instanceof z.ZodType)) throw new Error("Missing stage memory schema")
+            const args = stageMemory.inputSchema.parse({
+              action: "rollout_read", sessionId: parsedRead.rollout.citation, offset, limit: 200,
+            })
+            const output = await stageMemory.execute!(args, { toolCallId: `page_${offset}`, messages: [], context: {} })
+            return JSON.parse(String(output))
+          }
+          const first = await page(0)
+          expect(first).toMatchObject({
+            scope: "project", authority: "historical_evidence_only",
+            rollout: { sessionID: sessionB.id, offset: 0, content: prefix, nextOffset: 199, truncated: true },
+          })
+          const last = await page(first.rollout.nextOffset)
+          expect(last.rollout).toMatchObject({
+            offset: 199, content: tail, nextOffset: null, usageCount: 6, totalChars: prefix.length + tail.length,
+          })
+          expect(first.rollout.content + last.rollout.content).toBe(prefix + tail)
+          expect(JSON.parse(String(stageSearch))).toMatchObject({
+            scope: "project", authority: "historical_evidence_only", results: [{ citation: parsedRead.rollout.citation }],
+          })
+
           // Surgical forgetting: removing sessionA rollout produces REMOVED diff and updates MEMORY.MD.
           const removed = SessionRolloutMemory.remove(projectID, sessionA.id)
           expect(removed?.sessionID).toBe(sessionA.id)
@@ -510,7 +535,9 @@ describe("Codex V2 progressive cross-session memory", () => {
             SessionRolloutMemory.pruneStaleInTransaction(db, { projectID, maxUnusedDays: 30 }),
           )
           expect(pruned).toEqual([sessionB.id])
-          expect(SessionRolloutMemory.list(projectID)).toEqual([])
+          expect(await page(0)).toEqual({
+            error: `Session rollout summary ${parsedRead.rollout.citation} not found in this Project`,
+          })
         } finally {
           streamSpy.mockRestore()
           modelSpy.mockRestore()
