@@ -7,6 +7,7 @@ import { Identifier } from "../../src/id/id"
 import { DefaultLLMActivityPolicy } from "../../src/llm/activity"
 import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
+import { buildHardErrorFromFinalMessage } from "../../src/runtime/run-error"
 import { Session } from "../../src/session"
 import type { LLM } from "../../src/session/llm"
 import { Message } from "../../src/session/message"
@@ -103,6 +104,38 @@ afterEach(async () => {
 })
 
 describe("SessionProcessor mid-stream transient tool continuation", () => {
+  test("an expired model deadline remains a failed run after reading the persisted assistant", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { model, agent, session, user } = await createTurn("Deadline outcome")
+      const assistant = await createAssistantMessage({ sessionID: session.id, parentID: user.id, directory: project.path, model })
+      const abort = new AbortController().signal
+      const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
+      using stream = mockPreparedStream(async input => {
+        input.abort.throwIfAborted()
+        return new Promise<never>((_, reject) => input.abort.addEventListener(
+          "abort", () => reject(input.abort.reason), { once: true },
+        ))
+      })
+      const totalMs = DefaultLLMActivityPolicy.totalMs
+      try {
+        DefaultLLMActivityPolicy.totalMs = 250
+        expect(await processor.process({
+          user, agentID: "coding", agent, abort, sessionID: session.id, system: [], messages: [], tools: {}, model,
+        })).toBe("stop")
+      } finally {
+        DefaultLLMActivityPolicy.totalMs = totalMs
+      }
+      const finalMessage = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
+      expect(finalMessage.info).toMatchObject({
+        finish: "error", failureOccurrence: { assistant_message_id: assistant.id, error_name: "APIError" },
+        error: { name: "APIError", data: { metadata: { code: "total_timeout" }, isRetryable: false } },
+      })
+      expect(buildHardErrorFromFinalMessage({ kind: session.kind, agentName: "coding", finalMessage }))
+        .toMatchObject({ name: "AgentRunError", cause: { name: "APIError" } })
+    } })
+  }, 60_000)
+
   test("seals persisted tool outcomes as tool-calls and returns continue after a transient post-tool stream drop", async () => {
     await using project = await memoryProject()
     await Instance.provide({

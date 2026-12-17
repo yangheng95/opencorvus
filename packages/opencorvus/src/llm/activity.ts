@@ -338,13 +338,8 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
   seen.add(err)
   // Highest priority — the abort reason carries an explicit cause marker
   // we set ourselves (no string-matching).
-  const reason = ctx.abortReason
-  if (reason && typeof reason === "object" && "_activity_cause" in (reason as object)) {
-    const cause = (reason as { _activity_cause: ErrorClass })._activity_cause
-    if (cause === "external_abort" || cause === "total_timeout" || cause === "first_byte" || cause === "idle") {
-      return cause
-    }
-  }
+  const cause = readAbortCause(ctx.abortReason)
+  if (cause) return cause
   // A Host-origin fault is deterministic and never a transient provider
   // condition; it must not fall through to the retryable "unknown" default.
   if (isHostProcessingFault(err)) return "host_fault"
@@ -534,11 +529,19 @@ function makeAbortReason(cause: ErrorClass, message: string): MarkedReason {
   return e
 }
 
-function readAbortCause(reason: unknown): ErrorClass | undefined {
-  if (reason && typeof reason === "object" && "_activity_cause" in (reason as object)) {
-    return (reason as MarkedReason)._activity_cause
-  }
-  return undefined
+function readAbortCause(reason: unknown) {
+  if (!reason || typeof reason !== "object" || !("_activity_cause" in reason)) return
+  const cause = reason._activity_cause
+  if (cause === "external_abort" || cause === "total_timeout" || cause === "first_byte" || cause === "idle") return cause
+}
+
+/** Both the processor and streamed helpers retain the deadline's marked reason. */
+export function activityTimeout(error: unknown) {
+  const reason = error instanceof LLMActivityError ? error.cause : error
+  if (!(reason instanceof DOMException)) return
+  const code = readAbortCause(reason)
+  if (!code || code === "external_abort") return
+  return { code, message: reason.message, isRetryable: isRetryable(code) }
 }
 
 // ---- Public runner ---------------------------------------------------------

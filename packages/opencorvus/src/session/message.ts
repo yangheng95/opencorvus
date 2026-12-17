@@ -20,6 +20,7 @@ import { APICallError, convertToModelMessages, LoadAPIKeyError, type ModelMessag
 import { RangeSchema } from "./range"
 import { SnapshotEmptyTreeError, SnapshotIntegrityError } from "@/snapshot/errors"
 import { fn } from "@/util/fn"
+import { activityTimeout } from "@/llm/activity"
 import { ProviderError } from "@/provider/error"
 import {
   ProviderAuthOAuthExchangeActiveError,
@@ -1946,6 +1947,11 @@ export namespace Message {
     // contract. A matching name alone does not imply a toObject method exists.
     const canonical = AssistantErrorSchema.safeParse(e)
     if (canonical.success) return AssistantErrorSchema.parse(ProviderError.redactSensitiveProviderValue(canonical.data))
+    const timeout = activityTimeout(e)
+    if (timeout) {
+      const { code, message, isRetryable } = timeout
+      return new Message.APIError({ message, isRetryable, metadata: { code } }, { cause: e }).toObject()
+    }
     const { code: errnoCode } = transportErrorFacts(e)
     switch (true) {
       case e instanceof ExecutionCancellationError:

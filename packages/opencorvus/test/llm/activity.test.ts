@@ -11,6 +11,7 @@ import {
 import { abortableIterable } from "@/util/stream-activity"
 import { ProviderAuthRequiredError } from "@/provider/auth-required-error"
 import { HostProcessingFaultError } from "@/llm/host-fault"
+import { Message } from "@/session/message"
 
 const policy = {
   ...DefaultLLMActivityPolicy,
@@ -30,6 +31,31 @@ function waitForAbort(signal: AbortSignal): Promise<never> {
 }
 
 describe("LLM semantic activity", () => {
+  test.each(["first_byte", "idle", "total_timeout"] as const)("the %s deadline reaches both message consumers as a Provider failure", async cls => {
+    const error = await withLLMActivity(
+      { sessionID: "deadline-message", provider: "test", model: "stalled" },
+      {
+        ...policy, maxRetries: { default: 0 },
+        firstByteMs: cls === "first_byte" ? 80 : 5_000,
+        idleMs: cls === "idle" ? 80 : 5_000,
+        totalMs: cls === "total_timeout" ? 80 : 5_000,
+      },
+      new AbortController().signal,
+      async run => {
+        if (cls === "idle") run.bump("first-byte")
+        return waitForAbort(run.signal)
+      },
+      () => {},
+    ).catch(error => error)
+    expect(error.cls).toBe(cls)
+    for (const failure of [error.cause, error]) {
+      expect(Message.fromError(failure, { providerID: "test" })).toEqual({
+        name: "APIError",
+        data: { message: error.cause.message, isRetryable: cls !== "total_timeout", metadata: { code: cls } },
+      })
+    }
+  })
+
   test("an in-flight attempt keeps the owner's exact cancellation even when an earlier listener consumes the event", async () => {
     const owner = new AbortController()
     const reason = new Error("The user stopped the active request")
