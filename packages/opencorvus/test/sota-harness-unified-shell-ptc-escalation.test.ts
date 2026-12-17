@@ -317,14 +317,12 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
     for (let i = 0; i <= REPEATED_CALL_SOFT_THRESHOLD; i++) {
       const decision = evaluateRepeatedToolCall(state, "bash", args, clock, `msg_${i}`, undefined, "user_turn_1")
       actions.push(decision.action)
-      if (decision.action === "allow") {
-        clock += REPEATED_CALL_RUN_IDLE_MS + 60_000 // 180s execution duration
-        decision.recordCompletion({ output: "identical output", metadata: { exit: 0 } }, clock)
-        clock += 5_000 // 5s post-completion idle gap before next retry
-      }
+      clock += REPEATED_CALL_RUN_IDLE_MS + 60_000
+      const notice = decision.recordCompletion?.({ title: args.description, output: "identical output", metadata: { exit: 0 } }, clock)
+      if (i === REPEATED_CALL_SOFT_THRESHOLD) expect(notice).toContain("returned an unchanged result")
+      clock += 5_000
     }
-    expect(actions.slice(0, REPEATED_CALL_SOFT_THRESHOLD).every((a) => a === "allow")).toBe(true)
-    expect(actions.at(-1)).toBe("advisory_allow")
+    expect(actions).toEqual([...Array(REPEATED_CALL_SOFT_THRESHOLD).fill("allow"), "advisory_allow"])
   })
 
   test("Pillar 4: run_script(allow_mutations: true) orchestrates multi-file reads, apply_patch, write, and todo in one QuickJS turn while enforcing capability boundaries", async () => {
@@ -498,12 +496,11 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
             justification: "Commit metadata outside workspace-write sandbox",
           },
         })
-        expect(normalDesc).toBeDefined()
-        expect(escalatedDesc).toBeDefined()
-        expect(escalatedDesc!.summary).toContain("[sandbox-escalated: Commit metadata outside workspace-write sandbox]")
-        expect(escalatedDesc!.scope.grant_key).toBeDefined()
-        expect(escalatedDesc!.scope.grant_key !== normalDesc!.scope.grant_key).toBe(true)
-        expect((escalatedDesc!.scope.grant_pattern as Record<string, unknown>).sandbox_escalated).toBe(true)
+        expect(escalatedDesc?.summary).toContain("[sandbox-escalated: Commit metadata outside workspace-write sandbox]")
+        const keys = [normalDesc?.scope.grant_key, escalatedDesc?.scope.grant_key]
+        expect(keys).toEqual([expect.any(String), expect.any(String)])
+        expect(new Set(keys).size).toBe(2)
+        expect(escalatedDesc?.scope.grant_pattern).toMatchObject({ kind: "shell_prefix", sandbox_escalated: true })
 
         const bash = await BashTool.init()
         const executionSurface = Tool.executionSurface(
@@ -573,8 +570,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
         expect(replyJson.decision).toBe("allow_once")
 
         const bashResult = await executionPromise
-        expect(bashResult.metadata.exit).toBe(0)
-        expect(bashResult.metadata.sandbox_escalated).toBe(true)
+        expect(bashResult.metadata).toMatchObject({ exit: 0, sandbox_escalated: true })
         expect(bashResult.output).toContain("ESCALATED_HOST_EXEC_OK")
         expect(bashResult.output).toContain("sandbox_permissions: escalated")
 
@@ -628,7 +624,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
     })
     expect(vcsReg.status).toBe("registered")
     expect(schedReg.status).toBe("skipped")
-    expect(host.getService("svc:vcs")).toEqual({ ready: true })
+    expect(host.getService<{ ready: boolean }>("svc:vcs")).toEqual({ ready: true })
     await host.dispose()
 
     const dir = await makeTempDir("oc-harness-inbox-")
@@ -636,45 +632,23 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
       directory: dir,
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "HarnessPort Inbox Route" })
-        const inboxRes1 = await Server.App().request(`/session/${session.id}/inbox`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-opencorvus-directory": dir,
-          },
-          body: JSON.stringify({
-            requestID: "req_steer_dedup_1",
-            lane: "next_step",
-            wakeup: false,
-            parts: [{ type: "text", text: "Focus on core protocol tests" }],
-          }),
-        })
-        expect(inboxRes1.status).toBe(200)
-        const payload1 = (await inboxRes1.json()) as {
-          accepted: boolean
-          deduplicated: boolean
-          item: { lane: string }
+        const submit = async () => {
+          const response = await Server.App().request(`/session/${session.id}/inbox`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-opencorvus-directory": dir },
+            body: JSON.stringify({
+              requestID: "req_steer_dedup_1",
+              lane: "next_step",
+              wakeup: false,
+              parts: [{ type: "text", text: "Focus on core protocol tests" }],
+            }),
+          })
+          expect(response.status).toBe(200)
+          return response.json()
         }
-        expect(payload1.accepted).toBe(true)
-        expect(payload1.deduplicated).toBe(false)
-        expect(payload1.item.lane).toBe("next_step")
-
-        const inboxRes2 = await Server.App().request(`/session/${session.id}/inbox`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-opencorvus-directory": dir,
-          },
-          body: JSON.stringify({
-            requestID: "req_steer_dedup_1",
-            lane: "next_step",
-            wakeup: false,
-            parts: [{ type: "text", text: "Focus on core protocol tests" }],
-          }),
-        })
-        expect(inboxRes2.status).toBe(200)
-        const payload2 = (await inboxRes2.json()) as { deduplicated: boolean }
-        expect(payload2.deduplicated).toBe(true)
+        const first = await submit()
+        expect(first).toMatchObject({ accepted: true, deduplicated: false, item: { id: expect.any(String), lane: "next_step" } })
+        expect(await submit()).toMatchObject({ deduplicated: true, item: { id: first.item.id, lane: "next_step" } })
 
         const snap = await SessionHarnessDriver.open(session.id).snapshot()
         expect(snap.pendingInboxCount).toBe(1)

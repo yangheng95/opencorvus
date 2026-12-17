@@ -1864,3 +1864,9 @@
 - 按上轮追加步骤的真实失败继续。重读第 168、169、179 轮及 04-extensions。全仓查 resolvePendingSkillCatalogUpdate、resolveMidTurnSkillCatalogUpdate、ConversationCapability.resolveSkillSurface、explicitProductionSkillNames、routineSurfaceForResolvedTools、技能快照与增量、主循环和审批重建。工具装配在配置基础上增挂当前批次引用，工具完成时却只重读实时配置。首轮实际加载后，第二次请求能读到正文，下一输入却已没有删除变更，两个角色都失败。并行工具和回滚仍由前述已提交回执约束，不改变。
 - 沿用已有 routine 的本步投影，把已解析引用随工具名一起传给结算复核，不二次扫描用户正文或固化实时配置。任务投影和 Mission 按原目录。保留当前步骤显式挂载，下一输入独立核对，原系统基线保持不变。用上轮的强用例核对实际技能正文、第二请求中的来源、重开后清单删除的落点与再点名，再复核并行、回滚和真实配置变更。无新配置、授权、数据迁移、界面或发布。另需核对点名文件在工具运行中卸载时的错误时机。
 - 回验。Chat 和 Work 首轮两输入主动加载指定技能，第二请求含正文，后续新轮才提交 removed: turn-audit；首两步和新输入的系统前缀一致。Chat 再点名出现 added，Work 重开卸载后可以正常回复。监督器下 `bun test --timeout 180000 ./test/conversation/capability-and-live-skills.test.ts ./test/server/session-reference-decoding.test.ts ./test/session/permission-message-recovery.test.ts -t "mentions follow the accepted batch|public .* hydration retains raw|an approved command after process exit|preserves byte-identical system|attaches <available_skills_update>"` 9 项 86 断言通过。包含并发与回滚、配置变化、审批恢复，三文件类型、路由、文档、架构、租约及范围差异通过。
+
+## 第一百八十一轮 Recall 与方案，重复调用、审批与扩展服务的回归合同
+
+- 承接 179 轮类型检查，未委托。复查综合后端测试 2C、5、6，12 月 13 日记录及后续结果级重复调用策略。全仓检索 evaluateRepeatedToolCall、recordCompletion、CanonicalToolResult、grant_key、sandbox_escalated、permissionDescriptor、Bash 返回、真实审批与 ExtensionHost.getService 及同类测试。原测试在可选完成回调、缺 title、命令结果多种元数据分支及未指定服务类型处有四项诊断。生产执行和异常合同按原实现验证。
+- 先跑三个受影响用例，核对重复时间、真实单次本地 echo 的审批和持久事件、服务注册及收件箱重放。以当前可执行分支和真实返回值断言，不给生产接口加测试兼容，不改用户设置、工具权限、调度、持久格式或界面。去掉重复且只按差异断言的步骤，用完整输入和输出形状确认事实。
+- 修前执行可过 3 项 37 断言，但类型诊断 4 项。改用带标题的正式回执，核对前三次动作、第四次执行与完成后实际警告，命令按联合结果的成功分支验证退出码和批准标记，扩展服务按注册类型读取。删除两份重复的收件箱请求构造，复发请求绑定首次返回的同一队列编号。监督器下 `bun test --timeout 180000 ./test/sota-harness-unified-shell-ptc-escalation.test.ts -t "Pillar 2C|Pillar 5:|Pillar 6:"` 3 项 32 断言通过。该文件类型诊断归零，路由、文档、架构、租约和差异通过。仅测试净减 26 行。
