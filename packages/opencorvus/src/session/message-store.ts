@@ -1,7 +1,7 @@
 import z from "zod"
 import { isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import { Identifier } from "../id/id"
-import { Database, NotFoundError, and, desc, eq, getColumns, inArray, isNull, sql } from "@/storage/db"
+import { Database, NotFoundError, and, desc, eq, getColumns, inArray, isNull, sql, type SQL } from "@/storage/db"
 import { MessageTable, PartTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { fn } from "@/util/fn"
 import { Bus } from "@/bus"
@@ -402,6 +402,17 @@ export namespace MessageStore {
           return isUserTextPart(part) ? [part.text] : []
         })
         .join("\n")
+    })
+  }
+
+  /** Apply the caller's selection before loading Part bodies, preserving stream order. */
+  export function matching(sessionID: string, condition: SQL) {
+    return Database.readSnapshot(db => {
+      const rows = db.select().from(MessageTable)
+        .where(and(eq(MessageTable.session_id, sessionID), condition))
+        .orderBy(MessageTable.time_created, MessageTable.id)
+        .all()
+      return hydrateMessages(db, rows)
     })
   }
 

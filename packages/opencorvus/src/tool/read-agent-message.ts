@@ -1,13 +1,13 @@
 import { assistantActionFactScopeInTransaction } from "@/agent/artifact-provenance-facts"
 import { findDispatchLineageByDispatchIDInTransaction } from "@/engine/dispatch-lineage-facts"
-import { Database, and, eq, inArray, sql } from "@/storage/db"
+import { Database, and, eq, inArray, or, sql } from "@/storage/db"
 import { MessageTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { findTaskWorkerFinalMessageAuthority } from "@/engine/task-worker-terminal-facts"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { assertTaskEvidenceLocators } from "@/engine/evidence-locator"
 import type { EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import { ProviderError } from "@/provider/error"
-import { Session } from "@/session"
+import { assistantAcceptsInputSql } from "@/session/completed-reply"
 import { authoritativeToolOutput, type CompletedToolPart } from "@/session/tool-output-authority"
 import { Message } from "@/session/message"
 import { redactedAssistantReport } from "@/session/assistant-message-content"
@@ -76,9 +76,9 @@ function originEvidence(taskID: string, dispatchID: string, requested?: string[]
       origin.tool_part_id,
     )
     const boundary = scope.before
-    if (requested?.length === 0) return { origin, boundary, partIDs: new Set<string>() }
+    if (requested?.length === 0) return { origin, boundary, partIDs: new Set<string>(), messageIDs: [] }
     const parts = db
-      .select({ partID: ToolPartRequestTable.id })
+      .select({ partID: ToolPartRequestTable.id, messageID: ToolPartRequestTable.message_id })
       .from(ToolPartRequestTable)
       .innerJoin(MessageTable, eq(MessageTable.id, ToolPartRequestTable.message_id))
       .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
@@ -92,7 +92,11 @@ function originEvidence(taskID: string, dispatchID: string, requested?: string[]
         ),
       )
       .all()
-    return { origin, boundary, partIDs: new Set(parts.map((part) => part.partID)) }
+    return {
+      origin, boundary,
+      partIDs: new Set(parts.map(part => part.partID)),
+      messageIDs: [...new Set(parts.map(part => part.messageID))],
+    }
   })
 }
 
@@ -293,10 +297,25 @@ function selectTaskEvidenceSource(taskID: string, source: EvidenceSource, reques
     )
   }
   return {
-    source, inputMessageID: occurrence.inputMessageID,
+    source, inputMessageID: occurrence.inputMessageID, agentID: occurrence.descriptor.payload.identity.agentID,
     session_id: occurrence.descriptor.sessionID,
     message_id: source.message_id,
   }
+}
+
+// Select the union before hydration. Each source still gets its own causal slice below.
+function evidenceMessages(selection: ReturnType<typeof selectTaskEvidenceSource>) {
+  if (selection.origin) {
+    const ids = [selection.message_id, ...selection.origin.messageIDs]
+    return sql`${MessageTable.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`
+  }
+  return and(
+    eq(sql<string>`json_extract(${MessageTable.data}, '$.agent')`, selection.agentID),
+    assistantAcceptsInputSql({ data: sql`${MessageTable.data}`, userMessageID: sql`${selection.inputMessageID}` }),
+    sql`(${MessageTable.time_created}, ${MessageTable.id}) <= (
+      SELECT time_created, id FROM message WHERE id = ${selection.message_id}
+    )`,
+  )
 }
 
 /** Project only caller-selected settled reports into the existing visible Turn. */
@@ -512,7 +531,7 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
           messageIDs: [...group.map(item => item.message_id), ...requested.keys()],
           partIDs,
         })
-      : await Session.messages({ sessionID: session_id }))
+      : MessageStore.matching(session_id, or(...group.map(evidenceMessages))!))
     if (selection === group.at(-1)) batches.delete(session_id)
     else batches.set(session_id, history)
     // The batch contains the anchor even when none of its Parts were requested.

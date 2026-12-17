@@ -19,6 +19,8 @@ import { Project } from "@/project/project"
 import { ProtocolStore } from "@/protocol/store"
 import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
+import { PartTable } from "@/session/session.sql"
+import { Database } from "@/storage/db"
 import { publishSessionStatus, publishSettledSessionTerminalStatus } from "@/session/status-publication"
 import { SessionStatus } from "@/session/status"
 import { withHandoffDrainToolResultControl } from "@/session/tool-result-control"
@@ -657,17 +659,18 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
             status: { type: "terminal", reason: "completed", final_message_id: nextFinal.id },
           })
           const bothSources = [final.id, nextFinal.id].map(message_id => ({ kind: "dispatch_result" as const, message_id }))
-          using history = spyOn(Session, "messages")
+          using history = spyOn(MessageStore, "matching")
           const both = JSON.parse(await readAgentMessages(taskID, { sources: bothSources }))
-          const fullCalls = history.mock.calls.slice()
-          history.mockClear()
           const digest = JSON.parse(await readAgentMessages(taskID, { sources: [...bothSources].reverse(), mode: "digest" }))
           expect(digest.digests).toMatchObject([
             { message_id: nextFinal.id, text_digest: { text: nextBody } },
             { message_id: final.id, text_digest: { text: body } },
           ])
-          const sessionRead: typeof fullCalls = [[{ sessionID: worker.id }]]
-          expect({ full: fullCalls, digest: history.mock.calls }).toEqual({ full: sessionRead, digest: sessionRead })
+          const selected = [earlier.message.id, textOnly.message.id, final.id, nextFinal.id]
+          expect(history.mock.results.map(result => {
+            if (result.type !== "return") throw result.value
+            return result.value.map(item => item.info.id)
+          })).toEqual([selected, selected])
           const nextRead = { message_id: nextFinal.id, part_id: nextText.id, field: "text" }
           const chunks = JSON.parse(await readAgentMessages(taskID, {
             sources: bothSources, mode: "reads_only",
@@ -751,6 +754,21 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
               })
             },
           })
+        }
+        if (mode === "completed") {
+          // An unrelated actor accepted the same input but owns a separate Tool request.
+          const now = Date.now()
+          Database.immediateTransaction(db => db.insert(PartTable).values({
+            id: otherTool.id, message_id: wrongInput.id, time_created: now, time_updated: now,
+            data: { type: "text", text: "Conflicting owner on peer report" },
+          }).run())
+          await expect(MessageStore.get({ sessionID: worker.id, messageID: otherActor.message.id }))
+            .rejects.toThrow(`Part ${otherTool.id} has conflicting persisted owners`)
+          const digest = JSON.parse(await readAgentMessages(taskID, { sources, mode: "digest" }))
+          expect(digest.digests[0]).toMatchObject({
+            message_id: final.id, tool_summary: { total_calls: 1, completed_calls: 1, tools_used: ["read"] },
+          })
+          expect(JSON.parse(await readAgentMessages(taskID, { sources }))).toEqual(read)
         }
         if (correction) {
           const copied = await Session.updateMessage({
