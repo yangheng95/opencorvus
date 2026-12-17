@@ -994,7 +994,6 @@ function renderBuildFinalMessageContract(): string {
 export function buildUserPrompt(
   target: BuildTarget,
   context?: BuildAgent.PromptProjectionSource,
-  taskID?: string,
 ): string {
   const contextLines: string[] = []
   const overlays = renderBuildPromptOverlays(context)
@@ -1013,7 +1012,7 @@ export function buildUserPrompt(
     "This direct request path is for implementation, rework, and concrete deliverables. If it does not match the requested work, explain the mismatch in the final message.",
     "",
     ...contextLines,
-    renderUserRequestSection({ heading: "# Request", request: target.text, taskID }),
+    renderUserRequestSection({ heading: "# Request", request: target.text }),
     "",
     renderBuildFinalMessageContract(),
   ].join("\n")

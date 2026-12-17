@@ -249,7 +249,6 @@ function buildUserPrompt(input: FrontendDesignPromptProjection, agentID: string)
       heading: "# Task",
       title: input.taskTitle,
       request: input.taskRequest,
-      taskID: input.taskID,
     }),
   ]
   const referencedFacts = renderPromptSections(

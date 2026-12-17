@@ -28,7 +28,6 @@ interface ReferenceCoverageInput {
 export interface WorkloadPromptInput {
   taskTitle: string
   taskRequest: string
-  taskID: string
   goals: GoalWorkloadGoalInput[]
   referenceCoverage?: ReferenceCoverageInput[]
   observationSections: string[]
@@ -44,7 +43,7 @@ export function buildWorkloadUserPrompt(input: WorkloadPromptInput): string {
       "too broad or under-specified to remain an unambiguous delivery and acceptance subject. Delivery Slice count does not determine dispatch count or execution order.",
   )
   sections.push(
-    renderUserRequestSection({ heading: "# Original request", request: input.taskRequest, taskID: input.taskID }),
+    renderUserRequestSection({ heading: "# Original request", request: input.taskRequest }),
   )
 
   const contextSection = renderPromptSections(input.observationSections)

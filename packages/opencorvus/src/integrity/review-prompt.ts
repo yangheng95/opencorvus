@@ -12,11 +12,11 @@ import type { GoalContractFields } from "@/pipeline/types"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import type { ParsedRequirement } from "@/requirements/types"
 import { renderPromptSections, withAttachmentPromptSections } from "@/agent/prompt-projection"
-import { sanitizeIntegrityPromptText } from "./shared-prompt"
+import { sliceUtf16 } from "@/util/utf8"
+import { integrityRequestText, sanitizeIntegrityPromptText } from "./shared-prompt"
 import { IntegrityCoverageStatusValues } from "./team-schema"
 import {
   projectIntegrityPromptFacts,
-  projectIntegrityEvidenceFacts,
   type IntegrityPromptProjection,
   type IntegrityFactSelection,
 } from "./fact-projection"
@@ -92,9 +92,6 @@ const ADVERSARIAL_INVESTIGATION_PROMPT = [
 const INTEGRITY_EVIDENCE_PROMPT_MAX_CHARS = 9_200
 const INTEGRITY_EVIDENCE_LIMITS = {
   userRequestChars: 800,
-  requirementDescriptionChars: 120,
-  requirementAcceptanceChars: 100,
-  requirementNonGoalChars: 80,
   requirements: 12,
   implementationDirectories: 24,
   goals: 8,
@@ -142,20 +139,14 @@ export function buildIntegrityEvidencePrompt(input: IntegrityPromptRefs): string
 }
 
 export function renderIntegrityEvidencePrompt(input: IntegrityPromptProjection): string {
-  const sections: string[] = []
-  sections.push(
-    renderUserRequestSection({
-      heading: "# User Request",
-      title: input.taskTitle,
-      request: sanitizeIntegrityPromptText({
-        text: input.userRequest,
-        field: "user_request_quote",
-        maxChars: INTEGRITY_EVIDENCE_LIMITS.userRequestChars,
-        markdownContext: "block",
-      }).text,
-      taskID: input.taskID,
-    }),
-  )
+  const request = integrityRequestText(input.userRequest)
+  const excerpt = sliceUtf16(request, 0, INTEGRITY_EVIDENCE_LIMITS.userRequestChars)
+  const sections = [
+    renderUserRequestSection({ heading: "# User Request", title: input.taskTitle, request: excerpt }),
+  ]
+  if (excerpt.length < request.length) {
+    sections.push(`Task request continues in inspect_integrity_evidence with section=task_request offset=${excerpt.length}.`)
+  }
   sections.push(
     ["# Review Instruction", sanitizePromptBlock(input.instruction, INTEGRITY_EVIDENCE_LIMITS.userRequestChars)].join(
       "\n",
@@ -217,7 +208,7 @@ function renderGoalContractSummary(goals: GoalContractFields[]): string {
     const directories = promptPathDirectories(goal.owned_paths).slice(0, INTEGRITY_EVIDENCE_LIMITS.goalDirectories)
     lines.push(
       [
-        `## ${goal.id}: ${sanitizePromptLine(goal.title, "generic")}`,
+        `## ${goal.id}: ${sanitizePromptLine(goal.title)}`,
         `Objective: ${sanitizePromptBlock(goal.objective, INTEGRITY_EVIDENCE_LIMITS.goalObjectiveChars)}`,
         `Acceptance Specs Summary:\n${renderAcceptanceSpecSummary(goal.acceptance_specs ?? [])}`,
         `Responsibility Directories (${directories.length}/${promptPathDirectories(goal.owned_paths).length}; paths=${goal.owned_paths.length}): ${directories.join(", ") || "(none)"}`,
@@ -263,10 +254,10 @@ function renderSeverityReconciliationPass(): string {
   ].join("\n")
 }
 
-function sanitizePromptLine(text: string, field: "user_request_quote" | "generic"): string {
+function sanitizePromptLine(text: string): string {
   return sanitizeIntegrityPromptText({
     text,
-    field,
+    field: "generic",
     markdownContext: "inline",
   })
     .text.replace(/\s+/g, " ")
@@ -299,6 +290,6 @@ function appendOmittedLine(lines: string[], total: number, rendered: number, lab
 function clipIntegrityEvidenceText(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text
   const marker = "\n[omitted_by_initial_integrity_context_cap]"
-  return `${text.slice(0, Math.max(0, maxChars - marker.length)).trimEnd()}${marker}`
+  return `${sliceUtf16(text, 0, maxChars - marker.length).trimEnd()}${marker}`
 }
 

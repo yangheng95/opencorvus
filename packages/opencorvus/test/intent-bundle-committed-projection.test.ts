@@ -6,6 +6,13 @@ import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Session } from "@/session"
 import { IntentBundle } from "@/intent/bundle"
+import { createIntegrityAcceptanceToolFactory } from "@/integrity/acceptance-tools"
+import { buildSingleSessionIntegrityPrompt } from "@/integrity/review-prompt"
+import { Database } from "@/storage/db"
+import type { Tool as AITool } from "ai"
+import { z } from "zod"
+import { assertResolvedTaskPathInWorkspace } from "@/tool/external-directory"
+import { Log } from "@/util/log"
 import { architectDecisionSection } from "@/decision-log/bundle"
 import { createDecisionLog } from "@/decision-log"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
@@ -20,6 +27,7 @@ describe("committed Task intent projection", () => {
     const processRoot = process.env.OPENCORVUS_TEST_PROCESS_ROOT
     if (!processRoot) throw new Error("Intent projection test requires the repository test runtime")
     await using project = await memoryProject()
+    await Log.init({ print: false, dev: true, level: "INFO" })
     const executionDirectory = await createManagedTemporaryDirectory(processRoot, "intent-execution-directory-")
     try {
       const initialized = await hostGit(["init"], { cwd: executionDirectory, timeoutProfile: "default" })
@@ -29,7 +37,10 @@ describe("committed Task intent projection", () => {
         fn: async () => {
           const taskID = Identifier.ascending("task")
           const now = Date.now()
-          const request = "Project one committed Task intent into its canonical owner directory"
+          const head = "文".repeat(799)
+          const middle = "🦉" + "段".repeat(997)
+          const tail = "🦉请保留末条约束"
+          const request = head + middle + tail
           const packageRevision = {
             scope: "built_in" as const,
             projectID: null,
@@ -78,7 +89,18 @@ describe("committed Task intent projection", () => {
             executionDirectory: path.resolve(executionDirectory),
           })
 
+          const alternate = ProjectRuntimePaths.intentPaths(executionDirectory, taskID).absolute
+          await fs.mkdir(path.dirname(alternate), { recursive: true })
+          await fs.writeFile(alternate, "unrelated execution copy")
+          expect(() => assertResolvedTaskPathInWorkspace({ taskID, candidate: first, root: rootSession.directory }))
+            .toThrow("outside exact process root")
+          await Log.flush()
+          const entry = (await Log.read({ lines: 200 })).lines.map(line => JSON.parse(line))
+            .find(record => record.service === "intent-bundle" && record.message === "intent bundle written" && record.data?.taskID === taskID)
+          expect(entry?.data?.bytes).toBe((await fs.stat(first)).size)
+
           await fs.rm(first)
+          Database.close()
           const recovered = await IntentBundle.ensure(taskID)
           expect({
             projection: path.resolve(recovered),
@@ -87,6 +109,20 @@ describe("committed Task intent projection", () => {
             projection: path.resolve(canonical),
             request: expect.stringContaining(request),
           })
+
+          const refs = { taskID, instruction: "Check scope", goalIDs: [], artifactLocators: [], attachmentRefs: [] }
+          const prompt = buildSingleSessionIntegrityPrompt(refs)
+          expect(prompt).toContain(head + "\n\nTask request continues in inspect_integrity_evidence with section=task_request offset=799.")
+          const inspect: AITool = createIntegrityAcceptanceToolFactory(refs).materializeExact("inspect_integrity_evidence")!
+          const readPage = async (offset: number) => {
+            if (!(inspect.inputSchema instanceof z.ZodType)) throw new Error("Expected typed evidence input")
+            const input = inspect.inputSchema.parse({ section: "task_request", offset, max_chars: 1000 })
+            return inspect.execute!(input, { toolCallId: `request-${offset}`, messages: [], context: {} })
+          }
+          expect(await readPage(799)).toBe(`offset=799 next_offset=1798 total_chars=${request.length}\n${middle}`)
+          expect(await readPage(1798)).toBe(`offset=1798 next_offset=end total_chars=${request.length}\n${tail}`)
+          await expect(readPage(800)).rejects.toThrow("Invalid evidence offset 800")
+          expect(await fs.readFile(alternate, "utf8")).toBe("unrelated execution copy")
 
           createDecisionLog(taskID).append({ phase: "architect", key: "scope", value: "Task", reason: "Keep ownership" })
           const decisions = ProjectRuntimePaths.decisionLogPaths(executionDirectory, taskID).absolute

@@ -127,7 +127,7 @@ function buildUserPrompt(input: IntentAnalysisPromptProjection, agentID: string)
   )
   sections.push(`# Title\n\n${input.taskTitle}`)
   sections.push(
-    renderUserRequestSection({ heading: "# User Request", request: input.taskRequest, taskID: input.taskID }),
+    renderUserRequestSection({ heading: "# User Request", request: input.taskRequest }),
   )
   const contextSection = renderPromptSections(
     withAttachmentPromptSections(input.observationSections, input.attachments),

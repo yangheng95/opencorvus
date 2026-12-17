@@ -26,7 +26,6 @@ export type IntegrityFactSelection = {
 
 export type IntegrityPromptProjection = {
   instruction: string
-  taskID: string
   taskTitle: string
   userRequest: string
   goals: GoalContractFields[]
@@ -145,7 +144,6 @@ export function projectIntegrityEvidenceFacts(
 
   return {
     instruction: input.instruction,
-    taskID: input.taskID,
     taskTitle: task.title,
     userRequest: task.request,
     goals: goals.map((goal) => ({

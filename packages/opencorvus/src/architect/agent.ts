@@ -261,7 +261,6 @@ export async function buildArchitectUserPrompt(input: ArchitectPromptProjection,
       heading: "# Task",
       title: input.taskTitle,
       request: input.taskRequest,
-      taskID: input.taskID,
     }),
   )
 

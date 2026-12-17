@@ -42,7 +42,7 @@ export function createExploreTool(input: {
           "## Task",
           task.title,
           "",
-          renderUserRequestSection({ heading: "## Original Request", request: task.request, taskID: input.taskID }),
+          renderUserRequestSection({ heading: "## Original Request", request: task.request }),
           "",
         ]
         if (reason.trim()) promptLines.push("## Reason", reason.trim(), "")

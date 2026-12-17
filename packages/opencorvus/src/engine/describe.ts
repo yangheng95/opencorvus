@@ -990,7 +990,7 @@ export function renderTaskDescription(desc: TaskDesc): string {
   lines.push(`## Task: ${desc.title} (${desc.status})`)
   lines.push(`Task source: ${desc.source}`)
   lines.push(renderTaskExecutionFact({ taskID: desc.id, activityStatus: desc.status }))
-  lines.push(renderUserRequestSection({ heading: "## Request", request: desc.request, taskID: desc.id }))
+  lines.push(renderUserRequestSection({ heading: "## Request", request: desc.request }))
   if (desc.current_process_prompt_owners && desc.current_process_prompt_owners.length > 0) {
     lines.push("## Current-process prompt owners")
     for (const owner of desc.current_process_prompt_owners) {

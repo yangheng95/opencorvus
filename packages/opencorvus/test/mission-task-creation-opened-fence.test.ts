@@ -25,6 +25,7 @@ import { buildPanelCreationFact, panelCreationTargetID } from "../src/engine/pan
 import { createRightSidebarConversationSession } from "../src/chat/session"
 import { AttachmentStore } from "../src/storage/attachment-store"
 import { IntentBundle } from "../src/intent/bundle"
+import { renderUserRequestSection } from "../src/intent/request-prompt"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -256,7 +257,8 @@ describe("Mission Task creation exact opened occurrence", () => {
         })
         const taskID = JSON.parse(result.output).task_id as string
         await Database.awaitEffectIdle(10_000)
-        expect(requireTask(taskID)).toMatchObject({
+        const committed = requireTask(taskID)
+        expect(committed).toMatchObject({
           request: taskRequest,
           attachments: [{ url: attachment.url, sha: attachment.sha, filename: "game-prd.md" }],
           metadata: { actor: "mission", mission: { id: mission.missionID, session_id: mission.id } },
@@ -272,12 +274,13 @@ describe("Mission Task creation exact opened occurrence", () => {
         expect(original?.parts.filter((part) => part.type === "file")).toMatchObject([
           { url: attachment.url, presentation: "attachment-index" },
         ])
-        expect(owner.part.state.input.request).toBe(taskRequest)
+        expect(owner.part.state.input).toMatchObject({ request: taskRequest })
         const bundle = await Bun.file(await IntentBundle.ensure(taskID)).text()
         expect(bundle).toContain(`# Task request\n\n${taskRequest}\n`)
         expect(bundle).toContain(attachment.url)
-        expect(IntentBundle.reference({ projectID: mission.projectID, taskID, pathMode: "absolute" }))
-          .toContain("A Mission-created request is the coordinator-authored assignment")
+        const prompt = renderUserRequestSection({ heading: "# Task", request: committed.request })
+        expect(prompt).toContain("A Mission-created Task request is the coordinator-authored assignment")
+        expect(prompt.endsWith(taskRequest)).toBe(true)
         expect(await recoverPanelCreationToolPart({
           sessionID: mission.id,
           messageID: owner.messageID,

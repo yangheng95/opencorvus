@@ -134,7 +134,7 @@ export function createBuildTool(dependencies: BuildToolDependencies) {
             taskID: task.id,
             workScope: execution.workScope,
             message: {
-              text: buildUserPrompt(target, context, task.id),
+              text: buildUserPrompt(target, context),
               attachmentRefs: taskInputAttachmentRefs(task.attachments),
             },
             parentSessionID: input.agentSessionID,

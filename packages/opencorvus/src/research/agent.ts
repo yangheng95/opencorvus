@@ -264,7 +264,6 @@ function buildUserPrompt(input: DeepResearchAgent.RunInput, config: ResearchSess
       heading: "# Task",
       title: input.title,
       request: input.request,
-      taskID: input.taskID,
     }),
   )
   if (input.reason?.trim()) sections.push(`# Why Research Was Requested\n\n${input.reason.trim()}`)

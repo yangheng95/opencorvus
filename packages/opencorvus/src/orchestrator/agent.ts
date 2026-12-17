@@ -1716,7 +1716,7 @@ async function buildSystemParts(
     }),
   )
   const ctx: string[] = []
-  ctx.push(renderUserRequestSection({ heading: "## Task Request Provenance", request: task.request, taskID: task.id }))
+  ctx.push(renderUserRequestSection({ heading: "## Task Request Provenance", request: task.request }))
   ctx.push("")
   ctx.push(renderTaskRuntimeDirectory(projectDirectory))
   ctx.push("")

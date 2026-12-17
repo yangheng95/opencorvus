@@ -11,7 +11,6 @@ export interface IntentAnalysisInputRefs {
 
 export interface IntentAnalysisPromptProjection {
   instruction: string
-  taskID: string
   taskTitle: string
   taskRequest: string
   attachments: PromptAttachmentRef[]
@@ -42,7 +41,6 @@ export function projectIntentAnalysisInput(input: IntentAnalysisInputRefs): Inte
   }
   return {
     instruction: input.instruction,
-    taskID: input.taskID,
     taskTitle: task.title,
     taskRequest: task.request,
     attachments: selectedAttachments.attachments,

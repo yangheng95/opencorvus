@@ -72,7 +72,6 @@ export function projectWorkloadInput(input: WorkloadInputRefs): WorkloadPromptIn
   return {
     taskTitle: task.title,
     taskRequest: task.request,
-    taskID: task.id,
     goals,
     observationSections,
   }

@@ -190,7 +190,6 @@ function buildUserPrompt(input: RequirementsPromptProjection, agentID: string, p
       heading: "# Task",
       title: input.taskTitle,
       request: input.taskRequest,
-      taskID: input.taskID,
     }),
   )
 

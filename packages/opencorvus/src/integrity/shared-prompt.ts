@@ -1,3 +1,5 @@
+import { sliceUtf16 } from "@/util/utf8"
+
 export type SanitizedPromptTextReport = {
   text: string
   truncated: boolean
@@ -79,7 +81,7 @@ export function sanitizeIntegrityPromptText(input: {
   if (Number.isFinite(maxChars) && text.length > maxChars) {
     truncated = true
     const marker = "\n[truncated_by_integrity_prompt_sanitizer]"
-    text = maxChars > marker.length ? `${text.slice(0, maxChars - marker.length)}${marker}` : text.slice(0, maxChars)
+    text = maxChars > marker.length ? sliceUtf16(text, 0, maxChars - marker.length) + marker : sliceUtf16(text, 0, maxChars)
   }
 
   return {
@@ -92,6 +94,10 @@ export function sanitizeIntegrityPromptText(input: {
     removedBidirectionalControls,
     escapedMarkdownControls,
   }
+}
+
+export function integrityRequestText(text: string): string {
+  return sanitizeIntegrityPromptText({ text, field: "user_request_quote", markdownContext: "block" }).text
 }
 
 function defaultSanitizedPromptTextMaxChars(field: SanitizedPromptTextField): number {

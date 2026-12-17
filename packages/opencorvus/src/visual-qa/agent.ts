@@ -192,7 +192,6 @@ function buildVisualQaUserPrompt(
       heading: "# Task",
       title: input.taskTitle,
       request: input.taskRequest,
-      taskID: input.taskID,
     }),
     renderVisualQaProductDesignPrinciples(),
     `# Dispatch Reason\n\n${input.reason}`,

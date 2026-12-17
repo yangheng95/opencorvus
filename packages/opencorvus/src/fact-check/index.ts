@@ -39,7 +39,7 @@ function buildFactCheckUserPrompt(
       `message \`${input.targetMessageID}\` from worker session \`${input.targetSessionID}\` (agent: \`${input.targetAgent}\`).`,
   )
   const task = requireTask(input.taskID)
-  sections.push(renderUserRequestSection({ heading: "# Original request", request: task.request, taskID: task.id }))
+  sections.push(renderUserRequestSection({ heading: "# Original request", request: task.request }))
   sections.push(`# Why this was dispatched\n\n${input.reason}`)
   sections.push(
     `# Target message snapshot\n\n` +

@@ -2,6 +2,9 @@ import { tool } from "ai"
 import z from "zod"
 import { requirementIDsFromAcceptanceSpecs } from "@/requirements/traceability"
 import { createCodebaseToolFactory } from "@/engine/codebase-tools"
+import { requireTask } from "@/engine/store"
+import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
+import { integrityRequestText } from "./shared-prompt"
 import { Instance } from "@/project/instance"
 import { runGuardedHostCommand, runGuardedTaskCommand } from "@/shell/guarded-command"
 import { DEFAULT_BASH_TIMEOUT_MS } from "@/shell/timeout"
@@ -48,6 +51,24 @@ export function materializeIntegrityRunCommandTool(raw: Record<string, unknown>,
   )
 }
 
+const integrityEvidenceInputSchema = z.object({
+  section: z.enum([
+    "task_request",
+    "overview",
+    "changed_directories",
+    "changed_files_in_directory",
+    "diff_for_file",
+    "goal_summary",
+    "goal_detail",
+    "attachments",
+  ]),
+  directory: z.string().optional(),
+  file_path: z.string().optional(),
+  goal_id: z.string().optional(),
+  offset: z.number().int().nonnegative().default(0).describe("Continue the same selection at its returned next_offset."),
+  max_chars: z.number().int().min(1_000).max(40_000).default(12_000),
+})
+
 /**
  * Integrity acceptance tools are scoped to semantic review. They expose
  * read-only project exploration, guarded command verification, and bounded
@@ -59,22 +80,6 @@ export function createIntegrityAcceptanceToolFactory(
     | (() => IntegrityFactSelection & { instruction: string }),
   options?: { signal?: AbortSignal; onToolMaterialized?: (toolID: string) => void },
 ) {
-  const integrityEvidenceInputSchema = z.object({
-    section: z.enum([
-      "overview",
-      "changed_directories",
-      "changed_files_in_directory",
-      "diff_for_file",
-      "goal_summary",
-      "goal_detail",
-      "attachments",
-    ]),
-    directory: z.string().optional(),
-    file_path: z.string().optional(),
-    goal_id: z.string().optional(),
-    max_chars: z.number().int().min(1_000).max(40_000).default(12_000),
-  })
-
   const projectDir = Filesystem.resolve(Instance.directory)
   const resolveSelection = () =>
     typeof selection === "function" ? selection() : selection
@@ -111,19 +116,17 @@ export function createIntegrityAcceptanceToolFactory(
         }),
     inspect_integrity_evidence: () => tool({
       description:
-        "Inspect scoped integrity evidence on demand. Start from changed_directories, then request exact files or diffs only for directories and files relevant to this review scope.",
+        "Inspect the assigned Task request or scoped review evidence. Long sections return next_offset for the same section and filters.",
       inputSchema: integrityEvidenceInputSchema,
-      execute: async ({ section, directory, file_path, goal_id, max_chars }: z.infer<typeof integrityEvidenceInputSchema>) =>
-        truncateIntegrityEvidence(
-          renderIntegrityEvidenceSection(
-            resolveSelection(),
-            section,
-            directory,
-            file_path,
-            goal_id,
-          ),
-          max_chars,
-        ),
+      execute: async (input) => {
+        const text = renderIntegrityEvidenceSection(resolveSelection(), input)
+        if (input.offset > text.length || splitsSurrogatePair(text, input.offset)) {
+          throw new Error(`Invalid evidence offset ${input.offset} for ${text.length} characters`)
+        }
+        const page = sliceUtf16(text, input.offset, input.offset + input.max_chars)
+        const end = input.offset + page.length
+        return `offset=${input.offset} next_offset=${end < text.length ? end : "end"} total_chars=${text.length}\n${page}`
+      },
     }),
   }
   return {
@@ -139,19 +142,10 @@ export function createIntegrityAcceptanceToolFactory(
 
 function renderIntegrityEvidenceSection(
   selection: (IntegrityFactSelection & { instruction: string }) | undefined,
-  section:
-    | "overview"
-    | "changed_directories"
-    | "changed_files_in_directory"
-    | "diff_for_file"
-    | "goal_summary"
-    | "goal_detail"
-    | "attachments",
-  directory?: string,
-  filePath?: string,
-  goalID?: string,
+  { section, directory, file_path: filePath, goal_id: goalID }: z.infer<typeof integrityEvidenceInputSchema>,
 ): string {
   if (!selection) return "No task-backed Integrity fact refs were selected."
+  if (section === "task_request") return integrityRequestText(requireTask(selection.taskID).request)
   const projection = projectIntegrityEvidenceFacts(selection)
   const goals = projection.goals.map(integrityEvidenceGoalInfo)
   const changedFiles = projection.changedFiles
@@ -259,9 +253,4 @@ function normalizeDirectory(path: string | undefined): string {
 
 function normalizePath(path: string): string {
   return path.replace(/\\/g, "/").replace(/^\/+/, "").trim()
-}
-
-function truncateIntegrityEvidence(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text
-  return `${text.slice(0, maxChars)}\n... (truncated by inspect_integrity_evidence at ${maxChars} chars; request a narrower section for more detail)`
 }
