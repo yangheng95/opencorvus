@@ -255,7 +255,17 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
           text: body,
         })
         let toolFacts: { part_id: string; call_id: string; tool_name: string; status: string }[] = []
-        let partIDs = [text.id]
+        const partIDs = [text.id]
+        const reportText = [body]
+        const headers = '{"headers":{"state":"sample","size":"small"}}'
+        if (mode === "completed") {
+          const metadata = await Session.updatePart({
+            id: Identifier.ascending("part"), sessionID: worker.id, messageID: final.id, type: "text", text: headers,
+          })
+          partIDs.push(metadata.id)
+          reportText.push('{"headers":{"state":"<redacted>","size":"small"}}')
+        }
+        const quoted = reportText.join("\n\n")
         let coordinationRequestID: string | undefined
         if (reason === "coordinated") {
           const toolInput = {
@@ -363,6 +373,31 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
         const event = ProtocolStore.latestSessionOccurrenceEvent(worker.id, "agent.execution.lifecycle", input.id)
         expect(event).toMatchObject({ taskID, sessionID: worker.id, payload: { inputMessageID: input.id, status } })
         const sources = [{ kind: "dispatch_result", message_id: final.id }]
+        const report = readAgentMessages(taskID, { sources })
+        if (mode === "pending" || mode === "no_final") {
+          await expect(report).rejects.toBeInstanceOf(TaskEvidenceSourceError)
+          await expect(report).rejects.toMatchObject({
+            code: "TASK_EVIDENCE_SOURCE_INVALID",
+            message: `Message ${final.id} is not a physically settled worker final for Task ${taskID}`,
+          })
+          expect(status).toMatchObject(
+            mode === "pending" ? { type: "streaming" } : { type: "terminal", reason: "completed" },
+          )
+          return
+        }
+        expect(status).toMatchObject({ type: "terminal", reason, final_message_id: final.id })
+        expect(full.parts.map((item) => item.id)).toEqual(partIDs)
+        const read = JSON.parse(await report)
+        expect(read.messages).toMatchObject([{
+          message_id: final.id,
+          session_id: worker.id,
+          author: cap.identity.agentID,
+          text: reportText,
+          ...(mode === "coordinated" ? { tool_facts: toolFacts } : {}),
+        }])
+        const quotes = await projectSelectedDispatchReportQuotes(taskID, [
+          { source: "session_message", session_id: worker.id, message_id: final.id },
+        ])
         if (mode === "completed" || mode === "corrected") {
           const target = await Session.snapshotAssistantMessage({ sessionID: worker.id, messageID: final.id })
           const description = await describeTask(taskID)
@@ -377,7 +412,9 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
           const earlierTarget = await Session.snapshotAssistantMessage({ sessionID: worker.id, messageID: earlier.message.id })
           if (!target.finished || !earlierTarget.finished) throw new Error("Expected two completed worker snapshots")
           using reads = spyOn(MessageStore, "byIDs")
-          expect(await loadTargetMessageText(worker.id, final.id, target.contentHash)).toBe(body)
+          if (mode === "completed") expect(full.parts[1]).toMatchObject({ type: "text", text: headers })
+          const review = await loadTargetMessageText(worker.id, final.id, target.contentHash)
+          expect({ review, quote: quotes?.reports[0]?.text.content }).toEqual({ review: quoted, quote: quoted })
           expect(reads.mock.calls).toEqual([[{ sessionID: worker.id, messageIDs: [final.id] }]])
           expect(await loadTargetMessageText(worker.id, earlier.message.id, earlierTarget.contentHash)).toBe(earlierBody)
           await expect(loadTargetMessageText(worker.id, input.id, target.contentHash)).rejects.toThrow(
@@ -405,35 +442,13 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
             })).rejects.toBe(stop)
           }
           const excerpts = prompts.map(prompt => prompt.split("# Target message content\n\n```\n")[1]?.split("\n```\n")[0])
-          expect(excerpts).toEqual([page + "\n\n…(truncated; 7 UTF-16 code units remaining)", body])
+          expect(excerpts).toEqual([page + "\n\n…(truncated; 7 UTF-16 code units remaining)", quoted])
           for (const prompt of prompts) expect(prompt).toContain(`Search Task ${taskID}'s Artifact catalog`)
         }
-        const report = readAgentMessages(taskID, { sources })
-        if (mode === "pending" || mode === "no_final") {
-          await expect(report).rejects.toBeInstanceOf(TaskEvidenceSourceError)
-          await expect(report).rejects.toMatchObject({
-            code: "TASK_EVIDENCE_SOURCE_INVALID",
-            message: `Message ${final.id} is not a physically settled worker final for Task ${taskID}`,
-          })
-          expect(status).toMatchObject(
-            mode === "pending" ? { type: "streaming" } : { type: "terminal", reason: "completed" },
-          )
-          return
-        }
-        expect(status).toMatchObject({ type: "terminal", reason, final_message_id: final.id })
-        expect(full.parts.map((item) => item.id)).toEqual(partIDs)
-        const read = JSON.parse(await report)
-        expect(read.messages).toMatchObject([{
-          message_id: final.id,
-          session_id: worker.id,
-          author: cap.identity.agentID,
-          text: [body],
-          ...(mode === "coordinated" ? { tool_facts: toolFacts } : {}),
+        expect(quotes?.reports).toMatchObject([{
+          message_id: final.id, session_id: worker.id,
+          text: { content: quoted, total_chars: quoted.length, redacted: mode === "completed" },
         }])
-        const quotes = await projectSelectedDispatchReportQuotes(taskID, [
-          { source: "session_message", session_id: worker.id, message_id: final.id },
-        ])
-        expect(quotes?.reports).toMatchObject([{ message_id: final.id, session_id: worker.id, text: { content: body } }])
         if (mode === "completed") {
           const stored = await MessageStore.get({ sessionID: worker.id, messageID: otherActor.message.id })
           expect(stored).toMatchObject({

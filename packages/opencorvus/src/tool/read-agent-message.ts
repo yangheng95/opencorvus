@@ -10,6 +10,7 @@ import { ProviderError } from "@/provider/error"
 import { Session } from "@/session"
 import { authoritativeToolOutput, type CompletedToolPart } from "@/session/tool-output-authority"
 import { Message } from "@/session/message"
+import { redactedAssistantReport } from "@/session/assistant-message-content"
 import { MessageStore } from "@/session/message-store"
 import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 import type { JSONSchema7 } from "@ai-sdk/provider"
@@ -215,7 +216,11 @@ function causalInventoryPage<T extends { message_id: string; part_id: string }>(
 }
 
 function evidenceOutputChunk(output: string, offset: number, limit: number) {
-  const safeOutput = ProviderError.redactSensitiveProviderPayload(output)
+  const text = ProviderError.redactSensitiveProviderPayload(output)
+  return redactedChunk({ text, redacted: text !== output }, offset, limit)
+}
+
+function redactedChunk({ text: safeOutput, redacted }: { text: string; redacted: boolean }, offset: number, limit: number) {
   if (offset > safeOutput.length) {
     throw new Error(`Evidence output offset ${offset} exceeds ${safeOutput.length} characters`)
   }
@@ -228,7 +233,7 @@ function evidenceOutputChunk(output: string, offset: number, limit: number) {
   }
   const end = offset + content.length
   return {
-    redacted: safeOutput !== output,
+    redacted,
     total_chars: safeOutput.length,
     sha256: createHash("sha256").update(safeOutput).digest("hex"),
     offset,
@@ -322,7 +327,7 @@ export async function projectSelectedDispatchReportQuotes(taskID: string, locato
       author: info.author,
       time_completed: info.time.completed ?? null,
       text_part_ids: text.map(part => part.id),
-      text: evidenceOutputChunk(text.map(part => part.text).join("\n\n"), 0, limit),
+      text: redactedChunk(redactedAssistantReport(text), 0, limit),
     }
   }))
   return {

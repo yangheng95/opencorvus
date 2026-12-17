@@ -84,7 +84,7 @@ export async function loadTargetMessageText(
   expectedContentHash: string,
 ): Promise<string> {
   const { MessageStore } = await import("@/session/message-store")
-  const { assistantMessageContentHash } = await import("@/session/assistant-message-content")
+  const { assistantMessageContentHash, redactedAssistantReport } = await import("@/session/assistant-message-content")
   const [target] = await MessageStore.byIDs({ sessionID, messageIDs: [messageID] })
   if (!target) {
     throw new Error(`fact-check: target message ${messageID} not found in session ${sessionID} (snapshot stale or wrong target id)`)
@@ -96,7 +96,7 @@ export async function loadTargetMessageText(
   if (hash !== expectedContentHash) {
     throw new Error(`fact-check: target message ${messageID} content hash changed: expected ${expectedContentHash}, found ${hash}`)
   }
-  return target.parts.filter(part => part.type === "text").map(part => part.text).join("\n\n").trim()
+  return redactedAssistantReport(target.parts.filter(part => part.type === "text")).text.trim()
 }
 
 export namespace FactCheckAgent {
