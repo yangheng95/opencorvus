@@ -9,7 +9,7 @@ import { MessageStore } from "@/session/message-store"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
 import { MessageTable, SessionPromptOwnerTable } from "@/session/session.sql"
-import { Database, and, asc, desc, eq, gt, or, sql } from "@/storage/db"
+import { Database, and, asc, desc, eq, gt, or, sql, type SQLWrapper } from "@/storage/db"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Log } from "@/util/log"
 import { mapBounded } from "@/util/queue"
@@ -710,27 +710,28 @@ export namespace SessionRolloutMemory {
     }
   }
 
+  function latestMessageActivity(sessionID: string | SQLWrapper) {
+    return sql`(SELECT MAX(${MessageTable.time_updated}) FROM ${MessageTable}
+      WHERE ${MessageTable.session_id} = ${sessionID})`
+  }
+
   export function remove(projectID: string, sessionID: string): RolloutListItem | null {
     const cleanedID = sessionID.trim().replace(/^rollout:/i, "").trim()
     if (!cleanedID) return null
     return Database.immediateTransaction((db) => {
-      const existing = db
-        .select()
-        .from(MemoryRolloutSummaryTable)
-        .where(
-          and(
-            eq(MemoryRolloutSummaryTable.session_id, cleanedID),
-            eq(MemoryRolloutSummaryTable.project_id, projectID),
-          ),
-        )
-        .get()
+      const table = MemoryRolloutSummaryTable
+      const target = and(
+        eq(table.session_id, cleanedID),
+        eq(table.project_id, projectID),
+        eq(table.extraction_status, "ready"),
+      )
+      const existing = db.select().from(table).where(target).get()
       if (!existing) return null
-      const wasReady = existing.extraction_status === "ready" ? toListItem(toRecord(existing)) : null
-      // Retain source_updated_at watermark as a cleared "noop" tombstone so background
-      // catch-up does not immediately re-extract the same settled turns of a still-existing
-      // session, while allowing surgical forgetting in Phase 2 and re-extraction if new turns arrive.
-      db.update(MemoryRolloutSummaryTable)
+      // Forget through the messages present at deletion, including those a
+      // refresh is still processing. A later turn can start a new extraction.
+      db.update(table)
         .set({
+          source_updated_at: sql`MAX(${table.source_updated_at}, COALESCE(${latestMessageActivity(cleanedID)}, 0))`,
           slug: "",
           title: "",
           outcome: "",
@@ -749,15 +750,10 @@ export namespace SessionRolloutMemory {
           last_used_at: null,
           time_updated: Date.now(),
         })
-        .where(
-          and(
-            eq(MemoryRolloutSummaryTable.session_id, cleanedID),
-            eq(MemoryRolloutSummaryTable.project_id, projectID),
-          ),
-        )
+        .where(target)
         .run()
       db.run(sql`DELETE FROM memory_rollout_fts WHERE session_id = ${cleanedID}`)
-      return wasReady
+      return toListItem(toRecord(existing))
     })
   }
 
@@ -828,11 +824,7 @@ export namespace SessionRolloutMemory {
           s.directory AS directory,
           s.title AS title,
           s.kind AS kind,
-          (
-            SELECT MAX(COALESCE(m.time_updated, m.time_created))
-            FROM message m
-            WHERE m.session_id = s.id
-          ) AS latestActivityAt,
+          ${latestMessageActivity(sql`s.id`)} AS latestActivityAt,
           (
             SELECT t.id
             FROM engine_task t

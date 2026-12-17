@@ -24,6 +24,7 @@ import type { Provider as ProviderType } from "../../src/provider/provider"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
 import { SessionLoop } from "../../src/session/loop"
+import { MessageTable } from "../../src/session/session.sql"
 import { SessionInboxRunner } from "../../src/session/inbox-runner"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import type { Message } from "../../src/session/message"
@@ -107,11 +108,15 @@ async function reviewSession(kind: "assistant" | "root" | "mission", ready = fal
     : kind === "root" ? (await taskOwner()).root
     : await Session.create({ kind, title: "Review handoff" })
   if (ready) persistReview(session, 3, 1)
-  const now = Date.now()
-  const user = makeUserMessage(session.id, "Check the latest revision", now - 100)
-  await Session.persistMessage(user)
-  await Session.persistMessage(makeCompletedAssistantMessage(session.id, user.info.id, Instance.directory, "Checked.", now - 50))
+  await appendReview(session.id)
   return session.id
+}
+
+async function appendReview(sessionID: string) {
+  const now = Date.now()
+  const user = makeUserMessage(sessionID, "Check the latest revision", now - 100)
+  await Session.persistMessage(user)
+  await Session.persistMessage(makeCompletedAssistantMessage(sessionID, user.info.id, Instance.directory, "Checked.", now - 50))
 }
 
 function makeUserMessage(sessionID: string, text: string, createdAt: number): Message.WithParts {
@@ -468,6 +473,63 @@ describe("Codex V2 progressive cross-session memory", () => {
       })
     } finally {
       reply.resolve(response)
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
+  test.each(["refresh", "first"])("deleting during %s extraction preserves the correct history boundary", async mode => {
+    await using project = await memoryProject()
+    const reply = Promise.withResolvers<string>()
+    const provider = startControlledStreamingProvider({ memoryReply: () => reply.promise })
+    try {
+      await configurePermissionProject(project.path, { providerID: "rollout-forget", modelID: "session-prompt-owner-model" }, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const projectID = Instance.project.id
+          const refreshing = mode === "refresh"
+          const sessionID = await reviewSession("assistant", refreshing)
+          const run = () => SessionRolloutMemory.extractEligibleForProject({ projectID, minIdleMs: 0 })
+          const refresh = run()
+          try {
+            await waitFor(() => provider.requests.length === 1, "Expected a refresh request", 30_000)
+            if (refreshing) {
+              expect(SessionRolloutMemory.remove(projectID, sessionID)).toMatchObject({ sessionID, usageCount: 3 })
+            } else {
+              const receipt = await Server.App().request(`/experimental/project-memory/rollouts/${sessionID}`, {
+                method: "DELETE", headers: { "x-opencorvus-directory": project.path },
+              })
+              expect(await receipt.json()).toEqual({ deleted: false, sessionID })
+            }
+          } finally {
+            reply.resolve(JSON.stringify({
+              title: "Current review", slug: "review", outcome: "completed",
+              handoffSummary: "Review complete", rolloutSummary: "Current evidence",
+            }))
+            await refresh
+          }
+          await Database.awaitEffectIdle(10_000)
+          Database.close()
+          const atDeletion = Database.use(db => db.select().from(MemoryRolloutSummaryTable)
+            .where(eq(MemoryRolloutSummaryTable.session_id, sessionID)).get())
+          const messages = Database.use(db => db.select({ updated: MessageTable.time_updated }).from(MessageTable)
+            .where(eq(MessageTable.session_id, sessionID)).all())
+          const catchup = await run()
+          await appendReview(sessionID)
+          const continued = await run()
+          expect({ atDeletion, catchup, continued }).toMatchObject({
+            atDeletion: {
+              extraction_status: refreshing ? "noop" : "ready",
+              source_updated_at: Math.max(...messages.map(m => m.updated)),
+            },
+            catchup: { claimed: 0 },
+            continued: { claimed: 1, ready: 1 },
+          })
+          expect(provider.requests.map(r => r.kind)).toEqual(["memory", "memory"])
+        },
+      })
+    } finally {
+      reply.resolve(JSON.stringify({ noop: true }))
       await provider.server.stop(true)
     }
   }, 90_000)
