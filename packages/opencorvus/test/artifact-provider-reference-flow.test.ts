@@ -786,21 +786,20 @@ describe("provider Artifact references", () => {
           output: { artifact_transport_version: 2, selection, artifact_selection_ref: duplicateSelectionRef },
         })
 
-        const first = artifactProvenanceForAgentTurn(session.id, selectMessage.id)
-        const counts = (messageID: string, expected: number) => Database.transaction(db => {
+        const provenance = (messageID: string) => Database.transaction(db => {
           using queries = spyOn(db, "select")
           const result = artifactProvenanceForAgentTurn(session.id, messageID)
-          // Assistant, observations, selections, one read history and each action boundary.
-          expect(queries.mock.calls).toHaveLength(expected)
+          // Assistant, observations, selections with step boundaries, one read history.
+          expect(queries.mock.calls).toHaveLength(4)
           return result
         })
-        expect(first).toEqual({
+        expect(provenance(selectMessage.id)).toEqual({
           observedArtifactLocators: [locator],
           sourceArtifactLocators: [locator],
           selections: [{ ...selection, references: [selectionRef] }],
         })
         const references = [selectionRef, duplicateSelectionRef]
-        expect(counts(duplicateSelectMessage.id, 6).selections).toEqual([{ ...selection, references: [...references].sort() }])
+        expect(provenance(duplicateSelectMessage.id).selections).toEqual([{ ...selection, references: [...references].sort() }])
 
         const together = await assistantMessage({
           sessionID: session.id, parentID: user.id, created: now + 9, projectPath: project.path,
@@ -815,7 +814,7 @@ describe("provider Artifact references", () => {
             completeAssistant: i === 3,
           })
         }
-        expect(counts(together.id, 10)).toEqual({
+        expect(provenance(together.id)).toEqual({
           observedArtifactLocators: [locator], sourceArtifactLocators: [locator],
           selections: [{ ...selection, references: references.sort() }],
         })

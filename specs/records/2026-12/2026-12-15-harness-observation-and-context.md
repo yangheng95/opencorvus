@@ -2161,3 +2161,17 @@
 - BKNlVX 的两次选择仍超过 6 次查询；k4eyUs 保留 7 次基线后新增同一步四个选择，六个选择实际达 15 次。所有输入均使用已持久化的完整分页回执。按步骤先后只推进由实际请求与完成时间共同决定的可用窗口，相同窗口的多条选择共用覆盖审计。
 
 - 第 172 轮复核。真实两页材料的两次独立选择从 7 到 6 次查询，同一步再选四次从 15 到 10 次。新一轮输入使用同份材料，发起读取后先选择再收到回执，后续步骤取得正确引用，追溯历史仍精确报告早选的工具分片。复跑分页来源、Mission 读取、完整性评审提交与陈旧修订、物理 Build 接收全部不可变输入共 5 项 50 断言。三文件类型、文档、架构、路由、租约、差异通过。生产净增 25 行用于区分请求和回执的实际可见边界。下一轮继续处理同一批选择按条查所属步骤。
+
+## 第 173 轮　取回选择回执时一并定位其所属步骤
+
+### Recall
+
+- 按总 Recall 接续 7ccb32f38。复读 04-extensions 同轮读取和来源、02-data 及第 144、164、165、171、172 轮。全仓检查 firstInputID、assistantActionFactScopeInTransaction、completedArtifactTools、readRowsForSession、artifactProvenanceForAgentTurn、artifactProvenanceForSession、selectedArtifactLocatorsBeforePublication、completedToolIdentityForTurnInTransaction 及 part_message_time_idx。核对 read-agent-message、权限结果解码、会话表、Build 和发布入口、工作量关系、需求、架构、研究、评审和对应回归，无委托。
+- 两次选择 6 次查询，六次 10 次。完成请求本已按会话联接消息和回执，selectionReads 为每条再次查询同一条请求的消息、所属输入和先前步骤。上一轮只合并重复读取，没消除这些独立往返。重复查单条还会对同一助手的先前步骤反复展开。步骤以同消息的 (time_created,id) 严格前驱为准；同一助手可能有多步，不能拿最新步骤覆盖旧选择。分片有消息时间索引。实际索引路径待查。
+- 通过同一前驱表达式和归属校验服务单次动作与整批选择，选择时随回执投影所属轮次和步骤；普通读取、权限输出和判断不查询额外步骤。验收以一、二、六次选择各 4 次取数并得到完整精确引用为准，复测单助手多步、晚到回执、缺失步骤、错属分片、非助手、跨轮、Mission 与工作者读取。保持按会话隔离的同一快照、重试及重启从原始事实重建，无新索引、持久结构、权限、调度、界面、模型调用或发布改动。
+
+- 改前 baxR9K 在一条完整选择时实际执行 5 次，超过 4 次。连同 7ccb32f38 已验证的 6、10 次构成三组对照。
+
+- 首轮改动中对实际选择查询执行 EXPLAIN QUERY PLAN，五次都出现 SEARCH p USING INDEX part_type_time_idx，按全库步骤时间回扫至命中消息，缺步骤时尤其不利。核对 session.sql 与 storage/ddl 的已交付索引及 db、automation-projection、agent-coordination 的指定索引做法，改为显式使用 part_message_time_idx 限定本消息并核验执行计划。泛型选择字段遇到 Drizzle 联接类型推导失败，改用静态字段和按需投影步骤。
+
+- 第 173 轮复核。改后五次执行计划均显示 SEARCH p USING INDEX part_message_time_idx (message_id=? AND time_created<?)。查一、二、六次选择由 5、6、10 次分别到 4 次，投影与各自前驱仍由数据库逐行计算。已撤去临时诊断输出。原始资源、分片、发布、跨轮、更正、错误归属 9 项 68 断言，Mission 1 项 26 断言，收到补充输入的工作者 1 项 32 断言，共 11 项 126 断言。两文件类型、文档、架构、路由、租约与差异通过。生产净增 5 行。下一轮按会话复用追踪收尾失败的实际轮次。
