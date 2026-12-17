@@ -106,6 +106,39 @@ afterEach(async () => {
 })
 
 describe("builtin:vision-toolkit and flagship built-in skills", () => {
+  test("regional summaries count all components and retain stable top entries at the reporting limit", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const tool = await VisionInspectTool.init(), ctx = await createSessionToolContext()
+      const signal = async (count: number) => {
+        const bytes = await createSyntheticPng({
+          width: 1000, height: 128, background: [0, 0, 0, 255],
+          rects: Array.from({ length: count }, (_, i) => ({
+            x: 64 * i, y: 60, width: 8, height: 4, rgba: [255, 255, 255, 255],
+          })),
+        })
+        return (await AttachmentStore.write(Instance.project.id, bytes, "image/png", "samples.png")).url
+      }
+      const filePath = await signal(0)
+      const compare = async (count: number) => {
+        const result = await tool.execute({ action: "diff", filePath, comparePath: await signal(count) }, ctx)
+        return JSON.parse(result.output)
+      }
+      expect(await compare(0)).toMatchObject({ diffRegionCount: 0, diffRegions: [], remainingDiffRegions: null })
+      const full = await compare(12)
+      expect(full).toMatchObject({ diffRegionCount: 12, remainingDiffRegions: null })
+      expect(full.diffRegions).toHaveLength(12)
+      const more = await compare(14)
+      expect(more.diffRegions).toEqual(full.diffRegions)
+      expect(more).toMatchObject({
+        diffRegionCount: 14,
+        remainingDiffRegions: {
+          count: 2, changedPixels: 64, bounds: { pixels: { x: 768, y: 60, width: 72, height: 4 } },
+        },
+      })
+    } })
+  }, 60_000)
+
   test("even and odd analysis strides agree with the reference SSIM filter at partial boundaries", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

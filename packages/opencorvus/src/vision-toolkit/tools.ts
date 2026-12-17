@@ -6,7 +6,7 @@ export const VisionInspectTool = Tool.define<typeof VisionInspectParamsSchema, R
   "vision_inspect",
   {
     description:
-      "Raster diagnostics for `read.imageRegion`. Each `snapshots[i].source.url` identifies the exact input for later reads or writes (0 for filePath, 1 for comparePath). `inspect` returns oriented dimensions, content bounds (pixels and `0..1000`), visible and opaque fractions, density, dominant hex colors and WCAG contrast ratios. On transparent canvases, bounds follow the visible silhouette and background contrast is null. `grid` returns a coordinate overlay in pixels and `0..1000`. `diff` compares `filePath` to `comparePath` with SSIM and pixelmatch, returning changed regions and a heatmap.",
+      "Raster diagnostics for `read.imageRegion`. Each `snapshots[i].source.url` identifies the exact input for later reads or writes (0 for filePath, 1 for comparePath). `inspect` returns oriented dimensions, content bounds (pixels and `0..1000`), visible and opaque fractions, density, dominant hex colors and WCAG contrast ratios. On transparent canvases, bounds follow the visible silhouette and background contrast is null. `grid` returns a coordinate overlay in pixels and `0..1000`. `diff` compares `filePath` to `comparePath` with SSIM and pixelmatch, returning a heatmap, total cluster count, and the largest changed regions. When present, `remainingDiffRegions.bounds.normalized1000` covers all unlisted clusters together.",
     parameters: VisionInspectParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {

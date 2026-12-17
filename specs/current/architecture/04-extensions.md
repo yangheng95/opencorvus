@@ -854,6 +854,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   vision_inspect 的 contentBounds 和 diffRegions 保留精确的像素矩形。
   对应的 normalized1000 供 read.imageRegion 使用，按读取端的向外取整规则
   选取覆盖原矩形的最小非空像素范围。千分精度不足时允许多覆盖邻接像素。
+  `diffRegionCount` 记录全部变化簇数量。按变化量递减列出最多 12 个 `diffRegions`，
+  并列时按网格扫描顺序。`remainingDiffRegions` 在完整列出时为 null，否则包含
+  其余簇的 `count`、`changedPixels` 和联合外接矩形 `bounds`。该范围可通过
+  `bounds.normalized1000` 回读，可能包含间隙或已列出的簇，变化量只计未列出的部分。
   图像比较、区域比较与滚动分片共享结构相似度（Structural Similarity Index Measure，SSIM）
   计算。以参考图尺寸为准，尺寸不一致时用线性核缩放候选图。按白底合成后的 BT.709
   亮度计算，保留每个样本的空间位置，窗口边长取库默认值与图像短边的较小者。

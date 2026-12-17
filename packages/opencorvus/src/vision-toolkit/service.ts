@@ -428,7 +428,31 @@ export function clusterDiffRegions(diffImage: DecodedPNG): DiffRegionEntry[] {
     }
   }
 
-  return regions.sort((a, b) => b.changedPixels - a.changedPixels).slice(0, MAX_REPORTED_DIFF_REGIONS)
+  return regions.sort((a, b) => b.changedPixels - a.changedPixels)
+}
+
+function summarizeDiffRegions(image: DecodedPNG) {
+  const regions = clusterDiffRegions(image)
+  const diffRegionCount = regions.length
+  const diffRegions = regions.slice(0, MAX_REPORTED_DIFF_REGIONS)
+  const count = diffRegionCount - diffRegions.length
+  if (!count) return { diffRegionCount, diffRegions, remainingDiffRegions: null }
+
+  // The enclosing box can also contain gaps and already listed regions.
+  // Only the omitted clusters contribute to its changed sample count.
+  let x = image.width, y = image.height, right = 0, bottom = 0, changedPixels = 0
+  for (let i = diffRegions.length; i < diffRegionCount; i++) {
+    const region = regions[i]!
+    const box = region.pixels
+    x = Math.min(x, box.x)
+    y = Math.min(y, box.y)
+    right = Math.max(right, box.x + box.width)
+    bottom = Math.max(bottom, box.y + box.height)
+    changedPixels += region.changedPixels
+  }
+  const pixels = { x, y, width: right - x, height: bottom - y }
+  const bounds = { pixels, normalized1000: pixelBoxToNormalized1000(pixels, image.width, image.height) }
+  return { diffRegionCount, diffRegions, remainingDiffRegions: { count, changedPixels, bounds } }
 }
 
 export class VisionToolkitService {
@@ -518,7 +542,7 @@ export class VisionToolkitService {
     const diffBase64 = report.diffImageDataUrl.slice("data:image/png;base64,".length)
     const diffBuffer = Buffer.from(diffBase64, "base64")
     const decodedDiff = await decodePNGBuffer(diffBuffer)
-    const diffRegions = clusterDiffRegions(decodedDiff)
+    const regions = summarizeDiffRegions(decodedDiff)
 
     const baseStem = path.parse(primary.displayName).name || "baseline"
     const candStem = path.parse(candidate.displayName).name || "candidate"
@@ -546,8 +570,7 @@ export class VisionToolkitService {
       pixelDiffPercent: Number(report.pixelDiffPercent.toFixed(4)),
       mismatchedPixels: report.mismatchedPixels,
       totalPixels: report.totalPixels,
-      diffRegionCount: diffRegions.length,
-      diffRegions,
+      ...regions,
       diffHeatmapUrl: storedDiff.url,
     }
     return {
