@@ -36,6 +36,7 @@ import { SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
 import { materializeUserMessage, preparedUserMessageFromPreflight } from "@/session/prompt/parts"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
+import { reconstructProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
 import { taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
 import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
@@ -433,6 +434,63 @@ test.each([false, true])(
         expect(
           await reconcileTerminalAgentLifecycleDelivery({ taskID, sessionID: committedSessionID!, dispatchID }),
         ).toBe("already_delivered")
+
+        if (!descriptor) throw new Error("Missing committed worker descriptor")
+        const session = await Session.get(freshSessionID)
+        const assistant = MessageStore.info({ sessionID: session.id, messageID: result.finalMessageID })
+        if (assistant.role !== "assistant") throw new Error("Expected worker reply")
+        const newInput = async (text: string) => {
+          const info = await Session.updateMessage({
+            id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "orchestrator",
+            agent: assistant.agent, model, time: { created: Date.now() },
+          })
+          if (info.role !== "user") throw new Error("Expected worker input")
+          const part = await Session.updatePart({
+            id: Identifier.ascending("part"), sessionID: session.id, messageID: info.id, type: "text", text,
+          })
+          return { info, control: { part_id: part.id, text_sha256: taskRequestSHA256(text) } }
+        }
+        const supplement = await newInput("Preserve the original scope")
+        const later = await newInput("Review the next scope")
+        const nextDispatch = Identifier.ascending("artifact")
+        const successor = recordTestDispatchLineage({
+          origin: createDispatchLineageOrigin({
+            ...origin, dispatchID: nextDispatch, continuationOfDispatchID: dispatchID,
+            orchestratorMessageID: Identifier.ascending("message"),
+            toolPartID: Identifier.ascending("part"), toolCallID: Identifier.ascending("tool"),
+            adapterInput: { instruction: "Review the next scope" },
+          }),
+          childSessionID: session.id,
+        })
+        const next = WorkerTurnDescriptor.create({
+          sessionID: session.id,
+          payload: {
+            ...descriptor.payload,
+            dispatchTurn: DispatchTurnSchema.parse({
+              ...baseTurn, kind: "continuation", current_dispatch_id: nextDispatch,
+              source_dispatch_id: dispatchID, child_session_id: session.id,
+            }),
+            messageAuthority: { user_message_id: later.info.id, control_text_parts: [later.control] },
+          },
+        })
+        commitDispatchLineageSession(successor)
+        await Session.updateMessage({ ...later.info, extra: { workerTurnDescriptor: { id: next.id, hash: next.hash } } })
+        const request = { id: Identifier.ascending("permission"), toolName: "read" }
+        const recover = async (reply: typeof assistant) => {
+          await using restored = await reconstructProjectedPermissionRuntime({ session, request, assistant: reply, config })
+          return restored?.contract.identity
+        }
+        const oldID = descriptor.payload.messageAuthority.user_message_id
+        expect(WorkerTurnDescriptor.latestForSession(session.id)?.id).toBe(next.id)
+        expect(await recover(assistant)).toMatchObject({
+          workerTurnDescriptorID: descriptor.id, workerTurnDescriptorHash: descriptor.hash,
+        })
+        expect(await recover({ ...assistant, parentID: supplement.info.id, acceptedInputMessageIDs: [oldID, supplement.info.id] }))
+          .toMatchObject({ workerTurnDescriptorID: descriptor.id })
+        await expect(recover({ ...assistant, parentID: later.info.id, acceptedInputMessageIDs: [oldID, later.info.id] }))
+          .rejects.toThrow("worker_descriptor_ambiguous")
+        await expect(recover({ ...assistant, parentID: supplement.info.id, acceptedInputMessageIDs: [supplement.info.id] }))
+          .rejects.toThrow("worker_descriptor_reference_missing")
       } finally {
         runtimeDisposeSpy.mockRestore()
         processorSpy.mockRestore()

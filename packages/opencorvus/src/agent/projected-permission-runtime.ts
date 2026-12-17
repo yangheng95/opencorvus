@@ -8,7 +8,7 @@ import { RuntimeTemplateID } from "@/agent/runtime-template-id"
 import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { sessionRuntimeWithResolvedModel } from "@/agent/session-agent-runtime"
 import { bindInternalStageTool, materializeBoundStageTool } from "@/agent/stage-tool-materializer"
-import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
+import { workerReplyBindings } from "@/agent/persisted-execution-identity"
 import { deriveDispatchStageOccurrenceBindingsFromPayload } from "@/capability/catalog-binding"
 import { harnessGrantedRefs } from "@/capability/harness-projection"
 import type { Config } from "@/config/config"
@@ -41,7 +41,7 @@ function installPermissionRuntime(sessionID: string, runtime: SessionRuntimeCont
 
 export type ProjectedPermissionRuntimeInput = {
   session: Session.Info
-  request: PermissionAuthority.Request
+  request: Pick<PermissionAuthority.Request, "id" | "toolName">
   assistant: Message.Assistant
   config: Config.Info
 }
@@ -59,9 +59,16 @@ export async function reconstructProjectedPermissionRuntime(
     return reconstructProjectedSchedulerPermissionRuntime(input)
   }
   if (!RuntimeTemplateRegistry.isWorkerSessionKind(input.session.kind)) return undefined
-  const descriptor = WorkerTurnDescriptor.latestForSession(input.session.id)
-  if (!descriptor) {
-    throw new Error(`Permission continuation ${input.request.id} has no persisted Worker Turn descriptor`)
+  const binding = workerReplyBindings([input.assistant])[0]!
+  if ("reason" in binding) {
+    throw new PermissionAuthority.StaleContinuationError(
+      input.request.id,
+      `Worker input for ${input.assistant.id} has no unique dispatch descriptor (${binding.reason})`,
+    )
+  }
+  const { descriptor } = binding
+  if (descriptor.sessionID !== input.session.id || descriptor.payload.lifecycle.taskID !== taskIDForSession(input.session.id)) {
+    throw new PermissionAuthority.StaleContinuationError(input.request.id, "Worker input belongs to another Session or Task")
   }
   const payload = descriptor.payload
   if (

@@ -2098,3 +2098,16 @@
 - 改前两次独立实测。28ezMf 由正式 register_requirement 生成两条成功回执，持久化后重开库，经 occurrenceToolParts 得到 1、2。只交付第二条时首次准确报告漂移，同一恢复实例第二次竟返回可调用对象。pifxM3 把完整历史置于首项，两个并发首次访问在 dispatch-stage-tool-factory.ts:193 对合法历史触发 DispatchStageRecoveryAuthorityError。由此确认旧代理的共享变量会导致两个相反的用户可见错误。复用 util/lazy 现有失败清理，只有完整回放后才能从同一实例取得工具。前端设计的投影与阶段工具共用同一个恢复实例。
 
 - 改后真实历史倒序输入仍按时间线复演。两个同时请求的工具继续登记第 3、4 条，独立恢复第 3 条，缺失首条的两次调用均返回确定的恢复权限错误。原夹具改为真实会话与正式目录绑定派生。工具归属及跨重开 6 项 24 断言，延迟初始化 2 项 7 断言，权限恢复、过期、隔离、活动所有者和终态 8 项 22 断言，共 16 项 53 断言。三文件类型、架构、文档、路由、租约与差异通过，生产净减 34 行、测试净减 31 行。上游 54920c842 已含前两轮。下一轮核对同子会话多个输入时权限重建的具体描述来源。
+
+## 第 168 轮　工作者权限重建跟随已接收的派发输入
+
+### Recall
+
+- 继续用户指定的工作者、权限和重启恢复路径，承接第 167 轮 717cb479b 及此前批量补充输入的事实校验。已读 task-control-plane、capability-search-runtime、02-data、12 月 14 日运行合约、15 日多输入和中断记录。全仓查 reconstructProjectedPermissionRuntime、ProjectedPermissionRuntimeInput、resumePermissionContinuation、resumeExactContinuation、completeRecoveredToolMessage、WorkerTurnDescriptor.latestForSession、findForMessageAuthority、workerReplyBindings、acceptedInputMessageIDs、messageAuthority、workerTurnDescriptorID 与对应定义、历史与调用测试。核对 agent/runner、projected-permission-runtime、persisted-execution-identity、session/loop、permission-continuation、runtime-contract 和 validation、permission/authority、session/message、MessageStore、fresh-session-authority、read-agent-message-worker-final-authority、权限恢复及进程测试。无委托。
+- 主执行把本次描述编号与哈希和派发消息同事务绑定。恢复取整个子会话最新描述后核对模型、角色、提示、工具和包，但同角色同模型后续描述也能通过；这些检查不能证明输入是谁。按末条消息查也会漏前面的派发，因为补充输入可成为最后 parentID。已有 workerReplyBindings 按所有已接收输入查真实引用、所属会话、完整描述与绑定，明确区分无引用、冲突、损坏。
+- 横查 Task 工作派发、Mission 自有恢复、编排器和普通会话、批准的单个及并列工具、已完成回执和失败重试、进程重开、本机现存合约与跨项目。工作者无安装的合约时，执行前及收尾时都共用该重建入口。完整的终态回执直接返回，不重做授权，真实执行先校验项目和工具。普通会话不使用工作者描述，编排器沿独立合同，Mission 自己恢复。已安装合约不由此入口重建，后续单独核验其轮次。保留现有权限审批、输出验证、重建作用域与调度策略。
+- 先在实际委派进程内测试中保存相同角色与模型的后续描述，再用旧助手调用正式重建并核对安装身份。只用现有本地模型桩，不执行权限工具或访问凭据。若复现则复用既有批量绑定，确保任务归属，缺失或有歧义按已存在的过期权限错误处理，不按最新项猜测。重建函数只消费权限请求编号和工具名，按实际数据收窄输入方便独立测试，不更改执行者的全量请求校验。验证描述、歧义和补充输入、恢复和终态。无格式、迁移、界面或发布改动。
+
+- 先前未携带后续派发时，数据库按 worker_turn_descriptor_task_project_insert 拒绝不完整测试，pMcJPy。核对 ddl 与 dispatch-lineage 后用原工作流、同一父子会话和正式后续派发写入第二轮。kyB2Mm 实测带验收义务和普通任务两例均恢复到另一描述，旧助手在两轮角色、模型、工具与提示相同的情况下装上了最新编号与哈希。未调用外部模型或实际执行授权操作。
+
+- 修复后真实派发、工作者描述、模型配置和工具投影重建 2 项 43 断言。旧助手和带补充输入的批次均装入旧派发，混有两个已绑定输入和缺少描述分别明确给出 worker_descriptor_ambiguous 和 worker_descriptor_reference_missing。校验补充输入的实际存储与证据 1 项 32 断言，权限结算、当前代次、交接及候选消息范围 4 项 6 断言，共 7 项 81 断言。两文件类型、文档、架构、路由、租约与差异通过。测试使用正式核验与安装，供应方与处理步骤沿用该用例本地替身；没有声称外部服务执行。复审已装合约路径，它会跳过此次重建入口，下一轮验证原持有者隔离与重试。
