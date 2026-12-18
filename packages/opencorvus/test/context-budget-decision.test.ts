@@ -130,6 +130,46 @@ describe("predictive compaction decision", () => {
 })
 
 describe("model message payload estimate", () => {
+  test("compression diagnostics rank source text and native media by their actual budget positions", () => {
+    const data = "YWJj".repeat(20_000)
+    const image = { type: "image-data", mediaType: "image/png", data } as const
+    const file = { type: "file", filename: "photo.png", mediaType: "image/png", data: Buffer.alloc(50_000) } as const
+    const write = {
+      type: "tool-call", toolCallId: "embed", toolName: "write",
+      input: { filePath: "brand.url", content: "data:image/png;base64," + data.slice(0, 20_000) },
+    } as const
+    const result = (bytes: string) => ({
+      type: "tool-result" as const, toolCallId: "pair", toolName: "read",
+      output: { type: "content" as const, value: [{ ...image, data: bytes }, { ...image, data: bytes }] },
+    })
+    const messages: ModelMessage[] = [
+      { role: "user", content: [file] },
+      { role: "tool", content: [result(data)] },
+      { role: "assistant", content: [write] },
+    ]
+    const cost = (part: unknown, mediaTokensEst: number) => {
+      const json = JSON.stringify(part)
+      return { chars: json.length, tokensEst: Token.estimate(json) + mediaTokensEst, mediaTokensEst }
+    }
+    const marker = "[image bytes omitted from text-token estimate]"
+    expect(SessionLoop.summarizeModelMessagePayloads(messages)).toMatchObject([
+      { messageIndex: 2, toolCallId: "embed", ...cost(write, 0) },
+      { messageIndex: 1, toolCallId: "pair", ...cost(result(marker), 3_200) },
+      { messageIndex: 0, mediaType: "image/png", ...cost({ ...file, data: marker }, 1_600) },
+    ])
+  })
+
+  test("payload diagnostics preserve text density, ties and original indexes before limiting", () => {
+    const text = "配色".repeat(100)
+    const parts = [{ type: "text" as const, text: "x".repeat(300) }, { type: "text" as const, text }]
+    expect(SessionLoop.summarizeModelMessagePayloads([
+      { role: "user", content: parts }, { role: "assistant", content: text }, { role: "user", content: text },
+    ], 2)).toMatchObject([
+      { messageIndex: 0, partIndex: 1, chars: JSON.stringify(parts[1]).length },
+      { messageIndex: 1, partIndex: 0, chars: JSON.stringify(text).length, tokensEst: Token.estimate(JSON.stringify(text)) },
+    ])
+  })
+
   test("predicts compaction from the full text of source assets and short icon descriptors", () => {
     const source = "data:image/png;base64," + "YWJj".repeat(20_000)
     const icons = Array.from({ length: 16 }, (_, i) => ({

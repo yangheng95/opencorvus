@@ -190,7 +190,10 @@ export namespace RequestBudget {
 
   type MessagePosition = "message" | "part" | "tool-output"
 
-  function measureJsonValue(value: unknown, media?: ModelMessagePayloadEstimate["mediaCounts"]): JsonScriptCounts {
+  function measureJsonValue(
+    value: unknown,
+    media?: { root: "message" | "part"; counts: ModelMessagePayloadEstimate["mediaCounts"] },
+  ): JsonScriptCounts {
     const counts: JsonScriptCounts = { chars: 0, dense: 0, latin: 0 }
     const active = new WeakSet<object>()
 
@@ -249,7 +252,7 @@ export namespace RequestBudget {
         const record = current as Record<string, unknown>
         active.add(record)
         const mediaKind = position === "part" ? contentMediaKind(record) : undefined
-        if (media && mediaKind) media[mediaKind]++
+        if (media && mediaKind) media.counts[mediaKind]++
         addAscii(1)
         let emitted = 0
         for (const [key, raw] of Object.entries(record)) {
@@ -274,7 +277,7 @@ export namespace RequestBudget {
       addAscii(4)
     }
 
-    visit(jsonValue(value, ""), media ? "message" : undefined)
+    visit(jsonValue(value, ""), media?.root)
     return counts
   }
 
@@ -299,7 +302,7 @@ export namespace RequestBudget {
    * Native file and media inputs may carry bytes as data URLs or raw base64.
    * Preserve their metadata and budget the content separately from prose.
    */
-  export function estimateModelMessagePayload(messages: ModelMessage[]): ModelMessagePayloadEstimate {
+  function estimateModelPayload(value: unknown, root: "message" | "part"): ModelMessagePayloadEstimate {
     const mediaCounts: Record<MediaKind, number> = {
       image: 0,
       pdf: 0,
@@ -308,7 +311,7 @@ export namespace RequestBudget {
       video: 0,
     }
 
-    const counts = measureJsonValue(messages, mediaCounts)
+    const counts = measureJsonValue(value, { root, counts: mediaCounts })
     const messagePayloadTokensEst = Token.estimateCounts({ dense: counts.dense, latin: counts.latin })
 
     const mediaTokensEst = Object.entries(mediaCounts).reduce(
@@ -317,6 +320,16 @@ export namespace RequestBudget {
     )
 
     return { messagePayloadChars: counts.chars, messagePayloadTokensEst, mediaCounts, mediaTokensEst }
+  }
+
+  export function estimateModelMessagePayload(messages: ModelMessage[]): ModelMessagePayloadEstimate {
+    return estimateModelPayload(messages, "message")
+  }
+
+  /** One diagnostic row, excluding the enclosing message and its separators. */
+  export function estimateContentPart(part: string | Exclude<ModelMessage["content"], string>[number]) {
+    const { messagePayloadChars, messagePayloadTokensEst, mediaTokensEst } = estimateModelPayload(part, "part")
+    return { chars: messagePayloadChars, tokensEst: messagePayloadTokensEst + mediaTokensEst, mediaTokensEst }
   }
 
   export function estimateSystemPayload(system: readonly string[]): { chars: number; tokensEst: number } {
