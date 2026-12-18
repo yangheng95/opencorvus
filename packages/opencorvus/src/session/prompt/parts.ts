@@ -147,9 +147,16 @@ export function promptInputFingerprint(input: PromptInput): string {
   return canonicalWireSha256("session-prompt-input", input)
 }
 
+export type PromptContinuation = {
+  prepared: PreparedUserMessage
+  runtimeClaim: PreparedUserMessageRuntimeClaim
+  signal?: AbortSignal
+}
+
 export function consumePersistedUserMessageReceipt(
   input: PromptInput,
   receipt: PersistedUserMessageReceipt,
+  continuation?: PromptContinuation,
 ): Message.WithParts {
   const persisted = persistedUserMessageReceipts.get(receipt)
   if (!persisted) {
@@ -158,8 +165,25 @@ export function consumePersistedUserMessageReceipt(
   if (persisted.inputFingerprint !== promptInputFingerprint(input)) {
     throw new Error(`Persisted user message receipt does not match prompt input for session ${input.sessionID}`)
   }
+  const { message } = persisted
+  if (
+    message.info.role !== "user" ||
+    message.info.sessionID !== input.sessionID ||
+    (input.messageID !== undefined && message.info.id !== input.messageID)
+  ) {
+    throw new Error(`Persisted user message does not match prompt input for session ${input.sessionID}`)
+  }
+  // A rejected handoff must leave both the message and its write claim usable.
+  if (continuation) {
+    const { prepared, runtimeClaim } = continuation
+    consumePreparedUserMessage(input, prepared, persisted.inputFingerprint)
+    if (preparedUserMessageRuntimeClaims.get(runtimeClaim)?.prepared !== prepared) {
+      throw new Error("Prepared user message runtime claim is unrecognized or belongs to another prompt")
+    }
+    runtimeClaim[Symbol.dispose]()
+  }
   persistedUserMessageReceipts.delete(receipt)
-  return persisted.message
+  return message
 }
 
 declare const preparedUserMessageBrand: unique symbol
@@ -279,14 +303,18 @@ export async function prepareUserMessage(input: PromptInput): Promise<PreparedUs
   return preparedUserMessageFromPreflight({ prompt: input, config, session, identity, modelPreflight })
 }
 
-export function consumePreparedUserMessage(input: PromptInput, prepared: PreparedUserMessage): PreparedUserMessage {
+function consumePreparedUserMessage(
+  input: PromptInput,
+  prepared: PreparedUserMessage,
+  fingerprint = promptInputFingerprint(input),
+): PreparedUserMessage {
   if (!preparedUserMessages.has(prepared)) throw new Error("Unrecognized prepared user message context")
   if (prepared.session.id !== input.sessionID) {
     throw new Error(
       `Prepared user message session ${prepared.session.id} does not match prompt session ${input.sessionID}`,
     )
   }
-  if (prepared.inputFingerprint !== promptInputFingerprint(input)) {
+  if (prepared.inputFingerprint !== fingerprint) {
     throw new Error(`Prepared user message input changed for session ${input.sessionID}`)
   }
   if (input.agent !== undefined && input.agent !== prepared.identity.agentID) {
@@ -335,6 +363,7 @@ function runtimeClaimReceipt(prepared: PreparedUserMessage, claim: Disposable): 
 }
 
 export function claimPreparedUserMessageRuntime(prepared: PreparedUserMessage): PreparedUserMessageRuntimeClaim {
+  if (!preparedUserMessages.has(prepared)) throw new Error("Unrecognized prepared user message context")
   return runtimeClaimReceipt(
     prepared,
     SessionRuntimeContractStore.claimMessageWrite(prepared.session.id, preparedRuntimeContracts.get(prepared)),
@@ -349,18 +378,6 @@ export function installAndClaimPreparedUserMessageRuntime(
   const installed = SessionRuntimeContractStore.setAndClaimMessageWrite(prepared.session.id, contract)
   preparedRuntimeContracts.set(prepared, installed.contract)
   return { contract: installed.contract, claim: runtimeClaimReceipt(prepared, installed.claim) }
-}
-
-export function consumePreparedUserMessageRuntimeClaim(
-  prepared: PreparedUserMessage,
-  receipt: PreparedUserMessageRuntimeClaim,
-): Disposable {
-  const owned = preparedUserMessageRuntimeClaims.get(receipt)
-  if (!owned || owned.prepared !== prepared) {
-    throw new Error(`Prepared user message runtime claim is unrecognized or belongs to another prompt`)
-  }
-  preparedUserMessageRuntimeClaims.delete(receipt)
-  return owned.claim
 }
 
 export async function materializeUserMessage(

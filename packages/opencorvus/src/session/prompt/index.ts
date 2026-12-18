@@ -9,9 +9,8 @@ import {
   persistNoReplyUserMessageSequence,
   runSessionPrompt,
   type NoReplyUserMessageSequenceEntry,
-  type PromptRuntimeHooks,
 } from "./run"
-import type { PersistedUserMessageReceipt } from "./parts"
+import type { PersistedUserMessageReceipt, PromptContinuation, UserMessagePersistenceHooks } from "./parts"
 import type { ExecutionCancellationOrigin } from "./cancellation"
 import z from "zod"
 
@@ -63,22 +62,22 @@ export namespace SessionPrompt {
     )
   }
 
-  async function runPrompt(input: PromptInputType, hooks?: PromptRuntimeHooks) {
+  async function runPrompt(input: PromptInputType, hooks?: UserMessagePersistenceHooks) {
     return runSessionPrompt(input, { ...hooks, loop })
   }
 
   export async function continuePersistedPrompt(
     input: PromptInputType,
     receipt: PersistedUserMessageReceipt,
-    hooks?: PromptRuntimeHooks,
+    hooks: PromptContinuation,
   ) {
     return continuePersistedUserMessage(PromptInput.parse(input), receipt, { ...hooks, loop })
   }
 
   export const prompt = Object.assign(
-    (input: PromptInputType, hooks?: PromptRuntimeHooks) => runPrompt(PromptInput.parse(input), hooks),
+    (input: PromptInputType, hooks?: UserMessagePersistenceHooks) => runPrompt(PromptInput.parse(input), hooks),
     {
-      force: (input: PromptInputType, hooks?: PromptRuntimeHooks) => runPrompt(input, hooks),
+      force: (input: PromptInputType, hooks?: UserMessagePersistenceHooks) => runPrompt(input, hooks),
       schema: PromptInput,
     },
   )

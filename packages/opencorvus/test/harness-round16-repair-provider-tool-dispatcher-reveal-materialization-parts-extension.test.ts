@@ -10,12 +10,14 @@ import { Instance } from "../src/project/instance"
 import type { Provider } from "../src/provider/provider"
 import { ExtensionHost } from "../src/runtime/extension-host"
 import { Session } from "../src/session"
+import { SessionPrompt } from "../src/session/prompt"
 import { MessageStore } from "../src/session/message-store"
 import {
   consumePersistedUserMessageReceipt,
   materializeUserMessage,
   persistMaterializedUserMessage,
-  promptInputFingerprint,
+  claimPreparedUserMessageRuntime,
+  prepareUserMessage,
 } from "../src/session/prompt/parts"
 import { PromptInput } from "../src/session/prompt/schema"
 import { Database } from "../src/storage/db"
@@ -26,7 +28,7 @@ import { materializeToolResultInlineAttachments } from "../src/tool/result-attac
 import { SkillTool } from "../src/tool/skill"
 import { findNextInlineBase64DataUrl } from "../src/util/inline-base64"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
-import { startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { startControlledStreamingProvider, writeControlledProject } from "./fixture/controlled-streaming-provider"
 
 afterEach(resetMemoryDatabase)
 
@@ -295,43 +297,42 @@ describe("Harness Round 16: Safe Tool Repair, Provider Tool Bindings, Dispatcher
     })
   })
 
-  test("R16-6: promptInputFingerprint computes 64-char streaming SHA-256 and mismatch preserves receipt for rightful consumer", async () => {
-    await using project = await memoryProject("r16-prompt-fingerprint")
+  test.each(["preparation", "claim"])("R16-6: the rightful caller retains a committed input after a mismatched %s", async mismatch => {
+    await using project = await memoryProject("r16-prompt-receipt")
+    const model = { providerID: "handoff", modelID: "receipt" }
+    await writeControlledProject(project.path, model, "http://127.0.0.1:1/v1")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "R16 Fingerprint" })
-        const validInput = PromptInput.parse({
-          sessionID: session.id,
-          author: "user",
-          agent: "coding",
-          model: { providerID: "deepseek", modelID: "deepseek-chat" },
-          parts: [{ type: "text", text: "Hello R16" }],
+        const session = await Session.create({ kind: "assistant", title: "Review the input" })
+        const input = PromptInput.parse({
+          sessionID: session.id, messageID: Identifier.ascending("message"),
+          author: "user", agent: "coding", model, noReply: true,
+          parts: [{ type: "text", text: "Review this draft." }],
         })
-        const wrongInput = PromptInput.parse({
-          sessionID: session.id,
-          author: "user",
-          agent: "coding",
-          model: { providerID: "deepseek", modelID: "deepseek-chat" },
-          parts: [{ type: "text", text: "Different text" }],
+        const other = PromptInput.parse({ ...input, parts: [{ type: "text", text: "Another draft." }] })
+        const prepared = await prepareUserMessage(input)
+        const peer = await prepareUserMessage(other)
+        using runtimeClaim = claimPreparedUserMessageRuntime(prepared)
+        using peerClaim = claimPreparedUserMessageRuntime(peer)
+        const message = await materializeUserMessage(input, { prepared })
+        const receipt = await persistMaterializedUserMessage(message)
+        expect(() => consumePersistedUserMessageReceipt(other, receipt)).toThrow("does not match prompt input")
+        await expect(SessionPrompt.continuePersistedPrompt(input, receipt, {
+          prepared: mismatch === "preparation" ? peer : prepared,
+          runtimeClaim: peerClaim,
+        })).rejects.toThrow(mismatch === "preparation" ? "input changed" : "belongs to another prompt")
+
+        const accepted = await SessionPrompt.continuePersistedPrompt(input, receipt, { prepared, runtimeClaim })
+        expect(accepted).toMatchObject({
+          info: { id: input.messageID, sessionID: session.id, role: "user" },
+          parts: [{ type: "text", text: "Review this draft." }],
         })
-        const fp1 = promptInputFingerprint(validInput)
-        const fp2 = promptInputFingerprint(wrongInput)
-        expect(fp1).toMatch(/^[a-f0-9]{64}$/)
-        expect(fp2).toMatch(/^[a-f0-9]{64}$/)
-        expect(new Set([fp1, fp2]).size).toBe(2)
-
-        const materialized = await materializeUserMessage(validInput)
-        expect(materialized.inputFingerprint).toBe(fp1)
-        const receipt = await persistMaterializedUserMessage(materialized)
-
-        // Mismatched caller throws without destroying the receipt; rightful caller consumes cleanly.
-        expect(() => consumePersistedUserMessageReceipt(wrongInput, receipt)).toThrow("does not match prompt input")
-        const consumed = consumePersistedUserMessageReceipt(validInput, receipt)
-        expect(consumed.info.sessionID).toBe(session.id)
+        expect(() => consumePersistedUserMessageReceipt(input, receipt)).toThrow("already consumed")
+        expect(await Session.messages({ sessionID: session.id })).toEqual([accepted])
       },
     })
-  })
+  }, 60_000)
 
   test("R16-7: ExtensionHost bucketed hooks preserve exact registration order across wildcard/exact events and slim tool descriptions keep contracts", async () => {
     const host = ExtensionHost.create({ profile: "cli-minimal" })

@@ -2,8 +2,6 @@ import { provideInitializedProjectExecution } from "../../project/independent-pr
 import { Session } from ".."
 import { SessionContext } from "../context"
 import {
-  consumePreparedUserMessage,
-  consumePreparedUserMessageRuntimeClaim,
   consumePersistedUserMessageReceipt,
   claimPreparedUserMessageRuntime,
   materializeUserMessage,
@@ -11,16 +9,12 @@ import {
   persistMaterializedUserMessageBatchInTransaction,
   prepareUserMessage,
   type PersistedUserMessageReceipt,
-  type PreparedUserMessageRuntimeClaim,
+  type PromptContinuation,
   type UserMessagePersistenceHooks,
 } from "./parts"
 import type { PromptInput } from "./schema"
 import type { Message } from "../message"
 import { Database } from "@/storage/db"
-
-export type PromptRuntimeHooks = UserMessagePersistenceHooks & {
-  runtimeClaim?: PreparedUserMessageRuntimeClaim
-}
 
 export type NoReplyUserMessageSequenceEntry = {
   input: PromptInput
@@ -68,29 +62,16 @@ export async function persistNoReplyUserMessageSequence(
   )
 }
 
-type PromptRuntime = PromptRuntimeHooks & {
+type PromptRuntime = {
   loop: (input: { sessionID: string; reply_to_message_id: string; peer_wait_signal?: AbortSignal }) => Promise<Message.WithParts>
 }
 
 export async function continuePersistedUserMessage(
   input: PromptInput,
   receipt: PersistedUserMessageReceipt,
-  runtime: PromptRuntime,
+  runtime: PromptRuntime & PromptContinuation,
 ) {
-  const message = consumePersistedUserMessageReceipt(input, receipt)
-  if (
-    message.info.role !== "user" ||
-    message.info.sessionID !== input.sessionID ||
-    (input.messageID !== undefined && message.info.id !== input.messageID)
-  ) {
-    throw new Error(`Persisted user message does not match prompt input for session ${input.sessionID}`)
-  }
-
-  const prepared = consumePreparedUserMessage(input, runtime.prepared ?? (await prepareUserMessage(input)))
-  // Release the write claim before attaching to an already streaming owner.
-  if (runtime.runtimeClaim) {
-    using _runtimeWrite = consumePreparedUserMessageRuntimeClaim(prepared, runtime.runtimeClaim)
-  }
+  const message = consumePersistedUserMessageReceipt(input, receipt, runtime)
   if (input.noReply === true) return message
 
   const session = await Session.get(input.sessionID)
@@ -108,10 +89,10 @@ export async function continuePersistedUserMessage(
 
 export async function runSessionPrompt(
   input: PromptInput,
-  runtime: PromptRuntime,
+  runtime: PromptRuntime & UserMessagePersistenceHooks,
 ) {
   runtime.signal?.throwIfAborted()
-  const prepared = consumePreparedUserMessage(input, runtime.prepared ?? (await prepareUserMessage(input)))
+  const prepared = runtime.prepared ?? await prepareUserMessage(input)
   using runtimeClaim = claimPreparedUserMessageRuntime(prepared)
   const materialized = await materializeUserMessage(input, { prepared, signal: runtime.signal })
   const receipt = await persistMaterializedUserMessage(materialized, runtime)

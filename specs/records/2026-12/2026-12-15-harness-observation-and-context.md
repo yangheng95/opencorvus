@@ -2571,3 +2571,15 @@
 - 回到正式路径，直接输入 5 项、子代理交接 2 项、并发全局聊天 1 项通过。扩大类型检查发现旧 round2 测试的 3 处提交明细中 messageID 是 unknown，另有 1 处扩展种类使用旧名称。对照公共提交明细、Identifier.schema("message")、ExtensionKind 及同目录扩展注册，按现有契约在比较持久父级前解析回执，使用 js-plugin 注册系统变换并复测对应行为。
 
 - 官方隔离运行器 mission-execution-wake-occurrence 筛 commits an explicit model overlay、persists one opened boundary 为 2 项 14 断言，真实配置与持久消息接纳，测试执行器取得同编号。harness-round2-kv-cache-budget-and-lifecycle 筛撤回、停止、事务取消、等待取消、仅保存为 5 项 33 断言，更新类型后重跑 R2-4、事务取消、仅保存、两种附加等待为 5 项 39 断言。agent-runner-fresh-session-authority 3 项 59 断言，continuous-goal 筛并发交付、冲突、沿用会话、预算终态 5 项 30 断言，session/inbox-activity 筛早停和接纳 2 项 13 断言，runtime/subagent-runtime 筛 preserves the successor 为 2 项 10 断言，server/global-chat-start 筛 accepts one visible streamed Chat turn 为 1 项 7 断言。共 25 次通过 205 断言，含两项复跑。七文件类型、文档、架构、路由、租约及差异通过。生产净减 19 行。子代理测试同时出现并行的运行快照观察变化，仅纳入本轮导入与交接注入两处。
+
+## 第 204 轮　交接失败时保留正确执行者的输入回执
+
+### Recall
+
+- 延续总 Recall 和 391f2f2fd。复读 02-data、03-control 运行合同与交付顺序、12 月 14 日第 16 轮输入回执设计、并行工作者交接与第 194、198 至 203 轮。全仓搜 consumePersistedUserMessageReceipt、consumePreparedUserMessage、preparedUserMessageRuntimeClaims、consumePreparedUserMessageRuntimeClaim、claimMessageWrite、installAndClaimPreparedUserMessageRuntime、promptInputFingerprint、continuePersistedPrompt、PromptRuntimeHooks、runtimeClaim 和测试消费。四文件干净，无委托。
+- 旧逻辑拒绝错正文时保留回执，但正文相同会在校验准备事实、当前合同与写入权之前删除回执。另一份准备或持有权交错可能让原执行者失去已落库输入。原始提示与 agent/runner 两条生产继续路径均已持有准备事实和关联写入权，调用时不需再补准备；队列和首次批量不走延迟回执。错误顺序是否可复现待测，实际发生率未知。
+- 用正式输入准备与双写入权，先错正文、错准备或错持有者再正确接管，并验证持久的唯一消息、回执消费与后继交接。若成立，先验证整组交接再一次释放写入权和消费回执；同步校验共用已核对的协议输入身份，保留跨异步边界的原件核验与工作者重绑定。真实模型回合前仍释放写入权，错误、重启和项目隔离不借旧凭证。R16-6 移除长度、格式、自算期望值的空泛摘要断言，保留实际内容不匹配和一次性消费合同。复测直接输入、工作者、编排器、收件箱、跨项目与重开。无数据库变更、界面、外部模型或发布。
+
+- 4xhXen 同一真实会话下准备两份输入并持有两个写入权。错正文、错准备和错持有权均按预期抛错，但两种交接之后正确调用者在 prompt/parts:156 同样收到 already consumed，2 项均失败。两条继续生产调用都传入确切的准备和持有权。将继续入口改为要求这组配对，统一消息和持有者检查后消费；保留独立的已持久化输入读取者，避免为错误调用调起新的准备动作。
+
+- 修后正式运行器第 16 轮 R16-6 两项 10 断言：错正文、错准备和错写入权得到各自错误，正确执行者取到原件，第二次消费报告已使用，数据库唯一消息与接纳值一致。agent-runner-fresh-session-authority 3 项 59 断言、orchestrator-root-input-runtime 1 项 18 断言、第 8 轮 R8- 6 项 34 断言、session/inbox-activity 筛 retries the original input 和 owner change during preparation 为 4 项 23 断言、task-root-message-delivery-fence 筛 prepared inputs for two Projects 为 1 项 2 断言、server/session-command-idempotency 筛 hook isolates 和 hook keeps 为 6 项 26 断言。共 23 项 172 断言。七文件类型、文档、架构、路由、租约和范围差异通过。生产净减 3 行。
