@@ -1330,15 +1330,14 @@ export namespace SessionCompaction {
 
   async function selectCompactionInput(input: {
     messages: Message.WithParts[]
+    anchorIndex: number
     config: Config.Info
     model: Provider.Model
     overflow: boolean
     signal?: AbortSignal
   }): Promise<SelectedCompactionInput> {
-    const firstUserIdx = compactionAnchorIndex(input.messages)
-    if (firstUserIdx < 0) return { head: [] }
-    const anchor_id = input.messages[firstUserIdx].info.id
-    const headStart = firstUserIdx + 1
+    const anchor_id = input.messages[input.anchorIndex]!.info.id
+    const headStart = input.anchorIndex + 1
     let remaining = input.config.compaction?.tail_turns ?? ContextBudget.DEFAULT_TAIL_TURNS
     let tail = input.messages.length
     if (!input.overflow && remaining > 0) {
@@ -1415,40 +1414,13 @@ export namespace SessionCompaction {
     }
     const userMessage = parent.info as Message.User
     const completedSummary = completedCompactionForSource(history, input.parentID)
-    const compactionPart = completedSummary?.parts.find(
-      (part): part is Message.CompactionPart => part.type === "compaction",
-    )
-    const config = await EffectiveConfig.effective({ sessionID: input.sessionID })
-    const agent = await HelperAgentRegistry.get("compaction", { config })
-    const runtimeAgent = sessionRuntimeFromNativeAgent(agent)
-    const model = input.model
-      ? await Provider.getModel(input.model.providerID, input.model.modelID, { config })
-      : await resolveAgentModel(agent.name, { sessionID: input.sessionID })
-    const continuationModel = await Provider.getModel(userMessage.model.providerID, userMessage.model.modelID, {
-      config,
-    })
     const end = compactionSourceEnd(history, input.parentID)
     const replaceableHistory = end === history.length ? history : history.slice(0, end)
-    const selected =
-      repeatedCompactionInput(replaceableHistory, input.parentID) ??
-      (await selectCompactionInput({
-        messages: replaceableHistory,
-        config,
-        model: continuationModel,
-        overflow: input.overflow === true,
-        signal: abort,
-      }))
-    // An empty selection can settle the control before projection checks the signal.
-    abort.throwIfAborted()
-    // Queued inputs have not yet been delivered to the answering model.
-    // Preserve the whole batch, including on overflow and repeated folds.
-    const pending = selected.head.findIndex(Message.isPendingInput)
-    if (pending >= 0) {
-      selected.tail_start_id = selected.head[pending]!.info.id
-      selected.head.length = pending
-    }
-    if (end < history.length && selected.head.length > 0) selected.tail_start_id ??= history[end]!.info.id
-    if (selected.head.length === 0) {
+    const repeated = repeatedCompactionInput(replaceableHistory, input.parentID)
+    const anchorIndex = compactionAnchorIndex(replaceableHistory)
+    // Tail pricing always leaves the first post-anchor row. A queued input
+    // there protects the entire remaining batch, even on overflow.
+    if (!repeated && (anchorIndex < 0 || Message.isPendingInput(replaceableHistory[anchorIndex + 1]!))) {
       if (completedSummary) {
         return {
           status: "completed",
@@ -1466,6 +1438,37 @@ export namespace SessionCompaction {
       error.name = "SessionCompactionMaterialUnavailableError"
       return { status: "failed", error } satisfies ProcessFailure
     }
+
+    const compactionPart = completedSummary?.parts.find(
+      (part): part is Message.CompactionPart => part.type === "compaction",
+    )
+    const config = await EffectiveConfig.effective({ sessionID: input.sessionID })
+    const agent = await HelperAgentRegistry.get("compaction", { config })
+    const runtimeAgent = sessionRuntimeFromNativeAgent(agent)
+    const model = input.model
+      ? await Provider.getModel(input.model.providerID, input.model.modelID, { config })
+      : await resolveAgentModel(agent.name, { sessionID: input.sessionID })
+    const continuationModel = await Provider.getModel(userMessage.model.providerID, userMessage.model.modelID, {
+      config,
+    })
+    abort.throwIfAborted()
+    const selected = repeated ?? await selectCompactionInput({
+      messages: replaceableHistory,
+      anchorIndex,
+      config,
+      model: continuationModel,
+      overflow: input.overflow === true,
+      signal: abort,
+    })
+    abort.throwIfAborted()
+    // Queued inputs have not yet been delivered to the answering model.
+    // Preserve the whole batch, including on overflow and repeated folds.
+    const pending = selected.head.findIndex(Message.isPendingInput)
+    if (pending >= 0) {
+      selected.tail_start_id = selected.head[pending]!.info.id
+      selected.head.length = pending
+    }
+    if (end < history.length) selected.tail_start_id ??= history[end]!.info.id
     const dispatchAnchorMessage = selected.anchor_id
       ? history.find((msg) => msg.info.id === selected.anchor_id)
       : undefined

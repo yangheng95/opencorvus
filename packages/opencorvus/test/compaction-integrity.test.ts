@@ -5,6 +5,7 @@ import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
+import { compactionAnchorIndex } from "@/runtime/turn-budget"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
 import { ContextBudget } from "@/session/context-budget"
@@ -77,6 +78,35 @@ describe("compaction request and continuation contracts", () => {
       }
     }, 90_000,
   )
+
+  test("the first compaction settles empty material before a retired model matters", async () => {
+    await using project = await memoryProject()
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, target, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Retired model" })
+        const source = await user(sessionID, "Check the invoice.")
+        const model = { ...target, modelID: "retired-checkpoint" }
+        const input = { sessionID, parentID: source.id, auto: false, model }
+        const control = await SessionCompaction.create({ sessionID, source, auto: false, model })
+        await expect(SessionLoop.TestHooks.executeCompactionControl({
+          sessionID, control, run: leaseSignal =>
+            SessionCompaction.process({ ...input, leaseSignal, abort: AbortSignal.timeout(20_000) }),
+        })).rejects.toMatchObject({ name: "SessionCompactionMaterialUnavailableError" })
+        await Database.awaitEffectIdle(30_000)
+        Database.close()
+        expect(SessionControl.get(control.id)).toMatchObject({
+          status: "failed", payload: { error: expect.stringContaining("SessionCompactionMaterialUnavailableError") },
+        })
+        await assistant(sessionID, source.id, "I checked the invoice.")
+        await expect(SessionCompaction.process({ ...input, abort: AbortSignal.timeout(20_000) }))
+          .rejects.toBeInstanceOf(Provider.ModelNotFoundError)
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 60_000)
 
   test("a port, its lazy streams and compaction controls use the active project on each invocation", async () => {
     await using home = await memoryProject("compact-home")
@@ -163,6 +193,7 @@ describe("compaction request and continuation contracts", () => {
               const messages = await Session.messages({ sessionID: session.id })
               const selected = await SessionCompaction.TestHooks.selectCompactionInput({
                 messages,
+                anchorIndex: compactionAnchorIndex(messages),
                 config: Config.Info.parse({
                   compaction: preserve === undefined ? {} : { preserve_recent_tokens: preserve },
                 }),
