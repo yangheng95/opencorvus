@@ -2409,3 +2409,15 @@
 - 第 191 轮复审补充。首次类型检查中，新的取消快照标题须改读 snapshot.title，重开状态查询有可能返回 undefined，按实际断言收窄。R9 同一文件另暴露原有的子会话数组推断为 never[]、Todo 工具上下文缺 executionSurface。读过 Session.fork、FileTime.prepareFork、Tool.Context、TodoTool 与 consolidated-tools 用例，只给该文件的子会话列表声明 Session.Info[]，按已有 todo 工具创建运行面并重跑 FileTime、Todo 与 R9-3，无生产兼容。
 
 - 第 191 轮复核。取消时用运行时同一次决定返回状态和快照，删除上层重复读取。单次协议取消只解码最终正文一次，已结束回执与原快照一致；对端活跃仍抛 BusyError，旧结果、重开后的限制、标题、工作树与迟到结算保持一致。runtime/subagent-runtime 4 项 45 断言，R3-6 一项 8 断言，R9 文件与上下文修正后 3 项 18 断言，delegate-agent-isolation-and-lifecycle 6 项 92 断言，session-diff-stream 对端完成和续跑 2 项 27 断言，共 16 项 190 断言。六文件类型、文档、架构、路由、租约与差异通过，生产净减 5 行。并行先推 6288b2b3d，拉取合并后确认第 188 轮在上游。
+
+## 第 192 轮　工作树提交只修改自己负责的委派字段
+
+### Recall
+
+- 延续总 Recall 和 d437d3c47。读过 02-data、03-control 工作树基线、应用冲突、只读收紧及通知归属，12 月 14 日文件锁、12 月 15 日工作树与迟到结果、上面两轮。全仓检索 mergeMetadata、mergeMetadataInTransaction、MetadataPatchInput、Session.setPermission、AgentProfileRegistry、worktreeBaselineDigests、worktreeParentBaselineDigests、worktreeState、applyManagedSubagent、discardManagedSubagent、FileTime.withLocks、settledRun；核对控制入口、委派工具、工作树、父子写入、使命接收与回执及相应用例。未委托。
+- 应用前读取 delegation，准备变更、排队等待文件锁、核对并写入后，再把最初读到的整个对象传给只合并顶层的 Session.mergeMetadata。实际文件内容已复核，等待中的后续委派更新仍可能被整项替换，角色与已存权限失配。清理式应用、保留式应用和丢弃三处同源。Session.setPermission 只读收紧已在同一事务核验最新父子关系。任务和使命归属、运行中拒绝应用、终态收敛、并发与重开、跨项目、重复应用和旧通知仍须沿用原事实。
+- 借现有隔离工作树验收的目标文件锁，让申请真正入队，再通过正式权限更新收紧委派。重开对照文件、权限、角色、委派和更新后的工作树检查。若复现，复用 Session 原事务的当前行生成委派局部变更，避免二次完整读取，保留静态补丁顶层语义、配置、事件、基线和已完成状态。只改数据库写回，不另建协调器或改变工作树生命周期、文件内容策略、授权、存储结构、外部模型或发布。
+
+- WnqL75 阻塞在真实文件锁后，正式 setPermission 先返回 delegated-read-only 和 readOnly。应用成功，父文件为 Child draft，关闭重开后独立 permission 列仍等于已授权规则，delegation 却丢失角色及只读标记。决定在已有事务读取的行上计算内部补丁，三处只合入工作树字段；父子基线均从提交时的行取原值，其他静态补丁不改变语义。
+
+- 第 192 轮复核。应用排队时收紧委派，关闭重开后文件为提交值、工作树检查已同步，权限列和只读角色一致。session/subagent-worktree 的竞争、取消、混合冲突、重命名与保留式更新 7 项 57 断言，delegate-agent-isolation-and-lifecycle 的并发续跑、重开、清理与丢弃 6 项 80 断言。共用事务的使命草稿 HTTP 编辑 1 项 29 断言，调用方回执 2 项 13 断言。共 16 项 179 断言。五文件类型、文档、架构、路由、租约与差异通过。生产净减 4 行。

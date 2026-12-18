@@ -1,7 +1,9 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { AgentProfileRegistry } from "@/agent/profile"
 import { FileTime } from "@/file/time"
+import { Database } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { PermissionAuthority } from "@/permission/authority"
 import { permissionDescriptor } from "@/permission/invocation"
@@ -503,7 +505,7 @@ test("a retained worktree publishes a middle-byte edit with the same file size a
   } })
 }, 120_000)
 
-test.each(["conflict", "cancel", "child revision"])("queued apply preserves both drafts on %s before lock handoff", async (scenario) => {
+test.each(["conflict", "cancel", "child revision", "delegation update"])("queued apply reconciles %s at lock handoff", async (scenario) => {
   await using project = await memoryProject("worktree-apply-lock")
   await Instance.provide({ directory: project.path, fn: async () => {
     const file = "draft.txt"
@@ -544,12 +546,32 @@ test.each(["conflict", "cancel", "child revision"])("queued apply preserves both
         } else if (scenario === "child revision") {
           await fs.writeFile(source, "Revised after deletion")
           await fs.writeFile(path.join(wt.worktreeDir, "notes.txt"), "New notes")
+        } else if (scenario === "delegation update") {
+          const profile = AgentProfileRegistry.resolveDelegatedProfile({ readOnly: true })
+          const current = await Session.setPermission({
+            sessionID: owner.sessionID, permission: AgentProfileRegistry.mergeDelegatedPermissions(profile),
+            delegation: { parentID: owner.parentSessionID, readOnly: true, profileID: profile.id },
+          })
+          expect(current.metadata?.delegation).toMatchObject({ readOnly: true, profileID: profile.id })
         } else {
           await fs.writeFile(target, "Owner draft")
         }
         return { outcome }
       })
       const receipt = await outcome
+      if (scenario === "delegation update") {
+        expect(receipt).toMatchObject({ kind: "applied", applied_files: [file], worktree_cleaned_up: false })
+        expect(await fs.readFile(target, "utf8")).toBe("Child draft")
+        await Database.awaitEffectIdle(10_000)
+        Database.close()
+        const saved = await Session.get(owner.sessionID)
+        const profile = AgentProfileRegistry.resolveDelegatedProfile({ readOnly: true })
+        expect(saved.permission).toEqual(AgentProfileRegistry.mergeDelegatedPermissions(profile))
+        const delegation = readSessionDelegationMetadata(saved)
+        expect(delegation).toMatchObject({ readOnly: true, profileID: profile.id, worktreeState: "active" })
+        expect(await inspectSubagentWorktree(delegation)).toMatchObject({ state: "active", changed_files: [] })
+        return
+      }
       if (scenario === "child revision") {
         const saved = async () => readSessionDelegationMetadata(await Session.get(owner.sessionID))
         expect({ receipt, state: (await saved()).worktreeState }).toMatchObject({

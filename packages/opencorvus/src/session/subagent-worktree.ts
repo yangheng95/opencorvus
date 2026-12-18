@@ -313,6 +313,22 @@ function worktreeBaseline(delegation: SessionLocalDelegationMetadata): Record<st
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, string> : {}
 }
 
+function parentBaseline(delegation: SessionLocalDelegationMetadata): Record<string, string> {
+  const value = delegation.worktreeParentBaselineDigests
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, string> : worktreeBaseline(delegation)
+}
+
+// File operations can outlive the delegation snapshot, including a change to read-only.
+function updateWorktree(sessionID: string, update: (current: SessionLocalDelegationMetadata) => SessionLocalDelegationMetadata) {
+  Database.immediateTransaction(db => Session.mergeMetadataInTransaction(db, {
+    sessionID,
+    patch: session => {
+      const current = readSessionDelegationMetadata(session)
+      return { delegation: { ...current, ...update(current) } }
+    },
+  }))
+}
+
 async function worktreePaths(cwd: string, baseHead: string, selected?: string[]) {
   // Full scans exclude shared dependencies. A conflict check must also see
   // ignored files that now occupy one of the exact destinations.
@@ -748,16 +764,10 @@ export async function discardManagedSubagent(input: {
   if (worktreeDir && fsSync.existsSync(worktreeDir)) {
     await removeSubagentWorktree(baseWorktree, worktreeDir)
   }
-  await Session.mergeMetadata({
-    sessionID: child.id,
-    patch: {
-      delegation: {
-        ...delegation,
-        worktreeState: "discarded" satisfies SubagentWorktreeState,
-        discardedAt: Date.now(),
-      },
-    },
-  })
+  updateWorktree(child.id, () => ({
+    worktreeState: "discarded" satisfies SubagentWorktreeState,
+    discardedAt: Date.now(),
+  }))
   consumeActionResult(snapshot)
   return {
     kind: "discarded",
@@ -826,12 +836,7 @@ export async function applyManagedSubagent(input: {
   }
 
   const baselineDigests = worktreeBaseline(delegation)
-  const parentBaselineDigests =
-    delegation.worktreeParentBaselineDigests &&
-    typeof delegation.worktreeParentBaselineDigests === "object" &&
-    !Array.isArray(delegation.worktreeParentBaselineDigests)
-      ? (delegation.worktreeParentBaselineDigests as Record<string, string>)
-      : baselineDigests
+  const parentBaselineDigests = parentBaseline(delegation)
 
   const changes = await worktreeChanges(worktreeDir, baseHead, baselineDigests)
   const ops = changes.map(({ path: relPath, digest: worktreeDigest }) => {
@@ -980,27 +985,15 @@ export async function applyManagedSubagent(input: {
   const shouldCleanup = input.cleanup !== false
   if (shouldCleanup) {
     await removeSubagentWorktree(baseWorktree, worktreeDir)
-    await Session.mergeMetadata({
-      sessionID: child.id,
-      patch: {
-        delegation: {
-          ...delegation,
-          worktreeState: "applied" satisfies SubagentWorktreeState,
-          appliedAt: Date.now(),
-        },
-      },
-    })
+    updateWorktree(child.id, () => ({
+      worktreeState: "applied" satisfies SubagentWorktreeState,
+      appliedAt: Date.now(),
+    }))
   } else if (ops.length) {
-    await Session.mergeMetadata({
-      sessionID: child.id,
-      patch: {
-        delegation: {
-          ...delegation,
-          worktreeBaselineDigests: { ...baselineDigests, ...applied },
-          worktreeParentBaselineDigests: { ...parentBaselineDigests, ...applied },
-        },
-      },
-    })
+    updateWorktree(child.id, current => ({
+      worktreeBaselineDigests: { ...worktreeBaseline(current), ...applied },
+      worktreeParentBaselineDigests: { ...parentBaseline(current), ...applied },
+    }))
   }
 
   if (run) consumeActionResult(run)
