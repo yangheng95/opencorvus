@@ -49,6 +49,7 @@ import { artifactPackageRevision } from "@/session/runtime-contract"
 import {
   withTaskArtifactSnapshotCatalog,
   readTaskArtifactRef,
+  verifyTaskArtifactRefs,
   readTaskArtifactSnapshotManifest,
   taskArtifactSnapshotResourceRefs,
   type TaskArtifactReadAuthority,
@@ -2238,13 +2239,13 @@ export async function publishExpertArtifact(input: {
     if (index > 0 && compareResource(resources[index - 1]!, resource) === 0) {
       throw new Error(`engineArtifacts.publish resource ${resource.tree}/${resource.path} is duplicated`)
     }
-    await readTaskArtifactRef({
-      projectID: input.scope.projectID,
-      projectDirectory: input.scope.projectDirectory,
-      taskID: input.scope.taskID,
-      ref: resource,
-    })
   }
+  await verifyTaskArtifactRefs({
+    projectID: input.scope.projectID,
+    projectDirectory: input.scope.projectDirectory,
+    taskID: input.scope.taskID,
+    refs: resources,
+  })
   const packageRevision = artifactPackageRevision(input.scope.owner.packageRevision)
   const envelope = EngineArtifactEnvelopeSchema.parse({
     artifact_type: artifact.artifact_type,

@@ -1,4 +1,5 @@
 import { EngineArtifactEnvelopeSchema } from "@opencorvus-ai/plugin/artifact-catalog"
+import type { TaskArtifactRef } from "@opencorvus-ai/plugin/task-artifact"
 import { createHash } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -10,7 +11,10 @@ import {
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { and, Database, eq, gt, sql } from "@/storage/db"
-import { discardEngineArtifactResources, listTaskArtifactSnapshots, readTaskArtifactRef } from "@/task-artifact/store"
+import {
+  discardEngineArtifactResources,
+  verifyTaskArtifactRefsWithSnapshotCatalog,
+} from "@/task-artifact/store"
 import { Filesystem } from "@/util/filesystem"
 
 function missing(error: unknown): boolean {
@@ -168,7 +172,7 @@ export async function removeUnreferencedTaskArtifactRoots(input: {
       string,
       {
         artifactID: string
-        resource: Parameters<typeof readTaskArtifactRef>[0]["ref"]
+        resource: TaskArtifactRef
       }
     >()
     for (const row of envelopeRows) {
@@ -207,17 +211,18 @@ export async function removeUnreferencedTaskArtifactRoots(input: {
         })
       }
     }
-    for (const { artifactID, resource } of referencedResources.values()) {
-      try {
-        await readTaskArtifactRef({ ...authority, ref: resource })
-      } catch (cause) {
-        throw new Error(
-          `TaskArtifact recovery found an invalid resource reference in Engine Artifact ${artifactID}: ${resource.tree}/${resource.path}`,
-          { cause },
-        )
-      }
+    const { records, firstFailure } = await verifyTaskArtifactRefsWithSnapshotCatalog(
+      authority,
+      [...referencedResources.values()],
+      (entry) => entry.resource,
+    )
+    if (firstFailure) {
+      const { artifactID, resource } = firstFailure.item
+      throw new Error(
+        `TaskArtifact recovery found an invalid resource reference in Engine Artifact ${artifactID}: ${resource.tree}/${resource.path}`,
+        { cause: firstFailure.error },
+      )
     }
-    const records = await listTaskArtifactSnapshots(authority)
     const committedSnapshotIDs = new Set(records.map((record) => record.identity.snapshot_id))
     for (const [snapshotID] of referencedSnapshots) {
       if (!committedSnapshotIDs.has(snapshotID)) {

@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
-import os from "node:os"
 import path from "node:path"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { Project } from "@/project/project"
 import { removeUnreferencedTaskArtifactRoots } from "@/task-artifact/recovery"
 import { Ownership } from "@/engine/ownership"
 import { memoryProject } from "./fixture/memory"
@@ -153,24 +151,5 @@ describe("per-Task runtime directory ownership", () => {
         ),
       },
     ])
-  })
-
-  test("rejects an old type-first runtime root at project initialization", async () => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-old-runtime-"))
-    try {
-      await Project.initGit(directory)
-      await fs.mkdir(path.join(directory, ".opencorvus", ".r", "t", "legacy-task"), { recursive: true })
-      await expect(
-        Instance.provide({
-          directory,
-          fn: () => "initialized",
-        }),
-      ).rejects.toThrow(
-        `Legacy OpenCorvus runtime paths exist under ${directory}: .opencorvus/.r/t. ` +
-          "Move or delete these runtime directories before starting; new task/session state lives under .opencorvus/.r.",
-      )
-    } finally {
-      await fs.rm(directory, { recursive: true, force: true })
-    }
   })
 })

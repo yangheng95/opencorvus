@@ -13,8 +13,8 @@ import { MessageTable } from "@/session/session.sql"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { Database, and, eq, sql } from "@/storage/db"
 import {
-  readTaskArtifactRef,
   readTaskArtifactSnapshotManifest,
+  verifyTaskArtifactRef,
 } from "@/task-artifact/store"
 import { EngineArtifactTable, EngineGoalTable, EngineTaskTable } from "./engine.sql"
 import { taskIDForSession } from "./task-session-lineage"
@@ -66,7 +66,7 @@ async function assertTaskEvidenceLocator(input: {
         locator.ref.snapshot.task_id,
         locator.ref.snapshot.project_id,
       )
-      await readTaskArtifactRef({ ...authority, ref: locator.ref })
+      await verifyTaskArtifactRef({ ...authority, ref: locator.ref })
       return
     }
     case "session": {

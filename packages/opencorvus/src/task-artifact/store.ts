@@ -642,6 +642,69 @@ async function readRegularFile(file: string, context: string): Promise<Uint8Arra
   return bytes
 }
 
+const STREAM_DIGEST_CHUNK_BYTES = 1024 * 1024
+const BATCH_VERIFY_CONCURRENCY = 16
+
+async function verifyRegularFileDigest(
+  file: string,
+  expectedBytes: number,
+  expectedSHA256: string,
+  context: string,
+  scratch: Buffer = Buffer.allocUnsafe(STREAM_DIGEST_CHUNK_BYTES),
+): Promise<void> {
+  const lexical = await fs.lstat(file, { bigint: true })
+  if (!lexical.isFile() || lexical.isSymbolicLink()) throw new Error(`${context}: only regular files are allowed`)
+  if (lexical.nlink !== 1n) throw new Error(`${context}: hard links are not allowed`)
+  const handle = await fs.open(file, "r")
+  let totalBytes = 0
+  let digest = ""
+  let primaryFailure: unknown
+  try {
+    const before = await handle.stat({ bigint: true })
+    if (!before.isFile() || before.nlink !== 1n || !sameFileIdentity(lexical, before)) {
+      throw new Error(`${context}: opened file identity does not match its path`)
+    }
+    const hash = createHash("sha256")
+    for (;;) {
+      const { bytesRead } = await handle.read(scratch, 0, scratch.length, totalBytes)
+      if (bytesRead === 0) break
+      hash.update(bytesRead === scratch.length ? scratch : scratch.subarray(0, bytesRead))
+      totalBytes += bytesRead
+    }
+    digest = hash.digest("hex")
+    const [after, lexicalAfter] = await Promise.all([handle.stat({ bigint: true }), fs.lstat(file, { bigint: true })])
+    if (
+      !after.isFile() ||
+      after.nlink !== 1n ||
+      !lexicalAfter.isFile() ||
+      lexicalAfter.isSymbolicLink() ||
+      lexicalAfter.nlink !== 1n ||
+      !sameFileIdentity(before, after) ||
+      !sameFileIdentity(after, lexicalAfter) ||
+      before.size !== after.size ||
+      BigInt(totalBytes) !== after.size
+    ) {
+      throw new Error(`${context}: file changed while it was read`)
+    }
+  } catch (cause) {
+    primaryFailure = cause
+  }
+  let closeFailure: unknown
+  try {
+    await handle.close()
+  } catch (cause) {
+    closeFailure = cause
+  }
+  if (primaryFailure && closeFailure) {
+    throw new AggregateError([primaryFailure, closeFailure], `${context}: read and descriptor cleanup both failed`)
+  }
+  if (primaryFailure) throw primaryFailure
+  if (closeFailure) throw closeFailure
+  if (totalBytes !== expectedBytes || digest !== expectedSHA256) {
+    throw new Error("TaskArtifactStore: artifact bytes do not match ref")
+  }
+}
+
 async function assertProjectFileAncestors(input: {
   projectDirectory: string
   sourceRelativePath: string
@@ -1269,6 +1332,197 @@ export async function readTaskArtifactRef(input: TaskArtifactReadAuthority & { r
   const lock = await Lock.read(catalogLockKey(input))
   try {
     return await readVerifiedTaskArtifactRef(input, input.ref, () => assertTaskArtifactReadAuthority(input))
+  } finally {
+    lock[Symbol.dispose]()
+  }
+}
+
+async function verifySingleTaskArtifactRefUnlocked(
+  scope: TaskArtifactReadAuthority,
+  refInput: TaskArtifactRef,
+  validateScope: () => void,
+): Promise<void> {
+  const ref = TaskArtifactRefSchema.parse(refInput)
+  const before = await verifyCommittedSnapshotManifest(scope, ref.snapshot, validateScope)
+  assertArtifactRef(before.manifest, ref)
+  const parentDirectories = await verifiedArtifactParentDirectories(before.root, ref.tree, ref.path)
+  await verifyRegularFileDigest(
+    path.join(before.root, ref.tree, ...ref.path.split("/")),
+    ref.bytes,
+    ref.sha256,
+    "TaskArtifactStore artifact",
+  )
+  await revalidateArtifactParentDirectories(parentDirectories)
+  const after = await verifyCommittedSnapshotManifest(scope, ref.snapshot, validateScope)
+  assertArtifactRef(after.manifest, ref)
+}
+
+export async function verifyTaskArtifactRef(input: TaskArtifactReadAuthority & { ref: TaskArtifactRef }): Promise<void> {
+  const lock = await Lock.read(catalogLockKey(input))
+  try {
+    await verifySingleTaskArtifactRefUnlocked(input, input.ref, () => assertTaskArtifactReadAuthority(input))
+  } finally {
+    lock[Symbol.dispose]()
+  }
+}
+
+async function verifyTaskArtifactRefsBatchUnlocked<T>(
+  scope: TaskArtifactReadAuthority,
+  items: readonly T[],
+  selectRef: (item: T) => TaskArtifactRef,
+  validateScope: () => void,
+): Promise<{
+  records: readonly TaskArtifactSnapshotRecord[]
+  firstFailure: { item: T; error: unknown } | null
+}> {
+  const parsedRefs: TaskArtifactRef[] = []
+  for (const item of items) {
+    try {
+      parsedRefs.push(TaskArtifactRefSchema.parse(selectRef(item)))
+    } catch (error) {
+      return { records: Object.freeze([]), firstFailure: { item, error } }
+    }
+  }
+  const records = await listCommittedSnapshotRecordsUnlocked(scope, validateScope)
+  if (items.length === 0) {
+    return { records, firstFailure: null }
+  }
+  const recordByID = new Map(records.map((record) => [record.identity.snapshot_id, record]))
+  const uniqueSnapshots = new Map<
+    string,
+    { identity: TaskArtifactSnapshotIdentity; root: string; firstIndex: number }
+  >()
+  for (const [index, ref] of parsedRefs.entries()) {
+    const item = items[index]!
+    try {
+      if (ref.snapshot.project_id !== scope.projectID || ref.snapshot.task_id !== scope.taskID) {
+        throw new Error("TaskArtifactStore: snapshot identity is outside the current Task")
+      }
+      const record = recordByID.get(ref.snapshot.snapshot_id)
+      if (!record) {
+        await verifyCommittedSnapshotManifest(scope, ref.snapshot, validateScope)
+        throw new Error(`TaskArtifactStore: missing committed snapshot ${ref.snapshot.snapshot_id}`)
+      }
+      if (record.identity.manifest_sha256 !== ref.snapshot.manifest_sha256) {
+        throw new Error("TaskArtifactStore: manifest digest mismatch")
+      }
+      assertArtifactRef(record.manifest, ref)
+      if (!uniqueSnapshots.has(ref.snapshot.snapshot_id)) {
+        uniqueSnapshots.set(ref.snapshot.snapshot_id, {
+          identity: ref.snapshot,
+          root: ProjectRuntimePaths.taskArtifactSnapshotRoot(
+            scope.projectDirectory,
+            scope.taskID,
+            ref.snapshot.snapshot_id,
+          ),
+          firstIndex: index,
+        })
+      }
+    } catch (error) {
+      return { records, firstFailure: { item, error } }
+    }
+  }
+
+  const failures = new Array<unknown>(items.length)
+  let earliestFailureIndex = items.length
+  let cursor = 0
+  const workerCount = Math.min(BATCH_VERIFY_CONCURRENCY, items.length)
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      const scratch = Buffer.allocUnsafe(STREAM_DIGEST_CHUNK_BYTES)
+      for (;;) {
+        const index = cursor++
+        if (index >= items.length || index >= earliestFailureIndex) return
+        const ref = parsedRefs[index]!
+        const root = uniqueSnapshots.get(ref.snapshot.snapshot_id)!.root
+        try {
+          const parentDirectories = await verifiedArtifactParentDirectories(root, ref.tree, ref.path)
+          await verifyRegularFileDigest(
+            path.join(root, ref.tree, ...ref.path.split("/")),
+            ref.bytes,
+            ref.sha256,
+            "TaskArtifactStore artifact",
+            scratch,
+          )
+          await revalidateArtifactParentDirectories(parentDirectories)
+        } catch (error) {
+          failures[index] = error
+          if (index < earliestFailureIndex) earliestFailureIndex = index
+        }
+      }
+    }),
+  )
+  if (earliestFailureIndex < items.length) {
+    return {
+      records,
+      firstFailure: { item: items[earliestFailureIndex]!, error: failures[earliestFailureIndex] },
+    }
+  }
+
+  const afterBySnapshotID = new Map<string, TaskArtifactSnapshotManifest>()
+  await Promise.all(
+    [...uniqueSnapshots.values()].map(async ({ identity, firstIndex }) => {
+      try {
+        const after = await verifyCommittedSnapshotManifest(scope, identity, validateScope)
+        afterBySnapshotID.set(identity.snapshot_id, after.manifest)
+      } catch (error) {
+        if (failures[firstIndex] === undefined) failures[firstIndex] = error
+        if (firstIndex < earliestFailureIndex) earliestFailureIndex = firstIndex
+      }
+    }),
+  )
+  if (earliestFailureIndex < items.length) {
+    return {
+      records,
+      firstFailure: { item: items[earliestFailureIndex]!, error: failures[earliestFailureIndex] },
+    }
+  }
+  for (const [index, ref] of parsedRefs.entries()) {
+    try {
+      assertArtifactRef(afterBySnapshotID.get(ref.snapshot.snapshot_id)!, ref)
+    } catch (error) {
+      return { records, firstFailure: { item: items[index]!, error } }
+    }
+  }
+  validateScope()
+  return { records, firstFailure: null }
+}
+
+export async function verifyTaskArtifactRefs(
+  input: TaskArtifactReadAuthority & { refs: readonly TaskArtifactRef[] },
+): Promise<void> {
+  if (input.refs.length === 0) return
+  if (input.refs.length === 1) {
+    await verifyTaskArtifactRef({ ...input, ref: input.refs[0]! })
+    return
+  }
+  const lock = await Lock.read(catalogLockKey(input))
+  try {
+    const result = await verifyTaskArtifactRefsBatchUnlocked(
+      input,
+      input.refs,
+      (ref) => ref,
+      () => assertTaskArtifactReadAuthority(input),
+    )
+    if (result.firstFailure) throw result.firstFailure.error
+  } finally {
+    lock[Symbol.dispose]()
+  }
+}
+
+export async function verifyTaskArtifactRefsWithSnapshotCatalog<T>(
+  scope: TaskArtifactReadAuthority,
+  items: readonly T[],
+  selectRef: (item: T) => TaskArtifactRef,
+): Promise<{
+  records: readonly TaskArtifactSnapshotRecord[]
+  firstFailure: { item: T; error: unknown } | null
+}> {
+  const lock = await Lock.read(catalogLockKey(scope))
+  try {
+    return await verifyTaskArtifactRefsBatchUnlocked(scope, items, selectRef, () =>
+      assertTaskArtifactReadAuthority(scope),
+    )
   } finally {
     lock[Symbol.dispose]()
   }
