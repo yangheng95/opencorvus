@@ -1875,3 +1875,13 @@
 
 - 8SnBIp 原报告把模型、提供方、角色三次切换和空计量后的预热全部判为缓存停滞，状态 cold。修后 1500 个未缓存输入单位仅有预热，报告 insufficient_data。增加同身份的 600 后正确计算唯一连续比较与停滞，总计 2100，状态 cold。复用上一条已报告的模型和请求用量，只保留参与比较的角色，生产净减 9 行。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/session/p2-harness-telemetry.test.ts test/session/context-composition-diagnostics.test.ts test/harness-round4-parity.test.ts test/harness-round6-runscript-edit-lsp-truncate-budget-diag-lru.test.ts test/harness-round2-capabilities.test.ts -t "cache stalls require|completion without a finish|cache attribution follows|partitions system|single-request last step|calibrates active context|KV prefix cache structure|R6-6|SessionContextDiagnostics" 通过 10 项 120 断言。覆盖同模型高命中、重开、跨角色、压缩、最近请求和事件分组。两文件类型、文档、架构、路由、租约与差异通过。复审发现任务根一条助手消息可以保留多份分步用量，下一轮核对实际连续比较数。
+
+## 第一百八十三轮 Recall 与计划，2026-12-18 同一助手消息内的缓存连续性
+
+- 续用户目标和 22cedf72d。读 06-provider、12 月 16 日上下文诊断、turn-budget、task-root-turn-adapter、主循环、processor、context-diagnostics、持久消息与三种相关回归。全仓查 step-finish、lastRequestTokenUsage、retainAssistantForNextProviderStep、retainAssistantOnToolContinuation、缓存比较与总账。无委托。
+- 一个任务根激活可经历多次请求，处理器把账单累计在同一条助手消息上，每次实际用量写入有序的 step-finish。最近窗口应只看最后一次，连续性比较却也只看了最后一次。相同请求序列如果分成多条回复会得到不同诊断。旧用例只验证最后请求或账单。现有任务根三项 7 断言已通过。
+- 用现有受控流式输入驱动正式处理器，重开后对照两步请求、总量和诊断，再以独立高命中与压缩窗口回归。若复现，统计时按分片顺序逐项测量，只在没有分步事实时才按单请求消息计量。消息合计仅用于账单汇总。保留上一轮身份和缺测隔离，最后一次请求、上下文预算、摘要、模型协议与任务调度均不变。仅改诊断，不改持久化、界面或发布。
+- axWPiU 原两个任务根回归均已完成并持久化两份 step-finish，重开后一次也未比较。同步查出该测试已有 9 个类型错误，直接把异步生成器当 SDK（Software Development Kit，软件开发工具包）的流对象，用户与助手均未收窄类型，还在读取用户可能没有的完成时间。检查 prepared-stream、mock-prepared-stream、LLM.StreamResult、第 1 支柱测试、运行时身份及提供方工具库。用仓库同类可读流、消息解析和角色执行快照合并两处重复装配，不改驱动与持久证据，不以本地输入替代远程模型实测。
+
+- 任务根处理器由本地受控流驱动，同一条回复内 2、3 的持久输入用量现在报告一次增长无命中，合计 5，最后一次 3。另一次 1、1 报告一次连续比较、零停滞。用量累计和实际分片均匹配。合并装配后类型复查又暴露直接读取未完成结果的 output，删除逐字段模拟的期望对象，直接检查持久的完成状态和正文，测试净减 91 行。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/session/task-root-multistep-assistant.test.ts test/session/p2-harness-telemetry.test.ts test/session/context-composition-diagnostics.test.ts test/harness-convergence-intuitiveness-overhaul.test.ts test/harness-round6-runscript-edit-lsp-truncate-budget-diag-lru.test.ts -t "one activation|a durable Task-root|single-request last step|cache stalls require|cache attribution follows|Pillar 1:|R6-6|calibrates active context|projects repeat-call advisory" 通过 10 项 62 断言，含正式处理器、受控流式端点、摘要边界和跨模型。简化断言后 --timeout 90000 test/session/task-root-multistep-assistant.test.ts 3 项 10 断言。两文件类型、文档、架构、路由、租约与差异通过。后续查上一步结束后新步刚开始时的窗口计量。

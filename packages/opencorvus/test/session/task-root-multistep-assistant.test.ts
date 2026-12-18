@@ -1,7 +1,11 @@
-import { afterEach, expect, spyOn, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
+import { convertAsyncIteratorToReadableStream } from "@ai-sdk/provider-utils"
+import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
-import { LLM } from "@/session/llm"
+import { SessionContextDiagnostics } from "@/session/context-diagnostics"
+import { Database } from "@/storage/db"
+import type { LLM } from "@/session/llm"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
@@ -37,101 +41,68 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
+async function activation(kind: "assistant" | "orchestrator", title: string) {
+  const session = await Session.create({ kind, title })
+  const user = Message.User.parse(await Session.updateMessage({
+    id: Identifier.ascending("message"), sessionID: session.id,
+    role: "user", author: "orchestrator", agent: "orchestrator",
+    model: { providerID: model.providerID, modelID: model.id }, time: { created: Date.now() },
+  }))
+  const assistant = Message.Assistant.parse(await Session.updateMessage({
+    id: Identifier.ascending("message"), parentID: user.id, sessionID: session.id,
+    role: "assistant", author: "orchestrator", agent: "orchestrator",
+    path: { cwd: Instance.directory, root: Instance.worktree }, cost: 0,
+    tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    modelID: model.id, providerID: model.providerID, time: { created: Date.now() },
+  }))
+  const abort = new AbortController().signal
+  const agent = sessionRuntimeFromNativeAgent({ permission: [], options: {} })
+  function process(message: Message.Assistant, retainAssistantForNextProviderStep?: () => Promise<boolean>) {
+    return SessionProcessor.create({
+      assistantMessage: message, sessionID: session.id, model, abort,
+      retainAssistantOnToolContinuation: true, retainAssistantForNextProviderStep,
+    }).process({
+      user, agentID: "orchestrator", agent, abort, sessionID: session.id,
+      system: [], messages: [], tools: {}, model,
+    })
+  }
+  return { session, assistant, process }
+}
+
+function streamedStep(
+  content: string | { toolCallId: string; toolName: string; input: Record<string, unknown> },
+  inputTokens: number,
+  outputTokens: number,
+) {
+  const usage = { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens }
+  const finishReason = typeof content === "string" ? "stop" : "tool-calls"
+  return {
+    stream: convertAsyncIteratorToReadableStream<{ type: string }>((async function* () {
+      yield { type: "start" }
+      if (typeof content === "string") {
+        yield { type: "text-start", id: "reply" }
+        yield { type: "text-delta", id: "reply", text: content }
+        yield { type: "text-end", id: "reply" }
+      } else {
+        yield { type: "tool-call", ...content }
+        yield { type: "tool-result", ...content, output: { output: "catalog ready", title: "Artifact catalog", metadata: {} } }
+      }
+      yield { type: "finish-step", finishReason, usage }
+      yield { type: "finish", finishReason, totalUsage: usage }
+    })()),
+  } as LLM.StreamResult
+}
+
 test("one activation completes one assistant Turn containing every streamed Provider step", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      const session = await Session.create({ kind: "assistant", title: "Task-root multi-step assistant" })
-      const user = await Session.updateMessage({
-        id: Identifier.ascending("message"),
-        sessionID: session.id,
-        role: "user",
-        author: "orchestrator",
-        time: { created: Date.now() },
-        agent: "orchestrator",
-        model: { providerID: model.providerID, modelID: model.id },
-      })
-      const assistant = await Session.updateMessage({
-        id: Identifier.ascending("message"),
-        parentID: user.id,
-        sessionID: session.id,
-        role: "assistant",
-        author: "orchestrator",
-        agent: "orchestrator",
-        path: { cwd: project.path, root: project.path },
-        cost: 0,
-        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-        modelID: model.id,
-        providerID: model.providerID,
-        time: { created: Date.now() },
-      })
+      const { session, assistant, process } = await activation("assistant", "Task-root multi-step assistant")
       let providerStep = 0
-      const stream = mockPreparedStream(async () => {
-        providerStep += 1
-        if (providerStep === 1) {
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              yield { type: "tool-call", toolCallId: "call_catalog", toolName: "artifact_search", input: {} }
-              yield {
-                type: "tool-result",
-                toolCallId: "call_catalog",
-                toolName: "artifact_search",
-                input: {},
-                output: { output: "catalog ready", title: "Artifact catalog", metadata: {} },
-              }
-              yield {
-                type: "finish-step",
-                finishReason: "tool-calls",
-                usage: { inputTokens: 2, outputTokens: 1, totalTokens: 3 },
-              }
-              yield {
-                type: "finish",
-                finishReason: "tool-calls",
-                totalUsage: { inputTokens: 2, outputTokens: 1, totalTokens: 3 },
-              }
-            })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
-        }
-        return {
-          stream: (async function* () {
-            yield { type: "start" }
-            yield { type: "text-start", id: "final" }
-            yield { type: "text-delta", id: "final", text: "Ready for the scheduling decision." }
-            yield { type: "text-end", id: "final" }
-            yield {
-              type: "finish-step",
-              finishReason: "stop",
-              usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 },
-            }
-            yield {
-              type: "finish",
-              finishReason: "stop",
-              totalUsage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 },
-            }
-          })(),
-        } as Awaited<ReturnType<typeof LLM.stream>>
-      })
-      const abort = new AbortController().signal
-      const process = async (message: Message.Assistant) =>
-        await SessionProcessor.create({
-          assistantMessage: message,
-          sessionID: session.id,
-          model,
-          abort,
-          retainAssistantOnToolContinuation: true,
-        }).process({
-          user,
-          agentID: "orchestrator",
-          agent: { name: "orchestrator", mode: "primary", permission: [], options: {} } as any,
-          abort,
-          sessionID: session.id,
-          system: [],
-          messages: [],
-          tools: {},
-          model,
-        })
+      const stream = mockPreparedStream(async () => ++providerStep === 1
+        ? streamedStep({ toolCallId: "call_catalog", toolName: "artifact_search", input: {} }, 2, 1)
+        : streamedStep("Ready for the scheduling decision.", 3, 2))
       try {
         expect(await process(assistant)).toBe("continue")
         const continuing = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
@@ -142,32 +113,29 @@ test("one activation completes one assistant Turn containing every streamed Prov
       }
 
       const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
-      expect({
-        providerSteps: providerStep,
-        assistant: persisted.info,
-        parts: persisted.parts.map((part) =>
-          part.type === "tool"
-            ? { type: part.type, callID: part.callID, status: part.state.status, output: part.state.output }
-            : part.type === "text"
-              ? { type: part.type, text: part.text }
-              : part.type === "step-finish"
-                ? { type: part.type, reason: part.reason, total: part.tokens.total }
-                : { type: part.type },
-        ),
-      }).toMatchObject({
-        providerSteps: 2,
-        assistant: {
+      expect(providerStep).toBe(2)
+      expect(persisted).toMatchObject({
+        info: {
           id: assistant.id,
           finish: "stop",
           time: { completed: expect.any(Number) },
           tokens: { input: 5, output: 3, total: 8 },
         },
         parts: [
-          { type: "tool", callID: "call_catalog", status: "completed", output: "catalog ready" },
-          { type: "step-finish", reason: "tool-calls", total: 3 },
+          { type: "tool", callID: "call_catalog", state: { status: "completed", output: "catalog ready" } },
+          { type: "step-finish", reason: "tool-calls", tokens: { total: 3 } },
           { type: "text", text: "Ready for the scheduling decision." },
-          { type: "step-finish", reason: "stop", total: 5 },
+          { type: "step-finish", reason: "stop", tokens: { total: 5 } },
         ],
+      })
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const report = await SessionContextDiagnostics.inspect(session.id)
+      expect(report).toMatchObject({
+        assistantMessages: 1,
+        tokens: { totalPromptTokens: 5 },
+        latestStep: { messageID: assistant.id, totalPromptTokens: 3 },
+        cacheHealth: { multiTurnSteps: 1, stalledCacheSteps: 1, uncachedInputTokens: 5, status: "cold" },
       })
     },
   })
@@ -178,90 +146,31 @@ test("one activation retains a clean decision gap for a bounded owned Provider c
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      const session = await Session.create({ kind: "orchestrator", title: "Task-root decision repair" })
-      const user = await Session.updateMessage({
-        id: Identifier.ascending("message"),
-        sessionID: session.id,
-        role: "user",
-        author: "orchestrator",
-        time: { created: Date.now() },
-        agent: "orchestrator",
-        model: { providerID: model.providerID, modelID: model.id },
-      })
-      const assistant = await Session.updateMessage({
-        id: Identifier.ascending("message"),
-        parentID: user.id,
-        sessionID: session.id,
-        role: "assistant",
-        author: "orchestrator",
-        agent: "orchestrator",
-        path: { cwd: project.path, root: project.path },
-        cost: 0,
-        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-        modelID: model.id,
-        providerID: model.providerID,
-        time: { created: Date.now() },
-      })
+      const { session, assistant, process } = await activation("orchestrator", "Task-root decision repair")
       let providerStep = 0
-      const stream = mockPreparedStream(async () => {
-        providerStep += 1
-        const text = providerStep === 1 ? "Evidence inspected." : "Still no decision."
-        return {
-          stream: (async function* () {
-            yield { type: "start" }
-            yield { type: "text-start", id: `text-${providerStep}` }
-            yield { type: "text-delta", id: `text-${providerStep}`, text }
-            yield { type: "text-end", id: `text-${providerStep}` }
-            yield {
-              type: "finish-step",
-              finishReason: "stop",
-              usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-            }
-            yield {
-              type: "finish",
-              finishReason: "stop",
-              totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-            }
-          })(),
-        } as Awaited<ReturnType<typeof LLM.stream>>
-      })
-      const abort = new AbortController().signal
-      const process = async (message: Message.Assistant) =>
-        await SessionProcessor.create({
-          assistantMessage: message,
-          sessionID: session.id,
-          model,
-          abort,
-          retainAssistantOnToolContinuation: true,
-          retainAssistantForNextProviderStep: async () => {
-            const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
-            return persisted.parts.filter((part) => part.type === "step-finish" && part.reason === "stop").length < 2
-          },
-        }).process({
-          user,
-          agentID: "orchestrator",
-          agent: { name: "orchestrator", mode: "primary", permission: [], options: {} } as any,
-          abort,
-          sessionID: session.id,
-          system: [],
-          messages: [],
-          tools: {},
-          model,
-        })
+      const stream = mockPreparedStream(async () =>
+        streamedStep(++providerStep === 1 ? "Evidence inspected." : "Still no decision.", 1, 1))
+      const keepOpen = async () => {
+        const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
+        return persisted.parts.filter((part) => part.type === "step-finish" && part.reason === "stop").length < 2
+      }
       try {
-        expect(await process(assistant)).toBe("continue")
+        expect(await process(assistant, keepOpen)).toBe("continue")
         const retained = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
         if (retained.info.role !== "assistant") throw new Error("Expected retained assistant")
-        expect(await process(retained.info)).toBe("continue")
+        expect(await process(retained.info, keepOpen)).toBe("continue")
       } finally {
         stream.mockRestore()
       }
 
       const completed = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
+      if (completed.info.role !== "assistant") throw new Error("Expected completed assistant")
+      const report = await SessionContextDiagnostics.inspect(session.id)
+      expect(report.cacheHealth).toMatchObject({ multiTurnSteps: 1, stalledCacheSteps: 0, uncachedInputTokens: 2 })
       expect({
         providerStep,
         assistantID: completed.info.id,
-        activationID: completed.info.role === "assistant" ? completed.info.activationID : undefined,
+        activationID: completed.info.activationID,
         completedAt: completed.info.time.completed,
         stopSteps: completed.parts.filter((part) => part.type === "step-finish" && part.reason === "stop").length,
       }).toEqual({

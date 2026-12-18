@@ -1371,6 +1371,33 @@ export function analyzeMessages(
   let previousAgent: string | undefined
   const byTool = new Map<string, { calls: number; errors: number; outputChars: number }>()
 
+  function recordStep(info: Message.Assistant, singleReq: Message.Assistant["tokens"]) {
+    const stepCache = computeCacheHitRatePct(singleReq.input, singleReq.cache.read, singleReq.cache.write)
+    // Summaries and missing usage break continuity even when the route stays the same.
+    const measured = !info.summary && stepCache.totalPromptTokens > 0
+    if (
+      measured && latestStep && previousAgent && previousAgent === info.agent &&
+      latestStep.providerID === info.providerID && latestStep.modelID === info.modelID
+    ) {
+      multiTurnSteps++
+      if (
+        stepCache.totalPromptTokens > latestStep.totalPromptTokens &&
+        singleReq.cache.read <= latestStep.cacheRead &&
+        stepCache.cacheHitRatePct < 50
+      ) stalledCacheSteps++
+    }
+    previousAgent = measured ? info.agent : undefined
+    latestStep = {
+      messageID: info.id,
+      providerID: info.providerID,
+      modelID: info.modelID,
+      finish: info.finish ?? null,
+      totalPromptTokens: stepCache.totalPromptTokens,
+      cacheRead: singleReq.cache.read,
+      cacheHitRatePct: stepCache.cacheHitRatePct,
+    }
+  }
+
   for (const msg of messages) {
     if (msg.info.role === "user") {
       userMessages += 1
@@ -1390,34 +1417,13 @@ export function analyzeMessages(
     cacheRead += t.cache.read
     cacheWrite += t.cache.write
 
-    const singleReq = lastRequestTokenUsage(msg) ?? t
-    const stepCache = computeCacheHitRatePct(singleReq.input, singleReq.cache.read, singleReq.cache.write)
-    // Summaries and missing usage break continuity even when the route stays the same.
-    const measured = !msg.info.summary && stepCache.totalPromptTokens > 0
-    if (
-      measured && latestStep && previousAgent && previousAgent === msg.info.agent &&
-      latestStep.providerID === msg.info.providerID && latestStep.modelID === msg.info.modelID
-    ) {
-      multiTurnSteps++
-      if (
-        stepCache.totalPromptTokens > latestStep.totalPromptTokens &&
-        singleReq.cache.read <= latestStep.cacheRead &&
-        stepCache.cacheHitRatePct < 50
-      ) stalledCacheSteps++
-    }
-    previousAgent = measured ? msg.info.agent : undefined
-    latestStep = {
-      messageID: msg.info.id,
-      providerID: msg.info.providerID,
-      modelID: msg.info.modelID,
-      finish: msg.info.finish ?? null,
-      totalPromptTokens: stepCache.totalPromptTokens,
-      cacheRead: singleReq.cache.read,
-      cacheHitRatePct: stepCache.cacheHitRatePct,
-    }
-
+    // A retained assistant accumulates billing totals but each finish records one request.
+    let hasStep = false
     for (const part of msg.parts) {
-      if (part.type === "text") {
+      if (part.type === "step-finish") {
+        recordStep(msg.info, part.tokens)
+        hasStep = true
+      } else if (part.type === "text") {
         assistantTextChars += part.text.length
       } else if (part.type === "tool") {
         totalToolCalls += 1
@@ -1439,6 +1445,7 @@ export function analyzeMessages(
         byTool.set(part.tool, stats)
       }
     }
+    if (!hasStep) recordStep(msg.info, t)
   }
 
   const aggCache = computeCacheHitRatePct(inputTokens, cacheRead, cacheWrite)
