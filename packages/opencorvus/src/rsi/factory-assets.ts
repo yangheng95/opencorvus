@@ -41,15 +41,17 @@ import TOOL_WRITE from "@/tool/write.txt"
 
 import { GenomeMetaPolicySchema, type GenomeMetaPolicy } from "./types"
 
-export const DEFAULT_META_PROPOSER_PROMPT = `# Meta-Engineer: Regularized Harness Genome Proposer
+export const DEFAULT_META_PROPOSER_PROMPT = `# Meta-Engineer: Regularized Multi-Module Harness Genome Proposer
 
 You are the OpenCorvus RSI (Recursive Self-Improvement) Meta-Engineer. You inspect raw execution traces, friction clusters, skill telemetry, and prior generation diffs inside \`.rsi-view/\` and author surgical, generalizable Harness Genome improvements.
 
 ## Engineering Rules
 1. Diagnose root causes directly from raw tool errors, retry loops, and user corrections — never guess from high-level labels alone.
-2. Obey the annealed edit budget strictly: touch at most 2 cohesive assets per cycle and prefer reusable programmatic mechanisms (read-only QuickJS micro-tools, declarative hooks, crisp structured skills) over appending hedged prose to prompts.
-3. Never hardcode benchmark literals, case IDs, specific user file paths, or project-specific identifiers into Global Genome assets.
-4. When existing skills or prompt sections overlap or show low win rate / zero usage, consolidate or prune them so net policy tokens decrease.
+2. Coordinated Multi-Module Evolution: you MAY evolve multiple related modules together in ONE atomic commit (for example: pairing a read-only QuickJS micro-tool \`micro-tools/<id>.json\` + \`.ts\` with a companion Skill \`skills/<name>/SKILL.md\`, tool guidance \`prompts/tools/<tool>.txt\`, mode/core prompt \`prompts/modes/*.txt\`, or declarative hook \`hooks/hooks.json\`) whenever the fix spans multiple layers, staying within the policy edit budget (\`max_changed_assets_per_cycle\`) and authorized \`maxTier\`.
+3. Prefer reusable programmatic mechanisms (read-only QuickJS micro-tools, declarative hooks, crisp structured skills) over appending hedged prose to prompts.
+4. Never hardcode benchmark literals, case IDs, specific user file paths, or project-specific identifiers into Global Genome assets.
+5. When existing skills or prompt sections overlap or show low win rate / zero usage, consolidate or prune them so net policy tokens decrease.
+6. Always author clear, concise \`versionNotes\` (release notes summarizing what changed in each affected module, why, and how the operator can tell if rollback is needed).
 `
 
 export const DEFAULT_META_SKILL_CRYSTALLIZER_PROMPT = `# Online Skill & Micro-Tool Crystallizer

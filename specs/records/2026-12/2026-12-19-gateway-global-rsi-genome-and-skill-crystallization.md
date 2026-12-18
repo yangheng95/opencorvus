@@ -148,3 +148,27 @@
    - 移除未实现的幽灵类型（`"squad"` 资产与 `"post_session_git_edit"` / `"verifier_rejection"` 摩擦类型）；`GET /asset` 显式携带 `scope` 与 `baseCommit`，`PATCH /policy` 与 `POST /skills/action` 返回更新后对象，错误码精确映射 `400/404/409/422/429/503`。
    - 重新生成 OpenAPI/SDK/API 文档，`packages/overlay/src/services/rsi-genome.ts` 全面复用 `@opencorvus-ai/sdk` 类型；`RsiGenomePanel.tsx` 修复切换 Scope 残留状态与并发竞态、增加 `T1..T4` 策略选择并准确展示 `Holdout` / `Unevaluated` / `Critic Inconclusive` 状态。
    - 修复受旧演化退役影响的 3 个既有专家团测试，并扩展 `test/rsi/gateway-rsi-genome.test.ts` 正向契约测试以完整覆盖全部 P0/P1 修复不变量。
+
+---
+
+## 四、成熟度深度反思与协同演进升级方案（合入 `main@475a8ded6` 后）
+
+在合入主分支最新代码（`2aaeea076`、`475a8ded6`）后，针对真实使用场景对方案深度、完整性与成熟度进行了二次反思，识别出 6 项关键缺口并统一落地根治：
+
+1. **多模块协同原子进化（Single-Commit Multi-Module Evolution）**：
+   - 原策略 `max_changed_assets_per_cycle = 2` 会导致新增单个微工具（`.json` + `.ts`）即耗尽全部预算，无法在同一次进化中同步更新配套 Prompt、工具引导、Skill 或 Hook。
+   - 升级：`max_changed_assets_per_cycle` 默认提升至 `8`（上限 `16`），`max_net_byte_growth` 默认 `32 KB`（上限 `128 KB`），`ProposerResponseSchema` 放开至 `16` 个文件并新增结构化 `versionNotes`（版本说明）与 `targetModules?: RsiAssetKind[]` 参数；Smoke Boot 对跨模块提交整体原子校验并取最高影响等级，Git 回滚原子还原全部协同模块，杜绝半截状态。
+2. **全局实时进化气泡提示与按版本说明直接回退（Evolution Bubble & Version-Notes Rollback）**：
+   - 原实现仅发送无 Schema、无内容载荷的 `rsi.genome.updated` 内部事件，前端无法实时感知后台进化，也无法在工作区直接查看版本说明并一键回退。
+   - 升级：在 `src/rsi/events.ts` 使用标准 `BusEvent.define` 注册 `rsi.genome.evolved` 与 `rsi.audit.recorded`，通过 `/global/event` SSE 推送完整载荷（含 `commitSha`、`previousCommitSha`、`modules`、`versionNotes`、`canRollback`、`requiresApproval`）；在 Overlay 顶层 `App.tsx` 挂载 `RsiEvolutionBubbleHost` 实时渲染进化气泡，支持展开版本说明、一键回退到进化前版本、L2 一键审批或跳转基因组面板；同时在谱系（Lineage）页签直接展示每版 `versionNotes` 与单版直达回退按钮。
+3. **全操作持久化审计日志（`OCV2` v16 `rsi_audit_log` + 结构化运行日志）**：
+   - 原实现缺失设置变更、技能治理、手动资产编辑、无动作/拒绝/预算耗尽周期及后台定时维护的统一审计记录。
+   - 升级：保留已合入基线的 `OCV2` v15 5 张基础表结构逐字节不变，通过新增 `OCV2` 第 16 版无损增量迁移（`RSI_AUDIT_AND_NOTES_DDL`）追加 `rsi_genome_generation.version_notes` 列与 `rsi_audit_log` 表，新增 `src/rsi/audit-log.ts`（同步写入 SQLite 与 `Log.create({ service: "rsi.audit" })` 并精确脱敏凭据字段同时保留 `tokenDeltaPct` 等指标），覆盖进化、技能沉淀、减法剪枝、L2 审批、手动/熔断回滚、策略与预算改动（含 `before/after` 差量）、资产编辑、技能操作与 Daemon 巡检全部入口；暴露 `GET /{global,gateway}/rsi/logs` 并在 Overlay `RsiGenomePanel` 新增「操作日志（Audit Logs）」页签。
+4. **摩擦续聊双水位游标与评测沙箱边界修复**：
+   - 修复 `FrictionCollector` 仅依赖 `SessionEventLog.seq` 导致纯文本续聊纠偏被漏检的缺陷，改为 `through_seq` + `through_message_time_ms` 双水位游标，并扩展中英文纠偏触发词。
+   - 修复 `RsiEvolutionEngine` 项目级模型解析优先走 `EffectiveConfig.effective()`（不再只读 `Config.getGlobal()`），以及 `RsiEvaluator` 中 `Process.runHost` `timeoutMs` 参数名与微工具隔离执行环境。
+5. **Codex 系统性深度审计（`gpt-6.3-astra`，`xhigh`）与高危 P0 即时加固**：
+   - 完整系统性优化与长期演进提案已落盘至 [2026-12-19-codex-rsi-systemic-optimization-proposal.md](2026-12-19-codex-rsi-systemic-optimization-proposal.md)，涵盖 10 项 P0 缺陷、8 项 P1 闭环有效性重构与 7 项 P2 递归搜索路线图。
+   - 本轮已立即落地全部高危 P0 安全与正确性修复：阻断 `staged_l2` 进入 Pareto 父代采样并按当前生产基线计算有效影响层级（P0-01）；`promoteCommit` 与 `rollback` 严格校验代际资格并保证损坏提交时 `"factory"` 逃生舱可达（P0-02）；评测异常与中途取消一律标记 `unevaluated` 且 0%-0% 平局不自动放行 L1（P0-04）；熔断保留独立 `last_known_good_commit`、去重 `occurrenceID` 且不覆盖不可变 `critic_notes`（P0-06）；拆分为无损 `OCV2` v16 增量迁移（P0-08）；收敛项目上下文隔离、移除 `Project.list()[0]` 越权回退并为进化气泡绑定显式 `projectID` + `expectedActiveCommit` CAS（P0-09）；Smoke Boot 按变更前 `meta/policy.json` 校验预算且项目种子不遮蔽全局策略（P0-10）；阻止已暴露 `hot` 胶囊污染 `anchor_holdout`。
+6. **真实 Provider 端到端自进化任务验证与可见 GUI 视觉验收**：
+   - 严格按 `AGENTS.md` 隔离凭据与模型目录（同步移交 `auth.json` 与 `models.json`，不泄露凭据），运行可见 GUI（`headless: false`）真实页面交互与全套截图视觉复核；真实 `openai/gpt-6.1-sol` 端到端链路因本机 `auth.json` 中 OpenAI OAuth 凭据已于 `2026-12-15` 过期需用户重新授权后继续实测。

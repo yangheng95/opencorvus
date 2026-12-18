@@ -109,6 +109,7 @@ import {
   RsiGenomeGenerationTable,
   RsiGenomePointerTable,
   RsiSkillTelemetryTable,
+  RsiAuditLogTable,
 } from "../rsi/rsi.sql"
 
 export {
@@ -211,6 +212,7 @@ export {
   RsiFrictionEventTable,
   RsiEvalCapsuleTable,
   RsiSkillTelemetryTable,
+  RsiAuditLogTable,
 }
 
 export const ApplicationSchema = {
@@ -313,4 +315,5 @@ export const ApplicationSchema = {
   RsiFrictionEventTable,
   RsiEvalCapsuleTable,
   RsiSkillTelemetryTable,
+  RsiAuditLogTable,
 } as const satisfies Record<string, AnySQLiteTable>

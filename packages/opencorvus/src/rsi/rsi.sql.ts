@@ -35,6 +35,20 @@ export type RsiSkillLifecycle =
   | "candidate_global"
   | "prune_candidate"
   | "archived"
+export type RsiAuditAction =
+  | "evolution_cycle"
+  | "skill_crystallize"
+  | "ablation_prune"
+  | "generation_commit"
+  | "generation_promote"
+  | "generation_rollback"
+  | "circuit_breaker_rollback"
+  | "policy_update"
+  | "asset_edit"
+  | "skill_action"
+  | "daemon_maintenance"
+export type RsiAuditActor = "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
+export type RsiAuditStatus = "ok" | "staged" | "noop" | "rejected" | "error"
 
 export interface RsiChangedAssetRecord {
   kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
@@ -89,6 +103,7 @@ export const RsiGenomeGenerationTable = sqliteTable(
     origin: text().notNull().$type<RsiGenerationOrigin>(),
     title: text().notNull(),
     hypothesis: text().notNull(),
+    version_notes: text().notNull().default(""),
     changed_assets: text({ mode: "json" }).notNull().$type<RsiChangedAssetRecord[]>(),
     status: text().notNull().$type<RsiGenerationStatus>(),
     evaluation_status: text().notNull().$type<RsiEvaluationStatus>().default("unevaluated"),
@@ -180,5 +195,30 @@ export const RsiSkillTelemetryTable = sqliteTable(
   (table) => [
     primaryKey({ name: "rsi_skill_telemetry_pk", columns: [table.scope_key, table.skill_name] }),
     index("rsi_skill_telemetry_lifecycle_idx").on(table.scope_key, table.lifecycle, table.invocations),
+  ],
+)
+
+export const RsiAuditLogTable = sqliteTable(
+  "rsi_audit_log",
+  {
+    id: text().primaryKey(),
+    scope_key: text().notNull(),
+    scope: text().notNull().$type<RsiScope>(),
+    project_id: text().references(() => ProjectTable.id, { onDelete: "cascade" }),
+    action: text().notNull().$type<RsiAuditAction>(),
+    actor: text().notNull().$type<RsiAuditActor>(),
+    status: text().notNull().$type<RsiAuditStatus>(),
+    commit_sha: text(),
+    previous_commit_sha: text(),
+    modules: text({ mode: "json" }).notNull().$type<Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">>(),
+    title: text().notNull(),
+    summary: text().notNull(),
+    details: text({ mode: "json" }).notNull().$type<Record<string, unknown>>(),
+    cost_usd: real().notNull().default(0),
+    time_created: integer().notNull(),
+  },
+  (table) => [
+    index("rsi_audit_log_scope_time_idx").on(table.scope_key, table.time_created),
+    index("rsi_audit_log_action_time_idx").on(table.action, table.time_created),
   ],
 )

@@ -235,6 +235,8 @@ import type {
   GatewayRsiGenerationDiffResponses,
   GatewayRsiGenerationsErrors,
   GatewayRsiGenerationsResponses,
+  GatewayRsiLogsErrors,
+  GatewayRsiLogsResponses,
   GatewayRsiOverviewErrors,
   GatewayRsiOverviewResponses,
   GatewayRsiPromoteErrors,
@@ -335,6 +337,8 @@ import type {
   GlobalRsiGenerationDiffResponses,
   GlobalRsiGenerationsErrors,
   GlobalRsiGenerationsResponses,
+  GlobalRsiLogsErrors,
+  GlobalRsiLogsResponses,
   GlobalRsiOverviewErrors,
   GlobalRsiOverviewResponses,
   GlobalRsiPromoteErrors,
@@ -6362,6 +6366,7 @@ export class Rsi extends HeyApiClient {
     parameters: {
       scope?: "global" | "project"
       directory?: string
+      projectID?: string
       path: string
     },
     options?: Options<never, ThrowOnError>,
@@ -6373,6 +6378,7 @@ export class Rsi extends HeyApiClient {
           args: [
             { in: "query", key: "scope" },
             { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
             { in: "query", key: "path" },
           ],
         },
@@ -6396,8 +6402,10 @@ export class Rsi extends HeyApiClient {
       body_directory?: string
       maxTier?: 1 | 2 | 3 | 4
       mode?: "crystallize" | "evolve" | "prune"
+      projectID?: string
       scope?: "global" | "project"
       sessionID?: string
+      targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -6418,8 +6426,10 @@ export class Rsi extends HeyApiClient {
             },
             { in: "body", key: "maxTier" },
             { in: "body", key: "mode" },
+            { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
             { in: "body", key: "sessionID" },
+            { in: "body", key: "targetModules" },
           ],
         },
       ],
@@ -6444,6 +6454,7 @@ export class Rsi extends HeyApiClient {
   public generationDiff<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
+      projectID?: string
       scope?: "global" | "project"
       commitSha: string
       baseCommitSha?: string
@@ -6456,6 +6467,7 @@ export class Rsi extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
             { in: "query", key: "commitSha" },
             { in: "query", key: "baseCommitSha" },
@@ -6482,6 +6494,7 @@ export class Rsi extends HeyApiClient {
   public generations<ThrowOnError extends boolean = false>(
     parameters?: {
       directory?: string
+      projectID?: string
       scope?: "global" | "project"
       limit?: number
     },
@@ -6493,6 +6506,7 @@ export class Rsi extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
             { in: "query", key: "limit" },
           ],
@@ -6511,6 +6525,53 @@ export class Rsi extends HeyApiClient {
   }
 
   /**
+   * List durable RSI operation audit logs
+   *
+   * Returns sanitized durable audit log records for all RSI evolutions, skill crystallizations, rollbacks, promotions, policy/settings updates, asset edits, and skill actions.
+   */
+  public logs<ThrowOnError extends boolean = false>(
+    parameters?: {
+      scope?: "global" | "project"
+      directory?: string
+      projectID?: string
+      action?:
+        | "evolution_cycle"
+        | "skill_crystallize"
+        | "ablation_prune"
+        | "generation_commit"
+        | "generation_promote"
+        | "generation_rollback"
+        | "circuit_breaker_rollback"
+        | "policy_update"
+        | "asset_edit"
+        | "skill_action"
+        | "daemon_maintenance"
+      limit?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "scope" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
+            { in: "query", key: "action" },
+            { in: "query", key: "limit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<GatewayRsiLogsResponses, GatewayRsiLogsErrors, ThrowOnError>({
+      url: "/gateway/rsi/logs",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * Get RSI Harness Genome overview
    *
    * Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, scope-consistent living evaluation bank breakdown, crystallized skill telemetry, and recent generations.
@@ -6518,6 +6579,7 @@ export class Rsi extends HeyApiClient {
   public overview<ThrowOnError extends boolean = false>(
     parameters?: {
       directory?: string
+      projectID?: string
       scope?: "global" | "project"
     },
     options?: Options<never, ThrowOnError>,
@@ -6528,6 +6590,7 @@ export class Rsi extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
           ],
         },
@@ -6564,6 +6627,7 @@ export class Rsi extends HeyApiClient {
       autoEvolveEnabled?: boolean
       dailyBudgetUsd?: number
       body_directory?: string
+      projectID?: string
       scope: "global" | "project"
     },
     options?: Options<never, ThrowOnError>,
@@ -6586,6 +6650,7 @@ export class Rsi extends HeyApiClient {
               key: "body_directory",
               map: "directory",
             },
+            { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
           ],
         },
@@ -6618,6 +6683,7 @@ export class Rsi extends HeyApiClient {
       commitSha: string
       body_directory?: string
       expectedActiveCommit?: string
+      projectID?: string
       scope: "global" | "project"
     },
     options?: Options<never, ThrowOnError>,
@@ -6639,6 +6705,7 @@ export class Rsi extends HeyApiClient {
               map: "directory",
             },
             { in: "body", key: "expectedActiveCommit" },
+            { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
           ],
         },
@@ -6666,6 +6733,8 @@ export class Rsi extends HeyApiClient {
       query_directory?: string
       body_directory?: string
       expectedActiveCommit?: string
+      projectID?: string
+      reason?: string
       scope: "global" | "project"
       target: string
     },
@@ -6687,6 +6756,8 @@ export class Rsi extends HeyApiClient {
               map: "directory",
             },
             { in: "body", key: "expectedActiveCommit" },
+            { in: "body", key: "projectID" },
+            { in: "body", key: "reason" },
             { in: "body", key: "scope" },
             { in: "body", key: "target" },
           ],
@@ -6713,10 +6784,21 @@ export class Rsi extends HeyApiClient {
   public skills<ThrowOnError extends boolean = false>(
     parameters?: {
       directory?: string
+      projectID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).get<GatewayRsiSkillsResponses, GatewayRsiSkillsErrors, ThrowOnError>({
       url: "/gateway/rsi/skills",
       ...options,
@@ -6734,6 +6816,7 @@ export class Rsi extends HeyApiClient {
       query_directory?: string
       action: "activate" | "promote_global" | "archive"
       body_directory?: string
+      projectID?: string
       scope: "global" | "project"
       skillName: string
     },
@@ -6755,6 +6838,7 @@ export class Rsi extends HeyApiClient {
               key: "body_directory",
               map: "directory",
             },
+            { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
             { in: "body", key: "skillName" },
           ],
@@ -7996,6 +8080,7 @@ export class Rsi2 extends HeyApiClient {
     parameters: {
       scope?: "global" | "project"
       directory?: string
+      projectID?: string
       path: string
     },
     options?: Options<never, ThrowOnError>,
@@ -8007,6 +8092,7 @@ export class Rsi2 extends HeyApiClient {
           args: [
             { in: "query", key: "scope" },
             { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
             { in: "query", key: "path" },
           ],
         },
@@ -8029,8 +8115,10 @@ export class Rsi2 extends HeyApiClient {
       directory?: string
       maxTier?: 1 | 2 | 3 | 4
       mode?: "crystallize" | "evolve" | "prune"
+      projectID?: string
       scope?: "global" | "project"
       sessionID?: string
+      targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -8042,8 +8130,10 @@ export class Rsi2 extends HeyApiClient {
             { in: "body", key: "directory" },
             { in: "body", key: "maxTier" },
             { in: "body", key: "mode" },
+            { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
             { in: "body", key: "sessionID" },
+            { in: "body", key: "targetModules" },
           ],
         },
       ],
@@ -8068,6 +8158,7 @@ export class Rsi2 extends HeyApiClient {
   public generationDiff<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
+      projectID?: string
       scope?: "global" | "project"
       commitSha: string
       baseCommitSha?: string
@@ -8080,6 +8171,7 @@ export class Rsi2 extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
             { in: "query", key: "commitSha" },
             { in: "query", key: "baseCommitSha" },
@@ -8106,6 +8198,7 @@ export class Rsi2 extends HeyApiClient {
   public generations<ThrowOnError extends boolean = false>(
     parameters?: {
       directory?: string
+      projectID?: string
       scope?: "global" | "project"
       limit?: number
     },
@@ -8117,6 +8210,7 @@ export class Rsi2 extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
             { in: "query", key: "limit" },
           ],
@@ -8135,6 +8229,53 @@ export class Rsi2 extends HeyApiClient {
   }
 
   /**
+   * List durable RSI operation audit logs
+   *
+   * Returns sanitized durable audit log records for all RSI evolutions, skill crystallizations, rollbacks, promotions, policy/settings updates, asset edits, and skill actions.
+   */
+  public logs<ThrowOnError extends boolean = false>(
+    parameters?: {
+      scope?: "global" | "project"
+      directory?: string
+      projectID?: string
+      action?:
+        | "evolution_cycle"
+        | "skill_crystallize"
+        | "ablation_prune"
+        | "generation_commit"
+        | "generation_promote"
+        | "generation_rollback"
+        | "circuit_breaker_rollback"
+        | "policy_update"
+        | "asset_edit"
+        | "skill_action"
+        | "daemon_maintenance"
+      limit?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "scope" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
+            { in: "query", key: "action" },
+            { in: "query", key: "limit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<GlobalRsiLogsResponses, GlobalRsiLogsErrors, ThrowOnError>({
+      url: "/global/rsi/logs",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * Get RSI Harness Genome overview
    *
    * Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, scope-consistent living evaluation bank breakdown, crystallized skill telemetry, and recent generations.
@@ -8142,6 +8283,7 @@ export class Rsi2 extends HeyApiClient {
   public overview<ThrowOnError extends boolean = false>(
     parameters?: {
       directory?: string
+      projectID?: string
       scope?: "global" | "project"
     },
     options?: Options<never, ThrowOnError>,
@@ -8152,6 +8294,7 @@ export class Rsi2 extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
           ],
         },
@@ -8187,6 +8330,7 @@ export class Rsi2 extends HeyApiClient {
       autoEvolveEnabled?: boolean
       dailyBudgetUsd?: number
       directory?: string
+      projectID?: string
       scope: "global" | "project"
     },
     options?: Options<never, ThrowOnError>,
@@ -8200,6 +8344,7 @@ export class Rsi2 extends HeyApiClient {
             { in: "body", key: "autoEvolveEnabled" },
             { in: "body", key: "dailyBudgetUsd" },
             { in: "body", key: "directory" },
+            { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
           ],
         },
@@ -8231,6 +8376,7 @@ export class Rsi2 extends HeyApiClient {
       commitSha: string
       directory?: string
       expectedActiveCommit?: string
+      projectID?: string
       scope: "global" | "project"
     },
     options?: Options<never, ThrowOnError>,
@@ -8243,6 +8389,7 @@ export class Rsi2 extends HeyApiClient {
             { in: "body", key: "commitSha" },
             { in: "body", key: "directory" },
             { in: "body", key: "expectedActiveCommit" },
+            { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
           ],
         },
@@ -8269,6 +8416,8 @@ export class Rsi2 extends HeyApiClient {
     parameters: {
       directory?: string
       expectedActiveCommit?: string
+      projectID?: string
+      reason?: string
       scope: "global" | "project"
       target: string
     },
@@ -8281,6 +8430,8 @@ export class Rsi2 extends HeyApiClient {
           args: [
             { in: "body", key: "directory" },
             { in: "body", key: "expectedActiveCommit" },
+            { in: "body", key: "projectID" },
+            { in: "body", key: "reason" },
             { in: "body", key: "scope" },
             { in: "body", key: "target" },
           ],
@@ -8307,10 +8458,21 @@ export class Rsi2 extends HeyApiClient {
   public skills<ThrowOnError extends boolean = false>(
     parameters?: {
       directory?: string
+      projectID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).get<GlobalRsiSkillsResponses, GlobalRsiSkillsErrors, ThrowOnError>({
       url: "/global/rsi/skills",
       ...options,
@@ -8327,6 +8489,7 @@ export class Rsi2 extends HeyApiClient {
     parameters: {
       action: "activate" | "promote_global" | "archive"
       directory?: string
+      projectID?: string
       scope: "global" | "project"
       skillName: string
     },
@@ -8339,6 +8502,7 @@ export class Rsi2 extends HeyApiClient {
           args: [
             { in: "body", key: "action" },
             { in: "body", key: "directory" },
+            { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
             { in: "body", key: "skillName" },
           ],

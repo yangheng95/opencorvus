@@ -135,6 +135,8 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 
 - **OCV2 第 15 版**新增 Gateway 分层基因组自进化与自动技能沉淀所需的 5 张增量表：`rsi_genome_pointer`（全局与项目级 Git Commit 指针、帕累托前沿与日预算状态）、`rsi_genome_generation`（不可变演化代际谱系、Smoke Boot 状态、评测与 Critic 审查记录）、`rsi_friction_event`（零成本摩擦事件与聚类指纹）、`rsi_eval_capsule`（`hot` / `anchor_holdout` / `ood_holdout` 三桶物理隔离评测胶囊）及 `rsi_skill_telemetry`（沉淀技能调用率、胜率与生命周期遥测）。5 张表均通过 `incrementalTables` 与版本 1 基线隔离，新旧 `OCV2` 库升级共用 `RSI_GENOME_DDL`，不改动既有用户数据。
 
+- **OCV2 第 16 版**为 `rsi_genome_generation` 增加非空默认文本列 `version_notes`（面向用户的版本变更说明），并新增第 6 张 RSI 持久化审计日志表 `rsi_audit_log`（附带 `rsi_audit_log_scope_time_idx` 与 `rsi_audit_log_action_time_idx` 索引，记录进化、技能沉淀、剪枝、晋升、手动与熔断回滚、策略/预算调整、资产编辑及定时巡检全量脱敏审计事实）。新增列与新增表分别通过 `incrementalColumns` 与 `incrementalTables` 与第 15 版隔离，新建库与从第 15 版无损升级共用 `RSI_AUDIT_AND_NOTES_DDL`，既有基因组谱系与用户数据完整保留。
+
 ### Append-Only `session_event` 事件日志与事件驱动待机唤醒
 
 同一会话的一批停止回执按输入顺序逐条保留。单条写入、批次写入和历史导入共用事务内的连续序号分配与分批写入。每批提交后通知该会话一次，订阅者从已交付的序号继续读取全部已提交事件。

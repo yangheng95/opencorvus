@@ -4829,8 +4829,13 @@ BEGIN SELECT RAISE(ABORT, 'session_event: deleted Session rejects new events'); 
 
 const promptOwner = ApplicationSchema.SessionPromptOwnerTable
 const inboxVariant = ApplicationSchema.SessionInboxItemTable.variant
+const rsiGenerationVersionNotes = ApplicationSchema.RsiGenomeGenerationTable.version_notes
 const incrementalColumns = new Set<Column>([
-  promptOwner.inbox_wake_seq, promptOwner.inbox_closing, promptOwner.active_input_message_id, inboxVariant,
+  promptOwner.inbox_wake_seq,
+  promptOwner.inbox_closing,
+  promptOwner.active_input_message_id,
+  inboxVariant,
+  rsiGenerationVersionNotes,
 ])
 const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.GlobalUserMemoryNoteTable,
@@ -4842,6 +4847,7 @@ const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.RsiFrictionEventTable,
   ApplicationSchema.RsiEvalCapsuleTable,
   ApplicationSchema.RsiSkillTelemetryTable,
+  ApplicationSchema.RsiAuditLogTable,
 ])
 
 const SCHEMA_PREFIX = `${generatedSchemaDdl()}\n\n${DERIVED_INDEX_DDL}\n\n${STORAGE_EXTENSION_PREFIX}`
@@ -4913,9 +4919,15 @@ export const RSI_GENOME_DDL = [
   renderTable(ApplicationSchema.RsiSkillTelemetryTable),
 ].join("\n\n")
 
+export const RSI_AUDIT_AND_NOTES_DDL = [
+  `ALTER TABLE "rsi_genome_generation" ADD COLUMN ${renderColumn(rsiGenerationVersionNotes)};`,
+  renderTable(ApplicationSchema.RsiAuditLogTable),
+].join("\n\n")
+
 export const SCHEMA_DDL = [
   SCHEMA_PREFIX + STORAGE_EXTENSION_SUFFIX,
   MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL, PROMPT_ACTIVE_INPUT_DDL,
   PERMISSION_AUTO_REPLY_INDEX_DDL, INBOX_VARIANT_DDL, CROSS_SESSION_MEMORY_DDL, PENDING_DELIVERY_INDEX_DDL,
   TASK_WAIT_RECEIPT_TRIGGER, INPUT_REFERENCE_INDEX_DDL, WELCOME_SUGGESTION_CACHE_DDL, RSI_GENOME_DDL,
+  RSI_AUDIT_AND_NOTES_DDL,
 ].join("\n\n")

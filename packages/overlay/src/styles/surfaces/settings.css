@@ -5602,3 +5602,129 @@ button.release-notes-row:focus-visible {
   line-height: var(--ui-line-height-normal);
   resize: vertical;
 }
+
+.rsi-genome-module-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+  padding-top: var(--ui-gap-xs);
+  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.rsi-genome-version-notes {
+  display: grid;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-radius: var(--oc-radius-soft);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 68%, transparent);
+  background: var(--surface-satin);
+}
+
+/* ── Live Workspace Evolution Bubble Stack ── */
+
+.rsi-evolution-bubble-stack {
+  position: fixed;
+  right: var(--ui-gap-xl);
+  bottom: var(--ui-gap-xl);
+  z-index: var(--ui-z-toast);
+  display: grid;
+  gap: var(--ui-gap-sm);
+  width: min(calc(420px * var(--ui-scale)), calc(100vw - var(--ui-gap-xl) * 2));
+  max-height: calc(70vh);
+  overflow-y: auto;
+  pointer-events: none;
+}
+
+.rsi-evolution-bubble {
+  pointer-events: auto;
+  display: grid;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-satin);
+  box-shadow: var(--ui-focused-popup-shadow), var(--surface-highlight-bevel);
+}
+
+.rsi-evolution-bubble[data-action="staged_l2"] {
+  border-color: color-mix(in srgb, var(--warn) 48%, var(--border));
+}
+
+.rsi-evolution-bubble[data-action="circuit_breaker_rollback"] {
+  border-color: color-mix(in srgb, var(--bad) 50%, var(--border));
+}
+
+.rsi-evolution-bubble-head,
+.rsi-evolution-bubble-badges,
+.rsi-evolution-bubble-modules,
+.rsi-evolution-bubble-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+}
+
+.rsi-evolution-bubble-head {
+  justify-content: space-between;
+}
+
+.rsi-evolution-bubble-sha {
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
+}
+
+.rsi-evolution-bubble-title {
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+}
+
+.rsi-evolution-bubble-notes {
+  display: grid;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 72%, transparent);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
+}
+
+.rsi-evolution-bubble-notes-label {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.rsi-evolution-bubble-notes-body {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rsi-evolution-bubble-expand {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-gap-xs);
+}
+
+.rsi-evolution-bubble-file-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--ui-gap-xs);
+}
+
+.rsi-evolution-bubble-file-list > li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+  font-size: var(--ui-font-caption);
+}

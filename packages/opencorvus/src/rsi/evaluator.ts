@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
 import type { ModelMessage } from "ai"
@@ -43,6 +44,7 @@ export interface CapsuleEvaluationEvidence {
   readonly capsuleID: string
   readonly bucket: RsiEvalBucket
   readonly passed: boolean
+  readonly infraError?: boolean
   readonly evidence: string
   readonly costUsd: number
 }
@@ -51,6 +53,9 @@ export interface GenerationEvaluationReport {
   readonly evaluationStatus: RsiEvaluationStatus
   readonly passed: number
   readonly total: number
+  readonly plannedTotal: number
+  readonly infraErrorCount: number
+  readonly aborted: boolean
   readonly rate: number | null
   readonly results: readonly CapsuleEvaluationEvidence[]
   readonly costUsd: number
@@ -96,6 +101,7 @@ export namespace RsiEvaluator {
         capsuleID: input.capsule.id,
         bucket: input.capsule.bucket,
         passed: false,
+        infraError: true,
         evidence: "Command oracle missing executable command string",
         costUsd: 0,
       }
@@ -106,11 +112,12 @@ export namespace RsiEvaluator {
         process.platform === "win32"
           ? ["powershell", "-NoProfile", "-NonInteractive", "-Command", command]
           : ["sh", "-c", command]
-      const res = await Process.run(shellCmd, {
+      const res = await Process.runHost(shellCmd, {
         cwd: sandboxDir,
         abort: input.abort,
-        timeout: MAX_COMMAND_TIMEOUT_MS,
+        timeoutMs: MAX_COMMAND_TIMEOUT_MS,
         nothrow: true,
+        owner: "rsi:evaluator:command",
       })
       const combined = sliceUtf16(`${res.stdout.toString("utf8")}\n${res.stderr.toString("utf8")}`.trim(), 0, MAX_OUTPUT_CHARS)
       let passed = res.code === 0
@@ -143,6 +150,7 @@ export namespace RsiEvaluator {
         capsuleID: input.capsule.id,
         bucket: input.capsule.bucket,
         passed: false,
+        infraError: true,
         evidence: `Command oracle execution error: ${error instanceof Error ? error.message : String(error)}`,
         costUsd: 0,
       }
@@ -164,6 +172,7 @@ export namespace RsiEvaluator {
         capsuleID: input.capsule.id,
         bucket: input.capsule.bucket,
         passed: false,
+        infraError: true,
         evidence: "Micro-tool oracle missing tool_id",
         costUsd: 0,
       }
@@ -251,6 +260,7 @@ export namespace RsiEvaluator {
         capsuleID: input.capsule.id,
         bucket: input.capsule.bucket,
         passed: false,
+        infraError: true,
         evidence: `Micro-tool execution error: ${error instanceof Error ? error.message : String(error)}`,
         costUsd: 0,
       }
@@ -271,6 +281,7 @@ export namespace RsiEvaluator {
   }): Promise<CapsuleEvaluationEvidence> {
     const [
       { Config },
+      { EffectiveConfig },
       { HelperAgentRegistry },
       { configuredDefaultModelRef },
       { sessionRuntimeFromNativeAgent },
@@ -279,6 +290,7 @@ export namespace RsiEvaluator {
       { collectLLMText },
     ] = await Promise.all([
       import("@/config/config"),
+      import("@/config/effective"),
       import("@/agent/helper-agent-registry"),
       import("@/agent/model"),
       import("@/agent/session-agent-runtime"),
@@ -287,7 +299,10 @@ export namespace RsiEvaluator {
       import("@/llm/activity"),
     ])
 
-    const config = await Config.getGlobal()
+    const config =
+      input.scope === "global"
+        ? await Config.getGlobal()
+        : await EffectiveConfig.effective().catch(() => Config.getGlobal())
     const modelRef = configuredDefaultModelRef(config)
     const model =
       input.scope === "global"
@@ -425,11 +440,12 @@ export namespace RsiEvaluator {
         costUsd,
       }
     } catch (error) {
-      // Fail-closed: malformed judge response never counts as passed!
+      // Fail-closed: malformed judge response never counts as a valid evaluation pass!
       return {
         capsuleID: input.capsule.id,
         bucket: input.capsule.bucket,
         passed: false,
+        infraError: true,
         evidence: `Fail-closed judge parse error: ${error instanceof Error ? error.message : String(error)}`,
         costUsd,
       }
@@ -473,6 +489,9 @@ export namespace RsiEvaluator {
         evaluationStatus: "unevaluated",
         passed: 0,
         total: 0,
+        plannedTotal: 0,
+        infraErrorCount: 0,
+        aborted: Boolean(input.abort?.aborted),
         rate: null,
         results: [],
         costUsd: 0,
@@ -483,7 +502,7 @@ export namespace RsiEvaluator {
     // Cache ephemeral candidate tree under synthetic tag so GenomeOverlayResolver resolves it cleanly via pin
     const syntheticSha = /^[a-f0-9]{40}$/.test(input.commitTag)
       ? input.commitTag
-      : input.commitTag.padEnd(40, "0").slice(0, 40).replace(/[^a-f0-9]/g, "e")
+      : createHash("sha256").update(`${scopeKey}:${input.commitTag}`, "utf8").digest("hex").slice(0, 40)
     GenomeTreeCache.cacheTree(scopeKey, syntheticSha, input.tree)
     const pin = buildEphemeralPin({
       scope: input.scope,
@@ -495,9 +514,14 @@ export namespace RsiEvaluator {
     const usageSessionIDs: string[] = []
     let totalCostUsd = 0
     let passed = 0
+    let infraErrorCount = 0
+    let aborted = Boolean(input.abort?.aborted)
 
     for (const capsule of capsules) {
-      if (input.abort?.aborted) break
+      if (input.abort?.aborted) {
+        aborted = true
+        break
+      }
       let outcome: CapsuleEvaluationEvidence
       try {
         if (input.runner) {
@@ -537,7 +561,7 @@ export namespace RsiEvaluator {
           })
         }
       } catch (error) {
-        log.warn("capsule evaluation threw unexpected error; failing closed", {
+        log.warn("capsule evaluation threw unexpected error; marking infraError and failing closed", {
           capsuleID: capsule.id,
           error: error instanceof Error ? error.message : String(error),
         })
@@ -545,23 +569,31 @@ export namespace RsiEvaluator {
           capsuleID: capsule.id,
           bucket: capsule.bucket,
           passed: false,
+          infraError: true,
           evidence: `Evaluator runtime error: ${error instanceof Error ? error.message : String(error)}`,
           costUsd: 0,
         }
       }
-      if (outcome.passed) passed++
+      if (input.abort?.aborted) aborted = true
+      if (outcome.infraError) infraErrorCount++
+      if (outcome.passed && !outcome.infraError) passed++
       totalCostUsd += outcome.costUsd
       results.push(outcome)
     }
 
-    if (results.length === 0) {
+    // Fail-closed integrity (P0-04): aborted runs, partial plan execution, or any infrastructure error
+    // MUST NOT produce `evaluationStatus: "evaluated"` or a synthetic pass rate.
+    if (results.length === 0 || aborted || results.length < capsules.length || infraErrorCount > 0) {
       return {
         evaluationStatus: "unevaluated",
-        passed: 0,
-        total: 0,
+        passed,
+        total: results.length,
+        plannedTotal: capsules.length,
+        infraErrorCount,
+        aborted,
         rate: null,
-        results: [],
-        costUsd: totalCostUsd,
+        results,
+        costUsd: Number(totalCostUsd.toFixed(6)),
         usageSessionIDs,
       }
     }
@@ -570,6 +602,9 @@ export namespace RsiEvaluator {
       evaluationStatus: "evaluated",
       passed,
       total: results.length,
+      plannedTotal: capsules.length,
+      infraErrorCount: 0,
+      aborted: false,
       rate: Number((passed / results.length).toFixed(4)),
       results,
       costUsd: Number(totalCostUsd.toFixed(6)),

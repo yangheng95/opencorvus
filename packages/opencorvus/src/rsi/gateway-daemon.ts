@@ -1,4 +1,3 @@
-import { GlobalBus } from "@/bus/global"
 import { acquireControlLease, releaseControlLease, type ControlLeaseFence } from "@/engine/control-lease"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
 import { ProjectInstanceContext } from "@/project/instance-context"
@@ -7,6 +6,7 @@ import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { SessionTable } from "@/session/session.sql"
 import { Database, and, desc, eq, inArray, isNull } from "@/storage/db"
 import { Log } from "@/util/log"
+import { RsiAuditLog } from "./audit-log"
 import { RsiEvolutionEngine } from "./evolution-engine"
 import { FrictionCollector } from "./friction-collector"
 import { GenomeRepository } from "./genome-repo"
@@ -17,6 +17,8 @@ import {
   RsiGenerationDiffResponseSchema,
   RsiOverviewResponseSchema,
   classifyGenomeAssetPath,
+  type RsiAuditAction,
+  type RsiAuditLogItem,
   type RsiEvolveRequest,
   type RsiEvolveResponse,
   type RsiGenerationDiffResponse,
@@ -54,13 +56,17 @@ function resolveRegisteredProject(input: { directory?: string; projectID?: strin
   }
   if (!input.directory?.trim()) return null
   const found = Project.findByRegisteredDirectory(input.directory.trim())
-  if (found) return { id: found.id, directory: found.worktree }
+  if (found) return { id: found.project.id, directory: found.project.worktree }
   return null
 }
 
-async function runInProjectContextIfNeeded<R>(projectDirectory: string, fn: () => Promise<R>): Promise<R> {
+async function runInProjectContextIfNeeded<R>(
+  targetProjectID: string,
+  projectDirectory: string,
+  fn: () => Promise<R>,
+): Promise<R> {
   const active = ProjectInstanceContext.tryUse()
-  if (active || !projectDirectory) {
+  if ((active && active.project.id === targetProjectID) || !projectDirectory) {
     return await fn()
   }
   return await runWithInitializedIndependentProject({
@@ -72,7 +78,7 @@ async function runInProjectContextIfNeeded<R>(projectDirectory: string, fn: () =
 export namespace GatewayRsiDaemon {
   export function ensureStarted(): void {
     if (!unsubscribePointerEvents) {
-      unsubscribePointerEvents = GenomeRepository.onPointerChanged(async (evt) => {
+      unsubscribePointerEvents = GenomeRepository.onPointerChanged(async () => {
         try {
           const [{ PrimaryAssistantRegistry }, { HelperAgentRegistry }, { Skill }] = await Promise.all([
             import("@/agent/primary-assistant-registry"),
@@ -83,13 +89,6 @@ export namespace GatewayRsiDaemon {
           HelperAgentRegistry.resetAll()
           await Skill.state.resetAll().catch(() => undefined)
         } catch {}
-        GlobalBus.emit("event", {
-          directory: "global",
-          payload: {
-            type: "rsi.genome.updated",
-            properties: evt,
-          },
-        })
       })
     }
 
@@ -163,7 +162,18 @@ export namespace GatewayRsiDaemon {
       const policy = GenomeOverlayResolver.resolveMetaPolicy({ ignoreAmbientPin: true })
       const hasCrossProjectCluster = clusters.some((c) => c.projectCount >= policy.min_cross_project_count_for_global)
       if (hasCrossProjectCluster) {
-        await RsiEvolutionEngine.runEvolutionCycle({ scope: "global", maxTier: 2 })
+        const res = await RsiEvolutionEngine.runEvolutionCycle({ scope: "global", maxTier: 2 })
+        RsiAuditLog.record({
+          scope: "global",
+          action: "daemon_maintenance",
+          actor: "daemon",
+          status: res.ok ? "ok" : "rejected",
+          commitSha: res.generation?.commitSha ?? globalPtr.activeCommit,
+          modules: res.generation?.modules ?? [],
+          title: "Scheduled global sleep-time evolution tick",
+          summary: res.summary,
+          details: { outcome: res.outcome, action: res.action },
+        })
         return { ran: true }
       }
       return { ran: false, reason: "no_cross_project_cluster" }
@@ -225,10 +235,34 @@ export namespace GatewayRsiDaemon {
       }),
       skills: SkillCrystallizer.listSkills({ projectID }),
       recentGenerations,
+      recentLogs: RsiAuditLog.list({
+        scope: activeViewScope,
+        projectID: activeViewScope === "project" ? projectID : null,
+        limit: 40,
+      }),
       assets: GenomeOverlayResolver.listEffectiveAssetFiles({
         scope: activeViewScope,
         projectID: activeViewScope === "project" ? projectID : null,
       }),
+    })
+  }
+
+  export function listLogs(input?: {
+    scope?: RsiScope
+    directory?: string
+    projectID?: string | null
+    action?: RsiAuditAction
+    limit?: number
+  }): RsiAuditLogItem[] {
+    const projectID =
+      input?.scope === "project"
+        ? (resolveRegisteredProject({ directory: input.directory, projectID: input.projectID })?.id ?? null)
+        : null
+    return RsiAuditLog.list({
+      scope: input?.scope,
+      projectID,
+      action: input?.action,
+      limit: input?.limit,
     })
   }
 
@@ -259,7 +293,7 @@ export namespace GatewayRsiDaemon {
   }
 
   export async function triggerEvolution(
-    request: RsiEvolveRequest & { projectID?: string | null },
+    request: Omit<RsiEvolveRequest, "projectID"> & { projectID?: string | null },
   ): Promise<RsiEvolveResponse> {
     ensureStarted()
     const resolvedProject = resolveRegisteredProject({
@@ -272,11 +306,10 @@ export namespace GatewayRsiDaemon {
     }
 
     if (request.mode === "crystallize") {
-      const targetProject =
-        resolvedProject ?? (Project.list()[0] ? { id: Project.list()[0]!.id, directory: Project.list()[0]!.worktree } : null)
-      if (!targetProject) {
-        throw new Error("Skill crystallization requires an active project with settled root sessions")
+      if (!resolvedProject) {
+        throw new Error("Skill crystallization requires an explicit registered project directory or projectID")
       }
+      const targetProject = resolvedProject
       const targetSessionID =
         request.sessionID ??
         Database.use((db) =>
@@ -308,7 +341,7 @@ export namespace GatewayRsiDaemon {
         })
       }
 
-      return await runInProjectContextIfNeeded(targetProject.directory, async () => {
+      return await runInProjectContextIfNeeded(targetProject.id, targetProject.directory, async () => {
         FrictionCollector.observeSettledSession({ projectID: targetProject.id, sessionID: targetSessionID })
         const outcome = await SkillCrystallizer.crystallizeFromSession({
           projectID: targetProject.id,
@@ -337,7 +370,7 @@ export namespace GatewayRsiDaemon {
         })
       const res =
         request.scope === "project" && resolvedProject?.directory
-          ? await runInProjectContextIfNeeded(resolvedProject.directory, runPrune)
+          ? await runInProjectContextIfNeeded(resolvedProject.id, resolvedProject.directory, runPrune)
           : await runPrune()
       return RsiEvolveResponseSchema.parse({
         ok: res.ok,
@@ -356,11 +389,12 @@ export namespace GatewayRsiDaemon {
         scope: request.scope,
         projectID,
         maxTier: request.maxTier,
+        targetModules: request.targetModules,
         force: true,
       })
     const res =
       request.scope === "project" && resolvedProject?.directory
-        ? await runInProjectContextIfNeeded(resolvedProject.directory, runEvolve)
+        ? await runInProjectContextIfNeeded(resolvedProject.id, resolvedProject.directory, runEvolve)
         : await runEvolve()
     return RsiEvolveResponseSchema.parse({
       ok: res.ok,
@@ -375,7 +409,7 @@ export namespace GatewayRsiDaemon {
   }
 
   export async function promote(
-    input: RsiPromoteRequest & { projectID?: string | null },
+    input: Omit<RsiPromoteRequest, "projectID"> & { projectID?: string | null },
   ): Promise<RsiPointerSummary> {
     const projectID =
       input.scope === "project"
@@ -390,7 +424,7 @@ export namespace GatewayRsiDaemon {
   }
 
   export async function rollback(
-    input: RsiRollbackRequest & { projectID?: string | null },
+    input: Omit<RsiRollbackRequest, "projectID"> & { projectID?: string | null },
   ): Promise<RsiPointerSummary> {
     const projectID =
       input.scope === "project"
@@ -401,11 +435,13 @@ export namespace GatewayRsiDaemon {
       projectID,
       target: input.target,
       expectedActiveCommit: input.expectedActiveCommit,
+      reason: input.reason,
+      actor: "user",
     })
   }
 
   export async function updatePolicyAndAsset(
-    input: RsiPolicyUpdateRequest & { projectID?: string | null },
+    input: Omit<RsiPolicyUpdateRequest, "projectID"> & { projectID?: string | null },
   ): Promise<RsiPointerSummary> {
     const projectID =
       input.scope === "project"
@@ -429,12 +465,13 @@ export namespace GatewayRsiDaemon {
       const classified = classifyGenomeAssetPath(cleanPath, {
         hookHasExecutableCommand: cleanPath === "hooks/hooks.json",
       })
-      await GenomeRepository.commitCandidate({
+      const committedEdit = await GenomeRepository.commitCandidate({
         scope: input.scope,
         projectID,
         expectedActiveCommit: input.assetEdit.baseCommit,
         tier: classified.tier,
         origin: "manual",
+        actor: "user",
         title: input.assetEdit.title,
         hypothesis: input.assetEdit.hypothesis ?? `Operator manual update to ${cleanPath}`,
         allowManualBudgetBypass: true,
@@ -451,13 +488,30 @@ export namespace GatewayRsiDaemon {
           }
         },
       })
+      RsiAuditLog.record({
+        scope: input.scope,
+        projectID,
+        action: "asset_edit",
+        actor: "user",
+        status: "ok",
+        commitSha: committedEdit.commitSha,
+        previousCommitSha: input.assetEdit.baseCommit ?? null,
+        modules: [classified.kind],
+        title: `Edited ${cleanPath}: ${input.assetEdit.title}`,
+        summary: input.assetEdit.hypothesis ?? `Operator manual edit committed to ${cleanPath}`,
+        details: {
+          assetPath: cleanPath,
+          deleted: input.assetEdit.content === null,
+          tier: classified.tier,
+        },
+      })
     }
 
     return GenomeRepository.ensureInitialized({ scope: input.scope, projectID })
   }
 
   export async function skillAction(
-    input: RsiSkillActionRequest & { projectID?: string | null },
+    input: Omit<RsiSkillActionRequest, "projectID"> & { projectID?: string | null },
   ): Promise<RsiSkillItem | null> {
     const projectID = resolveRegisteredProject({ directory: input.directory, projectID: input.projectID })?.id ?? null
     return SkillCrystallizer.applySkillAction({

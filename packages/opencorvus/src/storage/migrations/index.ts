@@ -9,6 +9,7 @@ import {
   PENDING_DELIVERY_INDEX_DDL,
   PERMISSION_AUTO_REPLY_INDEX_DDL,
   PROMPT_ACTIVE_INPUT_DDL,
+  RSI_AUDIT_AND_NOTES_DDL,
   RSI_GENOME_DDL,
   TASK_WAIT_RECEIPT_DDL,
   WELCOME_SUGGESTION_CACHE_DDL,
@@ -88,5 +89,10 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     version: 15,
     name: "Add RSI-native Gateway Genome lineage, friction ledger, eval bank, and skill telemetry",
     sql: RSI_GENOME_DDL,
+  },
+  {
+    version: 16,
+    name: "Add RSI generation version notes and durable audit log",
+    sql: RSI_AUDIT_AND_NOTES_DDL,
   },
 ]

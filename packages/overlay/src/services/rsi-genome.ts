@@ -1,7 +1,10 @@
 import type {
+  EventRsiAuditRecorded,
+  EventRsiGenomeEvolved,
   GlobalRsiAssetResponse,
   GlobalRsiEvolveResponse,
   GlobalRsiGenerationDiffResponse,
+  GlobalRsiLogsResponse,
   GlobalRsiOverviewResponse,
   GlobalRsiPromoteResponse,
   GlobalRsiRollbackResponse,
@@ -18,13 +21,19 @@ export type RsiEvalBankSummary = GlobalRsiOverviewResponse["evalBank"]
 export type RsiSkillItem = GlobalRsiOverviewResponse["skills"][number]
 export type RsiGenerationItem = GlobalRsiOverviewResponse["recentGenerations"][number]
 export type RsiAssetFileEntry = GlobalRsiOverviewResponse["assets"][number]
+export type RsiAuditLogItem = GlobalRsiOverviewResponse["recentLogs"][number]
+export type RsiAuditLogsResponse = GlobalRsiLogsResponse
 export type RsiGenerationDiffResponse = GlobalRsiGenerationDiffResponse
 export type RsiAssetContentResponse = GlobalRsiAssetResponse
 export type RsiEvolveResponse = GlobalRsiEvolveResponse
 export type RsiScope = RsiPointerSummary["scope"]
 export type RsiTier = RsiGenerationItem["tier"]
+export type RsiAssetKind = RsiAssetFileEntry["kind"]
 export type RsiSkillLifecycle = RsiSkillItem["lifecycle"]
 export type RsiEvolveOutcome = RsiEvolveResponse["outcome"]
+export type RsiAuditAction = RsiAuditLogItem["action"]
+export type RsiGenomeEvolvedEvent = EventRsiGenomeEvolved["properties"]
+export type RsiAuditRecordedEvent = EventRsiAuditRecorded["properties"]
 
 export async function fetchRsiOverview(input: {
   scope: RsiScope
@@ -37,6 +46,28 @@ export async function fetchRsiOverview(input: {
   const params = new URLSearchParams({ scope: input.scope })
   if (input.directory?.trim()) params.set("directory", input.directory.trim())
   return apiJson<RsiOverviewResponse>(`global/rsi/overview?${params.toString()}`, {
+    authority,
+    signal: input.signal,
+  })
+}
+
+export async function fetchRsiLogs(input: {
+  scope?: RsiScope
+  directory?: string
+  action?: RsiAuditAction
+  limit?: number
+  authority?: ApiAuthority
+  signal?: AbortSignal
+}): Promise<RsiAuditLogsResponse> {
+  const authority = input.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  const params = new URLSearchParams()
+  if (input.scope) params.set("scope", input.scope)
+  if (input.directory?.trim()) params.set("directory", input.directory.trim())
+  if (input.action) params.set("action", input.action)
+  if (input.limit) params.set("limit", String(input.limit))
+  const qs = params.toString()
+  return apiJson<RsiAuditLogsResponse>(`global/rsi/logs${qs ? `?${qs}` : ""}`, {
     authority,
     signal: input.signal,
   })
@@ -87,7 +118,9 @@ export async function triggerRsiEvolution(input: {
   scope: RsiScope
   mode: "crystallize" | "evolve" | "prune"
   directory?: string
+  projectID?: string
   maxTier?: RsiTier
+  targetModules?: RsiAssetKind[]
   sessionID?: string
   authority?: ApiAuthority
 }): Promise<RsiEvolveResponse> {
@@ -101,7 +134,9 @@ export async function triggerRsiEvolution(input: {
       scope: input.scope,
       mode: input.mode,
       ...(input.directory?.trim() ? { directory: input.directory.trim() } : {}),
+      ...(input.projectID?.trim() ? { projectID: input.projectID.trim() } : {}),
       ...(input.maxTier ? { maxTier: input.maxTier } : {}),
+      ...(input.targetModules?.length ? { targetModules: input.targetModules } : {}),
       ...(input.sessionID ? { sessionID: input.sessionID } : {}),
     }),
   })
@@ -112,6 +147,7 @@ export async function promoteRsiCommit(input: {
   commitSha: string
   expectedActiveCommit?: string
   directory?: string
+  projectID?: string
   authority?: ApiAuthority
 }): Promise<GlobalRsiPromoteResponse> {
   const authority = input.authority ?? captureApiAuthority()
@@ -125,6 +161,7 @@ export async function promoteRsiCommit(input: {
       commitSha: input.commitSha,
       ...(input.expectedActiveCommit ? { expectedActiveCommit: input.expectedActiveCommit } : {}),
       ...(input.directory?.trim() ? { directory: input.directory.trim() } : {}),
+      ...(input.projectID?.trim() ? { projectID: input.projectID.trim() } : {}),
     }),
   })
 }
@@ -133,7 +170,9 @@ export async function rollbackRsiGenome(input: {
   scope: RsiScope
   target: string
   expectedActiveCommit?: string
+  reason?: string
   directory?: string
+  projectID?: string
   authority?: ApiAuthority
 }): Promise<GlobalRsiRollbackResponse> {
   const authority = input.authority ?? captureApiAuthority()
@@ -146,7 +185,9 @@ export async function rollbackRsiGenome(input: {
       scope: input.scope,
       target: input.target,
       ...(input.expectedActiveCommit ? { expectedActiveCommit: input.expectedActiveCommit } : {}),
+      ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}),
       ...(input.directory?.trim() ? { directory: input.directory.trim() } : {}),
+      ...(input.projectID?.trim() ? { projectID: input.projectID.trim() } : {}),
     }),
   })
 }
@@ -154,6 +195,7 @@ export async function rollbackRsiGenome(input: {
 export async function updateRsiPolicy(input: {
   scope: RsiScope
   directory?: string
+  projectID?: string
   autoEvolveEnabled?: boolean
   dailyBudgetUsd?: number
   assetEdit?: {
@@ -174,6 +216,7 @@ export async function updateRsiPolicy(input: {
     body: JSON.stringify({
       scope: input.scope,
       ...(input.directory?.trim() ? { directory: input.directory.trim() } : {}),
+      ...(input.projectID?.trim() ? { projectID: input.projectID.trim() } : {}),
       ...(input.autoEvolveEnabled !== undefined ? { autoEvolveEnabled: input.autoEvolveEnabled } : {}),
       ...(input.dailyBudgetUsd !== undefined ? { dailyBudgetUsd: input.dailyBudgetUsd } : {}),
       ...(input.assetEdit ? { assetEdit: input.assetEdit } : {}),
@@ -186,6 +229,7 @@ export async function applyRsiSkillAction(input: {
   skillName: string
   action: "activate" | "promote_global" | "archive"
   directory?: string
+  projectID?: string
   authority?: ApiAuthority
 }): Promise<GlobalRsiSkillActionResponse> {
   const authority = input.authority ?? captureApiAuthority()
@@ -199,6 +243,7 @@ export async function applyRsiSkillAction(input: {
       skillName: input.skillName,
       action: input.action,
       ...(input.directory?.trim() ? { directory: input.directory.trim() } : {}),
+      ...(input.projectID?.trim() ? { projectID: input.projectID.trim() } : {}),
     }),
   })
 }

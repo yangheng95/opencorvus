@@ -5,10 +5,13 @@ export {
   RsiFrictionEventTable,
   RsiEvalCapsuleTable,
   RsiSkillTelemetryTable,
+  RsiAuditLogTable,
   type RsiChangedAssetRecord,
   type RsiEvalOracleRecord,
   type RsiFrictionSeverity,
 } from "./rsi.sql"
+export * from "./events"
+export * from "./audit-log"
 export * from "./factory-assets"
 export * from "./tree-cache"
 export * from "./genome-repo"

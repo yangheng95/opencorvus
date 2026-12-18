@@ -3809,6 +3809,12 @@
             "$ref": "#/components/schemas/Event.review.stream.started"
           },
           {
+            "$ref": "#/components/schemas/Event.rsi.audit.recorded"
+          },
+          {
+            "$ref": "#/components/schemas/Event.rsi.genome.evolved"
+          },
+          {
             "$ref": "#/components/schemas/Event.server.connected"
           },
           {
@@ -6303,6 +6309,343 @@
           },
           "type": {
             "const": "review.stream.started",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ],
+        "type": "object"
+      },
+      "Event.rsi.audit.recorded": {
+        "properties": {
+          "properties": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "evolution_cycle",
+                  "skill_crystallize",
+                  "ablation_prune",
+                  "generation_commit",
+                  "generation_promote",
+                  "generation_rollback",
+                  "circuit_breaker_rollback",
+                  "policy_update",
+                  "asset_edit",
+                  "skill_action",
+                  "daemon_maintenance"
+                ],
+                "type": "string"
+              },
+              "actor": {
+                "enum": [
+                  "user",
+                  "daemon",
+                  "fast_loop",
+                  "circuit_breaker",
+                  "system"
+                ],
+                "type": "string"
+              },
+              "commitSha": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "costUsd": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "details": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "id": {
+                "type": "string"
+              },
+              "modules": {
+                "items": {
+                  "enum": [
+                    "prompt",
+                    "skill",
+                    "micro_tool",
+                    "hook",
+                    "meta"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "previousCommitSha": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "projectID": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scope": {
+                "enum": [
+                  "global",
+                  "project"
+                ],
+                "type": "string"
+              },
+              "scopeKey": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "staged",
+                  "noop",
+                  "rejected",
+                  "error"
+                ],
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "timeCreated": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "scopeKey",
+              "scope",
+              "projectID",
+              "action",
+              "actor",
+              "status",
+              "commitSha",
+              "previousCommitSha",
+              "modules",
+              "title",
+              "summary",
+              "details",
+              "costUsd",
+              "timeCreated"
+            ],
+            "type": "object"
+          },
+          "type": {
+            "const": "rsi.audit.recorded",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ],
+        "type": "object"
+      },
+      "Event.rsi.genome.evolved": {
+        "properties": {
+          "properties": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "activated",
+                  "staged_l2",
+                  "crystallized",
+                  "pruned",
+                  "promoted",
+                  "rolled_back",
+                  "circuit_breaker_rollback",
+                  "manual_commit"
+                ],
+                "type": "string"
+              },
+              "canRollback": {
+                "type": "boolean"
+              },
+              "changedAssets": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "enum": [
+                        "added",
+                        "modified",
+                        "deleted"
+                      ],
+                      "type": "string"
+                    },
+                    "bytesDelta": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "key": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "prompt",
+                        "skill",
+                        "micro_tool",
+                        "hook",
+                        "meta"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "key",
+                    "action",
+                    "bytesDelta"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "commitSha": {
+                "type": "string"
+              },
+              "eventID": {
+                "type": "string"
+              },
+              "holdoutPassRate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "modules": {
+                "items": {
+                  "enum": [
+                    "prompt",
+                    "skill",
+                    "micro_tool",
+                    "hook",
+                    "meta"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "origin": {
+                "enum": [
+                  "seed",
+                  "fast_compile",
+                  "slow_evolve",
+                  "ablation_prune",
+                  "manual",
+                  "rollback"
+                ],
+                "type": "string"
+              },
+              "passRate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "previousCommitSha": {
+                "type": "string"
+              },
+              "projectID": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "requiresApproval": {
+                "type": "boolean"
+              },
+              "scope": {
+                "enum": [
+                  "global",
+                  "project"
+                ],
+                "type": "string"
+              },
+              "scopeKey": {
+                "type": "string"
+              },
+              "tier": {
+                "anyOf": [
+                  {
+                    "const": 1,
+                    "type": "number"
+                  },
+                  {
+                    "const": 2,
+                    "type": "number"
+                  },
+                  {
+                    "const": 3,
+                    "type": "number"
+                  },
+                  {
+                    "const": 4,
+                    "type": "number"
+                  }
+                ]
+              },
+              "timestamp": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              },
+              "tokenDeltaPct": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "versionNotes": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "eventID",
+              "scopeKey",
+              "scope",
+              "projectID",
+              "action",
+              "tier",
+              "origin",
+              "commitSha",
+              "previousCommitSha",
+              "title",
+              "versionNotes",
+              "modules",
+              "changedAssets",
+              "passRate",
+              "holdoutPassRate",
+              "tokenDeltaPct",
+              "canRollback",
+              "requiresApproval",
+              "timestamp"
+            ],
+            "type": "object"
+          },
+          "type": {
+            "const": "rsi.genome.evolved",
             "type": "string"
           }
         },
@@ -50433,6 +50776,14 @@
           },
           {
             "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "path",
             "required": true,
             "schema": {
@@ -50479,6 +50830,9 @@
                       ],
                       "type": "string"
                     },
+                    "overriddenInScope": {
+                      "type": "boolean"
+                    },
                     "path": {
                       "type": "string"
                     },
@@ -50524,6 +50878,7 @@
                     "kind",
                     "tier",
                     "effectiveSource",
+                    "overriddenInScope",
                     "content",
                     "factoryContent"
                   ],
@@ -50607,6 +50962,10 @@
                     ],
                     "type": "string"
                   },
+                  "projectID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "scope": {
                     "default": "project",
                     "enum": [
@@ -50617,6 +50976,22 @@
                   },
                   "sessionID": {
                     "type": "string"
+                  },
+                  "targetModules": {
+                    "description": "Optional module filter authorizing coordinated evolution across one or multiple modules",
+                    "items": {
+                      "enum": [
+                        "prompt",
+                        "skill",
+                        "micro_tool",
+                        "hook",
+                        "meta"
+                      ],
+                      "type": "string"
+                    },
+                    "maxItems": 5,
+                    "minItems": 1,
+                    "type": "array"
                   }
                 },
                 "type": "object"
@@ -50732,6 +51107,19 @@
                             "isStaged": {
                               "type": "boolean"
                             },
+                            "modules": {
+                              "items": {
+                                "enum": [
+                                  "prompt",
+                                  "skill",
+                                  "micro_tool",
+                                  "hook",
+                                  "meta"
+                                ],
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "origin": {
                               "enum": [
                                 "seed",
@@ -50819,6 +51207,9 @@
                                 "number",
                                 "null"
                               ]
+                            },
+                            "versionNotes": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -50831,6 +51222,8 @@
                             "origin",
                             "title",
                             "hypothesis",
+                            "versionNotes",
+                            "modules",
                             "changedAssets",
                             "status",
                             "evaluationStatus",
@@ -51038,6 +51431,14 @@
           },
           {
             "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "scope",
             "schema": {
               "default": "global",
@@ -51179,6 +51580,19 @@
                             "isStaged": {
                               "type": "boolean"
                             },
+                            "modules": {
+                              "items": {
+                                "enum": [
+                                  "prompt",
+                                  "skill",
+                                  "micro_tool",
+                                  "hook",
+                                  "meta"
+                                ],
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "origin": {
                               "enum": [
                                 "seed",
@@ -51266,6 +51680,9 @@
                                 "number",
                                 "null"
                               ]
+                            },
+                            "versionNotes": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -51278,6 +51695,8 @@
                             "origin",
                             "title",
                             "hypothesis",
+                            "versionNotes",
+                            "modules",
                             "changedAssets",
                             "status",
                             "evaluationStatus",
@@ -51351,6 +51770,14 @@
             "in": "query",
             "name": "directory",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           },
@@ -51481,6 +51908,19 @@
                           "isStaged": {
                             "type": "boolean"
                           },
+                          "modules": {
+                            "items": {
+                              "enum": [
+                                "prompt",
+                                "skill",
+                                "micro_tool",
+                                "hook",
+                                "meta"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "origin": {
                             "enum": [
                               "seed",
@@ -51568,6 +52008,9 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "versionNotes": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -51580,6 +52023,8 @@
                           "origin",
                           "title",
                           "hypothesis",
+                          "versionNotes",
+                          "modules",
                           "changedAssets",
                           "status",
                           "evaluationStatus",
@@ -51630,6 +52075,233 @@
         ]
       }
     },
+    "/gateway/rsi/logs": {
+      "get": {
+        "description": "Returns sanitized durable audit log records for all RSI evolutions, skill crystallizations, rollbacks, promotions, policy/settings updates, asset edits, and skill actions.",
+        "operationId": "gateway.rsi.logs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "enum": [
+                "global",
+                "project"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "enum": [
+                "evolution_cycle",
+                "skill_crystallize",
+                "ablation_prune",
+                "generation_commit",
+                "generation_promote",
+                "generation_rollback",
+                "circuit_breaker_rollback",
+                "policy_update",
+                "asset_edit",
+                "skill_action",
+                "daemon_maintenance"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "logs": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "enum": [
+                              "evolution_cycle",
+                              "skill_crystallize",
+                              "ablation_prune",
+                              "generation_commit",
+                              "generation_promote",
+                              "generation_rollback",
+                              "circuit_breaker_rollback",
+                              "policy_update",
+                              "asset_edit",
+                              "skill_action",
+                              "daemon_maintenance"
+                            ],
+                            "type": "string"
+                          },
+                          "actor": {
+                            "enum": [
+                              "user",
+                              "daemon",
+                              "fast_loop",
+                              "circuit_breaker",
+                              "system"
+                            ],
+                            "type": "string"
+                          },
+                          "commitSha": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "costUsd": {
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "details": {
+                            "additionalProperties": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "modules": {
+                            "items": {
+                              "enum": [
+                                "prompt",
+                                "skill",
+                                "micro_tool",
+                                "hook",
+                                "meta"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "previousCommitSha": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "projectID": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "scope": {
+                            "enum": [
+                              "global",
+                              "project"
+                            ],
+                            "type": "string"
+                          },
+                          "scopeKey": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "ok",
+                              "staged",
+                              "noop",
+                              "rejected",
+                              "error"
+                            ],
+                            "type": "string"
+                          },
+                          "summary": {
+                            "type": "string"
+                          },
+                          "timeCreated": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "scopeKey",
+                          "scope",
+                          "projectID",
+                          "action",
+                          "actor",
+                          "status",
+                          "commitSha",
+                          "previousCommitSha",
+                          "modules",
+                          "title",
+                          "summary",
+                          "details",
+                          "costUsd",
+                          "timeCreated"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "logs"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "RSI audit log entries"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Invalid RSI Genome request"
+          }
+        },
+        "summary": "List durable RSI operation audit logs",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.gateway.rsi.logs({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/gateway/rsi/overview": {
       "get": {
         "description": "Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, scope-consistent living evaluation bank breakdown, crystallized skill telemetry, and recent generations.",
@@ -51639,6 +52311,14 @@
             "in": "query",
             "name": "directory",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           },
@@ -52215,6 +52895,19 @@
                           "isStaged": {
                             "type": "boolean"
                           },
+                          "modules": {
+                            "items": {
+                              "enum": [
+                                "prompt",
+                                "skill",
+                                "micro_tool",
+                                "hook",
+                                "meta"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "origin": {
                             "enum": [
                               "seed",
@@ -52302,6 +52995,9 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "versionNotes": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -52314,6 +53010,8 @@
                           "origin",
                           "title",
                           "hypothesis",
+                          "versionNotes",
+                          "modules",
                           "changedAssets",
                           "status",
                           "evaluationStatus",
@@ -52328,6 +53026,134 @@
                           "isLastKnownGood",
                           "isStaged",
                           "isPareto",
+                          "timeCreated"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "recentLogs": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "enum": [
+                              "evolution_cycle",
+                              "skill_crystallize",
+                              "ablation_prune",
+                              "generation_commit",
+                              "generation_promote",
+                              "generation_rollback",
+                              "circuit_breaker_rollback",
+                              "policy_update",
+                              "asset_edit",
+                              "skill_action",
+                              "daemon_maintenance"
+                            ],
+                            "type": "string"
+                          },
+                          "actor": {
+                            "enum": [
+                              "user",
+                              "daemon",
+                              "fast_loop",
+                              "circuit_breaker",
+                              "system"
+                            ],
+                            "type": "string"
+                          },
+                          "commitSha": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "costUsd": {
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "details": {
+                            "additionalProperties": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "modules": {
+                            "items": {
+                              "enum": [
+                                "prompt",
+                                "skill",
+                                "micro_tool",
+                                "hook",
+                                "meta"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "previousCommitSha": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "projectID": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "scope": {
+                            "enum": [
+                              "global",
+                              "project"
+                            ],
+                            "type": "string"
+                          },
+                          "scopeKey": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "ok",
+                              "staged",
+                              "noop",
+                              "rejected",
+                              "error"
+                            ],
+                            "type": "string"
+                          },
+                          "summary": {
+                            "type": "string"
+                          },
+                          "timeCreated": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "scopeKey",
+                          "scope",
+                          "projectID",
+                          "action",
+                          "actor",
+                          "status",
+                          "commitSha",
+                          "previousCommitSha",
+                          "modules",
+                          "title",
+                          "summary",
+                          "details",
+                          "costUsd",
                           "timeCreated"
                         ],
                         "type": "object"
@@ -52476,6 +53302,7 @@
                     "evalBank",
                     "skills",
                     "recentGenerations",
+                    "recentLogs",
                     "assets"
                   ],
                   "type": "object"
@@ -52570,6 +53397,10 @@
                     "type": "number"
                   },
                   "directory": {
+                    "type": "string"
+                  },
+                  "projectID": {
+                    "minLength": 1,
                     "type": "string"
                   },
                   "scope": {
@@ -52757,6 +53588,10 @@
                   "expectedActiveCommit": {
                     "type": "string"
                   },
+                  "projectID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "scope": {
                     "enum": [
                       "global",
@@ -52939,6 +53774,15 @@
                   "expectedActiveCommit": {
                     "type": "string"
                   },
+                  "projectID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "reason": {
+                    "maxLength": 400,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "scope": {
                     "enum": [
                       "global",
@@ -53108,6 +53952,14 @@
             "in": "query",
             "name": "directory",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -53311,6 +54163,10 @@
                     "type": "string"
                   },
                   "directory": {
+                    "type": "string"
+                  },
+                  "projectID": {
+                    "minLength": 1,
                     "type": "string"
                   },
                   "scope": {
@@ -58871,6 +59727,14 @@
           },
           {
             "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "path",
             "required": true,
             "schema": {
@@ -58917,6 +59781,9 @@
                       ],
                       "type": "string"
                     },
+                    "overriddenInScope": {
+                      "type": "boolean"
+                    },
                     "path": {
                       "type": "string"
                     },
@@ -58962,6 +59829,7 @@
                     "kind",
                     "tier",
                     "effectiveSource",
+                    "overriddenInScope",
                     "content",
                     "factoryContent"
                   ],
@@ -59034,6 +59902,10 @@
                     ],
                     "type": "string"
                   },
+                  "projectID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "scope": {
                     "default": "project",
                     "enum": [
@@ -59044,6 +59916,22 @@
                   },
                   "sessionID": {
                     "type": "string"
+                  },
+                  "targetModules": {
+                    "description": "Optional module filter authorizing coordinated evolution across one or multiple modules",
+                    "items": {
+                      "enum": [
+                        "prompt",
+                        "skill",
+                        "micro_tool",
+                        "hook",
+                        "meta"
+                      ],
+                      "type": "string"
+                    },
+                    "maxItems": 5,
+                    "minItems": 1,
+                    "type": "array"
                   }
                 },
                 "type": "object"
@@ -59159,6 +60047,19 @@
                             "isStaged": {
                               "type": "boolean"
                             },
+                            "modules": {
+                              "items": {
+                                "enum": [
+                                  "prompt",
+                                  "skill",
+                                  "micro_tool",
+                                  "hook",
+                                  "meta"
+                                ],
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "origin": {
                               "enum": [
                                 "seed",
@@ -59246,6 +60147,9 @@
                                 "number",
                                 "null"
                               ]
+                            },
+                            "versionNotes": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -59258,6 +60162,8 @@
                             "origin",
                             "title",
                             "hypothesis",
+                            "versionNotes",
+                            "modules",
                             "changedAssets",
                             "status",
                             "evaluationStatus",
@@ -59465,6 +60371,14 @@
           },
           {
             "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "scope",
             "schema": {
               "default": "global",
@@ -59606,6 +60520,19 @@
                             "isStaged": {
                               "type": "boolean"
                             },
+                            "modules": {
+                              "items": {
+                                "enum": [
+                                  "prompt",
+                                  "skill",
+                                  "micro_tool",
+                                  "hook",
+                                  "meta"
+                                ],
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "origin": {
                               "enum": [
                                 "seed",
@@ -59693,6 +60620,9 @@
                                 "number",
                                 "null"
                               ]
+                            },
+                            "versionNotes": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -59705,6 +60635,8 @@
                             "origin",
                             "title",
                             "hypothesis",
+                            "versionNotes",
+                            "modules",
                             "changedAssets",
                             "status",
                             "evaluationStatus",
@@ -59778,6 +60710,14 @@
             "in": "query",
             "name": "directory",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           },
@@ -59908,6 +60848,19 @@
                           "isStaged": {
                             "type": "boolean"
                           },
+                          "modules": {
+                            "items": {
+                              "enum": [
+                                "prompt",
+                                "skill",
+                                "micro_tool",
+                                "hook",
+                                "meta"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "origin": {
                             "enum": [
                               "seed",
@@ -59995,6 +60948,9 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "versionNotes": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -60007,6 +60963,8 @@
                           "origin",
                           "title",
                           "hypothesis",
+                          "versionNotes",
+                          "modules",
                           "changedAssets",
                           "status",
                           "evaluationStatus",
@@ -60057,6 +61015,233 @@
         ]
       }
     },
+    "/global/rsi/logs": {
+      "get": {
+        "description": "Returns sanitized durable audit log records for all RSI evolutions, skill crystallizations, rollbacks, promotions, policy/settings updates, asset edits, and skill actions.",
+        "operationId": "global.rsi.logs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "enum": [
+                "global",
+                "project"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "enum": [
+                "evolution_cycle",
+                "skill_crystallize",
+                "ablation_prune",
+                "generation_commit",
+                "generation_promote",
+                "generation_rollback",
+                "circuit_breaker_rollback",
+                "policy_update",
+                "asset_edit",
+                "skill_action",
+                "daemon_maintenance"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "logs": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "enum": [
+                              "evolution_cycle",
+                              "skill_crystallize",
+                              "ablation_prune",
+                              "generation_commit",
+                              "generation_promote",
+                              "generation_rollback",
+                              "circuit_breaker_rollback",
+                              "policy_update",
+                              "asset_edit",
+                              "skill_action",
+                              "daemon_maintenance"
+                            ],
+                            "type": "string"
+                          },
+                          "actor": {
+                            "enum": [
+                              "user",
+                              "daemon",
+                              "fast_loop",
+                              "circuit_breaker",
+                              "system"
+                            ],
+                            "type": "string"
+                          },
+                          "commitSha": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "costUsd": {
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "details": {
+                            "additionalProperties": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "modules": {
+                            "items": {
+                              "enum": [
+                                "prompt",
+                                "skill",
+                                "micro_tool",
+                                "hook",
+                                "meta"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "previousCommitSha": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "projectID": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "scope": {
+                            "enum": [
+                              "global",
+                              "project"
+                            ],
+                            "type": "string"
+                          },
+                          "scopeKey": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "ok",
+                              "staged",
+                              "noop",
+                              "rejected",
+                              "error"
+                            ],
+                            "type": "string"
+                          },
+                          "summary": {
+                            "type": "string"
+                          },
+                          "timeCreated": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "scopeKey",
+                          "scope",
+                          "projectID",
+                          "action",
+                          "actor",
+                          "status",
+                          "commitSha",
+                          "previousCommitSha",
+                          "modules",
+                          "title",
+                          "summary",
+                          "details",
+                          "costUsd",
+                          "timeCreated"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "logs"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "RSI audit log entries"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Invalid RSI Genome request"
+          }
+        },
+        "summary": "List durable RSI operation audit logs",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.rsi.logs({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/global/rsi/overview": {
       "get": {
         "description": "Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, scope-consistent living evaluation bank breakdown, crystallized skill telemetry, and recent generations.",
@@ -60066,6 +61251,14 @@
             "in": "query",
             "name": "directory",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           },
@@ -60642,6 +61835,19 @@
                           "isStaged": {
                             "type": "boolean"
                           },
+                          "modules": {
+                            "items": {
+                              "enum": [
+                                "prompt",
+                                "skill",
+                                "micro_tool",
+                                "hook",
+                                "meta"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "origin": {
                             "enum": [
                               "seed",
@@ -60729,6 +61935,9 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "versionNotes": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -60741,6 +61950,8 @@
                           "origin",
                           "title",
                           "hypothesis",
+                          "versionNotes",
+                          "modules",
                           "changedAssets",
                           "status",
                           "evaluationStatus",
@@ -60755,6 +61966,134 @@
                           "isLastKnownGood",
                           "isStaged",
                           "isPareto",
+                          "timeCreated"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "recentLogs": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "enum": [
+                              "evolution_cycle",
+                              "skill_crystallize",
+                              "ablation_prune",
+                              "generation_commit",
+                              "generation_promote",
+                              "generation_rollback",
+                              "circuit_breaker_rollback",
+                              "policy_update",
+                              "asset_edit",
+                              "skill_action",
+                              "daemon_maintenance"
+                            ],
+                            "type": "string"
+                          },
+                          "actor": {
+                            "enum": [
+                              "user",
+                              "daemon",
+                              "fast_loop",
+                              "circuit_breaker",
+                              "system"
+                            ],
+                            "type": "string"
+                          },
+                          "commitSha": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "costUsd": {
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "details": {
+                            "additionalProperties": {},
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "modules": {
+                            "items": {
+                              "enum": [
+                                "prompt",
+                                "skill",
+                                "micro_tool",
+                                "hook",
+                                "meta"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "previousCommitSha": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "projectID": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "scope": {
+                            "enum": [
+                              "global",
+                              "project"
+                            ],
+                            "type": "string"
+                          },
+                          "scopeKey": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "ok",
+                              "staged",
+                              "noop",
+                              "rejected",
+                              "error"
+                            ],
+                            "type": "string"
+                          },
+                          "summary": {
+                            "type": "string"
+                          },
+                          "timeCreated": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "scopeKey",
+                          "scope",
+                          "projectID",
+                          "action",
+                          "actor",
+                          "status",
+                          "commitSha",
+                          "previousCommitSha",
+                          "modules",
+                          "title",
+                          "summary",
+                          "details",
+                          "costUsd",
                           "timeCreated"
                         ],
                         "type": "object"
@@ -60903,6 +62242,7 @@
                     "evalBank",
                     "skills",
                     "recentGenerations",
+                    "recentLogs",
                     "assets"
                   ],
                   "type": "object"
@@ -60986,6 +62326,10 @@
                     "type": "number"
                   },
                   "directory": {
+                    "type": "string"
+                  },
+                  "projectID": {
+                    "minLength": 1,
                     "type": "string"
                   },
                   "scope": {
@@ -61162,6 +62506,10 @@
                   "expectedActiveCommit": {
                     "type": "string"
                   },
+                  "projectID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "scope": {
                     "enum": [
                       "global",
@@ -61333,6 +62681,15 @@
                   "expectedActiveCommit": {
                     "type": "string"
                   },
+                  "projectID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "reason": {
+                    "maxLength": 400,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "scope": {
                     "enum": [
                       "global",
@@ -61502,6 +62859,14 @@
             "in": "query",
             "name": "directory",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -61694,6 +63059,10 @@
                     "type": "string"
                   },
                   "directory": {
+                    "type": "string"
+                  },
+                  "projectID": {
+                    "minLength": 1,
                     "type": "string"
                   },
                   "scope": {

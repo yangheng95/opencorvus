@@ -18,6 +18,7 @@ import {
 import { refreshConnectionWorkspace } from "./connection-projection"
 import { checkConnection as checkServerConnection, startConnectionMonitor, stopConnectionMonitor } from "./connection"
 import { startWorkLedgerSSE, stopSSE, stopWorkLedgerSSE } from "./sse"
+import { startRsiEventsSSE, stopRsiEventsSSE } from "./rsi-events"
 import { t } from "../utils/i18n"
 import {
   settingsStore,
@@ -329,6 +330,7 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
     const startup = initialLocation
     workspaceReady = false
     startWorkLedgerSSE()
+    startRsiEventsSSE(authority)
     // The first healthy connection consumes the document's launch intent,
     // unless an ordinary navigation owner has already superseded it.
     if (startup?.kind === "valid" && startup.location && ownsStartupIntent()) {
@@ -413,6 +415,7 @@ export function teardownApp(): void {
   stopConnectionMonitor()
   stopSSE()
   stopWorkLedgerSSE()
+  stopRsiEventsSSE()
 }
 
 // ── Workspace restoration ──

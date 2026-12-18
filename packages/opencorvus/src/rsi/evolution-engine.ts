@@ -6,6 +6,7 @@ import { sanitizeMemoryText } from "@/memory/sanitize-text"
 import { Database, and, eq } from "@/storage/db"
 import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
+import { RsiAuditLog } from "./audit-log"
 import { RsiEvaluator, type CapsuleExecutionRunner, type GenerationEvaluationReport } from "./evaluator"
 import {
   GenomeRepository,
@@ -22,6 +23,7 @@ import {
   GenomeManifestSchema,
   classifyGenomeAssetPath,
   rsiScopeKey,
+  type RsiAssetKind,
   type RsiEvolveOutcome,
   type RsiGenerationItem,
   type RsiPointerSummary,
@@ -43,8 +45,9 @@ const ProposerResponseSchema = z.discriminatedUnion("action", [
     action: z.literal("propose"),
     title: z.string().trim().min(5).max(200),
     hypothesis: z.string().trim().min(10).max(2000),
+    versionNotes: z.string().trim().min(5).max(3000).optional(),
     tier: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
-    evidenceRefs: z.array(z.string().min(1)).max(12).optional(),
+    evidenceRefs: z.array(z.string().min(1)).max(16).optional(),
     edits: z
       .array(
         z.strictObject({
@@ -53,7 +56,7 @@ const ProposerResponseSchema = z.discriminatedUnion("action", [
         }),
       )
       .min(1)
-      .max(6),
+      .max(16),
   }),
 ])
 
@@ -97,22 +100,21 @@ function deterministicAntiOverfittingCheck(input: {
 
 function recordPerCapsuleOutcomesInTx(
   report: GenerationEvaluationReport,
-  promoteToHoldout: boolean,
   now: number,
 ): void {
-  if (report.results.length === 0) return
+  if (report.results.length === 0 || report.evaluationStatus !== "evaluated") return
   Database.immediateTransaction((db) => {
     for (const item of report.results) {
+      if (item.infraError) continue
       const cap = db.select().from(RsiEvalCapsuleTable).where(eq(RsiEvalCapsuleTable.id, item.capsuleID)).get()
       if (!cap) continue
       const nextStreak = item.passed ? cap.pass_streak + 1 : 0
-      const nextBucket =
-        promoteToHoldout && cap.bucket === "hot" && nextStreak >= 3 ? "anchor_holdout" : cap.bucket
+      // Never promote already-exposed `hot` capsules into `anchor_holdout`: Holdout buckets
+      // remain strictly independent from traces exposed in `.rsi-view/`.
       db.update(RsiEvalCapsuleTable)
         .set({
           pass_streak: nextStreak,
           last_run_passed: item.passed ? 1 : 0,
-          bucket: nextBucket,
           time_updated: now,
         })
         .where(eq(RsiEvalCapsuleTable.id, cap.id))
@@ -251,11 +253,29 @@ export namespace RsiEvolutionEngine {
       prunedHoldout.evaluationStatus === "evaluated" &&
       prunedHoldout.rate! < parentHoldout.rate!
     ) {
+      const summary = `Pruner aborted because Holdout pass rate dropped (${parentHoldout.rate} -> ${prunedHoldout.rate})`
+      RsiAuditLog.record({
+        scope: input.scope,
+        projectID,
+        action: "ablation_prune",
+        actor: "daemon",
+        status: "rejected",
+        commitSha: pointer.activeCommit,
+        modules: [],
+        title: "Ablation Pruner aborted on Holdout regression",
+        summary,
+        details: {
+          parentHoldoutRate: parentHoldout.rate,
+          prunedHoldoutRate: prunedHoldout.rate,
+          candidates: removedDescriptions,
+        },
+        costUsd: parentHoldout.costUsd + prunedHoldout.costUsd,
+      })
       return {
         ok: false,
         outcome: "rejected",
         action: "retained",
-        summary: `Pruner aborted because Holdout pass rate dropped (${parentHoldout.rate} -> ${prunedHoldout.rate})`,
+        summary,
         generation: null,
         pointer,
       }
@@ -335,6 +355,7 @@ export namespace RsiEvolutionEngine {
     scope: RsiScope
     projectID?: string | null
     maxTier?: RsiTier
+    targetModules?: readonly RsiAssetKind[]
     force?: boolean
     abort?: AbortSignal
     proposer?: (ctx: {
@@ -342,6 +363,7 @@ export namespace RsiEvolutionEngine {
       parentCommit: string
       parentTree: ReadonlyMap<string, string>
       maxTier: RsiTier
+      targetModules?: readonly RsiAssetKind[]
     }) => Promise<ProposerDecision>
     critic?: (ctx: {
       scope: RsiScope
@@ -354,14 +376,28 @@ export namespace RsiEvolutionEngine {
     const projectID = input.scope === "project" ? (input.projectID ?? null) : null
     const scopeKey = rsiScopeKey(input.scope, projectID)
     const maxTier: RsiTier = input.maxTier ?? 2
+    const targetModules = input.targetModules?.length ? [...new Set(input.targetModules)] : undefined
     const pointer = await GenomeRepository.ensureInitialized({ scope: input.scope, projectID })
 
     if (!input.force && !pointer.autoEvolveEnabled) {
+      const summary = "RSI cycle skipped: auto-evolution is paused."
+      RsiAuditLog.record({
+        scope: input.scope,
+        projectID,
+        action: "evolution_cycle",
+        actor: "daemon",
+        status: "noop",
+        commitSha: pointer.activeCommit,
+        modules: targetModules ?? [],
+        title: "Evolution cycle skipped (paused)",
+        summary,
+        details: { maxTier, targetModules: targetModules ?? null },
+      })
       return {
         ok: false,
         outcome: "skipped",
         action: "disabled",
-        summary: "RSI cycle skipped: auto-evolution is paused.",
+        summary,
         generation: null,
         pointer,
       }
@@ -390,6 +426,22 @@ export namespace RsiEvolutionEngine {
         reservedUsd = res.reservedUsd
       } catch (error) {
         if (error instanceof GenomeBudgetExhaustedError) {
+          RsiAuditLog.record({
+            scope: input.scope,
+            projectID,
+            action: "evolution_cycle",
+            actor: input.force ? "user" : "daemon",
+            status: "rejected",
+            commitSha: pointer.activeCommit,
+            modules: targetModules ?? [],
+            title: "Evolution cycle blocked by daily budget",
+            summary: error.message,
+            details: {
+              dailyBudgetUsd: error.dailyBudgetUsd,
+              committedUsd: error.committedUsd,
+              maxTier,
+            },
+          })
           return {
             ok: false,
             outcome: "budget_exhausted",
@@ -406,20 +458,29 @@ export namespace RsiEvolutionEngine {
     const usageSessionIDs: string[] = []
     let extraMeasuredEvalCost = 0
     let incrementCycle = false
+    let view: MaterializedTraceView | undefined
 
-    const parentCommit = selectParentCommit(pointer)
-    const parentTree = await GenomeRepository.readTree({
-      scope: input.scope,
-      commitSha: parentCommit,
-      projectID,
-    })
-
-    const view = await TraceFilesystem.materialize({ scope: input.scope, projectID })
     try {
+      const parentCommit = selectParentCommit(pointer)
+      const parentTree = await GenomeRepository.readTree({
+        scope: input.scope,
+        commitSha: parentCommit,
+        projectID,
+      })
+      const deploymentBaseTree =
+        parentCommit === pointer.activeCommit
+          ? parentTree
+          : await GenomeRepository.readTree({
+              scope: input.scope,
+              commitSha: pointer.activeCommit,
+              projectID,
+            })
+
+      view = await TraceFilesystem.materialize({ scope: input.scope, projectID })
       let proposal: ProposerDecision
       if (input.proposer) {
         proposal = ProposerResponseSchema.parse(
-          await input.proposer({ view, parentCommit, parentTree, maxTier }),
+          await input.proposer({ view, parentCommit, parentTree, maxTier, targetModules }),
         )
       } else {
         proposal = await streamMetaProposal({
@@ -428,6 +489,7 @@ export namespace RsiEvolutionEngine {
           view,
           parentTree,
           maxTier,
+          targetModules,
           abort: input.abort,
           usageSessionIDs,
         })
@@ -436,14 +498,28 @@ export namespace RsiEvolutionEngine {
       if (proposal.action === "noop") {
         // Only increment cycle if actual model work ran; zero-LLM noop incurs $0.00!
         incrementCycle = usageSessionIDs.length > 0
+        const actualUsd = GenomeRepository.queryRecordedUsageUsd(usageSessionIDs)
         const settledPtr = await GenomeRepository.settleBudget({
           scope: input.scope,
           projectID,
           reservedUsd,
-          actualUsd: GenomeRepository.queryRecordedUsageUsd(usageSessionIDs),
+          actualUsd,
           incrementCycle,
         })
         reservedUsd = 0
+        RsiAuditLog.record({
+          scope: input.scope,
+          projectID,
+          action: "evolution_cycle",
+          actor: input.force ? "user" : "daemon",
+          status: "noop",
+          commitSha: settledPtr.activeCommit,
+          modules: targetModules ?? [],
+          title: "Evolution cycle completed with no changes",
+          summary: proposal.reason,
+          details: { maxTier, targetModules: targetModules ?? null },
+          costUsd: actualUsd,
+        })
         return {
           ok: true,
           outcome: "noop",
@@ -455,11 +531,24 @@ export namespace RsiEvolutionEngine {
       }
 
       if (proposal.tier > maxTier) {
+        const summary = `Proposal requested Tier ${proposal.tier}, exceeding authorized maxTier ${maxTier}`
+        RsiAuditLog.record({
+          scope: input.scope,
+          projectID,
+          action: "evolution_cycle",
+          actor: input.force ? "user" : "daemon",
+          status: "rejected",
+          commitSha: pointer.activeCommit,
+          modules: targetModules ?? [],
+          title: `Rejected Tier ${proposal.tier} proposal: ${proposal.title}`,
+          summary,
+          details: { requestedTier: proposal.tier, maxTier, edits: proposal.edits.map((e) => e.path) },
+        })
         return {
           ok: false,
           outcome: "rejected",
           action: "tier_blocked",
-          summary: `Proposal requested Tier ${proposal.tier}, exceeding authorized maxTier ${maxTier}`,
+          summary,
           generation: null,
           pointer,
         }
@@ -469,6 +558,32 @@ export namespace RsiEvolutionEngine {
       const changedEntries: Array<[string, string | null]> = []
       for (const edit of proposal.edits) {
         const clean = edit.path.replaceAll("\\", "/").replace(/^\/+/, "")
+        if (targetModules) {
+          const classified = classifyGenomeAssetPath(clean)
+          if (!targetModules.includes(classified.kind)) {
+            const summary = `Proposal attempted to modify module "${classified.kind}" (${clean}), outside authorized targetModules [${targetModules.join(", ")}]`
+            RsiAuditLog.record({
+              scope: input.scope,
+              projectID,
+              action: "evolution_cycle",
+              actor: input.force ? "user" : "daemon",
+              status: "rejected",
+              commitSha: pointer.activeCommit,
+              modules: [classified.kind],
+              title: `Rejected out-of-scope module edit: ${proposal.title}`,
+              summary,
+              details: { targetModules, unauthorizedPath: clean, unauthorizedModule: classified.kind },
+            })
+            return {
+              ok: false,
+              outcome: "rejected",
+              action: "module_blocked",
+              summary,
+              generation: null,
+              pointer,
+            }
+          }
+        }
         if (edit.content === null) {
           candidateTree.delete(clean)
         } else {
@@ -497,12 +612,40 @@ export namespace RsiEvolutionEngine {
         manifest: previewManifest,
       })
 
-      if (smoke.requiredTier > maxTier) {
+      // Also verify effective blast radius from the active production deployment baseline -> candidate
+      // whenever parentCommit differs from activeCommit so higher-tier diffs cannot bypass L2 (P0-01).
+      const effectiveSmoke =
+        parentCommit === pointer.activeCommit
+          ? smoke
+          : verifyGenomeSmokeBoot({
+              scopeKey,
+              scope: input.scope,
+              beforeTree: deploymentBaseTree,
+              candidateTree,
+              manifest: { ...previewManifest, tier: maxTier },
+              allowManualBudgetBypass: true,
+            })
+      const effectiveRequiredTier = Math.max(smoke.requiredTier, effectiveSmoke.requiredTier) as RsiTier
+
+      if (effectiveRequiredTier > maxTier) {
+        const summary = `Candidate edits require Tier ${effectiveRequiredTier}, exceeding authorized maxTier ${maxTier}`
+        RsiAuditLog.record({
+          scope: input.scope,
+          projectID,
+          action: "evolution_cycle",
+          actor: input.force ? "user" : "daemon",
+          status: "rejected",
+          commitSha: pointer.activeCommit,
+          modules: [...new Set(effectiveSmoke.changedAssets.map((a) => a.kind))],
+          title: `Rejected Tier ${effectiveRequiredTier} candidate: ${proposal.title}`,
+          summary,
+          details: { requiredTier: effectiveRequiredTier, maxTier, changedAssets: effectiveSmoke.changedAssets },
+        })
         return {
           ok: false,
           outcome: "rejected",
           action: "tier_blocked",
-          summary: `Candidate edits require Tier ${smoke.requiredTier}, exceeding authorized maxTier ${maxTier}`,
+          summary,
           generation: null,
           pointer,
         }
@@ -560,7 +703,17 @@ export namespace RsiEvolutionEngine {
 
       const hasAnyEvaluation =
         candidateDev.evaluationStatus === "evaluated" || candidateHoldout.evaluationStatus === "evaluated"
-      const evaluationStatus = hasAnyEvaluation ? "evaluated" : "unevaluated"
+      const evaluationAbortedOrErrored =
+        Boolean(input.abort?.aborted) ||
+        parentDev.aborted ||
+        candidateDev.aborted ||
+        parentHoldout.aborted ||
+        candidateHoldout.aborted ||
+        parentDev.infraErrorCount > 0 ||
+        candidateDev.infraErrorCount > 0 ||
+        parentHoldout.infraErrorCount > 0 ||
+        candidateHoldout.infraErrorCount > 0
+      const evaluationStatus = !evaluationAbortedOrErrored && hasAnyEvaluation ? "evaluated" : "unevaluated"
 
       // Check for regression against parent
       const devRegressed =
@@ -573,20 +726,22 @@ export namespace RsiEvolutionEngine {
         candidateHoldout.rate! < parentHoldout.rate!
 
       const now = Date.now()
-      const unifiedDiff = diffGenomeTrees(parentTree, candidateTree)
-      const tokenDeltaPct = estimateTreeTokenDeltaPct(parentTree, candidateTree)
+      const unifiedDiff = diffGenomeTrees(deploymentBaseTree, candidateTree)
+      const tokenDeltaPct = estimateTreeTokenDeltaPct(deploymentBaseTree, candidateTree)
 
       if (devRegressed || holdoutRegressed) {
-        recordPerCapsuleOutcomesInTx(candidateDev, false, now)
-        recordPerCapsuleOutcomesInTx(candidateHoldout, false, now)
+        recordPerCapsuleOutcomesInTx(candidateDev, now)
+        recordPerCapsuleOutcomesInTx(candidateHoldout, now)
         const committed = await GenomeRepository.commitCandidate({
           scope: input.scope,
           projectID,
           parentCommit,
-          tier: smoke.requiredTier,
+          tier: effectiveRequiredTier,
           origin: "slow_evolve",
           title: proposal.title,
           hypothesis: proposal.hypothesis,
+          versionNotes: proposal.versionNotes,
+          actor: input.force ? "user" : "daemon",
           evaluationStatus,
           passRate: candidateDev.rate,
           holdoutPassRate: candidateHoldout.rate,
@@ -652,9 +807,15 @@ export namespace RsiEvolutionEngine {
 
       // Strict promotion discipline:
       // - Rejected or inconclusive Critic -> status="rejected" (NEVER "experimental"!)
-      // - Unevaluated (0 capsules ran) OR Tier >= 3 -> staged as `staged_l2` for explicit operator approval!
-      // - Auto-activate L1 ONLY when evaluated + non-regressing + Critic approved + Tier <= 2!
-      const shouldAutoActivate = criticApproved && evaluationStatus === "evaluated" && smoke.requiredTier <= 2
+      // - Unevaluated (0 capsules ran, aborted, or infra errors), 0%-0% total failure tie, OR Tier >= 3 -> staged as `staged_l2`!
+      // - Auto-activate L1 ONLY when complete non-regressing evaluation with non-zero passing evidence + Critic approved + Tier <= 2!
+      const hasPassingEvidence = (candidateDev.rate ?? 0) > 0 || (candidateHoldout.rate ?? 0) > 0
+      const shouldAutoActivate =
+        criticApproved &&
+        evaluationStatus === "evaluated" &&
+        hasPassingEvidence &&
+        effectiveRequiredTier <= 2 &&
+        !input.abort?.aborted
       const shouldStageL2 = criticApproved && !shouldAutoActivate
 
       const committed = await GenomeRepository.commitCandidate({
@@ -662,10 +823,12 @@ export namespace RsiEvolutionEngine {
         projectID,
         parentCommit,
         expectedActiveCommit: shouldAutoActivate ? pointer.activeCommit : undefined,
-        tier: smoke.requiredTier,
+        tier: effectiveRequiredTier,
         origin: "slow_evolve",
         title: proposal.title,
         hypothesis: proposal.hypothesis,
+        versionNotes: proposal.versionNotes,
+        actor: input.force ? "user" : "daemon",
         evaluationStatus,
         passRate: candidateDev.rate,
         holdoutPassRate: candidateHoldout.rate,
@@ -685,8 +848,8 @@ export namespace RsiEvolutionEngine {
 
       // Update per-capsule streaks ONLY AFTER publication succeeds (never resetting unrelated capsules on Critic rejection!)
       if (criticApproved) {
-        recordPerCapsuleOutcomesInTx(candidateDev, shouldAutoActivate, now)
-        recordPerCapsuleOutcomesInTx(candidateHoldout, false, now)
+        recordPerCapsuleOutcomesInTx(candidateDev, now)
+        recordPerCapsuleOutcomesInTx(candidateHoldout, now)
       }
 
       incrementCycle = true
@@ -715,7 +878,7 @@ export namespace RsiEvolutionEngine {
           ok: true,
           outcome: "unevaluated",
           action: "staged_unevaluated",
-          summary: `Candidate staged for L2 review (${committed.commitSha.slice(0, 8)}): zero executable evaluation capsules exist for this scope yet.`,
+          summary: `Candidate staged for L2 review (${committed.commitSha.slice(0, 8)}): complete evaluation evidence is unavailable for this scope yet.`,
           generation: committed.generation,
           pointer: settledPtr,
         }
@@ -726,13 +889,20 @@ export namespace RsiEvolutionEngine {
         outcome: shouldStageL2 ? "staged_l2" : "activated",
         action: shouldStageL2 ? "staged_l2" : "activated",
         summary: shouldStageL2
-          ? `Tier ${smoke.requiredTier} generation ${committed.commitSha.slice(0, 8)} passed evaluation & Critic and is staged for L2 approval.`
-          : `Tier ${smoke.requiredTier} generation ${committed.commitSha.slice(0, 8)} passed evaluation (dev=${candidateDev.rate ?? "n/a"}, holdout=${candidateHoldout.rate ?? "n/a"}) and Critic, and is now active.`,
+          ? `Tier ${effectiveRequiredTier} generation ${committed.commitSha.slice(0, 8)} passed evaluation & Critic and is staged for L2 approval.`
+          : `Tier ${effectiveRequiredTier} generation ${committed.commitSha.slice(0, 8)} passed evaluation (dev=${candidateDev.rate ?? "n/a"}, holdout=${candidateHoldout.rate ?? "n/a"}) and Critic, and is now active.`,
         generation: committed.generation,
         pointer: settledPtr,
       }
     } finally {
-      await view.dispose()
+      if (view) {
+        await view.dispose().catch((err) => {
+          log.warn("failed disposing trace filesystem view", {
+            scopeKey,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        })
+      }
       if (reservedUsd > 0) {
         await GenomeRepository.settleBudget({
           scope: input.scope,
@@ -756,6 +926,7 @@ export namespace RsiEvolutionEngine {
     view: MaterializedTraceView
     parentTree: ReadonlyMap<string, string>
     maxTier: RsiTier
+    targetModules?: readonly RsiAssetKind[]
     abort?: AbortSignal
     usageSessionIDs: string[]
   }): Promise<ProposerDecision> {
@@ -809,6 +980,7 @@ export namespace RsiEvolutionEngine {
 
     const [
       { Config },
+      { EffectiveConfig },
       { HelperAgentRegistry },
       { configuredDefaultModelRef },
       { sessionRuntimeFromNativeAgent },
@@ -817,6 +989,7 @@ export namespace RsiEvolutionEngine {
       { collectLLMText },
     ] = await Promise.all([
       import("@/config/config"),
+      import("@/config/effective"),
       import("@/agent/helper-agent-registry"),
       import("@/agent/model"),
       import("@/agent/session-agent-runtime"),
@@ -825,7 +998,10 @@ export namespace RsiEvolutionEngine {
       import("@/llm/activity"),
     ])
 
-    const config = await Config.getGlobal()
+    const config =
+      input.scope === "global"
+        ? await Config.getGlobal()
+        : await EffectiveConfig.effective().catch(() => Config.getGlobal())
     const helper = await HelperAgentRegistry.get("memory", { config })
     const modelRef = configuredDefaultModelRef(config)
     const model =
@@ -845,12 +1021,18 @@ export namespace RsiEvolutionEngine {
       .map(([k, v]) => `### ${k}\n${sliceUtf16(v, 0, 1200)}`)
       .join("\n\n")
 
+    const policy = GenomeOverlayResolver.resolveMetaPolicy({ projectID: input.projectID, ignoreAmbientPin: true })
+    const moduleConstraint = input.targetModules?.length
+      ? `Authorized Modules: [${input.targetModules.join(", ")}] (ONLY edit assets belonging to these modules)`
+      : `Authorized Modules: ALL (prompt, skill, micro_tool, hook, meta) within maxTier=${input.maxTier} — you MAY coordinate edits across multiple modules in ONE atomic commit (up to ${policy.max_changed_assets_per_cycle} changed files)`
+
     const userPrompt = [
       `Target Scope: ${input.scope} (maxTier=${input.maxTier})`,
+      moduleConstraint,
       "Return ONLY valid JSON matching either:",
       '{"action":"noop","reason":"..."}',
       "or",
-      '{"action":"propose","title":"...","hypothesis":"...","tier":1,"evidenceRefs":["traces/..."],"edits":[{"path":"skills/example-skill/SKILL.md","content":"---\\nname: example-skill\\ndescription: ...\\n---\\n## Trigger Signature\\n...\\n## Procedure\\n...\\n## Verification Check\\n..."}]}',
+      '{"action":"propose","title":"...","hypothesis":"...","versionNotes":"Concise release notes detailing each modified module, why it changed, and expected impact.","tier":1,"evidenceRefs":["traces/..."],"edits":[{"path":"skills/example-skill/SKILL.md","content":"---\\nname: example-skill\\ndescription: ...\\n---\\n## Trigger Signature\\n...\\n## Procedure\\n...\\n## Verification Check\\n..."},{"path":"prompts/tools/bash.txt","content":"..."}]}',
       "",
       "## Friction Clusters (.rsi-view/traces/friction_clusters.json)",
       sliceUtf16(clustersRaw, 0, 6000),
@@ -930,6 +1112,7 @@ export namespace RsiEvolutionEngine {
 
     const [
       { Config },
+      { EffectiveConfig },
       { HelperAgentRegistry },
       { configuredDefaultModelRef },
       { sessionRuntimeFromNativeAgent },
@@ -938,6 +1121,7 @@ export namespace RsiEvolutionEngine {
       { collectLLMText },
     ] = await Promise.all([
       import("@/config/config"),
+      import("@/config/effective"),
       import("@/agent/helper-agent-registry"),
       import("@/agent/model"),
       import("@/agent/session-agent-runtime"),
@@ -946,7 +1130,10 @@ export namespace RsiEvolutionEngine {
       import("@/llm/activity"),
     ])
 
-    const config = await Config.getGlobal()
+    const config =
+      input.scope === "global"
+        ? await Config.getGlobal()
+        : await EffectiveConfig.effective().catch(() => Config.getGlobal())
     const helper = await HelperAgentRegistry.get("memory", { config })
     const modelRef = configuredDefaultModelRef(config)
     const model =

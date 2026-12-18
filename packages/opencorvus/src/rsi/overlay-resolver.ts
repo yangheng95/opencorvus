@@ -423,8 +423,9 @@ export namespace GenomeOverlayResolver {
     const clean = input.path.replaceAll("\\", "/").replace(/^\/+/, "")
     const classified = classifyGenomeAssetPath(clean)
     const projectID = input.scope === "project" ? (input.projectID ?? currentProjectID()) : null
-    const { pin } = layersFor({ projectID, ignoreAmbientPin: true })
-    const resolved = resolveText(clean, { projectID, ignoreAmbientPin: true })
+    const { pin, globalTree, projectTree } = layersFor({ projectID, ignoreAmbientPin: true })
+    const resolved = resolveText(clean, { projectID, pin })
+    const scopeTree = input.scope === "project" ? projectTree : globalTree
     const baseCommit = input.scope === "project" ? pin.projectCommit : pin.globalCommit
     return RsiAssetContentResponseSchema.parse({
       scope: input.scope,
@@ -434,6 +435,7 @@ export namespace GenomeOverlayResolver {
       kind: classified.kind,
       tier: classified.tier,
       effectiveSource: resolved.source,
+      overriddenInScope: scopeTree.has(clean),
       content: resolved.content,
       factoryContent: GenomeTreeCache.factoryContent(clean),
     })

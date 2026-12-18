@@ -31,9 +31,13 @@ const CORRECTION_CUES = [
   "错了",
   "不要这样",
   "别用",
-  "以后都",
+  "别再",
+  "以后",
   "记住",
   "重新按",
+  "actually no",
+  "instead of",
+  "please make sure",
   "not what i asked",
   "that is wrong",
   "don't do that",
@@ -55,7 +59,7 @@ function frictionFingerprint(kind: RsiFrictionKind, signature: string): string {
 function extractRecentSessionFacts(
   sessionID: string,
   afterTimeMs: number,
-): { firstPrompt: string; corrections: string[]; completedLoadedSkills: string[] } {
+): { firstPrompt: string; corrections: string[]; completedLoadedSkills: string[]; latestMessageTimeMs: number } {
   const messages = Database.transaction((db) =>
     db
       .select()
@@ -69,12 +73,16 @@ function extractRecentSessionFacts(
   )
 
   let firstPrompt = ""
+  let latestMessageTimeMs = 0
   const corrections: string[] = []
   const completedLoadedSkills = new Set<string>()
   let userIndex = 0
 
   for (const msg of messages) {
     const msgCreated = msg.info.time.created
+    const msgCompleted =
+      "completed" in msg.info.time && typeof msg.info.time.completed === "number" ? msg.info.time.completed : 0
+    latestMessageTimeMs = Math.max(latestMessageTimeMs, msgCreated, msgCompleted)
     if (msg.info.role === "user") {
       const textParts = msg.parts
         .filter((p): p is Extract<typeof p, { type: "text" }> => p.type === "text" && !("synthetic" in p && Boolean(p.synthetic)))
@@ -91,7 +99,7 @@ function extractRecentSessionFacts(
         }
       }
       userIndex++
-    } else if (msg.info.role === "assistant" && msgCreated >= afterTimeMs) {
+    } else if (msg.info.role === "assistant" && msgCreated > afterTimeMs) {
       for (const part of msg.parts) {
         if (
           part.type === "tool" &&
@@ -108,7 +116,7 @@ function extractRecentSessionFacts(
     }
   }
 
-  return { firstPrompt, corrections, completedLoadedSkills: [...completedLoadedSkills] }
+  return { firstPrompt, corrections, completedLoadedSkills: [...completedLoadedSkills], latestMessageTimeMs }
 }
 
 function readLastObservedCursorInTx(db: Database.TxOrDb, sessionID: string): { seq: number; timeMs: number } {
@@ -240,8 +248,12 @@ export namespace FrictionCollector {
     const allNewEvents = SessionEventLog.list(input.sessionID, { afterSeq: priorCursor.seq }).filter(
       (evt) => !(evt.kind === "session_control" && evt.payload.control_kind === RSI_OBSERVATION_CURSOR_KIND),
     )
+    const { firstPrompt, corrections, completedLoadedSkills, latestMessageTimeMs } = extractRecentSessionFacts(
+      input.sessionID,
+      priorCursor.timeMs,
+    )
 
-    if (allNewEvents.length === 0) {
+    if (allNewEvents.length === 0 && latestMessageTimeMs <= priorCursor.timeMs) {
       return {
         sessionID: input.sessionID,
         projectID: input.projectID,
@@ -255,14 +267,14 @@ export namespace FrictionCollector {
       }
     }
 
-    const latestSeq = allNewEvents[allNewEvents.length - 1]!.seq
-    const latestEventTimeMs = allNewEvents[allNewEvents.length - 1]!.time_created
+    const latestSeq = allNewEvents.length > 0 ? allNewEvents[allNewEvents.length - 1]!.seq : priorCursor.seq
+    const latestEventTimeMs = Math.max(
+      priorCursor.timeMs,
+      allNewEvents.length > 0 ? allNewEvents[allNewEvents.length - 1]!.time_created : 0,
+      latestMessageTimeMs,
+    )
     const scorecard = SessionEventLog.evaluateHarnessScorecard(input.sessionID, allNewEvents)
     const timeline = SessionEventLog.projectTimeline(allNewEvents)
-    const { firstPrompt, corrections, completedLoadedSkills } = extractRecentSessionFacts(
-      input.sessionID,
-      priorCursor.timeMs,
-    )
 
     const failedTools = timeline.entries
       .filter((entry) => entry.kind === "tool_result" && Boolean(entry.error))
@@ -360,7 +372,7 @@ export namespace FrictionCollector {
     Database.immediateTransaction((db) => {
       // Atomic idempotency check inside the write transaction so concurrent observers never double-count.
       const latestCursorInTx = readLastObservedCursorInTx(db, input.sessionID)
-      if (latestCursorInTx.seq >= latestSeq) {
+      if (latestCursorInTx.seq >= latestSeq && latestCursorInTx.timeMs >= latestEventTimeMs) {
         racedAlreadyObserved = true
         return
       }

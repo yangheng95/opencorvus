@@ -12,6 +12,8 @@ import {
   GenomeConflictError,
   GenomeRepositoryCorruptError,
   RsiAssetContentResponseSchema,
+  RsiAuditActionSchema,
+  RsiAuditLogsResponseSchema,
   RsiEvolveRequestSchema,
   RsiEvolveResponseSchema,
   RsiGenerationDiffResponseSchema,
@@ -29,10 +31,18 @@ import { NotFoundError } from "@/storage/db"
 import { badRequestBody, BAD_REQUEST_SCHEMA } from "../error"
 import { validator } from "@/server/validator"
 
-function resolveContextualProjectID(directory?: string): string | null {
-  if (directory?.trim()) {
-    const found = Project.findByRegisteredDirectory(directory.trim())
-    if (found) return found.id
+function resolveContextualProjectID(input?: { directory?: string; projectID?: string }): string | null {
+  if (input?.projectID?.trim()) {
+    const id = input.projectID.trim()
+    const known = Project.list().find((p) => p.id === id)
+    if (known) return known.id
+    const current = Instance.current()
+    if (current?.project?.id === id) return id
+    throw new NotFoundError({ message: `Registered project not found for projectID ${JSON.stringify(id)}` })
+  }
+  if (input?.directory?.trim()) {
+    const found = Project.findByRegisteredDirectory(input.directory.trim())
+    return found ? found.project.id : null
   }
   return Instance.current()?.project?.id ?? null
 }
@@ -99,17 +109,20 @@ function handleRsiDomainError(c: Context, err: unknown) {
 
 const OverviewQuerySchema = z.object({
   directory: z.string().optional(),
+  projectID: z.string().min(1).optional(),
   scope: RsiScopeSchema.optional(),
 })
 
 const GenerationsQuerySchema = z.object({
   directory: z.string().optional(),
+  projectID: z.string().min(1).optional(),
   scope: RsiScopeSchema.default("global"),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 })
 
 const GenerationDiffQuerySchema = z.object({
   directory: z.string().optional(),
+  projectID: z.string().min(1).optional(),
   scope: RsiScopeSchema.default("global"),
   commitSha: z.string().min(1),
   baseCommitSha: z.string().optional(),
@@ -118,11 +131,21 @@ const GenerationDiffQuerySchema = z.object({
 const AssetContentQuerySchema = z.object({
   scope: RsiScopeSchema.default("global"),
   directory: z.string().optional(),
+  projectID: z.string().min(1).optional(),
   path: z.string().min(1),
 })
 
 const SkillsQuerySchema = z.object({
   directory: z.string().optional(),
+  projectID: z.string().min(1).optional(),
+})
+
+const LogsQuerySchema = z.object({
+  scope: RsiScopeSchema.optional(),
+  directory: z.string().optional(),
+  projectID: z.string().min(1).optional(),
+  action: RsiAuditActionSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
 })
 
 const PointerEnvelopeSchema = z
@@ -176,7 +199,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID = resolveContextualProjectID(query.directory)
+          const projectID = resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
           const overview = await GatewayRsiDaemon.overview({
             directory: query.directory,
             projectID,
@@ -206,7 +229,10 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID = query.scope === "project" ? resolveContextualProjectID(query.directory) : null
+          const projectID =
+            query.scope === "project"
+              ? resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
+              : null
           if (query.scope === "project" && !projectID) {
             return c.json({ generations: [] })
           }
@@ -239,7 +265,10 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID = query.scope === "project" ? resolveContextualProjectID(query.directory) : null
+          const projectID =
+            query.scope === "project"
+              ? resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
+              : null
           const diff = await GatewayRsiDaemon.generationDiff({
             scope: query.scope,
             directory: query.directory,
@@ -272,7 +301,10 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID = query.scope === "project" ? resolveContextualProjectID(query.directory) : null
+          const projectID =
+            query.scope === "project"
+              ? resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
+              : null
           return c.json(
             GenomeOverlayResolver.readAssetContent({
               scope: query.scope,
@@ -304,7 +336,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const body = c.req.valid("json")
         try {
-          const projectID = resolveContextualProjectID(body.directory)
+          const projectID = resolveContextualProjectID({ directory: body.directory, projectID: body.projectID })
           return c.json(await GatewayRsiDaemon.triggerEvolution({ ...body, projectID }))
         } catch (err) {
           return handleRsiDomainError(c, err)
@@ -329,7 +361,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const body = c.req.valid("json")
         try {
-          const projectID = resolveContextualProjectID(body.directory)
+          const projectID = resolveContextualProjectID({ directory: body.directory, projectID: body.projectID })
           const pointer = await GatewayRsiDaemon.promote({ ...body, projectID })
           return c.json({ pointer })
         } catch (err) {
@@ -356,7 +388,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const body = c.req.valid("json")
         try {
-          const projectID = resolveContextualProjectID(body.directory)
+          const projectID = resolveContextualProjectID({ directory: body.directory, projectID: body.projectID })
           const pointer = await GatewayRsiDaemon.rollback({ ...body, projectID })
           return c.json({ pointer })
         } catch (err) {
@@ -383,7 +415,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const body = c.req.valid("json")
         try {
-          const projectID = resolveContextualProjectID(body.directory)
+          const projectID = resolveContextualProjectID({ directory: body.directory, projectID: body.projectID })
           const pointer = await GatewayRsiDaemon.updatePolicyAndAsset({ ...body, projectID })
           return c.json({ pointer })
         } catch (err) {
@@ -409,7 +441,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID = resolveContextualProjectID(query.directory)
+          const projectID = resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
           return c.json({ skills: SkillCrystallizer.listSkills({ projectID }) })
         } catch (err) {
           return handleRsiDomainError(c, err)
@@ -435,9 +467,45 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const body = c.req.valid("json")
         try {
-          const projectID = resolveContextualProjectID(body.directory)
+          const projectID = resolveContextualProjectID({ directory: body.directory, projectID: body.projectID })
           const skill = await GatewayRsiDaemon.skillAction({ ...body, projectID })
           return c.json({ skill })
+        } catch (err) {
+          return handleRsiDomainError(c, err)
+        }
+      },
+    )
+    .get(
+      "/logs",
+      describeRoute({
+        summary: "List durable RSI operation audit logs",
+        description:
+          "Returns sanitized durable audit log records for all RSI evolutions, skill crystallizations, rollbacks, promotions, policy/settings updates, asset edits, and skill actions.",
+        operationId: op("logs"),
+        responses: {
+          200: {
+            description: "RSI audit log entries",
+            content: { "application/json": { schema: resolver(RsiAuditLogsResponseSchema) } },
+          },
+          400: badRequest,
+        },
+      }),
+      validator("query", LogsQuerySchema),
+      async (c) => {
+        const query = c.req.valid("query")
+        try {
+          const projectID =
+            query.scope === "project"
+              ? resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
+              : null
+          const logs = GatewayRsiDaemon.listLogs({
+            scope: query.scope,
+            directory: query.directory,
+            projectID,
+            action: query.action,
+            limit: query.limit,
+          })
+          return c.json({ logs })
         } catch (err) {
           return handleRsiDomainError(c, err)
         }

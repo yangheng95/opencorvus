@@ -6,6 +6,7 @@ import {
   applyRsiSkillAction,
   fetchRsiAssetContent,
   fetchRsiGenerationDiff,
+  fetchRsiLogs,
   fetchRsiOverview,
   promoteRsiCommit,
   rollbackRsiGenome,
@@ -13,6 +14,9 @@ import {
   updateRsiPolicy,
   type RsiAssetContentResponse,
   type RsiAssetFileEntry,
+  type RsiAssetKind,
+  type RsiAuditAction,
+  type RsiAuditLogItem,
   type RsiEvolveOutcome,
   type RsiEvolveResponse,
   type RsiFrictionCluster,
@@ -24,6 +28,7 @@ import {
   type RsiSkillLifecycle,
   type RsiTier,
 } from "../../services/rsi-genome"
+import { subscribeRsiAuditRecorded } from "../../services/rsi-events"
 import { matchesSearchTerms } from "../../services/text-search"
 import { localeTag, t } from "../../utils/i18n"
 import { Badge, type BadgeTone } from "../ui/Badge"
@@ -53,7 +58,95 @@ type AssetEditorState =
   | { status: "error"; path: string; error: unknown }
   | { status: "ready"; asset: RsiAssetContentResponse }
 
-type SubTab = "skills" | "generations" | "assets" | "friction"
+type SubTab = "skills" | "generations" | "assets" | "friction" | "logs"
+
+const ALL_MODULES: readonly RsiAssetKind[] = ["prompt", "skill", "micro_tool", "hook", "meta"]
+
+function moduleLabel(kind: RsiAssetKind): string {
+  switch (kind) {
+    case "prompt":
+      return t("rsi.module.prompt")
+    case "skill":
+      return t("rsi.module.skill")
+    case "micro_tool":
+      return t("rsi.module.micro_tool")
+    case "hook":
+      return t("rsi.module.hook")
+    case "meta":
+      return t("rsi.module.meta")
+  }
+}
+
+function auditActionLabel(action: RsiAuditAction): string {
+  switch (action) {
+    case "evolution_cycle":
+      return t("rsi.logs.action.evolution_cycle")
+    case "skill_crystallize":
+      return t("rsi.logs.action.skill_crystallize")
+    case "ablation_prune":
+      return t("rsi.logs.action.ablation_prune")
+    case "generation_commit":
+      return t("rsi.logs.action.generation_commit")
+    case "generation_promote":
+      return t("rsi.logs.action.generation_promote")
+    case "generation_rollback":
+      return t("rsi.logs.action.generation_rollback")
+    case "circuit_breaker_rollback":
+      return t("rsi.logs.action.circuit_breaker_rollback")
+    case "policy_update":
+      return t("rsi.logs.action.policy_update")
+    case "asset_edit":
+      return t("rsi.logs.action.asset_edit")
+    case "skill_action":
+      return t("rsi.logs.action.skill_action")
+    case "daemon_maintenance":
+      return t("rsi.logs.action.daemon_maintenance")
+  }
+}
+
+function auditActorLabel(actor: RsiAuditLogItem["actor"]): string {
+  switch (actor) {
+    case "user":
+      return t("rsi.logs.actor.user")
+    case "daemon":
+      return t("rsi.logs.actor.daemon")
+    case "fast_loop":
+      return t("rsi.logs.actor.fast_loop")
+    case "circuit_breaker":
+      return t("rsi.logs.actor.circuit_breaker")
+    case "system":
+      return t("rsi.logs.actor.system")
+  }
+}
+
+function auditStatusTone(status: RsiAuditLogItem["status"]): BadgeTone {
+  switch (status) {
+    case "ok":
+      return "ok"
+    case "staged":
+      return "warn"
+    case "noop":
+      return "neutral"
+    case "rejected":
+    case "error":
+      return "bad"
+  }
+}
+
+function auditStatusLabel(status: RsiAuditLogItem["status"]): string {
+  switch (status) {
+    case "ok":
+      return t("rsi.logs.status.ok")
+    case "staged":
+      return t("rsi.logs.status.staged")
+    case "noop":
+      return t("rsi.logs.status.noop")
+    case "rejected":
+      return t("rsi.logs.status.rejected")
+    case "error":
+      return t("rsi.logs.status.error")
+  }
+}
 
 function shortSha(value: string): string {
   if (!value || value === "factory") return t("rsi.commit_factory")
@@ -260,6 +353,10 @@ export default function RsiGenomePanel() {
   const [scope, setScope] = createSignal<RsiScope>("global")
   const [subTab, setSubTab] = createSignal<SubTab>("skills")
   const [maxTier, setMaxTier] = createSignal<RsiTier>(2)
+  const [selectedModules, setSelectedModules] = createSignal<RsiAssetKind[]>([...ALL_MODULES])
+  const [logActionFilter, setLogActionFilter] = createSignal<RsiAuditAction | "all">("all")
+  const [filteredLogs, setFilteredLogs] = createSignal<RsiAuditLogItem[] | null>(null)
+  const [expandedLogIds, setExpandedLogIds] = createSignal<Record<string, boolean>>({})
   const [refreshToken, setRefreshToken] = createSignal(0)
   const [overviewState, setOverviewState] = createSignal<OverviewLoadState>({ status: "loading" })
   const [busyAction, setBusyAction] = createSignal<string | null>(null)
@@ -296,6 +393,54 @@ export default function RsiGenomePanel() {
   })
 
   const refresh = () => setRefreshToken((n) => n + 1)
+
+  const toggleTargetModule = (mod: RsiAssetKind) => {
+    setSelectedModules((prev) => {
+      if (prev.includes(mod)) {
+        return prev.length > 1 ? prev.filter((item) => item !== mod) : prev
+      }
+      return [...prev, mod]
+    })
+  }
+
+  createEffect(() => {
+    const unsubscribe = subscribeRsiAuditRecorded(() => {
+      refresh()
+    })
+    onCleanup(unsubscribe)
+  })
+
+  createEffect(() => {
+    const filter = logActionFilter()
+    const activeScope = effectiveScope()
+    const directory = projectDirectory()
+    refreshToken()
+    if (filter === "all") {
+      setFilteredLogs(null)
+      return
+    }
+    const authority = captureApiAuthority()
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    void fetchRsiLogs({
+      scope: activeScope,
+      directory: activeScope === "project" ? directory || undefined : undefined,
+      action: filter,
+      limit: 80,
+      authority,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted && isApiAuthorityCurrent(authority)) {
+          setFilteredLogs(res.logs)
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && isApiAuthorityCurrent(authority)) {
+          setFilteredLogs([])
+        }
+      })
+  })
 
   createEffect(() => {
     const activeScope = effectiveScope()
@@ -426,7 +571,7 @@ export default function RsiGenomePanel() {
   }
 
   return (
-    <SettingsPanel class="rsi-genome-panel">
+    <SettingsPanel class="rsi-genome-panel" data-ui="rsi-genome-panel">
       <SettingsGroup title={t("rsi.header_title")} description={t("rsi.header_description")}>
         <SettingsSurface class="rsi-genome-toolbar">
           <div class="rsi-genome-scope-bar">
@@ -509,10 +654,12 @@ export default function RsiGenomePanel() {
                 data-ui="rsi-trigger-evolve"
                 onClick={() =>
                   void runAction("evolve", async () => {
+                    const mods = selectedModules()
                     const res = await triggerRsiEvolution({
                       scope: effectiveScope(),
                       mode: "evolve",
                       maxTier: maxTier(),
+                      targetModules: mods.length < ALL_MODULES.length ? mods : undefined,
                       directory: projectDirectory() || undefined,
                     })
                     return {
@@ -565,6 +712,30 @@ export default function RsiGenomePanel() {
                 <Icon name="refresh" size="compact" />
                 <span>{t("common.refresh")}</span>
               </Button>
+            </div>
+          </div>
+
+          <div class="rsi-genome-module-bar" data-ui="rsi-module-selector">
+            <span class="rsi-genome-stat-label">{t("rsi.action.target_modules")}</span>
+            <div class="rsi-genome-scope-pills" role="group" aria-label={t("rsi.action.target_modules")}>
+              <For each={ALL_MODULES}>
+                {(mod) => {
+                  const active = () => selectedModules().includes(mod)
+                  return (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={active() ? "solid" : "outline"}
+                      tone={active() ? "accent" : "neutral"}
+                      data-ui={`rsi-module-${mod}`}
+                      aria-pressed={active()}
+                      onClick={() => toggleTargetModule(mod)}
+                    >
+                      {moduleLabel(mod)}
+                    </Button>
+                  )
+                }}
+              </For>
             </div>
           </div>
 
@@ -856,6 +1027,9 @@ export default function RsiGenomePanel() {
                       <Tab value="friction" size="md" tone="neutral" data-ui="rsi-tab-friction">
                         {t("rsi.tabs.friction")} ({data().frictionClusters.length})
                       </Tab>
+                      <Tab value="logs" size="md" tone="neutral" data-ui="rsi-tab-logs">
+                        {t("rsi.tabs.logs")} ({data().recentLogs.length})
+                      </Tab>
                     </TabList>
 
                     <TabPanel value="skills" class="rsi-genome-tabpanel">
@@ -1040,31 +1214,53 @@ export default function RsiGenomePanel() {
                                       </Button>
                                     </Show>
 
-                                    <Show when={!gen.isActive && gen.smokeBootOk}>
+                                    <Show
+                                      when={
+                                        !gen.isActive &&
+                                        gen.smokeBootOk &&
+                                        (gen.status === "pareto" || gen.status === "rolled_back") &&
+                                        gen.criticVerdict !== "rejected" &&
+                                        gen.criticVerdict !== "inconclusive"
+                                      }
+                                    >
                                       <Button
                                         type="button"
                                         size="sm"
-                                        variant="ghost"
+                                        variant="outline"
                                         tone="neutral"
                                         disabled={Boolean(busyAction())}
+                                        data-ui={`rsi-rollback-commit-${gen.commitSha.slice(0, 8)}`}
                                         onClick={() =>
                                           void runAction(`switch-${gen.commitSha}`, async () => {
                                             await rollbackRsiGenome({
                                               scope: effectiveScope(),
                                               target: gen.commitSha,
                                               directory: projectDirectory() || undefined,
+                                              reason: `Rolled back to ${gen.title} (${shortSha(gen.commitSha)}) from version notes`,
                                             })
                                             return t("rsi.generation.switched")
                                           })
                                         }
                                       >
-                                        {t("rsi.generation.switch_to")}
+                                        <Icon name="rotate-left" size="compact" />
+                                        <span>{t("rsi.generation.switch_to")}</span>
                                       </Button>
                                     </Show>
                                   </div>
                                 </div>
 
-                                <p class="rsi-genome-item-summary">{gen.hypothesis}</p>
+                                <Show when={gen.modules.length > 0}>
+                                  <div class="rsi-genome-scope-pills">
+                                    <For each={gen.modules}>
+                                      {(mod) => <Badge tone="neutral">{moduleLabel(mod)}</Badge>}
+                                    </For>
+                                  </div>
+                                </Show>
+
+                                <div class="rsi-genome-version-notes">
+                                  <span class="rsi-genome-stat-label">{t("rsi.version_notes.label")}</span>
+                                  <p class="rsi-genome-item-summary">{gen.versionNotes || gen.hypothesis}</p>
+                                </div>
 
                                 <div class="rsi-genome-metrics-row">
                                   <span>{originLabel(gen.origin)}</span>
@@ -1274,7 +1470,7 @@ export default function RsiGenomePanel() {
                                     {t("rsi.assets.commit_override")}
                                   </Button>
 
-                                  <Show when={asset().effectiveSource !== "factory"}>
+                                  <Show when={asset().overriddenInScope}>
                                     <Button
                                       type="button"
                                       size="sm"
@@ -1348,6 +1544,110 @@ export default function RsiGenomePanel() {
                                 </div>
                               </article>
                             )}
+                          </For>
+                        </div>
+                      </Show>
+                    </TabPanel>
+
+                    <TabPanel value="logs" class="rsi-genome-tabpanel">
+                      <div class="rsi-genome-scope-pills" data-ui="rsi-logs-filter">
+                        <For
+                          each={
+                            [
+                              "all",
+                              "evolution_cycle",
+                              "skill_crystallize",
+                              "policy_update",
+                              "asset_edit",
+                              "generation_promote",
+                              "generation_rollback",
+                              "circuit_breaker_rollback",
+                              "skill_action",
+                            ] as const
+                          }
+                        >
+                          {(actionOpt) => (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={logActionFilter() === actionOpt ? "solid" : "outline"}
+                              tone={logActionFilter() === actionOpt ? "accent" : "neutral"}
+                              onClick={() => setLogActionFilter(actionOpt)}
+                            >
+                              {actionOpt === "all" ? t("rsi.logs.filter.all") : auditActionLabel(actionOpt)}
+                            </Button>
+                          )}
+                        </For>
+                      </div>
+
+                      <Show
+                        when={(filteredLogs() ?? data().recentLogs).length > 0}
+                        fallback={<SettingsEmpty>{t("rsi.logs.empty")}</SettingsEmpty>}
+                      >
+                        <div class="rsi-genome-card-list" data-ui="rsi-logs-list">
+                          <For each={filteredLogs() ?? data().recentLogs}>
+                            {(entry: RsiAuditLogItem) => {
+                              const detailsOpen = () => Boolean(expandedLogIds()[entry.id])
+                              return (
+                                <article class="rsi-genome-item-card" data-log-action={entry.action}>
+                                  <div class="rsi-genome-item-head">
+                                    <div class="rsi-genome-item-title">
+                                      <Badge tone={auditStatusTone(entry.status)}>
+                                        {auditStatusLabel(entry.status)}
+                                      </Badge>
+                                      <Badge tone="accent">{auditActionLabel(entry.action)}</Badge>
+                                      <Badge tone="neutral">{auditActorLabel(entry.actor)}</Badge>
+                                      <strong>{entry.title}</strong>
+                                    </div>
+                                    <span class="rsi-genome-stat-meta">{formatTimestamp(entry.timeCreated)}</span>
+                                  </div>
+
+                                  <p class="rsi-genome-item-summary">{entry.summary}</p>
+
+                                  <div class="rsi-genome-metrics-row">
+                                    <Show when={entry.modules.length > 0}>
+                                      <span class="rsi-genome-scope-pills">
+                                        <For each={entry.modules}>
+                                          {(mod) => <Badge tone="neutral">{moduleLabel(mod)}</Badge>}
+                                        </For>
+                                      </span>
+                                    </Show>
+                                    <Show when={entry.previousCommitSha || entry.commitSha}>
+                                      <code>
+                                        {entry.previousCommitSha
+                                          ? `${shortSha(entry.previousCommitSha)} → ${shortSha(entry.commitSha ?? "")}`
+                                          : shortSha(entry.commitSha ?? "")}
+                                      </code>
+                                    </Show>
+                                    <Show when={entry.costUsd > 0}>
+                                      <span>{`$${entry.costUsd.toFixed(4)}`}</span>
+                                    </Show>
+                                    <Show when={Object.keys(entry.details ?? {}).length > 0}>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        tone="neutral"
+                                        onClick={() =>
+                                          setExpandedLogIds((prev) => ({
+                                            ...prev,
+                                            [entry.id]: !prev[entry.id],
+                                          }))
+                                        }
+                                      >
+                                        {detailsOpen() ? t("rsi.logs.hide_details") : t("rsi.logs.show_details")}
+                                      </Button>
+                                    </Show>
+                                  </div>
+
+                                  <Show when={detailsOpen()}>
+                                    <pre class="rsi-genome-code-block">
+                                      {JSON.stringify(entry.details, null, 2)}
+                                    </pre>
+                                  </Show>
+                                </article>
+                              )
+                            }}
                           </For>
                         </div>
                       </Show>

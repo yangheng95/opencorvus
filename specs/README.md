@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [OpenCorvus RSI-Native Gateway Genome & Automatic Skill Crystallization 系统性优化与精炼提案（Codex 深度审计）](records/2026-12/2026-12-19-codex-rsi-systemic-optimization-proposal.md)
+
 - [基于 Gateway 的全局 Git 基因组自进化（RSI-Native Harness）与自动技能沉淀架构实施方案](records/2026-12/2026-12-19-gateway-global-rsi-genome-and-skill-crystallization.md)
 
 - [个人偏好自动抽取整理、上下文占用透明归因与欢迎页个性化快速启动建议方案](records/2026-12/2026-12-18-personal-preferences-context-attribution-and-welcome-suggestions.md)

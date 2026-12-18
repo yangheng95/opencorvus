@@ -9,6 +9,7 @@ import { Database, and, desc, eq } from "@/storage/db"
 import { Log } from "@/util/log"
 import { Token } from "@/util/token"
 import { sliceUtf16 } from "@/util/utf8"
+import { RsiAuditLog } from "./audit-log"
 import { RsiEvaluator, type CapsuleExecutionRunner } from "./evaluator"
 import { GenomeRepository } from "./genome-repo"
 import { GenomeOverlayResolver } from "./overlay-resolver"
@@ -268,6 +269,18 @@ export namespace SkillCrystallizer {
         reservedUsd = res.reservedUsd
       } catch (error) {
         if (error instanceof GenomeBudgetExhaustedError) {
+          RsiAuditLog.record({
+            scope: "project",
+            projectID: input.projectID,
+            action: "skill_crystallize",
+            actor: input.force ? "user" : "fast_loop",
+            status: "rejected",
+            commitSha: ptr.activeCommit,
+            modules: ["skill"],
+            title: "Skill crystallization blocked by daily budget",
+            summary: error.message,
+            details: { sessionID: input.sessionID, dailyBudgetUsd: error.dailyBudgetUsd },
+          })
           return {
             ok: false,
             outcome: "budget_exhausted",
@@ -325,11 +338,24 @@ export namespace SkillCrystallizer {
       }
 
       if (decision.action === "noop") {
+        const reason = decision.reason ?? "No reusable skill detected"
+        RsiAuditLog.record({
+          scope: "project",
+          projectID: input.projectID,
+          action: "skill_crystallize",
+          actor: input.force ? "user" : "fast_loop",
+          status: "noop",
+          commitSha: ptr.activeCommit,
+          modules: ["skill"],
+          title: `Skill crystallization no-op (${sessionRow.title})`,
+          summary: reason,
+          details: { sessionID: input.sessionID },
+        })
         return {
           ok: true,
           outcome: "noop",
           action: "noop",
-          summary: decision.reason ?? "No reusable skill detected",
+          summary: reason,
           generation: null,
         }
       }
@@ -688,6 +714,17 @@ export namespace SkillCrystallizer {
           )
           .run()
       })
+      RsiAuditLog.record({
+        scope: input.scope,
+        projectID,
+        action: "skill_action",
+        actor: "user",
+        status: "ok",
+        modules: ["skill"],
+        title: `Activated Skill '${input.skillName}'`,
+        summary: `Set lifecycle of '${input.skillName}' in ${scopeKey} to active.`,
+        details: { skillName: input.skillName, skillAction: "activate" },
+      })
       return listSkills({ projectID }).find((s) => s.scopeKey === scopeKey && s.skillName === input.skillName) ?? null
     }
 
@@ -697,6 +734,7 @@ export namespace SkillCrystallizer {
         projectID,
         tier: 1,
         origin: "ablation_prune",
+        actor: "user",
         title: `Archive low-utility Skill '${input.skillName}'`,
         hypothesis: `Remove archived Skill '${input.skillName}' to keep active skill catalog lean.`,
         evaluationStatus: "unevaluated",
@@ -718,6 +756,17 @@ export namespace SkillCrystallizer {
             ),
           )
           .run()
+      })
+      RsiAuditLog.record({
+        scope: input.scope,
+        projectID,
+        action: "skill_action",
+        actor: "user",
+        status: "ok",
+        modules: ["skill"],
+        title: `Archived Skill '${input.skillName}'`,
+        summary: `Removed and archived '${input.skillName}' from ${scopeKey}.`,
+        details: { skillName: input.skillName, skillAction: "archive" },
       })
       const { Skill } = await import("@/skill/skill")
       await Skill.state.reset().catch(() => undefined)
@@ -741,10 +790,11 @@ export namespace SkillCrystallizer {
       throw new Error(`Skill '${input.skillName}' does not exist in Project Genome`)
     }
 
-    await GenomeRepository.commitCandidate({
+    const promotedCommit = await GenomeRepository.commitCandidate({
       scope: "global",
       tier: 1,
       origin: "manual",
+      actor: "user",
       title: `Promote crystallized Skill '${input.skillName}' to Global Genome`,
       hypothesis: `Cross-project promotion of verified Skill '${input.skillName}' after passing global sanitization checks.`,
       evaluationStatus: "unevaluated",
@@ -755,6 +805,17 @@ export namespace SkillCrystallizer {
           draft.set(k, sanitizeMemoryText(v))
         }
       },
+    })
+    RsiAuditLog.record({
+      scope: "global",
+      action: "skill_action",
+      actor: "user",
+      status: "ok",
+      commitSha: promotedCommit.commitSha,
+      modules: ["skill"],
+      title: `Promoted Skill '${input.skillName}' to Global Genome`,
+      summary: `Sanitized and promoted '${input.skillName}' from project:${projectID} to Global Genome.`,
+      details: { skillName: input.skillName, skillAction: "promote_global", sourceProjectID: projectID },
     })
 
     // Start fresh global telemetry counters (zero-initialized, preserving lineage metadata) rather than copying project wins while zeroing failures!

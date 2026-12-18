@@ -15,6 +15,7 @@ import { Icon } from "./ui/Icon"
 import { ImagePreviewHost } from "./ImagePreview"
 import { AttachmentPreviewHost } from "./AttachmentPreview"
 import { HistoryCitationHost } from "./HistoryCitation"
+import { RsiEvolutionBubbleHost } from "./RsiEvolutionBubbleHost"
 import { InteractionDialogHost } from "./InteractionDialogHost"
 import { SidebarVersionLabel } from "./SidebarVersionLabel"
 import { SidebarUpdateButton } from "./SidebarUpdateButton"
@@ -1167,6 +1168,7 @@ export function App(props: AppProps) {
       </div>
       <AttachmentPreviewHost />
       <HistoryCitationHost />
+      <RsiEvolutionBubbleHost />
       <div id="solidLogViewer">{props.logViewer}</div>
     </>
   )

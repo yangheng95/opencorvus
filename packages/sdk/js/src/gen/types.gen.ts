@@ -1251,6 +1251,8 @@ export type Event =
   | EventReviewStreamChunk
   | EventReviewStreamProgress
   | EventReviewStreamStarted
+  | EventRsiAuditRecorded
+  | EventRsiGenomeEvolved
   | EventServerConnected
   | EventServerHeartbeat
   | EventServerInstanceDisposed
@@ -1924,6 +1926,78 @@ export type EventReviewStreamStarted = {
     taskID: string
   }
   type: "review.stream.started"
+}
+
+export type EventRsiAuditRecorded = {
+  properties: {
+    action:
+      | "evolution_cycle"
+      | "skill_crystallize"
+      | "ablation_prune"
+      | "generation_commit"
+      | "generation_promote"
+      | "generation_rollback"
+      | "circuit_breaker_rollback"
+      | "policy_update"
+      | "asset_edit"
+      | "skill_action"
+      | "daemon_maintenance"
+    actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
+    commitSha: string | null
+    costUsd: number
+    details: {
+      [key: string]: unknown
+    }
+    id: string
+    modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+    previousCommitSha: string | null
+    projectID: string | null
+    scope: "global" | "project"
+    scopeKey: string
+    status: "ok" | "staged" | "noop" | "rejected" | "error"
+    summary: string
+    timeCreated: number
+    title: string
+  }
+  type: "rsi.audit.recorded"
+}
+
+export type EventRsiGenomeEvolved = {
+  properties: {
+    action:
+      | "activated"
+      | "staged_l2"
+      | "crystallized"
+      | "pruned"
+      | "promoted"
+      | "rolled_back"
+      | "circuit_breaker_rollback"
+      | "manual_commit"
+    canRollback: boolean
+    changedAssets: Array<{
+      action: "added" | "modified" | "deleted"
+      bytesDelta: number
+      key: string
+      kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+    }>
+    commitSha: string
+    eventID: string
+    holdoutPassRate: number | null
+    modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+    origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
+    passRate: number | null
+    previousCommitSha: string
+    projectID: string | null
+    requiresApproval: boolean
+    scope: "global" | "project"
+    scopeKey: string
+    tier: 1 | 2 | 3 | 4
+    timestamp: number
+    title: string
+    tokenDeltaPct: number | null
+    versionNotes: string
+  }
+  type: "rsi.genome.evolved"
 }
 
 export type EventServerConnected = {
@@ -15852,6 +15926,7 @@ export type GatewayRsiAssetData = {
   query: {
     scope?: "global" | "project"
     directory?: string
+    projectID?: string
     path: string
   }
   url: "/gateway/rsi/asset"
@@ -15876,6 +15951,7 @@ export type GatewayRsiAssetResponses = {
     effectiveSource: "factory" | "global" | "model_slice" | "project"
     factoryContent: string | null
     kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+    overriddenInScope: boolean
     path: string
     projectID: string | null
     scope: "global" | "project"
@@ -15890,8 +15966,13 @@ export type GatewayRsiEvolveData = {
     directory?: string
     maxTier?: 1 | 2 | 3 | 4
     mode?: "crystallize" | "evolve" | "prune"
+    projectID?: string
     scope?: "global" | "project"
     sessionID?: string
+    /**
+     * Optional module filter authorizing coordinated evolution across one or multiple modules
+     */
+    targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
   }
   path?: never
   query?: {
@@ -15936,6 +16017,7 @@ export type GatewayRsiEvolveResponses = {
       isLastKnownGood: boolean
       isPareto: boolean
       isStaged: boolean
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -15948,6 +16030,7 @@ export type GatewayRsiEvolveResponses = {
       timeCreated: number
       title: string
       tokenDeltaPct: number | null
+      versionNotes: string
     } | null
     mode: "crystallize" | "evolve" | "prune"
     ok: boolean
@@ -15983,6 +16066,7 @@ export type GatewayRsiGenerationDiffData = {
   path?: never
   query: {
     directory?: string
+    projectID?: string
     scope?: "global" | "project"
     commitSha: string
     baseCommitSha?: string
@@ -16025,6 +16109,7 @@ export type GatewayRsiGenerationDiffResponses = {
       isLastKnownGood: boolean
       isPareto: boolean
       isStaged: boolean
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -16037,6 +16122,7 @@ export type GatewayRsiGenerationDiffResponses = {
       timeCreated: number
       title: string
       tokenDeltaPct: number | null
+      versionNotes: string
     } | null
     scope: "global" | "project"
   }
@@ -16050,6 +16136,7 @@ export type GatewayRsiGenerationsData = {
   path?: never
   query?: {
     directory?: string
+    projectID?: string
     scope?: "global" | "project"
     limit?: number
   }
@@ -16088,6 +16175,7 @@ export type GatewayRsiGenerationsResponses = {
       isLastKnownGood: boolean
       isPareto: boolean
       isStaged: boolean
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -16100,17 +16188,92 @@ export type GatewayRsiGenerationsResponses = {
       timeCreated: number
       title: string
       tokenDeltaPct: number | null
+      versionNotes: string
     }>
   }
 }
 
 export type GatewayRsiGenerationsResponse = GatewayRsiGenerationsResponses[keyof GatewayRsiGenerationsResponses]
 
+export type GatewayRsiLogsData = {
+  body?: never
+  path?: never
+  query?: {
+    scope?: "global" | "project"
+    directory?: string
+    projectID?: string
+    action?:
+      | "evolution_cycle"
+      | "skill_crystallize"
+      | "ablation_prune"
+      | "generation_commit"
+      | "generation_promote"
+      | "generation_rollback"
+      | "circuit_breaker_rollback"
+      | "policy_update"
+      | "asset_edit"
+      | "skill_action"
+      | "daemon_maintenance"
+    limit?: number
+  }
+  url: "/gateway/rsi/logs"
+}
+
+export type GatewayRsiLogsErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GatewayRsiLogsError = GatewayRsiLogsErrors[keyof GatewayRsiLogsErrors]
+
+export type GatewayRsiLogsResponses = {
+  /**
+   * RSI audit log entries
+   */
+  200: {
+    logs: Array<{
+      action:
+        | "evolution_cycle"
+        | "skill_crystallize"
+        | "ablation_prune"
+        | "generation_commit"
+        | "generation_promote"
+        | "generation_rollback"
+        | "circuit_breaker_rollback"
+        | "policy_update"
+        | "asset_edit"
+        | "skill_action"
+        | "daemon_maintenance"
+      actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
+      commitSha: string | null
+      costUsd: number
+      details: {
+        [key: string]: unknown
+      }
+      id: string
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      previousCommitSha: string | null
+      projectID: string | null
+      scope: "global" | "project"
+      scopeKey: string
+      status: "ok" | "staged" | "noop" | "rejected" | "error"
+      summary: string
+      timeCreated: number
+      title: string
+    }>
+  }
+}
+
+export type GatewayRsiLogsResponse = GatewayRsiLogsResponses[keyof GatewayRsiLogsResponses]
+
 export type GatewayRsiOverviewData = {
   body?: never
   path?: never
   query?: {
     directory?: string
+    projectID?: string
     scope?: "global" | "project"
   }
   url: "/gateway/rsi/overview"
@@ -16225,6 +16388,7 @@ export type GatewayRsiOverviewResponses = {
       isLastKnownGood: boolean
       isPareto: boolean
       isStaged: boolean
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -16237,6 +16401,37 @@ export type GatewayRsiOverviewResponses = {
       timeCreated: number
       title: string
       tokenDeltaPct: number | null
+      versionNotes: string
+    }>
+    recentLogs: Array<{
+      action:
+        | "evolution_cycle"
+        | "skill_crystallize"
+        | "ablation_prune"
+        | "generation_commit"
+        | "generation_promote"
+        | "generation_rollback"
+        | "circuit_breaker_rollback"
+        | "policy_update"
+        | "asset_edit"
+        | "skill_action"
+        | "daemon_maintenance"
+      actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
+      commitSha: string | null
+      costUsd: number
+      details: {
+        [key: string]: unknown
+      }
+      id: string
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      previousCommitSha: string | null
+      projectID: string | null
+      scope: "global" | "project"
+      scopeKey: string
+      status: "ok" | "staged" | "noop" | "rejected" | "error"
+      summary: string
+      timeCreated: number
+      title: string
     }>
     skills: Array<{
       avgTokenOverhead: number
@@ -16280,6 +16475,7 @@ export type GatewayRsiUpdatePolicyData = {
     autoEvolveEnabled?: boolean
     dailyBudgetUsd?: number
     directory?: string
+    projectID?: string
     scope: "global" | "project"
   }
   path?: never
@@ -16335,6 +16531,7 @@ export type GatewayRsiPromoteData = {
     commitSha: string
     directory?: string
     expectedActiveCommit?: string
+    projectID?: string
     scope: "global" | "project"
   }
   path?: never
@@ -16389,6 +16586,8 @@ export type GatewayRsiRollbackData = {
   body: {
     directory?: string
     expectedActiveCommit?: string
+    projectID?: string
+    reason?: string
     scope: "global" | "project"
     /**
      * "last_known_good", "factory", or an exact 40-hex commit SHA
@@ -16448,6 +16647,7 @@ export type GatewayRsiSkillsData = {
   path?: never
   query?: {
     directory?: string
+    projectID?: string
   }
   url: "/gateway/rsi/skills"
 }
@@ -16494,6 +16694,7 @@ export type GatewayRsiSkillActionData = {
   body: {
     action: "activate" | "promote_global" | "archive"
     directory?: string
+    projectID?: string
     scope: "global" | "project"
     skillName: string
   }
@@ -18444,6 +18645,7 @@ export type GlobalRsiAssetData = {
   query: {
     scope?: "global" | "project"
     directory?: string
+    projectID?: string
     path: string
   }
   url: "/global/rsi/asset"
@@ -18468,6 +18670,7 @@ export type GlobalRsiAssetResponses = {
     effectiveSource: "factory" | "global" | "model_slice" | "project"
     factoryContent: string | null
     kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+    overriddenInScope: boolean
     path: string
     projectID: string | null
     scope: "global" | "project"
@@ -18482,8 +18685,13 @@ export type GlobalRsiEvolveData = {
     directory?: string
     maxTier?: 1 | 2 | 3 | 4
     mode?: "crystallize" | "evolve" | "prune"
+    projectID?: string
     scope?: "global" | "project"
     sessionID?: string
+    /**
+     * Optional module filter authorizing coordinated evolution across one or multiple modules
+     */
+    targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
   }
   path?: never
   query?: never
@@ -18523,6 +18731,7 @@ export type GlobalRsiEvolveResponses = {
       isLastKnownGood: boolean
       isPareto: boolean
       isStaged: boolean
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -18535,6 +18744,7 @@ export type GlobalRsiEvolveResponses = {
       timeCreated: number
       title: string
       tokenDeltaPct: number | null
+      versionNotes: string
     } | null
     mode: "crystallize" | "evolve" | "prune"
     ok: boolean
@@ -18570,6 +18780,7 @@ export type GlobalRsiGenerationDiffData = {
   path?: never
   query: {
     directory?: string
+    projectID?: string
     scope?: "global" | "project"
     commitSha: string
     baseCommitSha?: string
@@ -18612,6 +18823,7 @@ export type GlobalRsiGenerationDiffResponses = {
       isLastKnownGood: boolean
       isPareto: boolean
       isStaged: boolean
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -18624,6 +18836,7 @@ export type GlobalRsiGenerationDiffResponses = {
       timeCreated: number
       title: string
       tokenDeltaPct: number | null
+      versionNotes: string
     } | null
     scope: "global" | "project"
   }
@@ -18636,6 +18849,7 @@ export type GlobalRsiGenerationsData = {
   path?: never
   query?: {
     directory?: string
+    projectID?: string
     scope?: "global" | "project"
     limit?: number
   }
@@ -18674,6 +18888,7 @@ export type GlobalRsiGenerationsResponses = {
       isLastKnownGood: boolean
       isPareto: boolean
       isStaged: boolean
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -18686,17 +18901,92 @@ export type GlobalRsiGenerationsResponses = {
       timeCreated: number
       title: string
       tokenDeltaPct: number | null
+      versionNotes: string
     }>
   }
 }
 
 export type GlobalRsiGenerationsResponse = GlobalRsiGenerationsResponses[keyof GlobalRsiGenerationsResponses]
 
+export type GlobalRsiLogsData = {
+  body?: never
+  path?: never
+  query?: {
+    scope?: "global" | "project"
+    directory?: string
+    projectID?: string
+    action?:
+      | "evolution_cycle"
+      | "skill_crystallize"
+      | "ablation_prune"
+      | "generation_commit"
+      | "generation_promote"
+      | "generation_rollback"
+      | "circuit_breaker_rollback"
+      | "policy_update"
+      | "asset_edit"
+      | "skill_action"
+      | "daemon_maintenance"
+    limit?: number
+  }
+  url: "/global/rsi/logs"
+}
+
+export type GlobalRsiLogsErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GlobalRsiLogsError = GlobalRsiLogsErrors[keyof GlobalRsiLogsErrors]
+
+export type GlobalRsiLogsResponses = {
+  /**
+   * RSI audit log entries
+   */
+  200: {
+    logs: Array<{
+      action:
+        | "evolution_cycle"
+        | "skill_crystallize"
+        | "ablation_prune"
+        | "generation_commit"
+        | "generation_promote"
+        | "generation_rollback"
+        | "circuit_breaker_rollback"
+        | "policy_update"
+        | "asset_edit"
+        | "skill_action"
+        | "daemon_maintenance"
+      actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
+      commitSha: string | null
+      costUsd: number
+      details: {
+        [key: string]: unknown
+      }
+      id: string
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      previousCommitSha: string | null
+      projectID: string | null
+      scope: "global" | "project"
+      scopeKey: string
+      status: "ok" | "staged" | "noop" | "rejected" | "error"
+      summary: string
+      timeCreated: number
+      title: string
+    }>
+  }
+}
+
+export type GlobalRsiLogsResponse = GlobalRsiLogsResponses[keyof GlobalRsiLogsResponses]
+
 export type GlobalRsiOverviewData = {
   body?: never
   path?: never
   query?: {
     directory?: string
+    projectID?: string
     scope?: "global" | "project"
   }
   url: "/global/rsi/overview"
@@ -18811,6 +19101,7 @@ export type GlobalRsiOverviewResponses = {
       isLastKnownGood: boolean
       isPareto: boolean
       isStaged: boolean
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -18823,6 +19114,37 @@ export type GlobalRsiOverviewResponses = {
       timeCreated: number
       title: string
       tokenDeltaPct: number | null
+      versionNotes: string
+    }>
+    recentLogs: Array<{
+      action:
+        | "evolution_cycle"
+        | "skill_crystallize"
+        | "ablation_prune"
+        | "generation_commit"
+        | "generation_promote"
+        | "generation_rollback"
+        | "circuit_breaker_rollback"
+        | "policy_update"
+        | "asset_edit"
+        | "skill_action"
+        | "daemon_maintenance"
+      actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
+      commitSha: string | null
+      costUsd: number
+      details: {
+        [key: string]: unknown
+      }
+      id: string
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      previousCommitSha: string | null
+      projectID: string | null
+      scope: "global" | "project"
+      scopeKey: string
+      status: "ok" | "staged" | "noop" | "rejected" | "error"
+      summary: string
+      timeCreated: number
+      title: string
     }>
     skills: Array<{
       avgTokenOverhead: number
@@ -18866,6 +19188,7 @@ export type GlobalRsiUpdatePolicyData = {
     autoEvolveEnabled?: boolean
     dailyBudgetUsd?: number
     directory?: string
+    projectID?: string
     scope: "global" | "project"
   }
   path?: never
@@ -18916,6 +19239,7 @@ export type GlobalRsiPromoteData = {
     commitSha: string
     directory?: string
     expectedActiveCommit?: string
+    projectID?: string
     scope: "global" | "project"
   }
   path?: never
@@ -18965,6 +19289,8 @@ export type GlobalRsiRollbackData = {
   body: {
     directory?: string
     expectedActiveCommit?: string
+    projectID?: string
+    reason?: string
     scope: "global" | "project"
     /**
      * "last_known_good", "factory", or an exact 40-hex commit SHA
@@ -19019,6 +19345,7 @@ export type GlobalRsiSkillsData = {
   path?: never
   query?: {
     directory?: string
+    projectID?: string
   }
   url: "/global/rsi/skills"
 }
@@ -19065,6 +19392,7 @@ export type GlobalRsiSkillActionData = {
   body: {
     action: "activate" | "promote_global" | "archive"
     directory?: string
+    projectID?: string
     scope: "global" | "project"
     skillName: string
   }

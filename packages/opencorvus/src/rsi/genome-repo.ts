@@ -14,6 +14,7 @@ import {
   releaseControlLeaseInTransaction,
   type ControlLeaseFence,
 } from "@/engine/control-lease"
+import { Identifier } from "@/id/id"
 import { DeclarativeHooks } from "@/hooks"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
 import { ProjectTable } from "@/project/project.sql"
@@ -27,6 +28,8 @@ import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { Token } from "@/util/token"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { RsiAuditLog } from "./audit-log"
+import { emitRsiGenomeEvolved } from "./events"
 import { DEFAULT_META_POLICY } from "./factory-assets"
 import {
   RsiGenomeGenerationTable,
@@ -52,11 +55,40 @@ import {
   rsiScopeKey,
   type GenomeManifest,
   type GenomeMetaPolicy,
+  type RsiAssetKind,
+  type RsiAuditActor,
+  type RsiAuditLogItem,
   type RsiGenerationItem,
+  type RsiGenomeEvolvedEvent,
   type RsiPointerSummary,
   type RsiScope,
   type RsiTier,
 } from "./types"
+
+function extractModulesFromChangedAssets(changed: readonly RsiChangedAssetRecord[]): RsiAssetKind[] {
+  return [...new Set(changed.map((item) => item.kind))]
+}
+
+function buildDefaultVersionNotes(input: {
+  title: string
+  hypothesis: string
+  changedAssets: readonly RsiChangedAssetRecord[]
+  explicit?: string | null
+}): string {
+  const explicit = input.explicit?.trim()
+  if (explicit) return explicit.slice(0, 4000)
+  const grouped = new Map<RsiAssetKind, string[]>()
+  for (const item of input.changedAssets) {
+    const list = grouped.get(item.kind) ?? []
+    list.push(`${item.action} ${item.key}`)
+    grouped.set(item.kind, list)
+  }
+  const moduleSummary = [...grouped.entries()]
+    .map(([kind, items]) => `[${kind}] ${items.slice(0, 4).join(", ")}${items.length > 4 ? ` (+${items.length - 4})` : ""}`)
+    .join(" | ")
+  const base = input.hypothesis.trim() || input.title.trim()
+  return (moduleSummary ? `${base}\n${moduleSummary}` : base).slice(0, 4000)
+}
 
 const log = Log.create({ service: "rsi.genome-repo" })
 
@@ -79,6 +111,8 @@ export const GenomeSmokeBootError = NamedError.create(
       "invalid_hook",
       "invalid_micro_tool",
       "unsanitized_global_asset",
+      "generation_not_promotable",
+      "generation_never_activated",
     ]),
     message: z.string(),
   }),
@@ -86,6 +120,8 @@ export const GenomeSmokeBootError = NamedError.create(
 
 const repoLocks = new Map<string, Promise<unknown>>()
 const pointerChangeListeners = new Set<(event: { scopeKey: string; scope: RsiScope; projectID: string | null }) => void>()
+const MAX_RECORDED_HEALTH_OCCURRENCES = 512
+const recordedHealthOccurrences = new Set<string>()
 
 function gitEnv(): Record<string, string> {
   return {
@@ -342,17 +378,28 @@ export function verifyGenomeSmokeBoot(input: {
     })
   }
 
-  const rawPolicy = input.candidateTree.get("meta/policy.json")
-  let policy = DEFAULT_META_POLICY
-  if (rawPolicy !== undefined) {
+  // Always validate candidate meta/policy.json schema if present, but enforce edit/byte
+  // budgets strictly against the prior active tree's policy so a candidate cannot raise
+  // its own budget limit inside the same commit (P0-10).
+  const rawCandidatePolicy = input.candidateTree.get("meta/policy.json")
+  if (rawCandidatePolicy !== undefined) {
     try {
-      policy = GenomeMetaPolicySchema.parse(JSON.parse(rawPolicy))
+      GenomeMetaPolicySchema.parse(JSON.parse(rawCandidatePolicy))
     } catch (error) {
       throw new GenomeSmokeBootError({
         scopeKey: input.scopeKey,
         code: "invalid_manifest",
         message: `Invalid meta/policy.json: ${error instanceof Error ? error.message : String(error)}`,
       })
+    }
+  }
+  const rawPriorPolicy = input.beforeTree.get("meta/policy.json")
+  let policy = DEFAULT_META_POLICY
+  if (rawPriorPolicy !== undefined) {
+    try {
+      policy = GenomeMetaPolicySchema.parse(JSON.parse(rawPriorPolicy))
+    } catch {
+      policy = DEFAULT_META_POLICY
     }
   }
 
@@ -732,7 +779,10 @@ export namespace GenomeRepository {
       }
       const seedTree = new Map<string, string>([
         ["genome.json", `${JSON.stringify(seedManifest, null, 2)}\n`],
-        ["meta/policy.json", `${JSON.stringify(DEFAULT_META_POLICY, null, 2)}\n`],
+        // Only seed meta/policy.json in Global Genome so Project Genomes inherit global policy updates cleanly (P0-10).
+        ...(input.scope === "global"
+          ? ([["meta/policy.json", `${JSON.stringify(DEFAULT_META_POLICY, null, 2)}\n`]] as Array<[string, string]>)
+          : []),
       ])
       const headSha = createGitCommitPlumbing({
         repoDir: dir,
@@ -783,6 +833,7 @@ export namespace GenomeRepository {
             origin: "seed",
             title: seedManifest.title,
             hypothesis: seedManifest.hypothesis,
+            version_notes: seedManifest.hypothesis,
             changed_assets: [],
             status: "active",
             evaluation_status: "unevaluated",
@@ -879,8 +930,9 @@ export namespace GenomeRepository {
           row.smoke_boot_ok === 1 &&
           row.evaluation_status === "evaluated" &&
           row.pass_rate !== null &&
-          row.status !== "rejected" &&
-          row.status !== "rolled_back" &&
+          // Only actually approved/activated generations may enter Pareto parent sampling;
+          // unapproved staged_l2, experimental, rejected, and rolled_back commits are strictly excluded (P0-01).
+          (row.status === "active" || row.status === "pareto") &&
           row.critic_verdict !== "rejected" &&
           row.critic_verdict !== "inconclusive",
       )
@@ -964,6 +1016,8 @@ export namespace GenomeRepository {
     origin: RsiGenerationOrigin
     title: string
     hypothesis: string
+    versionNotes?: string | null
+    actor?: RsiAuditActor
     mutate: (draft: Map<string, string>) => void | Promise<void>
     allowManualBudgetBypass?: boolean
     evaluationStatus?: RsiEvaluationStatus
@@ -975,6 +1029,7 @@ export namespace GenomeRepository {
     statusOverride?: RsiGenerationStatus
     autoActivate?: boolean
     stageForL2?: boolean
+    suppressEvolvedEvent?: boolean
   }): Promise<{ commitSha: string; generation: RsiGenerationItem; pointer: RsiPointerSummary }> {
     const projectID = input.scope === "project" ? (input.projectID ?? null) : null
     const scopeKey = rsiScopeKey(input.scope, projectID)
@@ -1032,8 +1087,30 @@ export namespace GenomeRepository {
         throw new Error("Genome candidate mutation produced zero asset changes")
       }
 
+      // Compute effective deployment blast radius against the current active production commit
+      // whenever parentCommit differs from active_commit so unapproved higher-tier diffs cannot bypass L2 (P0-01).
+      let effectiveTier: RsiTier = Math.max(input.tier, verified.requiredTier) as RsiTier
+      if (baseCommit !== pointerRow.active_commit && COMMIT_SHA_REGEX.test(pointerRow.active_commit)) {
+        const deploymentBaseTree = GenomeTreeCache.readTreeSync({
+          scope: input.scope,
+          commitSha: pointerRow.active_commit,
+          projectID,
+        })
+        const deploymentDiff = computeChangedAssets(deploymentBaseTree, draft)
+        effectiveTier = Math.max(effectiveTier, deploymentDiff.maxRequiredTier) as RsiTier
+      }
+
+      const versionNotes = buildDefaultVersionNotes({
+        title: preliminaryManifest.title,
+        hypothesis: preliminaryManifest.hypothesis,
+        changedAssets: verified.changedAssets,
+        explicit: input.versionNotes,
+      })
+      const modules = extractModulesFromChangedAssets(verified.changedAssets)
       const finalManifest: GenomeManifest = {
         ...preliminaryManifest,
+        tier: effectiveTier,
+        version_notes: versionNotes,
         changed_assets: verified.changedAssets,
       }
       draft.set("genome.json", `${JSON.stringify(finalManifest, null, 2)}\n`)
@@ -1042,7 +1119,7 @@ export namespace GenomeRepository {
         repoDir: dir,
         tree: draft,
         parentCommits: finalManifest.parent_commits,
-        message: `[Tier ${input.tier} · ${input.origin}] ${finalManifest.title}`,
+        message: `[Tier ${effectiveTier} · ${input.origin}] ${finalManifest.title}`,
       })
 
       GenomeTreeCache.cacheTree(scopeKey, commitSha, draft)
@@ -1058,17 +1135,21 @@ export namespace GenomeRepository {
         input.statusOverride === "rejected" || criticVerdict === "rejected" || criticVerdict === "inconclusive"
       const requiresL2 =
         !isRejected &&
-        (input.stageForL2 === true || (input.autoActivate === true && input.tier >= 3 && input.origin !== "manual"))
+        (input.stageForL2 === true || (input.autoActivate === true && effectiveTier >= 3 && input.origin !== "manual"))
       const shouldActivate = !isRejected && input.autoActivate === true && !requiresL2
 
       const status: RsiGenerationStatus =
         input.statusOverride ??
         (isRejected ? "rejected" : shouldActivate ? "active" : requiresL2 ? "staged_l2" : "experimental")
 
+      let previousActiveCommit = pointerRow.active_commit
+      let recordedAudit: RsiAuditLogItem | null = null
+
       Database.immediateTransaction((db) => {
         releasePublicationFenceInTransaction(db, fence)
 
         const freshPtr = db.select().from(RsiGenomePointerTable).where(eq(RsiGenomePointerTable.scope_key, scopeKey)).get()!
+        previousActiveCommit = freshPtr.active_commit
         if (input.expectedActiveCommit && freshPtr.active_commit !== input.expectedActiveCommit) {
           throw new GenomeConflictError({
             scopeKey,
@@ -1096,10 +1177,11 @@ export namespace GenomeRepository {
             scope: input.scope,
             project_id: projectID,
             parent_commits: finalManifest.parent_commits,
-            tier: input.tier,
+            tier: effectiveTier,
             origin: input.origin,
             title: finalManifest.title,
             hypothesis: finalManifest.hypothesis,
+            version_notes: versionNotes,
             changed_assets: verified.changedAssets,
             status,
             evaluation_status: evaluationStatus,
@@ -1116,6 +1198,7 @@ export namespace GenomeRepository {
           .onConflictDoUpdate({
             target: [RsiGenomeGenerationTable.scope_key, RsiGenomeGenerationTable.commit_sha],
             set: {
+              version_notes: versionNotes,
               status,
               evaluation_status: evaluationStatus,
               pass_rate: input.passRate ?? null,
@@ -1165,10 +1248,89 @@ export namespace GenomeRepository {
             .where(eq(RsiGenomePointerTable.scope_key, scopeKey))
             .run()
         }
+
+        const actor: RsiAuditActor =
+          input.actor ??
+          (input.origin === "manual"
+            ? "user"
+            : input.origin === "fast_compile"
+              ? "fast_loop"
+              : input.origin === "slow_evolve" || input.origin === "ablation_prune"
+                ? "daemon"
+                : "system")
+        const auditAction =
+          input.origin === "fast_compile"
+            ? "skill_crystallize"
+            : input.origin === "ablation_prune"
+              ? "ablation_prune"
+              : input.origin === "slow_evolve"
+                ? "evolution_cycle"
+                : "generation_commit"
+        recordedAudit = RsiAuditLog.recordInTransaction(db, {
+          scope: input.scope,
+          projectID,
+          action: auditAction,
+          actor,
+          status: isRejected ? "rejected" : requiresL2 ? "staged" : "ok",
+          commitSha,
+          previousCommitSha: previousActiveCommit,
+          modules,
+          title: finalManifest.title,
+          summary: versionNotes,
+          details: {
+            tier: effectiveTier,
+            origin: input.origin,
+            status,
+            evaluationStatus,
+            passRate: input.passRate ?? null,
+            holdoutPassRate: input.holdoutPassRate ?? null,
+            tokenDeltaPct,
+            criticVerdict,
+            criticNotes: input.criticNotes ?? null,
+            changedAssets: verified.changedAssets,
+          },
+          now,
+        })
       })
+
+      if (recordedAudit) {
+        RsiAuditLog.publishAfterCommit(recordedAudit)
+      }
 
       if (shouldActivate || requiresL2) {
         emitPointerChanged(scopeKey, input.scope, projectID)
+        if (!input.suppressEvolvedEvent && input.origin !== "seed") {
+          const eventAction: RsiGenomeEvolvedEvent["action"] = requiresL2
+            ? "staged_l2"
+            : input.origin === "fast_compile"
+              ? "crystallized"
+              : input.origin === "ablation_prune"
+                ? "pruned"
+                : input.origin === "manual"
+                  ? "manual_commit"
+                  : "activated"
+          emitRsiGenomeEvolved({
+            eventID: `rsievt_${Identifier.ascending("part")}`,
+            scopeKey,
+            scope: input.scope,
+            projectID,
+            action: eventAction,
+            tier: effectiveTier,
+            origin: input.origin,
+            commitSha,
+            previousCommitSha: previousActiveCommit,
+            title: finalManifest.title,
+            versionNotes,
+            modules,
+            changedAssets: verified.changedAssets,
+            passRate: input.passRate ?? null,
+            holdoutPassRate: input.holdoutPassRate ?? null,
+            tokenDeltaPct,
+            canRollback: shouldActivate && previousActiveCommit !== commitSha,
+            requiresApproval: requiresL2,
+            timestamp: now,
+          })
+        }
       }
 
       const updatedPointer = Database.use((db) =>
@@ -1206,6 +1368,40 @@ export namespace GenomeRepository {
     await ensureInitialized({ scope: input.scope, projectID })
 
     return withPublishOwnership(scopeKey, async (fence) => {
+      const preCheck = Database.use((db) => ({
+        ptr: db.select().from(RsiGenomePointerTable).where(eq(RsiGenomePointerTable.scope_key, scopeKey)).get(),
+        gen: db
+          .select()
+          .from(RsiGenomeGenerationTable)
+          .where(
+            and(
+              eq(RsiGenomeGenerationTable.scope_key, scopeKey),
+              eq(RsiGenomeGenerationTable.commit_sha, input.commitSha),
+            ),
+          )
+          .get(),
+      }))
+      if (
+        !preCheck.gen ||
+        preCheck.gen.status !== "staged_l2" ||
+        preCheck.gen.smoke_boot_ok !== 1 ||
+        preCheck.gen.critic_verdict === "rejected" ||
+        preCheck.gen.critic_verdict === "inconclusive"
+      ) {
+        throw new GenomeSmokeBootError({
+          scopeKey,
+          code: "generation_not_promotable",
+          message: `Generation ${input.commitSha.slice(0, 8)} is not eligible for L2 promotion (status=${preCheck.gen?.status ?? "missing"}, critic=${preCheck.gen?.critic_verdict ?? "missing"})`,
+        })
+      }
+      if (preCheck.ptr && preCheck.ptr.staged_commit !== input.commitSha) {
+        throw new GenomeSmokeBootError({
+          scopeKey,
+          code: "generation_not_promotable",
+          message: `Generation ${input.commitSha.slice(0, 8)} is not the current staged L2 commit (${preCheck.ptr.staged_commit?.slice(0, 8) ?? "none"})`,
+        })
+      }
+
       const tree = GenomeTreeCache.readTreeSync({ scope: input.scope, commitSha: input.commitSha, projectID })
       const manifestRaw = tree.get("genome.json")
       if (!manifestRaw) throw new Error(`Commit ${input.commitSha} contains no genome.json`)
@@ -1226,14 +1422,50 @@ export namespace GenomeRepository {
       })
 
       const now = Date.now()
+      const modules = extractModulesFromChangedAssets(manifest.changed_assets)
+      const versionNotes = buildDefaultVersionNotes({
+        title: manifest.title,
+        hypothesis: manifest.hypothesis,
+        changedAssets: manifest.changed_assets,
+        explicit: manifest.version_notes,
+      })
+      let previousCommitSha = "factory"
+      let promotedGenRow: typeof RsiGenomeGenerationTable.$inferSelect | undefined
+      let recordedAudit: RsiAuditLogItem | null = null
+
       Database.immediateTransaction((db) => {
         releasePublicationFenceInTransaction(db, fence)
         const ptr = db.select().from(RsiGenomePointerTable).where(eq(RsiGenomePointerTable.scope_key, scopeKey)).get()!
+        previousCommitSha = ptr.active_commit
         if (input.expectedActiveCommit && ptr.active_commit !== input.expectedActiveCommit) {
           throw new GenomeConflictError({
             scopeKey,
             expectedCommit: input.expectedActiveCommit,
             actualCommit: ptr.active_commit,
+          })
+        }
+        const txGen = db
+          .select()
+          .from(RsiGenomeGenerationTable)
+          .where(
+            and(
+              eq(RsiGenomeGenerationTable.scope_key, scopeKey),
+              eq(RsiGenomeGenerationTable.commit_sha, input.commitSha),
+            ),
+          )
+          .get()
+        if (
+          !txGen ||
+          txGen.status !== "staged_l2" ||
+          txGen.smoke_boot_ok !== 1 ||
+          txGen.critic_verdict === "rejected" ||
+          txGen.critic_verdict === "inconclusive" ||
+          ptr.staged_commit !== input.commitSha
+        ) {
+          throw new GenomeSmokeBootError({
+            scopeKey,
+            code: "generation_not_promotable",
+            message: `Generation ${input.commitSha.slice(0, 8)} is not eligible for L2 promotion`,
           })
         }
         db.update(RsiGenomeGenerationTable)
@@ -1249,6 +1481,16 @@ export namespace GenomeRepository {
             ),
           )
           .run()
+        promotedGenRow = db
+          .select()
+          .from(RsiGenomeGenerationTable)
+          .where(
+            and(
+              eq(RsiGenomeGenerationTable.scope_key, scopeKey),
+              eq(RsiGenomeGenerationTable.commit_sha, input.commitSha),
+            ),
+          )
+          .get()
         const pareto = computeParetoCommitList(db, scopeKey)
         const canAdvanceLkg =
           ptr.consecutive_boot_failures === 0 &&
@@ -1266,9 +1508,52 @@ export namespace GenomeRepository {
           })
           .where(eq(RsiGenomePointerTable.scope_key, scopeKey))
           .run()
+
+        recordedAudit = RsiAuditLog.recordInTransaction(db, {
+          scope: input.scope,
+          projectID,
+          action: "generation_promote",
+          actor: "user",
+          status: "ok",
+          commitSha: input.commitSha,
+          previousCommitSha,
+          modules,
+          title: `Promoted ${manifest.title}`,
+          summary: versionNotes,
+          details: {
+            tier: manifest.tier,
+            origin: manifest.origin,
+            changedAssets: manifest.changed_assets,
+          },
+          now,
+        })
       })
 
+      if (recordedAudit) {
+        RsiAuditLog.publishAfterCommit(recordedAudit)
+      }
       emitPointerChanged(scopeKey, input.scope, projectID)
+      emitRsiGenomeEvolved({
+        eventID: `rsievt_${Identifier.ascending("part")}`,
+        scopeKey,
+        scope: input.scope,
+        projectID,
+        action: "promoted",
+        tier: manifest.tier,
+        origin: manifest.origin,
+        commitSha: input.commitSha,
+        previousCommitSha,
+        title: manifest.title,
+        versionNotes,
+        modules,
+        changedAssets: manifest.changed_assets,
+        passRate: promotedGenRow?.pass_rate ?? null,
+        holdoutPassRate: promotedGenRow?.holdout_pass_rate ?? null,
+        tokenDeltaPct: promotedGenRow?.token_delta_pct ?? null,
+        canRollback: previousCommitSha !== input.commitSha,
+        requiresApproval: false,
+        timestamp: now,
+      })
       return getPointerSync(input.scope, projectID)!
     })
   }
@@ -1278,10 +1563,18 @@ export namespace GenomeRepository {
     projectID?: string | null
     target: string
     expectedActiveCommit?: string
+    reason?: string
+    actor?: RsiAuditActor
   }): Promise<RsiPointerSummary> {
     const projectID = input.scope === "project" ? (input.projectID ?? null) : null
     const scopeKey = rsiScopeKey(input.scope, projectID)
-    await ensureInitialized({ scope: input.scope, projectID })
+    // Emergency `"factory"` escape hatch must remain reachable even when active_commit is corrupt in Git!
+    const existingRow = Database.use((db) =>
+      db.select().from(RsiGenomePointerTable).where(eq(RsiGenomePointerTable.scope_key, scopeKey)).get(),
+    )
+    if (!existingRow || input.target !== "factory") {
+      await ensureInitialized({ scope: input.scope, projectID })
+    }
 
     return withPublishOwnership(scopeKey, async (fence) => {
       const ptr = Database.use((db) =>
@@ -1306,13 +1599,46 @@ export namespace GenomeRepository {
         if (!COMMIT_SHA_REGEX.test(targetCommit)) {
           throw new Error(`Invalid rollback target ${JSON.stringify(input.target)}`)
         }
+        const candidateGen = Database.use((db) =>
+          db
+            .select()
+            .from(RsiGenomeGenerationTable)
+            .where(
+              and(
+                eq(RsiGenomeGenerationTable.scope_key, scopeKey),
+                eq(RsiGenomeGenerationTable.commit_sha, targetCommit),
+              ),
+            )
+            .get(),
+        )
+        const eligibleHistoricalStatus =
+          candidateGen &&
+          (candidateGen.status === "active" || candidateGen.status === "pareto" || candidateGen.status === "rolled_back")
+        if (
+          !candidateGen ||
+          !eligibleHistoricalStatus ||
+          candidateGen.smoke_boot_ok !== 1 ||
+          candidateGen.critic_verdict === "rejected" ||
+          candidateGen.critic_verdict === "inconclusive"
+        ) {
+          throw new GenomeSmokeBootError({
+            scopeKey,
+            code: "generation_never_activated",
+            message: `Cannot roll back to commit ${targetCommit.slice(0, 8)}: generation was rejected, unapproved, or never activated (status=${candidateGen?.status ?? "missing"}, critic=${candidateGen?.critic_verdict ?? "missing"})`,
+          })
+        }
         GenomeTreeCache.readTreeSync({ scope: input.scope, commitSha: targetCommit, projectID })
       }
 
       const now = Date.now()
+      let previousCommitSha = ptr.active_commit
+      let targetGenRow: typeof RsiGenomeGenerationTable.$inferSelect | undefined
+      let recordedAudit: RsiAuditLogItem | null = null
+
       Database.immediateTransaction((db) => {
         releasePublicationFenceInTransaction(db, fence)
         const freshPtr = db.select().from(RsiGenomePointerTable).where(eq(RsiGenomePointerTable.scope_key, scopeKey)).get()!
+        previousCommitSha = freshPtr.active_commit
         if (input.expectedActiveCommit && freshPtr.active_commit !== input.expectedActiveCommit) {
           throw new GenomeConflictError({
             scopeKey,
@@ -1342,6 +1668,16 @@ export namespace GenomeRepository {
               ),
             )
             .run()
+          targetGenRow = db
+            .select()
+            .from(RsiGenomeGenerationTable)
+            .where(
+              and(
+                eq(RsiGenomeGenerationTable.scope_key, scopeKey),
+                eq(RsiGenomeGenerationTable.commit_sha, targetCommit),
+              ),
+            )
+            .get()
         }
         const pareto = computeParetoCommitList(db, scopeKey)
         db.update(RsiGenomePointerTable)
@@ -1354,9 +1690,65 @@ export namespace GenomeRepository {
           })
           .where(eq(RsiGenomePointerTable.scope_key, scopeKey))
           .run()
+
+        const rollbackSummary =
+          input.reason?.trim() ||
+          `Rolled back active Genome from ${previousCommitSha.slice(0, 8)} to ${targetCommit === "factory" ? "factory" : targetCommit.slice(0, 8)}`
+        recordedAudit = RsiAuditLog.recordInTransaction(db, {
+          scope: input.scope,
+          projectID,
+          action: "generation_rollback",
+          actor: input.actor ?? "user",
+          status: "ok",
+          commitSha: targetCommit,
+          previousCommitSha,
+          modules: targetGenRow ? extractModulesFromChangedAssets(targetGenRow.changed_assets) : [],
+          title:
+            targetCommit === "factory"
+              ? "Rolled back to Factory Baseline"
+              : `Rolled back to ${targetGenRow?.title ?? targetCommit.slice(0, 8)}`,
+          summary: rollbackSummary,
+          details: {
+            requestedTarget: input.target,
+            resolvedTarget: targetCommit,
+            previousCommitSha,
+            reason: input.reason ?? null,
+          },
+          now,
+        })
       })
 
+      if (recordedAudit) {
+        RsiAuditLog.publishAfterCommit(recordedAudit)
+      }
       emitPointerChanged(scopeKey, input.scope, projectID)
+      emitRsiGenomeEvolved({
+        eventID: `rsievt_${Identifier.ascending("part")}`,
+        scopeKey,
+        scope: input.scope,
+        projectID,
+        action: "rolled_back",
+        tier: (targetGenRow?.tier as RsiTier | undefined) ?? 1,
+        origin: "rollback",
+        commitSha: targetCommit,
+        previousCommitSha,
+        title:
+          targetCommit === "factory"
+            ? "Rolled back to Factory Baseline"
+            : `Rolled back to ${targetGenRow?.title ?? targetCommit.slice(0, 8)}`,
+        versionNotes:
+          input.reason?.trim() ||
+          targetGenRow?.version_notes ||
+          `Switched active Genome pointer back to ${targetCommit === "factory" ? "factory baseline" : targetCommit.slice(0, 8)}.`,
+        modules: targetGenRow ? extractModulesFromChangedAssets(targetGenRow.changed_assets) : [],
+        changedAssets: targetGenRow?.changed_assets ?? [],
+        passRate: targetGenRow?.pass_rate ?? null,
+        holdoutPassRate: targetGenRow?.holdout_pass_rate ?? null,
+        tokenDeltaPct: targetGenRow?.token_delta_pct ?? null,
+        canRollback: false,
+        requiresApproval: false,
+        timestamp: now,
+      })
       return getPointerSync(input.scope, projectID)!
     })
   }
@@ -1380,6 +1772,11 @@ export namespace GenomeRepository {
     let rolledBack = false
     let ignoredStaleCommit = false
     let activeCommit = "factory"
+    let rolledBackFromCommit = "factory"
+    let circuitAudit: RsiAuditLogItem | null = null
+    let circuitSummary = ""
+    let circuitModules: RsiAssetKind[] = []
+    const now = Date.now()
 
     Database.immediateTransaction((db) => {
       const ptr = db.select().from(RsiGenomePointerTable).where(eq(RsiGenomePointerTable.scope_key, scopeKey)).get()
@@ -1389,13 +1786,25 @@ export namespace GenomeRepository {
         ignoredStaleCommit = true
         return
       }
-      const now = Date.now()
+      if (input.occurrenceID) {
+        const occKey = `${scopeKey}:${ptr.active_commit}:${input.occurrenceID}`
+        if (recordedHealthOccurrences.has(occKey)) {
+          return
+        }
+        if (recordedHealthOccurrences.size >= MAX_RECORDED_HEALTH_OCCURRENCES) {
+          const oldest = recordedHealthOccurrences.values().next().value
+          if (oldest) recordedHealthOccurrences.delete(oldest)
+        }
+        recordedHealthOccurrences.add(occKey)
+      }
       if (input.healthy) {
+        // Keep last_known_good_commit pointing to the prior verified recovery commit so subsequent
+        // consecutive failures after an initial healthy run can still circuit-break safely (P0-06).
+        // last_known_good_commit advances when the NEXT commit activates with active_commit_verified_runs > 0.
         db.update(RsiGenomePointerTable)
           .set({
             consecutive_boot_failures: 0,
             active_commit_verified_runs: ptr.active_commit_verified_runs + 1,
-            last_known_good_commit: ptr.active_commit,
             time_updated: now,
           })
           .where(eq(RsiGenomePointerTable.scope_key, scopeKey))
@@ -1408,7 +1817,13 @@ export namespace GenomeRepository {
       if (COMMIT_SHA_REGEX.test(ptr.active_commit)) {
         try {
           const tree = GenomeTreeCache.readTreeSync({ scope: input.scope, commitSha: ptr.active_commit, projectID })
-          const rawPolicy = tree.get("meta/policy.json")
+          let rawPolicy = tree.get("meta/policy.json")
+          if (!rawPolicy && input.scope === "project") {
+            const globalActive = GenomeTreeCache.getPointerSync("global")?.activeCommit
+            if (globalActive && COMMIT_SHA_REGEX.test(globalActive)) {
+              rawPolicy = GenomeTreeCache.readTreeSync({ scope: "global", commitSha: globalActive }).get("meta/policy.json")
+            }
+          }
           if (rawPolicy) {
             maxFailures = GenomeMetaPolicySchema.parse(JSON.parse(rawPolicy)).circuit_breaker_max_failures
           }
@@ -1417,12 +1832,33 @@ export namespace GenomeRepository {
 
       if (nextFailures >= maxFailures && ptr.active_commit !== ptr.last_known_good_commit) {
         rolledBack = true
-        activeCommit = ptr.last_known_good_commit
+        rolledBackFromCommit = ptr.active_commit
+        let recoveryCommit = ptr.last_known_good_commit
+        if (COMMIT_SHA_REGEX.test(recoveryCommit)) {
+          try {
+            verifyGitCommitReadable(scopeKey, ptr.repo_path, recoveryCommit)
+          } catch {
+            recoveryCommit = "factory"
+          }
+        }
+        activeCommit = recoveryCommit
         const reasonNote = input.reason ? ` (${input.reason.slice(0, 240)})` : ""
+        circuitSummary = `Circuit-breaker auto-rollback after ${nextFailures} runtime failures${reasonNote}`
+        const failedGen = db
+          .select()
+          .from(RsiGenomeGenerationTable)
+          .where(
+            and(
+              eq(RsiGenomeGenerationTable.scope_key, scopeKey),
+              eq(RsiGenomeGenerationTable.commit_sha, ptr.active_commit),
+            ),
+          )
+          .get()
+        circuitModules = failedGen ? extractModulesFromChangedAssets(failedGen.changed_assets) : []
+        // Preserve original immutable critic_notes; record circuit-breaker cause in rsi_audit_log (P0-06).
         db.update(RsiGenomeGenerationTable)
           .set({
             status: "rolled_back",
-            critic_notes: `Circuit-breaker auto-rollback after ${nextFailures} runtime failures${reasonNote}`,
             time_updated: now,
           })
           .where(
@@ -1434,13 +1870,13 @@ export namespace GenomeRepository {
           .run()
         incrementRevertedSkillsForCommitInTransaction(db, scopeKey, ptr.active_commit, now)
 
-        if (COMMIT_SHA_REGEX.test(ptr.last_known_good_commit)) {
+        if (COMMIT_SHA_REGEX.test(recoveryCommit)) {
           db.update(RsiGenomeGenerationTable)
             .set({ status: "active", time_updated: now })
             .where(
               and(
                 eq(RsiGenomeGenerationTable.scope_key, scopeKey),
-                eq(RsiGenomeGenerationTable.commit_sha, ptr.last_known_good_commit),
+                eq(RsiGenomeGenerationTable.commit_sha, recoveryCommit),
               ),
             )
             .run()
@@ -1448,7 +1884,7 @@ export namespace GenomeRepository {
         const pareto = computeParetoCommitList(db, scopeKey)
         db.update(RsiGenomePointerTable)
           .set({
-            active_commit: ptr.last_known_good_commit,
+            active_commit: recoveryCommit,
             pareto_commits: pareto,
             consecutive_boot_failures: 0,
             active_commit_verified_runs: 1,
@@ -1456,6 +1892,26 @@ export namespace GenomeRepository {
           })
           .where(eq(RsiGenomePointerTable.scope_key, scopeKey))
           .run()
+
+        circuitAudit = RsiAuditLog.recordInTransaction(db, {
+          scope: input.scope,
+          projectID,
+          action: "circuit_breaker_rollback",
+          actor: "circuit_breaker",
+          status: "ok",
+          commitSha: activeCommit,
+          previousCommitSha: rolledBackFromCommit,
+          modules: circuitModules,
+          title: `Circuit-breaker auto-rollback (${rolledBackFromCommit.slice(0, 8)} -> ${activeCommit.slice(0, 8)})`,
+          summary: circuitSummary,
+          details: {
+            consecutiveFailures: nextFailures,
+            maxFailures,
+            occurrenceID: input.occurrenceID ?? null,
+            reason: input.reason ?? null,
+          },
+          now,
+        })
       } else {
         db.update(RsiGenomePointerTable)
           .set({
@@ -1467,8 +1923,32 @@ export namespace GenomeRepository {
       }
     })
 
+    if (circuitAudit) {
+      RsiAuditLog.publishAfterCommit(circuitAudit)
+    }
     if (rolledBack) {
       emitPointerChanged(scopeKey, input.scope, projectID)
+      emitRsiGenomeEvolved({
+        eventID: `rsievt_${Identifier.ascending("part")}`,
+        scopeKey,
+        scope: input.scope,
+        projectID,
+        action: "circuit_breaker_rollback",
+        tier: 1,
+        origin: "rollback",
+        commitSha: activeCommit,
+        previousCommitSha: rolledBackFromCommit,
+        title: `Circuit-breaker auto-rollback to ${activeCommit === "factory" ? "Factory" : activeCommit.slice(0, 8)}`,
+        versionNotes: circuitSummary,
+        modules: circuitModules,
+        changedAssets: [],
+        passRate: null,
+        holdoutPassRate: null,
+        tokenDeltaPct: null,
+        canRollback: false,
+        requiresApproval: false,
+        timestamp: now,
+      })
     }
     return { rolledBack, ignoredStaleCommit, activeCommit }
   }
@@ -1524,6 +2004,15 @@ export namespace GenomeRepository {
       origin: row.origin,
       title: row.title,
       hypothesis: row.hypothesis,
+      versionNotes:
+        row.version_notes && row.version_notes.trim()
+          ? row.version_notes
+          : buildDefaultVersionNotes({
+              title: row.title,
+              hypothesis: row.hypothesis,
+              changedAssets: row.changed_assets,
+            }),
+      modules: extractModulesFromChangedAssets(row.changed_assets),
       changedAssets: row.changed_assets,
       status: row.status,
       evaluationStatus: row.evaluation_status,
@@ -1703,21 +2192,64 @@ export namespace GenomeRepository {
     projectID?: string | null
     autoEvolveEnabled?: boolean
     dailyBudgetUsd?: number
+    actor?: RsiAuditActor
   }): Promise<RsiPointerSummary> {
     const projectID = input.scope === "project" ? (input.projectID ?? null) : null
     const scopeKey = rsiScopeKey(input.scope, projectID)
     await ensureInitialized({ scope: input.scope, projectID })
     const now = Date.now()
+    let recordedAudit: RsiAuditLogItem | null = null
+
     Database.immediateTransaction((db) => {
+      const before = db.select().from(RsiGenomePointerTable).where(eq(RsiGenomePointerTable.scope_key, scopeKey)).get()!
+      const nextAuto =
+        input.autoEvolveEnabled !== undefined ? (input.autoEvolveEnabled ? 1 : 0) : before.auto_evolve_enabled
+      const nextBudget =
+        input.dailyBudgetUsd !== undefined ? Math.max(0, input.dailyBudgetUsd) : before.daily_budget_usd
       db.update(RsiGenomePointerTable)
         .set({
-          ...(input.autoEvolveEnabled !== undefined ? { auto_evolve_enabled: input.autoEvolveEnabled ? 1 : 0 } : {}),
-          ...(input.dailyBudgetUsd !== undefined ? { daily_budget_usd: Math.max(0, input.dailyBudgetUsd) } : {}),
+          auto_evolve_enabled: nextAuto,
+          daily_budget_usd: nextBudget,
           time_updated: now,
         })
         .where(eq(RsiGenomePointerTable.scope_key, scopeKey))
         .run()
+
+      const changes: string[] = []
+      if (nextAuto !== before.auto_evolve_enabled) {
+        changes.push(`autoEvolveEnabled: ${before.auto_evolve_enabled !== 0} -> ${nextAuto !== 0}`)
+      }
+      if (nextBudget !== before.daily_budget_usd) {
+        changes.push(`dailyBudgetUsd: $${before.daily_budget_usd.toFixed(2)} -> $${nextBudget.toFixed(2)}`)
+      }
+      if (changes.length > 0) {
+        recordedAudit = RsiAuditLog.recordInTransaction(db, {
+          scope: input.scope,
+          projectID,
+          action: "policy_update",
+          actor: input.actor ?? "user",
+          status: "ok",
+          commitSha: before.active_commit,
+          modules: ["meta"],
+          title: `Updated ${input.scope} RSI policy settings`,
+          summary: changes.join("; "),
+          details: {
+            before: {
+              autoEvolveEnabled: before.auto_evolve_enabled !== 0,
+              dailyBudgetUsd: before.daily_budget_usd,
+            },
+            after: {
+              autoEvolveEnabled: nextAuto !== 0,
+              dailyBudgetUsd: nextBudget,
+            },
+          },
+          now,
+        })
+      }
     })
+    if (recordedAudit) {
+      RsiAuditLog.publishAfterCommit(recordedAudit)
+    }
     return getPointerSync(input.scope, projectID)!
   }
 }

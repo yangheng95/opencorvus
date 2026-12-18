@@ -74,6 +74,7 @@ export const GenomeManifestSchema = z
     origin: RsiGenerationOriginSchema,
     title: z.string().min(1).max(240),
     hypothesis: z.string().min(1).max(4000),
+    version_notes: z.string().max(4000).optional(),
     parent_commits: z.array(z.string()),
     changed_assets: z.array(RsiChangedAssetSchema),
     created_at: z.number().int().nonnegative(),
@@ -101,8 +102,8 @@ export type GenomeMicroToolSpec = z.infer<typeof GenomeMicroToolSpecSchema>
 export const GenomeMetaPolicySchema = z
   .object({
     schema_version: z.literal(1),
-    max_changed_assets_per_cycle: z.number().int().min(1).max(6).default(2),
-    max_net_byte_growth: z.number().int().min(256).max(65_536).default(12_288),
+    max_changed_assets_per_cycle: z.number().int().min(1).max(16).default(8),
+    max_net_byte_growth: z.number().int().min(256).max(131_072).default(32_768),
     prune_every_n_cycles: z.number().int().min(2).max(20).default(3),
     min_cross_project_count_for_global: z.number().int().min(2).max(10).default(2),
     skill_promotion_min_invocations: z.number().int().min(1).max(50).default(3),
@@ -319,6 +320,8 @@ export const RsiGenerationItemSchema = z
     origin: RsiGenerationOriginSchema,
     title: z.string(),
     hypothesis: z.string(),
+    versionNotes: z.string(),
+    modules: z.array(RsiAssetKindSchema),
     changedAssets: z.array(RsiChangedAssetSchema),
     status: RsiGenerationStatusSchema,
     evaluationStatus: RsiEvaluationStatusSchema,
@@ -350,6 +353,89 @@ export const RsiAssetFileEntrySchema = z
   .strict()
 export type RsiAssetFileEntry = z.infer<typeof RsiAssetFileEntrySchema>
 
+export const RsiAuditActionSchema = z.enum([
+  "evolution_cycle",
+  "skill_crystallize",
+  "ablation_prune",
+  "generation_commit",
+  "generation_promote",
+  "generation_rollback",
+  "circuit_breaker_rollback",
+  "policy_update",
+  "asset_edit",
+  "skill_action",
+  "daemon_maintenance",
+])
+export type RsiAuditAction = z.infer<typeof RsiAuditActionSchema>
+
+export const RsiAuditActorSchema = z.enum(["user", "daemon", "fast_loop", "circuit_breaker", "system"])
+export type RsiAuditActor = z.infer<typeof RsiAuditActorSchema>
+
+export const RsiAuditStatusSchema = z.enum(["ok", "staged", "noop", "rejected", "error"])
+export type RsiAuditStatus = z.infer<typeof RsiAuditStatusSchema>
+
+export const RsiAuditLogItemSchema = z
+  .object({
+    id: z.string(),
+    scopeKey: z.string(),
+    scope: RsiScopeSchema,
+    projectID: z.string().nullable(),
+    action: RsiAuditActionSchema,
+    actor: RsiAuditActorSchema,
+    status: RsiAuditStatusSchema,
+    commitSha: z.string().nullable(),
+    previousCommitSha: z.string().nullable(),
+    modules: z.array(RsiAssetKindSchema),
+    title: z.string(),
+    summary: z.string(),
+    details: z.record(z.string(), z.unknown()),
+    costUsd: z.number().nonnegative(),
+    timeCreated: z.number().int(),
+  })
+  .strict()
+export type RsiAuditLogItem = z.infer<typeof RsiAuditLogItemSchema>
+
+export const RsiAuditLogsResponseSchema = z
+  .object({
+    logs: z.array(RsiAuditLogItemSchema),
+  })
+  .strict()
+export type RsiAuditLogsResponse = z.infer<typeof RsiAuditLogsResponseSchema>
+
+export const RsiGenomeEvolvedEventSchema = z
+  .object({
+    eventID: z.string(),
+    scopeKey: z.string(),
+    scope: RsiScopeSchema,
+    projectID: z.string().nullable(),
+    action: z.enum([
+      "activated",
+      "staged_l2",
+      "crystallized",
+      "pruned",
+      "promoted",
+      "rolled_back",
+      "circuit_breaker_rollback",
+      "manual_commit",
+    ]),
+    tier: RsiTierSchema,
+    origin: RsiGenerationOriginSchema,
+    commitSha: z.string(),
+    previousCommitSha: z.string(),
+    title: z.string(),
+    versionNotes: z.string(),
+    modules: z.array(RsiAssetKindSchema),
+    changedAssets: z.array(RsiChangedAssetSchema),
+    passRate: z.number().nullable(),
+    holdoutPassRate: z.number().nullable(),
+    tokenDeltaPct: z.number().nullable(),
+    canRollback: z.boolean(),
+    requiresApproval: z.boolean(),
+    timestamp: z.number().int(),
+  })
+  .strict()
+export type RsiGenomeEvolvedEvent = z.infer<typeof RsiGenomeEvolvedEventSchema>
+
 export const RsiOverviewResponseSchema = z
   .object({
     global: RsiPointerSummarySchema,
@@ -360,6 +446,7 @@ export const RsiOverviewResponseSchema = z
     evalBank: RsiEvalBankSummarySchema,
     skills: z.array(RsiSkillItemSchema),
     recentGenerations: z.array(RsiGenerationItemSchema),
+    recentLogs: z.array(RsiAuditLogItemSchema),
     assets: z.array(RsiAssetFileEntrySchema),
   })
   .strict()
@@ -385,6 +472,7 @@ export const RsiAssetContentResponseSchema = z
     kind: RsiAssetKindSchema,
     tier: RsiTierSchema,
     effectiveSource: z.enum(["factory", "global", "model_slice", "project"]),
+    overriddenInScope: z.boolean(),
     content: z.string(),
     factoryContent: z.string().nullable(),
   })
@@ -406,9 +494,16 @@ export const RsiEvolveRequestSchema = z
   .object({
     scope: RsiScopeSchema.default("project"),
     directory: z.string().optional(),
+    projectID: z.string().min(1).optional(),
     mode: z.enum(["crystallize", "evolve", "prune"]).default("evolve"),
     sessionID: z.string().optional(),
     maxTier: RsiTierSchema.default(2),
+    targetModules: z
+      .array(RsiAssetKindSchema)
+      .min(1)
+      .max(5)
+      .optional()
+      .describe("Optional module filter authorizing coordinated evolution across one or multiple modules"),
   })
   .strict()
 export type RsiEvolveRequest = z.infer<typeof RsiEvolveRequestSchema>
@@ -431,8 +526,10 @@ export const RsiRollbackRequestSchema = z
   .object({
     scope: RsiScopeSchema,
     directory: z.string().optional(),
+    projectID: z.string().min(1).optional(),
     target: z.string().min(1).describe('"last_known_good", "factory", or an exact 40-hex commit SHA'),
     expectedActiveCommit: z.string().optional(),
+    reason: z.string().trim().min(1).max(400).optional(),
   })
   .strict()
 export type RsiRollbackRequest = z.infer<typeof RsiRollbackRequestSchema>
@@ -441,6 +538,7 @@ export const RsiPromoteRequestSchema = z
   .object({
     scope: RsiScopeSchema,
     directory: z.string().optional(),
+    projectID: z.string().min(1).optional(),
     commitSha: z.string().regex(/^[a-f0-9]{40}$/),
     expectedActiveCommit: z.string().optional(),
   })
@@ -451,6 +549,7 @@ export const RsiPolicyUpdateRequestSchema = z
   .object({
     scope: RsiScopeSchema,
     directory: z.string().optional(),
+    projectID: z.string().min(1).optional(),
     autoEvolveEnabled: z.boolean().optional(),
     dailyBudgetUsd: z.number().min(0).max(1000).optional(),
     assetEdit: z
@@ -471,6 +570,7 @@ export const RsiSkillActionRequestSchema = z
   .object({
     scope: RsiScopeSchema,
     directory: z.string().optional(),
+    projectID: z.string().min(1).optional(),
     skillName: z.string().min(1),
     action: z.enum(["activate", "promote_global", "archive"]),
   })
