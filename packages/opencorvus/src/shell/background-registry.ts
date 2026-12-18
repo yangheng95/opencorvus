@@ -32,7 +32,6 @@ export interface BackgroundProcessReadResult {
 
 export interface BackgroundProcessExit {
   readonly snapshot: BackgroundProcessSnapshot
-  readonly activeWaiters: number
   readonly outputTail: string
   readonly isCurrent: () => boolean
 }
@@ -87,7 +86,6 @@ function currentRegistryScopeKey(directory = ProjectInstanceContext.tryUse()?.di
 
 function settleEntry(s: BackgroundRegistryState, entry: ManagedBackgroundProcess, exitCode: number | null) {
   if (entry.status !== "running") return
-  const activeWaiters = entry.output.activeWaiters
   // The supervisor can report physical exit before stopFn finishes draining output.
   entry.status = entry.stopping ? "stopped" : "exited"
   entry.exitCode = exitCode
@@ -97,7 +95,7 @@ function settleEntry(s: BackgroundRegistryState, entry: ManagedBackgroundProcess
   if (entry.status === "exited" && entry.onExitedFn) {
     try {
       entry.collect = entry.onExitedFn({
-        snapshot: toSnapshot(entry), activeWaiters, outputTail: entry.output.notificationTail(),
+        snapshot: toSnapshot(entry), outputTail: entry.output.notificationTail(),
         isCurrent: () => s.byID.get(entry.id) === entry,
       })
     } catch {

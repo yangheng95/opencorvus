@@ -179,7 +179,7 @@ export namespace BackgroundWakeup {
       openedEventID: currentMissionExecutionClosure(sessionID)?.eventID,
     }
     return (event: ProcessExit) => {
-      if (event.activeWaiters > 0 || (handedOff && !handedOff())) return
+      if (handedOff && !handedOff()) return
       return notifyProcessSettled(origin, event)
     }
   }

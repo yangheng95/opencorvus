@@ -47,7 +47,6 @@ export interface PersistentShellBackgroundSettledEvent {
   readonly commandCount: number
   readonly exitCode: number | null
   readonly cwd: string
-  readonly activeWaiters: number
   readonly outputTail: string
   readonly isCurrent: () => boolean
 }
@@ -745,7 +744,6 @@ function startFrameOnEntry(
             entry.cwd = parsedPwd
             armIdleLease(s, entry)
           }
-          const activeWaiters = entry.output.activeWaiters
           entry.output.notify()
           if (callerReturned) {
             if (!stop && input.onBackgroundSettled) {
@@ -759,7 +757,6 @@ function startFrameOnEntry(
                 commandCount: entry.commandCount,
                 exitCode: parsedExitCode,
                 cwd: entry.cwd,
-                activeWaiters,
                 outputTail,
                 isCurrent: () => s.byKey.get(entry.key) === entry && !entry.closed && entry.lastCommand === command,
               }

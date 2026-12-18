@@ -640,6 +640,35 @@ test.each([false, true])("the process inbox receives the actual background hando
   })
 }, 120_000)
 
+test.each([false, true])("a waiting reader keeps the exit notice until delivery (persistent=%s)", async persistent => {
+  await using project = await memoryDirectory()
+  await withProcessInbox(project.path, async (sessionID, call) => {
+    const launch = await (await BashTool.init()).execute({
+      shell_id: persistent ? "pending" : undefined, yield_time_ms: 100, timeout: 60_000,
+      command: waitForReleaseCommand(Shell.preferred()), description: "Wait for release",
+    }, call())
+    const id = launch.metadata.process_id!
+    expect(launch.metadata.background).toBe(true)
+    const delivery = new ToolResultDelivery()
+    const options = { sessionID, delivery, waitMs: 30_000 }
+    const pending = persistent
+      ? PersistentShellRegistry.readOutput({ ...options, shellID: id })
+      : BackgroundProcessRegistry.readOutput({ ...options, processID: id })
+    await fs.writeFile(path.join(project.path, "release.flag"), "release")
+    expect(await pending).toMatchObject({ output: "", nextCursor: 0, snapshot: { id, status: "exited", exitCode: 0 } })
+    const notices = () => SessionInbox.state(sessionID).nextTurn
+    const limit = AbortSignal.timeout(10_000)
+    while (!notices().length && !limit.aborted) await Bun.sleep(25)
+    const [notice] = notices()
+    expect(notice).toMatchObject({ metadata: { backgroundWakeup: { processID: id, exitCode: 0 } } })
+    const next = SessionInbox.enqueue({
+      sessionID, requestID: "follow-up", parts: [{ type: "text", text: "Review the report." }],
+    }, { wakeup: false })
+    delivery.delivered()
+    expect(notices().map(item => item.id)).toEqual([next.item.id])
+  })
+}, 90_000)
+
 test.each(["evicted", "advanced", "reset"])("exit notification identifies an unavailable original command after it was %s", async mode => {
   await using project = await memoryDirectory()
   await withProcessInbox(project.path, async (sessionID, call) => {
@@ -1328,7 +1357,7 @@ test("fragmented process output retains exact pages across the rolling Unicode b
   }
 })
 
-test("exit counts the readers still waiting on the same output after one withdraws", async () => {
+test("exit reaches remaining readers with the complete tail after one withdraws", async () => {
   const sessionID = "ses_output_waiters"
   const id = "bg_output_waiters"
   const settled = Promise.withResolvers<unknown>()
@@ -1354,7 +1383,7 @@ test("exit counts the readers still waiting on the same output after one withdra
     for (const page of await Promise.all(remaining)) {
       expect(page).toMatchObject({ nextCursor: text.length, snapshot: { status: "exited", exitCode: 7 } })
     }
-    expect(await settled.promise).toMatchObject({ snapshot: { id, status: "exited", exitCode: 7 }, activeWaiters: 2, outputTail: text })
+    expect(await settled.promise).toMatchObject({ snapshot: { id, status: "exited", exitCode: 7 }, outputTail: text })
   } finally {
     await BackgroundProcessRegistry.disposeSession(sessionID)
   }

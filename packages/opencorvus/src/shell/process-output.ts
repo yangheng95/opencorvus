@@ -104,10 +104,6 @@ export class ProcessOutput {
     return { output, nextCursor: this.end, hasMore: false, truncated: output.length < this.end }
   }
 
-  get activeWaiters() {
-    return this.waiters.size
-  }
-
   notify() {
     for (const done of this.waiters) done()
   }
