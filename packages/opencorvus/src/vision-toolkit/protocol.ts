@@ -73,7 +73,7 @@ export const VisionInspectParamsSchema = z
       .min(0)
       .max(1)
       .optional()
-      .describe("Per-channel pixelmatch tolerance 0..1 for `diff` (default 0.1)."),
+      .describe("Perceptual heatmap tolerance 0..1 for `diff` (default 0.1). Same-size exactChanges is independent of this threshold."),
   })
   .strict()
 
@@ -113,9 +113,13 @@ export interface DominantColorEntry {
   }
 }
 
-export interface DiffRegionEntry {
+export interface ImageBounds {
   pixels: PixelBox
   candidatePixels?: PixelBox
   normalized1000: NormalizedBox1000
+}
+
+export interface DiffRegionEntry extends ImageBounds {
   changedPixels: number
+  sample?: { x: number; y: number; referenceRGBA: string; candidateRGBA: string }
 }

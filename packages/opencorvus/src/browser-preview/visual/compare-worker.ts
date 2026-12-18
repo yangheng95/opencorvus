@@ -2,6 +2,7 @@ import { parentPort } from "node:worker_threads"
 import pixelmatch from "pixelmatch"
 import { getOptions, ssim } from "ssim.js"
 import { analyzeDecodedImage } from "@/vision-toolkit/measurement"
+import { summarizeDiffRegions } from "@/vision-toolkit/diff-regions"
 
 export interface InspectionInput {
   width: number
@@ -18,12 +19,14 @@ export interface ComparisonInput {
   original: Uint8Array<ArrayBuffer>
   rendered: Uint8Array<ArrayBuffer>
   threshold: number
+  regionTarget?: { width: number; height: number }
 }
 
 export interface ComparisonResult {
   mismatchedPixels: number
   ssimScore: number
   diff: Uint8Array<ArrayBuffer>
+  regions?: ReturnType<typeof summarizeDiffRegions>
 }
 
 function reflected(index: number, length: number) {
@@ -64,7 +67,8 @@ function luminanceImage(src: { width: number; height: number; data: Uint8Array }
   return { width, height, data }
 }
 
-function compare({ original, rendered, width, height, threshold }: ComparisonInput): ComparisonResult {
+function compare(input: ComparisonInput): ComparisonResult {
+  const { original, rendered, width, height, threshold, regionTarget } = input
   const diff = new Uint8Array(width * height * 4)
   const mismatchedPixels = pixelmatch(original, rendered, diff, width, height, { threshold })
   const defaults = getOptions()
@@ -73,7 +77,8 @@ function compare({ original, rendered, width, height, threshold }: ComparisonInp
   const candidate = luminanceImage({ width, height, data: rendered }, stride)
   const windowSize = Math.min(defaults.windowSize, reference.width, reference.height)
   const ssimScore = ssim(reference, candidate, { windowSize, downsample: false }).mssim
-  return { mismatchedPixels, ssimScore, diff }
+  const regions = regionTarget && summarizeDiffRegions(input, regionTarget, diff)
+  return { mismatchedPixels, ssimScore, diff, regions }
 }
 
 const port = parentPort!

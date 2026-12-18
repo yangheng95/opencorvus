@@ -1,6 +1,6 @@
 import { normalizedImageInterval } from "@/util/image-region"
 import { pixelStatistics, visiblePalette, type DecodedPNG } from "@/util/pixel-stats"
-import type { DiffRegionEntry, DominantColorEntry, NormalizedBox1000, PixelBox } from "./protocol"
+import type { DominantColorEntry, ImageBounds, NormalizedBox1000, PixelBox } from "./protocol"
 
 function srgbChannelToLinear(channel8: number): number {
   const s = channel8 / 255
@@ -34,7 +34,7 @@ function candidateInterval(start: number, length: number, reference: number, siz
 
 export type ImageSize = Pick<DecodedPNG, "width" | "height">
 
-export function imageBounds(pixels: PixelBox, image: ImageSize, candidate?: ImageSize): Omit<DiffRegionEntry, "changedPixels"> {
+export function imageBounds(pixels: PixelBox, image: ImageSize, candidate?: ImageSize): ImageBounds {
   const { x, y, width, height } = pixels
   const scaled = candidate && (candidate.width !== image.width || candidate.height !== image.height)
   const horizontal = scaled ? candidateInterval(x, width, image.width, candidate.width) : undefined

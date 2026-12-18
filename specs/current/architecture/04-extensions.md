@@ -900,6 +900,14 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   并列时按网格扫描顺序。`remainingDiffRegions` 在完整列出时为 null，否则包含
   其余簇的 `count`、`changedPixels` 和联合外接矩形 `bounds`。该范围可通过
   `bounds.normalized1000` 回读，可能包含间隙或已列出的簇，变化量只计未列出的部分。
+  `mismatchedPixels` 与 `diffRegions` 只统计 pixelmatch 热图的红色标记。感知阈值、
+  抗锯齿排除及白底合成会影响此数。分数可取整到 100，不能据此判定颜色完全相同。
+  同尺寸时 `exactChanges.changedPixels` 在白底合成前比较校正后的红、绿、蓝和透明度
+  （RGBA）通道。双方均完全透明时忽略隐藏色。`alphaChangedPixels` 单独计透明度变化。
+  未标红的实际变化计入 `unmarkedPixels`，与 `mismatchedPixels` 之和即实际变化总数。
+  `unmarkedRegions` 及 `remainingUnmarkedRegions` 沿用相同的聚类、排序和列举上限。
+  两类已列出的簇均以 `sample` 给出从上至下、从左至右首个命中点的零基坐标和两图
+  `#RRGGBBAA` 颜色。不同尺寸时 `exactChanges` 为 null，缩放后的比较只报告标记位置。
   图像比较、区域比较与滚动分片共享结构相似度（Structural Similarity Index Measure，SSIM）
   计算。以参考图尺寸为准，尺寸不一致时用线性核缩放候选图。按白底合成后的 BT.709
   亮度计算，保留每个样本的空间位置，窗口边长取库默认值与图像短边的较小者。
@@ -910,7 +918,8 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   视觉工具直接使用方向校正后的像素，按原始差异数据聚类。区域比较复用内容统计所需的
   解码结果，保留真实尺寸检查。仅在需要保存差异图时编码一次 PNG。计算与发布前检查中止信号。
   比较交给本次调用独占的计算线程两份独立样本副本，线程计算彩色差异和
-  结构相似度，把差异图的缓冲区交回调用方。inspect 在分析缓存未命中时交给同一线程池
+  结构相似度。视觉工具请求区域时，线程利用现有样本及热图一次扫描完成两类统计与聚类，
+  再把摘要和差异图的缓冲区交回调用方。inspect 在分析缓存未命中时交给同一线程池
   一份方向校正后的样本副本，线程统计区域、可见性和色板，复用副本空间排序，
   只返回数值报告。取消比较或最后一位检查调用方退出时，仅终止对应的计算线程，
   等待退出后按原始原因结算。批内复用已完成的线程，队列排空后最多保留一个空闲线程，空闲线程不阻止进程退出。原件、区域内容统计及发布

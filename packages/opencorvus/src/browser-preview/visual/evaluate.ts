@@ -11,6 +11,7 @@ export type EvaluateInput = {
   originalImage: DecodedPNG
   renderedImage: DecodedPNG
   threshold?: number
+  includeRegions?: boolean
 }
 
 export type EvaluationReport = {
@@ -22,6 +23,7 @@ export type EvaluationReport = {
   diffImage: DecodedPNG
   mismatchedPixels: number
   totalPixels: number
+  regions?: ComparisonResult["regions"]
 }
 
 // SSIM means Structural Similarity Index Measure. Frontend replica visual
@@ -187,10 +189,12 @@ async function evaluateVisual(input: EvaluateInput, signal?: AbortSignal): Promi
 
   const totalPixels = compWidth * compHeight
   // Decoder buffers can be non-transferable or views into caller-owned storage.
-  const { mismatchedPixels, ssimScore, diff } = await computeVisual({
+  const { mismatchedPixels, ssimScore, diff, regions } = await computeVisual({
     width: compWidth, height: compHeight, threshold,
+    regionTarget: input.includeRegions ? { width: input.renderedImage.width, height: input.renderedImage.height } : undefined,
     original: new Uint8Array(original.data), rendered: new Uint8Array(rendered.data),
   }, signal)
+  if (input.includeRegions && !regions) throw new EvaluateError({ reason: "Visual worker returned an incomplete region report." })
   const diffImage = { width: compWidth, height: compHeight, data: Buffer.from(diff.buffer) }
   const pixelDiffPercent = (mismatchedPixels / totalPixels) * 100
 
@@ -214,5 +218,6 @@ async function evaluateVisual(input: EvaluateInput, signal?: AbortSignal): Promi
     diffImage,
     mismatchedPixels,
     totalPixels,
+    ...(regions && { regions }),
   }
 }

@@ -15,16 +15,12 @@ import { awaitWithAbort } from "@/util/abort"
 import { Filesystem } from "@/util/filesystem"
 import { inspectedImageRead, isRasterFormat, rasterSourceKind } from "@/util/image-region"
 import { LruCache } from "@/util/lru-cache"
-import type { DecodedPNG } from "@/util/pixel-stats"
-import { imageBounds, type ImageSize } from "./measurement"
 import { MAX_PREPARED_IMAGES } from "@/util/prepared-image-cache"
 import {
   MAX_VISION_COLORS,
   MAX_VISION_IMAGE_DIMENSION,
   MAX_VISION_IMAGE_PIXELS,
   VisionToolkitError,
-  type DiffRegionEntry,
-  type PixelBox,
   type VisionInspectParams,
 } from "./protocol"
 
@@ -35,9 +31,6 @@ function getSharp(): SharpFactory {
   sharpInstance ??= requireRuntimePackage<SharpFactory>("sharp")
   return sharpInstance
 }
-
-const DIFF_CLUSTER_CELL_PX = 32
-const MAX_REPORTED_DIFF_REGIONS = 12
 
 export interface VisionToolExecutionResult {
   title: string
@@ -349,115 +342,6 @@ function coordinateGrid(width: number, height: number, divisions: number) {
   return { svg, gridTicks }
 }
 
-function clusterDiffRegions(diffImage: DecodedPNG) {
-  const { width, height, data } = diffImage
-  if (width <= 0 || height <= 0) return []
-  const cols = Math.ceil(width / DIFF_CLUSTER_CELL_PX)
-  const rows = Math.ceil(height / DIFF_CLUSTER_CELL_PX)
-  const cellCounts = new Int32Array(cols * rows)
-  const cellMinX = new Int32Array(cols * rows).fill(width)
-  const cellMinY = new Int32Array(cols * rows).fill(height)
-  const cellMaxX = new Int32Array(cols * rows).fill(-1)
-  const cellMaxY = new Int32Array(cols * rows).fill(-1)
-
-  for (let y = 0; y < height; y++) {
-    const rowOffset = Math.floor(y / DIFF_CLUSTER_CELL_PX) * cols
-    for (let x = 0; x < width; x++) {
-      const idx = (y * width + x) * 4
-      // pixelmatch default diffColor is pure red (255, 0, 0, 255); AA is yellow (255, 255, 0) and unchanged is gray.
-      if (data[idx] === 255 && data[idx + 1] === 0 && data[idx + 2] === 0) {
-        const cell = rowOffset + Math.floor(x / DIFF_CLUSTER_CELL_PX)
-        cellCounts[cell]! += 1
-        if (x < cellMinX[cell]!) cellMinX[cell] = x
-        if (y < cellMinY[cell]!) cellMinY[cell] = y
-        if (x > cellMaxX[cell]!) cellMaxX[cell] = x
-        if (y > cellMaxY[cell]!) cellMaxY[cell] = y
-      }
-    }
-  }
-
-  const visited = new Uint8Array(cols * rows)
-  const regions: Pick<DiffRegionEntry, "pixels" | "changedPixels">[] = []
-  const queue: number[] = []
-
-  for (let start = 0; start < cellCounts.length; start++) {
-    if (cellCounts[start] === 0 || visited[start]) continue
-    visited[start] = 1
-    queue.length = 0
-    queue.push(start)
-
-    let minX = width
-    let minY = height
-    let maxX = -1
-    let maxY = -1
-    let changedPixels = 0
-
-    while (queue.length > 0) {
-      const curr = queue.pop()!
-      changedPixels += cellCounts[curr]!
-      if (cellMinX[curr]! < minX) minX = cellMinX[curr]!
-      if (cellMinY[curr]! < minY) minY = cellMinY[curr]!
-      if (cellMaxX[curr]! > maxX) maxX = cellMaxX[curr]!
-      if (cellMaxY[curr]! > maxY) maxY = cellMaxY[curr]!
-
-      const cr = Math.floor(curr / cols)
-      const cc = curr % cols
-      for (let dr = -1; dr <= 1; dr++) {
-        const nr = cr + dr
-        if (nr < 0 || nr >= rows) continue
-        for (let dc = -1; dc <= 1; dc++) {
-          if (dr === 0 && dc === 0) continue
-          const nc = cc + dc
-          if (nc < 0 || nc >= cols) continue
-          const next = nr * cols + nc
-          if (!visited[next] && cellCounts[next]! > 0) {
-            visited[next] = 1
-            queue.push(next)
-          }
-        }
-      }
-    }
-
-    if (maxX >= minX && maxY >= minY) {
-      const pixels: PixelBox = {
-        x: minX,
-        y: minY,
-        width: maxX - minX + 1,
-        height: maxY - minY + 1,
-      }
-      regions.push({ pixels, changedPixels })
-    }
-  }
-
-  return regions.sort((a, b) => b.changedPixels - a.changedPixels)
-}
-
-function summarizeDiffRegions(image: DecodedPNG, candidate: ImageSize) {
-  const regions = clusterDiffRegions(image)
-  const diffRegionCount = regions.length
-  const diffRegions = regions.slice(0, MAX_REPORTED_DIFF_REGIONS).map(({ pixels, changedPixels }) => ({
-    ...imageBounds(pixels, image, candidate), changedPixels,
-  }))
-  const count = diffRegionCount - diffRegions.length
-  if (!count) return { diffRegionCount, diffRegions, remainingDiffRegions: null }
-
-  // The enclosing box can also contain gaps and already listed regions.
-  // Only the omitted clusters contribute to its changed sample count.
-  let x = image.width, y = image.height, right = 0, bottom = 0, changedPixels = 0
-  for (let i = diffRegions.length; i < diffRegionCount; i++) {
-    const region = regions[i]!
-    const box = region.pixels
-    x = Math.min(x, box.x)
-    y = Math.min(y, box.y)
-    right = Math.max(right, box.x + box.width)
-    bottom = Math.max(bottom, box.y + box.height)
-    changedPixels += region.changedPixels
-  }
-  const pixels = { x, y, width: right - x, height: bottom - y }
-  const bounds = imageBounds(pixels, image, candidate)
-  return { diffRegionCount, diffRegions, remainingDiffRegions: { count, changedPixels, bounds } }
-}
-
 export class VisionToolkitService {
   async execute(params: VisionInspectParams, ctx: Tool.Context): Promise<VisionToolExecutionResult> {
     if (params.action === "diff" && !params.comparePath) {
@@ -537,13 +421,12 @@ export class VisionToolkitService {
     // those waits outside the shared comparison slots.
     const baseline = await locateRaster(ctx, params.filePath)
     const revision = await locateRaster(ctx, params.comparePath!)
-    const { first, second, report, regions, diffBuffer } = await withVisualComparison(ctx.abort, async compare => {
+    const { first, second, report, diffBuffer } = await withVisualComparison(ctx.abort, async compare => {
       const { image: originalImage, source: first } = await prepareComparisonImage(baseline, ctx.abort)
       const { image: renderedImage, source: second } = await prepareComparisonImage(revision, ctx.abort)
-      const { diffImage, ...report } = await compare({ originalImage, renderedImage, threshold })
-      const regions = summarizeDiffRegions(diffImage, second)
+      const { diffImage, ...report } = await compare({ originalImage, renderedImage, threshold, includeRegions: true })
       const diffBuffer = await encodeVisualDiff(diffImage, ctx.abort)
-      return { first, second, report, regions, diffBuffer }
+      return { first, second, report, diffBuffer }
     })
     const primary = await publishRaster(first.input)
     const candidate = await publishRaster(second.input)
@@ -574,11 +457,14 @@ export class VisionToolkitService {
       pixelDiffPercent: Number(report.pixelDiffPercent.toFixed(4)),
       mismatchedPixels: report.mismatchedPixels,
       totalPixels: report.totalPixels,
-      ...regions,
+      ...report.regions,
       diffHeatmapUrl: storedDiff.url,
     }
+    const summary = payload.exactChanges
+      ? `${payload.exactChanges.changedPixels} changed px`
+      : `${payload.mismatchedPixels} marked px after resize`
     return {
-      title: `Visual diff ${primary.displayName} vs ${candidate.displayName} (SSIM ${payload.ssimScore}, diff ${payload.pixelDiffPercent}%)`,
+      title: `Visual diff ${primary.displayName} vs ${candidate.displayName} (SSIM ${payload.ssimScore}, ${summary})`,
       output: JSON.stringify(payload, null, 2),
       metadata: payload,
       attachments: [{ type: "file", mime: storedDiff.mime, filename: storedDiff.filename, url: storedDiff.url }],

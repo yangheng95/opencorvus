@@ -58,7 +58,8 @@ OpenCorvus splits visual engineering cleanly across two complementary tools — 
    - Use `{x1, y1, x2, y2}` in `0..1000` for proportional areas. For a difference, apply `diffRegions[i].pixels` to the reference. If the dimensions differ, use `diffRegions[i].candidatePixels` on the candidate. The same `normalized1000` area covers both but can include extra pixels.
    - Pass `snapshots[i].read` directly to `read` or as a `files` entry to view the measured version after a file changes. For an inspected original in `memory.history_context`, use the corresponding `attachmentRefs[i].read` when provided. Set `imageRegion` on those arguments for a crop. In a comparison, snapshot 0 is the baseline and snapshot 1 is the candidate. The grid and heatmap are separate derived images.
 4. **`vision_inspect({ action: "diff", filePath, comparePath, threshold? })`** — **SSIM + Pixel-Diff Heatmap & Changed Regions**:
-   - Compares `filePath` (reference/before) against `comparePath` (candidate/after), returning `overallScore`, `ssimScore`, `pixelDiffPercent`, `mismatchedPixels`, top clustered `diffRegions` (each with `pixels` and `normalized1000` bounding boxes), and the visual diff heatmap image attachment.
+   - Compares `filePath` (reference) against `comparePath` (candidate). The score can round to 100 even when the images differ. `mismatchedPixels` and `diffRegions` describe red marks on the perceptual heatmap.
+   - For equal dimensions, `exactChanges.changedPixels` counts all color and opacity changes, including `unmarkedPixels` missed by the heatmap. Hidden color under two fully transparent pixels is ignored. Inspect both `diffRegions` and `exactChanges.unmarkedRegions`. Each region's `sample` gives the first changed point and both colors in `#RRGGBBAA`. Check the region before applying a sampled color to a whole surface. For different sizes, `exactChanges` is null. Use `candidatePixels` to inspect the candidate at native resolution.
 
 ---
 

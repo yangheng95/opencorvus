@@ -255,15 +255,63 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     await expect(encodeVisualDiff(report.diffImage, AbortSignal.abort(reason))).rejects.toBe(reason)
   })
 
+  test("coding comparisons locate tone and alpha corrections independently of heatmap tolerance", async () => {
+    await using project = await memoryProject("tone-correction")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const tool = await VisionInspectTool.init(), ctx = await createSessionToolContext()
+      const source = async (rects: SyntheticRect[]) => {
+        const bytes = await createSyntheticPng({ width: 256, height: 80, background: [255, 255, 255, 255], rects })
+        return (await AttachmentStore.write(Instance.project.id, bytes, "image/png", "sample.png")).url
+      }
+      const shade: SyntheticRect = { x: 7, y: 13, width: 21, height: 11, rgba: [250, 250, 251, 255] }
+      const clear: SyntheticRect = { x: 104, y: 22, width: 9, height: 8, rgba: [255, 255, 255, 0] }
+      const spot: SyntheticRect = { x: 212, y: 48, width: 1, height: 1, rgba: [20, 123, 193, 255] }
+      const filePath = await source([shade, clear, spot])
+      const compare = async (rects: SyntheticRect[], threshold = 0.1) => {
+        const result = await tool.execute({ action: "diff", filePath, comparePath: await source(rects), threshold }, ctx)
+        return JSON.parse(result.output)
+      }
+      const draft = await compare([])
+      expect(draft.diffRegions).toMatchObject([{
+        changedPixels: 1, sample: { x: 212, y: 48, referenceRGBA: "#147BC1FF", candidateRGBA: "#FFFFFFFF" },
+      }])
+      expect(draft.exactChanges).toMatchObject({
+        changedPixels: 304, alphaChangedPixels: 72, unmarkedPixels: 303,
+        unmarkedRegions: [
+          {
+            pixels: { x: 7, y: 13, width: 21, height: 11 }, changedPixels: 231,
+            sample: { x: 7, y: 13, referenceRGBA: "#FAFAFBFF", candidateRGBA: "#FFFFFFFF" },
+          },
+          {
+            pixels: { x: 104, y: 22, width: 9, height: 8 }, changedPixels: 72,
+            sample: { x: 104, y: 22, referenceRGBA: "#FFFFFF00", candidateRGBA: "#FFFFFFFF" },
+          },
+        ],
+      })
+      expect((await compare([spot], 0)).exactChanges).toMatchObject({
+        changedPixels: 303, alphaChangedPixels: 72, unmarkedPixels: 72,
+      })
+      const diagonal = await compare([shade, clear, { ...spot, x: 255, y: 45 }])
+      expect(diagonal.diffRegions).toMatchObject([{
+        changedPixels: 2,
+        pixels: { x: 212, y: 45, width: 44, height: 4 },
+        sample: { x: 255, y: 45, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#147BC1FF" },
+      }])
+      expect((await compare([shade, spot, { ...clear, rgba: [19, 20, 21, 0] }])).exactChanges).toEqual({
+        changedPixels: 0, alphaChangedPixels: 0, unmarkedPixels: 0, unmarkedRegions: [], remainingUnmarkedRegions: null,
+      })
+    } })
+  }, 60_000)
+
   test("regional summaries count all components and retain stable top entries at the reporting limit", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
       const tool = await VisionInspectTool.init(), ctx = await createSessionToolContext()
-      const signal = async (count: number) => {
+      const signal = async (count: number, shade = 255) => {
         const bytes = await createSyntheticPng({
           width: 1000, height: 128, background: [0, 0, 0, 255],
           rects: Array.from({ length: count }, (_, i) => ({
-            x: 64 * i, y: 60, width: 8, height: 4, rgba: [255, 255, 255, 255],
+            x: 64 * i, y: 60, width: 8, height: 4, rgba: [shade, shade, shade, 255],
           })),
         })
         return (await AttachmentStore.write(Instance.project.id, bytes, "image/png", "samples.png")).url
@@ -285,11 +333,16 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
           count: 2, changedPixels: 64, bounds: { pixels: { x: 768, y: 60, width: 72, height: 4 } },
         },
       })
+      const subtle = await tool.execute({ action: "diff", filePath, comparePath: await signal(14, 5) }, ctx)
+      expect(subtle.metadata.exactChanges).toMatchObject({
+        changedPixels: 448, unmarkedPixels: 448, remainingUnmarkedRegions: more.remainingDiffRegions,
+      })
       const blank = await createSyntheticPng({ width: 1501, height: 193, background: [0, 0, 0, 255], rects: [] })
       const candidate = await AttachmentStore.write(Instance.project.id, blank, "image/png", "empty.png")
       const scaled = JSON.parse((await tool.execute({
         action: "diff", filePath: await signal(14), comparePath: candidate.url,
       }, ctx)).output)
+      expect(scaled).toMatchObject({ dimensionsMatch: false, comparisonDimensions: { width: 1000, height: 128 }, exactChanges: null })
       expect(scaled.diffRegions[0]).toMatchObject({
         changedPixels: 32,
         pixels: { x: 0, y: 60, width: 8, height: 4 },
