@@ -903,6 +903,10 @@ summary, user messages, and original tool records retain their original text.
 Projection uses the current session snapshot without reading an ancestor.
 Subsequent compaction reads its memory excerpt from that same projection.
 Explicit session memory reads still return the literal stored summary.
+Full archive import records the local Part IDs of complete attachment references
+in checkpoint text metadata (`opencorvusRolloutAttachmentsV1`). Reimport
+composes those bindings with the new allocation. Imported messages retain
+their execution identity. Continuation uses the same occurrence checks as a fork.
 Attachment resolution still requires a visible occurrence in the active project.
 
 Tool-result text attachments pass the verified complete MIME declaration to the

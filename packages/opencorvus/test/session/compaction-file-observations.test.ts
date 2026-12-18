@@ -210,7 +210,7 @@ test("a portable image read restores both the returned crop and its original acr
   }
 }, 180_000)
 
-test("a twice-copied checkpoint projects crop and source locators onto its local read", async () => {
+test.each(["fork", "archive"] as const)("a twice-restored checkpoint projects crop and source locators onto its local read (%s)", async mode => {
   await using project = await memoryDirectory()
   const directory = project.path
   const model = { providerID: "local-crop-copy", modelID: "session-prompt-owner-model" }
@@ -229,32 +229,49 @@ test("a twice-copied checkpoint projects crop and source locators onto its local
       await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
       await fs.copyFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"), path.join(directory, "icon.png"))
       const source = await Session.create({ kind: "assistant", title: "Review the cropped icon" })
-      await SessionHarnessDriver.open(source.id).submit({ type: "user_turn", text: "Inspect the icon.", agent: "coding", model, wait: true })
+      const guide = await AttachmentStore.write(source.projectID, Buffer.from("asset,style\nicon,blue\n"), "text/csv", "guide.csv")
+      await SessionHarnessDriver.open(source.id).submit({
+        type: "user_turn", agent: "coding", model, wait: true, byteMaterializationProjectID: source.projectID,
+        parts: [
+          { type: "text", text: "Inspect the icon against the guide." },
+          { type: "file", mime: guide.mime, url: guide.url, filename: "colors.csv", presentation: "attachment-index" },
+        ],
+      })
       const history = await Session.messages({ sessionID: source.id })
       const readID = (messages: Message.WithParts[]) =>
         messages.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "icon-detail")!.id
+      const guideID = (messages: Message.WithParts[]) => messages.flatMap(m => m.parts).find(p => p.type === "file")!.id
       const original = readID(history)
-      const note = (id: string) =>
-        `Use [crop](attachment:${id}/region/0) and attachment:${id}/original/0. Example: attachment:${original}/region/0-extra`
-      deltas[0]!.content = note(original)
+      const note = (messages: Message.WithParts[]) =>
+        `Use [crop](attachment:${readID(messages)}/region/0) and attachment:${readID(messages)}/original/0 ` +
+        `with attachment:${guideID(messages)}/file/0. Example: attachment:${original}/region/0-extra`
+      deltas[0]!.content = note(history)
       const summary = await SessionCompaction.process({
         sessionID: source.id, parentID: history.find(m => m.info.role === "user")!.info.id,
         model, auto: false, overflow: true, abort: AbortSignal.timeout(90_000), leaseSignal: new AbortController().signal,
       })
       expect(summary.status).toBe("completed")
-      const first = await Session.fork({ sessionID: source.id })
-      const second = await Session.fork({ sessionID: first.id })
+      const restore = async (sessionID: string) => {
+        if (mode === "fork") return Session.fork({ sessionID })
+        const target = await Session.create({ kind: "assistant", title: "Reopen checkpoint" })
+        await SessionEventLog.importJsonl(target.id, await SessionEventLog.exportJsonl(sessionID))
+        return target
+      }
+      const first = await restore(source.id)
+      const second = await restore(first.id)
       const stored = await Session.messages({ sessionID: second.id })
       const continuation = (messages: Message.WithParts[]) => Message.compactionContinuationTextParts(
         messages.find(m => m.info.role === "assistant" && m.info.summary)!.parts,
       ).map(p => p.text).join("")
       const local = readID(stored)
       const active = await Message.filterCompacted(MessageStore.stream(second.id))
-      expect(continuation(active)).toBe(note(local))
-      expect(continuation(stored)).toBe(note(original))
+      expect(continuation(active)).toBe(note(stored))
+      expect(continuation(stored)).toBe(note(history))
+      expect(ConversationHistory.resolveAttachmentLocator(`attachment:${guideID(stored)}/file/0`, Instance.project.id).filename)
+        .toBe("colors.csv")
       expect(ConversationHistory.resolveAttachmentLocator(`attachment:${local}/region/0`, Instance.project.id).filename)
         .toBe("icon.region-0-0-64x64.png")
-      expect((await SessionMemory.read(second.id))?.content).toBe(note(original))
+      expect((await SessionMemory.read(second.id))?.content).toBe(note(history))
       deltas[0]!.content = "Keep the verified local crop."
       const repeated = await SessionCompaction.process({
         sessionID: second.id, parentID: stored.find(m => m.info.role === "user")!.info.id,
@@ -262,7 +279,7 @@ test("a twice-copied checkpoint projects crop and source locators onto its local
       })
       expect(repeated.status).toBe("completed")
       const prompt = JSON.stringify(provider.promptRequests().at(-1)!.body)
-      expect(prompt).toContain(`Current Session MEMORY.MD:\\n${note(local)}`)
+      expect(prompt).toContain(`Current Session MEMORY.MD:\\n${note(stored)}`)
     } })
   } finally {
     await provider.server.stop(true)

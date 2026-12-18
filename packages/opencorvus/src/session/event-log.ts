@@ -29,7 +29,9 @@ import {
 } from "./rollout-resources"
 import { packRolloutOutputs, prepareRolloutOutputs, rebindRolloutOutput, RolloutOutputs } from "./rollout-outputs"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
+import { bindImportedAttachmentLocators } from "./attachment-index"
 import { CompactionCoverage } from "./compaction-coverage"
+import { CompactionHandoff } from "./compaction-handoff"
 import { Message } from "./message"
 import {
   assembleToolPart,
@@ -547,8 +549,11 @@ function prepareRolloutMessages(
     const artifacts = prepareInteractiveArtifactCopies(msg.parts.flatMap(({ data }) =>
       data.type === "interactive-artifact" ? [data.artifactID] : [],
     ))
+    const checkpoint = info.role === "assistant" && info.time.completed !== undefined &&
+      CompactionHandoff.isValidSummaryMessage(info) && msg.parts.some(part => part.data.type === "compaction")
     const parts = msg.parts.map((part) => {
       const data = { ...part.data }
+      if (checkpoint && data.type === "text") bindImportedAttachmentLocators(data, partIdMap)
       if (data.type === "interactive-artifact") data.artifactID = artifacts.get(data.artifactID)!
       if (data.type === "file") data.url = resources.urls.get(data.url)!
       if (data.type === "source-file" && data.origin === "attachment") {

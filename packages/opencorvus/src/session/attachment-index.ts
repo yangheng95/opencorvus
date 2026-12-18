@@ -20,31 +20,59 @@ const embeddedLocator = new RegExp(
   String.raw`(?<![\w/-])${attachmentLocatorPattern.source.slice(1, -1)}(?![\w/?#%-]|\.\w)`, "g",
 )
 
-/** A copied checkpoint may name uploads and tools from earlier generations.
+const importedPartIDs = "opencorvusRolloutAttachmentsV1"
+type CheckpointText = Pick<Message.TextPart, "metadata" | "text">
+
+function archivedID(part: CheckpointText, id: string) {
+  const bound = part.metadata?.[importedPartIDs]?.[id]
+  return typeof bound === "string" && Identifier.isCanonical("part", bound) ? bound : id
+}
+
+/** Import is a new local history, so marking every message as copied would
+ * change its execution semantics. Preserve only the bindings the text uses. */
+export function bindImportedAttachmentLocators(part: CheckpointText, ids: ReadonlyMap<string, string>) {
+  const bindings = new Map<string, string>()
+  for (const [, id] of part.text.matchAll(embeddedLocator)) {
+    if (!id || bindings.has(id)) continue
+    const previous = archivedID(part, id)
+    const current = ids.get(previous)
+    if (current) bindings.set(id, current)
+    // A prior import can also be an ancestor of a copied file or tool.
+    else if (previous !== id) bindings.set(id, previous)
+  }
+  if (bindings.size) part.metadata = { ...part.metadata, [importedPartIDs]: Object.fromEntries(bindings) }
+}
+
+/** A restored checkpoint may name uploads and tools from earlier generations.
  * Only rebind a unique occurrence of the right kind in its preceding history.
  * The resolver still checks the exact endpoint and project at read time. */
-export function rebindCopiedAttachmentLocators(
+export function projectCheckpointLocators(
   summary: Message.WithParts,
   continuation: readonly Message.TextPart[],
   history: readonly Message.WithParts[],
 ) {
+  const imported = continuation.some(part => part.metadata?.[importedPartIDs] !== undefined)
+  if (!imported && !summary.info.copySources) return summary
   const uploads = new Map<string, Set<string>>()
   const tools = new Map<string, Set<string>>()
   const targetsFor = (role: string) => role === "file" ? uploads : tools
   for (const part of continuation) {
     for (const [, id, role] of part.text.matchAll(embeddedLocator)) {
-      const targets = targetsFor(role!)
-      if (id && !targets.has(id)) targets.set(id, new Set())
+      if (!id || !role) continue
+      const targets = targetsFor(role)
+      const ref = archivedID(part, id)
+      if (!targets.has(ref)) targets.set(ref, new Set())
     }
   }
   if (!uploads.size && !tools.size) return summary
   for (const { info, parts } of history) {
-    if (info.sessionID !== summary.info.sessionID || !info.copySources) continue
+    if (info.sessionID !== summary.info.sessionID || (!imported && !info.copySources)) continue
     const targets = info.role === "user" ? uploads : tools
     if (!targets.size) continue
     const kind = info.role === "user" ? "file" : "tool"
     const local = new Set(parts.filter(p => p.type === kind).map(p => p.id))
-    for (const entry of info.copySources) {
+    if (imported) for (const id of local) targets.get(id)?.add(id)
+    for (const entry of info.copySources ?? []) {
       if (!("partID" in entry) || !local.has(entry.partID)) continue
       for (const source of entry.sources) targets.get(source.partID)?.add(entry.partID)
     }
@@ -53,7 +81,7 @@ export function rebindCopiedAttachmentLocators(
   const parts = summary.parts.map(part => {
     if (part.type !== "text" || !body.has(part)) return part
     const text = part.text.replace(embeddedLocator, (locator, id: string, role: string) => {
-      const ids = targetsFor(role).get(id)
+      const ids = targetsFor(role).get(archivedID(part, id))
       if (ids?.size !== 1) return locator
       return locator.replace(id, ids.values().next().value!)
     })

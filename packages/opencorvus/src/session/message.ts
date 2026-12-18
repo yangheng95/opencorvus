@@ -38,7 +38,7 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
-import { attachmentIndexText, indexedUserParts, rebindCopiedAttachmentLocators, toolImageLocators, typedImageNote } from "./attachment-index"
+import { attachmentIndexText, indexedUserParts, projectCheckpointLocators, toolImageLocators, typedImageNote } from "./attachment-index"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -1894,10 +1894,8 @@ export namespace Message {
       const positions = new Map(chronological.map((message, index) => [message.info.id, index]))
       const checkpointPosition = positions.get(marker.info.id)!
       const before = chronological.slice(0, checkpointPosition)
-      if (marker.info.copySources) {
-        const index = result.indexOf(marker)
-        result[index] = rebindCopiedAttachmentLocators(marker, compactionContinuationTextParts(marker.parts), before)
-      }
+      const checkpoint = projectCheckpointLocators(marker, compactionContinuationTextParts(marker.parts), before)
+      if (checkpoint !== marker) result[result.indexOf(marker)] = checkpoint
       const retained = retainedUserInputs({
         before,
         after: chronological.slice(checkpointPosition + 1),
