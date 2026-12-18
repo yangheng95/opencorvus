@@ -40,6 +40,7 @@ afterEach(async () => {
 async function environment(options: {
   requestPermission?: Client["requestPermission"]
   permissionMode?: "ask"
+  deltas?: readonly ({ reasoning_content: string } | { content: string })[]
   sessionUpdate?: (update: SessionNotification) => void
 } = {}) {
   const project = await memoryProject()
@@ -96,7 +97,10 @@ async function environment(options: {
                 completion_tokens_details: { reasoning_tokens: 2 },
               },
             }
-      return new Response(new Blob([encode(chunk), encode(ending), "data: [DONE]\n\n"]), {
+      const stream = options.deltas?.map((delta) =>
+        encode({ ...chunk, choices: [{ index: 0, delta, finish_reason: null }] }),
+      ) ?? [encode(chunk)]
+      return new Response(new Blob([...stream, encode(ending), "data: [DONE]\n\n"]), {
         headers: { "Content-Type": "text/event-stream" },
       })
     },
@@ -447,6 +451,34 @@ for (const entry of ["prompt", "command"] as const) {
     ])
   }, 60_000)
 }
+
+test("ACP streams typed reasoning and text chunks with their stored reply identity", async () => {
+  const delivered = Promise.withResolvers<void>()
+  await using env = await environment({
+    deltas: [{ reasoning_content: "Read notes." }, { content: "Report" }, { content: " ready." }],
+    sessionUpdate({ update }) {
+      if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text" && update.content.text === " ready.") {
+        delivered.resolve()
+      }
+    },
+  })
+  const sessionId = await env.create("normal")
+  const response = await env.client.prompt({ sessionId, prompt: [{ type: "text", text: "Review notes." }] })
+  expect(response).toMatchObject({ stopReason: "end_turn" })
+  await withTimeout(delivered.promise, 10_000, "ACP final text delta")
+  const reply = (await env.messages(sessionId)).at(-1)!
+  const chunks = env.updates.flatMap(({ update }) =>
+    update.sessionUpdate === "agent_message_chunk" || update.sessionUpdate === "agent_thought_chunk" ? [update] : [],
+  )
+  expect(chunks).toMatchObject([
+    { sessionUpdate: "agent_thought_chunk", messageId: reply.info.id, content: { type: "text", text: "Read notes." } },
+    { sessionUpdate: "agent_message_chunk", messageId: reply.info.id, content: { type: "text", text: "Report" } },
+    { sessionUpdate: "agent_message_chunk", messageId: reply.info.id, content: { type: "text", text: " ready." } },
+  ])
+  expect(reply.parts.filter(p => p.type === "reasoning" || p.type === "text")).toMatchObject([
+    { type: "reasoning", text: "Read notes." }, { type: "text", text: "Report ready." },
+  ])
+}, 60_000)
 
 test("ACP preserves separate outcomes in parallel Sessions across Projects", async () => {
   await using peer = await memoryProject("acp-second-project")

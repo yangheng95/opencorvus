@@ -625,67 +625,21 @@ export namespace ACP {
         }
 
         case "message.part.delta": {
-          const props = event.properties
-          const session = this.sessionManager.tryGet(props.sessionID)
-          if (!session) return
-          const sessionId = session.id
-
-          const message = await this.sdk.session
-            .message(
-              {
-                sessionID: props.sessionID,
-                messageID: props.messageID,
-                directory: session.cwd,
+          const { sessionID, partType, messageID, delta } = event.properties
+          const session = this.sessionManager.tryGet(sessionID)
+          if (!session || (partType !== "text" && partType !== "reasoning")) return
+          await this.connection
+            .sessionUpdate({
+              sessionId: session.id,
+              update: {
+                sessionUpdate: partType === "reasoning" ? "agent_thought_chunk" : "agent_message_chunk",
+                messageId: messageID,
+                content: { type: "text", text: delta },
               },
-              { throwOnError: true },
-            )
-            .then((x) => x.data)
-            .catch((error) => {
-              log.error("unexpected error when fetching message", { error })
-              return undefined
             })
-
-          if (!message || message.info.role !== "assistant") return
-
-          const part = message.parts.find((p) => p.id === props.partID)
-          if (!part) return
-
-          if (part.type === "text" && props.field === "text") {
-            await this.connection
-              .sessionUpdate({
-                sessionId,
-                update: {
-                  sessionUpdate: "agent_message_chunk",
-                  messageId: message.info.id,
-                  content: {
-                    type: "text",
-                    text: props.delta,
-                  },
-                },
-              })
-              .catch((error) => {
-                log.error("failed to send text delta to ACP", { error })
-              })
-            return
-          }
-
-          if (part.type === "reasoning" && props.field === "text") {
-            await this.connection
-              .sessionUpdate({
-                sessionId,
-                update: {
-                  sessionUpdate: "agent_thought_chunk",
-                  messageId: message.info.id,
-                  content: {
-                    type: "text",
-                    text: props.delta,
-                  },
-                },
-              })
-              .catch((error) => {
-                log.error("failed to send reasoning delta to ACP", { error })
-              })
-          }
+            .catch((error) => {
+              log.error("failed to send message delta to ACP", { partType, error })
+            })
           return
         }
       }

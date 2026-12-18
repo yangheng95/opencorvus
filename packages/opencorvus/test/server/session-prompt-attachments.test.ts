@@ -251,9 +251,10 @@ async function scope(
     body: (files: FileInput[], messageID?: string) => Record<string, unknown> & { messageID: string }
   }) => Promise<void>,
   contents?: Parameters<typeof resourceServer>[0],
+  providerOptions?: Parameters<typeof startControlledStreamingProvider>[0],
 ) {
   await using project = await memoryProject(`user-attachments-${Identifier.ascending("part")}`)
-  const provider = startControlledStreamingProvider()
+  const provider = startControlledStreamingProvider(providerOptions)
   const resources = contents === undefined ? undefined : resourceServer(contents)
   const release = setInterval(() => {
     for (const request of provider.requests) request.release()
@@ -589,6 +590,23 @@ async function runAttached(directory: string, args: readonly string[], piped = "
     await server.stop(true)
   }
 }
+
+test("run streams only text as reply deltas and delivers requested reasoning with its stored identity", async () => {
+  await scope(async ({ session, directory }) => {
+    const { exit, stdout, stderr } = await runAttached(directory, ["Review notes.", "--session", session.id, "--thinking"])
+    expect(exit, stderr || stdout).toBe(0)
+    const events = stdout.trim().split(/\r?\n/).map(line => JSON.parse(line))
+    const reply = (await Session.messages({ sessionID: session.id })).at(-1)!
+    const thought = reply.parts.find(part => part.type === "reasoning")!
+    const text = reply.parts.find(part => part.type === "text")!
+    expect(events.filter(event => ["reasoning", "text_delta", "text"].includes(event.type))).toMatchObject([
+      { type: "reasoning", part: { id: thought.id, text: "Read notes." } },
+      { type: "text_delta", messageID: reply.info.id, partID: text.id, delta: "Report" },
+      { type: "text_delta", messageID: reply.info.id, partID: text.id, delta: " ready." },
+      { type: "text", part: { id: text.id, text: "Report ready." } },
+    ])
+  }, undefined, { promptDeltas: [{ reasoning_content: "Read notes." }, { content: "Report" }, { content: " ready." }] })
+}, 60_000)
 
 test("run rejects ambiguous or unavailable session targets before submitting input", async () => {
   await using empty = await memoryProject("empty-continuation")

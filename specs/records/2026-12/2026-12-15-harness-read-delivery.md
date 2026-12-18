@@ -1704,3 +1704,13 @@
 
 - xUPXDB 将第二项目的清理放在当前实例作用域内，触发全局回收并遮盖测试失败，已改为在两实例关闭后回收。fvT7oC 真实进程三次均退出 0，指定 ses_-zULtEsJmzzgeJWrw1UB 却写入 ses_-zULtEsJ2zzKNrgWp8gp，后者落库一对用户、助手消息。空编号新建 ses_-zULtEnVjzz7oDRyBS9s，空项目指定分支新建 ses_-zULtEkguzzMpUDTjBXX，均有消息且无分支来源。已删除临时观察代码。
 - 输入检查提前，互斥目标、非规范编号与缺少来源分别返回独立结构化错误、进程退出 1。提取共用真实命令运行器。packages/opencorvus 监督器执行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts -t "run (rejects ambiguous|continue|fork title|new title|mixed|file only|command arguments)"，8 项 95 断言通过，含初次创建、101 个子会话后的继续与分支、命令和管道、挂接真实服务、附件持久化与流式请求。两文件类型、文档、架构、路由、租约及差异通过。并行归档整合另验 test/session/compaction-file-observations.test.ts test/session/fork-interactive-artifact.test.ts -t "a portable image read|rollout retains one|a portable rollout restores|a cited attachment"，4 项 54 断言通过。下一步检查重连时已开始的推理分片是否误作正文。
+
+## 第一百六十五轮 Recall 与计划，2026-12-18 跨客户端流式分片类型
+
+- 续用户原目标与 0df7bc135。读 02-data、server-runtime-readiness、12 月 14 日语义合同第 64–66 轮、8b182bc31、97f05b21c、会话处理器、消息事件、会话驱动、跨实例转发、编辑器与命令行、生成客户端及测试。全仓搜 message.part.delta、PartDelta、updatePartDelta、partType、reasoningPartIDs、agent_thought_chunk 与 agent_message_chunk。未委托。
+- 生产增量唯一源是处理器对助手发出的正文和推理，事件类型强制 partType、消息、会话和片段身份。会话驱动直接消费。run 另存曾见过的推理片段编号，晚接入错过起点会把推理打成正文且集合随历史增长。Agent Client Protocol（ACP，智能体客户端协议）逐段串行请求完整消息、扫描片段才能发送，还要求消费时历史仍在，慢读阻塞其他会话通知。这两条路径早于当前必填类型。历史加载和工具进度有自己的真实数据需求。
+- 以真实命令进程验证晚接入时的协议边界，注明注入范围。通过正式编辑器协议、真实本地服务与流式提供方，对照逐段输出、实际请求次数、同消息入库的推理与正文，再测取消续跑与跨项目。若复现，直接按必填类型分发，删除编号集和逐段读库，保留会话映射、真实消息编号、完整推理的显示开关、历史和工具语义。补验正常挂接。仅改下游消费，普通、工具续轮、Task、Mission、Session 和子代理同源，项目隔离、重试取消、生命周期、权限、重启回读及持久化协议不变。无界面、凭据、发布。
+
+- xupAuo 命令子进程在受控传输晚接入场景将 msg_previous 的推理增量和累计值作为 text_delta 投递，旁边有正确正文。修改后交付的增量和成品均属于正文。此处注入事件只证明协议边界。另跑真实本地服务与受控流式模型，--thinking 输出一次完整推理、两条正文增量、完整正文，消息和片段编号与存储一致。
+- ACP 正式双向协议与真实服务，对同一三段内容临时记录客户端实际单条消息读取。修改前 msg_g0Ve6n9sT00CGxPvZcTq 三次，改后零次，保留三段原文顺序与已存消息身份，移除临时观察。生产净减 56 行。历史仍由消息查询负责，实时事件按已挂接会话与必填类型处理。
+- packages/opencorvus 监督器下 bun test --timeout 90000 分别跑 test/acp-prompt-terminal.test.ts -t "ACP streams typed|cancellation closes the actual stream|ACP preserves separate outcomes"、test/cli/run-transport.test.ts test/server/session-prompt-attachments.test.ts -t "old-occurrence|attach-approved|attach-cancelled|permission-current|run continue --file"、test/server/session-prompt-attachments.test.ts -t "run streams only text"，共 10 项 45 断言通过，含普通消息与命令取消后继续、跨项目并行、重连权限与正常附件。五文件类型、文档、架构、路由、租约及差异通过。复审还发现 run 声明分享和监听端口却都无执行路径，下一轮核对。

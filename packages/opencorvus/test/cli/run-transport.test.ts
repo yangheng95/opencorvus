@@ -110,6 +110,17 @@ for (const scenario of [
             // Session errors do not identify an input occurrence. The response
             // to the exact submitted request is the failure authority.
             emit("session.error", { sessionID, error: { name: "OldError", data: { message: "previous occurrence" } } })
+            if (scenario === "old-occurrence") {
+              // Subscription started after the earlier reasoning part opened.
+              emit("message.part.delta", {
+                sessionID, messageID: "msg_previous", partID: "part_reason", partType: "reasoning",
+                field: "text", delta: "check", value: "First check",
+              })
+              emit("message.part.delta", {
+                sessionID, messageID: "msg_current", partID: "part_text", partType: "text",
+                field: "text", delta: "current reply", value: "current reply",
+              })
+            }
             for (let index = 0; index < (scenario === "tool-progress" ? 8 : 1); index++) {
               emit("message.part.updated", {
                 part: { id: "part_tool", sessionID, type: "tool", state: { status: "running" } },
@@ -200,6 +211,12 @@ for (const scenario of [
           : ["connected", "snapshot", scenario === "attach-denied" ? "denied" : "cancelled", "submitted"])
         expect(events).toMatchObject([
           { type: "permission_requested", permission: { requestID: "per_old" } },
+          { type: "text", part: { text: "current reply" } },
+        ])
+      } else if (scenario === "old-occurrence") {
+        expect(exit, stderr).toBe(0)
+        expect(events).toMatchObject([
+          { type: "text_delta", messageID: "msg_current", partType: "text", delta: "current reply" },
           { type: "text", part: { text: "current reply" } },
         ])
       } else if (scenario === "permission-current") {
