@@ -443,7 +443,7 @@ describe("tool-result attachment provider projection", () => {
     await using project = await memoryProject("selection-frame")
     await Instance.provide({ directory: project.path, fn: async () => {
       const projectID = Instance.project.id
-      const bytes = await sharp({ create: { width: 42, height: 19, channels: 4, background: "#00000000" } })
+      const bytes = await sharp({ create: { width: 42, height: 19, channels: 4, background: "#182B4E" } })
         .extend({ left: 22, right: 22, top: 0, bottom: 0, background: "white" }).png().toBuffer()
       const original = await sharp(bytes).extend({ left: 5, top: 1, bottom: 0, right: 0, background: "black" }).png().toBuffer()
       const source = await AttachmentStore.write(projectID, original, "image/png", "sheet.png")

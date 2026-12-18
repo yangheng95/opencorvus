@@ -285,6 +285,30 @@ function contentTouchesAllEdges(data: Buffer, info: { width: number; height: num
     occupied(0, height, stride) && occupied(stride - channels, height, stride)
 }
 
+function opaqueBytes(data: Buffer, channels: 1 | 4) {
+  for (let i = channels - 1; i < data.length; i += channels) {
+    if (data[i] !== 255) return false
+  }
+  return true
+}
+
+// Each extract can restart a sequential decoder. Bound both the number of
+// passes and the temporary buffer (one byte per pixel instead of four).
+const MAX_OPACITY_STRIPS = 5
+
+async function originalIsOpaque(pipeline: ReturnType<typeof sharp>, metadata: { width: number; height: number; depth: string }) {
+  const { width, height, depth } = metadata
+  const rows = Math.floor(4 * MODEL_IMAGE_INPUT_PIXEL_BUDGET / width)
+  if (depth !== "uchar" || height > rows * MAX_OPACITY_STRIPS) return (await pipeline.stats()).isOpaque
+  for (let top = 0; top < height; top += rows) {
+    const alpha = await pipeline.clone()
+      .extract({ top, left: 0, width, height: Math.min(rows, height - top) })
+      .extractChannel("alpha").raw().toBuffer()
+    if (!opaqueBytes(alpha, 1)) return false
+  }
+  return true
+}
+
 async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean) {
   const pipeline = sharp(input.bytes, { failOn: "error", pages: 1 })
   const metadata = await pipeline.metadata()
@@ -294,23 +318,34 @@ async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean) 
   const mime = `image/${format}`
   const orient = metadata.orientation !== undefined && metadata.orientation > 1 && metadata.orientation <= 8
   const { width, height } = metadata.autoOrient
+  const canTrim = !preserveFrame && width >= 3 && height >= 3
+  const unchanged = { mime, bytes: input.bytes, dimensions: { format, width, height }, converted: false, crop: undefined }
+  let checkOpacity = metadata.hasAlpha
   // Fully decode before reuse. Bound the temporary RGB(A) buffer by the
   // single-image budget and compare only in the original colour space.
   if (supported && !orient && width * height <= MODEL_IMAGE_INPUT_PIXEL_BUDGET &&
       metadata.space === "srgb" && metadata.depth === "uchar" && !metadata.hasProfile) {
     const { data, info } = await pipeline.clone().raw().toBuffer({ resolveWithObject: true })
-    if (preserveFrame || width < 3 || height < 3 || contentTouchesAllEdges(data, info)) {
-      return { mime, bytes: input.bytes, dimensions: { format, width, height }, converted: false, crop: undefined }
+    if (!canTrim || contentTouchesAllEdges(data, info)) return unchanged
+    // Opaque white can be the subject on a transparent canvas. A file with
+    // an alpha channel can also be an entirely opaque page with white margins.
+    if (info.channels === 4) {
+      if (!opaqueBytes(data, 4)) return unchanged
+      checkOpacity = false
     }
   }
-  if (orient) pipeline.autoOrient()
-  // An explicitly selected rectangle can contain white features on transparent
-  // or colored backgrounds. Its edges are data, including in oversized views.
-  if (!preserveFrame && width >= 3 && height >= 3) pipeline.trim({ background: "white", threshold: 0, lineArt: true })
-  const { data, info } = await pipeline.toFormat(format).toBuffer({ resolveWithObject: true })
+  const upright = orient ? pipeline.clone().autoOrient() : pipeline
+  const view = canTrim ? upright.clone().trim({ background: "white", threshold: 0, lineArt: true }) : upright
+  const { data, info } = await view.toFormat(format).toBuffer({ resolveWithObject: true })
   const cropped = info.width !== width || info.height !== height
   let crop: ModelImageBlankMarginCrop | undefined
   if (cropped) {
+    // For other formats and oversized inputs, check the original only when
+    // trimming would remove pixels. Keep large raw samples out of JS memory.
+    if (checkOpacity && !(await originalIsOpaque(pipeline, metadata))) {
+      if (supported && !orient) return unchanged
+      return { ...unchanged, bytes: await upright.toFormat(format).toBuffer(), converted: !supported }
+    }
     // Sharp trims in stored pixel coordinates before applying EXIF. Swap
     // axes first, then reflect each interval about the upright image edge.
     const orientation = metadata.orientation ?? 1

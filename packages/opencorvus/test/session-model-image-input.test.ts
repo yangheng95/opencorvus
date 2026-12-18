@@ -32,6 +32,51 @@ describe("model image input preparation", () => {
     expect(prepared!.dimensions).toEqual({ format: "png", width: 91, height: 73 })
   })
 
+  test.each([0, 128, 254])("retains white features around a gap with alpha %i in single and tool views", async alpha => {
+    const bytes = await sharp({ create: { width: 42, height: 19, channels: 4, background: { r: 20, g: 80, b: 180, alpha: alpha / 255 } } })
+      .extend({ left: 22, right: 22, top: 0, bottom: 0, background: "white" }).png().toBuffer()
+    const input = { mime: "image/png", bytes, source: "asset.png" }
+    const single = await prepareModelImageInput(input)
+    const [tool] = await prepareModelToolImage(input)
+    expect(single.bytes).toBe(bytes)
+    expect(tool!.bytes).toBe(bytes)
+    expect(tool!.dimensions).toEqual({ format: "png", width: 86, height: 19 })
+  })
+
+  test("rotates the full white-on-transparent artwork and converts a vector with the same frame", async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="86" height="19"><path d="M0 0h7v19H0zM79 0h7v19H79z" fill="white"/></svg>')
+    const rotated = await sharp(svg).png().withMetadata({ orientation: 6 }).toBuffer()
+    const user = await prepareModelImageInput({ bytes: rotated, mime: "image/png", source: "symbol.png" })
+    const [tool] = await prepareModelToolImage({ bytes: svg, mime: "image/svg+xml", source: "symbol.svg" })
+    expect(await sharp(user.bytes).metadata()).toMatchObject({ format: "png", width: 19, height: 86 })
+    expect(await sharp(tool!.bytes).metadata()).toMatchObject({ format: "png", width: 86, height: 19 })
+    for (const bytes of [user.bytes, tool!.bytes]) {
+      const rgba = await sharp(bytes).ensureAlpha().raw().toBuffer()
+      expect([rgba[3], rgba[4 * 800 + 3], rgba.at(-1)]).toEqual([255, 0, 255])
+    }
+  })
+
+  test("panels and resizes use the full extent of oversized transparent artwork", async () => {
+    const bytes = await sharp({ create: { width: 224, height: 4100, channels: 4, background: "#00000000" } })
+      .extend({ left: 16, right: 16, top: 0, bottom: 0, background: "white" }).png().toBuffer()
+    const input = { mime: "image/png", bytes, source: "strip.png", maxPixels: 16_000 }
+    const single = await prepareModelImageInput(input)
+    expect(single.resize).toMatchObject({ inputWidth: 256, inputHeight: 4100 })
+    const panels = await prepareModelToolImage(input)
+    expect(panels).toHaveLength(4)
+    expect(panels[0]?.note).toContain("x[0,256) y[0,")
+    expect(panels[0]?.note).toContain(",4100) ->")
+  })
+
+  test("checks the last source rows for transparency before orienting a large canvas", async () => {
+    const raw = Buffer.alloc(1024 * 4101 * 4, 255)
+    raw.set([30, 40, 50, 254], raw.length - 4)
+    const bytes = await sharp(raw, { raw: { width: 1024, height: 4101, channels: 4 } })
+      .png().withMetadata({ orientation: 6 }).toBuffer()
+    const result = await prepareModelImageInput({ bytes, mime: "image/png", source: "rotated.png" })
+    expect(result.resize).toMatchObject({ inputWidth: 4101, inputHeight: 1024 })
+  })
+
   test.each(["left", "right", "top", "bottom"] as const)("trims a single %s margin while preserving density", async edge => {
     const border = { left: 0, right: 0, top: 0, bottom: 0, [edge]: 7 }
     const bytes = await sharp({ create: { width: 47, height: 31, channels: 3, background: "#28476b" } })
