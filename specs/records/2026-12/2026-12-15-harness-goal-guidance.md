@@ -2477,3 +2477,12 @@
 
 - 回验。首个流式请求记录了全局偏好与 read 声明，清除进程状态后关闭全局记忆。修前压缩仍发送第一版审核规则和 read，修后按转录路径发送第二版规则、纠正内容和完整附件索引。保持启用时仍精确复用第一版、原有工具表和禁用调用的设置。沿用原有窗口键，由窗口入口统一核准自动注入。历史未索引内容不猜测边界，此轮只修正索引明确的非空段。
 - 监督器下 bun test --timeout 180000，session/compaction-single-step、memory/cross-session-rollout-memory、kv-cache-prefix-architecture 筛选 `accepted high-usage compaction.*\((memory|memory-disabled|prefix|fork|permission|switch)\)|global memory policy changes|freezes project-memory inside` 8 项 147 断言通过，覆盖冷热压缩、分叉、工具开关、权限与记忆重开。四文件类型、路由、文档、架构、租约与范围差异通过。提交后另验模块依赖。
+
+## 第二百五十二轮 Recall 与方案，关闭全局记忆时无关修改仍提醒本会话
+
+- 接续用户与 250、251 轮，未委托。读 project-memory 中静态记忆与变更提示契约、06-provider、运行态上下文、跨项目偏好及项目笔记测试。全仓查 projectMemoryUpdate、changeSnapshot、readForPrompt、global_enabled、globalInjectionBudget、project_memory_baseline、project_memory、readMetadata 和提交入口。普通、子代理和使命只在记忆工具可用且可追加本次用户输入时观察，任务根不可变输入沿用原约束。显式记忆工具调用权限另有契约，不从提示推导授权。
+- 拼装前缀受全局启停约束，但首次观察与以后比较不看全局设置，仍读取跨项目正文并将其计入变化。若其他项目只更新全局偏好，本项目会被告知本地文档或笔记变化，引导模型多余查阅。单独关闭自动注入或额度不足仍可通过工具查询，不能与关闭全局功能等同。既有基线与已交付片段保留原事实。
+- 验收用真实模型循环、第二个项目流式整理全局偏好、本项目真实笔记和存储的输入片段。核对三轮中哪一轮收到提醒。若成立，将现行全局可用条件带到观察源，继续保留项目正文、笔记和交接记录的观察。复验重开、隔离、压缩与正常全局变化，不变更协议、存储格式、工具权限或界面。
+
+- 回验。隔离两个真实项目，第一轮读取基线，第二轮仅另一个项目通过受控流式整理修改全局偏好，第三轮有本项目新笔记。修前关闭全局记忆的项目在第二和第三条输入均落库提醒。修后重开仅第三条输入有提醒，同时启用的项目仍观察到偏好变化。沿用现有生效设置和比较机制，未将额度不足误判为禁用。
+- 监督器下 bun test --timeout 180000，memory/cross-session-rollout-memory、memory/project-memory-context-authority、kv-cache-prefix-architecture 筛选 `a project with global memory disabled|a peer edit survives reopening|dynamic Project context|global memory policy changes|freezes project-memory inside` 5 项 54 断言通过。四文件类型、路由、文档、架构、租约和范围差异通过。251 轮提交 508d56a7f 的 check:module-topology --treeish 508d56a7f 另已通过，1254 模块、7081 运行依赖、11 项独立导入。

@@ -95,8 +95,10 @@ export namespace SessionRuntimeContext {
   /** A delivered update supersedes the initial observation in this checkpoint
    * window. Only the observation identifier is persisted, never a second copy
    * of the Project document or the semantic notes. */
-  export function projectMemoryUpdate(sessionID: string, projectID: string, messages: readonly Message.WithParts[]) {
-    const snapshot = ProjectMemory.changeSnapshot(projectID)
+  export function projectMemoryUpdate(
+    sessionID: string, projectID: string, messages: readonly Message.WithParts[], includeGlobal = true,
+  ) {
+    const snapshot = ProjectMemory.changeSnapshot(projectID, includeGlobal)
     let previous: string | undefined
     for (let i = messages.length - 1; i >= 0 && !previous; i--) {
       const message = messages[i]!

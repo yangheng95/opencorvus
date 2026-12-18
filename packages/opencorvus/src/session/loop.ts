@@ -1000,6 +1000,7 @@ export namespace SessionLoop {
                     stepInput.sessionID,
                     Instance.project.id,
                     messages,
+                    MemoryInjection.globalInjectionBudget(config) !== null,
                   )
                   if (update.kind === "baseline") pendingMemoryBaselineCommit = update.commit
                   if (update.kind === "project_memory") prepareContext(update.kind, update.snapshot, update.text)

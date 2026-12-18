@@ -674,8 +674,11 @@ eligible turn. A subsequent change appends one visible `project_memory` runtime
 context part to the incoming message. Its snapshot becomes the next comparison
 point in active history, including after reopening. The identifier covers the
 Project, trimmed Markdown and ordered note identities, update times and chunk
-versions. Pending input, leases and organizer revision advances with identical
-content leave it stable. A deletion is a change too.
+versions. It includes the current global document only when global memory
+is enabled. Changes to another project's global preferences therefore leave
+the observation stable when global memory is disabled. Pending input,
+leases and organizer revision advances with identical content leave it
+stable. A deletion is a change too.
 
 The update signals that prior evidence may be stale. It carries no copy of the
 notes and leaves lookup and interpretation to the model. The frozen prefix,

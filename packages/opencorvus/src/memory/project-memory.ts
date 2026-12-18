@@ -677,7 +677,7 @@ export namespace ProjectMemory {
   /** One read snapshot for the two stores visible to memory.search. Organizer
    * acknowledgements advance revision even when the document is unchanged.
    * Semantic writes replace the entire chunk set, including same-clock edits. */
-  export function changeSnapshot(projectID: string) {
+  export function changeSnapshot(projectID: string, includeGlobal: boolean) {
     return withDocument(projectID, (db, envelope) => {
       const notes = db
         .select({
@@ -708,8 +708,7 @@ export namespace ProjectMemory {
         .where(SessionRolloutMemory.visibleInProject(projectID))
         .orderBy(asc(MemoryRolloutSummaryTable.session_id))
         .all()
-      const globalDoc = GlobalUserMemory.readForPrompt()
-      const globalMarkdown = globalDoc.content.trim()
+      const globalMarkdown = includeGlobal ? GlobalUserMemory.readForPrompt().content.trim() : undefined
       return canonicalDigestSource("project-memory-change", {
         projectID,
         markdown: envelope.markdown.trim(),

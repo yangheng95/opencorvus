@@ -10,6 +10,7 @@ import { Identifier } from "../../src/id/id"
 import { LLMActivityAbortedError } from "../../src/llm/activity"
 import { CrossSessionMemoryCoordinator } from "../../src/memory/cross-session-coordinator"
 import { GLOBAL_CONSOLIDATION_PROMPT, GlobalUserMemory } from "../../src/memory/global-user-memory"
+import { Memory } from "../../src/memory"
 import { MemoryInjection } from "../../src/memory/injection"
 import { GlobalUserMemoryNoteTable, GlobalUserMemoryTable, MemoryRolloutSummaryTable } from "../../src/memory/memory.sql"
 import { ProjectMemory } from "../../src/memory/project-memory"
@@ -25,7 +26,10 @@ import { Provider } from "../../src/provider/provider"
 import type { Provider as ProviderType } from "../../src/provider/provider"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
+import { SessionHarnessDriver } from "../../src/session/harness-driver"
 import { SessionLoop } from "../../src/session/loop"
+import { SessionPrompt } from "../../src/session/prompt"
+import { SessionRuntimeContext } from "../../src/session/runtime-context"
 import { SystemPrompt } from "../../src/session/system"
 import { MessageTable } from "../../src/session/session.sql"
 import { SessionInboxRunner } from "../../src/session/inbox-runner"
@@ -1246,6 +1250,52 @@ describe("Codex V2 progressive cross-session memory", () => {
       },
     })
   })
+
+  test("a project with global memory disabled sees the local edit on its own turn", async () => {
+    await using local = await memoryProject()
+    await using peer = await memoryProject()
+    const model = { providerID: "global-observation", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true, memoryReply: () =>
+      JSON.stringify({ baseRevision: 0, disposition: "organized", markdown: "## User Preferences\nList open questions first." }) })
+    try {
+      for (const project of [local, peer]) await configurePermissionProject(project.path, model, provider.apiURL)
+      const submit = async (id: string, text: string) => {
+        const messageID = Identifier.ascending("message")
+        await SessionHarnessDriver.open(id).submit({ type: "user_turn", agent: "coding", model, messageID, text, wait: true })
+        await SessionPrompt.release(id, local.path)
+        return messageID
+      }
+      const initial = await Instance.provide({ directory: local.path, fn: async () => {
+        await Config.updateProjectPatch({ experimental: { memory: { enabled: true, global_enabled: false } } })
+        const session = await Session.create({ kind: "assistant", title: "Local preferences only" })
+        return { id: session.id, first: await submit(session.id, "Review shipping.") }
+      } })
+      await Instance.provide({ directory: peer.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant" })
+        const observe = () => SessionRuntimeContext.projectMemoryUpdate(session.id, Instance.project.id, [])
+        const baseline = observe()
+        if (baseline.kind !== "baseline") throw new Error("Expected the peer's initial memory baseline")
+        Database.immediateTransaction(baseline.commit)
+        GlobalUserMemory.addNote({ content: "List open questions first.", sourceSessionID: session.id })
+        expect(await GlobalUserMemory.organize({ sessionID: session.id })).toMatchObject({ revision: 1 })
+        expect(observe().kind).toBe("project_memory")
+      } })
+      await Instance.provide({ directory: local.path, fn: async () => {
+        const second = await submit(initial.id, "Review billing.")
+        Memory.writeFile({ projectId: Instance.project.id, source: "agent", title: "Billing", kind: "note", content: "Review invoice totals." })
+        const third = await submit(initial.id, "Check invoice totals.")
+        await Database.awaitEffectIdle(30_000)
+        Database.close()
+        const history = await Session.messages({ sessionID: initial.id })
+        expect(history.filter(row => row.info.role === "user").map(row => row.info.id)).toEqual([initial.first, second, third])
+        expect(history.flatMap(row => row.parts.flatMap(part =>
+          part.type === "text" && SessionRuntimeContext.readMetadata(part.metadata)?.kind === "project_memory"
+            ? [row.info.id] : []))).toEqual([third])
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 120_000)
 
   test("global memory policy changes apply to both the hot and reopened admitted prefix", async () => {
     await using project = await memoryProject()
