@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { acquireControlLease, releaseControlLeaseOnErrorPath } from "@/engine/control-lease"
-import { recoverMissionProcessSession } from "@/mission/process-recovery"
+import { MessageStore } from "@/session/message-store"
+import { fn } from "@/util/fn"
+import { MissionProcessRecoveryTestHooks, recoverMissionProcessSession } from "@/mission/process-recovery"
 import { readActionableMissionProcessRecoveryWake } from "@/mission/process-recovery-facts"
 import {
   ensureMissionSession,
@@ -314,7 +316,19 @@ describe("canonical Mission close and process reconciliation", () => {
         using observation = SessionPromptOwner.TestHooks.installOwnerObservation((owner) =>
           owner.generation === initial.authority.generation ? "dead_or_reused" : "exact_live",
         )
+        let accepted: string | undefined
+        using handoff = MissionProcessRecoveryTestHooks.installAfterWriteAhead(({ wakeMessageID }) => {
+          accepted = wakeMessageID
+        })
+        const get = MessageStore.get
+        using interruptedRead = spyOn(MessageStore, "get").mockImplementation(fn(get.schema, async ref => {
+          if (!accepted && ref.sessionID === mission.id && readActionableMissionProcessRecoveryWake({
+            sessionID: mission.id, missionID: mission.missionID, openedEventID: opened.eventID,
+          })?.messageID === ref.messageID) throw new Error("Recovery receipt read interrupted")
+          return get.force(ref)
+        }))
         using recovery = SessionWake.TestHooks.installWakeLoopExecutor(async ({ sessionID, messageID }) => {
+          expect(accepted).toBe(messageID)
           const now = Date.now()
           const stepID = Identifier.ascending("message")
           await Session.persistMessage({

@@ -727,7 +727,7 @@ function writeMaterializedUserMessage(
   if (persistence.skipPendingDelivery !== true) markPendingDeliveryIfTurnInFlight(info)
   const { parts } = materialized
   const { beforeVisibilityEffects, preflightBundle, signal } = persistence
-  const persisted = Session.persistMessageWithCommitInTransaction(
+  return Session.persistMessageWithCommitInTransaction(
     { info, parts, controls: persistence.controls?.(info) },
     () => {
       persistence.commitBundle?.(info, parts)
@@ -739,9 +739,6 @@ function writeMaterializedUserMessage(
       preflightBundle?.(info, parts)
     }),
   )
-  return {
-    complete: async () => persistedUserMessageReceipt(materialized, await persisted.complete()),
-  }
 }
 
 /**
@@ -772,7 +769,10 @@ export function persistMaterializedUserMessageInTransaction(
   materialized: MaterializedUserMessage,
   persistence: Omit<UserMessagePersistenceHooks, "prepared"> = {},
 ) {
-  return writeMaterializedUserMessage(materialized, persistence, () => commitUserActivity([materialized]))
+  const persisted = writeMaterializedUserMessage(materialized, persistence, () => commitUserActivity([materialized]))
+  return {
+    complete: async () => persistedUserMessageReceipt(materialized, await persisted.complete()),
+  }
 }
 
 export function persistMaterializedUserMessageBatchInTransaction(
@@ -780,7 +780,6 @@ export function persistMaterializedUserMessageBatchInTransaction(
   hooks: (index: number) => Omit<UserMessagePersistenceHooks, "prepared"> | undefined,
 ) {
   Database.requireActiveTransaction("persistMaterializedUserMessageBatchInTransaction")
-  const persisted = messages.map((message, index) => writeMaterializedUserMessage(message, hooks(index) ?? {}))
+  for (const [index, message] of messages.entries()) writeMaterializedUserMessage(message, hooks(index) ?? {})
   commitUserActivity(messages)
-  return persisted
 }

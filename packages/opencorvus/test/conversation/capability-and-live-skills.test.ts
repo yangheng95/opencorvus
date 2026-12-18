@@ -130,11 +130,12 @@ describe("Phase 2: independent capability configuration & live replacement skill
       const sessionID = await Instance.provide({ directory, fn: async () => {
         await ConversationCapability.update(agent, { kind: "policy", domain: "skills", policy: "explicit" })
         const { id } = await Session.create({ kind: "assistant", title: "Review the batch" })
-        const inputs = await SessionPrompt.persistNoReplySequence(
+        await SessionPrompt.persistNoReplySequence(
           ['Use @skill("turn-audit") for this batch.', "Start with record two."].map(text => ({
             input: { sessionID: id, author: "user", agent, model, noReply: true, parts: [{ type: "text" as const, text }] },
           })),
         )
+        const inputs = await Session.messages({ sessionID: id })
         const first = await SessionPrompt.loop({ sessionID: id, reply_to_message_id: inputs[1]!.info.id })
         expect(first.info).toMatchObject({ finish: "stop", acceptedInputMessageIDs: inputs.map(row => row.info.id) })
         const step = provider.promptRequests()[1]!.body as { messages: { role: string; content: unknown }[] }

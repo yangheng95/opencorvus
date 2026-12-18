@@ -34,7 +34,7 @@ export type NoReplyUserMessageSequenceEntry = {
  */
 export async function persistNoReplyUserMessageSequence(
   entries: readonly NoReplyUserMessageSequenceEntry[],
-): Promise<Message.WithParts[]> {
+): Promise<void> {
   if (entries.length === 0) throw new Error("No-reply user Message sequence must not be empty")
   const sessionID = entries[0]!.input.sessionID
   for (const entry of entries) {
@@ -63,16 +63,9 @@ export async function persistNoReplyUserMessageSequence(
     materialized.push(await materializeUserMessage(entries[index]!.input, { prepared: prepared[index]!, signal }))
   }
 
-  const persisted = Database.immediateTransaction(() =>
+  Database.immediateTransaction(() =>
     persistMaterializedUserMessageBatchInTransaction(materialized, index => entries[index]!.hooks),
   )
-  const messages: Message.WithParts[] = []
-  for (let index = 0; index < persisted.length; index++) {
-    const receipt = await persisted[index]!.complete()
-    messages.push(consumePersistedUserMessageReceipt(entries[index]!.input, receipt))
-  }
-
-  return messages
 }
 
 type PromptRuntime = PromptRuntimeHooks & {

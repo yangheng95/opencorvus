@@ -2541,3 +2541,17 @@
 - J7iRi6 消除原件污染后仍多出一个模型分片。2FOidw 遇并行 compareRefs 尚未就位，核实 descriptor.ts 定义后重跑。8sVEyY 真实流式请求末尾为 owned recording.wav 的 attachment:prt_g0Ve73b5H05TGwnqbodO/file/0 和模型音频能力说明。复读 67bea0790、session/message 的未支持原件投影、attachment-index、tool-result-attachment-provider-projection 与 read-delivery 记录，确认为应保留的原件定位。将过期文本预期补全为前序全部正文与末位音频真实编号、名称、定位和原因，保持精确相等。
 
 - 正式运行器 server/session-command-idempotency 全文件为 12 项 54 断言，逐一覆盖真实钩子编辑及原请求、历史重开、预检模型、流式正文与重放。orchestrator-control-message 筛 a changed control 为 2 项 12 断言，server/session-prompt-attachments 筛 local file context groups、attachment persists exact bytes、public Session replay 重跑 6 项 79 断言。共 20 项 145 断言。三文件类型检查及附件最终复查、文档、架构、路由、租约与差异通过。先前网络中断、重试时远端并发前进，已重新合并核实 1d91cd7e0 含 50c14fb25。
+
+## 第 202 轮　恢复与首次唤醒的成组接纳直接收敛到写事务
+
+### Recall
+
+- 承接总 Recall 和 28f21e0fa。复读 03-control、task-control-plane、02-data 原子性与进程恢复、回执第 194 至 200 轮。全仓查 persistNoReplySequence、persistNoReplyUserMessageSequence、NoReplyUserMessageSequenceEntry、persistMaterializedUserMessageBatchInTransaction、complete、recoverMissionProcessSession、installAfterWriteAhead、releaseDeadInTransaction、控制输入与接纳后消费。阅读回卷、删除回滚、显式技能、压缩多输入、消息时序、使命恢复单进程与多进程驱动、首次编排器唤醒。不改变另一路直接输入和工作者需要的真实回执，无委托。
+- 第 200 轮将精确验证迁入准入，两个生产调用者均只等待提交。当前流程仍逐条读取刚提交的正文并建立即弃回执。新建任务已登记唤醒，使命已释放旧持有者并写入恢复输入，此处读失败会使后续执行在完成回调前退出。任务重试和使命进程重开的历史检查需要继续核验原件，当前故障频率未知。
+- 在使命测试只中断已提交且尚未完成移交的确定恢复输入回读，观察真实恢复返回及后续接纳。若复现，批量内部接口只承诺原子接纳，删除逐条回读、丢弃回执与数组，后续核验从真实库读取。保留控制预检、写时回调、信号取消、代次和项目限定；同一写入还覆盖收件箱。检查全部测试消费者、跨进程交接、任务两种启动、删除回滚、重开、技能与压缩。无新表、补偿路径、传输接口、界面、模型凭据或发布。
+
+- d4SdUr 在 Mission 持久事实已可定位同一恢复消息、installAfterWriteAhead 还未接到编号时触发 Recovery receipt read interrupted，堆栈为 session/index.complete、prompt/parts.complete、persistNoReplyUserMessageSequence。正式恢复入口退出，未交接到测试执行器。仅移除无生产消费者的成组回执，直接提示、工作者延迟消费和旧唤醒恢复保留实际回读。
+
+- 复审类型检查显示使命测试的交接编号要在回调时核实，改为以实际执行编号检查可选交接结果。session-deletion-cleanup 原有 4 个诊断涉及仅用于计数的空数组及不区分 tombstoned 的 cleanupOperationID。已查 SessionDeleteResult、EngineService.deleteSession、task-control-plane 与删除回放测试。去掉多余的子会话对象收集，按真实残留状态访问清理编号，并比较并发成功结果的完整同一份处置。只改这些测试的证据读取，复测对应路径，不变更删除实现。
+
+- 复跑官方隔离运行器 mission-process-recovery 筛 recovery tool step、preserves an exact live 为 2 项 8 断言，修正可选值后单独复跑前者 1 项 6 断言。mission-process-recovery-driver 筛 write-ahead takeover preserves 通过独立进程持有者死亡、重接与同轮第二次接管，1 项 2 断言。session-deletion-cleanup 筛 fences Prompt admission、releases the physical deletion owner 为 5 项 13 断言，另筛 spans fixed recovery query pages、authorizes pending cleanup、one committed disposition to concurrent callers 为 3 项 8 断言。session/message-causal-frontier 中 interrupted participant sequence 为 1 项 2 断言，session/inbox-activity 中 retries the original input、committed inbox message reaches 为 4 项 20 断言，orchestrator-initial-task-render 中 fresh typed Task ingress 为 2 项 20 断言，compaction-user-chronology 中 before reply、first batch、stop after transfer、compacted queue 为 9 项 53 断言，conversation/capability-and-live-skills 筛 mentions follow the accepted batch 为 2 项 15 断言。不重复计共 29 项 141 断言。九文件类型、文档、架构、路由、租约和差异通过。生产净减 8 行。

@@ -439,12 +439,15 @@ test.each(["prompt", "sequence", "inbox"])("%s retries the original input after 
     }).item : undefined
     async function deliver(target: SessionInbox.Lane) {
       if (path === "prompt") return [await SessionPrompt.prompt(entries[0]!)]
-      if (path === "sequence") return SessionPrompt.persistNoReplySequence(entries.map(input => ({ input })))
-      using owner = holdPromptOwner(sessionID)
-      const admitted = await claimAndAdmitSessionInbox({
-        session, target, ownerGeneration: owner.generation, abort: new AbortController().signal,
-      })
-      expect(admitted).toBe(true)
+      if (path === "sequence") {
+        await SessionPrompt.persistNoReplySequence(entries.map(input => ({ input })))
+      } else {
+        using owner = holdPromptOwner(sessionID)
+        const admitted = await claimAndAdmitSessionInbox({
+          session, target, ownerGeneration: owner.generation, abort: new AbortController().signal,
+        })
+        expect(admitted).toBe(true)
+      }
       return (await Session.messages({ sessionID })).slice(1)
     }
 

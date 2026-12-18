@@ -202,15 +202,15 @@ test("retries an interrupted participant sequence as one complete durable cut", 
 
       await expect(SessionPrompt.persistNoReplySequence(entries())).rejects.toBeInstanceOf(SequencePreflightError)
       interruptControlPreflight = false
-      const published = await SessionPrompt.persistNoReplySequence(entries())
+      await SessionPrompt.persistNoReplySequence(entries())
       const visible = await Session.messages({ sessionID: session.id })
 
       expect({
-        published: published.map((message) => message.info.id),
+        parts: visible.map(message => message.parts[0]!.id),
         visible: visible.map((message) => message.info.id),
-        causalOrder: published[0]!.info.time.created < published[1]!.info.time.created,
+        causalOrder: visible[0]!.info.time.created < visible[1]!.info.time.created,
       }).toEqual({
-        published: [creatorMessageID, controlMessageID],
+        parts: [creatorPartID, controlPartID],
         visible: [creatorMessageID, controlMessageID],
         causalOrder: true,
       })

@@ -762,7 +762,7 @@ describe("standalone Session deletion cleanup", () => {
         })
         expect(admitted.acquired).toBe(true)
         if (admitted.acquired) expect(SessionPromptOwner.release(admitted.authority)).toBe(true)
-        const [persisted] = await SessionPrompt.persistNoReplySequence([
+        await SessionPrompt.persistNoReplySequence([
           {
             input: {
               sessionID: session.id,
@@ -774,7 +774,7 @@ describe("standalone Session deletion cleanup", () => {
             },
           },
         ])
-        expect(persisted?.info.sessionID).toBe(session.id)
+        expect((await Session.messages({ sessionID: session.id, limit: 1 }))[0]?.info.sessionID).toBe(session.id)
       },
     })
   }, 60_000)
@@ -801,7 +801,7 @@ describe("standalone Session deletion cleanup", () => {
           projectID: session.projectID,
           directory: session.directory,
         })
-        const [message] = await SessionPrompt.persistNoReplySequence([
+        await SessionPrompt.persistNoReplySequence([
           {
             input: {
               sessionID: session.id,
@@ -818,7 +818,7 @@ describe("standalone Session deletion cleanup", () => {
           manifestCreates,
           runtimeRoot: await pathStatus(runtimeRoot),
           promptAdmission: admitted.acquired,
-          messageSessionID: message?.info.sessionID,
+          messageSessionID: (await Session.messages({ sessionID: session.id, limit: 1 }))[0]?.info.sessionID,
         }).toEqual({
           failure: "simulated manifest reassert failure",
           manifestCreates: 2,
@@ -869,7 +869,7 @@ describe("standalone Session deletion cleanup", () => {
             projectID: session.projectID,
             directory: session.directory,
           })
-          const [message] = await SessionPrompt.persistNoReplySequence([
+          await SessionPrompt.persistNoReplySequence([
             {
               input: {
                 sessionID: session.id,
@@ -885,7 +885,7 @@ describe("standalone Session deletion cleanup", () => {
             failure: failure instanceof Error,
             runtimeRoot: await pathStatus(runtimeRoot),
             promptAdmission: admitted.acquired,
-            messageSessionID: message?.info.sessionID,
+            messageSessionID: (await Session.messages({ sessionID: session.id, limit: 1 }))[0]?.info.sessionID,
           }).toEqual({
             failure: true,
             runtimeRoot: "present",
@@ -968,15 +968,9 @@ describe("standalone Session deletion cleanup", () => {
       directory: project.path,
       fn: async () => {
         const root = await Session.create({ kind: "root", title: "Paged deletion root" })
-        const children = []
-        for (let index = 0; index < 130; index += 1) {
-          children.push(
-            await Session.create({
-              kind: "assistant",
-              parentID: root.id,
-              title: `Paged deletion child ${index}`,
-            }),
-          )
+        const childCount = 130
+        for (let index = 0; index < childCount; index++) {
+          await Session.create({ kind: "assistant", parentID: root.id, title: `Paged deletion child ${index}` })
         }
         const result = await EngineService.deleteSession(root.id, { projectID: root.projectID })
         const replay = await EngineService.deleteSession(root.id, { projectID: root.projectID })
@@ -995,7 +989,7 @@ describe("standalone Session deletion cleanup", () => {
         }).toEqual({
           result: expect.objectContaining({ status: "physically_deleted", sessionID: root.id }),
           replay: result,
-          deletedFacts: children.length + 1,
+          deletedFacts: childCount + 1,
         })
       },
     })
@@ -1155,7 +1149,7 @@ describe("standalone Session deletion cleanup", () => {
         throw new Error("retain cleanup for authorization inspection")
       })
       const deletion = await EngineService.deleteSession(session.id, { projectID: session.projectID })
-      expect(deletion.status).toBe("physically_deleted_with_residue")
+      if (deletion.status !== "physically_deleted_with_residue") throw new Error(`Expected retained cleanup, got ${deletion.status}`)
       return { session, deletion }
     } })
     const manifestPath = path.join(SessionDeletionCleanupTestHooks.activeRoot(), `${pending.deletion.cleanupOperationID}.json`)
@@ -1236,36 +1230,16 @@ describe("standalone Session deletion cleanup", () => {
               attempt.status === "fulfilled",
           )
           .map((attempt) => attempt.value)
-        expect(results.length).toBeGreaterThanOrEqual(1)
-        expect(
-          attempts.map((attempt) =>
-            attempt.status === "fulfilled"
-              ? attempt.value.status
-              : attempt.reason instanceof Error
-                ? attempt.reason.name
-                : String(attempt.reason),
-          ),
-        ).toEqual(expect.arrayContaining(["physically_deleted"]))
-        expect(
-          results.map((result) => ({
-            status: result.status,
-            operationID: result.cleanupOperationID,
-            retained: result.sessionHistoryRetained,
-            residue: result.residue,
-          })),
-        ).toEqual(
-          Array.from({ length: results.length }, () => ({
-            status: "physically_deleted",
-            operationID: results[0]!.cleanupOperationID,
-            retained: false,
-            residue: [],
-          })),
-        )
+        const first = results[0]
+        if (first?.status !== "physically_deleted") throw new Error(`Expected physical deletion, got ${first?.status}`)
+        expect(first.cleanupOperationID.length).toBeGreaterThan(0)
+        expect(first).toMatchObject({ sessionID: session.id, sessionHistoryRetained: false, residue: [] })
+        expect(results).toEqual(results.map(() => first))
         expect(
           await Promise.all(
             Array.from({ length: 4 }, () => EngineService.deleteSession(session.id, { projectID: session.projectID })),
           ),
-        ).toEqual(Array.from({ length: 4 }, () => results[0]))
+        ).toEqual(Array.from({ length: 4 }, () => first))
       },
     })
   }, 60_000)

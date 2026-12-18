@@ -418,7 +418,8 @@ test.each([
           parts: [{ type: "text" as const, text }],
         },
       }))
-      const inputs = await SessionPrompt.persistNoReplySequence(entries)
+      await SessionPrompt.persistNoReplySequence(entries)
+      const inputs = await Session.messages({ sessionID, limit: entries.length })
       const ids = inputs.map(row => row.info.id)
       if (!done) ids.unshift(anchor.id)
       const source = ids.at(-1)!
