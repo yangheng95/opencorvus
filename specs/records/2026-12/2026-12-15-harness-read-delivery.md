@@ -1981,3 +1981,14 @@
 
 - 修后注册 compact 被立即识别，文件读取集合只有该模板，用户消息、回复父身份与流式正文正确。未知命令带损坏附件时以命令名返回 -32602，已删除会话的普通提示仍为会话 NotFoundError。内置压缩用 ses_-zULsHcjuzztqE0d2ccS 的真实控制记录及 CompactionSummaryInvalidError 证实失败可见。普通请求和命令共用消息编号分配、设置、用量通知和响应校验。两处生产代码合计净减 12 行。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/server/session-command-idempotency.test.ts test/server/session-prompt-attachments.test.ts -t "ACP resolves a registered compact|ACP exposes a real HTTP|ACP compaction reports|ACP keeps the selected model variant|ACP registered commands|ACP command preserves embedded|ACP prompt preserves embedded|ACP announces command input hints|named commands read|project commands follow" 10 项 84 断言通过。三文件类型、文档、架构、路由、租约和差异通过。下一轮核验含斜线的推理档位是否能从编辑器选项还原。
+
+## 第一百九十三轮 Recall 与计划，2026-12-18 模型选项发布后被再次拆解
+
+- 续原目标与 dd61dadf1，未委托。读 04-extensions、06-provider、编辑器配置、会话管理、config 的 variants 键、Provider 投影和模型排序、模型选择及保存测试。全仓查 buildAvailableModels、modelVariantsFromProviders、parseModelSelection、DEFAULT_VARIANT_VALUE、formatModelIdWithVariant、availableVariants、setSessionConfigOption 及会话新建、加载、恢复、分叉。没有另一处同语义选择器。
+- 配置允许字符串档位名，目录直接拼接提供方、模型和档位。选择校验已经找到同一选项，却随后丢弃来源按最后一个斜线再拆一次。若档位本身带斜线，选择可能返回成功，下一次输入却寻找不存在的模型。完整模型和另一个模型的变体也可能生成同一值，旧规则优先精确模型却仍给出多个同值选项。变体元数据还独立枚举了目录跳过的 default。
+- 通过正式连接选择发布值，验证档位、真实消息和流式请求。若复现，保留选项本身的确定身份供当前调用直接使用，删除逆解析及始终启用的参数，原有外部值不变。精确模型优先，相同值的变体按最具体的模型名确定归属，元数据与实际可选项同源。覆盖真实同值冲突、正常档位、切换和会话隔离。无变体配置新限制、数据库、界面、权限、外部请求或持久化结构修改。
+
+- TI6pfq 发布的选项确实包含 acp-terminal/normal/audit/deep。选择该值后协议却回送模型 acp-terminal/normal/audit/deep、空档位和空列表，未按 normal 与 audit/deep 执行。红测 1 项。
+
+- 修正选择映射后，TS51oT 的档位已为 audit/deep，初版测试却漏列提供方内置的 low、medium、high。核对 ProviderTransform.variants 和 ACP 选择类型，补全实际列表并按 select 收窄。模型 normal 的 audit/deep 档真实发出 high，随后与档位同名的精确模型 normal/nested 只发布一个选项并接收下一轮，四条消息身份一致。删除二次拆分与常真开关，生产代码净减 51 行。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts -t "ACP selects the declared model|ACP session initialization uses|ACP keeps the selected model variant|ACP announces command input hints|ACP registered commands|ACP resolves a registered compact" 6 项 70 断言通过。两文件类型、文档、架构、路由、租约和差异通过。下轮核验权限队列中已完成请求的去重寿命。

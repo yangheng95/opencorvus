@@ -97,7 +97,7 @@ async function environment(options: {
             }
           : {
               ...chunk,
-              choices: [{ index: 0, delta: {}, finish_reason: ["normal", "scoped"].includes(body.model) ? "stop" : body.model }],
+              choices: [{ index: 0, delta: {}, finish_reason: ["normal", "normal/nested", "scoped"].includes(body.model) ? "stop" : body.model }],
               usage: {
                 prompt_tokens: 12,
                 completion_tokens: 5,
@@ -135,7 +135,7 @@ async function environment(options: {
           api: new URL("v1", provider.url).href,
           options: { apiKey: "owned-local-participant", timeout: false },
           models: Object.fromEntries(
-            ["normal", "scoped", "error", "length", "content_filter", "cancel"].map((id) => [
+            ["normal", "normal/nested", "scoped", "error", "length", "content_filter", "cancel"].map((id) => [
               id,
               {
                 name: id,
@@ -521,6 +521,43 @@ test("ACP preserves separate outcomes in parallel Sessions across Projects", asy
     expect(final.info).toMatchObject({ sessionID, parentID: user.info.id, finish, path: { cwd: directory } })
   }
 }, 60_000)
+
+test("ACP selects the declared model and complete variant from a slash-delimited option", async () => {
+  await using env = await environment({
+    variants: {
+      "audit/deep": { reasoningEffort: "high" },
+      nested: { reasoningEffort: "low" },
+      default: { reasoningEffort: "medium" },
+    },
+  })
+  const { sessionId, configOptions } = await env.client.newSession({ cwd: env.project.path, mcpServers: [] })
+  const picker = configOptions?.find(item => item.id === "model")
+  if (picker?.type !== "select") throw new Error("Expected a model selector")
+  const values = picker.options.flatMap(item => "value" in item ? [item.value] : [])
+  const select = (value: string) => env.client.setSessionConfigOption({ sessionId, configId: "model", value })
+  const run = (text: string) => env.client.prompt({ sessionId, prompt: [{ type: "text", text }] })
+  const deep = "acp-terminal/normal/audit/deep"
+  expect(values).toContain(deep)
+  const selected = await select(deep)
+  expect(selected._meta).toMatchObject({
+    opencorvus: {
+      modelId: "acp-terminal/normal", variant: "audit/deep",
+      availableVariants: ["low", "medium", "high", "audit/deep"],
+    },
+  })
+  expect(await run("/inspect Read carefully.")).toMatchObject({ stopReason: "end_turn" })
+  const nested = "acp-terminal/normal/nested"
+  expect(values.filter(value => value === nested)).toEqual([nested])
+  expect((await select(nested))._meta).toMatchObject({ opencorvus: { modelId: nested, variant: null } })
+  expect(await run("Continue.")).toMatchObject({ stopReason: "end_turn" })
+  const history = await env.messages(sessionId)
+  expect(history.map(({ info }) => info.role === "user" ? info.model.modelID : info.modelID)).toEqual([
+    "normal", "normal", "normal/nested", "normal/nested",
+  ])
+  expect(env.modelInputs.filter(body => body.tools?.length)).toMatchObject([
+    { model: "normal", stream: true, reasoning_effort: "high" }, { model: "normal/nested", stream: true },
+  ])
+}, 120_000)
 
 test("ACP keeps the selected model variant for ordinary prompts and registered commands", async () => {
   await using env = await environment({

@@ -70,7 +70,12 @@ type AcpPrimarySurface = { availableModes: ModeOption[]; selectableModeIDs: stri
 function selectableAcpModes(surface: AcpPrimarySurface, currentModeID: string): ModeOption[] {
   return surface.availableModes.filter((mode) => mode.id === currentModeID || surface.selectableModeIDs.includes(mode.id))
 }
-type ModelOption = { modelId: string; name: string }
+type ModelOption = {
+  modelId: string
+  name: string
+  model: { providerID: string; modelID: string }
+  variant?: string
+}
 type AssistantMessage = Extract<VisibleMessage, { role: "assistant" }>
 
 const DEFAULT_VARIANT_VALUE = "default"
@@ -1401,13 +1406,14 @@ export namespace ACP {
       const sessionId = params.sessionId
 
       const providers = await this.sdk.config.providers({ directory }).then((x) => x.data!.providers)
-      const entries = sortProvidersByName(providers)
-      const availableVariants = modelVariantsFromProviders(entries, model)
-      const currentVariant = this.sessionManager.getVariant(sessionId)
-      if (currentVariant && !availableVariants.includes(currentVariant)) {
+      const availableModels = buildAvailableModels(providers)
+      const availableVariants = modelVariants(availableModels, model)
+      let variant = this.sessionManager.getVariant(sessionId)
+      if (variant && !availableVariants.includes(variant)) {
+        variant = undefined
         this.sessionManager.setVariant(sessionId, undefined)
       }
-      const availableModels = buildAvailableModels(entries, { includeVariants: true })
+      const base = `${model.providerID}/${model.modelID}`
       const modes = {
         availableModes: selectableAcpModes(input.primarySurface, this.sessionManager.get(sessionId).modeId),
         currentModeId: this.sessionManager.get(sessionId).modeId,
@@ -1487,16 +1493,9 @@ export namespace ACP {
 
       return {
         sessionId,
-        configOptions: modelConfigOptions(
-          formatModelIdWithVariant(model, currentVariant, availableVariants, true),
-          availableModels,
-        ),
+        configOptions: modelConfigOptions(variant ? `${base}/${variant}` : base, availableModels),
         modes,
-        _meta: buildVariantMeta({
-          model,
-          variant: this.sessionManager.getVariant(sessionId),
-          availableVariants,
-        }),
+        _meta: buildVariantMeta({ model, variant, availableVariants }),
       }
     }
 
@@ -1555,26 +1554,20 @@ export namespace ACP {
         .providers({ directory: session.cwd }, { throwOnError: true })
         .then((x) => x.data!.providers)
 
-      const entries = sortProvidersByName(providers)
-      const availableModels = buildAvailableModels(entries, { includeVariants: true })
-      if (!availableModels.some((model) => model.modelId === params.value)) {
+      const availableModels = buildAvailableModels(providers)
+      const selection = availableModels.get(params.value)
+      if (!selection) {
         throw RequestError.invalidParams({ configId: params.configId, value: params.value })
       }
-      const selection = parseModelSelection(params.value, providers)
       this.sessionManager.setModel(session.id, selection.model)
       this.sessionManager.setVariant(session.id, selection.variant)
 
-      const availableVariants = modelVariantsFromProviders(entries, selection.model)
-
       return {
-        configOptions: modelConfigOptions(
-          formatModelIdWithVariant(selection.model, selection.variant, availableVariants, true),
-          availableModels,
-        ),
+        configOptions: modelConfigOptions(selection.modelId, availableModels),
         _meta: buildVariantMeta({
           model: selection.model,
           variant: selection.variant,
-          availableVariants,
+          availableVariants: modelVariants(availableModels, selection.model),
         }),
       }
     }
@@ -1884,7 +1877,7 @@ export namespace ACP {
     })
   }
 
-  function modelConfigOptions(currentModelId: string, availableModels: ModelOption[]): SessionConfigOption[] {
+  function modelConfigOptions(currentModelId: string, availableModels: Map<string, ModelOption>): SessionConfigOption[] {
     return [
       {
         id: "model",
@@ -1892,54 +1885,42 @@ export namespace ACP {
         category: "model",
         type: "select",
         currentValue: currentModelId,
-        options: availableModels.map((model) => ({ value: model.modelId, name: model.name })),
+        options: Array.from(availableModels.values(), (model) => ({ value: model.modelId, name: model.name })),
       },
     ]
   }
 
-  function modelVariantsFromProviders(
-    providers: Array<{ id: string; models: Record<string, { variants?: Record<string, any> }> }>,
-    model: { providerID: string; modelID: string },
-  ): string[] {
-    const provider = providers.find((entry) => entry.id === model.providerID)
-    if (!provider) return []
-    const modelInfo = provider.models[model.modelID]
-    if (!modelInfo?.variants) return []
-    return Object.keys(modelInfo.variants)
+  function modelVariants(options: Map<string, ModelOption>, model: ModelOption["model"]) {
+    const variants: string[] = []
+    for (const option of options.values()) {
+      if (option.variant && option.model.providerID === model.providerID && option.model.modelID === model.modelID) {
+        variants.push(option.variant)
+      }
+    }
+    return variants
   }
 
-  function buildAvailableModels(
-    providers: Array<{ id: string; name: string; models: Record<string, any> }>,
-    options: { includeVariants?: boolean } = {},
-  ): ModelOption[] {
-    const includeVariants = options.includeVariants ?? false
-    return providers.flatMap((provider) => {
-      const models = Provider.sort(Object.values(provider.models) as any)
-      return models.flatMap((model) => {
-        const base: ModelOption = {
+  function buildAvailableModels(providers: Array<{ id: string; name: string; models: Record<string, any> }>) {
+    const options = new Map<string, ModelOption>()
+    for (const provider of sortProvidersByName(providers)) {
+      for (const model of Provider.sort(Object.values(provider.models))) {
+        const base = {
           modelId: `${provider.id}/${model.id}`,
           name: `${provider.name}/${model.name}`,
+          model: { providerID: provider.id, modelID: model.id },
         }
-        if (!includeVariants || !model.variants) return [base]
-        const variants = Object.keys(model.variants).filter((variant) => variant !== DEFAULT_VARIANT_VALUE)
-        const variantOptions = variants.map((variant) => ({
-          modelId: `${provider.id}/${model.id}/${variant}`,
-          name: `${provider.name}/${model.name} (${variant})`,
-        }))
-        return [base, ...variantOptions]
-      })
-    })
-  }
-
-  function formatModelIdWithVariant(
-    model: { providerID: string; modelID: string },
-    variant: string | undefined,
-    availableVariants: string[],
-    includeVariant: boolean,
-  ) {
-    const base = `${model.providerID}/${model.modelID}`
-    if (!includeVariant || !variant || !availableVariants.includes(variant)) return base
-    return `${base}/${variant}`
+        options.set(base.modelId, base)
+        for (const variant of Object.keys(model.variants ?? {})) {
+          if (!variant || variant === DEFAULT_VARIANT_VALUE) continue
+          const modelId = `${base.modelId}/${variant}`
+          // Both names may contain slashes. An exact model wins, then the longest declared model prefix.
+          const existing = options.get(modelId)
+          if (existing && existing.model.modelID.length >= model.id.length) continue
+          options.set(modelId, { modelId, name: `${base.name} (${variant})`, model: base.model, variant })
+        }
+      }
+    }
+    return options
   }
 
   function buildVariantMeta(input: {
@@ -1954,38 +1935,6 @@ export namespace ACP {
         availableVariants: input.availableVariants,
       },
     }
-  }
-
-  function parseModelSelection(
-    modelId: string,
-    providers: Array<{ id: string; models: Record<string, { variants?: Record<string, any> }> }>,
-  ): { model: { providerID: string; modelID: string }; variant?: string } {
-    const parsed = Provider.parseModel(modelId)
-    const provider = providers.find((p) => p.id === parsed.providerID)
-    if (!provider) {
-      return { model: parsed, variant: undefined }
-    }
-
-    // Check if modelID exists directly
-    if (provider.models[parsed.modelID]) {
-      return { model: parsed, variant: undefined }
-    }
-
-    // Try to extract variant from end of modelID (e.g., "claude-sonnet-4/high" -> model: "claude-sonnet-4", variant: "high")
-    const segments = parsed.modelID.split("/")
-    if (segments.length > 1) {
-      const candidateVariant = segments[segments.length - 1]
-      const baseModelId = segments.slice(0, -1).join("/")
-      const baseModelInfo = provider.models[baseModelId]
-      if (baseModelInfo?.variants && candidateVariant in baseModelInfo.variants) {
-        return {
-          model: { providerID: parsed.providerID, modelID: baseModelId },
-          variant: candidateVariant,
-        }
-      }
-    }
-
-    return { model: parsed, variant: undefined }
   }
 }
 
