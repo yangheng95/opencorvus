@@ -184,8 +184,7 @@ export namespace InstructionPrompt {
     return paths
   }
 
-  async function resolveReference(filepath: string, reference: string): Promise<string | undefined> {
-    const target = path.resolve(path.dirname(filepath), Filesystem.expandHomePrefix(reference, Global.Path.home))
+  async function resolveReference(target: string): Promise<string | undefined> {
     const entry = await stat(target).catch(ignoreMissingPath)
     if (entry) return entry.isFile() ? path.resolve(Filesystem.normalizePath(target)) : undefined
     return findNamedFile(path.dirname(target), [path.basename(target)])
@@ -199,7 +198,13 @@ export namespace InstructionPrompt {
       )
     })
     if (!content) return
-    return { content, references: ConfigMarkdown.files(content).map(match => match[1]!) }
+    const references = new Set<string>()
+    const directory = path.dirname(filepath)
+    for (const [, ref] of ConfigMarkdown.files(content)) {
+      if (ref.startsWith("https://") || ref.startsWith("http://")) continue
+      references.add(path.resolve(directory, Filesystem.expandHomePrefix(ref, Global.Path.home)))
+    }
+    return { content, references }
   }
 
   async function renderInstructionFile(
@@ -215,11 +220,10 @@ export namespace InstructionPrompt {
     visited.add(key)
     result.push({ filepath, content: "Instructions from: " + filepath + "\n" + source.content })
 
-    for (const ref of source.references) {
-      if (ref.startsWith("https://") || ref.startsWith("http://")) continue
+    for (const target of source.references) {
       const resolved = await (attempt
-        ? attempt.references.load(JSON.stringify([filepath, ref]), () => resolveReference(filepath, ref))
-        : resolveReference(filepath, ref))
+        ? attempt.references.load(target, () => resolveReference(target))
+        : resolveReference(target))
       if (resolved) await renderInstructionFile(resolved, visited, result, attempt)
     }
   }

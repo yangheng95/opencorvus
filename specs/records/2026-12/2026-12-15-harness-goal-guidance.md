@@ -2146,3 +2146,13 @@
 
 - 回验。修前同一使命的工作者、已归档根和使命自身三次检查每次读取 14 个当前任务根。修后同一组合只解码工作者所在根与已归档根各一次。属主会话在真实祖先内直接确认，独立任务根沿用 listMissionTaskRoots 的原有过滤并增加本次真实任务编号条件，原完整根查询不传此限定。所需完整树仍准确列出 16 个会话。当前计量、重启游标、重叠错误与项目隔离成立。
 - 监督器下 bun test --timeout 180000，continuous-goal、continuous-goal-independent、mission-durable-activity 筛选 `Mission includes its exact child Tasks|Task owner identity|projects one restart-safe cursor|nested sessions charge|archived Mission retains|archived child Task|different Projects retain|descendant inherits exact|late descendant settlement|an idle goal ancestor|usage references count|continuous-goal reconciler automatically initializes|reopening preserves cancellation`，18 项 114 断言通过。三个文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百一十六轮 Recall 与方案，按本地目标解析重复的指令引用
+
+- 按用户要求回到指令与上下文。未委托。重读 03-control 第 663、685 行、05-config、首轮与第 132–134 轮、外部目录发现 12 月 17 日第 113 行。全仓查 firstGlobalInstructionFile、外部指令开关、projectInstructionDirectories、systemPaths、systemSources、ConfigMarkdown.files、resolveReference、readInstructionSource、renderInstructionFile、attempt.references、loaded、clearSession、交付、压缩和并行读取。Codex 与 DeepSeek 的全局探测受两个既有开关约束，压缩路径按当次有效配置；有明确决策，保持原样。第 211、212 轮最新上游已含，前次 070fea9bf 推送在钩子后因更新至 8a88878f7 被拒，已重新获取合并检查并正常重试。
+- 规则正文会保留原始引用和出现顺序，同一规则可以多次提及相邻文件，路径可带 ./ 或中间父段。旧的 visited 在路径状态查询之后才检查，且并发引用的键由源文件名和原始字符串拼成，不能合并等价的目标。重复状态和未命中时的目录读取会阻塞系统前缀和局部 read 回执。不能删改 Markdown 原文或命令参数语义，不能跨批保留过期文件状态。
+- 在隔离工程系统规则与嵌套规则中重复指向相同文件，结合循环、目录、普通文件下伪子路径以及转义引用，验证实际读取次数、前缀和 read 元数据正文。若复现，引用展开集中到读取单份源文件时，按解析后的本地绝对目标维持首次顺序，重用并发解析的键，保留原有大小写匹配、权限错误和每次重试重新取值。作用域不涉及调度、归档、模型权限与数据库。
+
+- 扩大验证。首次直接在 fs.stat 对象上观察未拦截模块静态导入，实际调用路径中的 Filesystem.normalizePath 在确认文件类型后执行，并在 Windows 用真实路径取大小写。改在该函数透传观察，修前两份文件各解析三次，修后各一次。聚焦扩展 11 项中 10 项通过，容量压力下单个冷启动网络指令在 5 秒截止时失败，两个文件类型、文档及其余检查通过。定位该测试的真实服务接收、配置修改、同批请求登记和释放时序，不扩大生产截止时间。
+
+- 实测时序。独立重跑 257 个会话的本地服务，收到首请求在 7321 毫秒，配置重载结束 8523，释放 8527，服务返回 8531。该次成功，测试把配置重载串在真实远程 5 秒截止内并消耗了其中 1202 毫秒；最早失败时没有分段计时，不能据此断言具体卡住时长。移除计时后按原条件重跑整个选择，监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm、harness-logic-coherence-and-subtraction、harness-round15-provider-instruction-skill-delegate-composition-cache-prompt 筛 `instruction imports keep|parallel observations share physical|concurrent scoped reads|read delivers each scoped rule|parallel reads share scoped claims|disabled project discovery|InstructionPrompt enforces exact directory|InstructionPrompt discovers candidate files|a failed instruction batch|parallel session prefixes share` 11 项 321 断言通过。新问题转下一轮隔离，不以一次复跑为结论。生产远端截止未变。

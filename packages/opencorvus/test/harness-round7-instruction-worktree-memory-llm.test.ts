@@ -354,16 +354,17 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
       const guide = path.join(folder, "AGENTS.md")
       const source = path.join(folder, "item.txt")
       const local = path.join(folder, "units.md")
-      const rootText = `See @${reference} and @./policy.md`
+      const rootText = `See @${reference} and @./policy.md, @library/../policy.md, @./policy.md`
       await fs.mkdir(folder)
       await fs.writeFile(path.join(project.path, "AGENTS.md"), rootText)
       await fs.writeFile(path.join(project.path, "policy.md"), "Report totals.\n@./AGENTS.md")
-      await fs.writeFile(guide, "Example \\@sample.md. See @../library/ and @./units.md")
+      await fs.writeFile(guide, "Example \\@sample.md. See @../library/ and @./units.md, @units.md, @./units.md")
       await fs.writeFile(path.join(folder, "sample.md"), "Use months.")
       await fs.writeFile(local, "Use grams.")
       await fs.writeFile(source, "25")
       await Instance.provide({ directory: project.path, fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Instruction file imports" })
+        using probes = spyOn(Filesystem, "normalizePath")
         const prefix = await InstructionPrompt.sessionSystem(session.id)
         expect(prefix).toContainEqual(expect.stringContaining(rootText))
         expect(prefix).toContainEqual(expect.stringContaining("Report totals."))
@@ -377,6 +378,9 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
         expect(result.metadata).toMatchObject({ loaded: [guide, local] })
         expect(result.output).toContain("1: 25")
         expect(result.output).toContain("Use grams.")
+        const policy = path.join(project.path, "policy.md")
+        expect(probes.mock.calls.map(([file]) => file).filter(file => file === policy || file === local))
+          .toEqual([policy, local])
       } })
     },
     30_000,
