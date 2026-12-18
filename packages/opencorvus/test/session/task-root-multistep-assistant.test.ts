@@ -141,6 +141,37 @@ test("one activation completes one assistant Turn containing every streamed Prov
   })
 })
 
+test("an in-flight step keeps the last measured prompt and its subsequent output across reopen", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { session, assistant } = await activation("orchestrator", "Step boundaries")
+    const identity = () => ({ id: Identifier.ascending("part"), sessionID: session.id, messageID: assistant.id })
+    const start = () => Session.updatePart({ ...identity(), type: "step-start" })
+    const finish = (input: number) => Session.updatePart({
+      ...identity(), type: "step-finish", reason: "tool-calls", cost: 0,
+      tokens: { input, output: 100, total: input + 100, reasoning: 0, cache: { read: 0, write: 0 } },
+    })
+    const measure = async () => {
+      const report = await SessionContextDiagnostics.inspect(session.id)
+      return [report.latestStep?.totalPromptTokens, report.composition.totalTokens]
+    }
+    await start()
+    await Session.updatePart({ ...identity(), type: "text", text: "a".repeat(400) })
+    await finish(1000)
+    const first = await measure()
+    await start()
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    const open = await measure()
+    await Session.updatePart({ ...identity(), type: "text", text: "b".repeat(400) })
+    const streaming = await measure()
+    await finish(1300)
+    expect([first, open, streaming, await measure()]).toEqual([
+      [1000, 1100], [1000, 1100], [1000, 1200], [1300, 1400],
+    ])
+  } })
+})
+
 test("one activation retains a clean decision gap for a bounded owned Provider continuation", async () => {
   await using project = await memoryProject()
   await Instance.provide({

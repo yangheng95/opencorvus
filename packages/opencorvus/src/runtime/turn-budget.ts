@@ -321,12 +321,15 @@ export function summarizeModelMessagePayloads(messages: ModelMessage[], limit = 
   return rows.sort((a, b) => b.chars - a.chars).slice(0, limit)
 }
 
-export function lastRequestTokenUsage(message: Message.WithParts): Message.Assistant["tokens"] | undefined {
+export function lastFinishedRequest(message: Message.WithParts) {
   for (let i = message.parts.length - 1; i >= 0; i--) {
     const part = message.parts[i]
-    if (part.type === "step-finish") return part.tokens
+    if (part.type === "step-finish") return { index: i, tokens: part.tokens }
   }
-  return undefined
+}
+
+export function lastRequestTokenUsage(message: Message.WithParts): Message.Assistant["tokens"] | undefined {
+  return lastFinishedRequest(message)?.tokens
 }
 
 function compareMessageChronology(left: Message.WithParts, right: Message.WithParts): number {

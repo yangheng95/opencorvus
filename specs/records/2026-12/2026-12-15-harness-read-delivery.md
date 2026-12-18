@@ -1885,3 +1885,12 @@
 
 - 任务根处理器由本地受控流驱动，同一条回复内 2、3 的持久输入用量现在报告一次增长无命中，合计 5，最后一次 3。另一次 1、1 报告一次连续比较、零停滞。用量累计和实际分片均匹配。合并装配后类型复查又暴露直接读取未完成结果的 output，删除逐字段模拟的期望对象，直接检查持久的完成状态和正文，测试净减 91 行。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/session/task-root-multistep-assistant.test.ts test/session/p2-harness-telemetry.test.ts test/session/context-composition-diagnostics.test.ts test/harness-convergence-intuitiveness-overhaul.test.ts test/harness-round6-runscript-edit-lsp-truncate-budget-diag-lru.test.ts -t "one activation|a durable Task-root|single-request last step|cache stalls require|cache attribution follows|Pillar 1:|R6-6|calibrates active context|projects repeat-call advisory" 通过 10 项 62 断言，含正式处理器、受控流式端点、摘要边界和跨模型。简化断言后 --timeout 90000 test/session/task-root-multistep-assistant.test.ts 3 项 10 断言。两文件类型、文档、架构、路由、租约与差异通过。后续查上一步结束后新步刚开始时的窗口计量。
+
+## 第一百八十四轮 Recall 与计划，2026-12-18 后续请求刚开启时上下文突然缩小
+
+- 续用户目标和 e09d102b9。该次提交时遇到空的 index.lock，校验绝对仓库路径、时间和进程，确认没有与该时刻对应的写入者且可独占读取，将未改变的零字节文件保留为 .git/index.lock.orphan-20261218-105435，复核暂存和实际提交差异完全一致。未操作其他执行者。已读 d57735c39、12 月 16 日上下文组成第 95–98 行、turn-budget、agent-loop、processor、任务根适配器、诊断、消息、压缩与测试。全仓核对 lastRequestTokenUsage、lastFinishedRequestTokens、isPostCompactionAssistantStep、anchorStepStartPartIndex、step-start、step-finish、compactionContinuationTextParts 与摘要边界，无委托。
+- 上轮核对多步同一助手时发现，实际输入取末次结算的分片，增量起点却独立取最新开始。处理器在收到用量前就会持久化下一次开始标记，期间旧步骤的回复和工具产物被划入旧输入，诊断可能瞬间偏低。任务根保留助手、重试和重开都能读到此状态。单步摘要续文依据最终步的实际文本选择，与计量无关。原回归只有全部已完成的多步记录。
+- 创建真实会话、持久开始、正文与单次用量，按下一次开始、重开、后续正文和完成逐次核对实测输入和新增正文总量。若复现，复用同一末次结束记录和位置，以它之前最近的开始或前次结束为边界。保留普通单次计量、活动窗口和压缩后的基线，验证溢出决策及任务根真实处理器。只修诊断位置，不改预算值、消息、调度与终态、权限、存储格式、界面或发布。
+
+- OQSTm0 实测输入 1000，输出 400 个拉丁字符，窗口 1100。持久化下一步开始并重开后错误降至 1000，再增加 400 个字符后只统计 1100。修后四个时刻分别为 1100、1100、1200、1400，最后一次实测输入已切到 1300。处理器与溢出判定继续共享同一末次结束记录。新增测试直接通过持久写入器观察中间态，未调用外部模型。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/session/task-root-multistep-assistant.test.ts test/compaction-overflow-metric.test.ts test/session/context-composition-diagnostics.test.ts test/session/p2-harness-telemetry.test.ts -t "one activation|in-flight step keeps|a durable Task-root|last step-finish|latest step|usage|calibrates active context|cache stalls require|partitions system|single-request|compaction threshold" 10 项 76 断言通过，另以 --timeout 90000 全跑 test/compaction-overflow-metric.test.ts 3 项 8 断言，含缓存输入。三文件类型、文档、架构、路由、租约和差异通过。下一轮查委派分叉中的父历史与子代理自身用量。

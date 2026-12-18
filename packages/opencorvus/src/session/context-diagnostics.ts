@@ -20,7 +20,7 @@ import { Provider } from "@/provider/provider"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import {
   isPostCompactionAssistantStep,
-  lastRequestTokenUsage,
+  lastFinishedRequest,
   latestActiveCompactionCheckpoint,
 } from "@/runtime/turn-budget"
 import { Database, and, asc, inArray, sql } from "@/storage/db"
@@ -685,12 +685,16 @@ function buildContextComposition(input: {
   for (let i = activeMessages.length - 1; i >= 0; i -= 1) {
     const msg = activeMessages[i]!
     if (!isPostCompactionAssistantStep(msg, activeCheckpoint)) continue
-    const reqTokens = lastRequestTokenUsage(msg) ?? msg.info.tokens
+    const request = lastFinishedRequest(msg)
+    const reqTokens = request?.tokens ?? msg.info.tokens
     const promptTok = reqTokens.input + reqTokens.cache.read + reqTokens.cache.write
     if (promptTok > 0) {
       anchorAssistantIndex = i
-      const lastStepStart = msg.parts.findLastIndex((part) => part.type === "step-start")
-      anchorStepStartPartIndex = Math.max(0, lastStepStart)
+      // A later step may already be streaming without a new prompt measurement.
+      const end = request?.index ?? msg.parts.length
+      anchorStepStartPartIndex = Math.max(0, msg.parts.findLastIndex((part, index) =>
+        index < end && (part.type === "step-start" || part.type === "step-finish"),
+      ))
       anchorPromptTokens = promptTok
       break
     }
