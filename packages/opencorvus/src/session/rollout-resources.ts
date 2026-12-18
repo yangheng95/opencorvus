@@ -7,6 +7,7 @@ import { InteractiveArtifactPayload } from "@/interactive-artifact/schema"
 import { and, eq, type Database } from "@/storage/db"
 import { InteractiveArtifactTable, MessageTable, SessionTable } from "./session.sql"
 import type { RolloutHydrationMessage } from "./event-log"
+import { localReadDownload } from "./read-receipt"
 
 export const RolloutImportError = NamedError.create(
   "SessionRolloutImportError",
@@ -114,6 +115,10 @@ export function rebindRolloutMetadata<T extends Record<string, unknown> | null |
   for (const ref of recordedFiles(tool, local)) {
     const url = urls.get(ref.url)
     if (url) ref.url = url
+  }
+  if (tool === "read") {
+    const downloadUrl = localReadDownload(local)
+    if (downloadUrl) local.downloadUrl = downloadUrl
   }
   return local
 }

@@ -7,8 +7,9 @@ import { Provider } from "../provider/provider"
 import { Message } from "./message"
 import {
   attachmentIndexText, explicitSnapshotRead, indexedUserParts, recordedFileChanges, recordedReadEvidence, recordedReadSnapshots,
-  projectInspection, toolImageBindings, typedFileLocator,
+  toolImageBindings, typedFileLocator,
 } from "./attachment-index"
+import { projectAttachmentReceipt } from "./read-receipt"
 import { MessageStore } from "./message-store"
 import z from "zod"
 import { Token } from "../util/token"
@@ -508,9 +509,8 @@ export namespace SessionCompaction {
       case "patch":
         return [`<patch>${escapeTranscriptText(Snapshot.formatPatchEvidence(part))}</patch>`]
       case "tool": {
-        const inspection = part.tool === "vision_inspect" && part.state.status === "completed"
-          ? projectInspection(part.id, part.state) : undefined
-        if (inspection) part = { ...part, state: inspection }
+        const receipt = part.state.status === "completed" ? projectAttachmentReceipt(part.id, part.tool, part.state) : undefined
+        if (receipt) part = { ...part, state: receipt }
         const input = Message.ToolInput.parse(part.state.input)
         const outputPath = part.state.status === "completed"
           ? materializedToolOutputPath({ id: part.id, state: part.state })
@@ -528,6 +528,7 @@ export namespace SessionCompaction {
             part: part.metadata ?? {},
             state: transcriptMetadata(part, input, visibleOutput),
           }
+          const inspection = part.tool === "vision_inspect" ? receipt : undefined
           const segment = field(jsonForTranscript(metadata), compactToolMetadata(part, metadata, inspection), 3)
           const reference = visibleOutput === undefined ? undefined : repeatedReport(metadata.state, visibleOutput)
           if (reference && visibleOutput !== undefined) {

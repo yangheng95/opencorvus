@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
+import { attachmentDownloadUrl, decodeReadOutput } from "@opencorvus-ai/transport-protocol"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Config } from "@/config/config"
@@ -12,7 +13,9 @@ import { SessionEventLog } from "@/session/event-log"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { projectAttachmentReceipt } from "@/session/read-receipt"
 import { SessionRuntimeContext } from "@/session/runtime-context"
+import { rawToolResultOutput, SESSION_TOOL_NOTICE, visibleToolResult } from "@/session/tool-result-normalization"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
@@ -159,6 +162,69 @@ function handleNotices(messages: Message.WithParts[]) {
   }))
 }
 
+test("imported read receipts follow their originals while quoted links and notices retain their text", async () => {
+  await using owner = await memoryProject("snapshot-owner")
+  await using target = await memoryProject("snapshot-target")
+  const model = { providerID: "portable-snapshot", modelID: "session-prompt-owner-model" }
+  const filename = "调色稿 #2 & 汇总.xlsx"
+  const workbook = await fs.readFile(path.join(import.meta.dir, "../fixture/work-artifact/source-dates-1904.xlsx"))
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: [
+    { id: "save", name: "read", arguments: { filePath: filename, asAttachment: true } },
+    { id: "mixed", name: "read", arguments: { files: [
+      "quote.txt", filename, { filePath: "chart.png", imageRegion: { x: 4, y: 7, width: 13, height: 19 } },
+    ] } },
+  ] })
+  try {
+    await configurePermissionProject(owner.path, model, provider.apiURL)
+    const { archive, quoted, original } = await Instance.provide({ directory: owner.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const icon = await fs.readFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/64x64.png"))
+      const original = await AttachmentStore.write(Instance.project.id, icon, "image/png", "chart.png")
+      const quoted = `Original: ${original.url}`
+      await fs.writeFile(path.join(owner.path, filename), workbook)
+      await fs.writeFile(path.join(owner.path, "chart.png"), icon)
+      await fs.writeFile(path.join(owner.path, "quote.txt"), quoted)
+      const session = await Session.create({ kind: "assistant", title: "Read the visual report" })
+      await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text: "Save the workbook and read the chart", agent: "coding", model, wait: true })
+      return { archive: await SessionEventLog.exportJsonl(session.id), quoted, original }
+    } })
+    await Instance.provide({ directory: target.path, fn: async () => {
+      const projectID = Instance.project.id
+      const session = await Session.create({ kind: "assistant", title: "Restore the visual report" })
+      await SessionEventLog.importJsonl(session.id, archive)
+      const history = await Session.messages({ sessionID: session.id })
+      const calls = history.flatMap(m => m.parts).filter(p => p.type === "tool")
+      expect(calls.map(call => call.callID)).toEqual(["save", "mixed"])
+      for (const call of calls) {
+        if (call.state.status !== "completed") throw new Error("Missing read result")
+        const visible = visibleToolResult(call.state.output, { ...call.state.metadata, [SESSION_TOOL_NOTICE]: quoted })
+        const receipt = projectAttachmentReceipt(call.id, call.tool, { ...call.state, ...visible })
+        if (!receipt) throw new Error("Missing rebound receipt")
+        const body = rawToolResultOutput(receipt.output, receipt.metadata)
+        expect(receipt.output).toBe(body + "\n\n" + quoted)
+        if (call.callID === "save") {
+          const { source, profile, downloadUrl } = call.state.metadata
+          expect(downloadUrl).toBe(attachmentDownloadUrl(source))
+          expect(JSON.parse(body.slice(body.indexOf("\n") + 1))).toEqual({ source, profile, downloadUrl })
+          expect((await AttachmentStore.readVerifiedReference({ projectID, url: source.url })).bytes).toEqual(workbook)
+        } else {
+          const sections = decodeReadOutput(body, receipt.metadata)!.sections
+          const [office, crop] = receipt.metadata.snapshots
+          expect(sections[0]!.body).toBe(`1: ${quoted}`)
+          const snapshot = sections[1]!.body
+          expect(JSON.parse(snapshot.slice(snapshot.indexOf("\n") + 1))).toEqual({ source: office.source, profile: office.profile })
+          expect(sections[2]!.body).toContain(`Original: ${crop.source.url}`)
+          expect(crop.source).toMatchObject({ sha: original.sha, filename: "chart.png" })
+          expect(AttachmentStore.nameFromUrl(crop.source.url)?.projectID).toBe(projectID)
+          expect(decodeReadOutput(call.state.output, call.state.metadata)!.sections[2]!.body).toContain(quoted)
+        }
+      }
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 180_000)
+
 test("a portable image read restores both the returned crop and its original across projects", async () => {
   await using source = await memoryProject("crop-source")
   await using target = await memoryProject("crop-target")
@@ -204,6 +270,13 @@ test("a portable image read restores both the returned crop and its original acr
       ])
       const original = ConversationHistory.resolveAttachmentLocator(refs[1]!.locator!, projectID)
       expect((await AttachmentStore.readVerifiedReference({ projectID, url: original.url })).bytes).toEqual(icon)
+      const transcript = SessionCompaction.TestHooks.createCompactionTranscript(history)
+      for (const expandFields of [true, false]) {
+        const result = transcript.render({ system: [], promptText: "Resume", maxTokens: 10000, expandFields })
+        const text = result.messages.flatMap(m => typeof m.content === "string" ? [m.content] :
+          m.content.flatMap(p => p.type === "text" ? [p.text] : [])).join("\n")
+        expect(text).toContain(`Original: ${original.url}`)
+      }
       const exported = await SessionEventLog.exportJsonl(targetSession.id)
       expect(JSON.parse(exported.split("\n")[0]!).payload._rollout_hydration.resources.files).toHaveLength(2)
       bundle.version = 3

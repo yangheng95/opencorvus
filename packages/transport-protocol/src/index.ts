@@ -139,6 +139,8 @@ export type ReadOutputSection = {
   note?: string
   /** Half-open UTF-16 range of the numbered file body in the original receipt. */
   textRange?: [number, number]
+  /** Half-open UTF-16 range of a binary block, including its path and type. */
+  binaryRange?: [number, number]
 }
 
 /** Decode a whole read receipt or leave it intact. File text is numbered, so
@@ -164,11 +166,13 @@ export function decodeReadOutput(output: string, metadata: Record<string, unknow
     const header = /^<path>(.+)<\/path>\n<type>(file|directory|binary|missing)<\/type>\n/.exec(block)
     if (!header) return
     const [, path, kind] = header
+    const blockEnd = blockStart + block.length
     const contentStart = blockStart + header[0].length
-    blockStart += block.length + 2 // Two line feeds separate adjacent blocks.
+    const binaryRange: [number, number] | undefined = kind === "binary" ? [blockStart, blockEnd] : undefined
+    blockStart = blockEnd + 2 // Two line feeds separate adjacent blocks.
     const content = block.slice(header[0].length)
     if (kind === "binary" || kind === "missing") {
-      sections.push({ path, kind, body: content })
+      sections.push({ path, kind, body: content, ...(binaryRange && { binaryRange }) })
       continue
     }
     if (kind !== "file" && kind !== "directory") return

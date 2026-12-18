@@ -35,7 +35,8 @@ import { decodeDataUrlBase64Bytes, decodeTextBytes } from "./text-mime"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
-import { attachmentIndexText, indexedUserParts, isTextAttachment, projectCheckpointLocators, projectInspection, toolImageBindings, typedFileNote } from "./attachment-index"
+import { attachmentIndexText, indexedUserParts, isTextAttachment, projectCheckpointLocators, toolImageBindings, typedFileNote } from "./attachment-index"
+import { projectAttachmentReceipt } from "./read-receipt"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -1540,10 +1541,10 @@ export namespace Message {
               toolSources.set(key, queue)
             }
             if (part.state.status === "completed") {
-              const inspection = part.tool === "vision_inspect" ? projectInspection(part.id, part.state) : undefined
-              const outputText = inspection?.output ?? part.state.output
+              const receipt = projectAttachmentReceipt(part.id, part.tool, part.state) ?? part.state
+              const outputText = receipt.output
               const attachments = options.stripMedia ? [] : (part.state.attachments ?? [])
-              const { metadata } = part.state
+              const { metadata } = receipt
 
               const completed: UIMessage["parts"][number] = {
                 type: ("tool-" + part.tool) as `tool-${string}`,

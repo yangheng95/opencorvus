@@ -1,7 +1,8 @@
 import z from "zod"
 import { numericInput } from "@/util/fn"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
-import { ReadToolResultFacts, attachmentDownloadUrl } from "@opencorvus-ai/transport-protocol"
+import { ReadToolResultFacts } from "@opencorvus-ai/transport-protocol"
+import { binaryReadBlock, regionReceipt, savedReceipt } from "../session/read-receipt"
 import * as path from "path"
 import * as nativeFs from "node:fs/promises"
 import { Tool } from "./tool"
@@ -491,11 +492,8 @@ async function readImageRegion(
     views.set(key, { box, detail })
     if (!group) batch.regions.set(batch.sha, { info: input.info, views })
   }
-  const { left, top, width, height, sourceWidth, sourceHeight, outputWidth, outputHeight } = box
-  const preview = `Image region (${left},${top}) ${width}x${height} of ${sourceWidth}x${sourceHeight} oriented pixels, returned ${outputWidth}x${outputHeight}.`
   return {
-    preview,
-    output: `${preview} Original: ${source.url}`,
+    ...regionReceipt(box, source.url),
     source,
     facts: { source, imageRegion: { ...box, detail } },
     attachment: { type: "file" as const, mime: detail.mime, filename: detail.filename, url: detail.url },
@@ -553,15 +551,7 @@ async function readSnapshot(ctx: Tool.Context, input: {
       attachment: { type: "file" as const, mime, filename: source.filename, url: source.url },
     }
   }
-  const preview = office
-    ? "Office source snapshot saved; contents have not been decoded."
-    : "File snapshot saved; contents have not been decoded."
-  const facts = {
-    ...(office ? { profile: office.id } : {}),
-    source,
-    ...(asAttachment ? { downloadUrl: attachmentDownloadUrl(source) } : {}),
-  }
-  return { preview, output: `${preview}\n${JSON.stringify(facts, null, 2)}`, source, facts }
+  return { ...savedReceipt(source, office?.id, asAttachment), attachment: undefined }
 }
 
 export const ReadTool = Tool.define("read", {
@@ -617,22 +607,17 @@ export const ReadTool = Tool.define("read", {
           files: entryFiles, filepath, size: stat.size, original, regions, column: entry.column, imageRegion: entry.imageRegion,
         })
         if (snapshot) {
+          // Text, directory and Office entries do not consume a media slot.
+          const attachmentIndex = snapshot.attachment ? attachments.push(snapshot.attachment) - 1 : undefined
           snapshots.push({
             index: idx,
-            ...(snapshot.attachment ? { attachmentIndex: attachments.length } : {}),
+            ...(attachmentIndex !== undefined ? { attachmentIndex } : {}),
             ...snapshot.facts,
           })
           // The storage path cannot distinguish two uploads of identical bytes.
-          const lines = [`<path>${attachmentLocator ?? filepath}</path>`, "<type>binary</type>"]
-          if (snapshot.attachment) {
-            // Text, directory and Office entries occupy read positions but
-            // do not consume an attachment in the returned media sequence.
-            const ordinal = attachments.push(snapshot.attachment)
-            lines.push(`Read item ${idx + 1} -> Tool attachment ${ordinal}`)
-          }
           items.push({
             kind: "fixed",
-            block: [...lines, snapshot.output].join("\n"),
+            block: binaryReadBlock(attachmentLocator ?? filepath, idx, attachmentIndex, snapshot.output),
             preview: `${entryTitle} (${snapshot.source.mime})`,
             source: fileSource({
               path: filepath, title: entryTitle, provider: "opencorvus-read",
