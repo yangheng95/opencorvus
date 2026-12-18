@@ -2171,3 +2171,16 @@
 
 - 完整读取、摘要和指定片段均经 readAgentMessages 实际选择并写入工具结果。重开后按消息编号核对首尾两份报告，另外七位保持原值；活动窗口内只保留被选来源标识，沿用子会话批量读取并按请求原顺序归属，不解析整份报告或查询每个参与者。编排来源保留协调占用。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/selected-dispatch-report-quotes.test.ts test/session/context-composition-diagnostics.test.ts test/panel-failed-task-dispatch-evidence.test.ts test/read-agent-message-evidence-contract.test.ts -t "selected report projection|Mission reads a failed child Task|read_agent_message causal evidence projection|child metering reads|child checkpoints retire|partitions system|Mission and Task diagnostics|inspect\(\) aggregates child"，12 项 183 断言。类型检查指出存储的工具输入为 unknown，补上已有 asRecord 校验后，同入口筛选 selected report projection|partitions system|child metering reads 再过 3 项 66 断言。两文件类型、文档、架构、路由、租约和差异通过。后续回到技能替换目录在诊断中的口径。
+
+## 第二百一十轮 Recall 与计划，2026-12-18 已卸载技能在会话诊断中仍计入挂载
+
+- 续用户要求、022986dc2 和 c8074aae9，未委托。读 06-provider、16 日上下文构成、工具面终结、普通及使命技能运行时、运行时上下文、诊断和真实流式热更新。全仓查 skillBaseline、mountedCount、mountedSkills、loadedSkillsCount、skill_surface_baseline、visibleContext、sessionSkills、loadSkillSurfaceBaseline、locateSkillSectionInSystem0、activePrefix 和诊断消费者。主循环以各角色与工具当前窗口首次有效基线及后续同工具完整替换为准。加载过的明细仍占用上下文，不能证明该技能目前可用。
+- 诊断取最后四份基线内最新一个，未按助手绑定，另从系统文案提取列表项，再与曾加载数取最大值。静态前缀本就跨配置变化不改，清空和缩小目录必然失真。原纯投影测试元数据是空替换，文字却写新增，断言仍期待原三项。另查到浮窗简写行有自己的取大逻辑，后端先以实际会话诊断为准，显示层影响与真实页面验证分开处理；不运行界面自动化。
+- 用真实六轮本地流式请求在空目录、恢复一项及重开时核对，并测结算工具携带的提醒、分叉和已加载计数。若成立，以当前助手的持久基线和同一可见历史读取事实，删除目录行数推断、硬编码四条限制和并行基线逻辑，精确分隔原有系统目录段落，不将用户正文或示例标签识别为已挂载技能。保留模型请求、载入明细、活跃窗口和共计分配。仅修服务端口径，不改存储、权限、调度或发布。
+
+- MoDT9K 两项红测。实际六轮本地流式请求中第五轮模型收到空目录，第六轮恢复 research-report 后关闭重开；服务端读数为 16、16，正确为 0、1。纯投影样本的原三项已有完整空替换，仍报 3。当前主体由最近一次非摘要助手确定，使命面和普通面各按工具标识读取，原段落只用于正文归类。
+
+- 六次真实请求的系统前缀保持稳定，诊断在清空与重新启用后分别回到 0 和 1。并行 memory 工作将已存在的记忆窗口 key 一并返回给 ActivePrefixSnapshot，复核发现测试中单独组装的位置将缺字段。按实际来源补齐测试窗口标识，单独核查当前助手与另一个无关角色基线，保留并行生产实现。
+
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/conversation/capability-and-live-skills.test.ts test/session/context-composition-diagnostics.test.ts -t "SessionContextDiagnostics active context|reads settle after first commit|reads settle after rollback|previously delivered catalog|preserves byte-identical system|partitions system"，13 项 152 断言。另以 test/session/context-composition-diagnostics.test.ts -t "partitions system|inspect\(\) aggregates child|reopened tool diagnostics" 验证不同角色及继承、诊断分桶与重开，3 项 74 断言。更新窗口标识后再次检查三文件类型，0 项诊断。文档、架构、路由、租约和差异通过。生产文件删除 83 行、增加 13 行。未验证或修改独立浮窗的历史加载比例文案。
+- 复审发现同一系统切片还用下划线标签猜测项目记忆，可能把规则中的示例当作注入。下一轮核对已持久化的准确区间以及明确为空的窗口。

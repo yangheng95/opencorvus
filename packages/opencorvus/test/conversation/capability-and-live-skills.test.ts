@@ -10,6 +10,7 @@ import { ConfigPaths } from "@/config/paths"
 import { ConversationCapability } from "@/conversation/capability"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { SessionContextDiagnostics } from "@/session/context-diagnostics"
 import { Database, sql } from "@/storage/db"
 import { Message } from "@/session/message"
 import { SessionPrompt } from "@/session/prompt"
@@ -552,6 +553,8 @@ describe("Phase 2: independent capability configuration & live replacement skill
           expect(catalogPartsTurn5).toHaveLength(3)
           const turn5UpdateText = catalogPartsTurn5[2]!.type === "text" ? catalogPartsTurn5[2]!.text : ""
           expect(turn5UpdateText).toContain("- none: No enabled skills are currently mounted for this agent.")
+          const mounted = async () => (await SessionContextDiagnostics.inspect(session.id)).composition.skillDetail.mountedSkills
+          const empty = await mounted()
 
           // Turn 6: explicitly re-enable research-report -> restores research-report
           await ConversationCapability.update("work", {
@@ -581,6 +584,9 @@ describe("Phase 2: independent capability configuration & live replacement skill
             ).snapshot,
           )
           expect(turn6Snap?.entries.map((entry) => entry.name)).toEqual(["research-report"])
+          await Database.awaitEffectIdle(10_000)
+          Database.close()
+          expect([empty, await mounted()]).toEqual([0, 1])
         },
       })
     } finally {
@@ -748,6 +754,8 @@ describe("Phase 2: independent capability configuration & live replacement skill
               })
               expect(notices[0]).toContain(SessionRuntimeContext.formatCalendarUpdateText(changedCalendar!))
               expect(wire.match(/<current_time_reminder>/g)).toHaveLength(1)
+              const detail = (await SessionContextDiagnostics.inspect(session.id)).composition.skillDetail
+              expect(detail.mountedSkills).toBe(checks.mock.calls.at(-1)![0].entries.length)
             }
             expect(checks.mock.calls.map(([input]) => [
               input.previous.some(entry => entry.name === changedName),

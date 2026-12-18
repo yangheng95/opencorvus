@@ -35,21 +35,24 @@ function wireTool(description: string, properties: Record<string, unknown>): AIT
 
 describe("SessionContextDiagnostics active context composition & per-subagent breakdown", () => {
   test("partitions system, user, assistant, skill, tool, and subagent tokens cleanly with exact Hamilton sum invariant", () => {
+    const baselineEntries = [
+      { name: "work-artifacts", description: "Author polished Office documents, spreadsheets, and decks." },
+      { name: "design-taste-frontend", description: "Build refined interactive web frontends." },
+      { name: "browser-use", description: "Control live browser pages via ARIA snapshots." },
+    ]
     const skillSection = [
       "## Skill Policy",
       "",
       "Inspect `<available_skills>` before planning.",
       "<available_skills>",
-      "- work-artifacts: Author polished Office documents, spreadsheets, and decks.",
-      "- design-taste-frontend: Build refined interactive web frontends.",
-      "- browser-use: Control live browser pages via ARIA snapshots.",
+      ...baselineEntries.map(({ name, description }) => `- ${name}: ${description}`),
       "</available_skills>",
     ].join("\n")
     const memorySection = "<project_memory>\nUse strict TypeScript and single-source CSS tokens.\n</project_memory>"
     const coreBefore = "You are OpenCorvus coding assistant.\n\n"
     const coreAfter = "\n\n## Response Language\nReply in the user's language."
     const system0 = `${coreBefore}${skillSection}\n\n${memorySection}${coreAfter}`
-    const memoryStart = system0.indexOf(memorySection)
+    const projectMemoryRange = { key: "ses_parent", start: system0.indexOf(memorySection), length: memorySection.length }
 
     const tools: Record<string, AITool> = {
       read: wireTool("Read project files with line numbers.", { filePath: { type: "string" } }),
@@ -116,7 +119,7 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
             type: "text",
             kind: "context",
             source: "system",
-            text: "<skills_catalog_update>\nAdded skill: grill-me\n</skills_catalog_update>",
+            text: "<available_skills_update>\nAll previously mounted skills were removed.\n</available_skills_update>",
             metadata: {
               [RUNTIME_CONTEXT_METADATA_KEY]: {
                 version: 1,
@@ -365,11 +368,12 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
         modelID: "gpt-6.2",
         system0,
         tools,
-        projectMemoryRange: { start: memoryStart, length: memorySection.length },
+        projectMemoryRange,
       },
       skillBaseline: {
+        toolID: "skill",
         stableSection: skillSection,
-        mountedCount: 3,
+        baselineEntries,
       },
       modelLimits: {
         contextLimitTokens: 400_000,
@@ -446,8 +450,8 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
       comp.assistantDetail.textTokens + comp.assistantDetail.reasoningTokens,
     )
 
-    // Skill accounting: 3 mounted, 1 loaded ("work-artifacts", 2 calls, 1 supporting file).
-    expect(comp.skillDetail.mountedSkills).toBe(3)
+    // An empty replacement supersedes the frozen catalog. Earlier loads still occupy context.
+    expect(comp.skillDetail.mountedSkills).toBe(0)
     expect(comp.skillDetail.loadedSkillsCount).toBe(1)
     expect(comp.skillDetail.catalogTokens).toBeGreaterThan(0)
     expect(comp.skillDetail.schemaTokens).toBeGreaterThan(0)
@@ -780,6 +784,9 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
               { name: "work-artifacts", description: "Office creation skill" },
               { name: "grill-me", description: "Design alignment interview skill" },
             ],
+          })
+          SessionRuntimeContext.commitSkillSurfaceBaseline(db, {
+            sessionID: parent.id, agent: "work", toolID: "skill", stableSection: undefined, baselineEntries: [],
           })
         })
 

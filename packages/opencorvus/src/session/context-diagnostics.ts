@@ -30,7 +30,6 @@ import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionHandoff } from "./compaction-handoff"
 import { ContextBudget } from "./context-budget"
 import { Session } from "./index"
-import { SessionEventLog } from "./event-log"
 import { Message } from "./message"
 import { rawToolResultOutput } from "./tool-result-normalization"
 import { RequestBudget } from "./request-budget"
@@ -234,11 +233,8 @@ export interface ContextCompositionAnalysisInput {
   readonly activeMessages?: readonly Message.WithParts[]
   /** Persisted Byte-0 system + wire-tool prefix snapshot when available. */
   readonly activePrefix?: SystemPrompt.ActivePrefixSnapshot
-  /** Exact persisted skill catalog baseline section and mounted count when available. */
-  readonly skillBaseline?: {
-    readonly stableSection?: string
-    readonly mountedCount: number
-  }
+  /** First admitted catalog for the active assistant and loader in this window. */
+  readonly skillBaseline?: SessionRuntimeContext.PersistedSkillSurfaceBaseline & { toolID: string }
   /** Authoritative model capacity limits when resolved from the provider catalog + effective config. */
   readonly modelLimits?: {
     readonly contextLimitTokens: number | null
@@ -377,45 +373,6 @@ interface TextInterval {
   readonly end: number
 }
 
-function locateSkillSectionInSystem0(
-  system0: string,
-  stableSection?: string,
-): { interval?: TextInterval; inferredMountedCount: number } {
-  if (!system0) return { inferredMountedCount: 0 }
-
-  let interval: TextInterval | undefined
-  if (stableSection) {
-    const idx = system0.indexOf(stableSection)
-    if (idx >= 0) {
-      interval = { start: idx, end: idx + stableSection.length }
-    }
-  }
-  if (!interval) {
-    const openTag = "<available_skills>"
-    const closeTag = "</available_skills>"
-    const openIdx = system0.indexOf(openTag)
-    const closeIdx = openIdx >= 0 ? system0.indexOf(closeTag, openIdx + openTag.length) : -1
-    if (openIdx >= 0 && closeIdx >= 0) {
-      const before = system0.slice(0, openIdx)
-      const missionHeading = before.lastIndexOf("## Mission Skill Policy")
-      const skillHeading = before.lastIndexOf("## Skill Policy")
-      const headingIdx = Math.max(missionHeading, skillHeading)
-      const start = headingIdx >= 0 && openIdx - headingIdx <= 1_600 ? headingIdx : openIdx
-      interval = { start, end: closeIdx + closeTag.length }
-    }
-  }
-
-  if (!interval) return { inferredMountedCount: 0 }
-  const slice = system0.slice(interval.start, interval.end)
-  const tagMatch = /<available_skills>([\s\S]*?)<\/available_skills>/.exec(slice)
-  if (!tagMatch) return { interval, inferredMountedCount: 0 }
-  const rows = tagMatch[1]!
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.startsWith("- ") && !line.startsWith("- none:"))
-  return { interval, inferredMountedCount: rows.length }
-}
-
 function partitionSystem0Slices(input: {
   system0: string
   skillStableSection?: string
@@ -424,16 +381,14 @@ function partitionSystem0Slices(input: {
   coreText: string
   memoryText: string
   skillText: string
-  inferredMountedSkills: number
 } {
   const { system0 } = input
   if (!system0) {
-    return { coreText: "", memoryText: "", skillText: "", inferredMountedSkills: 0 }
+    return { coreText: "", memoryText: "", skillText: "" }
   }
-  const { interval: skillInterval, inferredMountedCount } = locateSkillSectionInSystem0(
-    system0,
-    input.skillStableSection,
-  )
+  const section = input.skillStableSection
+  const start = section ? system0.indexOf(section) : -1
+  const skillInterval = section && start >= 0 ? { start, end: start + section.length } : undefined
 
   let memoryInterval: TextInterval | undefined
   if (
@@ -485,7 +440,6 @@ function partitionSystem0Slices(input: {
     coreText: coreChunks.join(""),
     memoryText,
     skillText,
-    inferredMountedSkills: inferredMountedCount,
   }
 }
 
@@ -734,7 +688,6 @@ function buildContextComposition(input: {
   // 1. Prefix attribution (System0 + Wire Tools) — always pre-anchor when an anchor exists.
   const activePrefix = options?.activePrefix
   const hasActivePrefix = Boolean(activePrefix)
-  let inferredMountedSkills = 0
   let exposedRegularToolCount = 0
 
   if (activePrefix) {
@@ -743,7 +696,6 @@ function buildContextComposition(input: {
       skillStableSection: options?.skillBaseline?.stableSection,
       memoryRange: activePrefix.projectMemoryRange,
     })
-    inferredMountedSkills = slices.inferredMountedSkills
     const coreMeasure = textWeightAndChars(slices.coreText)
     const memMeasure = textWeightAndChars(slices.memoryText)
     const skillMeasure = textWeightAndChars(slices.skillText)
@@ -1145,11 +1097,9 @@ function buildContextComposition(input: {
 
   const pctOfTotal = (value: number) => (totalTokens > 0 ? round1((value / totalTokens) * 100) : 0)
 
-  const mountedSkills = Math.max(
-    options?.skillBaseline?.mountedCount ?? 0,
-    inferredMountedSkills,
-    skillEntries.length,
-  )
+  const mountedSkills = options?.skillBaseline
+    ? SessionRuntimeContext.visibleContext(activeMessages, options.skillBaseline).skills.length
+    : 0
 
   const skillsBreakdown: LoadedSkillContextBreakdown[] = skillEntries
     .map(([name, entry]) => {
@@ -1511,28 +1461,6 @@ interface ChildSessionUsageSummary {
   agent: string
   hasIncompleteAssistant: boolean
   hasAssistantError: boolean
-}
-
-function loadSkillBaselineForSession(
-  sessionID: string,
-): { stableSection?: string; mountedCount: number } | undefined {
-  const events = SessionEventLog.listAfterLatestKind(sessionID, {
-    checkpointKind: "compaction_checkpoint",
-    kinds: ["session_control"],
-    controlKind: SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND,
-    newestFirst: true,
-    limit: 4,
-  })
-  for (const event of events) {
-    const parsed = SessionRuntimeContext.readBaseline(event)
-    if (parsed?.kind === SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND) {
-      return {
-        stableSection: parsed.stable,
-        mountedCount: parsed.names?.length ?? 0,
-      }
-    }
-  }
-  return undefined
 }
 
 function batchSummarizeChildSessionUsage(
@@ -1952,7 +1880,9 @@ export async function inspect(sessionID: string): Promise<SessionContextDiagnost
 
   const session = await Session.get(sessionID).catch(() => undefined)
   const activePrefix = SystemPrompt.activePrefix(sessionID)
-  const skillBaseline = loadSkillBaselineForSession(sessionID)
+  const agent = activeMessages.findLast(({ info }) => info.role === "assistant" && !info.summary)?.info.agent
+  const toolID = agent === "mission" ? "mission_skill" : "skill"
+  const baseline = agent && SessionRuntimeContext.loadSkillSurfaceBaseline(sessionID, agent, toolID)
   const { seeds: subagents, toolTargets: subagentToolTargets } = session
     ? resolveSubagentsForSession(session, activeMessages)
     : { seeds: [], toolTargets: new Map<string, readonly string[]>() }
@@ -1968,7 +1898,7 @@ export async function inspect(sessionID: string): Promise<SessionContextDiagnost
   return analyzeMessages(sessionID, allMessages, {
     activeMessages,
     activePrefix,
-    skillBaseline,
+    skillBaseline: baseline ? { ...baseline, toolID } : undefined,
     modelLimits,
     sessionIsDelegatedChild,
     subagents,
