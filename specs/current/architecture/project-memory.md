@@ -686,8 +686,12 @@ An automatically injected section with an available Memory Tool is frozen
 within the current compaction window, including across process handoff.
 Its exact position in the admitted prefix is recorded by the
 [Provider](06-provider.md). The Session, Project, checkpoint sequence and
-injection budget must match. The current tool surface and memory policy
-determine eligibility before reuse. An initially empty section remains
+project injection budget must match. The same window also requires the
+current global memory setting and its effective injection budget. Disabling
+global memory or changing its budget requires fresh assembly. Older windows
+without this information retain their history and cannot establish a match.
+The current tool surface and memory policy determine eligibility before reuse.
+An initially empty section remains
 empty for that window. The current record is available through the Memory
 Tool and the update mechanism above. Compaction begins a new window.
 

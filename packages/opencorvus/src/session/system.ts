@@ -83,10 +83,13 @@ export namespace SystemPrompt {
     return { version: 1, key: source.key, start, length: text.length }
   }
 
-  export function projectMemoryWindow(input: { sessionID: string; projectID: string; tokenBudget?: number }) {
-    const { sessionID, projectID, tokenBudget } = input
+  export function projectMemoryWindow(input: { sessionID: string; projectID: string; config: Config.Info }) {
+    const { sessionID, projectID, config } = input
     const checkpoint = SessionEventLog.latestSeq(sessionID, "compaction_checkpoint")
-    const key = JSON.stringify([sessionID, projectID, checkpoint, tokenBudget ?? null])
+    const key = JSON.stringify([
+      sessionID, projectID, checkpoint, config.experimental?.memory?.token_budget ?? null,
+      MemoryInjection.globalInjectionBudget(config),
+    ])
     return {
       key,
       read() {

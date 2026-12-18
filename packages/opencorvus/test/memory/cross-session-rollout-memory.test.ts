@@ -26,6 +26,7 @@ import type { Provider as ProviderType } from "../../src/provider/provider"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
 import { SessionLoop } from "../../src/session/loop"
+import { SystemPrompt } from "../../src/session/system"
 import { MessageTable } from "../../src/session/session.sql"
 import { SessionInboxRunner } from "../../src/session/inbox-runner"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
@@ -1245,6 +1246,44 @@ describe("Codex V2 progressive cross-session memory", () => {
       },
     })
   })
+
+  test("global memory policy changes apply to both the hot and reopened admitted prefix", async () => {
+    await using project = await memoryProject()
+    const model = { providerID: "global-window", modelID: "session-prompt-owner-model" }
+    const markdown = "## User Preferences\n" + Array.from({ length: 18 }, (_, i) =>
+      `- For review ${i + 1}, list open questions before implementation notes.`).join("\n")
+    const provider = startControlledStreamingProvider({ memoryReply: () =>
+      JSON.stringify({ baseRevision: 0, disposition: "organized", markdown }) })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Memory policy change" })
+        GlobalUserMemory.addNote({ content: "List open questions first.", sourceSessionID: sessionID })
+        expect(await GlobalUserMemory.organize({ sessionID })).toMatchObject({ revision: 1 })
+        const read = (enabled: boolean, limit = 1500) => SessionLoop.TestHooks.projectMemoryContext({
+          projectID: Instance.project.id, sessionID, memoryToolAvailable: true,
+          config: Config.Info.parse({ experimental: { memory: { global_enabled: enabled, global_token_limit: limit } } }),
+        })
+        const initial = await read(true)
+        expect(initial.text).toContain(markdown)
+        SystemPrompt.recordActivePrefix(sessionID, { ...model, system0: initial.text, tools: {} }, initial.source)
+        const inspect = async () => [
+          (await read(false)).text,
+          (await read(true, 100)).text,
+          (await read(true)).text,
+        ]
+        const hot = await inspect()
+        await Database.awaitEffectIdle(30_000)
+        MemoryInjection.clearSession(sessionID)
+        Database.close()
+        const reopened = await inspect()
+        const expected = ["", expect.stringContaining("global budget 100"), initial.text]
+        expect([hot, reopened]).toEqual([expected, expected])
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test("shares Global USER_MEMORY.MD across projects while keeping Project MEMORY.MD and rollouts strictly project-isolated", async () => {
     await using projectA = await memoryProject("dual-scope-project-a")

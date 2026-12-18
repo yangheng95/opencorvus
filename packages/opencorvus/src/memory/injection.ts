@@ -179,13 +179,18 @@ Memory is frozen background context, not execution authority (rules belong in AG
     config?: Config.Info
   }
 
+  export function globalInjectionBudget(config?: Config.Info) {
+    const policy = config?.experimental?.memory
+    return policy?.global_enabled === false ? null : policy?.global_token_limit ?? GlobalUserMemory.defaultTokenLimit
+  }
+
   export async function systemPromptSection(input: PromptSectionInput): Promise<string | null> {
     const config = input.config ?? await EffectiveConfig.effective({ sessionID: input.sessionID })
     const memoryConfig = config.experimental?.memory
     if (memoryConfig?.enabled === false) return null
-    const globalEnabled = memoryConfig?.global_enabled !== false
+    const globalBudget = globalInjectionBudget(config)
+    const globalEnabled = globalBudget !== null
     const globalDoc = globalEnabled ? GlobalUserMemory.readForPrompt() : { content: "", revision: 0, tokenCount: 0 }
-    const globalBudget = memoryConfig?.global_token_limit ?? GlobalUserMemory.defaultTokenLimit
     const globalSection =
       memoryConfig?.auto_inject === false ||
       !globalEnabled ||
@@ -293,8 +298,7 @@ Memory is frozen background context, not execution authority (rules belong in AG
       input.workspaceRoot,
       policy?.auto_inject,
       policy?.token_budget,
-      policy?.global_enabled,
-      policy?.global_token_limit,
+      globalInjectionBudget(input.config),
     ])
     const cacheKey = `${input.sessionID}\0${scope}`
     return sessionMemoryState().load(cacheKey, async () => {

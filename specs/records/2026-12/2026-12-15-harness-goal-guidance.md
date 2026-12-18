@@ -2459,3 +2459,12 @@
 
 - 回验。同一真实请求有主循环与目录两个读者，两者都撤回，旧 get 仍把后者当成活跃读者。修前服务最终 response，下一次仅见原本的一次网络读取。修后目录读者按对象身份收到原撤回，用户调用收到 ExecutionCancellationError，服务 disconnect，下一轮确实重新读取并将新版规则发送给模型。load 与 get 共用取值和等待读者登记，现成值、无信号读者和原有清理沿用同一实现。
 - 监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm、round13-mdns-timeout-weburl-lru 筛选 `interrupting a cold instruction|withdrawing a read during|a failed instruction batch|parallel session prefixes|R7-1b|one image reader|the last reader joins|a pending cache read|image preparation stays shared|prepared images share active` 10 项 51 断言通过，含并发共享、容量、清除、重试以及图像缓存。三文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百五十轮 Recall 与方案，调整全局记忆设置后复用旧正文
+
+- 延续用户及 247 至 249 轮，未委托。复读 project-memory、06-provider 静态前缀与窗口索引、03-control、12 月 17 日跨会话记忆、预算与重开测试。全仓查 projectMemoryWindow、sessionPromptSection、systemPromptSection、project_memory_range、global_enabled、global_token_limit、recordActivePrefix、projectMemoryContext、配置解析及记忆工具可用条件。已存储的历史请求是原始事实，新的请求须受当前有效配置约束。
+- 当前窗口在记忆工具可用且允许自动注入时按会话、项目、检查点和项目额度选择。窗口内包含全局记忆，但启停与全局额度只在重新拼装或无窗口缓存中生效，内存命中和重开后索引命中都可能错误交付旧版。不能按正文修订自动刷新，未更改策略仍应稳定。普通、Task、Mission 与子会话共用本段。已有前缀的压缩用途需独立核对。
+- 用隔离全局记录、真实受控流式整理、系统前缀入库与重开，比对启用、低额度、禁用、恢复和同策略重用的明确结果。若复现，让窗口与直接拼装共用生效的全局注入额度，关闭时显式区分。只更新索引匹配条件，不改存储格式、历史事件或权限，不引入双读写。原有不能证明策略一致的范围按现有失配契约重算。更新当前记忆契约，保留并行 loop.ts 续租改动。
+
+- 回验。隔离库经真实受控流式整理生成 18 条全局偏好，记录首次允许注入的前缀，分别在内存中和关库重开后读。修前禁用和降至 100 两个条件均复用了全部偏好。修后此空项目在禁用时为空，低额度时提示 global budget 100，原额度 1500 时返回首次原文。全局设置与额度由同一函数计算。窗口键仍是原有字符串字段，历史载荷与版本未改写。并行续租改动由原任务 6332bf633 单独提交。
+- 监督器下 bun test --timeout 180000，memory/cross-session-rollout-memory、kv-cache-prefix-architecture、harness-round7-instruction-worktree-memory-llm 筛选 `global memory policy changes|shares Global USER_MEMORY|freezes project-memory inside|MemoryInjection.sessionPromptSection uses true` 4 项 303 断言通过。四文件类型、路由、文档、架构、租约和范围差异通过。下一轮独立核对直接复用系统前缀的压缩请求。
