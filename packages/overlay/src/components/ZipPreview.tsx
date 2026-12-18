@@ -22,8 +22,8 @@ export interface ZipPreviewSource {
 
 type AcceptedZip = { blob: Blob; directory: ZipDirectory; readingID: string }
 
-export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
-  const [open, setOpen] = createSignal(false)
+export function ZipPreview(props: { name: string; source: ZipPreviewSource; defaultOpen?: boolean }) {
+  const [open, setOpen] = createSignal(Boolean(props.defaultOpen))
   const [archive, setArchive] = createSignal<AcceptedZip>()
   const directory = () => archive()?.directory
   const [selected, setSelected] = createSignal<{ archive: AcceptedZip; member: ZipMember; trigger: HTMLButtonElement; source: ZipPreviewSource }>()
@@ -43,10 +43,12 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource }) {
   const retire = () => { controller?.abort(); controller = undefined; setLoading(false); setMemberOpen(false); setSelected(undefined); setArchive(undefined) }
   createEffect(() => {
     props.source
+    const startOpen = Boolean(props.defaultOpen)
     retire()
     setFailure(undefined)
-    setOpen(false)
+    setOpen(startOpen)
     setQuery("")
+    if (startOpen) void read()
   })
   onCleanup(retire)
   const bytes = (value: number) => new Intl.NumberFormat(localeTag(), { style: "unit", unit: "byte", unitDisplay: "long" }).format(value)

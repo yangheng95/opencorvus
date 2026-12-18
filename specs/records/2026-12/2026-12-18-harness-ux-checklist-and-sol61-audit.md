@@ -136,8 +136,51 @@
 
 ---
 
-## 三、验证命令汇总
+## 三、第二轮深度日常使用模拟与新增缺陷修复（Phase 2）
+
+在首轮 36 项 Checklist 通过后，围绕真实用户的日常高频交互继续设计并执行了 15 条深度使用路径（脏编辑器未保存离开拦截 + 磁盘外部变更比对、Explorer 定位与搜索、侧边对话与 `Quote in main conversation` 回填、实时流式 Queue/Steer 排队收敛、重命名/置顶/归档/恢复、持续目标弹窗、Mission 看板 List/Board 切换与表单校验、定时任务创建表单、`diagram@1` 全屏展开与原始大小切换、图片灯箱、设置搜索/缩放/Usage CSV 导出/Providers 筛选/Release Notes、1024×720 窄屏与分割条拖拽、标题栏菜单与日志查看器、多格式已存储附件 HTML/JSON/SVG/ZIP/WAV/PNG 连续预览与 ZIP 成员阅读、以及暗色 + 简体中文窄屏全流程），通过逐张人工核查截图额外定位并根因修复了 **7 项真实 UI/UX 缺陷**：
+
+### 缺陷 #3（交互阻断）：`TitlebarMenubar` 关闭菜单后首次点击被吞且被动 hover 误弹菜单
+- **现象**：用户打开 `File` 菜单后按 `Escape` 关闭，或打开 `View` 菜单点击 `Switch to Chinese` 关闭后，① 鼠标经过 `Edit` 会被动误弹 `Edit` 菜单；② 首次单击 `View` / `视图` 触发器只获焦而不展开菜单，必须点两次才能打开。
+- **根因**：查阅 `@kobalte/core@0.13.11` 源码（`menu-content-base.tsx:228-236`、`menu-item-base.tsx:149-153`）证实，Kobalte 在 `Escape` 关闭或 `MenuItem` `closeOnSelect` 触发时仅调用 `menuContext.close(true)`，不会调用 `menubarContext.closeMenu()`，导致受控信号 `openMenu()` 一直停留在旧菜单 ID；同时触发器绑定了 `onFocus={markPointerDrift}` 与 `onMouseOver={markPointerDrift}` 却未在显式指针/键盘激活时清除漂移标志，导致点击触发器时同步 `focus`/`mouseover` 把点击本身误判为指针漂移而吞掉。
+- **修复**：在 `packages/overlay/src/components/titlebar/TitlebarMenubar.tsx` 中：① 为 `<Menubar.Menu>` 增加 `onOpenChange` 微任务同步（在菜单关闭且 `openMenu() === menu.id` 时调用 `closeMenu()`，同时保护 `ArrowLeft`/`ArrowRight` 同步切换）；② 在 `switchLanguage()` 的 `finally` 中调用 `closeMenu()`；③ 增加 `markExplicitActivation()` 绑定到 `onPointerDown`（左键）、`onClick` 及键盘展开键（`Enter`/`Space`/`ArrowDown`/`ArrowUp`），避免显式点击被自身漂移标志吞掉，同时在组件卸载时清理定时器。
+- **复验**：`V2-view-menu-light.png` 与 `V7-view-menu-dark-zh.png` 实测确认：`File -> Escape` 后被动 hover `Edit` 保持关闭（`editOpenedOnHover: false`），首次单击 `View` 及切换语言后首次单击 `视图` 均立即展开菜单。
+
+### 缺陷 #4（快捷键文案与 Web 无效菜单项）：`File -> Settings...` 显示 `Ctrl+Comma`，且 Web `/ui/` 暴露无效 `Exit`
+- **现象**：在 Windows/Linux/Web 宿主下，`File` 菜单的 `Settings...` 快捷键显示为英文单词 `Ctrl+Comma`（而 macOS 为 `⌘,`、命令面板为 `Ctrl+,`）；同时 `File -> Exit (Ctrl+Q)` 在 Web `/ui/` 下无条件展示，点击后因 `quitOverlay()` 检查 `nativeCommands["window.quit"]` 为 `false` 而静默无反应。
+- **修复**：在 `packages/overlay/src/components/titlebar/TitlebarMenubar.tsx` 将 `settings.display` 改为 `"Ctrl+,"`；用 `<Show when={nativeCommands["window.quit"]}>` 控制 `Exit` 分割线与菜单项，并在全局键盘监听中对 `!nativeCommands["window.quit"]` 放行 `Ctrl+Q`。
+- **复验**：`V1-file-menu-web.png` 确认 Web `/ui/` 的 `File` 菜单展示 `Ctrl+,` 且不再出现无效 `Exit` 项与多余分割线。
+
+### 缺陷 #5（亮/暗主题视觉对比度）：`View` 菜单主题色块几乎隐形且文字发灰
+- **现象**：亮色模式下 `View -> Light` 白色圆点边框仅 `rgba(0,0,0,0.12)` 几乎融于白色背景，暗色模式下 `View -> 深色` 黑色圆点同样几乎融于深色背景；且未选中的主题项继承 `.oc-menu-item` 的 `--text-soft`，与同一菜单内 `Zoom...` / `Reset layout` 的 `--text-strong` 视觉不统一，像禁用态。
+- **修复**：在 `packages/overlay/src/styles/surfaces/titlebar.css` 将 `.titlebar-theme-option-label` 统一为 `color: var(--text-strong)`，将 `.titlebar-theme-option-swatch` 边框提升为 `color-mix(in srgb, var(--text-strong) 34%, transparent)`。
+- **复验**：`V2-view-menu-light.png` 与 `V7-view-menu-dark-zh.png` 人工看图确认亮色与暗色模式下三个主题圆点与文字均清晰锐利。
+
+### 缺陷 #6（按钮层级与表格排版）：ZIP / 音频 / 视频内联操作条样式割裂、ZIP 表头折行、成员弹窗底部按钮错位
+- **现象**：① ZIP 与 WAV 附件下方 `Open on right` 为无边框 `ghost` 按钮，紧邻圆角药丸边框的 `Download`，视觉不统一；② ZIP 成员表右列固定 `width: 8em`，英文表头 `Uncompressed size` 被迫拆成两行且贴边左对齐；③ 点击 ZIP 成员打开阅读弹窗（`Read member 1: README.txt`）时，底部 `Download` 药丸因 `align-self: flex-start` 偏上且高度小于 `Close` 按钮。
+- **修复**：① 在 `packages/overlay/src/components/FilePart.tsx` 与 `packages/overlay/src/styles/surfaces/messages.css` 为内联 `Open on right` 按钮统一使用 `variant="outline"` 与 `.msg-attachment-open-right` 药丸几何样式并对齐 `.msg-text-attachment__actions`；② 将 `.zip-preview__members :is(th, td):last-child` 调整为 `width: 12em; text-align: end; white-space: nowrap;`；③ 在 `packages/overlay/src/styles/surfaces/composer.css` 对齐 `.attachment-preview-dialog__frame > .dialog-actions .msg-file-download` 高度与垂直居中。
+- **复验**：`V3-stored-attachments-actions.png`（表头单行高度 `27px` 右对齐，操作药丸一致）与 `V4-zip-member-dialog-footer.png`（`Download` 与 `Close` 均为 `30px` 高、`top: 550` 像素对齐）人工看图确认全部达标。
+
+### 缺陷 #7（空白画布闪屏）：`DiagramArtifact` 在 Mermaid 异步渲染期间（含立即点击全屏展开）呈现纯白空白画布
+- **现象**：打开含 `diagram@1` 的会话或在 Mermaid 尚未渲染完成前立即点击 `Expand` 时，画布区域呈现大片纯白无反馈（`D4-diagram-expanded-fullscreen.png`）。
+- **修复**：在 `packages/overlay/src/components/interactive-artifact/DiagramArtifact.tsx` 将滚动视口 `viewport` 与 SVG 挂载容器 `canvas`（`display: contents`）分离，并在 `!renderedSVG()` 时渲染无障碍状态提示 `<div class="msg-artifact-diagram__loading" role="status">{t("common.loading")}</div>`（避免 `innerHTML` 与 Solid 节点冲突，同时保持内联与 `:popover-open` 全屏 SVG 布局完全一致）。
+- **复验**：`V5-diagram-expanded.png` 确认内联与全屏展开（`1086×698`）及 `Original size` / `Fit to view` 切换全部清晰正常。
+
+### 缺陷 #8（次级交互减负）：`ZipPreview` 支持 `defaultOpen`（主阅读面板免二次点击展开）
+- **修复**：在 `packages/overlay/src/components/ZipPreview.tsx` 增加可选 `defaultOpen?: boolean` 属性并在 `ConversationArtifactInspector.tsx` 中传入 `defaultOpen`，使作为主预览面板打开 ZIP 时直接加载并展示成员目录；内联对话气泡保持默认折叠。（`FileEditorPane.tsx` 当前由并行工作流改动，待其合入后再同步透传 `defaultOpen`。）
+
+### 缺陷 #9（窄屏滚动边距）：`1024×720` 窄屏下 `MissionCreateDialog` 滚动区底行紧贴分割线裁切
+- **修复**：在 `packages/overlay/src/styles/surfaces/mission-board.css` 将 `.mission-create-form` 底部内边距调整为 `var(--ui-gap-md)`，避免底行文字紧贴底部操作栏分割线。
+- **复验**：`V8-mission-create-dark-zh-1024x720.png` 确认暗色 + 简体中文 `1024×720` 下无水平溢出且弹窗滚动区整洁。
+
+### Phase 2 附记（已观测但属本轮之外的并行/后端事项）
+- **Windows 高负载下并发取消 `GET /vcs` 偶发 HTTP 500**：隔离服务日志记录到一次 `ProcessExecutionError (stage: settlement)`，发生在会话快速切换取消进行中的 `git` 子进程清理阶段（位于 `packages/util/src/process.ts`）；正常完成请求返回 `200 OK`。已记录供后续进程清理专项跟进。
+
+---
+
+## 四、验证命令汇总
 
 1. 预检与模型投影：`/global/providers/discovery/activate`（`cli:codex:oauth` `200 OK`）-> `/provider`（`openaiConnected: true`, `sol61Projected: true`, `sol61Name: "GPT-6.1 Sol"`）-> `/session/:id/message`（`providerID: "openai", modelID: "gpt-6.1-sol", replyPreview: "SOL61_OK"`）。
-2. 全量可见 GUI + 真实 `openai/gpt-6.1-sol` 实测复验（`en-US` + `zh-CN`）：19 项复合实测（覆盖全部 36 项 Checklist 条目）**19/19 通过**，`consoleErrorCount: 0`、`pageErrorCount: 0`、`httpErrorCount: 0`，逐张人工复核全部截图。
-3. 静态与单元测试：`check:i18n`（4233 keys）、`check:css-tokens`、`check:architecture-index`、`overlay typecheck`、`overlay build`（含 `check:renderer-surface`）及后端/前端核心单元测试（60/60）全部通过。
+2. 首轮全量可见 GUI + 真实 `openai/gpt-6.1-sol` 实测复验（`en-US` + `zh-CN`）：19 项复合实测（覆盖全部 36 项 Checklist 条目）**19/19 通过**，`consoleErrorCount: 0`、`pageErrorCount: 0`、`httpErrorCount: 0`。
+3. 第二轮深度日常使用模拟与修复后复验（可见 Chromium GUI + 真实 `openai/gpt-6.1-sol`）：覆盖 `V1`–`V8`（含 `File` 菜单 `Ctrl+,`/隐藏 Web `Exit`、`View` 菜单防漂移与首次点击即开、亮/暗主题色块与文字对比度、附件操作药丸、ZIP 单行右对齐表头与弹窗页脚 30px 对齐、Diagram 全屏展开、Sol 6.1 实时流式 Queue/Steer 排队收敛及暗色 + 中文 `1024×720` 窄屏），**6/6 通过**，`consoleErrorCount: 0`、`pageErrorCount: 0`、`httpErrorCount: 0`，全部截图人工复核通过。
+4. 静态与单元测试：`check:i18n`（4310 keys）、`check:css-tokens`（12897 references）、`check:architecture-index`、`overlay typecheck`、`overlay build`（含 `check:renderer-surface`）及核心单元测试（`blob-cache`、`file-download-authority`、`right-dock-artifact`、`zip-archive` 等 44/44）全部通过。

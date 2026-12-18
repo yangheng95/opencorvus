@@ -207,6 +207,17 @@
 
 .attachment-preview-dialog__frame > .dialog-actions {
   flex-shrink: 0;
+  align-items: center;
+}
+
+.attachment-preview-dialog__frame > .dialog-actions .msg-file-download {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--oc-density-button-height);
+  padding: 0 var(--ui-gap-md);
+  border-radius: var(--oc-radius-soft);
+  font-size: var(--ui-font-body);
 }
 
 .attachment-preview-dialog__body {

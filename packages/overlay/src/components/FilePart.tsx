@@ -226,7 +226,7 @@ export function FilePart(props: {
           <ZipPreview name={label()} source={source()} />
           <div class="msg-attachment-inline-actions">
             <Show when={isStoredAttachmentUrl(url())}>
-              <Button type="button" variant="ghost" size="sm" tone="neutral"
+              <Button class="msg-attachment-open-right" type="button" variant="outline" size="sm" tone="neutral"
                 aria-label={t("file_editor.open_document", { name: label() })}
                 onClick={(event) => openAttachmentPreview({
                   url: url(), label: label(), downloadFilename: props.part.filename, trigger: event.currentTarget,
@@ -453,7 +453,7 @@ function TextAttachment(props: { url: string; name: string; displayLabel?: strin
           <ResourceTextPreview read={textRead} filename={props.name} label={props.displayLabel ?? props.name} />
           <div class="msg-text-attachment__actions">
             <Show when={isStoredAttachmentUrl(props.url)}>
-              <Button type="button" variant="ghost" size="sm" tone="neutral"
+              <Button class="msg-attachment-open-right" type="button" variant="outline" size="sm" tone="neutral"
                 aria-label={t("file_editor.open_document", { name: props.displayLabel ?? props.name })}
                 onClick={(event) => openAttachmentPreview({
                   url: props.url, label: props.displayLabel ?? props.name, downloadFilename: props.name, trigger: event.currentTarget,
@@ -578,7 +578,7 @@ function AuthedVideo(props: { url: string; name: string; displayLabel?: string; 
             </MediaPlayer>
             <div class="msg-attachment-inline-actions">
               <Show when={isStoredAttachmentUrl(props.url)}>
-                <Button type="button" variant="ghost" size="sm" tone="neutral"
+                <Button class="msg-attachment-open-right" type="button" variant="outline" size="sm" tone="neutral"
                   aria-label={t("file_editor.open_document", { name: props.displayLabel ?? props.name })}
                   onClick={(event) => openAttachmentPreview({
                     url: props.url, label: props.displayLabel ?? props.name, downloadFilename: props.name, trigger: event.currentTarget,
@@ -647,7 +647,7 @@ function AuthedAudio(props: { url: string; name: string; displayLabel?: string; 
             </MediaPlayer>
             <div class="msg-attachment-inline-actions">
               <Show when={isStoredAttachmentUrl(props.url)}>
-                <Button type="button" variant="ghost" size="sm" tone="neutral"
+                <Button class="msg-attachment-open-right" type="button" variant="outline" size="sm" tone="neutral"
                   aria-label={t("file_editor.open_document", { name: props.displayLabel ?? props.name })}
                   onClick={(event) => openAttachmentPreview({
                     url: props.url, label: props.displayLabel ?? props.name, downloadFilename: props.name, trigger: event.currentTarget,

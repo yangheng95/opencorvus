@@ -1295,7 +1295,9 @@
 }
 
 .zip-preview__members :is(th, td):last-child {
-  width: 8em;
+  width: 12em;
+  text-align: end;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1455,6 +1457,9 @@
 
 .msg-text-attachment__actions {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
 }
 
@@ -2855,6 +2860,20 @@ button.msg-source-chip .msg-source-chip__filename {
   align-items: center;
   justify-items: start;
   background: var(--surface);
+}
+
+.msg-artifact-diagram__canvas {
+  display: contents;
+}
+
+.msg-artifact-diagram__loading {
+  justify-self: center;
+  align-self: center;
+  min-height: calc(180px * var(--ui-scale));
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: var(--ui-font-body);
 }
 
 .msg-artifact-diagram svg {
@@ -4582,4 +4601,19 @@ body > canvas.hiddenCanvasElement {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--ui-gap-xs);
+}
+
+.msg-attachment-open-right.oc-button {
+  min-height: 0;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-normal);
+}
+
+.msg-attachment-inline-actions .msg-file-download,
+.msg-text-attachment__actions .msg-file-download {
+  align-self: center;
+  line-height: var(--ui-line-height-normal);
 }

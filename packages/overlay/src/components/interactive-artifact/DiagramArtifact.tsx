@@ -16,7 +16,8 @@ import { artifactDiagramPosition, setArtifactDiagramPosition } from "../../store
 type DiagramPayload = Extract<InteractiveArtifactPayload, { renderer: "diagram@1" }>
 
 export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: string }) {
-  let host: HTMLDivElement | undefined
+  let viewport: HTMLDivElement | undefined
+  let canvas: HTMLDivElement | undefined
   let stopThemeObserver: (() => void) | undefined
   let renderGeneration = 0
   let viewportFrame: number | undefined
@@ -32,13 +33,13 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
   }
 
   const restoreViewport = () => {
-    if (!position || !host || !renderedSVG()) return
+    if (!position || !viewport || !renderedSVG()) return
     if (viewportFrame !== undefined) cancelAnimationFrame(viewportFrame)
-    const target = host
+    const target = viewport
     const generation = renderGeneration
     viewportFrame = requestAnimationFrame(() => {
       viewportFrame = undefined
-      if (!position || target !== host || !target.isConnected || generation !== renderGeneration) return
+      if (!position || target !== viewport || !target.isConnected || generation !== renderGeneration) return
       if (target.clientWidth <= 0 || target.clientHeight <= 0) return
       target.scrollTo({ left: position.left, top: position.top })
       position = undefined
@@ -53,12 +54,12 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
     viewportFrame = undefined
     const natural = !naturalSize()
     setNaturalSize(natural)
-    if (!natural || !host) return
-    const target = host
+    if (!natural || !viewport) return
+    const target = viewport
     const generation = renderGeneration
     viewportFrame = requestAnimationFrame(() => {
       viewportFrame = undefined
-      if (target !== host || !target.isConnected || generation !== renderGeneration || !naturalSize()) return
+      if (target !== viewport || !target.isConnected || generation !== renderGeneration || !naturalSize()) return
       target.scrollTo({ left: Math.max(0, (target.scrollWidth - target.clientWidth) / 2), top: 0 })
     })
   }
@@ -74,7 +75,7 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
     exported.style.removeProperty("max-width")
     const background = getComputedStyle(svg).backgroundColor
     const color = background === "rgba(0, 0, 0, 0)"
-      ? getComputedStyle(host!).backgroundColor
+      ? getComputedStyle(viewport!).backgroundColor
       : background
     const box = svg.viewBox.baseVal
     const backdrop = document.createElementNS(svg.namespaceURI, "rect")
@@ -94,7 +95,7 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
   }
 
   const render = () => {
-    if (!host) return
+    if (!viewport || !canvas) return
     const generation = ++renderGeneration
     setError("")
     const dark = appliedColorScheme() === "dark"
@@ -105,17 +106,17 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
       maxTextSize: INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH,
       htmlLabels: false,
       theme: dark ? "dark" : "neutral",
-      fontFamily: artifactVisualTheme(host).font,
+      fontFamily: artifactVisualTheme(viewport).font,
       flowchart: { useMaxWidth: true },
     })
     const id = `artifact-diagram-${randomUUID().replaceAll("-", "")}`
     void mermaid
       .render(id, props.payload.source)
       .then(({ svg, bindFunctions }) => {
-        if (!host || generation !== renderGeneration) return
-        host.innerHTML = svg
-        bindFunctions?.(host)
-        setRenderedSVG(host.querySelector("svg") ?? undefined)
+        if (!canvas || generation !== renderGeneration) return
+        canvas.innerHTML = svg
+        bindFunctions?.(canvas)
+        setRenderedSVG(canvas.querySelector("svg") ?? undefined)
         restoreViewport()
       })
       .catch((reason: unknown) => {
@@ -126,17 +127,17 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
   }
 
   onMount(() => {
-    if (position && host) {
+    if (position && viewport) {
       restoreObserver = new ResizeObserver(restoreViewport)
-      restoreObserver.observe(host)
+      restoreObserver.observe(viewport)
     }
     stopThemeObserver = observeAppliedTheme(render)
   })
 
   onCleanup(() => {
-    if (host && renderedSVG()) {
+    if (viewport && renderedSVG()) {
       setArtifactDiagramPosition(owner.id, position ?? {
-        naturalSize: naturalSize(), left: host.scrollLeft, top: host.scrollTop,
+        naturalSize: naturalSize(), left: viewport.scrollLeft, top: viewport.scrollTop,
       }, owner.authority)
     }
     renderGeneration += 1
@@ -176,9 +177,19 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
             "--diagram-natural-height": dimensions() ? `${dimensions()!.height}px` : undefined,
           }}
           ref={(element) => {
-            host = element
+            viewport = element
           }}
-        />
+        >
+          <Show when={!renderedSVG()}>
+            <div class="msg-artifact-diagram__loading" role="status">{t("common.loading")}</div>
+          </Show>
+          <div
+            class="msg-artifact-diagram__canvas"
+            ref={(element) => {
+              canvas = element
+            }}
+          />
+        </div>
       </Show>
     </ArtifactFrame>
   )

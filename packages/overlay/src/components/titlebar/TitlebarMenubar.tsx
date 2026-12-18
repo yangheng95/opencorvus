@@ -52,7 +52,7 @@ const FILE_SHORTCUTS: Record<FileShortcutID, FileShortcutDefinition> = {
   "quick-chat": { key: "n", ctrl: true, alt: true, shift: false, display: "Alt+Ctrl+N", aria: "Alt+Control+N" },
   "open-folder": { key: "o", ctrl: true, alt: false, shift: false, display: "Ctrl+O", aria: "Control+O" },
   close: { key: "w", ctrl: true, alt: false, shift: false, display: "Ctrl+W", aria: "Control+W" },
-  settings: { key: ",", ctrl: true, alt: false, shift: false, display: "Ctrl+Comma", aria: "Control+," },
+  settings: { key: ",", ctrl: true, alt: false, shift: false, display: "Ctrl+,", aria: "Control+," },
   exit: { key: "q", ctrl: true, alt: false, shift: false, display: "Ctrl+Q", aria: "Control+Q" },
 }
 
@@ -179,6 +179,11 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   const [zoomOpen, setZoomOpen] = createSignal(false)
   let rootRef: HTMLDivElement | undefined
   let pointerDriftInProgress = false
+  let explicitActivationInProgress = false
+  let explicitActivationTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => {
+    if (explicitActivationTimer !== undefined) clearTimeout(explicitActivationTimer)
+  })
   let altPressedOnly = false
   const hostTransport = getHostTransport()
   const hostCapabilities = hostTransport.capabilities
@@ -188,7 +193,11 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
 
   async function switchLanguage(): Promise<void> {
     const target = nextLocale()
-    if (target) await applyLocalePreference(target.value)
+    try {
+      if (target) await applyLocalePreference(target.value)
+    } finally {
+      closeMenu()
+    }
   }
 
   function shortcut(id: FileShortcutID): { display: string; aria: string } {
@@ -214,8 +223,20 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   // Kobalte moves the menubar to whichever trigger the pointer or the focus lands on as soon as the
   // menubar carries a value, and this menubar stays controlled with `null` — never `undefined` — while
   // closed, so that guard can never turn the drift off on its own. Mark the drift so a closed menubar
-  // ignores it: pointing at the titlebar never opens a menu, only an explicit activation does.
+  // ignores passive hover/focus, while explicit pointer/keyboard activation clears any in-flight drift
+  // flag so the first click on a trigger is never swallowed by its own preceding hover or focus event.
+  function markExplicitActivation(): void {
+    pointerDriftInProgress = false
+    explicitActivationInProgress = true
+    if (explicitActivationTimer !== undefined) clearTimeout(explicitActivationTimer)
+    explicitActivationTimer = setTimeout(() => {
+      explicitActivationTimer = undefined
+      explicitActivationInProgress = false
+    }, 0)
+  }
+
   function markPointerDrift(): void {
+    if (explicitActivationInProgress) return
     pointerDriftInProgress = true
     queueMicrotask(() => {
       pointerDriftInProgress = false
@@ -451,6 +472,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
       }
       if (shortcutID) {
         if (shortcutID === "open-folder" && !nativeCommands["workspace.pickDir"]) return
+        if (shortcutID === "exit" && !nativeCommands["window.quit"]) return
         event.preventDefault()
         altPressedOnly = false
         if (shortcutID === "close" && !settingsStore.directory) return
@@ -520,7 +542,24 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
     >
       <For each={menus()}>
         {(menu) => (
-          <Menubar.Menu value={menu.id} placement="bottom-start" gutter={7} fitViewport slide={false} flip={false}>
+          <Menubar.Menu
+            value={menu.id}
+            placement="bottom-start"
+            gutter={7}
+            fitViewport
+            slide={false}
+            flip={false}
+            onOpenChange={(isOpen) => {
+              if (isOpen) return
+              // Kobalte closes a Menubar.Menu on Escape or item selection without calling
+              // Menubar.closeMenu(), leaving controlled `openMenu()` stale. Defer to a
+              // microtask so synchronous ArrowLeft/ArrowRight menu handoffs update
+              // `openMenu()` first and are never clobbered.
+              queueMicrotask(() => {
+                if (openMenu() === menu.id) closeMenu()
+              })
+            }}
+          >
             <div class="titlebar-menubar-slot">
               <Menubar.Trigger
                 as={Button}
@@ -534,6 +573,15 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                 data-access-key={menu.accessKey}
                 aria-label={menu.label}
                 aria-keyshortcuts={`Alt+${menu.accessKey.toUpperCase()}`}
+                onPointerDown={(event) => {
+                  if (event.button === 0) markExplicitActivation()
+                }}
+                onClick={markExplicitActivation}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    markExplicitActivation()
+                  }
+                }}
                 onMouseOver={markPointerDrift}
                 onFocus={markPointerDrift}
               >
@@ -606,15 +654,17 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                   >
                     {t("titlebar.file.settings")}
                   </MenuItem>
-                  <MenuSeparator />
-                  <MenuItem
-                    onClick={exitApp}
-                    meta={shortcut("exit").display}
-                    ariaKeyShortcuts={shortcut("exit").aria}
-                    testid="titlebar-file-exit"
-                  >
-                    {t("titlebar.file.exit")}
-                  </MenuItem>
+                  <Show when={nativeCommands["window.quit"]}>
+                    <MenuSeparator />
+                    <MenuItem
+                      onClick={exitApp}
+                      meta={shortcut("exit").display}
+                      ariaKeyShortcuts={shortcut("exit").aria}
+                      testid="titlebar-file-exit"
+                    >
+                      {t("titlebar.file.exit")}
+                    </MenuItem>
+                  </Show>
                 </Show>
 
                 <Show when={menu.id === "edit"}>

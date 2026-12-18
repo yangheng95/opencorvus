@@ -851,7 +851,7 @@ body {
   flex-direction: column;
   gap: var(--ui-gap-xl);
   overflow-y: auto;
-  padding: var(--ui-gap-xs);
+  padding: var(--ui-gap-xs) var(--ui-gap-xs) var(--ui-gap-md);
   scrollbar-gutter: stable;
 }
 

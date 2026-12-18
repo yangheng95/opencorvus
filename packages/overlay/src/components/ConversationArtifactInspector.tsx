@@ -567,7 +567,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         </Match>
         <Match when={props.content.bytes}>
           <ArtifactFrame title={props.title} kind={t("chat.artifacts.binary_kind")} expandable={false}>
-            <Show when={zipSource()}>{(source) => <ZipPreview name={filename()} source={source()} />}</Show>
+            <Show when={zipSource()}>{(source) => <ZipPreview defaultOpen name={filename()} source={source()} />}</Show>
             <div class="conversation-artifact-inspector__binary">
               <span>{props.content.mediaType}</span>
               <span>{artifactByteCount(props.content.totalBytes)}</span>

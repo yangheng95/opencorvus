@@ -268,6 +268,7 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
 .titlebar-theme-option-label {
   flex: 1;
   min-width: 0;
+  color: var(--text-strong);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -283,7 +284,7 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
   width: calc(12px * var(--ui-scale));
   height: calc(12px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
-  border: var(--oc-border-width) solid var(--border-strong);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 34%, transparent);
   flex-shrink: 0;
   display: inline-block;
 }
