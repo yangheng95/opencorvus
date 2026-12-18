@@ -105,7 +105,7 @@ describe("Harness Round 20: Single-Pass Reveal Measurement, Linear ProviderError
     )
   })
 
-  test("R20-4: SessionProcessor failureComparisonKey distinguishes structured non-Error failures and handles null-prototype objects safely", () => {
+  test("R20-4: SessionProcessor distinguishes structured diagnostic data including null-prototype objects", () => {
     const loop = SessionProcessor.createToolLoopState("ses_r20_repeat")
     const now = Date.now()
     const distinctErrors = [
@@ -124,7 +124,7 @@ describe("Harness Round 20: Single-Pass Reveal Measurement, Linear ProviderError
         `step_${i}`,
       )
       actions.push(decision.action)
-      decision.recordFailure?.(distinctErrors[i], now + i * 10 + 1)
+      decision.recordFailure?.({ name: "ProbeError", message: "failed", data: distinctErrors[i] }, now + i * 10 + 1)
     }
     // Distinct structured failure payloads produce distinct comparison keys and stay allowed.
     expect(actions).toEqual(["allow", "allow", "allow", "allow"])
@@ -141,7 +141,9 @@ describe("Harness Round 20: Single-Pass Reveal Measurement, Linear ProviderError
         `same_step_${i}`,
       )
       sameActions.push(decision.action)
-      decision.recordFailure?.({ code: "ERR_IDENTICAL", detail: "stuck" }, now + i * 10 + 1)
+      decision.recordFailure?.({
+        name: "ProbeError", message: "failed", data: { code: "ERR_IDENTICAL", detail: "stuck" },
+      }, now + i * 10 + 1)
     }
     expect(sameActions.slice(0, 3)).toEqual(["allow", "allow", "allow"])
     expect(sameActions[3]).toBe("advisory_allow")

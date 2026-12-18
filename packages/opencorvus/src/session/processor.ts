@@ -141,7 +141,7 @@ export namespace SessionProcessor {
       result: ReturnType<typeof normalizeToolResult>,
       completedAt?: number,
     ) => string | undefined
-    recordFailure?: (error: unknown, settledAt?: number) => string | undefined
+    recordFailure?: (diagnostic: { name: string; message: string; data?: unknown }, settledAt?: number) => string | undefined
   }
 
   // Keep the existing wire error while identifying the failed stage at convergence.
@@ -337,12 +337,6 @@ export namespace SessionProcessor {
     return `${failed ? "error" : "ok"}:${exit}`
   }
 
-  function failureComparisonKey(error: unknown): string {
-    if (error instanceof NamedError) return safeStringify([error.name, error.message, error.toObject().data])
-    if (error instanceof Error) return safeStringify([error.name, error.message])
-    return safeStringify(error)
-  }
-
   function repeatMetadata(decision: RepeatedToolCallDecision, action: RepeatCallGuardTelemetry["action"]) {
     return {
       [REPEAT_CALL_GUARD_METADATA_KEY]: {
@@ -354,11 +348,16 @@ export namespace SessionProcessor {
     }
   }
 
-  function repeatFailure(decision: RepeatedToolCallDecision | undefined, error: unknown) {
+  function repeatFailure(decision: RepeatedToolCallDecision | undefined, error: unknown, cause: ToolFailureCause) {
     if (!decision) return {}
     if (error instanceof RepeatedToolCallSoftWarningError) return { metadata: repeatMetadata(decision, "soft_warn") }
     if (error instanceof RepeatedToolCallHardBreakerError) return { metadata: repeatMetadata(decision, "hard_break") }
-    const reminder = decision.recordFailure?.(error)
+    const reminder = decision.recordFailure?.({
+      name: cause.name,
+      message: cause.message,
+      // The host's tool call ID changes on every attempt.
+      data: error instanceof Error ? cause.data?.canonical_error_metadata : typeof error === "string" ? undefined : cause.data,
+    })
     return reminder ? { reminder, metadata: repeatMetadata(decision, "advisory") } : {}
   }
 
@@ -474,10 +473,10 @@ export namespace SessionProcessor {
         }
         return resolveAdvisoryIfUnchanged()
       },
-      recordFailure: (error, settledAt = Date.now()) => {
+      recordFailure: ({ name, message, data }, settledAt = Date.now()) => {
         record.at = Math.max(record.at, settledAt)
         if (allowDefaultOutputDiff) {
-          record.resultKey = sha256Text("repeat-call-error", failureComparisonKey(error))
+          record.resultKey = sha256Text("repeat-call-error", safeStringify([name, message, data]))
         }
         return resolveAdvisoryIfUnchanged()
       },
@@ -1507,10 +1506,7 @@ export namespace SessionProcessor {
               error: unknown
               classification: "tool-input-invalid" | "tool-execution"
               signal?: AbortSignal
-              /** Runtime reminder persisted with the failure so every reader sees the same text. */
-              reminder?: string
-              /** Optional structured outcome metadata (e.g. repeat-call guard telemetry). */
-              metadata?: Record<string, unknown>
+              decision?: RepeatedToolCallDecision
             }): Promise<boolean> => {
               let accepted = false
               await withToolPartLock(errorInput.toolCallId, async () => {
@@ -1536,8 +1532,14 @@ export namespace SessionProcessor {
                       toolName: errorInput.toolName,
                     },
                   })
-                  const failure = errorInput.reminder
-                    ? { ...cause, message: withSystemReminder(cause.message, errorInput.reminder) }
+                  const { reminder, metadata } = repeatFailure(errorInput.decision, errorInput.error, cause)
+                  if (reminder) {
+                    log.warn("repeated identical tool call error advisory", {
+                      sessionID: input.sessionID, tool: errorInput.toolName, toolCallId: errorInput.toolCallId,
+                    })
+                  }
+                  const failure = reminder
+                    ? { ...cause, message: withSystemReminder(cause.message, reminder) }
                     : cause
                   if (!(await recoverCompletedToolResult(match))) {
                     const updatedPart = {
@@ -1546,7 +1548,7 @@ export namespace SessionProcessor {
                         status: "error" as const,
                         input: resolvedInput,
                         failure,
-                        ...(errorInput.metadata ? { metadata: errorInput.metadata } : {}),
+                        ...(metadata ? { metadata } : {}),
                         time: Message.completedToolTime(toolStartTime(match)),
                       },
                     }
@@ -2155,7 +2157,7 @@ export namespace SessionProcessor {
                             input: value.input,
                             error,
                             classification,
-                            ...repeatFailure(providerCalls.get(value.toolCallId), error),
+                            decision: providerCalls.get(value.toolCallId),
                             signal: run.signal,
                           })
                           semanticChunkAccepted = toolErrorAccepted
@@ -2481,30 +2483,15 @@ export namespace SessionProcessor {
                     applyToolResultControl(control)
                   },
                   onError: async (call, error) => {
-                    const feedback = repeatFailure(guardDecisions.get(call), error)
-                    const advisory = feedback.reminder
-                    if (advisory) {
-                      log.warn("repeated identical tool call error advisory", {
-                        sessionID: input.sessionID,
-                        tool: call.toolName,
-                        toolCallId: call.toolCallId,
-                      })
-                    }
                     await persistToolCallError({
                       toolCallId: call.toolCallId,
                       toolName: call.toolName,
                       input: call.input,
                       error,
                       classification: "tool-execution",
-                      ...feedback,
+                      decision: guardDecisions.get(call),
                     })
-                    const fatal = error instanceof Error && error.name === "McpCatalogBindingStaleError"
-                    if (!advisory) return fatal ? { fatal } : undefined
-                    const persistedError = new Error(
-                      withSystemReminder(error instanceof Error ? error.message : String(error), advisory),
-                    )
-                    if (error instanceof Error) persistedError.name = error.name
-                    return { fatal, error: persistedError }
+                    if (error instanceof Error && error.name === "McpCatalogBindingStaleError") return { fatal: true }
                   },
                 })
                 // Distinguish the monitor's own timeout from caller cancellation.

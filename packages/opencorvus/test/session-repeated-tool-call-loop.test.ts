@@ -1133,11 +1133,20 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
             })
             const toolLoop = SessionProcessor.createToolLoopState(session.id)
             const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat"))
+            const diagnosticReads: number[] = []
             const inspectTool = tool({
               description: "Inspect one record by id.",
               inputSchema: z.object({ id: z.string() }),
               execute: async () => {
-                if (mode === "error") throw new Error("Upstream returned 503")
+                if (mode === "error") {
+                  const attempt = step
+                  throw Object.defineProperty(new Error(), "message", {
+                    get() {
+                      diagnosticReads.push(attempt)
+                      return "Upstream returned 503"
+                    },
+                  })
+                }
                 if (mode === "changing") return { title: "Latency", output: `${step}ms`, metadata: {} }
                 return { title: "Inspect same", output: "unchanged:payload", metadata: {} }
               },
@@ -1211,6 +1220,7 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
                 },
               })
             }
+            if (mode === "error") expect(diagnosticReads).toEqual([1, 2, 3, 4])
             expect(toolMessage?.content).toContain("<system-reminder>")
             expect(toolMessage?.content).toContain("returned an unchanged result 4 times")
           },
