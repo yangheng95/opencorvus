@@ -29,15 +29,17 @@ export function call(toolCallId: string, toolName: string, input: unknown) {
   return { type: "tool-call" as const, toolCallId, toolName, input: JSON.stringify(input) }
 }
 
+type Reply = string | (ReturnType<typeof call> | Extract<LanguageModelV4StreamPart, { type: "tool-input-start" | "tool-input-delta" }>)[]
+
 // Feed raw model arguments through the installed SDK's schema validation and streaming pipeline.
-export async function serveModel(model: ProviderModel, next: (step: number, names: string[]) => ReturnType<typeof call>[] | string) {
+export async function serveModel(model: ProviderModel, next: (step: number, names: string[]) => Reply | Promise<Reply>) {
   const { Provider } = await import("../../src/provider/provider")
   let step = 0
   const language = new MockLanguageModelV4({
     provider: model.providerID,
     modelId: model.id,
     async doStream({ tools }) {
-      const result = next(++step, tools?.map((item) => item.name) ?? [])
+      const result = await next(++step, tools?.map((item) => item.name) ?? [])
       const chunks: LanguageModelV4StreamPart[] = [{ type: "stream-start", warnings: [] }]
       if (typeof result === "string") {
         chunks.push(

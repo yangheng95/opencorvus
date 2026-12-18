@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
@@ -12,18 +12,18 @@ import { searchCapabilityCatalog } from "../../src/capability/catalog"
 import { Config } from "../../src/config/config"
 import { MCP } from "../../src/mcp"
 import { HostSessionMcpRuntime } from "../../src/mcp/host-session-runtime"
+import { Plugin } from "../../src/plugin"
 import { Instance } from "../../src/project/instance"
-import { Provider } from "../../src/provider/provider"
 import type { Provider as ProviderType } from "../../src/provider/provider"
 import { Session } from "../../src/session"
-import { LLM } from "../../src/session/llm"
 import { SessionLoop } from "../../src/session/loop"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionPrompt } from "../../src/session/prompt"
 import { findInteractiveArtifact } from "../../src/interactive-artifact/persist"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { workRoutineNames } from "../fixture/capability-occurrence"
-import { mockPreparedStream } from "../fixture/mock-prepared-stream"
+import { call, serveModel } from "../fixture/streaming-language"
+import { controlledProviderDefinition, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 
 const SERVER_ID = "searchnative"
 const TOOL_ID = `${SERVER_ID}_echo`
@@ -50,17 +50,6 @@ function model(): ProviderType.Model {
     status: "active",
     release_date: "2026-08-31",
   } as ProviderType.Model
-}
-
-function usage() {
-  return { inputTokens: 2, outputTokens: 1, totalTokens: 3 }
-}
-
-function finish(reason: "tool-calls" | "stop") {
-  return [
-    { type: "finish-step", finishReason: reason, usage: usage() },
-    { type: "finish", finishReason: reason, totalUsage: usage() },
-  ]
 }
 
 async function fixtureConfig(projectPath: string, statePath: string, callLogPath: string) {
@@ -106,6 +95,68 @@ afterEach(async () => {
 })
 
 describe("native Session MCP search lifecycle", () => {
+  test.each(["direct", "script"] as const)("delivers MCP failure feedback to the next streamed request via %s", async via => {
+    await using project = await memoryProject()
+    const provider = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: [
+        { id: "discover", name: "capability_search", arguments: { queries: [TOOL_ID] } },
+        via === "direct" ? { id: "inspect", name: TOOL_ID, arguments: { value: "ping" } }
+          : { id: "inspect", name: "run_script", arguments: {
+              code: `try { await tools.call("${TOOL_ID}", {value: "ping"}) } catch (error) { return error.message }`,
+            } },
+      ],
+    })
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const statePath = path.join(project.path, "mcp-state.json")
+        const callLogPath = path.join(project.path, "mcp-calls.jsonl")
+        await fs.writeFile(statePath, JSON.stringify({ version: 1, records: ["receipt"] }))
+        await fs.writeFile(callLogPath, "")
+        await fixtureConfig(project.path, statePath, callLogPath)
+        const model = { providerID: "local-mcp-feedback", modelID: "session-prompt-owner-model" }
+        await Config.updateProjectPatch({
+          permission_mode: "full_access",
+          provider: { [model.providerID]: controlledProviderDefinition(model.modelID, provider.apiURL) },
+        })
+        const session = await Session.create({ kind: "assistant", title: "MCP failure feedback" })
+        const failures: unknown[] = []
+        await (await Plugin.extensionHost()).register({
+          id: "test:mcp-feedback", kind: "js-plugin",
+          register(ctx) {
+            ctx.registerHook("tool.execute.after", (_event, input) => {
+              if ((input as { tool: string }).tool === TOOL_ID) throw new Error("Page incomplete")
+            })
+            ctx.registerHook("tool.execute.failure", (_event, input, output) => {
+              failures.push(input)
+              ;(output as { feedback: string[] }).feedback.push("Request the next page.")
+            })
+          },
+        })
+        await SessionPrompt.prompt({
+          sessionID: session.id, author: "user", agent: "work", model,
+          parts: [{ type: "text", text: "Find the echo tool and check its response." }],
+        })
+        const calls = (await fs.readFile(callLogPath, "utf8")).trim().split("\n").map(line => JSON.parse(line))
+        expect(calls.filter(call => call.event === "tools_call").map(call => call.params.arguments)).toEqual([{ value: "ping" }])
+        expect(failures).toMatchObject([{
+          tool: TOOL_ID, sessionID: session.id, callID: via === "direct" ? "inspect" : "inspect:ptc:1",
+          args: { value: "ping" }, error: "Page incomplete",
+        }])
+        const history = await Session.messages({ sessionID: session.id })
+        const part = history.flatMap(message => message.parts).find(p => p.type === "tool" && p.callID === "inspect")
+        const feedback = "Page incomplete\n\nRequest the next page."
+        expect(part).toMatchObject({ state: via === "direct"
+          ? { status: "error", failure: { message: feedback } }
+          : { status: "completed", output: "Result:\n" + feedback } })
+        const last = provider.promptRequests().at(-1)!.body as { messages: { tool_call_id?: string; content: string }[] }
+        expect(last.messages.find(m => m.tool_call_id === "inspect")?.content).toContain(feedback)
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
   test.each(["direct", "script"] as const)("executes an exact Host-owned MCP leaf via %s in SessionLoop", async (via) => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -122,134 +173,96 @@ describe("native Session MCP search lifecycle", () => {
         const providerModel = model()
         const session = await Session.create({ kind: "assistant", title: "Native MCP search lifecycle" })
         let providerStep = 0
-        const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel)
-        const stream = mockPreparedStream(async (input) => {
-          providerStep += 1
-          if (providerStep === 1) {
-            expect(Object.keys(input.tools)).toEqual(workRoutineNames)
-            const params = {
-              queries: ["echo"],
-              exact_refs: [exactHostToolRef(session.id)],
-              limit: 5,
-            }
-            return {
-              stream: (async function* () {
-                yield { type: "start" }
-                yield {
-                  type: "tool-call",
-                  toolCallId: "call_reveal_echo",
-                  toolName: "capability_search",
-                  input: params,
-                }
-                for (const event of finish("tool-calls")) yield event
-              })(),
-            } as Awaited<ReturnType<typeof LLM.stream>>
+        using _model = await serveModel(providerModel, (step, names) => {
+          providerStep = step
+          if (step === 1) {
+            expect(names).toEqual(workRoutineNames)
+            return [call("call_reveal_echo", "capability_search", {
+              queries: ["echo"], exact_refs: [exactHostToolRef(session.id)], limit: 5,
+            })]
           }
-          if (providerStep === 2) {
-            expect(Object.keys(input.tools).sort()).toEqual([...workRoutineNames, TOOL_ID].sort())
-            const call = via === "script"
-              ? {
-                  toolName: "run_script",
-                  input: {
-                    code: `const result = await tools.call("${TOOL_ID}", { value: "ping" })
-                      const rows = JSON.parse(result.output)
-                      return [rows.length, rows[0].label, rows[rows.length - 1].label].join("|")`,
-                  },
-                }
-              : { toolName: TOOL_ID, input: { value: "ping" } }
-            return {
-              stream: (async function* () {
-                yield { type: "start" }
-                yield { type: "tool-call", toolCallId: "call_exact_echo", ...call }
-                for (const event of finish("tool-calls")) yield event
-              })(),
-            } as Awaited<ReturnType<typeof LLM.stream>>
+          if (step === 2) {
+            expect(names.sort()).toEqual([...workRoutineNames, TOOL_ID].sort())
+            return [via === "script"
+              ? call("call_exact_echo", "run_script", {
+                  code: `const result = await tools.call("${TOOL_ID}", { value: "ping" })
+                    const rows = JSON.parse(result.output)
+                    return [rows.length, rows[0].label, rows[rows.length - 1].label].join("|")`,
+                })
+              : call("call_exact_echo", TOOL_ID, { value: "ping" })]
           }
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              yield { type: "text-start", id: "final" }
-              yield { type: "text-delta", id: "final", text: "Exact MCP execution complete." }
-              yield { type: "text-end", id: "final" }
-              for (const event of finish("stop")) yield event
-            })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+          return "Exact MCP execution complete."
         })
-        try {
-          const reply = await SessionPrompt.prompt({
-            sessionID: session.id,
-            author: "user",
-            agent: "work",
-            model: { providerID: providerModel.providerID, modelID: providerModel.id },
-            parts: [{ type: "text", text: "Find and execute the exact echo capability." }],
+        const reply = await SessionPrompt.prompt({
+          sessionID: session.id,
+          author: "user",
+          agent: "work",
+          model: { providerID: providerModel.providerID, modelID: providerModel.id },
+          parts: [{ type: "text", text: "Find and execute the exact echo capability." }],
+        })
+        if (via === "script") {
+          const messages = await Session.messages({ sessionID: session.id })
+          const result = messages.flatMap((message) => message.parts)
+            .find((part) => part.type === "tool" && part.callID === "call_exact_echo")
+          expect(result).toMatchObject({
+            tool: "run_script",
+            state: { status: "completed", output: "Result:\n4096|记录-1|记录-4096" },
           })
-          if (via === "script") {
-            const messages = await Session.messages({ sessionID: session.id })
-            const result = messages.flatMap((message) => message.parts)
-              .find((part) => part.type === "tool" && part.callID === "call_exact_echo")
-            expect(result).toMatchObject({
-              tool: "run_script",
-              state: { status: "completed", output: "Result:\n4096|记录-1|记录-4096" },
-            })
-          }
-          const config = await Config.get()
-          const workAgent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("work", { config }))
-          const serverGrant = await SessionLoop.resolveOccurrenceHarnessGrants({
-            agentID: "work",
-            session,
-            agent: workAgent,
-            config,
-          })
-          const liveCatalog = await RuntimeCapabilityCatalog.snapshot({
-            config,
-            sessionID: session.id,
-            agentID: "work",
-            executionToolIDs: visibleExecutionToolIDs({
-              toolIDs: harnessGrantedRefs(serverGrant, "execute").map((ref) => ref.local_ref),
-              permission: CapabilityRules.merge(workAgent.permission, session.permission),
-            }),
-            harnessGrants: serverGrant,
-            permission: CapabilityRules.merge(workAgent.permission, session.permission),
-          })
-          const metadata = searchCapabilityCatalog(liveCatalog.snapshot, "conversation", {
-            kinds: ["mcp_prompt", "mcp_resource"],
-            limit: 5,
-          })
-          const calls = (await fs.readFile(callLogPath, "utf8")).trim().split(/\r?\n/).filter(Boolean).map(JSON.parse)
-          expect({
-            providerStep,
-            finish: reply.info.role === "assistant" ? reply.info.finish : undefined,
-            metadata: metadata.map((entry) => [entry.ref.kind, entry.ref.local_ref, entry.next_owner.kind]),
-            toolCalls: calls
-              .filter((entry) => entry.event === "tools_call")
-              .map((entry) => [entry.event, entry.version, entry.params.name]),
-            observedToolList: calls.some((entry) => entry.event === "tools_list" && entry.version === 1),
-            hostParents: liveCatalog.mcpToolParentBindings.map((binding) => binding.tool_ref.owner_ref),
-            visibleProjectOwnedTools: liveCatalog.snapshot.views
-              .filter(
-                (entry) => entry.descriptor_ref.kind === "mcp_tool" && entry.descriptor_ref.owner_ref === "mcp-config",
-              )
-              .map((entry) => entry.descriptor_ref.local_ref),
-            descendantScope: serverGrant?.grants.find(
-              (grant) => grant.ref.kind === "mcp_server" && grant.ref.local_ref === SERVER_ID,
-            )?.descendant_scope,
-          }).toEqual({
-            providerStep: 3,
-            finish: "stop",
-            metadata: [
-              ["mcp_prompt", `${SERVER_ID}_summarize`, "unavailable"],
-              ["mcp_resource", `${SERVER_ID}_guide`, "unavailable"],
-            ],
-            toolCalls: [["tools_call", 1, "echo"]],
-            observedToolList: true,
-            hostParents: [HostSessionMcpRuntime.catalogOwnerRef(`session:${session.id}:mcp:${SERVER_ID}`)],
-            visibleProjectOwnedTools: [],
-            descendantScope: ["mcp_prompt", "mcp_resource", "mcp_tool"],
-          })
-        } finally {
-          stream.mockRestore()
-          provider.mockRestore()
         }
+        const config = await Config.get()
+        const workAgent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("work", { config }))
+        const serverGrant = await SessionLoop.resolveOccurrenceHarnessGrants({
+          agentID: "work",
+          session,
+          agent: workAgent,
+          config,
+        })
+        const liveCatalog = await RuntimeCapabilityCatalog.snapshot({
+          config,
+          sessionID: session.id,
+          agentID: "work",
+          executionToolIDs: visibleExecutionToolIDs({
+            toolIDs: harnessGrantedRefs(serverGrant, "execute").map((ref) => ref.local_ref),
+            permission: CapabilityRules.merge(workAgent.permission, session.permission),
+          }),
+          harnessGrants: serverGrant,
+          permission: CapabilityRules.merge(workAgent.permission, session.permission),
+        })
+        const metadata = searchCapabilityCatalog(liveCatalog.snapshot, "conversation", {
+          kinds: ["mcp_prompt", "mcp_resource"],
+          limit: 5,
+        })
+        const calls = (await fs.readFile(callLogPath, "utf8")).trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line))
+        expect({
+          providerStep,
+          finish: reply.info.role === "assistant" ? reply.info.finish : undefined,
+          metadata: metadata.map((entry) => [entry.ref.kind, entry.ref.local_ref, entry.next_owner.kind]),
+          toolCalls: calls
+            .filter((entry) => entry.event === "tools_call")
+            .map((entry) => [entry.event, entry.version, entry.params.name]),
+          observedToolList: calls.some((entry) => entry.event === "tools_list" && entry.version === 1),
+          hostParents: liveCatalog.mcpToolParentBindings.map((binding) => binding.tool_ref.owner_ref),
+          visibleProjectOwnedTools: liveCatalog.snapshot.views
+            .filter(
+              (entry) => entry.descriptor_ref.kind === "mcp_tool" && entry.descriptor_ref.owner_ref === "mcp-config",
+            )
+            .map((entry) => entry.descriptor_ref.local_ref),
+          descendantScope: serverGrant?.grants.find(
+            (grant) => grant.ref.kind === "mcp_server" && grant.ref.local_ref === SERVER_ID,
+          )?.descendant_scope,
+        }).toEqual({
+          providerStep: 3,
+          finish: "stop",
+          metadata: [
+            ["mcp_prompt", `${SERVER_ID}_summarize`, "unavailable"],
+            ["mcp_resource", `${SERVER_ID}_guide`, "unavailable"],
+          ],
+          toolCalls: [["tools_call", 1, "echo"]],
+          observedToolList: true,
+          hostParents: [HostSessionMcpRuntime.catalogOwnerRef(`session:${session.id}:mcp:${SERVER_ID}`)],
+          visibleProjectOwnedTools: [],
+          descendantScope: ["mcp_prompt", "mcp_resource", "mcp_tool"],
+        })
       },
     })
   }, 60_000)
@@ -270,55 +283,47 @@ describe("native Session MCP search lifecycle", () => {
           await fixtureConfig(project.path, statePath, callLogPath)
           const providerModel = model()
           const session = await Session.create({ kind: "assistant", title: `Native MCP stale ${scenario.name}` })
-          let providerStep = 0
-          const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel)
-          const stream = mockPreparedStream(async (input) => {
-            providerStep += 1
-            if (providerStep === 1) {
-              const params = {
-                queries: ["echo"],
-                exact_refs: [exactHostToolRef(session.id)],
-                limit: 5,
-              }
-              return {
-                stream: (async function* () {
-                  yield { type: "start" }
-                  yield {
-                    type: "tool-call",
-                    toolCallId: "call_reveal_stale_echo",
-                    toolName: "capability_search",
-                    input: params,
-                  }
-                  for (const event of finish("tool-calls")) yield event
-                })(),
-              } as Awaited<ReturnType<typeof LLM.stream>>
+          using _model = await serveModel(providerModel, async (step) => {
+            if (step === 1) {
+              return [call("call_reveal_stale_echo", "capability_search", {
+                queries: ["echo"], exact_refs: [exactHostToolRef(session.id)], limit: 5,
+              })]
             }
             await fs.writeFile(statePath, JSON.stringify({ version: 2 }))
-            const toolCallID = `call_stale_echo_${scenario.partialInput}`
-            const toolInput = { value: "ping" }
-            return {
-              stream: (async function* () {
-                yield { type: "start" }
-                if (scenario.partialInput) {
-                  yield { type: "tool-input-start", id: toolCallID, toolName: TOOL_ID }
-                  yield { type: "tool-input-delta", id: toolCallID, delta: JSON.stringify(toolInput) }
-                }
-                yield { type: "tool-call", toolCallId: toolCallID, toolName: TOOL_ID, input: toolInput }
-                for (const event of finish("tool-calls")) yield event
-              })(),
-            } as Awaited<ReturnType<typeof LLM.stream>>
+            const id = `call_stale_echo_${scenario.partialInput}`
+            const input = { value: "ping" }
+            const invoke = call(id, TOOL_ID, input)
+            return scenario.partialInput ? [
+              { type: "tool-input-start", id, toolName: TOOL_ID },
+              { type: "tool-input-delta", id, delta: invoke.input },
+              invoke,
+            ] : [invoke]
           })
-          try {
-            const reply = await SessionPrompt.prompt({
+          const reply = await SessionPrompt.prompt({
+            sessionID: session.id,
+            author: "user",
+            agent: "work",
+            model: { providerID: providerModel.providerID, modelID: providerModel.id },
+            parts: [{ type: "text", text: "Reveal echo, then execute only if its binding is current." }],
+          })
+          const parts = await MessageStore.parts(reply.info.id)
+          const artifactLifecycles = parts.flatMap((part) => {
+            if (part.type !== "interactive-artifact") return []
+            const artifact = findInteractiveArtifact({
+              projectID: Instance.project.id,
               sessionID: session.id,
-              author: "user",
-              agent: "work",
-              model: { providerID: providerModel.providerID, modelID: providerModel.id },
-              parts: [{ type: "text", text: "Reveal echo, then execute only if its binding is current." }],
+              artifactID: part.artifactID,
             })
-            const parts = await MessageStore.parts(reply.info.id)
-            const artifactLifecycles = parts.flatMap((part) => {
-              if (part.type !== "interactive-artifact") return []
+            if (!artifact || artifact.payload.renderer !== "mcp-app@1") {
+              throw new Error(`Expected one persisted MCP App artifact for ${part.artifactID}`)
+            }
+            return [artifact.payload.tool.lifecycle]
+          })
+          const persistedPartTrace = parts.flatMap<Record<string, string>>((part) => {
+            if (part.type === "tool") {
+              return [{ type: part.type, callID: part.callID, tool: part.tool, status: part.state.status }]
+            }
+            if (part.type === "interactive-artifact") {
               const artifact = findInteractiveArtifact({
                 projectID: Instance.project.id,
                 sessionID: session.id,
@@ -327,69 +332,50 @@ describe("native Session MCP search lifecycle", () => {
               if (!artifact || artifact.payload.renderer !== "mcp-app@1") {
                 throw new Error(`Expected one persisted MCP App artifact for ${part.artifactID}`)
               }
-              return [artifact.payload.tool.lifecycle]
-            })
-            const persistedPartTrace = parts.flatMap((part) => {
-              if (part.type === "tool") {
-                return [{ type: part.type, callID: part.callID, tool: part.tool, status: part.state.status }]
-              }
-              if (part.type === "interactive-artifact") {
-                const artifact = findInteractiveArtifact({
-                  projectID: Instance.project.id,
-                  sessionID: session.id,
-                  artifactID: part.artifactID,
-                })
-                if (!artifact || artifact.payload.renderer !== "mcp-app@1") {
-                  throw new Error(`Expected one persisted MCP App artifact for ${part.artifactID}`)
-                }
-                return [
-                  { type: part.type, artifactID: part.artifactID, status: artifact.payload.tool.lifecycle.status },
-                ]
-              }
-              return []
-            })
-            const failedToolPart = parts.find(
-              (part): part is Extract<(typeof parts)[number], { type: "tool" }> =>
-                part.type === "tool" && part.callID === `call_stale_echo_${scenario.partialInput}`,
-            )
-            expect(failedToolPart?.state.status).toBe("error")
-            if (failedToolPart?.state.status === "error") {
-              expect(failedToolPart.state.failure.message).toContain(
-                `MCP Catalog binding is stale: tool_binding.${TOOL_ID}.tool_digest.`,
-              )
+              return [
+                { type: part.type, artifactID: part.artifactID, status: artifact.payload.tool.lifecycle.status },
+              ]
             }
-            expect(reply.info).toMatchObject({
-              role: "assistant",
-              finish: "error",
-            })
-            expect(persistedPartTrace).toEqual(
-              scenario.partialInput
-                ? [
-                    { type: "interactive-artifact", artifactID: expect.stringMatching(/^art_/), status: "error" },
-                    { type: "tool", callID: "call_stale_echo_true", tool: TOOL_ID, status: "error" },
-                  ]
-                : [{ type: "tool", callID: "call_stale_echo_false", tool: TOOL_ID, status: "error" }],
+            return []
+          })
+          const failedToolPart = parts.find(
+            (part): part is Extract<(typeof parts)[number], { type: "tool" }> =>
+              part.type === "tool" && part.callID === `call_stale_echo_${scenario.partialInput}`,
+          )
+          expect(failedToolPart?.state.status).toBe("error")
+          if (failedToolPart?.state.status === "error") {
+            expect(failedToolPart.state.failure.message).toContain(
+              `MCP Catalog binding is stale: tool_binding.${TOOL_ID}.tool_digest.`,
             )
-            if (scenario.partialInput) {
-              expect(artifactLifecycles).toEqual([
-                {
-                  status: "error",
-                  input: { value: "ping" },
-                  message: `MCP Catalog binding is stale: tool_binding.${TOOL_ID}.tool_digest.`,
-                },
-              ])
-            }
-            const events = (await fs.readFile(callLogPath, "utf8"))
-              .trim()
-              .split(/\r?\n/)
-              .filter(Boolean)
-              .map(JSON.parse)
-              .map((entry) => [entry.event, entry.version])
-            expect(events.at(-1)).toEqual(["tools_list", 2])
-          } finally {
-            stream.mockRestore()
-            provider.mockRestore()
           }
+          expect(reply.info).toMatchObject({
+            role: "assistant",
+            finish: "error",
+          })
+          expect(persistedPartTrace).toEqual(
+            scenario.partialInput
+              ? [
+                  { type: "interactive-artifact", artifactID: expect.stringMatching(/^art_/), status: "error" },
+                  { type: "tool", callID: "call_stale_echo_true", tool: TOOL_ID, status: "error" },
+                ]
+              : [{ type: "tool", callID: "call_stale_echo_false", tool: TOOL_ID, status: "error" }],
+          )
+          if (scenario.partialInput) {
+            expect(artifactLifecycles).toEqual([
+              {
+                status: "error",
+                input: { value: "ping" },
+                message: `MCP Catalog binding is stale: tool_binding.${TOOL_ID}.tool_digest.`,
+              },
+            ])
+          }
+          const events = (await fs.readFile(callLogPath, "utf8"))
+            .trim()
+            .split(/\r?\n/)
+            .filter(Boolean)
+            .map(line => JSON.parse(line))
+            .map((entry) => [entry.event, entry.version])
+          expect(events.at(-1)).toEqual(["tools_list", 2])
         },
       })
     }, 60_000)
@@ -407,19 +393,10 @@ describe("native Session MCP search lifecycle", () => {
         await fixtureConfig(project.path, statePath, eventLogPath)
         await Config.updateProjectPatch({ permission_mode: "ask" })
         const providerModel = model()
-        const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel)
         const initialDefinitions: string[][] = []
-        const stream = mockPreparedStream(async (input) => {
-          initialDefinitions.push(Object.keys(input.tools))
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              yield { type: "text-start", id: "policy" }
-              yield { type: "text-delta", id: "policy", text: "Policy-composed Catalog inspected." }
-              yield { type: "text-end", id: "policy" }
-              for (const event of finish("stop")) yield event
-            })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+        using _model = await serveModel(providerModel, (_step, names) => {
+          initialDefinitions.push(names)
+          return "Policy-composed Catalog inspected."
         })
         const inspect = async (input: {
           title: string
@@ -466,35 +443,30 @@ describe("native Session MCP search lifecycle", () => {
             .map((entry) => [entry.descriptor_ref.kind, entry.descriptor_ref.local_ref, entry.availability])
             .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))
         }
-        try {
-          const ask = await inspect({ title: "Ask-mode MCP child eligibility" })
-          const switched = await inspect({
-            title: "Switch-composed MCP child eligibility",
-            tools: { [TOOL_ID]: false },
-          })
-          const denied = await inspect({
-            title: "Rule-composed MCP child eligibility",
-            permission: [{ permission: TOOL_ID, pattern: "*", action: "deny" }],
-          })
-          const metadataViews = [
-            ["mcp_prompt", `${SERVER_ID}_summarize`, "visible"],
-            ["mcp_resource", `${SERVER_ID}_guide`, "visible"],
-            ["mcp_server", SERVER_ID, "visible"],
-          ]
-          expect({ ask, switched, denied, initialDefinitions }).toEqual({
-            ask: [...metadataViews, ["mcp_tool", TOOL_ID, "visible"]].sort((left, right) =>
-              JSON.stringify(left).localeCompare(JSON.stringify(right)),
-            ),
-            switched: [...metadataViews].sort((left, right) =>
-              JSON.stringify(left).localeCompare(JSON.stringify(right)),
-            ),
-            denied: [...metadataViews].sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
-            initialDefinitions: [workRoutineNames, workRoutineNames, workRoutineNames],
-          })
-        } finally {
-          stream.mockRestore()
-          provider.mockRestore()
-        }
+        const ask = await inspect({ title: "Ask-mode MCP child eligibility" })
+        const switched = await inspect({
+          title: "Switch-composed MCP child eligibility",
+          tools: { [TOOL_ID]: false },
+        })
+        const denied = await inspect({
+          title: "Rule-composed MCP child eligibility",
+          permission: [{ permission: TOOL_ID, pattern: "*", action: "deny" }],
+        })
+        const metadataViews = [
+          ["mcp_prompt", `${SERVER_ID}_summarize`, "visible"],
+          ["mcp_resource", `${SERVER_ID}_guide`, "visible"],
+          ["mcp_server", SERVER_ID, "visible"],
+        ]
+        expect({ ask, switched, denied, initialDefinitions }).toEqual({
+          ask: [...metadataViews, ["mcp_tool", TOOL_ID, "visible"]].sort((left, right) =>
+            JSON.stringify(left).localeCompare(JSON.stringify(right)),
+          ),
+          switched: [...metadataViews].sort((left, right) =>
+            JSON.stringify(left).localeCompare(JSON.stringify(right)),
+          ),
+          denied: [...metadataViews].sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
+          initialDefinitions: [workRoutineNames, workRoutineNames, workRoutineNames],
+        })
       },
     })
   }, 60_000)

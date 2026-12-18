@@ -1096,58 +1096,35 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         description: typeof item.description === "string" ? item.description : undefined,
         ...(mcpInputSchema ? { inputSchema: mcpInputSchema } : {}),
         async invoke(rawArgs, bridgedCallID, abort) {
-          const effectiveArgs = await triggerToolBeforeHook({
-            tool: key,
-            sessionID: input.session.id,
-            callID: bridgedCallID,
-            args: rawArgs,
-            abortSignal: abort,
-          })
-          if (assertExactMcpCurrent) {
-            await assertExactMcpCurrent()
-          }
-          const runMcp = async () =>
-            execute(effectiveArgs, {
-              toolCallId: bridgedCallID,
-              messages: [],
-              abortSignal: abort,
-              context: undefined,
-            })
-          const result = await PermissionAuthority.authorizeAndExecute(
-            {
-              projectID: Instance.project.id,
-              sessionID: input.session.id,
-              messageID: input.processor.message.id,
-              toolCallID: bridgedCallID,
-              providerKind: mcpProviderKind,
-              providerID: mcpAuthorityBinding.serverID,
-              providerDigest: `${mcpAuthorityBinding.configDigest}:${mcpAuthorityBinding.toolDigest}`,
-              toolName: key,
-              args: effectiveArgs,
+          const hook = { tool: key, sessionID: input.session.id, callID: bridgedCallID, abortSignal: abort }
+          const args = await triggerToolBeforeHook({ ...hook, args: rawArgs })
+          return runWithMcpAppFailureGuard({
+            ...hook, args, assertExactMcpCurrent,
+            execute: async () => {
+              const projectID = Instance.project.id
+              const messageID = input.processor.message.id
+              const result = await PermissionAuthority.authorizeAndExecute(
+                {
+                  projectID, sessionID: hook.sessionID, messageID, toolCallID: bridgedCallID,
+                  providerKind: mcpProviderKind,
+                  providerID: mcpAuthorityBinding.serverID,
+                  providerDigest: `${mcpAuthorityBinding.configDigest}:${mcpAuthorityBinding.toolDigest}`,
+                  toolName: key, args,
+                },
+                async () => execute(args, { toolCallId: bridgedCallID, messages: [], abortSignal: abort, context: undefined }),
+                abort,
+              )
+              await Plugin.trigger("tool.execute.after", { ...hook, args }, result)
+              // Preserve the complete intermediate text for the script to parse.
+              const materialized = await materializeMcpToolResult({ projectID, result })
+              return {
+                title: key,
+                output: materialized.text,
+                metadata: { ...materialized.metadata, truncated: false },
+                attachments: toolResultFileParts(materialized.attachments, { sessionID: hook.sessionID, messageID }),
+              }
             },
-            runMcp,
-            abort,
-          )
-          await Plugin.trigger(
-            "tool.execute.after",
-            { tool: key, sessionID: input.session.id, callID: bridgedCallID, args: effectiveArgs, abortSignal: abort },
-            result,
-          )
-          const materialized = await materializeMcpToolResult({
-            projectID: Instance.project.id,
-            result,
           })
-          // This binding feeds run_script. Only its final result is a model
-          // preview, so preserve the intermediate text for parsing.
-          return {
-            title: key,
-            output: materialized.text,
-            metadata: { ...materialized.metadata, truncated: false },
-            attachments: toolResultFileParts(materialized.attachments, {
-              sessionID: input.session.id,
-              messageID: input.processor.message.id,
-            }),
-          }
         },
       })
     }

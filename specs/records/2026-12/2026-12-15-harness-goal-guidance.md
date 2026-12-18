@@ -2284,3 +2284,14 @@
 
 - 回验。原脚本仅一次真实读取，日志与返回各触发了一次未声明的 toJSON 调用，元数据计为 3 次。挂载 then 后正常 Promise.resolve(tools) 另报未结算 worker_result。改为简表共用同一取值函数，在单一属性定义处保留运行时方法，移除重复保留名单和第二遍完整描述复制。修后同一脚本显示实际授权的 read 简表与文件原文 37，rpcCalls 为 1。真实扩展表通过异步传递，显式调用 then、toJSON、describe 三项返回各自内容，rpcCalls 为 3。同步 04-extensions，未重写历史工具统计。
 - 监督器下 bun test --timeout 180000，run-script-result-integrity、tool/observed-file-revision、harness-intuitiveness-subtraction 筛选 `logging and returning the script tool table|scripts can pass the tool table|script lists and calls|frozen read-only bridge|exposes tools.schema|streamed tool declaration and script schema|script.*call budget|parallel and subsequent scripts|outstanding|script corrects its request|script tools consume the active|script logs preserve|script completion delivers` 17 项 60 断言通过。两文件类型、路由、文档、架构、租约及范围差异通过。
+
+## 第二百三十一轮 Recall 与方案，脚本内的外部工具失败回调
+
+- 按用户要求继续主循环、工具和权限。未委托。复读 03-control 的 PostToolUseFailure、04-extensions、197 至 199、220、230 轮。全仓查 Model Context Protocol（MCP，模型上下文协议）执行面 materialize、prepareMcpTool、bindSurfaceTools、triggerToolBeforeHook、runWithMcpAppFailureGuard、dispatchPostToolFailureHook、tool.execute.after 与 failure、脚本桥接及本机服务用例。会话、任务、任务组及子代理在同一工具解析器生成执行面。应用型工具保持顶层生命周期。
+- 原生顶层 MCP 与投影工具在执行、后钩子或结果转换报错时经过同一失败派发，脚本内建工具也走派发。实际脚本使用的非应用 MCP 分支单独调用定义核验、授权、执行、后钩子和结果转换，出现失败只被工作线程捕获。若脚本自己处理异常，外层调用可以成功，纠正反馈仍会丢失。已有错误文字修复无法补回未执行的钩子。
+- 使用隔离真实本地 MCP 子进程、本机受控流式会话、工具揭示、真实调用日志和插件，在已取得结果后产生相同失败，核对直接及脚本内调用标识、参数、反馈与下一次模型请求。若证实，脚本使用同一失败处理并移除手工重复核验。授权边界、声明一致性核验先后、取消原因、完整脚本载荷、非应用与应用工具分工保持原契约，不增重试、路由、持久格式或外部凭据。
+
+- 扩展验证范围。直接与脚本实际本地子进程各收到一次 ping。原脚本分支失败事件为空，顶层正常。复用 runWithMcpAppFailureGuard 后两个受控流式请求均收到纠正反馈，14 项 47 断言通过。触及测试文件的类型检查暴露九处旧诊断，六处将手写异步生成器强制转换成完整模型流，另两处把 JSON.parse 直接传给 map，一处混合工具和产物记录推断冲突。已核对 src/llm/api、LLM.StreamResult、mockPreparedStream、serveModel 及六个现有使用点、已安装流式软件开发工具包（Software Development Kit，SDK）的工具输入事件。拟删除该文件的重复手写流与手动恢复，利用现有 serveModel 驱动正式参数处理，支持等待目录变化与分段输入。保留过期定义前后两种参与者情况、策略和真实进程日志，重跑原检查及共享工具的相关用例。
+
+- 回验。按原参数重跑，实际子进程日志为每次各一次 ping。受控流式会话中直接调用以 inspect 记录原始错误及建议，脚本捕获 inspect:ptc:1 的相同建议，完整结果交给下一次请求。复查应用型工具的过期定义、部分输入、授权与取消。既有五个目录及过期定义用例迁移至现有 serveModel 的 SDK 事件流，删除六次完整结果强转与手工恢复；这部分使用本地模型替身验证分段行为，新增两例走正式本地流式服务。已确认 ff16966ec 位于上游。
+- 监督器下 bun test --timeout 180000，capability/native-mcp-search-execution、declarative-hooks、run-script-result-integrity 筛选 `delivers MCP failure feedback|executes an exact Host-owned MCP|terminalizes typed stale|composes ask-mode|a stop inside the failure hook|tool hooks receive complete|a script corrects its request|scripts can pass the tool table|a script reports .* settles its outstanding` 14 项 47 断言通过。共享流式测试工具的 capability/live-surface-and-monotonic-reveal 2 项 14 断言；session-loop-tool-authority-integration、tool-result-control-protocol 筛选 `persists a provider-driven standalone write|a failed write snapshot|serializes and snapshots sibling script writes|a live typed park` 5 项 17 断言通过。三文件类型零诊断，路由、文档、架构、租约及范围差异通过。
