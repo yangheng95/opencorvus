@@ -2027,3 +2027,14 @@
 
 - 修后两个流均按运行、完成、另一工具完成交付，持久结果均为 Done。只在运行态工具事件的当前投影使用已有的消息与部件索引查询，通用发件箱仍完成原投递。并行未结算的其他请求继续正常展示，成功、失败、停止、跨项目及重启保持原始事实。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/tool-failure-progress.test.ts test/bus-durable-outbox.test.ts test/server-project-event-sse-acceptance.test.ts test/session/permission-message-process-recovery.test.ts -t "a recovered tool progress|ACP isolates interleaved|ACP binds live and replayed tool images|late progress preserves|titleless progress advances|recovers the exact pending publications|recovers a Message source commit|project event SSE acceptance|Mission recovery retains" 10 项 46 断言通过，任务组重启唤醒 sctl_h4FCJDTHC8Z4dEHhfub。五文件类型、文档、架构、路由、租约和差异通过。下一轮继续验证未结算时落后的旧进度。
+
+## 第一百九十七轮 Recall 与计划，2026-12-18 未完成工具的旧进度晚于新进度
+
+- 续原任务与 b79c1e86f。复读上一轮共享路径、工具事实表、assembleToolPart、safeToolProgress、appendToolProgressBundle、tool-failure-progress 与数据库时钟约束。全仓查 ToolPartProgressTable、tool_part_progress_request_idx、toolProgressSuperseded、最新进度、应用事件及历史。未委托。第 194 轮已确认在上游 ff16966ec。
+- 终态已验证，未完成工具则有另一条独立时序路径。不同进度各自落库和投递，较早进度可以重启恢复或重试，之后的进度已在项目和编辑器连接交付。现有判定只看结果表，若尚无终态，旧输出可能替换新输出。任务、任务组、子代理及普通会话共用该进度写入，事件发布、项目隔离和串并行路径沿用第 195、196 轮审查。没有额外进度编号可从旧事件读出，按既有时间和行编号顺序及实际投影内容判定。
+- 复用真实发件箱恢复与两条流，用新进度先抵达、原进度后恢复、任务完成的顺序复验。若复现，在同一工具查询内读取最新快照，对照真实标题和元数据，沿用请求默认值和已交付的诊断清理。验证时钟回拨、重开、并行、终态、旧记录和查询计划。保持账本与完整进度历史，禁止另建水位表或消费端缓存。无结构、协议、工具、权限、界面与发布变化。
+
+- evR8vi 已完成对照通过，运行中分支失败。两条真实连接都在 Almost done 后再次展示 Working，随后才收到正确完成。扩展当前索引查询，以请求的实际标题和已持久进度行还原运行态，不加载完整输入、历史数组或输出原件。实测查询计划后去掉临时观测。
+
+- 修后工作中分支保留 Almost done 和后续 Done，终态分支直接保留 Done。真实 EXPLAIN QUERY PLAN 返回请求主键、tool_part_outcome_request_idx、tool_part_progress_request_idx 三处 SEARCH，按现有索引倒序取一条。临时记录已移除，保留带初始标题的实际请求检查。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/tool-failure-progress.test.ts test/bus-durable-outbox.test.ts test/server-project-event-sse-acceptance.test.ts test/session/permission-message-process-recovery.test.ts -t "a recovered tool progress|ACP isolates interleaved|ACP binds live and replayed tool images|late progress preserves|titleless progress advances|stopped progress preserves|reentrant progress completes|recovers the exact pending publications|recovers a Message source commit|project event SSE acceptance|Mission recovery retains" 13 项 57 断言通过，含时钟回拨、进度重入、旧行复制、发件箱跨项目重启和任务组恢复。两文件类型、文档、架构、路由、租约和差异通过。下一轮检查脚本实际输出在编辑器的交付。

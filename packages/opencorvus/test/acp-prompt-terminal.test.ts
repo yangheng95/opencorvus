@@ -1219,7 +1219,7 @@ async function startToolReply(sessionID: string, text: string) {
   return { assistant, now }
 }
 
-test("a recovered tool progress delivery preserves the terminal result in project and ACP streams", async () => {
+test.each(["terminal", "advanced"])("a recovered tool progress delivery preserves the %s state in project and ACP streams", async phase => {
   const delivered = Promise.withResolvers<void>()
   await using env = await environment({
     sessionUpdate({ update }) {
@@ -1242,7 +1242,7 @@ test("a recovered tool progress delivery preserves the terminal result in projec
       }
       const input = { command: "echo complete" }
       const time = { start: now + 2, end: now + 3 }
-      await Session.updatePart({ ...request, state: { status: "running", input, time: { start: time.start } } })
+      await Session.updatePart({ ...request, state: { status: "running", title: "Report", input, time: { start: time.start } } })
       {
         using deferred = Bus.TestHooks.suppressAutomaticDurableDrain()
         const progress = await Session.appendToolProgress({
@@ -1251,9 +1251,16 @@ test("a recovered tool progress delivery preserves the terminal result in projec
         expect(progress.persisted).toBe(true)
       }
       const state = { status: "completed" as const, title: "Result", input, metadata: {}, output: "Done", time }
-      await Session.updatePart({ ...request, state })
+      if (phase === "terminal") await Session.updatePart({ ...request, state })
+      else {
+        await Session.appendToolProgress({
+          sessionID, messageID: assistant.id, partID: request.id, metadata: { output: "Almost done" },
+        })
+        await Bus.TestHooks.disposeOwnedState()
+      }
       Bus.resumeDurablePublications()
       await Bus.TestHooks.disposeOwnedState()
+      if (phase === "advanced") await Session.updatePart({ ...request, state })
       await Session.updatePart({ ...request, id: Identifier.ascending("part"), callID: "next", state })
       await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: now + 4 } })
     } })
@@ -1263,18 +1270,24 @@ test("a recovered tool progress delivery preserves the terminal result in projec
         if (event.type !== "message.part.updated") continue
         const part = event.properties.part
         if (part.type !== "tool" || part.sessionID !== sessionID) continue
-        project.push(`${part.callID}:${part.state.status}`)
+        const output = part.state.status === "running" && part.state.metadata?.output
+        project.push(`${part.callID}:${output || part.state.status}`)
         if (part.callID === "next") return
       }
     })(), 15_000, "next project tool")
     await withTimeout(delivered.promise, 15_000, "next ACP tool")
-    const editor = env.updates.flatMap(({ update }) => update.sessionUpdate === "tool_call_update"
-      ? [`${update.toolCallId}:${update.status}`] : [])
+    const editor = env.updates.flatMap(({ update }) => {
+      if (update.sessionUpdate !== "tool_call_update") return []
+      const first = update.content?.[0]
+      const output = update.status === "in_progress" && first?.type === "content" && first.content.type === "text" && first.content.text
+      return [`${update.toolCallId}:${output || update.status}`]
+    })
     const [, reply] = await env.messages(sessionID)
     expect(reply.parts).toMatchObject(["original", "next"].map(callID => ({ callID, state: { status: "completed", output: "Done" } })))
+    const progress = phase === "advanced" ? ["original:Almost done"] : []
     expect({ project, editor }).toEqual({
-      project: ["original:running", "original:completed", "next:completed"],
-      editor: ["original:in_progress", "original:completed", "next:completed"],
+      project: ["original:running", ...progress, "original:completed", "next:completed"],
+      editor: ["original:in_progress", ...progress, "original:completed", "next:completed"],
     })
   } finally {
     abort.abort()
