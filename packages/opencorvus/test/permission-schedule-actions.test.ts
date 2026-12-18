@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { readFile } from "node:fs/promises"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
@@ -11,6 +12,7 @@ import { Session } from "@/session"
 import { ScheduleTool } from "@/tool/schedule"
 import { withTaskToolInvocation } from "@/tool/task-tool-invocation"
 import { Tool } from "@/tool/tool"
+import { conversationAuthority } from "./fixture/conversation-authority"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -19,6 +21,8 @@ test("Ask me reads real Automation definitions, Fire history and current Project
   await using north = await memoryProject("schedule-read-north")
   await using south = await memoryProject("schedule-read-south")
   const recurrence = "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY"
+  const review = "North review instructions".padEnd(199, ".") + "🌱 Keep the report in the project."
+  const notice = "North event instructions".padEnd(199, ".") + "🔔 Include the exact receipt."
   const other = await Instance.provide({ directory: south.path, fn: async () => {
     const definition = await AutomationService.create({
       name: "South review", target: { scope: "project", projectIds: [Instance.project.id] },
@@ -33,10 +37,10 @@ test("Ask me reads real Automation definitions, Fire history and current Project
     const session = await Session.create({ kind: "assistant", title: "Read scheduled facts" })
     const definition = await AutomationService.create({
       name: "North review", target: { scope: "project", projectIds: [Instance.project.id] },
-      recurrence, prompt: "North review instructions",
+      recurrence, prompt: review,
     })
     const event = await EventService.create({ projectId: Instance.project.id, name: "North receipt event",
-      eventType: "test.schedule.read.north", prompt: "North event instructions" })
+      eventType: "test.schedule.read.north", prompt: notice })
     const tool = await ScheduleTool.init()
     const surface = Tool.executionSurface([ScheduleTool.id], [])
     const decisions: Promise<unknown>[] = []
@@ -63,7 +67,7 @@ test("Ask me reads real Automation definitions, Fire history and current Project
       expect(listed.automations.map((item: { id: string }) => item.id).sort())
         .toEqual([definition.id, other.id].sort())
       expect(listed.automations.find((item: { id: string }) => item.id === definition.id)).toMatchObject({
-        name: "North review", status: "active", recurrence, prompt: "North review instructions",
+        name: "North review", status: "active", recurrence, prompt: review, revisionId: definition.revisionId,
         target: { scope: "project", projectIds: [Instance.project.id] }, nextRun: "2099-01-01T00:00:00.000Z",
       })
       expect(await read({ action: "history", automationId: definition.id })).toMatchObject({ fires: [{
@@ -72,12 +76,37 @@ test("Ask me reads real Automation definitions, Fire history and current Project
       }] })
       expect(await read({ action: "list_event" })).toMatchObject({ jobs: [{
         id: event.id, name: "North receipt event", eventType: "test.schedule.read.north",
-        prompt: "North event instructions", enabled: true, lastRun: null,
+        prompt: notice, enabled: true, lastRun: null,
       }] })
     } finally {
       stop()
       await Promise.all(decisions)
     }
+  } })
+})
+
+test("an oversized scheduled instruction remains complete in the session's recoverable result", async () => {
+  await using project = await memoryProject("schedule-large")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const session = await Session.create({ kind: "assistant", title: "Read the full review plan" })
+    const prompt = "Review the weekly changes.\n".repeat(2200) + "Final instruction: keep the report private."
+    const definition = await AutomationService.create({
+      name: "Weekly review", target: { scope: "session", sessionId: session.id },
+      recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=WEEKLY", prompt,
+    })
+    const result = await (await ScheduleTool.init()).execute({ action: "list" }, {
+      sessionID: session.id, messageID: Identifier.ascending("message"), callID: "read-long-review",
+      agent: "work", messages: [], abort: new AbortController().signal, metadata() {},
+      executionAuthority: await conversationAuthority(session.id),
+      executionSurface: Tool.executionSurface(["schedule", "read"], []),
+      extra: { toolPartID: Identifier.ascending("part") },
+    })
+    const file = "outputPath" in result.metadata ? result.metadata.outputPath : undefined
+    if (typeof file !== "string") throw new Error("Expected a recoverable automation list")
+    expect(result.output).toContain(file)
+    expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({
+      automations: [{ id: definition.id, revisionId: definition.revisionId, prompt }],
+    })
   } })
 })
 

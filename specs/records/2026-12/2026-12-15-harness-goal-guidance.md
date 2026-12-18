@@ -2045,3 +2045,12 @@
 
 - 回验。读取真实文件时，持久部件保留了完整字符，原先同一 partID 的 tool_progress 完成预览在第 512 个码元出现破损字符。现有 511 个完整码元与原文一致。删除长度分支，直接在已完成事件投影处使用 sliceUtf16，其他事件和完整工具输出保持原样。初筛 5 项 67 断言，随后修复本文件 10 处旧类型诊断。
 - 监督器下 bun test --timeout 180000，harness-convergence-intuitiveness-overhaul 全部 8 项与 harness-logic-coherence-and-subtraction、harness-p0-p1-p2-deep-convergence 的 `HarnessOpSchema enforces honest user_turn|busy-session SessionHarnessDriver` 共 10 项 117 断言通过，驱动和整个测试文件类型零诊断，路由、文档、架构、租约及差异通过。另查到 schedule 把公开列表的真实指令字段直接压到 200 个码元，下一轮按任务可见范围核对完整性。
+
+## 第二百零五轮 Recall 与方案，排程列表完整传递可见指令
+
+- 按用户要求由第 204 轮 b53749038 追到同类切片。重读 security-permission 的内置 schedule 只读规则、03-control、12 月 8 日 schedule-query-permission-review 与 scheduled-tool-summary-review、工具调用和结果物化、排程工具定义与恢复、修订投影、公开历史及事件列表。全仓查询 prompt.slice、ScheduleTool、executeScheduleToolInput、list_event、AutomationService.list、EventService.list、scheduleResultCollections、Truncate.modelResult、conversationToolIdentity 与权限用例。未委托。
+- 用户要求修改或比对已有安排时，工具需要提供原始指令和正确目标。时间定义与事件定义均在数据库保留完整值，公开服务返回原文。工具列表在普通 prompt 字段上另切 200 个码元，可能截断限制条件甚至留下孤立字符，且没有详情动作。通用输出预算只能见到已切过的值，将其当成完整结果，无法再恢复。两处覆盖原文的切片无独立协议约定，计划删除，由现有统一工具输出预算处理可恢复原件。跟踪超限时结构化集合和模型可读范围。
+- 以两个隔离项目、2099 年未来定义和独立测试事件分别核对公开时间定义、当前项目事件、修订、末尾指令与大结果原件。复验历史、工具重放、同名外部提供者、精确目标与修订。排程只读列表使用原有授权，不改变服务级公开范围、当前项目隔离、单次唤醒、时间触发、串并行、Task、Mission 和 Session 调度及终态。无真实用户排程、外部执行、数据库结构、界面或角色变动。
+
+- 回验。两个项目的真实权限调用先在时间定义中捕获丢失的范围约束和半个字符，超长指令也只返回 200 个码元。仅移除第一处切片后，时间定义可恢复、事件仍丢尾。第二处删除后两类完整保留，2099 年会话定义在允许 read 的执行面能从 result.metadata.outputPath 取回含结尾的完整结果，修订标识与实际定义一致。第 201、202 轮正常推送成功，再取远端已包含第 203、204 轮。
+- 监督器下 bun test --timeout 180000，permission-schedule-actions、scheduler-tool-recovery 和 automation-fire-times 筛选 `Ask me reads real|oversized scheduled instruction|Schedule changes retain|Schedule-named external|retargeted Tool receipts|replays Event creation|replays exact immutable|the outer Session recovery writer|future Fire`，9 项 32 断言。测试改用运行时字段收窄后复跑两个真实清单用例 6 断言。两文件类型零诊断，路由、文档、架构、租约与范围差异通过。超限后统一文本预览保留了路径，但结构化集合的模型解析和数量投影尚待实测，纳入下一轮。

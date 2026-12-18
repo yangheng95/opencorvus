@@ -203,7 +203,6 @@ export async function executeScheduleToolInput(
       return result(`${automations.length} scheduled automations`, {
         automations: automations.map(({ targetSession: _targetSession, ...automation }) => ({
           ...automation,
-          prompt: automation.prompt.slice(0, 200),
           lastRun: automation.lastRun ? new Date(automation.lastRun).toISOString() : null,
           nextRun: automation.nextRun === null ? null : new Date(automation.nextRun).toISOString(),
         })),
@@ -272,7 +271,6 @@ export async function executeScheduleToolInput(
         return result(`${jobs.length} event tasks`, {
           jobs: jobs.map((job) => ({
             ...job,
-            prompt: job.prompt.slice(0, 200),
             lastRun: job.lastRun ? new Date(job.lastRun).toISOString() : null,
           })),
         })
