@@ -955,6 +955,35 @@ describe("Codex V2 progressive cross-session memory", () => {
     } })
   }, 60_000)
 
+  test("full and partial handoff matches observe one commit when a peer updates both", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const exact = await Session.create({ kind: "assistant", title: "Audit records" })
+      const partial = await Session.create({ kind: "assistant", title: "Invoices" })
+      persistReview(exact, 1)
+      persistReview(partial, 2)
+      await Database.awaitEffectIdle(30_000)
+      const search = () => SessionRolloutMemory.search(exact.projectID, { query: "audit handoff", limit: 2 })
+        .results.map(hit => [hit.sessionID, hit.usageCount])
+      const peer = new BunSQLite(Database.Path(), { readwrite: true })
+      try {
+        const column = MemoryRolloutSummaryTable.usage_count
+        const decode = column.mapFromDriverValue.bind(column)
+        using update = spyOn(column, "mapFromDriverValue").mockImplementationOnce(value => {
+          peer.run("UPDATE memory_rollout_summary SET usage_count = usage_count + 1 WHERE session_id IN (?, ?)",
+            [exact.id, partial.id])
+          return decode(value)
+        })
+        expect([search(), Database.readSnapshot(search)]).toEqual([
+          [[exact.id, 1], [partial.id, 2]],
+          [[exact.id, 2], [partial.id, 3]],
+        ])
+      } finally {
+        peer.close()
+      }
+    } })
+  }, 60_000)
+
   test("reads a full page of ranked handoffs and indexed evidence in one statement", async () => {
     await using project = await memoryProject()
     await Instance.provide({

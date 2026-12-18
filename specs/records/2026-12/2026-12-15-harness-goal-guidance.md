@@ -2513,3 +2513,12 @@
 
 - 回验。标题多次命中但未用的审计交接与使用 12 次的普通交接同库。修前查询 handoff 时一条返回审计、两条却把常用项放第一。audit handoff 限一条正确，扩为两条却把部分命中排在完整命中前。调整后单词两种长度均优先常用项，多词均优先审计。使用次数、全文相关性和四位精度在数据库中一次评分，保留两层顺序。标题、正文、中文和符号位置仍正确。
 - 监督器下 bun test --timeout 180000 ./test/memory/cross-session-rollout-memory.test.ts -t "short and long handoff searches|reads a full page of ranked|records noop watermark|handoff discovery, evidence reads|consolidates session rollouts|shares Global USER_MEMORY"，6 项 56 断言通过。两文件类型、路由、文档、架构、租约和范围差异通过。已核对当前运行库的数学函数，其他打包平台此轮未实机复测。下一轮核实两层命中查询之间的并发可见性。
+
+## 第二百五十六轮 Recall 与方案，一页交接命中跨两次提交
+
+- 延续用户及 254、255 轮，未委托。复读 02-data、project-memory、消息一致读、两连接回归、备忘工具与上下文预取。查全仓 queryHits、orFtsQuery、SessionRolloutMemory.search、visibleInProject、usage_count、Database.use、readSnapshot、transaction 和外层调用。普通会话、任务只读上下文、使命、子代理、工具及查询路由都可读取交接。单词和一层已满时只有一次检索，多个词且不足一页才需补充部分命中。
+- 两层读取处于 Database.use 内，未持有外层事务时两条语句可能看到不同提交。若另一个连接在第一批解码后同时更新两份交接数据，同一页可能返回任何已提交时点都未共存过的组合。排序无法恢复一致性。既有外层事务必须继续看到本次事务自己的操作，避免跨异步、跨页面持锁。
+- 用真实第二连接一次提交两个用量变化，按同一请求核实原页及下一页重查的精确用量。若成立，两次候选查询共用短读快照，正文定位和转换在取回后执行，保留项目及删除过滤、完整命中优先、查询条数和原有返回上限。无新索引、调度、权限、界面或存储协议变化。
+
+- 回验。首次完整命中解码时另开连接把两条用量在一个语句中由 1、2 改至 2、3。修前同一响应出现 1、3。改为两层查询共用 Database.readSnapshot，第一次 1、2，外层已有事务的随后读取为 2、3。收齐候选后再定位摘录。全词足量一次查询，补充部分命中两次。
+- 监督器下 bun test --timeout 180000 ./test/memory/cross-session-rollout-memory.test.ts -t "full and partial handoff matches|short and long handoff searches|reads a full page of ranked|records noop watermark|handoff discovery, evidence reads|consolidates session rollouts|shares Global USER_MEMORY"，7 项 57 断言通过。两文件类型、路由、文档、架构、租约与范围差异通过。

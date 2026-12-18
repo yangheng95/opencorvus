@@ -577,7 +577,7 @@ export namespace SessionRolloutMemory {
             .map((token) => `"${memoryIndexTextV1(token)}"`)
             .join(" OR ")
         : null
-    return Database.use((db) => {
+    const candidates = Database.readSnapshot((db) => {
       const summary = MemoryRolloutSummaryTable
       const queryHits = (matchExpr: string) =>
         db.select({
@@ -609,31 +609,27 @@ export namespace SessionRolloutMemory {
           if (hits.length >= limit) break
         }
       }
-      const results: RolloutSearchHit[] = []
-      for (const { row, score, highlightedBody } of hits) {
-        const record = toListItem(row)
-        let excerpt = record.handoffSummary
-        let matchOffset = 0
-        if (highlightedBody.includes(markers.start)) {
-          try {
-            const body = buildRolloutFtsBody({ ...record, rolloutSummary: row.rollout_summary })
-            const mapped = memorySourceExcerpt(body, highlightedBody, markers)
-            excerpt = mapped.text
-            matchOffset = mapped.matchOffset
-          } catch {
-            excerpt = record.handoffSummary
-          }
-        }
-        results.push({
-          ...record,
-          score,
-          excerpt,
-          matchOffset,
-        })
-      }
-      // Partial matches fill spare slots after the full matches, even on larger pages.
-      return { query: sanitizedQuery, results }
+      // Partial matches fill spare slots after the full matches.
+      return hits
     })
+
+    const results = candidates.map(({ row, score, highlightedBody }) => {
+      const record = toListItem(row)
+      let excerpt = record.handoffSummary
+      let matchOffset = 0
+      if (highlightedBody.includes(markers.start)) {
+        try {
+          const body = buildRolloutFtsBody({ ...record, rolloutSummary: row.rollout_summary })
+          const mapped = memorySourceExcerpt(body, highlightedBody, markers)
+          excerpt = mapped.text
+          matchOffset = mapped.matchOffset
+        } catch {
+          excerpt = record.handoffSummary
+        }
+      }
+      return { ...record, score, excerpt, matchOffset }
+    })
+    return { query: sanitizedQuery, results }
   }
 
   export function read(
