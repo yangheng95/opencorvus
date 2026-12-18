@@ -1045,7 +1045,7 @@ export namespace SessionLoop {
                         : msg,
                     )
 
-              const instructionSystem = await InstructionPrompt.sessionSystem(stepInput.sessionID)
+              const instructionSystem = await InstructionPrompt.sessionSystem(stepInput.sessionID, stepInput.abort)
               const runtimeSystemResolution =
                 typeof runtimeContract?.system === "function" ? await runtimeContract.system() : runtimeContract?.system
               const labeledRuntimeSystem = isSessionRuntimeSystemProjection(runtimeSystemResolution)

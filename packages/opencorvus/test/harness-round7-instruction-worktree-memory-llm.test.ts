@@ -15,6 +15,8 @@ import { Instance } from "@/project/instance"
 import { ProviderTransform } from "@/provider/transform"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Session } from "@/session"
+import { SessionHarnessDriver } from "@/session/harness-driver"
+import { SessionPrompt } from "@/session/prompt"
 import { InstructionPrompt } from "@/session/instruction"
 import { LLM } from "@/session/llm"
 import {
@@ -25,6 +27,7 @@ import {
 import { MemoryTool } from "@/tool/memory"
 import { ReadTool } from "@/tool/read"
 import { conversationAuthority } from "./fixture/conversation-authority"
+import { controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
 import { hostGit } from "@/util/git"
@@ -137,6 +140,53 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
     }
   })
 
+  test("interrupting a cold instruction request leaves the next turn its own rule snapshot", async () => {
+    await using project = await memoryDirectory()
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    const started = Promise.withResolvers<void>()
+    const ended = Promise.withResolvers<string>()
+    let reads = 0
+    const rules = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      async fetch(request) {
+        if (++reads > 1) return new Response("Use the revised retention policy.")
+        const timer = setTimeout(() => ended.resolve("response"), 2_000)
+        request.signal.addEventListener("abort", () => {
+          clearTimeout(timer)
+          ended.resolve("disconnect")
+        }, { once: true })
+        started.resolve()
+        await ended.promise
+        return new Response("Use the earlier retention policy.")
+      },
+    })
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const model = { providerID: "local-rules", modelID: "session-prompt-owner-model" }
+        await Config.updateProjectPatch({
+          instructions: [rules.url.href],
+          provider: { [model.providerID]: controlledProviderDefinition(model.modelID, provider.apiURL) },
+        })
+        const session = await Session.create({ kind: "assistant", title: "Review retention" })
+        const port = SessionHarnessDriver.open(session.id)
+        const submit = (text: string) => port.submit({ type: "user_turn", agent: "chat", model, text, wait: true })
+        const pending = submit("Review the original plan.").catch(error => error)
+        await Promise.race([started.promise, pending])
+        expect((await port.submit({ type: "interrupt" })).detail).toMatchObject({ interrupted: true, aborted: true })
+        expect(await pending).toMatchObject({ name: "ExecutionCancellationError" })
+        await SessionPrompt.waitForFinish(session.id, project.path)
+        await submit("Review the revised plan.")
+        await SessionPrompt.release(session.id, project.path)
+        const request = provider.promptRequests().at(-1)!
+        expect({ ended: await ended.promise, reads }).toEqual({ ended: "disconnect", reads: 2 })
+        expect(JSON.stringify(request.body)).toContain("Use the revised retention policy.")
+      } })
+    } finally {
+      await rules.stop(true)
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
   test("parallel session prefixes share a cold instruction request through capacity pressure", async () => {
     await using project = await memoryDirectory()
     const rule = path.join(project.path, "AGENTS.md")
@@ -220,8 +270,13 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
           // Clear mid-flight: start V2 slow load, clearSession before it finishes, then request V3.
           version = 2
           InstructionPrompt.clearSession(hotSession)
+          const controller = new AbortController()
+          const withdrawn = InstructionPrompt.sessionSystem(hotSession, controller.signal)
           const stalePromise = InstructionPrompt.sessionSystem(hotSession)
           const releaseSlowFetch = await slowFetch.promise
+          const reason = new Error("Withdraw only the first reader")
+          controller.abort(reason)
+          await expect(withdrawn).rejects.toBe(reason)
           InstructionPrompt.clearSession(hotSession)
           version = 3
           releaseSlowFetch()

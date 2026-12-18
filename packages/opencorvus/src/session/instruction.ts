@@ -275,11 +275,12 @@ export namespace InstructionPrompt {
     }
   }
 
-  async function loadSystem(sessionID: string): Promise<Snapshot> {
+  async function loadSystem(sessionID: string, owner: AbortSignal): Promise<Snapshot> {
     const config = await EffectiveConfig.effective({ sessionID })
     const files = new Set<string>()
     const ordered: (string | RemoteInstruction)[] = []
     for (const source of await systemSources(config)) {
+      owner.throwIfAborted()
       if (typeof source !== "string") {
         ordered.push(source)
         continue
@@ -290,9 +291,11 @@ export namespace InstructionPrompt {
     }
     if (ordered.every((item) => typeof item === "string")) return { sections: ordered, files }
 
+    owner.throwIfAborted()
     const batch = abortAfter(REMOTE_INSTRUCTION_TIMEOUT_MS)
+    const signal = AbortSignal.any([owner, batch.signal])
     const requests = ordered.map((item) =>
-      typeof item === "string" ? item : fetchRemoteInstruction(item.url, config, batch.signal),
+      typeof item === "string" ? item : fetchRemoteInstruction(item.url, config, signal),
     )
     try {
       const sections = await Promise.all(requests)
@@ -307,8 +310,8 @@ export namespace InstructionPrompt {
   }
 
   /** Freeze the actual rendered sources with the session prefix until its checkpoint. */
-  export async function sessionSystem(sessionID: string): Promise<string[]> {
-    const snapshot = await state().sessions.load(sessionID, () => loadSystem(sessionID))
+  export async function sessionSystem(sessionID: string, signal?: AbortSignal): Promise<string[]> {
+    const snapshot = await state().sessions.load(sessionID, owner => loadSystem(sessionID, owner), signal)
     return [...snapshot.sections]
   }
 

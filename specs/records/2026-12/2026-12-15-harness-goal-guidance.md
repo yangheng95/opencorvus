@@ -2432,3 +2432,12 @@
 
 - 回验。权限检查已开始后撤回，修前服务接收 response，直到返回才释放同号占用。向同步检查传入该调用原有信号后服务得到 disconnect。第一调用按对象身份收回原停止，同号第二次申请获单次批准，文件实际写为 Approved，存储按先后只有 requested、allowed_once、execution_started、execution_succeeded，现行权限账本检查通过。准入与事务判断未改动。
 - 监督器下 bun test --timeout 180000，declarative-hooks、permission-two-mode 筛选 `PermissionRequest releases the active HTTP hook|PermissionRequest settles a synchronous denial|cancelling one approval waiter|a foreign session produces|a decision wakes the original approval waiter|a primary directory reply releases` 10 项 32 断言通过，覆盖同步拒绝、同号重试、独立等待、跨目录与跨项目。两文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百四十七轮 Recall 与方案，停止期间仍在装载会话指令
+
+- 延续用户及 217、243 至 246 轮，未委托。复读 03-control、04-extensions、远程指令批次与前缀清除、并发冷读和项目实例测试。全仓查 InstructionPrompt.sessionSystem、loadSystem、systemSources、fetchRemoteInstruction、clearSession、AsyncLruCache.load 与 join、abortAfter、主循环及读工具。主循环是会话指令唯一生产装载入口，普通、任务、使命及子代理按会话隔离。目录读者仅查看已有快照，压缩枚举指令路径另有契约。
+- 同一冷请求可以有多个读者，缓存已有单读者撤回和最后一人退出后退役语义。主循环没有传入本次信号，物理读取也只用五秒批次计时器。中断后仍可等到响应，可能把旧版本留给下一轮。单个读者离开不得替仍在等待者终止，批次失败须关闭同组响应，正常快照继续冻结到检查点。
+- 通过实际本机指令服务、Harness 主循环、用户中断及受控流式模型，核对服务端连接结算与重试收到的真实规则。若成立，串起现有读者、共享装载与网络批次信号，复用现有计时器和清理。验证并发、失败、重试、清除、独立会话，不改访问策略、加载顺序、缓存容量或持久格式。loop.ts 已有并行压缩修改，单独保存和核查，提交仅含本轮调用点。
+
+- 回验。首个会话执行在真实服务接收指令请求后停止，随后同一会话新输入指向更新规则。修前旧请求等到 response，服务读取一次，下一次实际模型请求拿不到新规则。修后 disconnect、读取两次、请求中出现新版指令。并发时第一位撤回者按对象身份得到自己的原因，同批另一位仍收到第二版，清除后新一轮取得第三版。先前 loop.ts 并行差异已由原任务提交，复审核对仅新增一个调用参数。
+- 监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm 筛选 `interrupting a cold instruction|a failed instruction batch|parallel session prefixes|R7-1b|parallel observations share physical|read delivers each scoped rule` 6 项 43 断言通过，包括 257 个冷会话及 300 个兄弟会话、批次清理、检查点刷新与共享读取。三文件类型、路由、文档、架构、租约和范围差异通过。
