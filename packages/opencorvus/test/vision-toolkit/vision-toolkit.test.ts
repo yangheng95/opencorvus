@@ -594,6 +594,65 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     expect(corrected.equals(originalImage.data)).toBe(true)
   })
 
+  test("axes and their ticks keep a complete two-color correction in either direction", async () => {
+    const size = 208
+    for (const transpose of [false, true]) {
+      const originalImage = { width: size, height: size, data: Buffer.alloc(size * size * 4, 255) }
+      const renderedImage = { ...originalImage, data: Buffer.from(originalImage.data) }
+      function paint(left: number, top: number, w: number, h: number, referenceRGBA: string, candidateRGBA = "#FFFFFFFF") {
+        const [x, y, width, height] = transpose ? [top, left, h, w] as const : [left, top, w, h] as const
+        const from = Buffer.from(referenceRGBA.slice(1), "hex"), to = Buffer.from(candidateRGBA.slice(1), "hex")
+        for (let j = y; j < y + height; j++) {
+          const start = 4 * (j * size + x)
+          originalImage.data.fill(from, start, start + width * 4)
+          renderedImage.data.fill(to, start, start + width * 4)
+        }
+        return { x, y, width, height, referenceRGBA, candidateRGBA }
+      }
+      function axis(x: number, color: string, tip: string) {
+        const strokes = [paint(x, 5, 2, 182, color)]
+        for (let i = 0; i < 7; i++) strokes.push(paint(x + 2, 16 + 24 * i, 7 + i, 2, color))
+        // The last tick continues in the reference but needs a different candidate color.
+        strokes.push(paint(x + 15, 160, 3, 2, color, tip))
+        return strokes
+      }
+      const ink = axis(31, "#143256FF", "#FFF299FF")
+      const faint = axis(127, "#FFFFFFFD", "#FFFFFFFE")
+      const mark = paint(90, 90, 3, 2, "#663344FF")
+      const highlight = paint(191, 90, 3, 2, "#FAFAFAFF")
+      const { regions } = await withVisualComparison(undefined, compare =>
+        compare({ originalImage, renderedImage, includeRegions: true }))
+      expect(regions?.diffRegions.map(row => row.rectangles)).toEqual([ink, [mark]])
+      expect(regions?.exactChanges?.unmarkedRegions.map(row => row.rectangles)).toEqual([faint, [highlight]])
+    }
+  })
+
+  test("a tight report covers the most changed pixels and breaks ties in reading order", async () => {
+    const width = 512, height = 18
+    const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
+    const renderedImage = { width, height, data: Buffer.from(originalImage.data) }
+    const fill = (x: number, w: number) => {
+      for (let y = 3; y < 13; y++) {
+        const start = (y * width + x) * 4
+        renderedImage.data.fill(Buffer.from([22, 37, 89, 255]), start, start + w * 4)
+      }
+    }
+    // Eight clusters leave four detail slots. Four separate fills explain
+    // more changes than spending all four slots on the first cluster.
+    for (const x of [0, 5, 10, 15]) fill(x, 3)
+    for (const [index, w] of [8, 7, 6, 5, 5, 4, 3].entries()) fill(64 * (index + 1), w)
+    for (const threshold of [0, 1]) {
+      const { regions } = await withVisualComparison(undefined, compare =>
+        compare({ originalImage, renderedImage, threshold, includeRegions: true }))
+      const list = threshold ? regions!.exactChanges!.unmarkedRegions : regions!.diffRegions
+      expect(list.map(r => r.changedPixels)).toEqual([120, 80, 70, 60, 50, 50, 40, 30])
+      expect(list.map(r => r.sample!.x)).toEqual([0, 64, 128, 192, 256, 320, 384, 448])
+      expect(list.flatMap(r => r.rectangles ?? [])).toEqual([8, 7, 6, 5].map((width, i) => ({
+        x: (i + 1) * 64, y: 3, width, height: 10, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#162559FF",
+      })))
+    }
+  })
+
   test("a detailed cluster leaves the remaining report slots for the next complete set of strokes", async () => {
     const width = 128, height = 9
     const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
