@@ -55,6 +55,49 @@ describe("SubagentRuntime unified seam", () => {
     } })
   })
 
+  test("recovered run summaries stay the same size with large input extras and structured replies", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const parent = await Session.create({ kind: "assistant" })
+      const child = await Session.create({
+        kind: "assistant", parentID: parent.id, metadata: { delegation: { kind: "session-local" } },
+      })
+      const model = { providerID: "summary-provider", modelID: "review" }
+      const observe = async (time: number, size: number) => {
+        const input = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID: child.id, role: "user", author: "user",
+          agent: "work", model, extra: { notes: "n".repeat(size) }, time: { created: time },
+        })
+        expect(SubagentRuntime.getManagedRun(parent.id, child.id)).toMatchObject({ agent: "work", model, startedAt: time })
+        const reply = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID: child.id, role: "assistant", author: "coding",
+          agent: "coding", ...model, parentID: input.id, acceptedInputMessageIDs: [input.id],
+          path: { cwd: project.path, root: project.path }, cost: 0,
+          tokens: { total: 2, input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created: time + 1 },
+        })
+        await Session.updatePart({
+          id: Identifier.ascending("part"), sessionID: child.id, messageID: reply.id, type: "text", text: "Review ready",
+        })
+        if (reply.role !== "assistant") throw new Error("Expected a delegated reply")
+        await Session.updateMessage({
+          ...reply, structured: { records: "r".repeat(2 * size) },
+          time: { created: time + 1, completed: time + 2 }, finish: "stop",
+        })
+        using decoded = spyOn(JSON, "parse")
+        expect(SubagentRuntime.listManagedRuns(parent.id)).toMatchObject([{
+          sessionID: child.id, agent: "coding", model, startedAt: time, endedAt: time + 2,
+          finalMessageID: reply.id, status: "completed", handoff: "Review ready",
+        }])
+        return decoded.mock.calls.flatMap(([raw]) =>
+          typeof raw === "string" && raw.includes(model.providerID) ? [Buffer.byteLength(raw)] : [])
+      }
+      const before = await observe(100, 0)
+      expect(before.length).toBeGreaterThan(0)
+      expect(await observe(200, 128 * 1024)).toEqual(before)
+    } })
+  })
+
   test.each(["stop", "content_filter"] as const)("a tool-step correction preserves delegated handoff identity on %s", async finish => {
     await using project = await memoryDirectory()
     const directory = project.path

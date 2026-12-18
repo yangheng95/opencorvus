@@ -877,9 +877,24 @@ export namespace SubagentRuntime {
           updatedAt: SessionTable.time_updated,
           startedAt,
           inputID: delegatedInput.id,
-          input: delegatedInput.data,
+          // A reply owns the model and agent once present. Neither the input's
+          // extra fields nor the assistant's structured output describe the run.
+          input: sql`CASE WHEN ${delegatedReply.id} IS NULL
+            THEN json_extract(${delegatedInput.data}, '$.agent', '$.model') END`
+            .mapWith((raw: string): Pick<Message.User, "agent" | "model"> | null => {
+              const [agent, model] = JSON.parse(raw)
+              return { agent, model }
+            }),
           replyID: delegatedReply.id,
-          reply: delegatedReply.data,
+          reply: sql`json_extract(${delegatedReply.data},
+            '$.role', '$.agent', '$.providerID', '$.modelID', '$.parentID',
+            '$.acceptedInputMessageIDs', '$.time', '$.error', '$.finish'
+          )`.mapWith((raw: string): Pick<Message.Assistant,
+            "role" | "agent" | "providerID" | "modelID" | "parentID" | "acceptedInputMessageIDs" | "time" | "error" | "finish"
+          > | null => {
+            const [role, agent, providerID, modelID, parentID, acceptedInputMessageIDs, time, error, finish] = JSON.parse(raw)
+            return { role, agent, providerID, modelID, parentID, acceptedInputMessageIDs, time, error, finish }
+          }),
         })
         .from(SessionTable)
         // A fork can be committed before the delegate writes its first local input.
@@ -911,7 +926,6 @@ export namespace SubagentRuntime {
       for (const row of observed) {
         if (row.replyID ? liveReplies.has(row.replyID) : steering?.has(row.id)) active.add(row.id)
       }
-      const replyOf = (row: typeof observed[number]) => row.reply as Omit<Message.Assistant, "id" | "sessionID"> | null
       const rows = observed.filter(row => {
         const local = options.local?.get(row.id)
         if (!local) return true
@@ -920,8 +934,7 @@ export namespace SubagentRuntime {
           // input under a successor must remain visible as a new live run.
           const closing = row.replyID && liveReplies.get(row.replyID)
           if (!closing || local.status !== "aborted" || closing !== local.handle.promptGeneration) return true
-          const reply = replyOf(row)
-          return !reply || !Message.acceptedInputMessageIDs(reply).includes(local.handle.inputMessageID)
+          return !row.reply || !Message.acceptedInputMessageIDs(row.reply).includes(local.handle.inputMessageID)
         }
         if (local.status === "running" || !row.inputID) return false
         // A correction can change the parent input without creating another
@@ -936,7 +949,7 @@ export namespace SubagentRuntime {
       const executions = new Map<string, string>()
       for (const row of rows) {
         if (active.has(row.id) || !row.inputID) continue
-        executions.set(row.id, replyOf(row)?.parentID ?? row.inputID)
+        executions.set(row.id, row.reply?.parentID ?? row.inputID)
       }
       const failures = readSessionFailures(db, executions)
       const replyIDs: string[] = []
@@ -968,9 +981,7 @@ export namespace SubagentRuntime {
       }
 
       return rows.map((row): ObservedRun => {
-        const { delegation } = row
-        const user = row.input as Omit<Message.User, "id" | "sessionID"> | null
-        const reply = replyOf(row)
+        const { delegation, input: user, reply } = row
         const agent = reply?.agent ?? user?.agent ??
           (typeof delegation.parentAgent === "string" && delegation.parentAgent.trim() ? delegation.parentAgent : "coding")
         const model = reply

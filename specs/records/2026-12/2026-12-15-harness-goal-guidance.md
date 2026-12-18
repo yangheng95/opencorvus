@@ -2322,3 +2322,12 @@
 
 - 回验。旧扫描观察同一待处理输入，直接任务读取一次任务原文，作用域返回 false，任务组读取零次并报告运行。共用任务活动与本项目绑定后两者均报告运行，扫描都读取零次任务原文，清退实例后均按持久输入真实恢复任务控制运行时，原活动目标不变。已去除临时计数。当前等待仍参与新轮次检查；只删去运行时初始化处的重复详情读取。上次推送 6e90f7d21 时远端握手断开，按完整流程重新获取并核验。
 - 监督器下 bun test --timeout 180000，continuous-goal、task-wait-fire-identity、task-wait-current-prompt、task-execution-activity 筛选 `continuous-goal reconciler automatically initializes|Task goal resolution and archive|Task owner identity and cancellation|Mission includes its exact|execution candidates preserve accepted recovery|replacing a queued goal|the production Task archive|a wait remains bound to its creation epoch|the real Wait Tool and outer recovery|a newer accepted Task ingress|Task prompt renders the five earliest|Task activity and recovery follow the project|parallel Task and Project trees` 16 项 133 断言通过。覆盖真实等待放行与终态重开、串并行、多项目活动、恢复、归档、停止和预算边界，三文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百三十五轮 Recall 与方案，子代理冷恢复解码完整消息
+
+- 延续用户的主循环、恢复与子代理路径，未委托。重读 03-control、02-data、第 73 至 75、174、200 至 202 轮、运行错误、终态回执、消息与接受集合定义。全仓查 readPersistedManagedRuns、readSessionFailures、replyOf、handoffText、buildHardErrorFromFinalMessage、observeManagedRuns、listManagedRuns、snapshotsOf、waitManagedRuns、SessionHarnessDriver.snapshot、ephemeralHandlesUpdate、delegate_agent 和压缩投影。确认活动观察以及已有精确终态失败的记录会排除交接正文读取，不能将所有错误都判为重复读取。
+- 发现另一路冗余。委派元数据已收窄，但持久化运行投影仍把关联的整个用户与助手消息 data 解析到宿主。用户表实际有 extra、format 等，不是独立系统指令字段；助手可有任意大小的 structured。活动、列表、等待、恢复及跨进程观察只需身份、接受关系、完成时刻和失败依据。完整对话仍由消息接口读取。
+- 对实际持久化的子会话，增加输入扩展数据和结构化回复前后核对字段解码量及活动、错误、完整交接。若复现，沿用现有数据库多路径读取，在当前输入和回复查询处只投影需要的列，不改变消息或事件。覆盖分叉但未接纳、正常结算、错误、取消、并发等待、纠正、后续独立执行、重开、归属与多项目。保留原有启动时刻、活跃代次、接受输入列表、通知归属和最终文本，任务及任务组调度、权限、持久结构无变化。
+
+- 回验。首次测试把文本写在助手完成之后被 immutable_part 正确拒绝。改用同一子会话中依序落下的两个正常执行轮次，先记录文本再结算。原观察解码用户、助手对象分别为 251、724 字节；增加 128 和 256 千字节无关字段后分别为 131323、262868。修后保留回复所属模型、代理、时间、接受输入集、错误和完成类型，仅在没有回复时取用户的模型和代理。两次实际解码大小一致，仍返回正确原始交接和每次的真实回复编号。
+- 监督器下 bun test --timeout 180000，runtime/subagent-runtime、tool/delegate-agent-isolation-and-lifecycle 筛选 `recovered run summaries|persisted run summaries|a tool-step correction|cancellation during|a cold batch|spawn, resume, and fork|competing resumes commit|background resume retains|verifyPromptGenerationOwner` 13 项 115 断言通过。后者另筛 `a queued child input keeps|an oversized child list keeps|a reopened parent can list long reviews|a delayed handoff preserves|older live and settled children|a delegate wait that expired` 6 项 58 断言通过，覆盖重开、过期、旧轮次、长列表和被中断的恢复。两文件类型、路由、文档、架构、租约与范围差异通过。
