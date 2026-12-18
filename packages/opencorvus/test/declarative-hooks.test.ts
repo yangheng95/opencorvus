@@ -17,6 +17,7 @@ import { Plugin } from "../src/plugin"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { operatorInputStop } from "../src/session/completed-reply"
+import { SessionCompaction } from "../src/session/compaction"
 import { InstructionPrompt } from "../src/session/instruction"
 import { SessionEventLog } from "../src/session/event-log"
 import { MessageStore } from "../src/session/message-store"
@@ -26,6 +27,7 @@ import { PartTable } from "../src/session/session.sql"
 import { SessionStatus } from "../src/session/status"
 import { SessionWake } from "../src/session/wake"
 import { Database } from "../src/storage/db"
+import { CompactionPolicyCase } from "../script/compaction-policy-case"
 import { resetHookProjects, trustProjectHooks } from "./fixture/hooks"
 import { memoryDirectory, memoryProject } from "./fixture/memory"
 import { dispatchPostToolFailureHook, finalizeStandardToolResult, triggerToolBeforeHook } from "../src/tool/dispatcher"
@@ -729,7 +731,7 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     }
   })
 
-  test.each(["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Stop"] as const)(
+  test.each(["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Stop", "PreCompact"] as const)(
     "%s releases the active HTTP hook on cancellation and keeps the winning outcome",
     async event => {
       await using project = await memoryProject()
@@ -778,14 +780,38 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
             expect(saved.parts).toMatchObject([{ type: "text", text: turn.text }])
             return
           }
-          if (event === "Stop") {
+          if (event === "Stop" || event === "PreCompact") {
             const provider = startControlledStreamingProvider({ autoRelease: true })
             try {
               const model = { providerID: "local-stop", modelID: "local-fixture" }
               await Config.updateProjectPatch({ provider: {
                 [model.providerID]: controlledProviderDefinition(model.modelID, provider.apiURL),
               } })
-              const session = await Session.create({ kind: "assistant", title: "Interrupt a Stop hook" })
+              const session = await Session.create({ kind: "assistant", title: `Interrupt a ${event} hook` })
+              if (event === "PreCompact") {
+                const history = await CompactionPolicyCase.history({ project: project.path, target: model })
+                const user = await history.user(session.id, "Summarize the handoff.")
+                await history.assistant(session.id, user.id, "Checked delivery evidence. ".repeat(500))
+                const compact = (leaseSignal: AbortSignal) => SessionCompaction.process({
+                  sessionID: session.id, parentID: user.id, model, auto: false, overflow: true,
+                  abort: AbortSignal.timeout(60_000), leaseSignal,
+                })
+                const result = await compact(controller.signal)
+                expect(await receipt.promise).toEqual({ event, ended: "disconnect" })
+                expect(result.status === "failed" && result.error).toBe(stop)
+                const failed = (await Session.messages({ sessionID: session.id })).at(-1)
+                expect(failed?.info).toMatchObject({
+                  parentID: user.id, summary: false, finish: "error",
+                  error: { name: "MessageAbortedError", data: { message: stop.message } },
+                })
+                await Database.awaitEffectIdle(30_000)
+                Database.close()
+                const retried = await compact(new AbortController().signal)
+                expect(retried).toMatchObject({ status: "completed", disposition: "stop" })
+                expect((await Session.messages({ sessionID: session.id })).at(-1)?.info)
+                  .toMatchObject({ parentID: user.id, summary: true, finish: "stop" })
+                return
+              }
               const port = await Plugin.openHarnessPort(session.id)
               const messageID = Identifier.ascending("message")
               const submit = (id: string) => port.submit({

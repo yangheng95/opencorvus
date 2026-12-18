@@ -310,7 +310,7 @@ export interface Hooks {
    *
    * - `context`: Additional context strings appended to the default prompt
    */
-  "experimental.session.compacting"?: (input: { sessionID: string }, output: { context: string[] }) => Promise<void>
+  "experimental.session.compacting"?: (input: { sessionID: string; abortSignal?: AbortSignal }, output: { context: string[] }) => Promise<void>
   "experimental.text.complete"?: (
     input: { sessionID: string; messageID: string; partID: string },
     output: { text: string },

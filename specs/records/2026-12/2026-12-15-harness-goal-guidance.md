@@ -2414,3 +2414,12 @@
 
 - 回验。会话末步已经传出正文时停止，原调用已取消、数据库已有准确来源，修前重开再用同号输入经 SessionWake 恢复竟得到 ok=true，末步被写成普通成功。提交前检查直接针对本会话的停止，复用 recordFailure 与 Message.fromError，发布使用最终故障编号。修后恢复返回 ok=false 和原请求的取消对象，助手为 MessageAbortedError，已传出的 provider reply 1 仍在，新输入独立成功。真实已完成历史、任务激活、控制工具、已有失败和摘要保持原契约。
 - 监督器下 bun test --timeout 180000，declarative-hooks、session/structured-output-enforcement、session/prompt-cancellation-occurrence、session/session-loop-execution-occurrence 筛选 `Stop releases the active HTTP hook|a stop inside the failure hook|operator stop during|public abort retains settled input|parallel exact-owner cancellations|production process shutdown|a queued mid-Turn input|a processor failure settles` 10 项 49 断言通过。增加原文保留断言后 declarative-hooks、session/task-root-multistep-assistant、runtime/subagent-runtime、mission-durable-activity 筛选 `Stop releases the active HTTP hook|one activation completes|one activation retains|a durable Task-root decision|bridgeAbortSignal isolates|upgrades an abort-closed Mission` 6 项 24 断言通过（新用例重叠）。两文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百四十五轮 Recall 与方案，压缩执行权更替期间的同步钩子
+
+- 延续用户及 243、244 轮，未委托。复读 02-data、03-control、04-extensions、压缩准备失败、控制租约交接、来源计价、用户与工具撤回测试。全仓查 experimental.session.compacting、PreCompact、Plugin.trigger、dispatchPluginLifecycle、SessionCompaction.process、processFailureError、leaseSignal、abortSignal 及插件类型。主循环、手动、自动、超限压缩、Task、Mission、子会话均经同一准备入口，独立异步通知仍由运行时持有。
+- 压缩准备已合并会话取消和控制租约信号，但同步插件入口只传会话编号。替换租约时旧持有者仍会等待连接，迟到阻断可能取代先到的取消原因。准备阶段已创建非摘要助手，必须保留本次失败并允许替代持有者重新生成真实检查点，不能让取消的控制继续读取运行上下文或进入模型。保留快照、原用户、分叉、重启和项目隔离。
+- 在真实同步 HTTP 钩子请求中撤回租约，核对连接、原取消对象、持久化错误与新一代压缩交付。复现后在现有插件入参声明并传递原合成信号，返回时先确认执行权。回验普通和阻断反馈、手动与自动失败重试、跨所有者与新旧轮次。无新增消息、等待器、持久格式、权限、页面或版本发布。
+
+- 回验。服务端进入同步 PreCompact 时取消本次租约，修前连接等待延迟的 response。传入已有的合成信号并在同步回调后立刻检查，修后得到 disconnect。准备结果按对象身份返回原 AbortError，失败的助手仍属于原输入，summary=false、finish=error、MessageAbortedError。关库重开由新信号重新生成 summary=true 的完成检查点。插件类型只增加可选的现有取消信号。
+- 监督器下 bun test --timeout 180000，declarative-hooks、compaction-recovery-boundary、session/compaction-file-observations 筛选 `PreCompact releases the active HTTP hook|PostToolUse injects stdout feedback|a failed preparation preserves|a replacement compaction lease` 5 项 28 断言，通过手动与自动失败重试、来源计价、正常反馈及取消。两份后端文件类型、插件包 typecheck、路由、文档、架构、租约与范围差异通过。

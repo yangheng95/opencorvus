@@ -1560,9 +1560,10 @@ export namespace SessionCompaction {
     try {
       const compacting = await Plugin.trigger(
         "experimental.session.compacting",
-        { sessionID: input.sessionID },
+        { sessionID: input.sessionID, abortSignal: abort },
         { context: [] as string[] },
       )
+      abort.throwIfAborted()
       const runtime = await runtimeContext({
         sessionID: input.sessionID,
         // The summary and its memory excerpt must use the same local tool
