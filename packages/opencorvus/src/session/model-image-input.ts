@@ -1,8 +1,10 @@
+import { availableParallelism } from "node:os"
 import z from "zod"
 import { mediaInputModality } from "@opencorvus-ai/util/mime"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { createPreparedImageCache } from "@/util/prepared-image-cache"
+import { FifoPermitPool } from "@/util/queue"
 import {
   MAX_MODEL_IMAGE_INPUT_DIMENSION,
   MODEL_IMAGE_INPUT_COMPRESSION_WARNING_RATIO,
@@ -169,6 +171,28 @@ const preparedImages = createPreparedImageCache<Awaited<ReturnType<typeof encode
   ({ parts }) => parts.reduce((sum, part) => sum + part.bytes.length, 0),
 )
 
+// Two large results can progress together. Limit each batch before it can
+// fill the process queue with work from just one request.
+const imageSlots = new FifoPermitPool(Math.min(10, availableParallelism()))
+export const MODEL_IMAGE_BATCH_CONCURRENCY = Math.ceil(imageSlots.limit / 2)
+const batchSlots = new WeakMap<AbortSignal, FifoPermitPool>()
+
+function withImageSlot<T>(batch: AbortSignal | undefined, owner: AbortSignal | undefined, run: () => Promise<T>) {
+  const enter = () => imageSlots.run(() => {
+    owner?.throwIfAborted()
+    return run()
+  }, owner)
+  if (!batch) return enter()
+  let slots = batchSlots.get(batch)
+  if (!slots) {
+    slots = new FifoPermitPool(MODEL_IMAGE_BATCH_CONCURRENCY)
+    batchSlots.set(batch, slots)
+  }
+  // The first batch identifies the resource share. The cache owner alone
+  // can cancel work still needed by readers in other batches.
+  return slots.run(enter, owner)
+}
+
 async function prepareImageParts(input: ModelImageInput, mode: PreparationMode, signal?: AbortSignal): Promise<PreparedModelImageInput[]> {
   signal?.throwIfAborted()
   if (mediaInputModality(input.mime) !== "image") {
@@ -178,7 +202,8 @@ async function prepareImageParts(input: ModelImageInput, mode: PreparationMode, 
   const maxDimension = input.maxDimension ?? MAX_MODEL_IMAGE_INPUT_DIMENSION
   const maxPixels = input.maxPixels ?? MODEL_IMAGE_INPUT_PIXEL_BUDGET
   const allowPanels = mode !== "single"
-  const encode = (owner?: AbortSignal) => encodeImageParts(input, mode, { maxDimension, maxPixels }, owner)
+  const encode = (owner?: AbortSignal) => withImageSlot(signal, owner, () =>
+    encodeImageParts(input, mode, { maxDimension, maxPixels }, owner))
   const work = input.verifiedURL
     ? preparedImages(JSON.stringify([input.verifiedURL, input.mime, mode, maxDimension, maxPixels]), encode, signal)
     : encode(signal)

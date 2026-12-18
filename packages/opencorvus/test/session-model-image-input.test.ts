@@ -1,6 +1,8 @@
-import { describe, expect, test } from "bun:test"
-import sharp from "sharp"
-import { prepareModelImageInput, prepareModelToolImage, readModelImageDimensions } from "../src/session/model-image-input"
+import { describe, expect, spyOn, test } from "bun:test"
+import sharp, { type Metadata } from "sharp"
+import { requireRuntimePackage } from "../src/runtime/package-require"
+import { MODEL_IMAGE_BATCH_CONCURRENCY, prepareModelImageInput, prepareModelToolImage, readModelImageDimensions } from "../src/session/model-image-input"
+import { withTimeout } from "../src/util/await-with-timeout"
 
 const transparentTrackingPixelGif = Buffer.from(
   "R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICSAEAOw==",
@@ -66,6 +68,37 @@ describe("model image input preparation", () => {
     expect(panels).toHaveLength(4)
     expect(panels[0]?.note).toContain("x[0,256) y[0,")
     expect(panels[0]?.note).toContain(",4100) ->")
+  })
+
+  test("a burst admits a bounded batch and withdraws queued decodes before the active images drain", async () => {
+    const bytes = await sharp({ create: { width: 67, height: 24, channels: 3, background: "#226699" } }).png().toBuffer()
+    const stop = new AbortController(), reason = new Error("stop this batch")
+    const admitted = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+    const codec: { metadata(): Promise<Metadata> } = requireRuntimePackage<typeof sharp>("sharp").prototype
+    const metadata = codec.metadata
+    let count = 0
+    using observer = spyOn(codec, "metadata").mockImplementation(async function (this: typeof codec) {
+      const info = await metadata.call(this)
+      if (++count === MODEL_IMAGE_BATCH_CONCURRENCY) admitted.resolve()
+      await release.promise
+      return info
+    })
+    const input = { mime: "image/png", source: "item.png", bytes }
+    const launches = Array.from({ length: MODEL_IMAGE_BATCH_CONCURRENCY + 4 }, () =>
+      prepareModelToolImage(input, stop.signal).catch(error => error))
+    try {
+      await withTimeout(admitted.promise, 5000, "admit model images")
+      stop.abort(reason)
+      const queued = Promise.all(launches.slice(MODEL_IMAGE_BATCH_CONCURRENCY))
+      expect(await withTimeout(queued, 5000, "withdraw queued images")).toEqual(Array(4).fill(reason))
+    } finally {
+      stop.abort(reason)
+      release.resolve()
+      await Promise.allSettled(launches)
+    }
+    expect(count).toBe(MODEL_IMAGE_BATCH_CONCURRENCY)
+    const [retry] = await prepareModelToolImage(input, new AbortController().signal)
+    expect(retry!.dimensions).toEqual({ width: 67, height: 24, format: "png" })
   })
 
   test("inline preparation preserves the caller's stop reason and retries with the requested panels", async () => {

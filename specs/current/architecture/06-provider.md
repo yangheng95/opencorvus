@@ -850,6 +850,16 @@ result in history owns the error. Identical prepared image buffers share a
 Base64 string only within this projection. Each result retains its own
 image positions, file labels, and protocol metadata.
 
+New model image preparations acquire a batch permit and then a process permit
+before opening the decoder. The process limit is the smaller of available
+parallelism and ten. A batch can hold up to half that limit, rounded up.
+The request's batch signal identifies the batch. The physical owner's signal
+governs cancellation, including in both first-in, first-out queues. A long
+image holds its permits through its last panel. Cache hits and readers joining
+the same preparation use no additional permits. Verification of originals,
+final message encoding, and unrelated visual comparison workers retain their
+own lifetimes.
+
 History replay, title preparation, and direct provider file inputs pass
 the owning request's cancellation signal to attachment reads, including
 lock waits. Compaction observes both the turn and its control lease while
