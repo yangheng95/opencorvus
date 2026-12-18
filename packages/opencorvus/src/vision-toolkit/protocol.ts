@@ -116,6 +116,8 @@ export interface DiffRegionEntry extends ImageBounds {
   changedPixels: number
   /** Largest rectangle sharing a single color pair within this cluster. */
   sample?: ChangeRectangle
+  /** Other uniform color pairs measured over at least two rows and columns. Partial coverage. */
+  additionalSamples?: ChangeRectangle[]
   /** When present, these disjoint rectangles cover all changed points of this cluster. */
   rectangles?: ChangeRectangle[]
 }

@@ -130,16 +130,51 @@ function clusterDiffRegions({ width, height }: ImageSize, cells: Cells) {
 type Samples<T = Uint8Array> = { original: T; rendered: T }
 
 type ColorBox = PixelBox & { first: number }
+type Patch = Pick<ColorBox, "first" | "width" | "height">
+
+function patchOrder(first: number, width: number, height: number, other: Patch) {
+  return other.width * other.height - width * height || first - other.first || other.width - width
+}
+
+function describePatch({ first, width, height }: Patch, stride: number, samples: Samples<Uint32Array>) {
+  return {
+    x: first % stride, y: Math.floor(first / stride), width, height,
+    referenceRGBA: pixelRgbaHex(samples.original, first), candidateRGBA: pixelRgbaHex(samples.rendered, first),
+  }
+}
 
 // Track vertical streaks of the same color pair. Only columns that also
 // belonged to this cluster on the preceding row can extend a streak.
-function sampleTracker(region: Cluster, stride: number, equal: (i: number, j: number) => boolean) {
+function sampleTracker(region: Cluster, stride: number, equal: (i: number, j: number) => boolean, limit: number) {
   const { pixels } = region
   const last = new Uint32Array(pixels.width)
   const heights = new Uint32Array(pixels.width)
   const lefts = new Uint32Array(pixels.width)
   const levels = new Uint32Array(pixels.width)
   const best = { first: region.first, width: 1, height: 1 }
+  // A cluster may contain millions of different pairs. Bound the shortlist
+  // by the report budget and allocate only when a candidate improves it.
+  // Reserve one extra place until the primary sample's color pair is known.
+  const patches: Patch[] = []
+  function retain(first: number, width: number, height: number) {
+    const cutoff = patches[limit]
+    if (cutoff && patchOrder(first, width, height, cutoff) >= 0) return
+    let at = 0
+    while (at < patches.length) {
+      const other = patches[at]!
+      if (equal(first, other.first)) {
+        if (patchOrder(first, width, height, other) >= 0) return
+        break
+      }
+      at++
+    }
+    if (at > limit) at = limit
+    while (at && patchOrder(first, width, height, patches[at - 1]!) < 0) {
+      patches[at] = patches[at - 1]!
+      at--
+    }
+    patches[at] = { first, width, height }
+  }
 
   // Within one horizontal color run, each drop in the monotone height
   // stack closes a maximal rectangle. The final zero closes the rest.
@@ -161,8 +196,8 @@ function sampleTracker(region: Cluster, stride: number, equal: (i: number, j: nu
         left = lefts[size]!
         const h = levels[size]!, w = x - left
         const first = (y + depth - h) * stride + left
-        const area = w * h, prior = best.width * best.height
-        if (area > prior || (area === prior && (first < best.first || (first === best.first && w > best.width)))) {
+        if (limit && w > 1 && h > 1) retain(first, w, h)
+        if (patchOrder(first, w, h, best) < 0) {
           best.first = first
           best.width = w
           best.height = h
@@ -174,7 +209,7 @@ function sampleTracker(region: Cluster, stride: number, equal: (i: number, j: nu
       }
     }
   }
-  return { best, measure }
+  return { best, patches, measure }
 }
 
 // A long vertical stroke with attached ticks can split into many row runs.
@@ -223,7 +258,7 @@ function measureRegion(
   const { original, rendered } = samples
   const boxes: ColorBox[] = []
   const equal = (i: number, j: number) => original[i] === original[j] && rendered[i] === rendered[j]
-  const { best, measure } = sampleTracker(region, width, equal)
+  const { best, patches, measure } = sampleTracker(region, width, equal, limit)
   let complete = limit >= 2
   function add(x: number, y: number, length: number, depth: number) {
     const first = y * width + x
@@ -317,20 +352,17 @@ function measureRegion(
     if (start >= 0) addSpan(y, start, end, depth)
     y += depth
   }
-  const { first } = best
-  const sample = {
-    x: first % width, y: Math.floor(first / width), width: best.width, height: best.height,
-    referenceRGBA: pixelRgbaHex(original, first), candidateRGBA: pixelRgbaHex(rendered, first),
-  }
-  if (!complete || boxes.length === 1) return { sample }
+  const sample = describePatch(best, width, samples)
+  const other = patches.filter(p => !equal(p.first, best.first))
+  if (!complete || boxes.length === 1) return { sample, other }
   // Equal counts retain the row decomposition and its reading order.
   const columns = boxes.length > 2 ? columnCover(boxes, equal, Math.min(limit, boxes.length - 1)) : undefined
   const cover = columns ?? boxes
-  if (cover.length > limit) return { sample }
+  if (cover.length > limit) return { sample, other }
   const rectangles = cover.map(({ first, ...box }) => ({
     ...box, referenceRGBA: pixelRgbaHex(original, first), candidateRGBA: pixelRgbaHex(rendered, first),
   }))
-  return { sample, rectangles }
+  return { sample, other, rectangles }
 }
 
 // The sample is included with each listed cluster. Spend spare slots
@@ -339,14 +371,16 @@ function addDetails(
   listed: DiffRegionEntry[], regions: Cluster[], cells: Cells, owner: Uint32Array, width: number, samples: Samples<Uint32Array>,
 ) {
   const limit = MAX_REPORTED_DIFF_REGIONS - listed.length
+  const partial: { entry: DiffRegionEntry; patch: Patch }[] = []
   type Detail = { entry: DiffRegionEntry; rectangles: NonNullable<DiffRegionEntry["rectangles"]> }
   const best = Array.from({ length: limit + 1 }, () => ({ gain: 0, details: [] as Detail[] }))
   // Visit in reverse so an equal score favors the earlier cluster. Descending
   // capacity keeps each cluster eligible only once in a given plan.
   for (let i = listed.length - 1; i >= 0; i--) {
     const entry = listed[i]!
-    const { sample, rectangles } = measureRegion(regions[i]!, cells, owner, width, samples, limit)
+    const { sample, other, rectangles } = measureRegion(regions[i]!, cells, owner, width, samples, limit)
     entry.sample = sample
+    for (const patch of other) partial.push({ entry, patch })
     if (!rectangles) continue
     const extra = entry.changedPixels - sample.width * sample.height
     for (let slots = limit; slots >= rectangles.length; slots--) {
@@ -355,7 +389,21 @@ function addDetails(
       if (gain >= best[slots]!.gain) best[slots] = { gain, details: [{ entry, rectangles }, ...rest.details] }
     }
   }
-  for (const { entry, rectangles } of best[limit]!.details) entry.rectangles = rectangles
+  let remaining = limit
+  for (const { entry, rectangles } of best[limit]!.details) {
+    entry.rectangles = rectangles
+    remaining -= rectangles.length
+  }
+  if (!remaining) return
+  // Complete covers already describe all their colors. Spend only unused
+  // slots on distinct interior samples from the other clusters.
+  partial.sort(({ patch: a }, { patch: b }) => patchOrder(a.first, a.width, a.height, b))
+  for (const { entry, patch } of partial) {
+    if (entry.rectangles) continue
+    entry.additionalSamples ??= []
+    entry.additionalSamples.push(describePatch(patch, width, samples))
+    if (--remaining === 0) break
+  }
 }
 
 function summarize(image: ImageSize, candidate: ImageSize, cells: Cells, samples?: Samples<Uint32Array>) {

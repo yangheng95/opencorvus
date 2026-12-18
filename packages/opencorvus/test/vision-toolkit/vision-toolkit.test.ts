@@ -649,6 +649,59 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     })
   })
 
+  test("adjacent inks retain distinct color pairs and the strongest patch of each pair", async () => {
+    const width = 155, height = 28
+    const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
+    const renderedImage = { ...originalImage, data: Buffer.from(originalImage.data) }
+    function ink(x: number, y: number, w: number, h: number, referenceRGBA: string, candidateRGBA: string) {
+      for (let row = y; row < y + h; row++) {
+        const start = 4 * (row * width + x)
+        originalImage.data.fill(Buffer.from(referenceRGBA.slice(1), "hex"), start, start + 4 * w)
+        renderedImage.data.fill(Buffer.from(candidateRGBA.slice(1), "hex"), start, start + 4 * w)
+      }
+      return { x, y, width: w, height: h, referenceRGBA, candidateRGBA }
+    }
+    const dark = "#17204AFF", pale = "#FFF0B2FF"
+    // Thin strokes exhaust the full cover. Two colors differ only in alpha.
+    for (let i = 0; i < 12; i++) ink(3 * i, 0, 1, 12, "#0A1C3DFF", pale)
+    ink(39, 1, 4, 4, dark, pale)
+    const largest = ink(9, 15, 22, 9, dark, pale)
+    const second = ink(45, 9, 11, 7, dark, "#FFF0B2F8")
+    const third = ink(58, 11, 8, 5, "#174A1CFF", pale)
+    ink(68, 11, 8, 5, "#174A1CFF", pale)
+    const complete = [ink(125, 6, 7, 7, dark, pale), ink(141, 10, 6, 4, dark, "#FFF0B2F8")]
+    for (const threshold of [0, 1]) {
+      const { regions } = await withVisualComparison(undefined, compare =>
+        compare({ originalImage, renderedImage, threshold, includeRegions: true }))
+      const list = threshold ? regions!.exactChanges!.unmarkedRegions : regions!.diffRegions
+      expect(list[0]!.sample).toEqual(largest)
+      expect(list[0]!.additionalSamples).toEqual([second, third])
+      expect(list[1]!.rectangles).toEqual(complete)
+    }
+  })
+
+  test("additional samples use the slots left by complete covers and favor larger late fills", async () => {
+    const width = 160, height = 20
+    const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
+    const renderedImage = { ...originalImage, data: Buffer.from(originalImage.data) }
+    for (let i = 0; i < 16; i++) {
+      const x = i < 14 ? 5 * i : 120 + 5 * (i - 14)
+      const color = Buffer.from([40 + i, 60, 70, 255])
+      for (let y = 0; y < (i < 14 ? i + 2 : 2); y++) {
+        const start = 4 * (y * width + x)
+        renderedImage.data.fill(color, start, start + 12)
+      }
+    }
+    const { regions } = await withVisualComparison(undefined, compare =>
+      compare({ originalImage, renderedImage, threshold: 1, includeRegions: true }))
+    const [many, pair] = regions!.exactChanges!.unmarkedRegions
+    expect(pair!.rectangles?.map(r => r.x)).toEqual([120, 125])
+    expect(many!.sample).toMatchObject({ x: 65, width: 3, height: 15 })
+    expect(many!.additionalSamples?.map(r => [r.x, r.width, r.height])).toEqual(
+      Array.from({ length: 8 }, (_, i) => [60 - 5 * i, 3, 14 - i]),
+    )
+  })
+
   test("samples stop at gaps and changes in either image, and keep the largest uniform area", async () => {
     const width = 208, height = 16
     const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
