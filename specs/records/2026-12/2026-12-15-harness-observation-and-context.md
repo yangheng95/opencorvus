@@ -2873,3 +2873,15 @@
 - 复审补查 summaryControl、SessionPromptOwner 死亡证明回收、SessionControlKind、SessionControlStatus 和同义类型。摘要来源校验、调度与持有者清退重复列出手动和自动两种请求。两者都按原会话与代次处理，回收依据有效租约而非待处理筛选，保留其完整条件。统一在既有 session.sql 常量中声明可压缩类型与所有控制类型，由控制协议派生；整个仓库 SessionControlStatus 只有类型定义，当前正式状态由 SessionControl.Status 定义，删除这条无调用的重复类型。无建表语句、索引或数据格式变化。
 
 - session/compaction-standby-wake 筛 standby resumes from pending、maintenance wait resumes、registered standby boundary 为 11 项 60 断言。四次正文解码降到一次且实际返回原手动控制详情。session/session-event-log 筛 pending, list and get、compaction replay returns、an already consumed wake、standby observes the committed input 为 4 项 25 断言。compaction-integrity 筛 a port, its lazy streams、selects its entire first 为 9 项 29 断言。统一类型后重跑上述待机、日志和跨项目入口 16 项。compaction-task-runtime 筛 through foreign-control compaction、through usage-tool compaction 为 2 项 32 断言，session/prompt-owner-capture 筛 physical takeover frees、one prompt generation keeps 为 2 项 19 断言。去重后 28 项 165 断言，五文件类型、迁移、文档、架构、路由、租约、范围差异通过。停止钩子已独立交付于 e48e4528c，日历上下文另有并行修改，本次只取控制判断。下一轮核对修订与终态时间顺序。
+
+## 第 226 轮　修订顺序、终态归属与时钟回拨
+
+### Recall
+
+- 承接总 Recall、第 225 轮及 e3b763868、d2e473cba。已读 02-data 控制请求与持有代次、03-control、session/control、session.sql、ddl、标识符、loop 的压缩失败和结果投影、prompt/owner 及事件表、真实跨进程续轮用例。全仓搜 session_control_event、SessionControlEventTable、SessionControl.createInTransaction、consume、fail、amended、summaryControlFailure、result_summary_message_id、SessionControl.get 与 list。无委托。
+- 请求不可变，修订按创建时间及编号完整替换原文，唯一失败或消费回执决定终态。当前关联后逐条处理所有回执，若失败时间早于已存修订，后者可能覆盖失败详情，重开、重放与待机的错误交付都受影响。消费结果绑定写成修订也需验证是否会丢给既有的较晚时间。不能把业务回执的终态顺序建立在跨进程壁钟单调假设上。早期回执排序已有正式约定，保留修订间的时间及编号排序；验证终态是否须独立叠加并明确架构文档。
+- 用真实会话、写入的既有修订、正式结算、关闭重开、单项与列表读取核实。若复现，保留原回执和时间事实，统一单一投影，确保失败详情与成功绑定准确，检查修订申请重放和相邻会话。任务、使命、常规及编排会话共享结算和租约归属；检查竞争重试、待机和释放路径。不改表结构或历史数据，不在调度层另建状态。随后核对结算前后完整载荷的重复读取。
+
+- Fq9U9z 正式结算前已有一份晚 60 秒的修订。失败回执落库但 Model stopped 消失；消费回执落库但摘要编号消失。jYfYTq 以已保存的倒序时间组合重开，单一列表同时重现两种缺失和 updated 错指请求修订。按 02-data 的既有顺序键和 agent-coordination 的同类单调事件时点，新结算严格晚于创建和修订，租约校验与释放仍用实际租约时点。既有明细中消费修订与消费时间共同写入，成功以消费为修订上界；失败先取请求的最后修订，再叠加唯一失败事实。旧数据不重写。
+
+- session/session-event-log 筛 control retains the exact terminal result、reopening out-of-order control、pending, list and get、compaction replay returns、an already consumed wake 共 6 项 35 断言，更正新测试的可选返回值检查后用正式 Record 解析重跑新增 3 项 13 断言。session/compaction-standby-wake 筛 standby resumes from pending、maintenance wait resumes 为 10 项 56 断言。compaction-task-runtime 筛 through foreign-control compaction、through usage-tool compaction 为 2 项 32 断言。合计 18 项 123 断言，真实任务用量压缩和租约交接通过。两文件类型、文档、架构、路由、租约与范围差异通过。02-data 明确控制修订与终态时点，不改并行时间线说明。下一轮查完整投影关联所有已替换修订带来的反复解码。

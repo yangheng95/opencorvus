@@ -67,16 +67,17 @@ export namespace SessionControl {
       .where(and(scope, ...conditions))
       .orderBy(asc(Request.time_created), asc(Request.id), asc(Receipt.time_created), asc(Receipt.id))
       .all()
-    const records: Record[] = []
-    let current: Record | undefined
-    for (const { request, receipt } of rows) {
-      if (current?.id !== request.id) {
-        current = fromRequest(request)
-        records.push(current)
-      }
-      if (receipt) applyReceipt(current, receipt)
-    }
-    return records
+    return Array.from(Map.groupBy(rows, row => row.request.id).values(), group => {
+      const record = fromRequest(group[0]!.request)
+      const terminal = group.find(({ receipt }) => receipt && receipt.kind !== "amended")?.receipt
+      // Consumption writes its result revision and receipt together. A clock rollback
+      // can give an older request amendment a later timestamp than that pair.
+      const revision = group.findLast(({ receipt }) => receipt?.kind === "amended" &&
+        (terminal?.kind !== "consumed" || receipt.time_created <= terminal.time_created))?.receipt
+      if (revision) applyReceipt(record, revision)
+      if (terminal) applyReceipt(record, terminal)
+      return record
+    })
   }
 
   export function createInTransaction(db: Database.TxOrDb, rawInput: CreateInput): Record {
@@ -236,7 +237,7 @@ export namespace SessionControl {
           ownerOccurrenceID: input.lease.ownerOccurrenceID,
           now: input.lease.now,
         })
-      const now = Date.now()
+      const now = Math.max(Date.now(), current.time.created + 1, current.time.updated + 1)
       if (input.kind === "consumed" && input.payload !== undefined) {
         db.insert(Receipt)
           .values({

@@ -401,6 +401,68 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
     })
   })
 
+  test.each(["failed", "consumed"] as const)("a %s control retains the exact terminal result after the clock moves behind its revision", async status => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Control after clock rollback" })
+      const source = Identifier.ascending("message")
+      const payload = { source_user_message_id: source }
+      const control = SessionControl.create({ sessionID, kind: "manual_summarize", payload })
+      const amended = { ...payload, focus: "current" }
+      const revisedAt = control.time.created + 60_000
+      Database.immediateTransaction(db => db.insert(SessionControlEventTable).values({
+        id: Identifier.ascending("session_control"), control_id: control.id, kind: "amended",
+        payload: amended, time_created: revisedAt,
+      }).run())
+      expect(SessionControl.pending(sessionID)).toMatchObject([{ id: control.id, payload: amended }])
+      const summary = Identifier.ascending("message")
+      const outcome = status === "failed" ? { error: "Model stopped" } : { result_summary_message_id: summary }
+      const terminal = SessionControl.Record.parse(status === "failed"
+        ? SessionControl.fail({ sessionID, id: control.id, error: "Model stopped" })
+        : SessionControl.consume({ sessionID, id: control.id, payload: { ...amended, result_summary_message_id: summary } }))
+      expect(terminal).toMatchObject({ status, payload: { ...amended, ...outcome } })
+      expect(terminal.time.updated).toBeGreaterThan(revisedAt)
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      expect(SessionControl.get(control.id)).toEqual(terminal)
+      expect(SessionControl.list(sessionID)).toEqual([terminal])
+      expect(SessionEventLog.list(sessionID, { kinds: ["session_control"] }).map(event => event.payload.action))
+        .toEqual(["created", status])
+    } })
+  }, 60_000)
+
+  test("reopening out-of-order control receipts preserves terminal errors and the consumed revision", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Prior control receipts" })
+      const source = Identifier.ascending("message")
+      const request = { sessionID, kind: "manual_summarize" as const, payload: { source_user_message_id: source } }
+      const failed = SessionControl.create(request)
+      const consumed = SessionControl.create(request)
+      const timestamp = consumed.time.created + 1
+      const revision = { ...request.payload, focus: "latest request" }
+      const result = { ...revision, result_summary_message_id: Identifier.ascending("message") }
+      const amend = (control_id: string, time_created: number, payload: typeof revision) => ({
+        id: Identifier.ascending("session_control"), control_id, time_created, kind: "amended" as const, payload,
+      })
+      Database.immediateTransaction(db => db.insert(SessionControlEventTable).values([
+        amend(failed.id, timestamp + 60_000, revision),
+        amend(consumed.id, timestamp + 60_000, revision),
+        amend(consumed.id, timestamp, result),
+        { id: Identifier.ascending("session_control"), control_id: consumed.id, time_created: timestamp,
+          kind: "consumed", payload: null },
+        { id: Identifier.ascending("session_control"), control_id: failed.id, time_created: timestamp,
+          kind: "failed", payload: { error: "Interrupted before completion" } },
+      ]).run())
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      expect(SessionControl.list(sessionID)).toMatchObject([
+        { id: failed.id, status: "failed", payload: { ...revision, error: "Interrupted before completion" }, time: { updated: timestamp } },
+        { id: consumed.id, status: "consumed", payload: result, time: { updated: timestamp, consumed: timestamp } },
+      ])
+    } })
+  }, 60_000)
+
   test("pending, list and get fold amendments in receipt order and retain the exact terminal payload", async () => {
     await using project = await memoryProject()
     await Instance.provide({
