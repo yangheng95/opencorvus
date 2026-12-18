@@ -897,6 +897,30 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     })
   }, 30_000)
 
+  test("a tool error without details reaches the next step under its own error type", async () => {
+    const { persisted, requests } = await runProcessorTurn({
+      steps: 2,
+      onExecute() { throw new RangeError() },
+      scriptedStep: step => step === 1
+        ? sseChunk("lookup", {
+            role: "assistant",
+            tool_calls: [{
+              index: 0, id: "range", type: "function",
+              function: { name: "inspect_record", arguments: JSON.stringify({ id: "outside" }) },
+            }],
+          }, null) + sseChunk("lookup-end", {}, "tool_calls")
+        : sseChunk("answer", { role: "assistant", content: "The record is out of range." }, null) +
+          sseChunk("answer-end", {}, "stop"),
+    })
+    expect(persisted.parts.filter(part => part.type === "tool")).toMatchObject([{
+      callID: "range", state: { status: "error", failure: {
+        name: "RangeError", message: "RangeError", classification: "tool-execution", originSite: "session.processor.tool-error",
+      } },
+    }])
+    expect(JSON.stringify(requests[1]?.messages)).toContain("tool-execution/RangeError at session.processor.tool-error: RangeError")
+    expect(persisted.info).toMatchObject({ role: "assistant", finish: "stop" })
+  })
+
   test("an observation failure preserves the accepted tool result and reaches the assistant", async () => {
     const { persisted, projection } = await runProcessorTurn({
       steps: 1,

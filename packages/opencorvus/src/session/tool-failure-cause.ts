@@ -106,6 +106,10 @@ export function sameFailureOccurrence(left: FailureOccurrenceAnchor, right: Fail
   )
 }
 
+function failureMessage(message: unknown, name: string) {
+  return redactInlinePayloads(typeof message === "string" && message.length > 0 ? message : name)
+}
+
 export function toolFailureCauseFromMessageError(input: {
   error: NonNullable<Message.Assistant["error"]>
   occurrence: FailureOccurrenceAnchor
@@ -117,7 +121,7 @@ export function toolFailureCauseFromMessageError(input: {
   return ToolFailureCause.parse({
     kind: input.error.name,
     name: input.error.name,
-    message: typeof message === "string" && message.length > 0 ? redactInlinePayloads(message) : input.error.name,
+    message: failureMessage(message, input.error.name),
     originSite: input.originSite,
     classification: input.classification,
     data: redactToolDiagnosticValue({
@@ -142,10 +146,11 @@ export function toolFailureCauseFromUnknown(input: {
       ...(input.data ?? {}),
       ...(Object.keys(canonicalMetadata).length > 0 ? { canonical_error_metadata: canonicalMetadata } : {}),
     }
+    const name = input.error.name || input.classification
     return {
       kind: input.kind ?? input.classification,
-      name: input.error.name || input.classification,
-      message: redactInlinePayloads(input.error.message),
+      name,
+      message: failureMessage(input.error.message, name),
       originSite: input.originSite,
       classification: input.classification,
       ...(input.data || Object.keys(canonicalMetadata).length > 0 ? { data: redactToolDiagnosticValue(data) } : {}),
