@@ -69,6 +69,25 @@ export namespace Provider {
     return resolveNetworkProxy(config, "llmProvider")
   }
 
+  // Ordinary replay items carry optional upstream IDs. Native context and
+  // reference items use IDs as part of their continuation contract.
+  const replayItemTypes = new Set([
+    "message", "reasoning", "function_call", "local_shell_call", "custom_tool_call", "web_search_call",
+  ])
+
+  export function normalizeOpenAIReplayBody(encoded: string, providerID: string): string {
+    const body = JSON.parse(encoded)
+    if (!Array.isArray(body.input) || (providerID.includes("azure") && body.store === true)) return encoded
+    let changed = false
+    for (const item of body.input) {
+      if (!replayItemTypes.has(item.type) || !Object.hasOwn(item, "id")) continue
+      delete item.id
+      changed = true
+    }
+    // Large inline images are already encoded by the SDK.
+    return changed ? JSON.stringify(body) : encoded
+  }
+
   export function providerFetchInit(
     opts: BunFetchRequestInit,
     proxyUrl?: string,
@@ -1065,30 +1084,8 @@ export namespace Provider {
 
         let response: Response
         try {
-          // Ordinary replay items carry optional upstream IDs. Native context
-          // and reference items use IDs as part of their continuation contract.
           if (model.api.npm === "@ai-sdk/openai" && opts.body && opts.method === "POST") {
-            const body = JSON.parse(opts.body as string)
-            const isAzure = model.providerID.includes("azure")
-            const keepIds = isAzure && body.store === true
-            if (!keepIds && Array.isArray(body.input)) {
-              for (const item of body.input) {
-                if (
-                  [
-                    "message",
-                    "reasoning",
-                    "function_call",
-                    "local_shell_call",
-                    "custom_tool_call",
-                    "web_search_call",
-                  ].includes(item.type) &&
-                  "id" in item
-                ) {
-                  delete item.id
-                }
-              }
-              opts.body = JSON.stringify(body)
-            }
+            opts.body = normalizeOpenAIReplayBody(opts.body as string, model.providerID)
           }
 
           response = await fetchFn(input, providerFetchInit(opts, proxyUrl, customFetch ? requestContext : undefined))

@@ -15,6 +15,39 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
+test("unchanged multimodal replay preserves the supplied request body exactly", () => {
+  const body = JSON.stringify({
+    stream: true,
+    input: [
+      { type: "message", role: "user", content: [{ type: "input_image", file_id: "photo" }] },
+      { type: "function_call", name: "save", call_id: "call", arguments: '{"id":"source"}' },
+      { type: "compaction", id: "history", encrypted_content: "opaque" },
+      { type: "item_reference", id: "previous" },
+    ],
+    tools: [{ type: "function", name: "save", parameters: { properties: { id: { type: "string" } } } }],
+  }, null, 2)
+  expect(Provider.normalizeOpenAIReplayBody(body, "openai")).toBe(body)
+})
+
+test("mixed replay keeps native and nested identities and honors Azure storage", () => {
+  const ordinary = ["message", "reasoning", "function_call", "local_shell_call", "custom_tool_call", "web_search_call"]
+    .map(type => ({ type, call_id: "call-" + type, data: { id: "nested" } }))
+  const native = [
+    { type: "compaction", id: "history", encrypted_content: "opaque" },
+    { type: "item_reference", id: "previous" },
+    { type: "function_call_output", id: "result", call_id: "call-function_call", output: "saved" },
+  ]
+  const replay = [...ordinary.map(item => ({ ...item, id: "replayed-" + item.type })), ...native]
+  const body = JSON.stringify({ stream: true, store: true, input: replay }, null, 2)
+  expect(Provider.normalizeOpenAIReplayBody(body, "azure-native-reference")).toBe(body)
+  for (const [providerID, store] of [["openai", true], ["azure-native-reference", false]] as const) {
+    const encoded = JSON.stringify({ stream: true, store, input: replay })
+    expect(JSON.parse(Provider.normalizeOpenAIReplayBody(encoded, providerID))).toEqual({
+      stream: true, store, input: [...ordinary, ...native],
+    })
+  }
+})
+
 const target = { providerID: "openai", modelID: "gpt-6.1-sol" }
 const nativeItem = { type: "compaction", id: "cmp_original_state", encrypted_content: "opaque-local-完整-state" }
 
