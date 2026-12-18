@@ -1,7 +1,7 @@
 import * as nativeFs from "node:fs/promises"
 import path from "node:path"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
-import { encodeVisualDiff, withVisualComparison } from "@/browser-preview/visual/evaluate"
+import { encodeVisualDiff, withVisualComparison, withVisualInspection } from "@/browser-preview/visual/evaluate"
 import { File } from "@/file"
 import type { Message } from "@/session/message"
 import { Instance } from "@/project/instance"
@@ -12,9 +12,10 @@ import { assertExternalDirectory, isSessionOwnedToolOutputTarget } from "@/tool/
 import { fileSource } from "@/tool/source"
 import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
-import { inspectedImageRead, isRasterFormat, normalizedImageInterval, rasterSourceKind } from "@/util/image-region"
+import { inspectedImageRead, isRasterFormat, rasterSourceKind } from "@/util/image-region"
 import { LruCache } from "@/util/lru-cache"
-import { pixelStatistics, visiblePalette, type DecodedPNG } from "@/util/pixel-stats"
+import type { DecodedPNG } from "@/util/pixel-stats"
+import { imageBounds, type ImageSize } from "./measurement"
 import { MAX_PREPARED_IMAGES } from "@/util/prepared-image-cache"
 import {
   MAX_VISION_COLORS,
@@ -22,8 +23,6 @@ import {
   MAX_VISION_IMAGE_PIXELS,
   VisionToolkitError,
   type DiffRegionEntry,
-  type DominantColorEntry,
-  type NormalizedBox1000,
   type PixelBox,
   type VisionInspectParams,
 } from "./protocol"
@@ -125,11 +124,11 @@ function preparePixels(input: RasterInput) {
 }
 
 async function measureImage(input: RasterInput) {
-  const { width, height, format, hasAlpha, bytes } = await preparePixels(input)
-  // This decode is exclusively owned by inspect. Reuse it after measuring bounds.
-  const scratch = bytes.byteOffset % 4 === 0 ? new Uint32Array(bytes.buffer, bytes.byteOffset, width * height) : undefined
-  const analysis = analyzeDecodedImage({ width, height, data: bytes }, MAX_VISION_COLORS, scratch)
-  return { width, height, format, hasAlpha, analysis }
+  return withVisualInspection(input.signal, async inspect => {
+    const { width, height, format, hasAlpha, bytes } = await preparePixels(input)
+    const analysis = await inspect({ width, height, data: bytes }, MAX_VISION_COLORS)
+    return { width, height, format, hasAlpha, analysis }
+  })
 }
 
 // Only bounded numeric reports are shared. A caller owns its decode error,
@@ -237,99 +236,6 @@ async function prepareComparisonImage(location: RasterLocation, signal: AbortSig
   const input = await readRaster(location, signal)
   const { bytes: data, width, height } = await preparePixels(input)
   return { image: { data, width, height }, source: { input, width, height } }
-}
-
-function srgbChannelToLinear(channel8: number): number {
-  const s = channel8 / 255
-  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
-}
-
-export function computeRelativeLuminance(r: number, g: number, b: number): number {
-  return 0.2126 * srgbChannelToLinear(r) + 0.7152 * srgbChannelToLinear(g) + 0.0722 * srgbChannelToLinear(b)
-}
-
-export function computeContrastRatio(lumA: number, lumB: number): number {
-  const lighter = Math.max(lumA, lumB)
-  const darker = Math.min(lumA, lumB)
-  // WCAG thresholds apply before any display rounding.
-  return (lighter + 0.05) / (darker + 0.05)
-}
-
-function rgbToHex(r: number, g: number, b: number): string {
-  return `#${[r, g, b].map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, "0")).join("")}`.toUpperCase()
-}
-
-// Project both edges before rounding. Rounding a width independently would
-// lose the final sample when the start lies between two candidate pixels.
-function candidateInterval(start: number, length: number, reference: number, size: number) {
-  return {
-    size,
-    start: Math.floor(start * size / reference),
-    end: Math.ceil((start + length) * size / reference),
-  }
-}
-
-type ImageSize = Pick<DecodedPNG, "width" | "height">
-
-function imageBounds(pixels: PixelBox, image: ImageSize, candidate?: ImageSize): Omit<DiffRegionEntry, "changedPixels"> {
-  const { x, y, width, height } = pixels
-  const scaled = candidate && (candidate.width !== image.width || candidate.height !== image.height)
-  const horizontal = scaled ? candidateInterval(x, width, image.width, candidate.width) : undefined
-  const vertical = scaled ? candidateInterval(y, height, image.height, candidate.height) : undefined
-  const [x1, x2] = normalizedImageInterval(image.width, x, x + width, horizontal)
-  const [y1, y2] = normalizedImageInterval(image.height, y, y + height, vertical)
-  const normalized1000: NormalizedBox1000 = { x1, y1, x2, y2 }
-  if (!horizontal || !vertical) return { pixels, normalized1000 }
-  return {
-    pixels, normalized1000,
-    candidatePixels: {
-      x: horizontal.start, y: vertical.start,
-      width: horizontal.end - horizontal.start, height: vertical.end - vertical.start,
-    },
-  }
-}
-
-export function analyzeDecodedImage(decoded: DecodedPNG, maxColors: number, scratch?: Uint32Array) {
-  const { colors, background: bg, visiblePixels, opaquePixels, contentPixelRatio, bounds } = pixelStatistics(decoded)
-  const totalPixels = decoded.width * decoded.height
-  const swatches = visiblePalette(decoded, maxColors, scratch ?? new Uint32Array(totalPixels))
-  const background = bg ? { hex: rgbToHex(...bg), rgb: bg, relativeLuminance: computeRelativeLuminance(...bg) } : null
-  const palette: DominantColorEntry[] = swatches.map(({ count, rgb }) => {
-    const lum = computeRelativeLuminance(...rgb)
-    const contrastVsWhite = computeContrastRatio(lum, 1)
-    const contrastVsBlack = computeContrastRatio(lum, 0)
-    const contrastVsBackground = background ? computeContrastRatio(lum, background.relativeLuminance) : null
-    return {
-      hex: rgbToHex(...rgb),
-      rgb,
-      share: count / visiblePixels,
-      relativeLuminance: Number(lum.toFixed(4)),
-      contrastVsWhite,
-      contrastVsBlack,
-      contrastVsBackground,
-      wcagAA: {
-        onWhite: contrastVsWhite >= 4.5,
-        onBlack: contrastVsBlack >= 4.5,
-        onBackground: contrastVsBackground === null ? null : contrastVsBackground >= 4.5,
-      },
-      wcagAALarge: {
-        onWhite: contrastVsWhite >= 3,
-        onBlack: contrastVsBlack >= 3,
-        onBackground: contrastVsBackground === null ? null : contrastVsBackground >= 3,
-      },
-    }
-  })
-
-  return {
-    transparentPixels: totalPixels - visiblePixels,
-    visibleRatio: totalPixels ? visiblePixels / totalPixels : 0,
-    opaqueRatio: totalPixels ? opaquePixels / totalPixels : 0,
-    contentPixelRatio,
-    uniqueColorBuckets: colors.length,
-    background: background && { ...background, relativeLuminance: Number(background.relativeLuminance.toFixed(4)) },
-    contentBounds: bounds ? imageBounds(bounds, decoded) : null,
-    palette,
-  }
 }
 
 export function buildCoordinateGridSvg(width: number, height: number, divisions: number): string {

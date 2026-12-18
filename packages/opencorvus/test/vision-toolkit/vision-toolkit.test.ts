@@ -6,7 +6,7 @@ import { PlatformCapabilitySetRegistry } from "../../src/agent/platform-capabili
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
 import { AgentToolPool } from "../../src/agent/tool-pool-contract"
-import { encodeVisualDiff, VISUAL_COMPARISON_CONCURRENCY, withVisualComparison } from "../../src/browser-preview/visual/evaluate"
+import { encodeVisualDiff, VISUAL_COMPARISON_CONCURRENCY, withVisualComparison, withVisualInspection } from "../../src/browser-preview/visual/evaluate"
 import { Config } from "../../src/config/config"
 import { ConversationCapability } from "../../src/conversation/capability"
 import { resolveSessionExecutionAuthority } from "../../src/engine/task-session-lineage"
@@ -153,7 +153,7 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     expect((await a.compare(AbortSignal.timeout(15_000))).metadata).toMatchObject({ ssimScore: 1 })
   }, 90_000)
 
-  test("queued comparisons hand released capacity to the next live caller on cancellation and failure", async () => {
+  test("queued comparisons and inspections share admission on cancellation and failure", async () => {
     const ready = Promise.withResolvers<void>()
     const stop = Promise.withResolvers<void>()
     const order: number[] = []
@@ -168,12 +168,12 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     const controller = new AbortController()
     const cancelled = new Error("Cancel just the queued request")
     const failed = new Error("Failed to prepare one pair")
-    const waiting = withVisualComparison(controller.signal, async () => "unexpected")
+    const waiting = withVisualInspection(controller.signal, async () => "unexpected")
     const next = withVisualComparison(undefined, async () => {
       order.push(100)
       throw failed
     })
-    const last = withVisualComparison(undefined, async () => order.push(101))
+    const last = withVisualInspection(undefined, async () => order.push(101))
     controller.abort(cancelled)
     try {
       await expect(waiting).rejects.toBe(cancelled)
@@ -184,6 +184,29 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     await expect(last).resolves.toBe(owners.length + 2)
     expect(order).toEqual([...await Promise.all(owners), 100, 101])
   })
+
+  test("cancelling an active inspection preserves the peer comparison and a retry on the same view", async () => {
+    const backing = Buffer.alloc(4 * 1024 * 512 + 7, 255)
+    const data = backing.subarray(3, backing.length - 4)
+    data.set([250, 250, 251, 255])
+    const image = { width: 1024, height: 512, data }
+    const owner = new AbortController()
+    const reason = new Error("Cancel the palette request")
+    const started = Promise.withResolvers<void>()
+    const first = withVisualInspection(owner.signal, inspect => {
+      const pending = inspect(image, 3)
+      started.resolve()
+      return pending
+    })
+    await started.promise
+    const peer = withVisualComparison(undefined, compare => compare({ originalImage: image, renderedImage: image }))
+    owner.abort(reason)
+    await expect(first).rejects.toBe(reason)
+    expect(await peer).toMatchObject({ ssimScore: 1, totalPixels: image.width * image.height })
+    const retry = await withVisualInspection(undefined, inspect => inspect(image, 3))
+    expect(retry.palette.map(item => item.hex)).toEqual(["#FFFFFF", "#FAFAFB"])
+    expect(data.subarray(0, 4)).toEqual(Buffer.from([250, 250, 251, 255]))
+  }, 30_000)
 
   test("cancelling one active comparison preserves the peer result and permits retry on the same samples", async () => {
     const width = 129, height = 73

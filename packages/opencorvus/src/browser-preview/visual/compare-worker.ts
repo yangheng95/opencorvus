@@ -1,12 +1,22 @@
 import { parentPort } from "node:worker_threads"
 import pixelmatch from "pixelmatch"
 import { getOptions, ssim } from "ssim.js"
+import { analyzeDecodedImage } from "@/vision-toolkit/measurement"
+
+export interface InspectionInput {
+  width: number
+  height: number
+  pixels: Uint8Array<ArrayBuffer>
+  maxColors: number
+}
+
+export type InspectionResult = ReturnType<typeof analyzeDecodedImage>
 
 export interface ComparisonInput {
   width: number
   height: number
-  original: Uint8Array
-  rendered: Uint8Array
+  original: Uint8Array<ArrayBuffer>
+  rendered: Uint8Array<ArrayBuffer>
   threshold: number
 }
 
@@ -67,7 +77,14 @@ function compare({ original, rendered, width, height, threshold }: ComparisonInp
 }
 
 const port = parentPort!
-port.on("message", (input: ComparisonInput) => {
+port.on("message", (input: ComparisonInput | InspectionInput) => {
+  if ("pixels" in input) {
+    const { width, height, pixels, maxColors } = input
+    // The dedicated transfer belongs to this request, including the sort workspace.
+    const data = Buffer.from(pixels.buffer)
+    port.postMessage(analyzeDecodedImage({ width, height, data }, maxColors, new Uint32Array(pixels.buffer)))
+    return
+  }
   const result = compare(input)
   port.postMessage(result, [result.diff.buffer])
 })

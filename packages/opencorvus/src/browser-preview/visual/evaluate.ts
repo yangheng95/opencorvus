@@ -4,7 +4,7 @@ import { workerURL } from "@/runtime/compiled-binary"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import type { DecodedPNG } from "@/util/pixel-stats"
 import { FifoPermitPool, joinAll } from "@/util/queue"
-import type { ComparisonInput, ComparisonResult } from "./compare-worker"
+import type { ComparisonInput, ComparisonResult, InspectionInput, InspectionResult } from "./compare-worker"
 import { EvaluateError } from "./errors"
 
 export type EvaluateInput = {
@@ -63,11 +63,11 @@ async function resizePng(src: DecodedPNG, width: number, height: number): Promis
   return { width, height, data }
 }
 
-// Each active comparison owns its thread. Reuse completed threads within
+// Each active computation owns its thread. Reuse completed threads within
 // the burst, then retain only one unreferenced thread when the pool drains.
 const idleWorkers = new Set<Worker>()
 
-function acquireComparisonWorker() {
+function acquireVisualWorker() {
   const idle = idleWorkers.values().next().value
   if (idle) {
     idleWorkers.delete(idle)
@@ -81,13 +81,12 @@ function acquireComparisonWorker() {
   return worker
 }
 
-async function compareSamples(original: DecodedPNG, rendered: DecodedPNG, threshold: number, signal?: AbortSignal) {
-  // Native decoder buffers can be non-transferable. Their callers still
-  // own them for content measurements, including views into shared storage.
-  const left = new Uint8Array(original.data)
-  const right = new Uint8Array(rendered.data)
-  const worker = acquireComparisonWorker()
-  const result = await new Promise<ComparisonResult>((resolve, reject) => {
+function computeVisual(input: ComparisonInput, signal?: AbortSignal): Promise<ComparisonResult>
+function computeVisual(input: InspectionInput, signal?: AbortSignal): Promise<InspectionResult>
+async function computeVisual(input: ComparisonInput | InspectionInput, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  const worker = acquireVisualWorker()
+  const result = await new Promise<ComparisonResult | InspectionResult>((resolve, reject) => {
     let failure: unknown
     const stop = () => {
       void worker.terminate().catch(error => { failure = error })
@@ -102,7 +101,7 @@ async function compareSamples(original: DecodedPNG, rendered: DecodedPNG, thresh
       worker.off("error", fail)
       worker.off("exit", exit)
     }
-    const complete = (message: ComparisonResult) => {
+    const complete = (message: ComparisonResult | InspectionResult) => {
       if (signal?.aborted || failure) return
       cleanup()
       resolve(message)
@@ -110,7 +109,7 @@ async function compareSamples(original: DecodedPNG, rendered: DecodedPNG, thresh
     const exit = (code: number) => {
       cleanup()
       reject(signal?.aborted ? signal.reason : failure ?? new EvaluateError({
-        reason: `Image comparison worker exited before returning a result (code ${code}).`,
+        reason: `Visual worker exited before returning a result (code ${code}).`,
       }))
     }
     worker.once("message", complete)
@@ -118,9 +117,7 @@ async function compareSamples(original: DecodedPNG, rendered: DecodedPNG, thresh
     worker.once("error", fail)
     signal?.addEventListener("abort", stop, { once: true })
     try {
-      worker.postMessage({
-        width: original.width, height: original.height, original: left, rendered: right, threshold,
-      } satisfies ComparisonInput, [left.buffer, right.buffer])
+      worker.postMessage(input, "pixels" in input ? [input.pixels.buffer] : [input.original.buffer, input.rendered.buffer])
     } catch (error) {
       fail(error)
     }
@@ -132,16 +129,31 @@ async function compareSamples(original: DecodedPNG, rendered: DecodedPNG, thresh
 }
 
 // Admit before decoding: waiting on worker creation alone retains both
-// full-size input canvases for every queued comparison.
+// full-size input canvases for every queued image request.
 export const VISUAL_COMPARISON_CONCURRENCY = Math.min(4, availableParallelism())
 const slots = new FifoPermitPool(VISUAL_COMPARISON_CONCURRENCY)
 export type VisualComparison = (input: EvaluateInput) => Promise<EvaluationReport>
+type VisualInspection = (image: DecodedPNG, maxColors: number) => Promise<InspectionResult>
 
-export async function withVisualComparison<T>(signal: AbortSignal | undefined, run: (compare: VisualComparison) => Promise<T>) {
+export function withVisualComparison<T>(signal: AbortSignal | undefined, run: (compare: VisualComparison) => Promise<T>) {
+  return withVisualSlot(signal, () => run(input => evaluateVisual(input, signal)))
+}
+
+export function withVisualInspection<T>(signal: AbortSignal | undefined, run: (inspect: VisualInspection) => Promise<T>) {
+  return withVisualSlot(signal, () => run(async (image, maxColors) => {
+    signal?.throwIfAborted()
+    checkRaster(image)
+    return computeVisual({
+      width: image.width, height: image.height, pixels: new Uint8Array(image.data), maxColors,
+    }, signal)
+  }))
+}
+
+async function withVisualSlot<T>(signal: AbortSignal | undefined, run: () => Promise<T>) {
   const release = await slots.acquire(signal)
   try {
     signal?.throwIfAborted()
-    return await run(input => evaluateVisual(input, signal))
+    return await run()
   } finally {
     release()
     if (slots.snapshot.active === 0 && idleWorkers.size > 1) {
@@ -174,7 +186,11 @@ async function evaluateVisual(input: EvaluateInput, signal?: AbortSignal): Promi
   }
 
   const totalPixels = compWidth * compHeight
-  const { mismatchedPixels, ssimScore, diff } = await compareSamples(original, rendered, threshold, signal)
+  // Decoder buffers can be non-transferable or views into caller-owned storage.
+  const { mismatchedPixels, ssimScore, diff } = await computeVisual({
+    width: compWidth, height: compHeight, threshold,
+    original: new Uint8Array(original.data), rendered: new Uint8Array(rendered.data),
+  }, signal)
   const diffImage = { width: compWidth, height: compHeight, data: Buffer.from(diff.buffer) }
   const pixelDiffPercent = (mismatchedPixels / totalPixels) * 100
 

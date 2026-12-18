@@ -71,10 +71,12 @@ test.each(["cli", "overlay-server"] as const)("standalone %s runs lookup, compar
               import { workerURL } from "./runtime/compiled-binary"
               import { compiledScriptModule } from "./tool/run-script-module"
               import { whichAsync } from "./util/which"
-              import { withVisualComparison } from "./browser-preview/visual/evaluate"
+              import { withVisualComparison, withVisualInspection } from "./browser-preview/visual/evaluate"
               const found = await whichAsync(${JSON.stringify(program)})
               const sample = { width: 2, height: 3, data: Buffer.alloc(24, 255) }
               const report = await withVisualComparison(undefined, compare => compare({ originalImage: sample, renderedImage: sample }))
+              sample.data.set([251, 252, 253, 255], 0)
+              const { palette } = await withVisualInspection(undefined, inspect => inspect(sample, 3))
               const wasmModule = await compiledScriptModule()
               const scripts = await Promise.all(["read", "vision_inspect"].map(name => new Promise((resolve, reject) => {
                 const thread = new Worker(workerURL("script"), {
@@ -91,7 +93,7 @@ test.each(["cli", "overlay-server"] as const)("standalone %s runs lookup, compar
                   else reject(new Error(JSON.stringify({ code, outcome })))
                 })
               })))
-              console.log(JSON.stringify([found.toLowerCase(), report.ssimScore, report.diffImage.data.length, scripts]))
+              console.log(JSON.stringify([found.toLowerCase(), report.ssimScore, report.diffImage.data.length, palette.map(entry => entry.hex), scripts]))
             `,
           }))
         },
@@ -107,7 +109,9 @@ test.each(["cli", "overlay-server"] as const)("standalone %s runs lookup, compar
       probe.exited, new Response(probe.stdout).text(), new Response(probe.stderr).text(),
     ])
     expect(code, stderr).toBe(0)
-    expect(JSON.parse(stdout)).toEqual([path.join(system, program).toLowerCase(), 1, 24, [[1, "read"], [1, "vision_inspect"]]])
+    expect(JSON.parse(stdout)).toEqual([
+      path.join(system, program).toLowerCase(), 1, 24, ["#FFFFFF", "#FBFCFD"], [[1, "read"], [1, "vision_inspect"]],
+    ])
   } finally {
     await fs.rm(directory, { recursive: true, force: true })
   }

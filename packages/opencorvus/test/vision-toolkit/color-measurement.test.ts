@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { analyzeDecodedImage } from "../../src/vision-toolkit/service"
+import { analyzeDecodedImage } from "../../src/vision-toolkit/measurement"
 
 function measure(background: string, sample: string, size = 10) {
   const data = Buffer.alloc(size * size * 4, Buffer.from(background + "ff", "hex"))
