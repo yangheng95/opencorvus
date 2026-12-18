@@ -699,7 +699,7 @@ export namespace SessionLoop {
       : source
     const count = origin.role === "user" && origin.author === "hook" && origin.extra?.stop_hook?.block_count
     const stopHookBlockCount = typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : 0
-    const reply = (await MessageStore.parts(message.id)).filter((part): part is Message.TextPart => part.type === "text")
+    const reply = MessageStore.textParts(message)
     const text = reply.map(part => part.text).join("\n").trim()
     const stopControl: StopHookControlOutput = { blocked: false }
     const feedback: string[] = []

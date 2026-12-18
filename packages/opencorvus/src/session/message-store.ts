@@ -550,6 +550,23 @@ export namespace MessageStore {
     return result
   }
 
+  /** Stop hooks and memory citations need the persisted reply text in timeline order. */
+  export function textParts(message: Pick<Message.Assistant, "id" | "sessionID">): Message.TextPart[] {
+    return Database.use(db => db.select({ row: PartTable, conflict: ToolPartRequestTable.id })
+      .from(PartTable)
+      .innerJoin(MessageTable, eq(MessageTable.id, PartTable.message_id))
+      .leftJoin(ToolPartRequestTable, eq(ToolPartRequestTable.id, PartTable.id))
+      .where(and(
+        eq(PartTable.message_id, message.id),
+        eq(MessageTable.session_id, message.sessionID),
+        eq(sql<string>`json_extract(${PartTable.data}, '$.type')`, VISIBLE_PART_TYPE.text),
+      ))
+      .orderBy(PartTable.time_created, PartTable.id).all().flatMap(entry => {
+        const part = persistedPart(db, uniquePartRow(entry), message.sessionID)
+        return part.type === "text" ? [part] : []
+      }))
+  }
+
   export const parts = fn(Identifier.schema("message"), async (messageID): Promise<Message.Part[]> => {
     return Database.transaction(db => partsByMessageIDsInTransaction(db, [messageID]).get(messageID) ?? [])
   })

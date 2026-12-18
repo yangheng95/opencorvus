@@ -2376,3 +2376,12 @@
 
 - 回验。12 个额外兄弟、另一个使命、已删和已归档任务同库。原查询对同一归属解码 115、262270 字节。将额外 256 KiB 备注留在原始记录后两次等长，工作会话、归档根和使命主会话均获得原目标，仍只向原有任务范围核实两个实际根。非使命来源只取任务标识和来源。复审未变更授权、继承、删除及归档规则。
 - 监督器下 bun test --timeout 180000，continuous-goal、continuous-goal-independent 筛选 `Mission includes its exact child Tasks|nested sessions charge|archived Mission retains|archived child Task|different Projects retain|descendant inherits exact|late descendant settlement|Task owner identity and cancellation|continuousGoalSystem stays byte-identical|a reopened Mission goal` 14 项 97 断言通过，含真实计量和权限错误、跨项目、嵌套及迟到结算。两文件类型、路由、文档、架构、租约及范围差异通过。
+
+## 第二百四十一轮 Recall 与方案，主循环结束时为正文重建所有分片
+
+- 延续用户要求，未委托。重读 02-data、03-control、04-extensions、126、143、消息快照与来源投影各轮及 12 月 13、15 日停止钩子记录。全仓查 prepareTurnCompletion、beforeAssistantCompletion、MessageStore.parts、loadPartRows、persistedPart、uniquePartRow、sourcePartsInTransaction、Plugin.dispatchLifecycleHook、citationText 与受控流式回归。普通会话、Task、Mission、子会话同用主循环。压缩单独以完整内容做预算，处理器重试、失败收敛和持久化重放也需要其他分片，不能全局裁减。
+- 正常结尾以及提交控制的工具结尾会调用停止钩子，检查记忆引用。主循环先投影全部普通与工具分片、校验和排序，随后仅保留文字。即便本次只输出正文，也会额外解码步骤边界。含推理、来源、工具的消息会有更大成本。输入运行时上下文附在已接纳用户输入，引用读取使用助手正文。应保留原始文本次序、分片归属与类型校验、同编号冲突、钩子阻断及显式继续、结构化结果与取消语义。
+- 用实际流式请求、工具、停止命令和真实列读取观察结束时解码的分片身份。若复现，复用消息仓库的普通分片投影，限定当前消息和文本，保留本轮原始结果和其他读者契约。检查多步、来源、停止阻断、分片顺序、重启与跨会话读取。无持久化、授权、消息格式、调度或页面变化。
+
+- 回验。真实读取 note.txt 后第二次流式回复，按停止事件前已读取的最终消息分片身份与落库类型核对。原路径为 step-start、text、step-finish，改后仅 text。保留真实钩子命令输出、完整已存正文和下一次模型请求。单条查询按消息及会话限定，按时间和编号排序，沿用普通分片解析与跨表同号冲突判定。全量消息读取不变。loop.ts 另有并行压缩调度改动，仅提交本轮正文读取差异。
+- 监督器下 bun test --timeout 180000，declarative-hooks、sota-harness-p0-p1-overhaul、session/session-loop-execution-occurrence、session/source-persistence-concurrency 筛选 `user and Stop hooks|Stop hook block triggers|Stop hook settles|conflicting owners|overlapping batches|source identity belongs|separate projects retain` 7 项 39 断言通过。memory/cross-session-rollout-memory 筛选 `a streamed root reply retains its citation` 三种交付 3 项 9 断言通过。三文件类型、路由、文档、架构、租约和范围差异通过。

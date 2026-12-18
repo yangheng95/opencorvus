@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Bus } from "../src/bus"
@@ -21,6 +21,7 @@ import { SessionEventLog } from "../src/session/event-log"
 import { MessageStore } from "../src/session/message-store"
 import type { Message } from "../src/session/message"
 import { SessionPrompt } from "../src/session/prompt"
+import { PartTable } from "../src/session/session.sql"
 import { SessionStatus } from "../src/session/status"
 import { Database } from "../src/storage/db"
 import { resetHookProjects, trustProjectHooks } from "./fixture/hooks"
@@ -1028,13 +1029,23 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
           provider: { [model.providerID]: controlledProviderDefinition(model.modelID, provider.apiURL) },
         })
         const session = await Session.create({ kind: "assistant", title: "Stop boundary check" })
+        using reads = spyOn(PartTable.id, "mapFromDriverValue")
+        const dispatch = Plugin.dispatchLifecycleHook
+        let atStop: unknown[] = []
+        using hooks = spyOn(Plugin, "dispatchLifecycleHook").mockImplementation(input => {
+          if (input.name === "session.stop") atStop = reads.mock.calls.map(([id]) => id)
+          return dispatch(input)
+        })
         const reply = await SessionPrompt.prompt({
           sessionID: session.id, author: "user", agent: "coding", model,
           parts: [{ type: "text", text: first }, { type: "text", text: detail + "🪶 input" }],
         })
         expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
         const persisted = await MessageStore.parts(reply.info.id)
-        expect(persisted.filter(part => part.type === "text").map(part => part.text)).toEqual([summary + "🪶 final"])
+        const text = persisted.filter(part => part.type === "text")
+        expect(text.map(part => part.text)).toEqual([summary + "🪶 final"])
+        const byID = new Map(persisted.map(part => [part.id, part.type]))
+        expect(atStop.flatMap(id => typeof id === "string" && byID.has(id) ? [byID.get(id)] : [])).toEqual(["text"])
         const requests = provider.promptRequests()
         expect(requests).toHaveLength(2)
         const next = JSON.stringify(requests[1]!.body)
