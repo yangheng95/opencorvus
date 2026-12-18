@@ -346,6 +346,34 @@ async function originalIsOpaque(
   return true
 }
 
+// Sharp identifies the container but not the WebP bitstream. Walk the padded
+// chunks up to the first decoded frame, skipping profiles and alpha payloads.
+function losslessWebpFrame(bytes: Buffer): boolean {
+  let end = bytes.length
+  for (let offset = 12; offset + 8 <= end;) {
+    const tag = bytes.toString("latin1", offset, offset + 4)
+    const size = bytes.readUInt32LE(offset + 4)
+    const payload = offset + 8
+    if (payload + size > end) return false
+    if (tag === "VP8L") return true
+    if (tag === "VP8 ") return false
+    if (tag === "ANMF") {
+      // Frame coordinates, duration and flags precede its nested chunks.
+      offset = payload + 16
+      end = payload + size
+    } else {
+      offset = payload + size + (size & 1)
+    }
+  }
+  return false
+}
+
+function encodeModelView(view: ReturnType<typeof sharp>, format: ImageDimensions["format"], source: Buffer) {
+  return format === "webp" && losslessWebpFrame(source)
+    ? view.webp({ lossless: true, effort: 0 })
+    : view.toFormat(format)
+}
+
 async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, owner?: AbortSignal) {
   const pipeline = sharp(input.bytes, { failOn: "error", pages: 1 })
   const metadata = await pipeline.metadata()
@@ -375,7 +403,7 @@ async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, 
   }
   const upright = orient ? pipeline.clone().autoOrient() : pipeline
   const view = canTrim ? upright.clone().trim({ background: "white", threshold: 0, lineArt: true }) : upright
-  const { data, info } = await view.toFormat(format).toBuffer({ resolveWithObject: true })
+  const { data, info } = await encodeModelView(view, format, input.bytes).toBuffer({ resolveWithObject: true })
   owner?.throwIfAborted()
   const cropped = info.width !== width || info.height !== height
   let crop: ModelImageBlankMarginCrop | undefined
@@ -385,7 +413,7 @@ async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, 
     if (checkOpacity && !(await originalIsOpaque(pipeline, metadata, owner))) {
       owner?.throwIfAborted()
       if (supported && !orient) return unchanged
-      return { ...unchanged, bytes: await upright.toFormat(format).toBuffer(), converted: !supported }
+      return { ...unchanged, bytes: await encodeModelView(upright, format, input.bytes).toBuffer(), converted: !supported }
     }
     // Sharp trims in stored pixel coordinates before applying EXIF. Swap
     // axes first, then reflect each interval about the upright image edge.
@@ -425,9 +453,8 @@ async function resizeForModelInputLimits(input: {
   if (!input.region && target.width === input.dimensions.width && target.height === input.dimensions.height) return undefined
   const pipeline = sharp(input.bytes, { failOn: "error" })
   if (input.region) pipeline.extract(input.region)
-  const { data, info } = await pipeline
-    .resize({ width: target.width, height: target.height, fit: "inside", withoutEnlargement: true })
-    .toFormat(input.dimensions.format)
+  pipeline.resize({ width: target.width, height: target.height, fit: "inside", withoutEnlargement: true })
+  const { data, info } = await encodeModelView(pipeline, input.dimensions.format, input.bytes)
     .toBuffer({ resolveWithObject: true })
   const dimensions = readModelImageDimensions(data) ?? {
     format: input.dimensions.format,

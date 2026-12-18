@@ -829,6 +829,13 @@ pure-white margin. Such images can reuse their original bytes before any
 required resizing or panel extraction. Only the image codec performs crops.
 Temporary decoded pixels stay outside the prepared-image cache.
 
+WebP transformations preserve the encoding mode of the decoded frame.
+After cropping, orientation correction, resizing or panel extraction, a
+lossless WebP frame is encoded losslessly to preserve the transformed
+colors. Lossy WebP inputs retain the existing lossy encoding policy.
+The image bitstream identifies the mode even in an extended container
+with metadata, transparency or an animation frame header.
+
 Model-bound images use the decoded pixel format even when a filename or declared
 media type differs. An undecodable image contributes a file-specific diagnostic
 to that input or tool result. Its peers keep their original order. Replaying a

@@ -18,6 +18,48 @@ describe("model image input preparation", () => {
     })
   })
 
+  test("lossless WebP keeps adjacent design colors through a crop and a metadata rotation", async () => {
+    const pixels = Buffer.alloc(32 * 18 * 3, Buffer.from("06bb8ff25345235bd5facc68", "hex"))
+    const artwork = sharp(pixels, { raw: { width: 32, height: 18, channels: 3 } })
+    const padded = await artwork.clone().extend({ left: 4, right: 5, top: 6, bottom: 7, background: "white" })
+      .webp({ lossless: true }).toBuffer()
+    const cropped = await prepareModelImageInput({ mime: "image/webp", source: "palette.webp", bytes: padded })
+    expect(cropped.dimensions).toEqual({ format: "webp", width: 32, height: 18 })
+    expect(await sharp(cropped.bytes).raw().toBuffer()).toEqual(pixels)
+
+    const rotated = await artwork.clone().withMetadata({ orientation: 6 }).webp({ lossless: true }).toBuffer()
+    const [tool] = await prepareModelToolImage({ mime: "image/webp", source: "rotated.webp", bytes: rotated })
+    expect(tool!.dimensions).toEqual({ format: "webp", width: 18, height: 32 })
+    expect(await sharp(tool!.bytes).raw().toBuffer()).toEqual(await artwork.rotate(90).raw().toBuffer())
+  })
+
+  test("lossless WebP panels retain the exact solid color of each section after resizing", async () => {
+    const colors = ["06bb8f", "f25345", "235bd5", "facc68"]
+    const pixels = Buffer.concat(colors.map(color => Buffer.alloc(40 * 100 * 3, Buffer.from(color, "hex"))))
+    const bytes = await sharp(pixels, { raw: { width: 40, height: 400, channels: 3 } }).webp({ lossless: true }).toBuffer()
+    const panels = await prepareModelToolImage({ mime: "image/webp", source: "themes.webp", bytes, maxPixels: 1000 })
+    const centers = await Promise.all(panels.map(async panel => {
+      const { data, info } = await sharp(panel.bytes).raw().toBuffer({ resolveWithObject: true })
+      const offset = (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * info.channels
+      return data.toString("hex", offset, offset + 3)
+    }))
+    expect(centers).toEqual(colors)
+  })
+
+  test("WebP resizing follows the first frame encoding for animated and lossy assets", async () => {
+    const raw = { width: 40, height: 60, pageHeight: 30, channels: 3 as const }
+    const frames = Buffer.concat(["06bb8f", "235bd5"].map(color => Buffer.alloc(40 * 30 * 3, Buffer.from(color, "hex"))))
+    const input = { source: "sample.webp", mime: "image/webp", maxDimension: 20 }
+    const animation = await sharp(frames, { raw }).webp({ lossless: true, delay: [100, 100] }).toBuffer()
+    expect((await sharp(animation).metadata()).pages).toBe(2)
+    const result = await prepareModelImageInput({ ...input, bytes: animation })
+    expect(result.dimensions).toEqual({ format: "webp", width: 20, height: 15 })
+    expect(await sharp(result.bytes).raw().toBuffer()).toEqual(Buffer.alloc(20 * 15 * 3, Buffer.from("06bb8f", "hex")))
+    const photo = await sharp(frames, { raw: { width: 40, height: 60, channels: 3 } }).withMetadata().webp().toBuffer()
+    const resized = await prepareModelImageInput({ ...input, bytes: photo })
+    expect(resized.bytes.toString("latin1", 12, 16)).toBe("VP8 ")
+  })
+
   test("checks pixel data even on tiny untrimmed images with intact metadata", async () => {
     const png = await sharp({ create: { width: 2, height: 1, channels: 3, background: "#24659f" } }).png().toBuffer()
     const broken = png.subarray(0, png.indexOf("IDAT") + 5)
