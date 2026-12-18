@@ -5,10 +5,16 @@
 // composition breakdown. Independent of SolidJS and the Document Object Model
 // (DOM) for deterministic unit testing.
 
+import {
+  computeLiveStreamingTokensPerSec,
+  formatTokensPerSecValue,
+  type ResolvedStepThroughput,
+} from "@opencorvus-ai/util/token-throughput"
 import type {
   ContextCategoryBreakdown,
   ContextCategoryKey,
   SessionContextComposition,
+  SessionThroughputSummary,
   SubagentContextBreakdown,
 } from "../services/session-context"
 import { distinctIdentitySuffix } from "./identity-suffix"
@@ -82,6 +88,39 @@ export interface ContextWindowMetrics {
   hasComposition: boolean
 }
 
+export interface LiveThroughputInput {
+  readonly active: boolean
+  readonly messageID: string
+  readonly firstDeltaAt: number | null
+  readonly lastDeltaAt: number | null
+  readonly estimatedTokens: number
+}
+
+export interface SettledThroughputInput extends ResolvedStepThroughput {
+  readonly partID: string
+  readonly messageID: string
+  readonly source: "sse" | "hydrated"
+  readonly receivedAt: number
+}
+
+export interface ThroughputDisplayMetrics {
+  /** Formatted rate number without unit (`"68.4"`, `"142"`, `"<0.1"`), prefixed with `~` while live streaming. */
+  readonly rateValue: string
+  /** True while displaying a live client-estimated streaming rate (`~tok/s`). */
+  readonly isLive: boolean
+  /** Latest settled step throughput when available. */
+  readonly latest: ResolvedStepThroughput | null
+  /** Weighted multi-step session average `tok/s` when `measuredSteps >= 2`, else `null`. */
+  readonly averageTokensPerSec: number | null
+  readonly measuredSteps: number
+  readonly totalOutputTokens: number
+  readonly totalGenerationMs: number
+  readonly averageFirstTokenMs: number | null
+  /** Live streaming numerator/denominator when `isLive` is true. */
+  readonly liveEstimatedTokens: number
+  readonly liveElapsedMs: number
+}
+
 export interface GlobalTodayTotalsLike {
   tokens: {
     input: number
@@ -112,6 +151,16 @@ export interface FloatingTelemetryInput {
   hasTargetSession?: boolean
   /** Authoritative active context composition from `GET /session/:id/context` when available. */
   sessionComposition?: SessionContextComposition | null
+  /** Authoritative multi-step throughput summary from `GET /session/:id/context` when available. */
+  sessionThroughput?: SessionThroughputSummary | null
+  /** Monotonic timestamp (`performance.now()`) when `sessionThroughput` started loading. */
+  sessionThroughputFetchedAt?: number
+  /** Live streaming throughput state for the target conversation session only. */
+  liveThroughput?: LiveThroughputInput | null
+  /** Latest settled `step-finish` throughput observed via SSE or hydration for the target session. */
+  settledThroughput?: SettledThroughputInput | null
+  /** Current monotonic clock (`performance.now()`) for live streaming rate evaluation. */
+  liveNowMs?: number
   globalToday?: GlobalTodayTotalsLike | null
   composerModel: string
   providerCatalog?: ProviderCatalogLike | null
@@ -126,6 +175,7 @@ export interface FloatingTelemetrySnapshot {
   canInspectSession: boolean
   kv: KvCacheMetrics
   context: ContextWindowMetrics
+  throughput: ThroughputDisplayMetrics | null
   totalTokens: number
   costUSD: number
   estimated: boolean
@@ -527,12 +577,95 @@ export function resolveConversationContextSessionTarget(
   return sessionID && directory ? { sessionID, directory } : null
 }
 
+export function computeThroughputDisplayMetrics(input: {
+  sessionThroughput?: SessionThroughputSummary | null
+  sessionThroughputFetchedAt?: number
+  liveStream?: LiveThroughputInput | null
+  latestSettled?: SettledThroughputInput | null
+  nowMs?: number
+}): ThroughputDisplayMetrics | null {
+  const { sessionThroughput, liveStream, latestSettled } = input
+  const fetchedAt =
+    typeof input.sessionThroughputFetchedAt === "number" && Number.isFinite(input.sessionThroughputFetchedAt)
+      ? input.sessionThroughputFetchedAt
+      : 0
+
+  const sseIsNewer = Boolean(latestSettled && latestSettled.source === "sse" && latestSettled.receivedAt > fetchedAt)
+  const latest: ResolvedStepThroughput | null = sseIsNewer
+    ? latestSettled!
+    : (sessionThroughput?.latest ?? latestSettled ?? null)
+
+  const measuredSteps = sessionThroughput ? sessionThroughput.measuredSteps : latest ? 1 : 0
+  const totalOutputTokens = sessionThroughput ? sessionThroughput.totalOutputTokens : (latest?.outputTokens ?? 0)
+  const totalGenerationMs = sessionThroughput ? sessionThroughput.totalGenerationMs : (latest?.generationMs ?? 0)
+  const averageTokensPerSec =
+    sessionThroughput && sessionThroughput.measuredSteps >= 2 ? sessionThroughput.averageTokensPerSec : null
+  const averageFirstTokenMs = sessionThroughput
+    ? sessionThroughput.averageFirstTokenMs
+    : (latest?.firstTokenMs ?? null)
+
+  if (liveStream?.active && liveStream.firstDeltaAt !== null) {
+    const fallbackNow = liveStream.lastDeltaAt ?? liveStream.firstDeltaAt
+    const now = typeof input.nowMs === "number" && Number.isFinite(input.nowMs) ? input.nowMs : fallbackNow
+    const liveElapsedMs = Math.max(0, now - liveStream.firstDeltaAt, fallbackNow - liveStream.firstDeltaAt)
+    const liveRate = computeLiveStreamingTokensPerSec({
+      estimatedTokens: liveStream.estimatedTokens,
+      elapsedMs: liveElapsedMs,
+    })
+    if (liveRate !== null) {
+      const formatted = formatTokensPerSecValue(liveRate)
+      if (formatted) {
+        return {
+          rateValue: `~${formatted}`,
+          isLive: true,
+          latest,
+          averageTokensPerSec,
+          measuredSteps,
+          totalOutputTokens,
+          totalGenerationMs,
+          averageFirstTokenMs,
+          liveEstimatedTokens: liveStream.estimatedTokens,
+          liveElapsedMs,
+        }
+      }
+    }
+  }
+
+  if (!latest) return null
+  const formatted = formatTokensPerSecValue(latest.tokensPerSec)
+  if (!formatted) return null
+  return {
+    rateValue: formatted,
+    isLive: false,
+    latest,
+    averageTokensPerSec,
+    measuredSteps,
+    totalOutputTokens,
+    totalGenerationMs,
+    averageFirstTokenMs,
+    liveEstimatedTokens: 0,
+    liveElapsedMs: 0,
+  }
+}
+
 export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): FloatingTelemetrySnapshot {
   const sessionBilled =
     finiteNonNegative(input.sessionUsage.inputTokens) +
     finiteNonNegative(input.sessionUsage.cacheReadTokens) +
     finiteNonNegative(input.sessionUsage.cacheWriteTokens)
-  const sessionHasMetrics = sessionBilled > 0 || finiteNonNegative(input.sessionUsage.tokens) > 0
+  const sessionThroughputMetrics = input.hasSelectedConversation
+    ? computeThroughputDisplayMetrics({
+        sessionThroughput: input.sessionThroughput,
+        sessionThroughputFetchedAt: input.sessionThroughputFetchedAt,
+        liveStream: input.liveThroughput,
+        latestSettled: input.settledThroughput,
+        nowMs: input.liveNowMs,
+      })
+    : null
+  const sessionHasMetrics =
+    sessionBilled > 0 ||
+    finiteNonNegative(input.sessionUsage.tokens) > 0 ||
+    Boolean(sessionThroughputMetrics?.isLive)
   const globalHasMetrics =
     !!input.globalToday &&
     (finiteNonNegative(input.globalToday.tokens.total) > 0 ||
@@ -585,6 +718,7 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
     canInspectSession,
     kv,
     context,
+    throughput: daily ? null : sessionThroughputMetrics,
     totalTokens: kv.totalAllTokens,
     costUSD: finiteNonNegative(daily ? input.globalToday?.costUSD : input.sessionUsage.costUSD),
     estimated: !daily && Boolean(input.sessionUsage.estimated),

@@ -16,8 +16,14 @@
 // Verify rendered projection changes through real page interaction and visual
 // inspection of the corresponding canonical message/lifecycle evidence.
 
-import { batch, createEffect } from "solid-js"
+import { batch, createEffect, createSignal } from "solid-js"
 import { produce } from "solid-js/store"
+import {
+  countScriptCharacters,
+  resolveStepThroughput,
+  weightScriptCounts,
+  type ResolvedStepThroughput,
+} from "@opencorvus-ai/util/token-throughput"
 import {
   cardTreeStore,
   markCardTreeReplaced,
@@ -316,6 +322,7 @@ export interface ProjectedStepPartFacts {
   readonly orderKey: string
   readonly type: "step-start" | "step-finish"
   readonly reason?: string
+  readonly throughput?: ResolvedStepThroughput
 }
 
 export interface ProjectedToolPartFacts {
@@ -349,7 +356,14 @@ function retainActualPartFact(owner: Pick<MessageInfo, "id" | "sessionID" | "ste
     if (owner.toolParts?.some((fact) => fact.id === part.id)) throw new Error(`message part facts ${part.id} type drift`)
     const prior = owner.stepParts?.find((fact) => fact.id === part.id)
     if (prior && (prior.orderKey !== orderKey || prior.type !== part.type)) throw new Error(`message part facts ${part.id} identity drift`)
-    const fact: ProjectedStepPartFacts = { id: part.id, orderKey, type: part.type, reason: typeof part.reason === "string" ? part.reason : undefined }
+    const resolvedThroughput = part.type === "step-finish" ? resolveStepThroughput(part.tokens, part.timing) : null
+    const fact: ProjectedStepPartFacts = {
+      id: part.id,
+      orderKey,
+      type: part.type,
+      reason: typeof part.reason === "string" ? part.reason : undefined,
+      ...(resolvedThroughput ? { throughput: resolvedThroughput } : {}),
+    }
     owner.stepParts = [...(owner.stepParts ?? []).filter((item) => item.id !== fact.id), fact]
   }
 }
@@ -531,6 +545,165 @@ const terminalCardProjectionByReason = {
 /** Standalone Question facts and pending Permission requests share one projection.
  *  Engine task interactions are normalized by the backend into board.interactions
  *  and must not be duplicated here. */
+const [sessionThroughputVersion, setSessionThroughputVersion] = createSignal(0)
+
+interface MutableLiveSessionThroughput {
+  active: boolean
+  messageID: string
+  firstDeltaAt: number | null
+  lastDeltaAt: number | null
+  partWeights: Map<string, number>
+  totalWeight: number
+}
+
+export interface LiveSessionThroughputSnapshot {
+  readonly active: boolean
+  readonly messageID: string
+  readonly firstDeltaAt: number | null
+  readonly lastDeltaAt: number | null
+  readonly estimatedTokens: number
+}
+
+export interface SettledSessionThroughputSnapshot extends ResolvedStepThroughput {
+  readonly partID: string
+  readonly messageID: string
+  readonly orderKey: string
+  readonly source: "sse" | "hydrated"
+  readonly receivedAt: number
+}
+
+export interface SessionThroughputRuntimeState {
+  readonly live: LiveSessionThroughputSnapshot | null
+  readonly latestSettled: SettledSessionThroughputSnapshot | null
+}
+
+const sessionLiveThroughput = new Map<string, MutableLiveSessionThroughput>()
+const sessionSettledThroughput = new Map<string, SettledSessionThroughputSnapshot>()
+
+function bumpSessionThroughputVersion(): void {
+  setSessionThroughputVersion((version) => version + 1)
+}
+
+function isThroughputEligibleAssistant(owner: Pick<MessageInfo, "role" | "author" | "settlement"> | undefined): boolean {
+  if (!owner) return false
+  if (owner.role !== "assistant") return false
+  if (owner.author === "compaction") return false
+  return true
+}
+
+function startSessionLiveThroughput(sessionID: string, messageID: string): void {
+  if (!sessionID || !messageID) return
+  sessionLiveThroughput.set(sessionID, {
+    active: true,
+    messageID,
+    firstDeltaAt: null,
+    lastDeltaAt: null,
+    partWeights: new Map(),
+    totalWeight: 0,
+  })
+  bumpSessionThroughputVersion()
+}
+
+function stopSessionLiveThroughput(sessionID: string, expectedMessageID?: string): void {
+  if (!sessionID) return
+  const current = sessionLiveThroughput.get(sessionID)
+  if (!current || !current.active) return
+  if (expectedMessageID && current.messageID && current.messageID !== expectedMessageID) return
+  current.active = false
+  bumpSessionThroughputVersion()
+}
+
+function isAssistantSettlementDone(settlement: ProjectedSessionStatus | undefined): boolean {
+  return Boolean(
+    settlement &&
+      (settlement.timeCompleted !== undefined ||
+        settlement.cardStatus === "completed" ||
+        settlement.cardStatus === "error"),
+  )
+}
+
+function recordSessionLiveOutput(
+  sessionID: string,
+  messageID: string,
+  partID: string,
+  text: string,
+  owner: Pick<MessageInfo, "role" | "author" | "settlement"> | undefined,
+): void {
+  if (!sessionID || !messageID || !partID || !text) return
+  if (!isThroughputEligibleAssistant(owner) || isAssistantSettlementDone(owner?.settlement)) return
+  let state = sessionLiveThroughput.get(sessionID)
+  if (!state || !state.active || (state.messageID && state.messageID !== messageID)) {
+    state = {
+      active: true,
+      messageID,
+      firstDeltaAt: null,
+      lastDeltaAt: null,
+      partWeights: new Map(),
+      totalWeight: 0,
+    }
+    sessionLiveThroughput.set(sessionID, state)
+  }
+  const nextWeight = weightScriptCounts(countScriptCharacters(text))
+  const prevWeight = state.partWeights.get(partID) ?? 0
+  if (nextWeight <= prevWeight) return
+  const now = performance.now()
+  if (state.firstDeltaAt === null) state.firstDeltaAt = now
+  state.lastDeltaAt = now
+  state.partWeights.set(partID, nextWeight)
+  state.totalWeight += nextWeight - prevWeight
+  bumpSessionThroughputVersion()
+}
+
+function recordSessionSettledThroughput(
+  sessionID: string,
+  messageID: string,
+  part: any,
+  source: "sse" | "hydrated",
+  owner?: Pick<MessageInfo, "role" | "author">,
+): void {
+  if (!sessionID || !messageID || !part || part.type !== "step-finish") return
+  if (owner && (owner.role !== "assistant" || owner.author === "compaction")) return
+  const resolved = resolveStepThroughput(part.tokens, part.timing)
+  if (!resolved) return
+  const partID = String(part.id || "")
+  const orderKey = typeof part.orderKey === "string" ? part.orderKey : ""
+  if (!partID || !orderKey) return
+  const existing = sessionSettledThroughput.get(sessionID)
+  if (existing && compareTimelineOrderKeys(orderKey, existing.orderKey, `settled throughput ${sessionID}`) < 0) {
+    return
+  }
+  sessionSettledThroughput.set(sessionID, {
+    ...resolved,
+    partID,
+    messageID,
+    orderKey,
+    source,
+    receivedAt: source === "sse" ? performance.now() : 0,
+  })
+  bumpSessionThroughputVersion()
+}
+
+/** Reactive per-session live + settled throughput snapshot strictly isolated by sessionID. */
+export function sessionThroughputState(sessionID: string): SessionThroughputRuntimeState {
+  sessionThroughputVersion()
+  const key = String(sessionID || "").trim()
+  if (!key) return { live: null, latestSettled: null }
+  const liveRaw = sessionLiveThroughput.get(key)
+  const live: LiveSessionThroughputSnapshot | null = liveRaw?.active
+    ? {
+        active: true,
+        messageID: liveRaw.messageID,
+        firstDeltaAt: liveRaw.firstDeltaAt,
+        lastDeltaAt: liveRaw.lastDeltaAt,
+        estimatedTokens: Math.round(liveRaw.totalWeight),
+      }
+    : null
+  return {
+    live,
+    latestSettled: sessionSettledThroughput.get(key) ?? null,
+  }
+}
+
 const standaloneInteractions = new Map<string, any>()
 interface BufferedPartDelta {
   event: any
@@ -628,6 +801,9 @@ export function resetWriter(
   terminalReviewOrderKeys.clear()
   pendingSessionStatus.clear()
   standaloneInteractions.clear()
+  sessionLiveThroughput.clear()
+  sessionSettledThroughput.clear()
+  bumpSessionThroughputVersion()
   // Drop every key explicitly — plain assignment on a store merges instead of
   // replacing the existing keyed card collection.
   replaceCardTreeOrder([])
@@ -1055,6 +1231,13 @@ export function ingestPersistedConversationMessage(input: { info: any; parts: an
     const owner = messages.get(String(input.info.id))
     if (!owner) throw new Error(`ingestPersistedConversationMessage: message ${input.info.id} missing canonical owner`)
     replaceActualPartFacts(owner, input.parts)
+    if (input.info?.summary !== true) {
+      for (const part of input.parts) {
+        if (part?.type === "step-finish") {
+          recordSessionSettledThroughput(owner.sessionID, owner.id, part, "hydrated", owner)
+        }
+      }
+    }
     for (const part of input.parts) {
       if (!conversationPartIsProjectable(part)) continue
       projectPersistedConversationPart(input.info, part)
@@ -1279,6 +1462,9 @@ function handleMessageUpdated(event: any, options: { metadataOnly?: boolean } = 
 
   // Index the message.
   messages.set(id, nextMessageInfo)
+  if (role === "assistant" && isAssistantSettlementDone(settlement)) {
+    stopSessionLiveThroughput(sessionID, id)
+  }
   retainMessageMetadata(session, id, info)
   if (!nextMessageInfo.metadataOnly && (!latestTimelineMessage || messageTimeOrder(latestTimelineMessage, nextMessageInfo) <= 0)) {
     latestTimelineMessage = nextMessageInfo
@@ -1483,6 +1669,14 @@ function ensurePartProjection(part: any, opts: { routeMeta?: PartEventRouteMeta 
       pendingPartFirstMessages.set(messageID, owner as PendingPartFirstMessageInfo)
     }
     retainActualPartFact(owner, part)
+    if (part.type === "step-start") {
+      if (isThroughputEligibleAssistant(owner)) {
+        startSessionLiveThroughput(sessionID, messageID)
+      }
+    } else if (part.type === "step-finish") {
+      stopSessionLiveThroughput(sessionID)
+      recordSessionSettledThroughput(sessionID, messageID, part, "sse", owner)
+    }
     return null
   }
 
@@ -1561,6 +1755,21 @@ function ensurePartProjection(part: any, opts: { routeMeta?: PartEventRouteMeta 
   }
 
   upsertPart(session, messageID, cardID, partID, { ...part, orderKey: partOrderKey })
+  if (part.type === "tool") {
+    const toolStatus = String(part.state?.status || "")
+    if (toolStatus === "pending" && typeof part.state?.raw === "string") {
+      recordSessionLiveOutput(sessionID, messageID, partID, part.state.raw, factOwner)
+    } else if (toolStatus === "running" || toolStatus === "completed" || toolStatus === "error") {
+      stopSessionLiveThroughput(sessionID)
+    }
+  } else if (
+    (part.type === "text" || part.type === "reasoning") &&
+    typeof part.text === "string" &&
+    part.kind !== "context" &&
+    part.source !== "system"
+  ) {
+    recordSessionLiveOutput(sessionID, messageID, partID, part.text, factOwner)
+  }
   if (!displayRole) {
     throw new Error(
       `message.part.updated for ${messageID} could not resolve display role from message or event metadata`,
@@ -1660,6 +1869,17 @@ function handlePartDelta(event: any): void {
   const sessionWasTopLevelVisible = session.topLevelVisible
   setCardTreeStore("cards", target.cardID, "parts", target.index, "text", value)
   markCardStatsDirty(target.cardID)
+  const deltaPart = cardTreeStore.cards[target.cardID]?.parts?.[target.index]
+  if (
+    deltaPart &&
+    (deltaPart.type === "text" || deltaPart.type === "reasoning") &&
+    deltaPart.kind !== "context" &&
+    deltaPart.source !== "system"
+  ) {
+    const deltaMessageID = String(deltaPart.messageID || "")
+    const deltaOwner = deltaMessageID ? (messages.get(deltaMessageID) ?? pendingPartFirstMessages.get(deltaMessageID)) : undefined
+    recordSessionLiveOutput(sessionID, deltaMessageID, partID, value, deltaOwner)
+  }
   const cardAfter = cardTreeStore.cards[target.cardID]
   const isHiddenSessionCard = shouldHideSessionCard(cardAfter)
   if (wasHiddenSessionCard && !isHiddenSessionCard && sessionWasTopLevelVisible) {
@@ -1810,6 +2030,7 @@ function handleMessageRemoved(event: any): void {
   session.messageCardIDs.delete(messageID)
   messages.delete(messageID)
   pendingPartFirstMessages.delete(messageID)
+  stopSessionLiveThroughput(sessionID, messageID)
   if (movedMessageSources.get(messageID)?.targetSessionID === sessionID) {
     movedMessageSources.delete(messageID)
   }
@@ -2046,6 +2267,10 @@ function handleSessionStatus(event: any): void {
     const reviewID = `integrity:${sessionID}`
     runningReviews.delete(reviewID)
     terminalReviewOrderKeys.set(reviewID, lifecycleOrderKey)
+  }
+  const lifecycleStatusType = String(props.status?.type || "")
+  if (lifecycleStatusType === "idle" || lifecycleStatusType === "terminal" || lifecycleStatusType === "retry") {
+    stopSessionLiveThroughput(sessionID)
   }
   const occurrenceOwnerCardID = info?.occurrenceCardIDs.get(inputMessageID)
   if (info) advanceActiveOccurrence(info, inputMessageID, lifecycleOrderKey, occurrenceOwnerCardID)
@@ -3752,7 +3977,15 @@ export function commitPreparedConversationView(prepared: PreparedConversationVie
     })
     session.messageIDs.add(messageID)
     retainMessageMetadata(session, messageID, info)
-    replaceActualPartFacts(messages.get(messageID)!, message.parts)
+    const committedMessage = messages.get(messageID)!
+    replaceActualPartFacts(committedMessage, message.parts)
+    if (info?.summary !== true) {
+      for (const part of message.parts) {
+        if (part?.type === "step-finish") {
+          recordSessionSettledThroughput(sessionID, messageID, part, "hydrated", committedMessage)
+        }
+      }
+    }
     const cardID = ensureMessageTurnProjection(session, messageID, {
       stage,
       author: origin.author,

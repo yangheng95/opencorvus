@@ -116,6 +116,29 @@ export interface SessionContextComposition {
   }
 }
 
+export type StepThroughputBasis = "decode" | "step"
+
+export interface LatestStepThroughput {
+  messageID: string
+  providerID: string
+  modelID: string
+  outputTokens: number
+  durationMs: number
+  generationMs: number
+  firstTokenMs: number | null
+  tokensPerSec: number
+  basis: StepThroughputBasis
+}
+
+export interface SessionThroughputSummary {
+  measuredSteps: number
+  totalOutputTokens: number
+  totalGenerationMs: number
+  averageTokensPerSec: number
+  averageFirstTokenMs: number | null
+  latest: LatestStepThroughput
+}
+
 export interface SessionContextDiagnosticsReport {
   sessionID: string
   messageCount: number
@@ -140,6 +163,7 @@ export interface SessionContextDiagnosticsReport {
     cacheRead: number
     cacheHitRatePct: number
   }
+  throughput?: SessionThroughputSummary
   payloadChars: {
     userTextChars: number
     assistantTextChars: number

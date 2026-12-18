@@ -106,6 +106,10 @@
   color: var(--accent-fg);
 }
 
+.oc-stat-pill__speed {
+  white-space: nowrap;
+}
+
 @container (width < 760px) {
   /* breakpoint: --ui-breakpoint-md */
   .oc-composer-dock {
@@ -299,6 +303,10 @@ dt.oc-stat-dialog__mono {
 .oc-stat-dialog__reasoning {
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+.oc-stat-dialog__speed-live {
+  color: var(--accent-fg);
 }
 
 .oc-stat-dialog__foot {

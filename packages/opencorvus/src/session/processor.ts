@@ -5,6 +5,7 @@ import { FifoPermitPool } from "@/util/queue"
 import { sleepAbortable } from "@/util/abort"
 import { safeStringify } from "@/util/log-safety"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { createStepTimingTracker } from "@opencorvus-ai/util/token-throughput"
 import { Database, NotFoundError } from "@/storage/db"
 import { MessageStore } from "./message-store"
 import type { CompactionCheck } from "@/runtime/agent-loop"
@@ -1574,6 +1575,7 @@ export namespace SessionProcessor {
                   tokens: Message.StepFinishPart["tokens"]
                   cost: number
                   billing?: Message.StepFinishPart["billing"]
+                  timing?: Message.StepFinishPart["timing"]
                 }
               | undefined
             let lastStepKey: string | undefined
@@ -1637,6 +1639,7 @@ export namespace SessionProcessor {
                   }
 
                   const observation = createLLMStreamObservation()
+                  const stepTimer = createStepTimingTracker()
                   const streamRequest = LLM.streamRequestIdentity(streamInput)
                   const activity = { id: run.id, attempt: run.attempt, assistantMessageID: input.assistantMessage.id }
                   const recordObservation = (phase: "aborted" | "settled") => {
@@ -1737,6 +1740,7 @@ export namespace SessionProcessor {
                     recordProviderActivityEvent(input.assistantMessage.id, pendingStart)
                     pendingStart = undefined
                   }
+                  stepTimer.startStep()
                   const stream = await request.start()
 
                   // The prepared request starts the canonical @/llm/api wrapped stream.
@@ -1791,6 +1795,10 @@ export namespace SessionProcessor {
                           }
                           const start = part.text.length
                           part.text += value.text
+                          if (value.text.length > 0) {
+                            if (part.type === "reasoning") stepTimer.markReasoningOutput(value.text)
+                            else stepTimer.markOutput()
+                          }
                           if (value.providerMetadata) part.metadata = value.providerMetadata
                           if (part.type === "reasoning") {
                             if (value.text && !pendingReasoning.has(part)) pendingReasoning.set(part, start)
@@ -1883,6 +1891,7 @@ export namespace SessionProcessor {
                           }
                           const match = activeToolParts.get(toolCallID)
                           if (match && match.state.status === "pending") {
+                            stepTimer.markOutput()
                             match.state.raw += delta
                             dirtyDrafts.add(match)
                             draftPublisher.schedule(run.signal)
@@ -1910,6 +1919,7 @@ export namespace SessionProcessor {
                               `Unexpected tool call ${value.toolCallId} started after coordination handoff ${coordinationHandoff.request_id}`,
                             )
                           }
+                          stepTimer.markOutput()
                           const isInvalidToolCall = Boolean(value.dynamic && value.invalid === true)
                           if (isInvalidToolCall) {
                             const issues = toolInputIssues(value.error)
@@ -1925,6 +1935,7 @@ export namespace SessionProcessor {
                             markToolExecutionStarted(run.attempt)
                             if (!hasLocalExecutor && !isInvalidToolCall) {
                               run.pause(toolPauseOwner(value.toolCallId))
+                              stepTimer.pause(value.toolCallId)
                             }
                           }
                           const persistedToolInput = cloneToolInputForPersistence(value.input)
@@ -2119,6 +2130,7 @@ export namespace SessionProcessor {
                           pendingBatchToolCalls.delete(value.toolCallId)
                           markToolExecutionStarted(run.attempt)
                           run.resume(toolPauseOwner(value.toolCallId))
+                          stepTimer.resume(value.toolCallId)
                           const output = normalizeToolResult(value.output)
                           const decision = providerCalls.get(value.toolCallId)
                           const advisory = decision?.recordCompletion?.(output)
@@ -2146,6 +2158,7 @@ export namespace SessionProcessor {
                           pendingBatchToolCalls.delete(value.toolCallId)
                           markToolExecutionStarted(run.attempt)
                           run.resume(toolPauseOwner(value.toolCallId))
+                          stepTimer.resume(value.toolCallId)
                           const error = invalidToolCalls.get(value.toolCallId) ?? value.error
                           const classification = invalidToolCalls.delete(value.toolCallId)
                             ? "tool-input-invalid"
@@ -2185,6 +2198,7 @@ export namespace SessionProcessor {
                         case "start-step": {
                           const prepared = preparedSteps.shift()
                           if (!prepared) throw new Error("Provider step started without its committed Session boundary")
+                          stepTimer.ensureStarted()
                           currentStepState = prepared
                           lastStepKey = prepared.stepKey
                           semanticChunkAccepted = true
@@ -2197,6 +2211,7 @@ export namespace SessionProcessor {
                             usage: value.usage,
                             metadata: value.providerMetadata,
                           })
+                          const stepTiming = stepTimer.finish(usage.tokens)
                           input.assistantMessage.finish = missedOutput?.finishReason ?? value.finishReason
                           missedOutput = undefined
                           input.assistantMessage.cost += usage.cost
@@ -2224,6 +2239,7 @@ export namespace SessionProcessor {
                                 tokens: usage.tokens,
                                 cost: usage.cost,
                                 billing: usage.billing,
+                                ...(stepTiming ? { timing: stepTiming } : {}),
                               }
                             } else {
                               await Session.updatePartWithSignal(run.signal, {
@@ -2235,6 +2251,7 @@ export namespace SessionProcessor {
                                 tokens: usage.tokens,
                                 cost: usage.cost,
                                 billing: usage.billing,
+                                ...(stepTiming ? { timing: stepTiming } : {}),
                               })
                             }
                           }
@@ -2514,6 +2531,7 @@ export namespace SessionProcessor {
                   tokens: deferredStepFinish.tokens,
                   cost: deferredStepFinish.cost,
                   billing: deferredStepFinish.billing,
+                  ...(deferredStepFinish.timing ? { timing: deferredStepFinish.timing } : {}),
                 })
                 deferredStepFinish = undefined
               }

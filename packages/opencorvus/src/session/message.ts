@@ -500,6 +500,19 @@ export namespace Message {
     })
   export type BillingCoverage = z.infer<typeof BillingCoverage>
 
+  export const StepTiming = z
+    .object({
+      durationMs: z.number().positive(),
+      firstTokenMs: z.number().nonnegative().optional(),
+      outputDurationMs: z.number().nonnegative().optional(),
+      hiddenReasoning: z.boolean().optional(),
+    })
+    .strict()
+    .meta({
+      ref: "StepTiming",
+    })
+  export type StepTiming = z.infer<typeof StepTiming>
+
   export const StepFinishPart = PartBase.extend({
     type: z.literal(VISIBLE_PART_TYPE.stepFinish),
     reason: z.string(),
@@ -507,6 +520,7 @@ export namespace Message {
     cost: z.number(),
     tokens: TokenUsage,
     billing: BillingCoverage.optional(),
+    timing: StepTiming.optional(),
   }).meta({
     ref: "StepFinishPart",
   })
