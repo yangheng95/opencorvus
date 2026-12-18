@@ -1714,3 +1714,11 @@
 - xupAuo 命令子进程在受控传输晚接入场景将 msg_previous 的推理增量和累计值作为 text_delta 投递，旁边有正确正文。修改后交付的增量和成品均属于正文。此处注入事件只证明协议边界。另跑真实本地服务与受控流式模型，--thinking 输出一次完整推理、两条正文增量、完整正文，消息和片段编号与存储一致。
 - ACP 正式双向协议与真实服务，对同一三段内容临时记录客户端实际单条消息读取。修改前 msg_g0Ve6n9sT00CGxPvZcTq 三次，改后零次，保留三段原文顺序与已存消息身份，移除临时观察。生产净减 56 行。历史仍由消息查询负责，实时事件按已挂接会话与必填类型处理。
 - packages/opencorvus 监督器下 bun test --timeout 90000 分别跑 test/acp-prompt-terminal.test.ts -t "ACP streams typed|cancellation closes the actual stream|ACP preserves separate outcomes"、test/cli/run-transport.test.ts test/server/session-prompt-attachments.test.ts -t "old-occurrence|attach-approved|attach-cancelled|permission-current|run continue --file"、test/server/session-prompt-attachments.test.ts -t "run streams only text"，共 10 项 45 断言通过，含普通消息与命令取消后继续、跨项目并行、重连权限与正常附件。五文件类型、文档、架构、路由、租约及差异通过。复审还发现 run 声明分享和监听端口却都无执行路径，下一轮核对。
+
+## 第一百六十六轮 Recall 与计划，2026-12-18 清除无执行语义的 run 选项
+
+- 续原要求及 7277ee4f0，未委托。核对 server-runtime-readiness、operations、65d0bfc98、主命令严格解析和错误路径、run、run-client、in-process-client、network、serve、acp、全仓 --port、--share、args.port、args.share、session.share、shareSession、监听选项与调用脚本。run 帮助承诺监听端口及分享，实际本地请求走进程内服务，挂接走已有服务地址，两参数都没有消费者。真实监听由 serve 和协议命令通过 network 提供，本仓未找到 run 的分享动作及依赖这两个参数的自动化。
+- 风险是错误的端口选择仍然提交任务，以及没有分享却被进程成功状态误导。用既有隔离项目、本地真实服务和受控流式提供方分别传参，查命令退出与已存消息。若成立，纯删两个空声明，以全局现有未知参数错误为准，保留其他命令和 --attach。无新增兼容分支、网络共享、端口绑定、执行轮次、调度、数据、权限、界面和发布变更。删除无效声明无替代实现，移除临时检查，保留正式正常路径回验。
+
+- lJc09b 同一挂接会话分别带 --share 和 --port 9191，均以 step_finish 退出 0，在库用户与助手消息由一对增加到两对。仅删除 run 上 8 行声明，同命令分别以退出码 1 返回 Unknown argument: share 和 Unknown argument: port，项目内原会话消息列表仍为空。临时参数检查已移除。
+- packages/opencorvus 监督器下 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts test/cli/run-error.test.ts -t "run streams only text|JSON|run agent" 及 test/cli/network-options.test.ts，共 7 项 9 断言通过。真实模型链路限本机受控流，监听参数测试验证网络配置解析。单文件类型、文档、架构、路由、租约和差异通过。下一轮沿参数解析核对空值意外选中目录或默认渠道。
