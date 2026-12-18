@@ -354,7 +354,10 @@ export function findActiveMissionTaskIDInTransaction(
 }
 
 /** Archived roots still belong to the Mission. Scope reads need no runtime projection. */
-export function listMissionTaskRoots(input: { projectID: string; missionID: string; sessionID: string }) {
+export function listMissionTaskRoots(
+  input: { projectID: string; missionID: string; sessionID: string },
+  taskIDs?: string[],
+) {
   return Database.use((db) => db
     .select({
       id: EngineTaskTable.id,
@@ -365,6 +368,7 @@ export function listMissionTaskRoots(input: { projectID: string; missionID: stri
     .from(EngineTaskTable)
     .where(and(
       ...missionTaskConditions(input),
+      taskIDs ? inArray(EngineTaskTable.id, taskIDs) : undefined,
       taskNotDeleted,
     ))
     .orderBy(desc(EngineTaskTable.time_created), desc(EngineTaskTable.id))

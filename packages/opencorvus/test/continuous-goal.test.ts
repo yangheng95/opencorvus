@@ -1240,7 +1240,11 @@ describe("durable continuous goal contracts", () => {
         Database.readSnapshot(db => {
           using reads = spyOn(db, "all")
           expect(goalScopeSessionIDs(owner).sort()).toEqual(expected.sort())
+          using roots = spyOn(EngineTaskTable.session_id, "mapFromDriverValue")
           expect(inheritedContinuousGoal(worker.id)).toEqual(goal)
+          expect(inheritedContinuousGoal(archived.root.id)).toEqual(goal)
+          expect(inheritedContinuousGoal(session.id)).toEqual(goal)
+          expect(roots.mock.calls).toEqual([[task.root.id], [archived.root.id]])
           const trees = reads.mock.results.flatMap(result => {
             if (result.type !== "return" || !Array.isArray(result.value)) return []
             const ids = result.value.flatMap(row =>

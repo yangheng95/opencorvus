@@ -2137,3 +2137,12 @@
 
 - 回验。含 16 个会话的使命范围在同一读快照先列明所有会话再读取工作会话目标，修前返回两次同样的 16 个编号。改后只有显式枚举取回一次完整树。继承判断使用同一根集合和真实祖先，保留对传入会话编号的精确核对；带候选任务或使命编号的集合仅缩小查询范围。计量、工作者权限和互斥检查正确。
 - 监督器下 bun test --timeout 180000，continuous-goal 和 continuous-goal-independent 筛选 `Mission includes its exact child Tasks|Task owner identity|recovery follows the latest goal|nested sessions charge|archived Mission retains|archived child Task|different Projects retain|descendant inherits exact|late descendant settlement|an idle goal ancestor|reopening a deleted child|chat goal resolves its streamed selection after user input and retain|an attachment-only fork|usage references count|replacing a queued goal`，19 项 130 断言。补足读取结果的字段收窄后重跑 Mission includes its exact child Tasks，1 项 7 断言。两个文件类型、路由、文档、架构、租约及范围差异通过。独立使命任务的继承判断仍枚举全部关联任务根，继续验证。
+
+## 第二百一十五轮 Recall 与方案，使命目标的独立任务根按实际候选核对
+
+- 承接用户与 214 轮 19ff3c31e。未委托。重读 continuous-goal、03-control、任务持久活动与归档、43–45、212–214 轮。全仓检索 goalRootSessionIDs、goalScope、inheritedContinuousGoal、listMissionTaskRoots、missionTaskBinding、missionTaskConditions、taskNotDeleted、readMissionDurableActivity、projectSessionTreeSql 和真实使命回归。全量根仍用于互斥、活动游标、恢复与运行判断。继承的用途只在同一读快照确认一条已验证的祖先路径是否属于该使命。
+- 上轮消除了整棵后代树的重复读取，使命直属会话或单个独立任务的继承仍会选出全部使命根。已按项目和祖先路径取到候选任务编号。计划以原查询再限定这些编号，维持 actor、source、任务、当前项目、使命编号与会话、未删除、允许已归档根的共同条件。直接祖先中已有属主会话时沿用该事实。显式列表、活动游标和控制器继续正常遍历，取消不再必要的独立根数组转换。
+- 在有完整归属树、12 个兄弟任务、已归档和已删任务的真实使命内，分别取工作者、归档根和使命本身的继承记录，捕获确实解码的任务根。核对完整列表、计量、排他、重启、归档及目标读取。未改状态、存储和工具模型契约，不新增持有或缓存。
+
+- 回验。修前同一使命的工作者、已归档根和使命自身三次检查每次读取 14 个当前任务根。修后同一组合只解码工作者所在根与已归档根各一次。属主会话在真实祖先内直接确认，独立任务根沿用 listMissionTaskRoots 的原有过滤并增加本次真实任务编号条件，原完整根查询不传此限定。所需完整树仍准确列出 16 个会话。当前计量、重启游标、重叠错误与项目隔离成立。
+- 监督器下 bun test --timeout 180000，continuous-goal、continuous-goal-independent、mission-durable-activity 筛选 `Mission includes its exact child Tasks|Task owner identity|projects one restart-safe cursor|nested sessions charge|archived Mission retains|archived child Task|different Projects retain|descendant inherits exact|late descendant settlement|an idle goal ancestor|usage references count|continuous-goal reconciler automatically initializes|reopening preserves cancellation`，18 项 114 断言通过。三个文件类型、路由、文档、架构、租约和范围差异通过。

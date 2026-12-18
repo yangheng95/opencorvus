@@ -110,11 +110,16 @@ export function goalOwnerForAgent(sessionID: string): GoalOwner {
   })
 }
 
+function missionRoots(owner: GoalOwner, taskIDs?: string[]) {
+  if (owner.kind !== "mission" || taskIDs?.length === 0) return []
+  return listMissionTaskRoots({
+    projectID: owner.projectID, missionID: owner.missionID!, sessionID: owner.sessionID,
+  }, taskIDs)
+}
+
 /** One synchronous observation. Rebuild for delivery, admission and each new scan. */
 export function goalScope(owner: GoalOwner) {
-  const tasks = lazy(() => owner.kind === "mission"
-    ? listMissionTaskRoots({ projectID: owner.projectID, missionID: owner.missionID!, sessionID: owner.sessionID })
-    : [])
+  const tasks = lazy(() => missionRoots(owner))
   const hasRunningTasks = lazy(() => Database.use(db =>
     tasks().some(task => taskActivityInTransaction(db, task.id).activity_status === "running")))
   return { owner, tasks, hasRunningTasks }
@@ -122,16 +127,11 @@ export function goalScope(owner: GoalOwner) {
 
 export type GoalScope = ReturnType<typeof goalScope>
 
-function goalRootSessionIDs({ owner, tasks }: GoalScope) {
+function goalSessionTree({ owner, tasks }: GoalScope) {
   const roots = [owner.sessionID]
   for (const task of tasks()) if (task.session_id) roots.push(task.session_id)
-  return roots
-}
-
-function goalSessionTree(scope: GoalScope) {
-  const roots = goalRootSessionIDs(scope)
   return projectSessionTreeSql(sql`
-    SELECT id, project_id FROM session WHERE project_id=${scope.owner.projectID}
+    SELECT id, project_id FROM session WHERE project_id=${owner.projectID}
       AND id IN (${sql.join(roots.map(id => sql`${id}`), sql`,`)})
   `)
 }
@@ -470,9 +470,10 @@ export function inheritedContinuousGoal(sessionID: string): ContinuousGoalView |
       if (!owner) continue
       const goal = readContinuousGoal(owner)
       if (!goal || goal.status === "complete") continue
-      // Only the verified ancestor path proves membership. The candidate IDs
-      // above also contain linked tasks and missions outside that path.
-      if (goalRootSessionIDs(goalScope(owner)).some(root => lineage.sessionIDs.includes(root))) return goal
+      if (lineage.sessionIDs.includes(owner.sessionID)) return goal
+      // A separate Mission root only counts through a live binding to a Task
+      // already found on this verified ancestor path.
+      if (missionRoots(owner, tasks.map(task => task.id)).length) return goal
     }
     return undefined
   })
