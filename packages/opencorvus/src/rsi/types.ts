@@ -37,14 +37,18 @@ export const RsiEvaluationStatusSchema = z.enum(["evaluated", "unevaluated"])
 export type RsiEvaluationStatus = z.infer<typeof RsiEvaluationStatusSchema>
 
 export const RsiFrictionKindSchema = z.enum([
-  "tool_error_storm",
-  "repeat_call_loop",
-  "human_correction",
-  "cache_hit_drop",
+  "verified_error_recovery",
+  "verifier_rejection_recovery",
+  "repeat_execution",
+  "user_rewind",
+  "post_edit_correction",
+  "unattributed_edit",
+  "prefix_cache_regression",
+  "skill_contract_failure",
 ])
 export type RsiFrictionKind = z.infer<typeof RsiFrictionKindSchema>
 
-export const RsiEvalBucketSchema = z.enum(["hot", "anchor_holdout", "ood_holdout"])
+export const RsiEvalBucketSchema = z.enum(["hot", "anchor_holdout", "ood_holdout", "meta_holdout"])
 export type RsiEvalBucket = z.infer<typeof RsiEvalBucketSchema>
 
 export const RsiSkillLifecycleSchema = z.enum([
@@ -102,15 +106,19 @@ export type GenomeMicroToolSpec = z.infer<typeof GenomeMicroToolSpecSchema>
 export const GenomeMetaPolicySchema = z
   .object({
     schema_version: z.literal(1),
-    max_changed_assets_per_cycle: z.number().int().min(1).max(16).default(8),
-    max_net_byte_growth: z.number().int().min(256).max(131_072).default(32_768),
-    prune_every_n_cycles: z.number().int().min(2).max(20).default(3),
-    min_cross_project_count_for_global: z.number().int().min(2).max(10).default(2),
-    skill_promotion_min_invocations: z.number().int().min(1).max(50).default(3),
-    skill_promotion_min_win_rate: z.number().min(0.5).max(1).default(0.75),
-    skill_prune_unused_days: z.number().int().min(3).max(180).default(21),
-    circuit_breaker_max_failures: z.number().int().min(2).max(10).default(3),
+    max_changed_assets_per_cycle: z.number().int().min(1).max(16),
+    max_net_byte_growth: z.number().int().min(256).max(131_072),
+    prune_every_n_cycles: z.number().int().min(2).max(20),
+    min_cross_project_count_for_global: z.number().int().min(2).max(10),
+    skill_promotion_min_invocations: z.number().int().min(1).max(50),
+    skill_promotion_min_win_rate: z.number().min(0.5).max(1),
+    skill_prune_unused_days: z.number().int().min(3).max(180),
+    circuit_breaker_max_failures: z.number().int().min(2).max(10),
   })
+  .strict()
+export const GenomePolicyPatchSchema = GenomeMetaPolicySchema.omit({ schema_version: true })
+  .partial()
+  .extend({ schema_version: z.literal(1) })
   .strict()
 export type GenomeMetaPolicy = z.infer<typeof GenomeMetaPolicySchema>
 
@@ -226,6 +234,19 @@ export const errorStatuses = {
   lease_busy: 409,
   event_cursor_expired: 410,
   invalid_genome: 422,
+  invalid_meta_policy: 422,
+  hook_target_unresolved: 422,
+  hook_matcher_empty: 422,
+  duplicate_hook_identity: 422,
+  hook_destination_denied: 422,
+  hook_dependency_conflict: 422,
+  duplicate_instruction_block: 422,
+  prefix_budget_exceeded: 422,
+  skill_tool_unresolved: 422,
+  holdout_family_exposed: 422,
+  model_identity_mismatch: 422,
+  workspace_unreproducible: 422,
+  factory_revision_unavailable: 503,
   cross_module_invariant_failed: 422,
   tier_exceeded: 422,
   module_scope_exceeded: 422,
@@ -385,6 +406,10 @@ export const RsiSkillItemSchema = z
     lifecycle: RsiSkillLifecycleSchema,
     triggerSignature: z.string(),
     verificationCheck: z.string().nullable(),
+    bundleOID: z.string(),
+    associations: z.number(),
+    contribution: z.number().nullable(),
+    pairedSamples: z.number(),
     invocations: z.number().int().nonnegative(),
     helpedCount: z.number().int().nonnegative(),
     failedCount: z.number().int().nonnegative(),
@@ -529,9 +554,32 @@ export const RsiGenomeEvolvedEventSchema = z
   .strict()
 export type RsiGenomeEvolvedEvent = z.infer<typeof RsiGenomeEvolvedEventSchema>
 
+export const RsiPlanSummarySchema = z.strictObject({
+  id: z.string(),
+  operationID: z.string(),
+  state: z.enum([
+    "sealed",
+    "running",
+    "draining",
+    "passed",
+    "regressed",
+    "insufficient",
+    "flaky",
+    "infra",
+    "timeout",
+    "cancelled",
+    "budget",
+  ]),
+  base: z.number(),
+  candidate: z.number(),
+  total: z.number(),
+  reason: z.string().nullable(),
+  verifiers: z.array(z.string()),
+})
 export const RsiOverviewResponseSchema = z
   .object({
     operations: z.array(RsiOperationSchema),
+    plans: z.array(RsiPlanSummarySchema),
     global: RsiPointerSummarySchema,
     project: RsiPointerSummarySchema.nullable(),
     globalInventory: RsiAssetInventoryCountsSchema,
@@ -580,9 +628,51 @@ export const RsiMutationSchema = z.strictObject({
   expected: DeploymentRefSchema,
   idempotencyKey: z.string().trim().min(1).max(200),
 })
+const evidenceRef = z.string().min(1)
+export const VerifierSpecSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("workspace"),
+    checkerID: z.literal("artifact-content"),
+    checkerRevision: z.literal("1"),
+    expectedArtifactRefs: z.array(evidenceRef).nonempty(),
+    failureRef: evidenceRef,
+    successRef: evidenceRef,
+  }),
+  z.strictObject({
+    kind: z.literal("micro_tool"),
+    toolID: evidenceRef,
+    cases: z
+      .array(
+        z.strictObject({
+          category: z.enum(["normal", "boundary", "domain_error", "holdout"]),
+          input: z.record(z.string(), z.unknown()),
+          expectedOutput: z.unknown(),
+          expectedEffects: z.array(z.string()),
+        }),
+      )
+      .min(5),
+  }),
+  z.strictObject({
+    kind: z.literal("multi_turn_rubric"),
+    rubricID: evidenceRef,
+    requiredEvidence: z.array(evidenceRef).nonempty(),
+    dimensions: z.array(evidenceRef).nonempty(),
+    minScore: z.number().positive().max(1),
+  }),
+])
+export const RsiQualificationSchema = z.strictObject({
+  sourceOccurrenceIDs: z.array(evidenceRef).nonempty(),
+  authorized: z.literal(true),
+  familyID: evidenceRef,
+  bucket: RsiEvalBucketSchema,
+  verifier: VerifierSpecSchema,
+})
 export const RsiEvolveRequestSchema = RsiMutationSchema.extend({
-  mode: z.enum(["crystallize", "evolve", "prune"]).default("evolve"),
+  qualification: RsiQualificationSchema.optional(),
+  skillName: z.string().min(1).optional(),
+  mode: z.enum(["crystallize", "evolve", "prune", "qualify", "ablate"]).default("evolve"),
   sessionID: z.string().optional(),
+  occurrenceID: z.string().optional(),
   maxTier: RsiTierSchema.default(2),
   targetModules: z.array(RsiAssetKindSchema).min(1).max(5).optional(),
 })

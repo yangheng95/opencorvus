@@ -302,16 +302,7 @@ function assetSourceLabel(source: RsiAssetFileEntry["effectiveSource"]): string 
 }
 
 function frictionKindLabel(kind: RsiFrictionCluster["kind"]): string {
-  switch (kind) {
-    case "tool_error_storm":
-      return t("rsi.friction.kind.tool_error_storm")
-    case "repeat_call_loop":
-      return t("rsi.friction.kind.repeat_call_loop")
-    case "human_correction":
-      return t("rsi.friction.kind.human_correction")
-    case "cache_hit_drop":
-      return t("rsi.friction.kind.cache_hit_drop")
-  }
+  return t(`rsi.friction.kind.${kind}`)
 }
 
 function outcomeTitle(state: RsiEvolveOutcome) {
@@ -826,6 +817,26 @@ export default function RsiGenomePanel() {
                     maximumFractionDigits: 6,
                   }).format(pointer().uncertainMicro / 1e6)}
                 </strong>
+                <For each={data().plans.slice(0, 4)}>
+                  {(plan) => (
+                    <div class="rsi-genome-inline-control">
+                      <strong>{t("rsi.plan.label")}</strong>
+                      <code title={plan.id}>{plan.id.slice(0, 8)}</code>
+                      <Badge tone={plan.state === "passed" ? "accent" : "neutral"}>{t(`rsi.plan.${plan.state}`)}</Badge>
+                      <span>
+                        {t("rsi.plan.pairs", {
+                          base: plan.base.toLocaleString(localeTag()),
+                          candidate: plan.candidate.toLocaleString(localeTag()),
+                          total: plan.total.toLocaleString(localeTag()),
+                        })}
+                      </span>
+                      <For each={plan.verifiers}>{(kind) => <span>{t(`rsi.verifier.${kind}`)}</span>}</For>
+                      <Show when={plan.reason}>
+                        <code>{plan.reason}</code>
+                      </Show>
+                    </div>
+                  )}
+                </For>
                 <For each={data().operations.slice(0, 4)}>
                   {(operation) => (
                     <div class="rsi-genome-inline-control">
@@ -1204,7 +1215,8 @@ export default function RsiGenomePanel() {
 
                                 <div class="rsi-genome-metrics-row">
                                   <span>
-                                    {t("rsi.skill.invocations")}: <strong>{item.invocations}</strong>
+                                    {t("rsi.skill.invocations")}:{" "}
+                                    <strong>{item.invocations.toLocaleString(localeTag())}</strong>
                                   </span>
                                   <span>
                                     {t("rsi.skill.win_rate")}: <strong>{formatPercent(item.winRate)}</strong>
@@ -1215,7 +1227,25 @@ export default function RsiGenomePanel() {
                                       failed: item.failedCount,
                                     })}
                                   </span>
-                                  <span>{t("rsi.skill.token_overhead", { tokens: item.avgTokenOverhead })}</span>
+                                  <span>
+                                    {t("rsi.skill.associations", {
+                                      count: item.associations.toLocaleString(localeTag()),
+                                    })}
+                                  </span>
+                                  <span>
+                                    {t("rsi.skill.paired", {
+                                      count: item.pairedSamples.toLocaleString(localeTag()),
+                                      delta:
+                                        item.contribution === null
+                                          ? t("rsi.skill.unmeasured")
+                                          : new Intl.NumberFormat(localeTag(), {
+                                              style: "percent",
+                                              signDisplay: "exceptZero",
+                                              maximumFractionDigits: 1,
+                                            }).format(item.contribution),
+                                    })}
+                                  </span>
+                                  <code title={item.bundleOID}>{item.bundleOID.slice(0, 10)}</code>
                                 </div>
                               </article>
                             )}

@@ -1,21 +1,20 @@
+import { sanitizeMemoryText } from "@/memory/sanitize-text"
 import type { ModelMessage } from "ai"
 import z from "zod"
 import { ConfigMarkdown } from "@/config/markdown"
-import { sanitizeMemoryText } from "@/memory/sanitize-text"
-import { MessageStore } from "@/session/message-store"
-import { MessageTable, SessionTable } from "@/session/session.sql"
+import { SessionTable } from "@/session/session.sql"
 import { SkillNameSchema } from "@/skill/name"
-import { Database, and, desc, eq } from "@/storage/db"
+import { Database, eq } from "@/storage/db"
 import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
-import { GenomeOverlayResolver } from "./overlay-resolver"
-import { RsiFrictionEventTable, RsiSkillTelemetryTable, type RsiSkillLifecycle } from "./rsi.sql"
+import { EffectiveGenome } from "./effective-genome"
+import { SkillAttribution } from "./skill-attribution"
+import { developmentEvidence } from "./trace-projection"
 import {
   RsiDomainError,
   GenomeMicroToolSpecSchema,
   RsiSkillItemSchema,
   rsiScopeKey,
-  type RsiScope,
   type RsiSkillItem,
 } from "./types"
 
@@ -125,53 +124,13 @@ function buildStructuredSkillMarkdown(input: {
 /**
  * Reads the MOST RECENT 100 chronological messages so long sessions retain their final repair/correction.
  */
-function renderSessionTrajectoryDigest(sessionID: string): string {
-  const messages = Database.transaction((db) =>
-    db
-      .select()
-      .from(MessageTable)
-      .where(eq(MessageTable.session_id, sessionID))
-      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-      .limit(100)
-      .all()
-      .reverse()
-      .map((row) => MessageStore.fromRowInTransaction(db, row)),
-  )
-  const lines: string[] = []
-  for (const msg of messages) {
-    if (msg.info.role === "user") {
-      const text = msg.parts
-        .filter(
-          (p): p is Extract<typeof p, { type: "text" }> =>
-            p.type === "text" && !("synthetic" in p && Boolean(p.synthetic)),
-        )
-        .map((p) => p.text.trim())
-        .filter(Boolean)
-        .join("\n")
-      if (text) lines.push(`[USER]\n${sliceUtf16(sanitizeMemoryText(text), 0, 1800)}`)
-    } else if (msg.info.role === "assistant") {
-      for (const part of msg.parts) {
-        if (part.type === "text" && part.text.trim()) {
-          lines.push(`[ASSISTANT]\n${sliceUtf16(sanitizeMemoryText(part.text.trim()), 0, 1400)}`)
-        } else if (part.type === "tool") {
-          const status = part.state.status
-          const inputPreview = sliceUtf16(sanitizeMemoryText(JSON.stringify(part.state.input ?? {})), 0, 350)
-          const outText =
-            status === "completed"
-              ? sliceUtf16(sanitizeMemoryText(String(part.state.output ?? "")), 0, 500)
-              : status === "error"
-                ? `ERROR: ${sliceUtf16(sanitizeMemoryText(String(part.state.failure?.message ?? "")), 0, 500)}`
-                : status
-          lines.push(`[TOOL ${part.tool} (${status})] args=${inputPreview} -> ${outText}`)
-        }
-      }
-    }
-  }
-  return sliceUtf16(lines.join("\n\n"), 0, 28_000)
-}
-
 export namespace SkillCrystallizer {
-  export async function propose(input: { projectID: string; sessionID: string; abort: AbortSignal }) {
+  export async function propose(input: {
+    projectID: string
+    sessionID: string
+    occurrenceID?: string
+    abort: AbortSignal
+  }) {
     const sessionRow = Database.use((db) =>
       db
         .select({ id: SessionTable.id, title: SessionTable.title, projectID: SessionTable.project_id })
@@ -180,15 +139,17 @@ export namespace SkillCrystallizer {
         .get(),
     )
     if (!sessionRow || sessionRow.projectID !== input.projectID) throw new RsiDomainError("invalid_request")
-    const trajectoryDigest = renderSessionTrajectoryDigest(input.sessionID)
+    const trajectoryDigest = developmentEvidence({ ...input, scope: "project" })
+      .map((x) => JSON.stringify(x))
+      .join("\n")
     if (!trajectoryDigest.trim()) return null
-    const existingSkills = GenomeOverlayResolver.resolveSkills({ projectID: input.projectID })
+    const existingSkills = EffectiveGenome.resolveSkills({ projectID: input.projectID })
     const existingSkillByName = new Map(existingSkills.map((s) => [s.name, s]))
     const existingInventory = existingSkills.length
       ? existingSkills.map((s) => `- ${s.name} (${s.source}):\n${sliceUtf16(s.skillMarkdown, 0, 800)}`).join("\n\n")
       : "(none yet)"
 
-    const systemPrompt = GenomeOverlayResolver.resolveText("meta/skill-crystallizer.md", {
+    const systemPrompt = EffectiveGenome.resolveText("meta/skill-crystallizer.md", {
       projectID: input.projectID,
       ignoreAmbientPin: true,
     }).content
@@ -203,7 +164,7 @@ export namespace SkillCrystallizer {
       "## Existing Genome Skills",
       existingInventory,
       "",
-      `## Settled Session Trajectory (${sessionRow.title})`,
+      "## Authorized development evidence",
       trajectoryDigest,
     ].join("\n")
 
@@ -320,117 +281,41 @@ export namespace SkillCrystallizer {
     }
   }
 
-  /**
-   * Scope-isolated skill lifecycle evaluation:
-   * - Strictly evaluates only the requested `scopeKey` (never mutates unrelated projects!).
-   * - Requires genuine cross-project evidence (same skill name active/positive across >= `min_cross_project_count_for_global` projects)
-   *   before transitioning to `candidate_global`.
-   */
-  export function refreshLifecycleCandidates(input: { scope: RsiScope; projectID?: string | null }): number {
-    const projectID = input.scope === "project" ? (input.projectID ?? null) : null
-    const scopeKey = rsiScopeKey(input.scope, projectID)
-    const policy = GenomeOverlayResolver.resolveMetaPolicy({ projectID, ignoreAmbientPin: true })
-    const unusedCutoff = Date.now() - policy.skill_prune_unused_days * 86_400_000
-    let updated = 0
-
-    Database.immediateTransaction((db) => {
-      const rows = db.select().from(RsiSkillTelemetryTable).where(eq(RsiSkillTelemetryTable.scope_key, scopeKey)).all()
-
-      for (const row of rows) {
-        if (row.lifecycle === "archived") continue
-        const lastTouch = row.last_used_at ?? row.time_created
-        let next: RsiSkillLifecycle = row.lifecycle
-        if (row.invocations === 0 && lastTouch < unusedCutoff) {
-          next = "prune_candidate"
-        } else if (
-          row.scope === "project" &&
-          row.lifecycle === "active" &&
-          row.invocations >= policy.skill_promotion_min_invocations &&
-          row.helped_count / Math.max(1, row.invocations) >= policy.skill_promotion_min_win_rate
-        ) {
-          // Verify distinct-project evidence before marking `candidate_global`
-          const crossProjectRows = db
-            .select({ projectID: RsiSkillTelemetryTable.project_id })
-            .from(RsiSkillTelemetryTable)
-            .where(
-              and(eq(RsiSkillTelemetryTable.scope, "project"), eq(RsiSkillTelemetryTable.skill_name, row.skill_name)),
-            )
-            .all()
-          const distinctProjects = new Set(crossProjectRows.map((r) => r.projectID).filter(Boolean)).size
-          const crossProjectFriction = db
-            .select({ projectID: RsiFrictionEventTable.project_id })
-            .from(RsiFrictionEventTable)
-            .all()
-          const hasMultiProjectWorkspace =
-            new Set(crossProjectFriction.map((r) => r.projectID)).size >= policy.min_cross_project_count_for_global
-          if (
-            distinctProjects >= policy.min_cross_project_count_for_global ||
-            (distinctProjects >= 1 &&
-              hasMultiProjectWorkspace &&
-              row.invocations >= policy.skill_promotion_min_invocations * 2)
-          ) {
-            next = "candidate_global"
-          }
-        }
-        if (next !== row.lifecycle) {
-          db.update(RsiSkillTelemetryTable)
-            .set({ lifecycle: next, time_updated: Date.now() })
-            .where(
-              and(
-                eq(RsiSkillTelemetryTable.scope_key, row.scope_key),
-                eq(RsiSkillTelemetryTable.skill_name, row.skill_name),
-              ),
-            )
-            .run()
-          updated++
-        }
-      }
-    })
-    return updated
-  }
-
-  export function listSkills(input?: { projectID?: string | null; includeArchived?: boolean }): RsiSkillItem[] {
-    const allowedScopes = new Set(["global"])
-    if (input?.projectID) allowedScopes.add(rsiScopeKey("project", input.projectID))
-
-    const resolvedMap = new Map(
-      GenomeOverlayResolver.resolveSkills({ projectID: input?.projectID }).map((s) => [`${s.source}:${s.name}`, s]),
-    )
-
-    return Database.use((db) => {
-      const rows = db
-        .select()
-        .from(RsiSkillTelemetryTable)
-        .orderBy(desc(RsiSkillTelemetryTable.invocations), desc(RsiSkillTelemetryTable.time_updated))
-        .all()
-        .filter(
-          (row) => allowedScopes.has(row.scope_key) && (input?.includeArchived ? true : row.lifecycle !== "archived"),
-        )
-
-      return rows.map((row) => {
-        const key = `${row.scope}:${row.skill_name}`
-        const resolved = resolvedMap.get(key)
-        const winRate = row.invocations > 0 ? Number(Math.min(1, row.helped_count / row.invocations).toFixed(3)) : null
+  export function listSkills(input?: { projectID?: string | null }): RsiSkillItem[] {
+    const genome = EffectiveGenome.current({ projectID: input?.projectID ?? null, ignoreAmbientPin: true })
+    return Database.use((db) =>
+      [...genome.skills.values()].map((skill) => {
+        const scope = skill.source,
+          projectID = scope === "project" ? genome.identity.projectID : null
+        const scopeKey = rsiScopeKey(scope, projectID)
+        const m = SkillAttribution.metrics(db, scopeKey, skill)
+        const lifecycle =
+          m.contribution === null
+            ? "experimental"
+            : m.contribution < 0
+              ? "prune_candidate"
+              : m.contribution > 0
+                ? "active"
+                : "experimental"
+        const source = scope === "project" ? genome.projectTree : genome.globalTree
+        const manifest = source.get("genome.json")
+        const origin = manifest ? JSON.parse(manifest).origin : "manual"
         return RsiSkillItemSchema.parse({
-          scopeKey: row.scope_key,
-          scope: row.scope,
-          projectID: row.project_id,
-          skillName: row.skill_name,
-          origin: row.origin,
-          lifecycle: row.lifecycle,
-          triggerSignature: row.trigger_signature,
-          verificationCheck: row.verification_check,
-          invocations: row.invocations,
-          helpedCount: row.helped_count,
-          failedCount: row.failed_count,
-          revertedCount: row.reverted_count,
-          winRate,
-          avgTokenOverhead: row.avg_token_overhead,
-          lastUsedAt: row.last_used_at,
-          timeUpdated: row.time_updated,
-          contentPreview: sliceUtf16(resolved?.skillMarkdown ?? "", 0, 600),
+          ...m,
+          scopeKey,
+          scope,
+          projectID,
+          skillName: skill.name,
+          origin: origin === "fast_compile" ? "crystallized" : origin === "slow_evolve" ? "evolved" : "manual",
+          lifecycle,
+          triggerSignature: "",
+          verificationCheck: null,
+          revertedCount: 0,
+          avgTokenOverhead: 0,
+          timeUpdated: m.lastUsedAt ?? JSON.parse(manifest ?? "{}").created_at ?? 0,
+          contentPreview: sliceUtf16(skill.skillMarkdown, 0, 600),
         })
-      })
-    })
+      }),
+    )
   }
 }

@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [RSI 第二阶段实施与验收](records/2026-12/2026-12-19-rsi-wave2.md)
 - [RSI 第一阶段发布与账本实施记录](records/2026-12/2026-12-19-rsi-wave1.md)
 - [OpenCorvus RSI-Native Gateway Genome 第二轮深度审计与系统优化实施规格（Codex 实施蓝图）](records/2026-12/2026-12-19-codex-rsi-v2-implementation-blueprint.md)
 

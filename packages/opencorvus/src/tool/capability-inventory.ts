@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { coreBuiltInToolIDs } from "@/agent/tool-pool-data"
 import { PlatformCapabilitySetRegistry } from "@/agent/platform-capability-sets"
-import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
+import { EffectiveGenome } from "@/rsi/effective-genome"
 
 const staticToolIDs = Object.freeze([...coreBuiltInToolIDs()].sort(compareCanonicalStrings))
 
@@ -13,7 +13,7 @@ export namespace ToolCapabilityInventory {
     descriptions: Readonly<Record<string, string>>
     sets: ReturnType<typeof PlatformCapabilitySetRegistry.all>
   } {
-    const microTools = GenomeOverlayResolver.resolveMicroTools()
+    const microTools = EffectiveGenome.resolveMicroTools()
     if (microTools.length === 0) {
       return Object.freeze({
         revision: PlatformCapabilitySetRegistry.sourceRevision(staticToolIDs),

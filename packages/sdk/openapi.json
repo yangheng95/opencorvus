@@ -1444,6 +1444,7 @@
                     "required_tools": {
                       "default": [],
                       "items": {
+                        "minLength": 1,
                         "type": "string"
                       },
                       "type": "array"
@@ -20643,6 +20644,19 @@
                   "lease_busy",
                   "event_cursor_expired",
                   "invalid_genome",
+                  "invalid_meta_policy",
+                  "hook_target_unresolved",
+                  "hook_matcher_empty",
+                  "duplicate_hook_identity",
+                  "hook_destination_denied",
+                  "hook_dependency_conflict",
+                  "duplicate_instruction_block",
+                  "prefix_budget_exceeded",
+                  "skill_tool_unresolved",
+                  "holdout_family_exposed",
+                  "model_identity_mismatch",
+                  "workspace_unreproducible",
+                  "factory_revision_unavailable",
                   "cross_module_invariant_failed",
                   "tier_exceeded",
                   "module_scope_exceeded",
@@ -28158,6 +28172,7 @@
                     "required_tools": {
                       "default": [],
                       "items": {
+                        "minLength": 1,
                         "type": "string"
                       },
                       "type": "array"
@@ -51739,8 +51754,13 @@
                     "enum": [
                       "crystallize",
                       "evolve",
-                      "prune"
+                      "prune",
+                      "qualify",
+                      "ablate"
                     ],
+                    "type": "string"
+                  },
+                  "occurrenceID": {
                     "type": "string"
                   },
                   "projectID": {
@@ -51754,6 +51774,190 @@
                       }
                     ]
                   },
+                  "qualification": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "authorized": {
+                        "const": true,
+                        "type": "boolean"
+                      },
+                      "bucket": {
+                        "enum": [
+                          "hot",
+                          "anchor_holdout",
+                          "ood_holdout",
+                          "meta_holdout"
+                        ],
+                        "type": "string"
+                      },
+                      "familyID": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "sourceOccurrenceIDs": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "verifier": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "checkerID": {
+                                "const": "artifact-content",
+                                "type": "string"
+                              },
+                              "checkerRevision": {
+                                "const": "1",
+                                "type": "string"
+                              },
+                              "expectedArtifactRefs": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "failureRef": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "const": "workspace",
+                                "type": "string"
+                              },
+                              "successRef": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "checkerID",
+                              "checkerRevision",
+                              "expectedArtifactRefs",
+                              "failureRef",
+                              "successRef"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cases": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "category": {
+                                      "enum": [
+                                        "normal",
+                                        "boundary",
+                                        "domain_error",
+                                        "holdout"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "expectedEffects": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "expectedOutput": {},
+                                    "input": {
+                                      "additionalProperties": {},
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "category",
+                                    "input",
+                                    "expectedOutput",
+                                    "expectedEffects"
+                                  ],
+                                  "type": "object"
+                                },
+                                "minItems": 5,
+                                "type": "array"
+                              },
+                              "kind": {
+                                "const": "micro_tool",
+                                "type": "string"
+                              },
+                              "toolID": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "toolID",
+                              "cases"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "dimensions": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "kind": {
+                                "const": "multi_turn_rubric",
+                                "type": "string"
+                              },
+                              "minScore": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 1,
+                                "type": "number"
+                              },
+                              "requiredEvidence": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "rubricID": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "rubricID",
+                              "requiredEvidence",
+                              "dimensions",
+                              "minScore"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "sourceOccurrenceIDs",
+                      "authorized",
+                      "familyID",
+                      "bucket",
+                      "verifier"
+                    ],
+                    "type": "object"
+                  },
                   "scope": {
                     "enum": [
                       "global",
@@ -51762,6 +51966,10 @@
                     "type": "string"
                   },
                   "sessionID": {
+                    "type": "string"
+                  },
+                  "skillName": {
+                    "minLength": 1,
                     "type": "string"
                   },
                   "targetModules": {
@@ -53491,10 +53699,14 @@
                           },
                           "kind": {
                             "enum": [
-                              "tool_error_storm",
-                              "repeat_call_loop",
-                              "human_correction",
-                              "cache_hit_drop"
+                              "verified_error_recovery",
+                              "verifier_rejection_recovery",
+                              "repeat_execution",
+                              "user_rewind",
+                              "post_edit_correction",
+                              "unattributed_edit",
+                              "prefix_cache_regression",
+                              "skill_contract_failure"
                             ],
                             "type": "string"
                           },
@@ -53700,6 +53912,68 @@
                     "operations": {
                       "items": {
                         "$ref": "#/components/schemas/RsiOperation"
+                      },
+                      "type": "array"
+                    },
+                    "plans": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "base": {
+                            "type": "number"
+                          },
+                          "candidate": {
+                            "type": "number"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "operationID": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "state": {
+                            "enum": [
+                              "sealed",
+                              "running",
+                              "draining",
+                              "passed",
+                              "regressed",
+                              "insufficient",
+                              "flaky",
+                              "infra",
+                              "timeout",
+                              "cancelled",
+                              "budget"
+                            ],
+                            "type": "string"
+                          },
+                          "total": {
+                            "type": "number"
+                          },
+                          "verifiers": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "operationID",
+                          "state",
+                          "base",
+                          "candidate",
+                          "total",
+                          "reason",
+                          "verifiers"
+                        ],
+                        "type": "object"
                       },
                       "type": "array"
                     },
@@ -54249,13 +54523,25 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "associations": {
+                            "type": "number"
+                          },
                           "avgTokenOverhead": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "bundleOID": {
+                            "type": "string"
+                          },
                           "contentPreview": {
                             "type": "string"
+                          },
+                          "contribution": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           },
                           "failedCount": {
                             "maximum": 9007199254740991,
@@ -54302,6 +54588,9 @@
                               "manual"
                             ],
                             "type": "string"
+                          },
+                          "pairedSamples": {
+                            "type": "number"
                           },
                           "projectID": {
                             "type": [
@@ -54363,6 +54652,10 @@
                           "lifecycle",
                           "triggerSignature",
                           "verificationCheck",
+                          "bundleOID",
+                          "associations",
+                          "contribution",
+                          "pairedSamples",
                           "invocations",
                           "helpedCount",
                           "failedCount",
@@ -54380,6 +54673,7 @@
                   },
                   "required": [
                     "operations",
+                    "plans",
                     "global",
                     "project",
                     "globalInventory",
@@ -55241,13 +55535,25 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "associations": {
+                            "type": "number"
+                          },
                           "avgTokenOverhead": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "bundleOID": {
+                            "type": "string"
+                          },
                           "contentPreview": {
                             "type": "string"
+                          },
+                          "contribution": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           },
                           "failedCount": {
                             "maximum": 9007199254740991,
@@ -55294,6 +55600,9 @@
                               "manual"
                             ],
                             "type": "string"
+                          },
+                          "pairedSamples": {
+                            "type": "number"
                           },
                           "projectID": {
                             "type": [
@@ -55355,6 +55664,10 @@
                           "lifecycle",
                           "triggerSignature",
                           "verificationCheck",
+                          "bundleOID",
+                          "associations",
+                          "contribution",
+                          "pairedSamples",
                           "invocations",
                           "helpedCount",
                           "failedCount",
@@ -61749,8 +62062,13 @@
                     "enum": [
                       "crystallize",
                       "evolve",
-                      "prune"
+                      "prune",
+                      "qualify",
+                      "ablate"
                     ],
+                    "type": "string"
+                  },
+                  "occurrenceID": {
                     "type": "string"
                   },
                   "projectID": {
@@ -61764,6 +62082,190 @@
                       }
                     ]
                   },
+                  "qualification": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "authorized": {
+                        "const": true,
+                        "type": "boolean"
+                      },
+                      "bucket": {
+                        "enum": [
+                          "hot",
+                          "anchor_holdout",
+                          "ood_holdout",
+                          "meta_holdout"
+                        ],
+                        "type": "string"
+                      },
+                      "familyID": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "sourceOccurrenceIDs": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "verifier": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "checkerID": {
+                                "const": "artifact-content",
+                                "type": "string"
+                              },
+                              "checkerRevision": {
+                                "const": "1",
+                                "type": "string"
+                              },
+                              "expectedArtifactRefs": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "failureRef": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "const": "workspace",
+                                "type": "string"
+                              },
+                              "successRef": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "checkerID",
+                              "checkerRevision",
+                              "expectedArtifactRefs",
+                              "failureRef",
+                              "successRef"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cases": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "category": {
+                                      "enum": [
+                                        "normal",
+                                        "boundary",
+                                        "domain_error",
+                                        "holdout"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "expectedEffects": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "expectedOutput": {},
+                                    "input": {
+                                      "additionalProperties": {},
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "category",
+                                    "input",
+                                    "expectedOutput",
+                                    "expectedEffects"
+                                  ],
+                                  "type": "object"
+                                },
+                                "minItems": 5,
+                                "type": "array"
+                              },
+                              "kind": {
+                                "const": "micro_tool",
+                                "type": "string"
+                              },
+                              "toolID": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "toolID",
+                              "cases"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "dimensions": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "kind": {
+                                "const": "multi_turn_rubric",
+                                "type": "string"
+                              },
+                              "minScore": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 1,
+                                "type": "number"
+                              },
+                              "requiredEvidence": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "rubricID": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "rubricID",
+                              "requiredEvidence",
+                              "dimensions",
+                              "minScore"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "sourceOccurrenceIDs",
+                      "authorized",
+                      "familyID",
+                      "bucket",
+                      "verifier"
+                    ],
+                    "type": "object"
+                  },
                   "scope": {
                     "enum": [
                       "global",
@@ -61772,6 +62274,10 @@
                     "type": "string"
                   },
                   "sessionID": {
+                    "type": "string"
+                  },
+                  "skillName": {
+                    "minLength": 1,
                     "type": "string"
                   },
                   "targetModules": {
@@ -63501,10 +64007,14 @@
                           },
                           "kind": {
                             "enum": [
-                              "tool_error_storm",
-                              "repeat_call_loop",
-                              "human_correction",
-                              "cache_hit_drop"
+                              "verified_error_recovery",
+                              "verifier_rejection_recovery",
+                              "repeat_execution",
+                              "user_rewind",
+                              "post_edit_correction",
+                              "unattributed_edit",
+                              "prefix_cache_regression",
+                              "skill_contract_failure"
                             ],
                             "type": "string"
                           },
@@ -63710,6 +64220,68 @@
                     "operations": {
                       "items": {
                         "$ref": "#/components/schemas/RsiOperation"
+                      },
+                      "type": "array"
+                    },
+                    "plans": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "base": {
+                            "type": "number"
+                          },
+                          "candidate": {
+                            "type": "number"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "operationID": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "state": {
+                            "enum": [
+                              "sealed",
+                              "running",
+                              "draining",
+                              "passed",
+                              "regressed",
+                              "insufficient",
+                              "flaky",
+                              "infra",
+                              "timeout",
+                              "cancelled",
+                              "budget"
+                            ],
+                            "type": "string"
+                          },
+                          "total": {
+                            "type": "number"
+                          },
+                          "verifiers": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "operationID",
+                          "state",
+                          "base",
+                          "candidate",
+                          "total",
+                          "reason",
+                          "verifiers"
+                        ],
+                        "type": "object"
                       },
                       "type": "array"
                     },
@@ -64259,13 +64831,25 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "associations": {
+                            "type": "number"
+                          },
                           "avgTokenOverhead": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "bundleOID": {
+                            "type": "string"
+                          },
                           "contentPreview": {
                             "type": "string"
+                          },
+                          "contribution": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           },
                           "failedCount": {
                             "maximum": 9007199254740991,
@@ -64312,6 +64896,9 @@
                               "manual"
                             ],
                             "type": "string"
+                          },
+                          "pairedSamples": {
+                            "type": "number"
                           },
                           "projectID": {
                             "type": [
@@ -64373,6 +64960,10 @@
                           "lifecycle",
                           "triggerSignature",
                           "verificationCheck",
+                          "bundleOID",
+                          "associations",
+                          "contribution",
+                          "pairedSamples",
                           "invocations",
                           "helpedCount",
                           "failedCount",
@@ -64390,6 +64981,7 @@
                   },
                   "required": [
                     "operations",
+                    "plans",
                     "global",
                     "project",
                     "globalInventory",
@@ -65251,13 +65843,25 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "associations": {
+                            "type": "number"
+                          },
                           "avgTokenOverhead": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "bundleOID": {
+                            "type": "string"
+                          },
                           "contentPreview": {
                             "type": "string"
+                          },
+                          "contribution": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           },
                           "failedCount": {
                             "maximum": 9007199254740991,
@@ -65304,6 +65908,9 @@
                               "manual"
                             ],
                             "type": "string"
+                          },
+                          "pairedSamples": {
+                            "type": "number"
                           },
                           "projectID": {
                             "type": [
@@ -65365,6 +65972,10 @@
                           "lifecycle",
                           "triggerSignature",
                           "verificationCheck",
+                          "bundleOID",
+                          "associations",
+                          "contribution",
+                          "pairedSamples",
                           "invocations",
                           "helpedCount",
                           "failedCount",
@@ -98980,6 +99591,7 @@
                       "required_tools": {
                         "default": [],
                         "items": {
+                          "minLength": 1,
                           "type": "string"
                         },
                         "type": "array"
@@ -99511,6 +100123,7 @@
                       "required_tools": {
                         "default": [],
                         "items": {
+                          "minLength": 1,
                           "type": "string"
                         },
                         "type": "array"
@@ -100825,6 +101438,7 @@
                           "required_tools": {
                             "default": [],
                             "items": {
+                              "minLength": 1,
                               "type": "string"
                             },
                             "type": "array"
@@ -101481,6 +102095,7 @@
                           "required_tools": {
                             "default": [],
                             "items": {
+                              "minLength": 1,
                               "type": "string"
                             },
                             "type": "array"
@@ -102160,6 +102775,7 @@
                           "required_tools": {
                             "default": [],
                             "items": {
+                              "minLength": 1,
                               "type": "string"
                             },
                             "type": "array"

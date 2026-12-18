@@ -1128,6 +1128,18 @@ export namespace File {
           await Filesystem.writeAtomic(currentPhysical, bytes, existing.mode & 0o777)
           await Format.file(currentPhysical, { kind: "host", cwd: Instance.directory })
           const committed = await readResolvedContent(file, currentPhysical, identity)
+          if (committed.revision && committed.revision !== expectedRevision) {
+            // Observation follows the irreversible editor save. Telemetry failures must not trigger a second write.
+            try {
+              const { FrictionCollector } = await import("@/rsi/friction-collector")
+              await FrictionCollector.editorCommit({
+                projectID: Instance.project.id, file: currentPhysical,
+                previous: current.content, revision: committed.revision,
+              })
+            } catch (error) {
+              log.warn("editor observation failed", { reason: error instanceof Error ? error.name : "UnknownError" })
+            }
+          }
           await notifyEdited([{ file, resourceID: committed.resourceID }])
           // Describe this commit even when an external writer changes the file during notification.
           return committed

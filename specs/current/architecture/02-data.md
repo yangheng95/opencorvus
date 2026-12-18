@@ -138,6 +138,10 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 - **OCV2 第 16 版**为 `rsi_genome_generation` 增加非空默认文本列 `version_notes`（面向用户的版本变更说明），并新增第 6 张 RSI 持久化审计日志表 `rsi_audit_log`（附带 `rsi_audit_log_scope_time_idx` 与 `rsi_audit_log_action_time_idx` 索引，记录进化、技能沉淀、剪枝、晋升、手动与熔断回滚、策略/预算调整、资产编辑及定时巡检全量脱敏审计事实）。新增列与新增表分别通过 `incrementalColumns` 与 `incrementalTables` 与第 15 版隔离，新建库与从第 15 版无损升级共用 `RSI_AUDIT_AND_NOTES_DDL`，既有基因组谱系与用户数据完整保留。
 
 - **OCV2 第 17 版**将第 15、16 版交付的物理定义冻结在 `storage/migrations/rsi-history-v15-v16.ts`。升级持有独占锁并保存备份后，在第 16 版之前核对开发库结构。提前写入的版本说明按原始行号、作用域与提交保存，删除提前创建的列，执行正式增量后逐行还原。未知结构返回 `SCHEMA_MIGRATION_REQUIRED` 及备份路径。
+
+- **OCV2 第 18 版**在原事务及独占备份下执行 `rsi-evaluation-v18.ts`。第 17 版已使用独立物理定义。保留操作、激活、余额、用量、原始摩擦及其空轮次。旧胶囊和技能汇总分别原地改名为 `rsi_capsule_v16` 和 `rsi_skill_v16`。有输入和有效判据原文的旧样本以开发草案保留来源，公开历史未知，不能凭旧连续通过数进入留出集。旧汇总无法证明真实工具加载，不能折算为新贡献。
+- `rsi_family` 固定任务家族所属桶，`rsi_capsule_revision` 保存修订及资格。一次 `rsi_evaluation_plan` 的 `rsi_plan_member` 固定双侧共同工作区和判据。每个 `rsi_capsule_run` 以计划、家族、侧别、重复序号和尝试序号去重。`rsi_budget_reservation.run_id` 将模型调用关联到实际运行。判据、上下文和回执以库内序列化内容或确切持久对象身份保存，`rsi_evidence_edge` 关联操作与证据。
+- `rsi_signal` 对项目、非空执行轮次、信号类型和指纹建立唯一约束。`rsi_skill_usage_event` 在完成工具结果事务中按会话和工具请求部件去重，关联实际生效作用域、激活、技能包及事件序号。终态事实和观察范围写入观察操作，时间戳仅用于统计。
 - `rsi_pointer_v16` 封存旧预算、累计健康、审批与搜索历史。运行时通过新 `rsi_genome_pointer.active_id` 关联 `rsi_activation`，作用域内用 `rev` 防止回滚重入和策略变更覆盖。旧部署与出厂版本创建导入操作，旧审批失效。历史恢复点须有独立证据且对象可读。
 - `rsi_operation` 按作用域和幂等键唯一。每次模型调用由 `rsi_budget_reservation` 按准入日记录整数微美元，`rsi_usage_link` 唯一关联 `provider_usage_event`。旧日支出转为期初余额，旧预留转为待确认金额。每个激活与执行轮次的健康结果保存在 `rsi_runtime_health_event`。审计正文仅存在 `rsi_audit_log`，`rsi_event` 提供自增顺序与操作关联。历史审计按时间及编号排序。
 

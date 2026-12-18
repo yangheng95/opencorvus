@@ -120,6 +120,9 @@ export async function isSessionOwnedToolOutputTarget(ctx: Tool.Context, target: 
 }
 
 export async function assertExternalDirectory(ctx: Tool.Context, target: string) {
+  const replayRoot=Sandbox.replayRoot()
+  if(replayRoot&&!Filesystem.contains(replayRoot,await resolveThroughExistingAncestor(target)))
+    throw new TaskProcessBoundaryError("File target outside isolated replay workspace")
   const executionAuthority = Tool.requireExecutionAuthority(ctx)
   const taskID = executionAuthority.kind === "task" ? executionAuthority.taskID : undefined
   const binding = taskID ? readTaskProcessBinding(taskID) : undefined

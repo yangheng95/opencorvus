@@ -1,3 +1,4 @@
+import { canonicalWireSha256 } from "@/util/canonical-digest"
 import z from "zod"
 import { Identifier } from "../id/id"
 import { Message } from "./message"
@@ -1942,14 +1943,17 @@ export namespace SessionLoop {
                   projectID: session.projectID,
                   providerID: model.providerID,
                   modelID: model.id,
+                  apiModelID: model.api.id,
+                  configRevision: canonicalWireSha256("rsi-config", config),
                 })
+                if (genomePin.replayRunID && stepInput.step > Number(session.metadata?.maxSteps)) throw new Error("Replay step limit reached")
                 const turnOccurrenceID = `${sessionID}:${activationID ?? activeOwnerGeneration}:${stepInput.step}:${stepInput.lastUser.id}`
                 // Keep the contract claim through streaming and tool execution.
                 return await GenomeTreeCache.providePin(genomePin, async () => {
                   try {
-                    let receipt: "verified" | "provider" | "task" | "unattributed" = "unattributed"
+                    const health: { receipt:"verified" | "provider" | "task" | "unattributed" }={receipt:"unattributed"}
                     const outcome = await processTurn({
-                      onReceipt: (result) => { receipt = result },
+                      onReceipt: (result) => { health.receipt = result },
                       step: stepInput.step,
                       toolLoop,
                       sessionID,
@@ -1968,10 +1972,12 @@ export namespace SessionLoop {
                       surfaceCache,
                       abort: stepInput.abort,
                     })
-                    await RsiRuntimeHealth.turn(genomePin, turnOccurrenceID, undefined, stepInput.abort.aborted ? "cancel" : receipt)
+                    if (!genomePin.replayRunID && (stepInput.abort.aborted || health.receipt !== "verified")) {
+                      await RsiRuntimeHealth.turn(genomePin, turnOccurrenceID, undefined, stepInput.abort.aborted ? "cancel" : health.receipt)
+                    }
                     return outcome
                   } catch (error) {
-                    await RsiRuntimeHealth.turn(genomePin, turnOccurrenceID, error, isExecutionCancellationError(error) ? "cancel" : "unattributed")
+                    if (!genomePin.replayRunID) await RsiRuntimeHealth.turn(genomePin, turnOccurrenceID, error, isExecutionCancellationError(error) ? "cancel" : "unattributed")
                     throw error
                   }
                 })

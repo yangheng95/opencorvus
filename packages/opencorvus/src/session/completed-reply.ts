@@ -1,3 +1,4 @@
+import { settleOccurrence } from "@/rsi/occurrence"
 import z from "zod"
 import { Message } from "./message"
 import { ExecutionCancellationError, ExecutionCancellationOrigin, isOperatorSessionStop } from "./prompt/cancellation"
@@ -369,4 +370,18 @@ export async function completedReplyToUserMessage(
   includeFailedReply: boolean,
 ): Promise<Message.WithParts | undefined> {
   return readReplyForAdmission(sessionID, userMessageID, includeFailedReply ? "settled" : "success").reply
+}
+
+export function settleCompletedReply(db: Database.TxOrDb, info: Message.Assistant) {
+  const predicate = settledRecoveryReplyPredicateSql({
+    data: sql`m.data`, messageID: sql`m.id`, userMessageID: sql`${info.parentID}`,
+  })
+  const row = db.get<{ projectID: string }>(sql`
+    SELECT s.project_id projectID FROM session s JOIN message m ON m.session_id=s.id
+    WHERE s.id=${info.sessionID} AND m.id=${info.id} AND ${predicate}
+  `)
+  if (row) settleOccurrence(db, {
+    kind: "session", projectID: row.projectID, sessionID: info.sessionID,
+    userMessageID: info.parentID, terminalAssistantMessageID: info.id,
+  })
 }

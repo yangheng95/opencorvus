@@ -16,13 +16,12 @@ import { Filesystem } from "@/util/filesystem"
 import { Flag } from "@/flag/flag"
 import { Discovery } from "./discovery"
 import { Glob } from "../util/glob"
-import { SkillRequiredTools } from "./required-tools"
+import {DefinitionFields,Definition as SkillDefinition,PackageDefinition as SkillPackageDefinition} from "./definition"
 import { SkillNameSchema } from "./name"
 import { builtinSkillSources } from "./builtin-payload"
 import type { BuiltinSkillFile } from "./builtin-source"
 import { GenomeTreeCache } from "@/rsi/tree-cache"
-import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
-import { SkillPlatform } from "./platform"
+import { EffectiveGenome } from "@/rsi/effective-genome"
 import { MissionSkillRoots } from "@/mission-skill/roots"
 import { SkillReadDiagnostics } from "./read-diagnostics"
 import {
@@ -64,83 +63,13 @@ export namespace Skill {
     })
     .strict()
   export type Bundle = z.infer<typeof Bundle>
-  const ExpirationTimestamp = z
-    .preprocess(
-      (value) => {
-        if (value instanceof Date) return Number.isNaN(value.getTime()) ? value : value.toISOString()
-        if (typeof value === "number" && Number.isFinite(value)) {
-          const date = new Date(value)
-          return Number.isNaN(date.getTime()) ? value : date.toISOString()
-        }
-        if (typeof value === "string") return value.trim()
-        return value
-      },
-      z.string().refine((value) => !Number.isNaN(Date.parse(value)), "expires_at must be a valid timestamp"),
-    )
-    .optional()
-
-  const DescriptiveMetadata = z.record(z.string(), z.string())
-
-  function projectDescriptiveMetadata(input: unknown) {
-    if (!input || typeof input !== "object" || Array.isArray(input)) return input
-    const definition = input as Record<string, unknown>
-    const metadata = definition.metadata
-    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return input
-    const entries = Object.entries(metadata).filter((entry): entry is [string, string] => typeof entry[1] === "string")
-    const { metadata: _, ...rest } = definition
-    return entries.length ? { ...rest, metadata: Object.fromEntries(entries) } : rest
-  }
-
-  export const Info = z.object({
-    name: SkillNameSchema,
-    description: z.string(),
-    aliases: z.array(z.string().trim().min(1)).optional().default([]),
-    license: z.string().optional(),
-    compatibility: z.string().min(1).max(500).optional(),
-    metadata: DescriptiveMetadata.optional(),
-    platforms: z.array(SkillPlatform.Schema).optional().default([]),
+  export const Info = DefinitionFields.extend({
     builtin: z.boolean().optional().default(false),
     external_ecosystem: ExternalSkillEcosystem.optional(),
     merged_locations: z.array(z.string()).optional(),
     location: z.string(),
     content: z.string(),
     bundle: Bundle.optional(),
-    /** Auto-detect conditions — skill is loaded when any condition matches the project
-     *  OR the active task. File / deps scan the Instance directory; task_signals are
-     *  derived from the current task's request, attachments, and scripts. Any single
-     *  matching condition (across all three buckets) is sufficient. */
-    auto_detect: z
-      .object({
-        files: z.array(z.string()).optional(),
-        deps: z.array(z.string()).optional(),
-        task_signals: z
-          .object({
-            has_attachment_image: z
-              .boolean()
-              .optional()
-              .describe("True when the task carries a reference image attachment."),
-            request_contains_url: z
-              .boolean()
-              .optional()
-              .describe("True when the task request text contains an HTTP(S) URL, independent of provider."),
-            package_has_script: z
-              .array(z.string())
-              .optional()
-              .describe("Any of the listed npm/bun scripts exists in the project's package.json."),
-            request_text_any: z
-              .array(z.string())
-              .optional()
-              .describe("Any listed case-insensitive substring must appear in the task request text."),
-          })
-          .optional(),
-      })
-      .optional(),
-    /** Priority for ordering when multiple skills match (higher = first). */
-    priority: z.number().optional().default(0),
-    /** Descriptive tool hints for agents that load this skill. Empty or
-     *  omitted = no tool hints. */
-    required_tools: SkillRequiredTools,
-    expires_at: ExpirationTimestamp,
   })
   export type Info = z.infer<typeof Info>
   export const Summary = Info.pick({
@@ -149,29 +78,10 @@ export namespace Skill {
   }).strict()
   export type Summary = z.infer<typeof Summary>
 
-  const DefinitionFields = Info.pick({
-    name: true,
-    description: true,
-    aliases: true,
-    license: true,
-    compatibility: true,
-    metadata: true,
-    platforms: true,
-    auto_detect: true,
-    priority: true,
-    required_tools: true,
-    expires_at: true,
-  }).strip()
-  export const Definition = z.preprocess(projectDescriptiveMetadata, DefinitionFields)
-  export type Definition = z.infer<typeof Definition>
-
-  export const PackageDefinition = z.preprocess(
-    projectDescriptiveMetadata,
-    DefinitionFields.extend({
-      description: z.string().trim().min(1),
-    }).strip(),
-  )
-  export type PackageDefinition = z.infer<typeof PackageDefinition>
+  export const Definition=SkillDefinition
+  export type Definition=z.infer<typeof Definition>
+  export const PackageDefinition=SkillPackageDefinition
+  export type PackageDefinition=z.infer<typeof PackageDefinition>
 
   export const InvalidError = NamedError.create(
     "SkillInvalidError",
@@ -566,7 +476,7 @@ export namespace Skill {
     })
     SkillReadDiagnostics.phase("skill.genome", () => {
       const projectID = Instance.current()?.project?.id ?? null
-      for (const item of GenomeOverlayResolver.resolveSkills({ projectID })) {
+      for (const item of EffectiveGenome.resolveSkills({ projectID })) {
         try {
           const location = `genome:${item.source}:${item.name}`
           const md = ConfigMarkdown.parseText(item.skillMarkdown, location)

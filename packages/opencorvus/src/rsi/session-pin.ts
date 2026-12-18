@@ -1,3 +1,4 @@
+import { FactoryGenomeAssets } from "./factory-assets"
 import z from "zod"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { SessionEventLog } from "@/session/event-log"
@@ -6,7 +7,7 @@ import { Database, and, desc, eq, sql } from "@/storage/db"
 import { GenomeRepository } from "./genome-repo"
 import { deployment } from "./operator-policy"
 import { GenomeTreeCache, type SessionGenomePin } from "./tree-cache"
-import { normalizeModelFamily, rsiScopeKey } from "./types"
+import { RsiDomainError, normalizeModelFamily, rsiScopeKey } from "./types"
 
 export const SESSION_GENOME_PIN_CONTROL_KIND = "genome_pin" as const
 
@@ -18,6 +19,10 @@ const SessionGenomePinPayloadSchema = z
     global_commit: z.string().min(1),
     project_commit: z.string().min(1),
     project_id: z.string().nullable(),
+    model_id: z.string().optional(),
+    api_model_id: z.string().optional(),
+    config_revision: z.string().optional(),
+    replay_run_id: z.string().optional(),
     model_family: z.string().min(1),
     factory_revision: z.string().min(1).optional(),
   })
@@ -33,7 +38,11 @@ function currentProjectID(): string | null {
 
 function parsePinPayload(payload: unknown): SessionGenomePin | undefined {
   const parsed = SessionGenomePinPayloadSchema.safeParse(payload)
-  if (!parsed.success) return undefined
+  if (!parsed.success) {
+    if (payload === undefined) return undefined
+    throw new RsiDomainError("genome_corrupt")
+  }
+  if (!parsed.data.factory_revision) throw new RsiDomainError("factory_revision_unavailable")
   return {
     globalActivationID: parsed.data.global_activation_id,
     projectActivationID: parsed.data.project_activation_id,
@@ -41,7 +50,11 @@ function parsePinPayload(payload: unknown): SessionGenomePin | undefined {
     projectCommit: parsed.data.project_commit,
     projectID: parsed.data.project_id,
     modelFamily: parsed.data.model_family,
-    factoryRevision: parsed.data.factory_revision ?? GenomeTreeCache.factoryRevision(),
+    factoryRevision: parsed.data.factory_revision,
+    modelID: parsed.data.model_id,
+    apiModelID: parsed.data.api_model_id,
+    configRevision: parsed.data.config_revision,
+    replayRunID: parsed.data.replay_run_id,
   }
 }
 
@@ -86,16 +99,24 @@ export function ensureSessionGenomePin(input: {
   sessionID?: string
   projectID?: string | null
   providerID?: string | null
+  apiModelID?: string | null
+  configRevision?: string
   modelID?: string | null
 }): SessionGenomePin {
   const projectID = input.projectID !== undefined ? input.projectID : currentProjectID()
-  const modelFamily = normalizeModelFamily(input.modelID, input.providerID)
+  const modelFamily = normalizeModelFamily(input.apiModelID ?? input.modelID, input.providerID)
+  const identity = {
+    modelID: input.modelID ?? "",
+    apiModelID: input.apiModelID ?? input.modelID ?? "",
+    configRevision: input.configRevision,
+  }
   const factoryRevision = GenomeTreeCache.factoryRevision()
   if (GenomeTreeCache.isFactoryMode()) {
     return {
       globalCommit: "factory",
       projectCommit: "factory",
       projectID,
+      ...identity,
       modelFamily,
       factoryRevision,
     }
@@ -113,11 +134,13 @@ export function ensureSessionGenomePin(input: {
       globalCommit: global?.commitSha ?? "factory",
       projectCommit: project?.commitSha ?? "factory",
       projectID,
+      ...identity,
       modelFamily,
       factoryRevision,
     }
   }
 
+  FactoryGenomeAssets.retain()
   const sessionID = input.sessionID
   // Single atomic transaction: verify durable session existence, return any racing winner,
   // or snapshot live pointers and persist `genome_pin` atomically (never swallowing durable DB faults).
@@ -142,6 +165,7 @@ export function ensureSessionGenomePin(input: {
       globalCommit,
       projectCommit,
       projectID: resolvedProjectID,
+      ...identity,
       modelFamily,
       factoryRevision,
     }
@@ -150,21 +174,7 @@ export function ensureSessionGenomePin(input: {
       return pin
     }
 
-    SessionEventLog.appendInTransaction(db, {
-      sessionID,
-      kind: "session_control",
-      refID: `genome-pin:${globalCommit.slice(0, 10)}:${projectCommit.slice(0, 10)}`,
-      payload: {
-        control_kind: SESSION_GENOME_PIN_CONTROL_KIND,
-        global_activation_id: pin.globalActivationID,
-        project_activation_id: pin.projectActivationID,
-        global_commit: globalCommit,
-        project_commit: projectCommit,
-        project_id: resolvedProjectID,
-        model_family: modelFamily,
-        factory_revision: factoryRevision,
-      },
-    })
+    persistGenomePin(db, sessionID, pin)
     return pin
   })
 }
@@ -173,3 +183,25 @@ GenomeTreeCache.registerSessionPinProvider({
   readSessionPin: readSessionGenomePin,
   ensureSessionPin: ensureSessionGenomePin,
 })
+
+export function persistGenomePin(db: Database.TxOrDb, sessionID: string, pin: SessionGenomePin) {
+  SessionEventLog.appendInTransaction(db, {
+    sessionID,
+    kind: "session_control",
+    refID: "genome-pin:" + sessionID,
+    payload: {
+      control_kind: SESSION_GENOME_PIN_CONTROL_KIND,
+      global_activation_id: pin.globalActivationID,
+      project_activation_id: pin.projectActivationID,
+      global_commit: pin.globalCommit,
+      project_commit: pin.projectCommit,
+      project_id: pin.projectID,
+      model_family: pin.modelFamily,
+      model_id: pin.modelID,
+      api_model_id: pin.apiModelID,
+      config_revision: pin.configRevision,
+      factory_revision: pin.factoryRevision,
+      replay_run_id: pin.replayRunID,
+    },
+  })
+}

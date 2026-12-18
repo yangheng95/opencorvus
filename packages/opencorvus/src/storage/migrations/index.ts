@@ -1,3 +1,4 @@
+import { RSI_EVALUATION_V18_DDL } from "./rsi-evaluation-v18"
 import { prepareRsiDevV15, migrateRsiAuthorityV17, RSI_AUTHORITY_V17_DDL } from "./rsi-authority-v17"
 import {
   CROSS_SESSION_MEMORY_DDL,
@@ -102,5 +103,10 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     prepare: { beforeVersion: 16, run: prepareRsiDevV15 },
     sql: RSI_AUTHORITY_V17_DDL,
     migrate: migrateRsiAuthorityV17,
+  },
+  {
+    version: 18,
+    name: "Frozen evaluation plans, occurrences and attributed Skill loads",
+    sql: RSI_EVALUATION_V18_DDL,
   },
 ]

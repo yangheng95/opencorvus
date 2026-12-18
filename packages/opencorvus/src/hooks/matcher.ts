@@ -1,0 +1,164 @@
+import z from "zod"
+import { isHttpWebpageUrl } from "@/util/web-url"
+export const MAX_TIMEOUT_MS = 120_000
+export const ALL_DECLARATIVE_HOOK_EVENTS = [
+  "SessionStart",
+  "SessionEnd",
+  "UserPromptSubmit",
+  "PreToolUse",
+  "PostToolUse",
+  "PostToolUseFailure",
+  "PermissionRequest",
+  "PreCompact",
+  "Stop",
+  "SubagentStop",
+  "Notification",
+] as const
+
+export const DeclarativeHookEventSchema = z.enum(ALL_DECLARATIVE_HOOK_EVENTS)
+export type DeclarativeHookEvent = z.infer<typeof DeclarativeHookEventSchema>
+
+export const DeclarativeHookEntrySchema = z
+  .object({
+    name: z.string().min(1).max(120).optional(),
+    matcher: z
+      .string()
+      .min(1)
+      .max(256)
+      .optional()
+      .describe("Optional tool matcher: exact name, pipe-separated names ('edit|write'), glob ('mcp_*'), or /regex/."),
+    type: z.enum(["command", "http"]).optional(),
+    command: z.string().min(1).describe("Shell command to execute; receives redacted event JSON on stdin.").optional(),
+    url: z
+      .string()
+      .refine(isHttpWebpageUrl, "HTTP hook URL must use an http: or https: URL with a host")
+      .describe("HTTP webhook endpoint for type='http' hooks; receives redacted event JSON POST.")
+      .optional(),
+    headers: z.record(z.string(), z.string()).optional(),
+    timeout_ms: z.number().int().min(100).max(MAX_TIMEOUT_MS).optional(),
+    cwd: z.string().min(1).optional(),
+    env: z.record(z.string(), z.string()).optional(),
+    enabled: z.boolean().optional(),
+    async: z
+      .boolean()
+      .optional()
+      .describe("When true, execute asynchronously without blocking the triggering turn or tool execution."),
+    fail_closed: z
+      .boolean()
+      .optional()
+      .describe("When true, unexpected non-zero exit codes, HTTP failures, or timeouts also block execution."),
+    allow_private_network: z
+      .boolean()
+      .optional()
+      .describe(
+        "When true, permit HTTP hooks targeting loopback or private network addresses (default false to prevent SSRF).",
+      ),
+  })
+  .strict()
+  .superRefine((entry, ctx) => {
+    const kind = entry.type ?? (entry.url && !entry.command ? "http" : "command")
+    if (kind === "command" && !entry.command) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["command"],
+        message: "command hook requires a non-empty 'command' field",
+      })
+    }
+    if (kind === "http" && !entry.url) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["url"],
+        message: "http hook requires a valid 'url' field",
+      })
+    }
+  })
+
+export type DeclarativeHookEntry = z.infer<typeof DeclarativeHookEntrySchema>
+
+export const DeclarativeHooksFileSchema = z
+  .object({
+    hooks: z.partialRecord(DeclarativeHookEventSchema, z.array(DeclarativeHookEntrySchema)).default({}),
+  })
+  .strict()
+
+export type DeclarativeHooksConfig = z.infer<typeof DeclarativeHooksFileSchema>
+
+function matchGlobPattern(pattern: string, value: string): boolean {
+  let p = 0
+  let v = 0
+  let starIdx = -1
+  let matchIdx = 0
+  while (v < value.length) {
+    if (p < pattern.length && pattern[p] === "*") {
+      starIdx = p++
+      matchIdx = v
+    } else if (p < pattern.length && pattern[p] === value[v]) {
+      p++
+      v++
+    } else if (starIdx !== -1) {
+      p = starIdx + 1
+      v = ++matchIdx
+    } else {
+      return false
+    }
+  }
+  while (p < pattern.length && pattern[p] === "*") p++
+  return p === pattern.length
+}
+
+export function matchesTool(matcher: string | undefined, toolName: string | undefined): boolean {
+  if (!matcher || matcher === "*") return true
+  if (!toolName) return false
+  const trimmed = matcher.trim()
+  if (!trimmed || trimmed === "*") return true
+  if (trimmed.startsWith("/") && trimmed.endsWith("/") && trimmed.length >= 2) {
+    try {
+      return new RegExp(trimmed.slice(1, -1)).test(toolName)
+    } catch {
+      return false
+    }
+  }
+  const parts = trimmed
+    .split("|")
+    .map((item) => item.trim())
+    .filter(Boolean)
+  return parts.some((pattern) => {
+    if (pattern === "*") return true
+    if (!pattern.includes("*")) return pattern === toolName
+    return matchGlobPattern(pattern, toolName)
+  })
+}
+
+export const TOOL_MATCHED_EVENTS = new Set<DeclarativeHookEvent>([
+  "PreToolUse",
+  "PostToolUse",
+  "PostToolUseFailure",
+  "PermissionRequest",
+])
+
+export function hookIdentity(event: string, entry: DeclarativeHookEntry) {
+  return event + ":" + (entry.name ?? entry.matcher ?? "*")
+}
+export function isBlockingOrExecutable(entry: DeclarativeHookEntry) {
+  return Boolean(entry.command || entry.fail_closed || !entry.async)
+}
+export function changedHookRisk(before?: string, after?: string) {
+  function entries(raw?: string) {
+    const hooks = new Map<string, DeclarativeHookEntry>()
+    if (raw !== undefined) {
+      const file = DeclarativeHooksFileSchema.parse(JSON.parse(raw))
+      for (const [event, list] of Object.entries(file.hooks))
+        for (const hook of list ?? []) hooks.set(hookIdentity(event, hook), hook)
+    }
+    return hooks
+  }
+  const a = entries(before),
+    b = entries(after)
+  for (const key of new Set([...a.keys(), ...b.keys()])) {
+    const previous = a.get(key),
+      next = b.get(key)
+    if (JSON.stringify(previous) === JSON.stringify(next)) continue
+    if ((previous && isBlockingOrExecutable(previous)) || (next && isBlockingOrExecutable(next))) return true
+  }
+  return false
+}

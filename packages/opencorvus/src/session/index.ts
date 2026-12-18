@@ -1,3 +1,4 @@
+import { SkillAttribution } from "@/rsi/skill-attribution"
 import { Slug } from "@opencorvus-ai/util/slug"
 import { BusEvent } from "@/bus/bus-event"
 import { Bus } from "@/bus"
@@ -37,7 +38,7 @@ import { MessageCopyEvidence } from "./copy-evidence"
 import { prepareInteractiveArtifactCopies } from "@/interactive-artifact/copy"
 import { copyMessageInteractiveArtifactsInTransaction } from "@/interactive-artifact/persist"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
-import { assistantAcceptsInputSql, isSettledReplyToUserMessage } from "./completed-reply"
+import { settleCompletedReply,assistantAcceptsInputSql, isSettledReplyToUserMessage } from "./completed-reply"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import {
   REPEAT_CALL_GUARD_METADATA_KEY,
@@ -1160,6 +1161,18 @@ export namespace Session {
     assertSessionDeletionAdmissionInTransaction(db, result.id)
     if (result.parentID) assertSessionDeletionAdmissionInTransaction(db, result.parentID)
     db.insert(SessionTable).values(toRow(result)).run()
+    if (result.parentID) {
+      const inherited = db.select({ payload: SessionEventTable.payload }).from(SessionEventTable)
+        .where(and(
+          eq(SessionEventTable.session_id, result.parentID),
+          eq(SessionEventTable.kind, "session_control"),
+          sql`json_extract(${SessionEventTable.payload},'$.control_kind')='genome_pin'`,
+        ))
+        .orderBy(desc(SessionEventTable.seq)).limit(1).get()
+      if (inherited) SessionEventLog.appendInTransaction(db, {
+        sessionID: result.id, kind: "session_control", refID: "genome-pin:" + result.id, payload: inherited.payload,
+      })
+    }
     log.info("created", result)
     Bus.publishOwnedInTransaction(Event.Created, { info: result })
     Bus.publishOwnedInTransaction(Event.Updated, { info: result })
@@ -2188,6 +2201,7 @@ export namespace Session {
         commitAcceptance?.(db, inputs)
       }
       if (persistedMessage.role === "assistant" && persistedMessage.time.completed !== undefined) {
+        settleCompletedReply(db,persistedMessage)
         PermissionAuthority.retireMessageContinuations({ sessionID, messageID: id })
       }
       if (options.publishCreated && !existing) {
@@ -3195,6 +3209,7 @@ export namespace Session {
           sessionID: tool.sessionID, messageID: tool.messageID, sources,
         }, tool.id))
       }
+      SkillAttribution.record(db, completed)
       return { tool: completed, parts }
     })
   }

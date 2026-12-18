@@ -2,14 +2,17 @@ import Ajv from "ajv"
 import z from "zod"
 import type { ExtensionDescriptor } from "@/runtime/extension-host"
 import { Tool } from "@/tool/tool"
-import { GenomeOverlayResolver, type ResolvedGenomeMicroTool } from "./overlay-resolver"
+import { EffectiveGenome, type ResolvedGenomeMicroTool } from "./effective-genome"
 
 const ajv = new Ajv({ strict: false, allErrors: true })
 
 function zodSchemaWithAuthoritativeJsonSchema(rawSchema: Record<string, unknown>): z.ZodType<Record<string, unknown>> {
   const validate = ajv.compile(rawSchema)
   const propsRaw =
-    rawSchema && typeof rawSchema.properties === "object" && rawSchema.properties && !Array.isArray(rawSchema.properties)
+    rawSchema &&
+    typeof rawSchema.properties === "object" &&
+    rawSchema.properties &&
+    !Array.isArray(rawSchema.properties)
       ? (rawSchema.properties as Record<string, Record<string, unknown>>)
       : {}
   const requiredSet = new Set(
@@ -82,10 +85,7 @@ export function createGenomeMicroToolInfo(resolved: ResolvedGenomeMicroTool): To
     async execute(args: Record<string, unknown>, ctx) {
       const { RunScriptTool } = await import("@/tool/run-script")
       const scriptDef = await RunScriptTool.init({ agentID: ctx.agent })
-      const wrappedCode = [
-        `const args = Object.freeze(${JSON.stringify(args ?? {})});`,
-        code,
-      ].join("\n")
+      const wrappedCode = [`const args = Object.freeze(${JSON.stringify(args ?? {})});`, code].join("\n")
 
       const result = await scriptDef.execute(
         {
@@ -120,10 +120,10 @@ export const RsiGenomeMicroToolExtension: ExtensionDescriptor = {
     ctx.registerToolProvider("rsi:genome-micro-tools", {
       id: "rsi:genome-micro-tools",
       listToolIDs() {
-        return GenomeOverlayResolver.resolveMicroTools().map((item) => item.spec.id)
+        return EffectiveGenome.resolveMicroTools().map((item) => item.spec.id)
       },
       resolveTools() {
-        return GenomeOverlayResolver.resolveMicroTools().map(createGenomeMicroToolInfo)
+        return EffectiveGenome.resolveMicroTools().map(createGenomeMicroToolInfo)
       },
     })
   },

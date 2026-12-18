@@ -1,3 +1,4 @@
+import { rsiProject } from "./project"
 import { test, expect, beforeEach, afterAll } from "bun:test"
 import { GenomeRepository as Repo, createGitCommitPlumbing } from "../../src/rsi/genome-repo"
 import { RsiRuntimeHealth as Health } from "../../src/rsi/runtime-health"
@@ -6,7 +7,7 @@ import { RsiOperationStore as Store } from "../../src/rsi/operation-store"
 import { RsiActivationTable as Activation, RsiOperationTable as Ops } from "../../src/rsi/rsi.sql"
 import { Database, sql } from "../../src/storage/db"
 import { Instance } from "../../src/project/instance"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { resetMemoryDatabase } from "../fixture/memory"
 beforeEach(async () => {
   await Daemon.stop()
   await resetMemoryDatabase()
@@ -74,7 +75,7 @@ test("A to B to A keeps stale outcomes separate across reopen", async () => {
   expect(await Health.record({ ...input, occurrenceID: "late", class: "boot" })).toMatchObject({ class: "stale" })
 })
 test("three attributed project failures create one recovery activation and breaker audit", async () => {
-  await using project = await memoryProject("rsi-health")
+  await using project = await rsiProject("rsi-health")
   await Instance.provide({
     directory: project.path,
     fn: async () => {

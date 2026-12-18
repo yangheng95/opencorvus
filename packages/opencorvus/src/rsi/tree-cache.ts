@@ -15,6 +15,10 @@ export interface SessionGenomePin {
   readonly globalCommit: string
   readonly projectCommit: string
   readonly projectID: string | null
+  readonly modelID?: string
+  readonly apiModelID?: string
+  readonly configRevision?: string
+  readonly replayRunID?: string
   readonly modelFamily: string
   readonly factoryRevision: string
 }
@@ -25,6 +29,7 @@ export interface SessionGenomePinProvider {
     sessionID?: string
     projectID?: string | null
     providerID?: string | null
+    apiModelID?: string | null
     modelID?: string | null
   }): SessionGenomePin
 }
@@ -194,8 +199,8 @@ export namespace GenomeTreeCache {
       return `factory:${factoryRevision()}:${projectID ?? "global"}`
     }
     const pin = currentPin()
-    if (pin && (!projectID || !pin.projectID || pin.projectID === projectID)) {
-      return `pin:${pin.factoryRevision}:${pin.globalCommit}:${pin.projectID ?? "global"}:${pin.projectCommit}:${pin.modelFamily}`
+    if (pin && (pin.replayRunID || !projectID || !pin.projectID || pin.projectID === projectID)) {
+      return `pin:${pin.replayRunID ?? "live"}:${pin.factoryRevision}:${pin.globalCommit}:${pin.projectID ?? "global"}:${pin.projectCommit}:${pin.modelFamily}`
     }
     const globalCommit = getPointerSync("global")?.activeCommit ?? "factory"
     const effectiveProjectID = projectID ?? null
@@ -205,7 +210,7 @@ export namespace GenomeTreeCache {
     return `live:${factoryRevision()}:${globalCommit}:${effectiveProjectID ?? "global"}:${projectCommit}`
   }
 
-  export function cacheTree(
+  function cacheTree(
     scopeKey: string,
     commitSha: string,
     files: Readonly<Record<string, string>> | ReadonlyMap<string, string>,

@@ -1,3 +1,4 @@
+import { reviewJudgment } from "./review-judgment"
 import { Log } from "@/util/log"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 
@@ -509,13 +510,13 @@ function reviewAssociationProjection(
   if (artifact.kind === "integrity_review") {
     const payload = IntegrityReviewArtifactPayloadSchema.parse(artifact.payload)
     const judgment =
-      payload.verdict === "pass" ? "accepted" : payload.verdict === "needs_correction" ? "rejected" : "inconclusive"
+      reviewJudgment("integrity_review",payload.verdict)
     return { deliverySliceRevisionIDs: payload.goal_ids, judgment }
   }
   if (artifact.kind === "visual_review") {
     const payload = VisualReviewArtifactPayloadSchema.parse(artifact.payload)
     const judgment =
-      payload.review.accepted === true ? "accepted" : payload.review.accepted === false ? "rejected" : "inconclusive"
+      reviewJudgment("visual_review",payload.review.accepted)
     return { deliverySliceRevisionIDs: payload.goal_ids, judgment }
   }
   if (artifact.kind === "fact_check_review") {
@@ -524,11 +525,7 @@ function reviewAssociationProjection(
       .filter((dispatch) => dispatch.sessionID === payload.fact_check_session_id)
       .flatMap((dispatch) => dispatch.deliverySliceRevisionIDs)
     const judgment =
-      payload.review.overall_verdict === "clean"
-        ? "accepted"
-        : payload.review.overall_verdict === "needs_orchestrator_action"
-          ? "rejected"
-          : "inconclusive"
+      reviewJudgment("fact_check_review",payload.review.overall_verdict)
     return { deliverySliceRevisionIDs: [...new Set(deliverySliceRevisionIDs)], judgment }
   }
   return undefined

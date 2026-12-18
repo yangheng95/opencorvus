@@ -104,7 +104,13 @@ import { ProviderUsageEventTable } from "../usage/usage.sql"
 import { RuntimeExecutionCapacityLeaseTable } from "../runtime/execution-capacity.sql"
 import { ExpertSquadMutationReceiptTable } from "../expert-squad/mutation-receipt.sql"
 import {
-  RsiEvalCapsuleTable,
+  RsiFamilyTable,
+  RsiCapsuleRevisionTable,
+  RsiEvaluationPlanTable,
+  RsiPlanMemberTable,
+  RsiCapsuleRunTable,
+  RsiSkillUsageEventTable,
+  RsiEvidenceEdgeTable,
   RsiFrictionEventTable,
   RsiGenomeGenerationTable,
   RsiOperationTable,
@@ -114,7 +120,6 @@ import {
   RsiRuntimeHealthEventTable,
   RsiEventTable,
   RsiGenomePointerTable,
-  RsiSkillTelemetryTable,
   RsiAuditLogTable,
 } from "../rsi/rsi.sql"
 
@@ -222,8 +227,13 @@ export {
   RsiGenomePointerTable,
   RsiGenomeGenerationTable,
   RsiFrictionEventTable,
-  RsiEvalCapsuleTable,
-  RsiSkillTelemetryTable,
+  RsiFamilyTable,
+  RsiCapsuleRevisionTable,
+  RsiEvaluationPlanTable,
+  RsiPlanMemberTable,
+  RsiCapsuleRunTable,
+  RsiSkillUsageEventTable,
+  RsiEvidenceEdgeTable,
   RsiAuditLogTable,
 }
 
@@ -331,7 +341,12 @@ export const ApplicationSchema = {
   RsiGenomePointerTable,
   RsiGenomeGenerationTable,
   RsiFrictionEventTable,
-  RsiEvalCapsuleTable,
-  RsiSkillTelemetryTable,
+  RsiFamilyTable,
+  RsiCapsuleRevisionTable,
+  RsiEvaluationPlanTable,
+  RsiPlanMemberTable,
+  RsiCapsuleRunTable,
+  RsiSkillUsageEventTable,
+  RsiEvidenceEdgeTable,
   RsiAuditLogTable,
 } as const satisfies Record<string, AnySQLiteTable>

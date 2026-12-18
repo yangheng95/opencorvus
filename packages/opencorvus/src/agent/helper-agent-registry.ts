@@ -8,7 +8,7 @@ import { nativeAgentPermissionProfiles } from "@/agent/native-agent-permissions"
 import { materializeNativeAgentDefinitions } from "@/agent/native-agent-materializer"
 import type { NativeAgentInfo } from "@/agent/native-agent-info"
 import { NativeAgentRegistryCache } from "@/agent/native-agent-registry-cache"
-import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
+import { EffectiveGenome } from "@/rsi/effective-genome"
 
 type HelperAgentID = Extract<AgentRoleID, "title" | "summary" | "compaction" | "memory" | "prediction">
 
@@ -63,11 +63,11 @@ function helperIDs(): HelperAgentID[] {
 
 type HelperAgentState = Partial<Record<HelperAgentID, NativeAgentInfo>>
 
-const HELPER_PROMPT_ASSETS: Partial<Record<HelperAgentID, { path: string; fallback: string }>> = {
-  compaction: { path: "prompts/modes/compaction.txt", fallback: PROMPT_COMPACTION },
-  title: { path: "prompts/modes/title.txt", fallback: PROMPT_TITLE },
-  prediction: { path: "prompts/modes/prediction.txt", fallback: PROMPT_PREDICTION },
-  memory: { path: "prompts/modes/memory.txt", fallback: PROMPT_MEMORY },
+const HELPER_PROMPT_ASSETS: Partial<Record<HelperAgentID, { path: string }>> = {
+  compaction: { path: "prompts/modes/compaction.txt" },
+  title: { path: "prompts/modes/title.txt" },
+  prediction: { path: "prompts/modes/prediction.txt" },
+  memory: { path: "prompts/modes/memory.txt" },
 }
 
 async function buildState(config: Config.Info): Promise<HelperAgentState> {
@@ -80,7 +80,7 @@ async function buildState(config: Config.Info): Promise<HelperAgentState> {
         {
           ...definition,
           ...(promptAsset
-            ? { prompt: GenomeOverlayResolver.resolvePrompt(promptAsset.path, promptAsset.fallback) }
+            ? { prompt: EffectiveGenome.resolvePrompt(promptAsset.path) }
             : {}),
           ...(id === "summary" ? {} : { permission: permissions.nonDesign() }),
         },

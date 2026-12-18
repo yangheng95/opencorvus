@@ -8,7 +8,7 @@ import {
   TEAM_COLLAB_TOOL_ID,
 } from "@/tool/tool-id-catalog"
 import { RuntimeTemplateID, type RuntimeTemplateID as RuntimeTemplateIDValue } from "./runtime-template-id"
-import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
+import { EffectiveGenome } from "@/rsi/effective-genome"
 import {
   ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS,
   ORCHESTRATOR_SCHEDULER_ROLE_BASE_TOOL_IDS,
@@ -33,7 +33,7 @@ export namespace AgentToolPool {
   export function assignment(role: AgentRoleID): ToolPoolAssignment {
     const base = clone(roleAssignments[role])
     if (role === "coding" || role === "chat" || role === "work") {
-      const microToolIDs = GenomeOverlayResolver.resolveMicroTools().map((item) => item.spec.id)
+      const microToolIDs = EffectiveGenome.resolveMicroTools().map((item) => item.spec.id)
       if (microToolIDs.length > 0) {
         return createToolPool({
           global: [...base.global, ...microToolIDs],

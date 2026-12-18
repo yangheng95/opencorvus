@@ -1,3 +1,7 @@
+import { createHash as prefixHash } from "node:crypto"
+import { RequestBudget } from "./request-budget"
+import { SessionEventLog } from "./event-log"
+import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { Message } from "./message"
 import { isExecutionCancellationError, isOperatorSessionStop } from "./prompt/cancellation"
 import { Log } from "@/util/log"
@@ -1029,7 +1033,20 @@ export namespace SessionProcessor {
       signal.throwIfAborted()
       const before = await Snapshot.track()
       signal.throwIfAborted()
-      if (before) pendingSnapshot = { before }
+      if (before) {
+        pendingSnapshot = { before }
+        const pin = GenomeTreeCache.currentPin()
+        if (pin && !pin.replayRunID && !SessionEventLog.list(input.sessionID, {
+          kinds: ["session_control"], controlKind: "rsi_workspace", newestFirst: true, limit: 1,
+        }).some(e => e.ref_id === input.assistantMessage.parentID)) {
+          const { freezeTree } = await import("@/snapshot/materialize")
+          const workspace = await freezeTree(before, input.assistantMessage.parentID)
+          SessionEventLog.append({
+            sessionID: input.sessionID, kind: "session_control", refID: input.assistantMessage.parentID,
+            payload: { control_kind: "rsi_workspace", workspace },
+          })
+        }
+      }
     }
 
     async function captureStepEnd() {
@@ -1679,6 +1696,7 @@ export namespace SessionProcessor {
                   const invalidToolCalls = new Map<string, string | undefined>()
                   const providerCalls = new Map<string, RepeatedToolCallDecision>()
                   type PreparedStepState = {
+                    prefix?: Record<string,unknown>
                     stepKey: string
                   }
                   const preparedSteps: PreparedStepState[] = []
@@ -1699,6 +1717,27 @@ export namespace SessionProcessor {
                     abort: run.signal,
                     activity,
                     tools: wireTools,
+                    onPreparedPrefix(system, tools, capacity) {
+                      const pin = GenomeTreeCache.currentPin()
+                      if (!pin || !activeStepState) return
+                      const budget = RequestBudget.estimate({ system, tools, messages: [] })
+                      const catalog = prefixHash("sha256").update(JSON.stringify(
+                        Object.entries(tools).map(([id, tool]) => [id, RequestBudget.cachedToolPayload(id, tool).payloadText]),
+                      )).digest("hex")
+                      activeStepState.prefix = {
+                        control_kind: "rsi_prefix",
+                        provider: input.model.providerID,
+                        apiModel: input.model.api.id,
+                        family: pin.modelFamily,
+                        agent: input.assistantMessage.agent,
+                        catalog,
+                        epoch: SessionEventLog.latestSeq(input.sessionID, "compaction_checkpoint"),
+                        systemTokens: budget.systemTokensEst,
+                        toolSchemaTokens: budget.toolSchemaTokensEst,
+                        totalPrefixTokens: budget.systemTokensEst + budget.toolSchemaTokensEst,
+                        usableContextTokens: capacity,
+                      }
+                    },
                     accountingStep: () => ({ stepKey: lastStepKey!, attempt: run.attempt + 1 }),
                     prepareStep: (step) => {
                       const preparing = (async () => {
@@ -2198,6 +2237,18 @@ export namespace SessionProcessor {
                             usage: value.usage,
                             metadata: value.providerMetadata,
                           })
+                          if (currentStepState?.prefix) {
+                            const total = usage.tokens.input + usage.tokens.cache.read + usage.tokens.cache.write
+                            SessionEventLog.append({
+                              sessionID: input.sessionID, kind: "session_control", refID: input.assistantMessage.id,
+                              payload: {
+                                ...currentStepState.prefix,
+                                stepKey: currentStepState.stepKey,
+                                cacheRatio: total && value.usage.inputTokenDetails?.cacheReadTokens != null
+                                  ? usage.tokens.cache.read / total : null,
+                              },
+                            })
+                          }
                           input.assistantMessage.finish = missedOutput?.finishReason ?? value.finishReason
                           missedOutput = undefined
                           input.assistantMessage.cost += usage.cost

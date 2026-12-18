@@ -5882,6 +5882,19 @@ export type RsiDomainError = {
       | "lease_busy"
       | "event_cursor_expired"
       | "invalid_genome"
+      | "invalid_meta_policy"
+      | "hook_target_unresolved"
+      | "hook_matcher_empty"
+      | "duplicate_hook_identity"
+      | "hook_destination_denied"
+      | "hook_dependency_conflict"
+      | "duplicate_instruction_block"
+      | "prefix_budget_exceeded"
+      | "skill_tool_unresolved"
+      | "holdout_family_exposed"
+      | "model_identity_mismatch"
+      | "workspace_unreproducible"
+      | "factory_revision_unavailable"
       | "cross_module_invariant_failed"
       | "tier_exceeded"
       | "module_scope_exceeded"
@@ -16249,10 +16262,46 @@ export type GatewayRsiEvolveData = {
     expected: RsiDeploymentRef
     idempotencyKey: string
     maxTier?: 1 | 2 | 3 | 4
-    mode?: "crystallize" | "evolve" | "prune"
+    mode?: "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+    occurrenceID?: string
     projectID: string | null
+    qualification?: {
+      authorized: true
+      bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+      familyID: string
+      sourceOccurrenceIDs: Array<string>
+      verifier:
+        | {
+            checkerID: "artifact-content"
+            checkerRevision: "1"
+            expectedArtifactRefs: Array<string>
+            failureRef: string
+            kind: "workspace"
+            successRef: string
+          }
+        | {
+            cases: Array<{
+              category: "normal" | "boundary" | "domain_error" | "holdout"
+              expectedEffects: Array<string>
+              expectedOutput: unknown
+              input: {
+                [key: string]: unknown
+              }
+            }>
+            kind: "micro_tool"
+            toolID: string
+          }
+        | {
+            dimensions: Array<string>
+            kind: "multi_turn_rubric"
+            minScore: number
+            requiredEvidence: Array<string>
+            rubricID: string
+          }
+    }
     scope: "global" | "project"
     sessionID?: string
+    skillName?: string
     targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
   }
   path?: never
@@ -16813,7 +16862,15 @@ export type GatewayRsiOverviewResponses = {
     }
     frictionClusters: Array<{
       fingerprint: string
-      kind: "tool_error_storm" | "repeat_call_loop" | "human_correction" | "cache_hit_drop"
+      kind:
+        | "verified_error_recovery"
+        | "verifier_rejection_recovery"
+        | "repeat_execution"
+        | "user_rewind"
+        | "post_edit_correction"
+        | "unattributed_edit"
+        | "prefix_cache_regression"
+        | "skill_contract_failure"
       latestAt: number
       occurrences: number
       projectCount: number
@@ -16851,6 +16908,27 @@ export type GatewayRsiOverviewResponses = {
       totalBytes: number
     }
     operations: Array<RsiOperation>
+    plans: Array<{
+      base: number
+      candidate: number
+      id: string
+      operationID: string
+      reason: string | null
+      state:
+        | "sealed"
+        | "running"
+        | "draining"
+        | "passed"
+        | "regressed"
+        | "insufficient"
+        | "flaky"
+        | "infra"
+        | "timeout"
+        | "cancelled"
+        | "budget"
+      total: number
+      verifiers: Array<string>
+    }>
     project: {
       activeCommit: string
       activeCommitVerifiedRuns: number
@@ -16946,14 +17024,18 @@ export type GatewayRsiOverviewResponses = {
       title: string
     }>
     skills: Array<{
+      associations: number
       avgTokenOverhead: number
+      bundleOID: string
       contentPreview: string
+      contribution: number | null
       failedCount: number
       helpedCount: number
       invocations: number
       lastUsedAt: number | null
       lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
       origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      pairedSamples: number
       projectID: string | null
       revertedCount: number
       scope: "global" | "project"
@@ -17285,14 +17367,18 @@ export type GatewayRsiSkillsResponses = {
    */
   200: {
     skills: Array<{
+      associations: number
       avgTokenOverhead: number
+      bundleOID: string
       contentPreview: string
+      contribution: number | null
       failedCount: number
       helpedCount: number
       invocations: number
       lastUsedAt: number | null
       lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
       origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      pairedSamples: number
       projectID: string | null
       revertedCount: number
       scope: "global" | "project"
@@ -19507,10 +19593,46 @@ export type GlobalRsiEvolveData = {
     expected: RsiDeploymentRef
     idempotencyKey: string
     maxTier?: 1 | 2 | 3 | 4
-    mode?: "crystallize" | "evolve" | "prune"
+    mode?: "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+    occurrenceID?: string
     projectID: string | null
+    qualification?: {
+      authorized: true
+      bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+      familyID: string
+      sourceOccurrenceIDs: Array<string>
+      verifier:
+        | {
+            checkerID: "artifact-content"
+            checkerRevision: "1"
+            expectedArtifactRefs: Array<string>
+            failureRef: string
+            kind: "workspace"
+            successRef: string
+          }
+        | {
+            cases: Array<{
+              category: "normal" | "boundary" | "domain_error" | "holdout"
+              expectedEffects: Array<string>
+              expectedOutput: unknown
+              input: {
+                [key: string]: unknown
+              }
+            }>
+            kind: "micro_tool"
+            toolID: string
+          }
+        | {
+            dimensions: Array<string>
+            kind: "multi_turn_rubric"
+            minScore: number
+            requiredEvidence: Array<string>
+            rubricID: string
+          }
+    }
     scope: "global" | "project"
     sessionID?: string
+    skillName?: string
     targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
   }
   path?: never
@@ -20070,7 +20192,15 @@ export type GlobalRsiOverviewResponses = {
     }
     frictionClusters: Array<{
       fingerprint: string
-      kind: "tool_error_storm" | "repeat_call_loop" | "human_correction" | "cache_hit_drop"
+      kind:
+        | "verified_error_recovery"
+        | "verifier_rejection_recovery"
+        | "repeat_execution"
+        | "user_rewind"
+        | "post_edit_correction"
+        | "unattributed_edit"
+        | "prefix_cache_regression"
+        | "skill_contract_failure"
       latestAt: number
       occurrences: number
       projectCount: number
@@ -20108,6 +20238,27 @@ export type GlobalRsiOverviewResponses = {
       totalBytes: number
     }
     operations: Array<RsiOperation>
+    plans: Array<{
+      base: number
+      candidate: number
+      id: string
+      operationID: string
+      reason: string | null
+      state:
+        | "sealed"
+        | "running"
+        | "draining"
+        | "passed"
+        | "regressed"
+        | "insufficient"
+        | "flaky"
+        | "infra"
+        | "timeout"
+        | "cancelled"
+        | "budget"
+      total: number
+      verifiers: Array<string>
+    }>
     project: {
       activeCommit: string
       activeCommitVerifiedRuns: number
@@ -20203,14 +20354,18 @@ export type GlobalRsiOverviewResponses = {
       title: string
     }>
     skills: Array<{
+      associations: number
       avgTokenOverhead: number
+      bundleOID: string
       contentPreview: string
+      contribution: number | null
       failedCount: number
       helpedCount: number
       invocations: number
       lastUsedAt: number | null
       lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
       origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      pairedSamples: number
       projectID: string | null
       revertedCount: number
       scope: "global" | "project"
@@ -20542,14 +20697,18 @@ export type GlobalRsiSkillsResponses = {
    */
   200: {
     skills: Array<{
+      associations: number
       avgTokenOverhead: number
+      bundleOID: string
       contentPreview: string
+      contribution: number | null
       failedCount: number
       helpedCount: number
       invocations: number
       lastUsedAt: number | null
       lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
       origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      pairedSamples: number
       projectID: string | null
       revertedCount: number
       scope: "global" | "project"

@@ -1,3 +1,5 @@
+import { FrictionCollector } from "@/rsi/friction-collector"
+import { Database as RewindDatabase } from "@/storage/db"
 import fs from "node:fs"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
@@ -186,6 +188,13 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
         return result
       },
     })
+    if (revertedFiles.length) {
+      RewindDatabase.immediateTransaction(db => FrictionCollector.append(db, {
+        projectID: ProjectInstanceContext.use().project.id,
+        sessionID: plan.sessionID,
+        occurrenceID: JSON.stringify(["rewind", plan.sessionID, plan.targetMessageID, forkedSession?.id]),
+      }, "user_rewind", plan.targetMessageID, { files: revertedFiles }))
+    }
     const skipped = skippedFiles.map(file => path.isAbsolute(file)
       ? plan.mixed.get(Filesystem.normalizeForCompare(file)) ?? file
       : file)

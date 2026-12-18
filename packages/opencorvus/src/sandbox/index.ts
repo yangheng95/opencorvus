@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import { createHash } from "node:crypto"
 import { lookup as dnsLookup } from "node:dns/promises"
 import fs from "node:fs"
@@ -622,9 +623,7 @@ function buildBubblewrapArgs(
 
   const args: string[] = [
     "--die-with-parent",
-    "--ro-bind",
-    "/",
-    "/",
+    ...(replayRoot.getStore()?["--unshare-all","--clearenv","--setenv","PATH","/usr/bin:/bin",...["/usr","/lib","/lib64","/bin"].filter(exists).flatMap(p=>["--ro-bind",p,p])]:["--ro-bind","/","/"]),
     "--dev",
     "/dev",
     "--proc",
@@ -753,6 +752,10 @@ function describeEnforcement(
   }
 }
 
+const replayRoot=new AsyncLocalStorage<string>()
+function replayPolicy(root:string){
+ return SandboxPolicySchema.parse({mode:"workspace-write",requireKernelIsolation:true,allowNetwork:false,workspaceRoot:root,extraWritablePaths:[]})
+}
 function resolvePolicy(
   workspaceRoot: string,
   options?: {
@@ -763,6 +766,8 @@ function resolvePolicy(
     securityPreset?: "read-only" | "auto" | "full-access"
   },
 ): SandboxPolicy {
+  const isolated=replayRoot.getStore()
+  if(isolated)return replayPolicy(isolated)
   const env = options?.env ?? process.env
   const cfg = options?.config
   const rawEnvMode = env.OPENCORVUS_SANDBOX_MODE?.trim().toLowerCase()
@@ -1008,6 +1013,14 @@ function policyFingerprint(
 }
 
 export const Sandbox = {
+  replayPolicy,
+  replayRoot:()=>replayRoot.getStore(),
+  withReplayIsolation<T>(root:string,fn:()=>T):T{
+    const report=describeEnforcement(replayPolicy(root))
+    if(report.backend!=="bubblewrap"||report.shellFilesystemEnforcement!=="kernel-workspace-write"||report.networkEnforcement!=="kernel-isolated")
+      throw new SandboxUnavailableError("workspace-write",detectBackend())
+    return replayRoot.run(resolveCanonicalPathSync(root),fn)
+  },
   DEFAULT_PROTECTED_WORKSPACE_SUBPATHS,
   SandboxModeSchema,
   SandboxPolicySchema,

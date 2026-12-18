@@ -1,3 +1,4 @@
+import { missingSkillTools } from "./required-tools"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { CapabilityRules } from "@/capability/rules"
 import type { Skill } from "./skill"
@@ -30,10 +31,8 @@ export function assertSkillProjectionExecutable(input: {
   projectedToolIDs: ReadonlySet<string>
   context: string
 }): void {
-  for (const toolID of ["skill", ...input.requiredTools]) {
-    if (!input.projectedToolIDs.has(toolID)) {
-      throw new SkillProjectionContractError(input.capabilityRef, toolID, input.context)
-    }
+  for (const toolID of missingSkillTools(["skill", ...input.requiredTools], input.projectedToolIDs)) {
+    throw new SkillProjectionContractError(input.capabilityRef, toolID, input.context)
   }
 }
 

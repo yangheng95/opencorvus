@@ -78,6 +78,7 @@ export namespace LLM {
     toolChoice?: "auto" | "required" | "none" | { type: "tool"; toolName: string }
     stream?: TextHooks
     /** Persist the Session step boundary before the SDK starts its Provider request. */
+    onPreparedPrefix?:(system:string[],tools:Record<string,Tool>,capacity:number)=>void
     accountingStep?: () => { stepKey: string; attempt: number }
     prepareStep?: PrepareStepFunction<ToolSet>
     runtimeSystemMode?: "complete"
@@ -436,6 +437,7 @@ export namespace LLM {
             // Budget inspection can defer a request without ever starting it.
             // Helpers share a session for accounting, not its conversation prefix.
             if (!input.abort.aborted && !HelperAgentRegistry.isID(input.agentID)) {
+              input.onPreparedPrefix?.(stepSystem,activeTools,contextBudget.usableBudget)
               SystemPrompt.recordActivePrefix(input.sessionID, {
                 providerID: input.model.providerID,
                 modelID: input.model.id,

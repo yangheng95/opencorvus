@@ -52,6 +52,41 @@ export namespace RsiRecovery {
                 continue
               }
               const bill = Ledger.reconcile(db, op.id)
+              const plan = db.get<{ id: string }>(
+                sql`SELECT id FROM rsi_evaluation_plan WHERE op_id=${op.id} AND purpose='publication' AND state IN ('sealed','running','draining')`,
+              )
+              if (plan) {
+                const interrupted = db.all<{ id: string; pair_id: string; arm: string; rep: number; attempt: number }>(
+                  sql`SELECT * FROM rsi_capsule_run WHERE plan_id=${plan.id} AND state='running'`,
+                )
+                const cancelled = op.state === "cancelling"
+                const resumeAllowed = !cancelled && !bill.open && op.commit_sha && op.basis && op.result?.proposal
+                for (const row of interrupted) {
+                  db.run(
+                    sql`UPDATE rsi_capsule_run SET state=${cancelled ? "cancelled" : "infra"}, ended_ms=${Date.now()},evidence_ref='{"reason":"interrupted"}' WHERE id=${row.id}`,
+                  )
+                  if (resumeAllowed && row.attempt === 1)
+                    db.run(
+                      sql`INSERT INTO rsi_capsule_run(id,plan_id,pair_id,arm,rep,attempt,state) VALUES(${crypto.randomUUID()},${plan.id},${row.pair_id},${row.arm},${row.rep},2,'queued')`,
+                    )
+                }
+                if (resumeAllowed) {
+                  pending.push(
+                    db
+                      .update(Ops)
+                      .set({ state: "queued", lease_id: null, phase: "resume_evaluation", updated_ms: Date.now() })
+                      .where(eq(Ops.id, op.id))
+                      .returning()
+                      .get(),
+                  )
+                  continue
+                }
+                const terminal = cancelled ? "cancelled" : "infra"
+                db.run(
+                  sql`UPDATE rsi_capsule_run SET state=${terminal},ended_ms=${Date.now()} WHERE plan_id=${plan.id} AND state='queued'`,
+                )
+                db.run(sql`UPDATE rsi_evaluation_plan SET state=${terminal} WHERE id=${plan.id}`)
+              }
               if (op.state === "reconciling") {
                 if (!bill.open)
                   Store.finish(db, op, op.phase === "cancelled" ? "cancelled" : "failed", String(op.result?.reasonCode))

@@ -5,7 +5,7 @@ import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { GatewayRsiDaemon } from "@/rsi/gateway-daemon"
 import { GenomeRepository } from "@/rsi/genome-repo"
-import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
+import { EffectiveGenome } from "@/rsi/effective-genome"
 import { SkillCrystallizer } from "@/rsi/skill-crystallizer"
 import {
   RsiDomainError,
@@ -280,7 +280,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
               ? resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
               : null
           return c.json(
-            GenomeOverlayResolver.readAssetContent({
+            EffectiveGenome.readAssetContent({
               scope: query.scope,
               path: query.path,
               projectID,

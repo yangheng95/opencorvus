@@ -1,7 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises"
 import net from "node:net"
 import path from "node:path"
-import z from "zod"
+import { ALL_DECLARATIVE_HOOK_EVENTS, MAX_TIMEOUT_MS, DeclarativeHookEventSchema, DeclarativeHookEntrySchema, DeclarativeHooksFileSchema, TOOL_MATCHED_EVENTS, matchesTool, type DeclarativeHookEntry, type DeclarativeHookEvent, type DeclarativeHooksConfig } from "./matcher"
 import { Flag } from "@/flag/flag"
 import { Global } from "@/global"
 import { ProviderError } from "@/provider/error"
@@ -9,7 +9,7 @@ import {
   RuntimeExecutionAdmissionClosedError,
   RuntimeExecutionSettlement,
 } from "@/runtime/execution-settlement"
-import { resolveCanonicalPathSync } from "@/sandbox"
+import { Sandbox,resolveCanonicalPathSync } from "@/sandbox"
 import { isPrivateOrLoopbackHost, normalizeHostname } from "@/sandbox/network-proxy"
 import { sanitizeShellEnvironment } from "@/shell/environment"
 import { Filesystem } from "@/util/filesystem"
@@ -19,96 +19,15 @@ import { safeStringify } from "@/util/log-safety"
 import { Process } from "@/util/process"
 import { sliceUtf16 } from "@/util/utf8"
 import { isHttpWebpageUrl } from "@/util/web-url"
-import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
+import { EffectiveGenome } from "@/rsi/effective-genome"
 
 const log = Log.create({ service: "declarative-hooks" })
 
 const DEFAULT_TIMEOUT_MS = 10_000
-const MAX_TIMEOUT_MS = 120_000
 const MAX_HTTP_RESPONSE_BYTES = 16 * 1024
 const MAX_COMMAND_OUTPUT_CHARS = 16 * 1024
 const MAX_OUTPUT_PREVIEW_CHARS = 4_000
 const MAX_LOG_PREVIEW_CHARS = 500
-
-const ALL_DECLARATIVE_HOOK_EVENTS = [
-  "SessionStart",
-  "SessionEnd",
-  "UserPromptSubmit",
-  "PreToolUse",
-  "PostToolUse",
-  "PostToolUseFailure",
-  "PermissionRequest",
-  "PreCompact",
-  "Stop",
-  "SubagentStop",
-  "Notification",
-] as const
-
-const DeclarativeHookEventSchema = z.enum(ALL_DECLARATIVE_HOOK_EVENTS)
-type DeclarativeHookEvent = z.infer<typeof DeclarativeHookEventSchema>
-
-const DeclarativeHookEntrySchema = z
-  .object({
-    name: z.string().min(1).max(120).optional(),
-    matcher: z
-      .string()
-      .min(1)
-      .max(256)
-      .optional()
-      .describe("Optional tool matcher: exact name, pipe-separated names ('edit|write'), glob ('mcp_*'), or /regex/."),
-    type: z.enum(["command", "http"]).optional(),
-    command: z.string().min(1).describe("Shell command to execute; receives redacted event JSON on stdin.").optional(),
-    url: z
-      .string()
-      .refine(isHttpWebpageUrl, "HTTP hook URL must use an http: or https: URL with a host")
-      .describe("HTTP webhook endpoint for type='http' hooks; receives redacted event JSON POST.")
-      .optional(),
-    headers: z.record(z.string(), z.string()).optional(),
-    timeout_ms: z.number().int().min(100).max(MAX_TIMEOUT_MS).optional(),
-    cwd: z.string().min(1).optional(),
-    env: z.record(z.string(), z.string()).optional(),
-    enabled: z.boolean().optional(),
-    async: z
-      .boolean()
-      .optional()
-      .describe("When true, execute asynchronously without blocking the triggering turn or tool execution."),
-    fail_closed: z
-      .boolean()
-      .optional()
-      .describe("When true, unexpected non-zero exit codes, HTTP failures, or timeouts also block execution."),
-    allow_private_network: z
-      .boolean()
-      .optional()
-      .describe("When true, permit HTTP hooks targeting loopback or private network addresses (default false to prevent SSRF)."),
-  })
-  .strict()
-  .superRefine((entry, ctx) => {
-    const kind = entry.type ?? (entry.url && !entry.command ? "http" : "command")
-    if (kind === "command" && !entry.command) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["command"],
-        message: "command hook requires a non-empty 'command' field",
-      })
-    }
-    if (kind === "http" && !entry.url) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["url"],
-        message: "http hook requires a valid 'url' field",
-      })
-    }
-  })
-
-type DeclarativeHookEntry = z.infer<typeof DeclarativeHookEntrySchema>
-
-const DeclarativeHooksFileSchema = z
-  .object({
-    hooks: z.partialRecord(DeclarativeHookEventSchema, z.array(DeclarativeHookEntrySchema)).default({}),
-  })
-  .strict()
-
-type DeclarativeHooksConfig = z.infer<typeof DeclarativeHooksFileSchema>
 
 class DeclarativeHookBlockedError extends Error {
   readonly code = "DECLARATIVE_HOOK_BLOCKED"
@@ -143,52 +62,6 @@ function parseInlineHooks(inlineHooks: Record<string, unknown> | undefined): Dec
     return undefined
   }
   return parsed.data
-}
-
-function matchGlobPattern(pattern: string, value: string): boolean {
-  let p = 0
-  let v = 0
-  let starIdx = -1
-  let matchIdx = 0
-  while (v < value.length) {
-    if (p < pattern.length && pattern[p] === "*") {
-      starIdx = p++
-      matchIdx = v
-    } else if (p < pattern.length && pattern[p] === value[v]) {
-      p++
-      v++
-    } else if (starIdx !== -1) {
-      p = starIdx + 1
-      v = ++matchIdx
-    } else {
-      return false
-    }
-  }
-  while (p < pattern.length && pattern[p] === "*") p++
-  return p === pattern.length
-}
-
-function matchesTool(matcher: string | undefined, toolName: string | undefined): boolean {
-  if (!matcher || matcher === "*") return true
-  if (!toolName) return false
-  const trimmed = matcher.trim()
-  if (!trimmed || trimmed === "*") return true
-  if (trimmed.startsWith("/") && trimmed.endsWith("/") && trimmed.length >= 2) {
-    try {
-      return new RegExp(trimmed.slice(1, -1)).test(toolName)
-    } catch {
-      return false
-    }
-  }
-  const parts = trimmed
-    .split("|")
-    .map((item) => item.trim())
-    .filter(Boolean)
-  return parts.some((pattern) => {
-    if (pattern === "*") return true
-    if (!pattern.includes("*")) return pattern === toolName
-    return matchGlobPattern(pattern, toolName)
-  })
 }
 
 function canonicalProjectKey(directory: string): string {
@@ -253,7 +126,7 @@ async function loadHooksForDirectory(
     entries.push(...collectEnabledEntries("config.hooks", parsedGlobalInline, events))
   }
 
-  const globalGenomeHooksRaw = GenomeOverlayResolver.resolveHooksJson({ scope: "global" })
+  const globalGenomeHooksRaw = EffectiveGenome.resolveHooksJson({ scope: "global" })
   if (globalGenomeHooksRaw !== undefined) {
     const parsedGlobalGenome = DeclarativeHooksFileSchema.safeParse(globalGenomeHooksRaw)
     if (parsedGlobalGenome.success) {
@@ -304,7 +177,7 @@ async function loadHooksForDirectory(
     }
   }
 
-  const projectGenomeHooksRaw = GenomeOverlayResolver.resolveHooksJson({ scope: "project" })
+  const projectGenomeHooksRaw = EffectiveGenome.resolveHooksJson({ scope: "project" })
   if (projectGenomeHooksRaw !== undefined) {
     const parsedProjectGenome = DeclarativeHooksFileSchema.safeParse(projectGenomeHooksRaw)
     if (parsedProjectGenome.success) {
@@ -479,6 +352,7 @@ async function executeHookCommand(input: {
 }): Promise<HookExecutionResult> {
   const kind = input.entry.type ?? (input.entry.url && !input.entry.command ? "http" : "command")
   if (kind === "http") {
+    if(Sandbox.replayRoot())throw new Error("sandbox_unavailable")
     return executeHttpHook({ entry: input.entry, event: input.event, payload: input.payload, signal: input.signal })
   }
   if (input.signal?.aborted) {
@@ -500,7 +374,9 @@ async function executeHookCommand(input: {
   const { Shell } = await import("@/shell/shell")
   const shell = Shell.acceptable()
   const isCmd = process.platform === "win32" && path.win32.basename(shell).toLowerCase() === "cmd.exe"
-  const argv = isCmd ? [shell, "/d", "/c", input.entry.command!] : [shell, "-c", input.entry.command!]
+  const root=Sandbox.replayRoot()
+  const wrapped=root?Sandbox.wrapShellCommand({policy:Sandbox.replayPolicy(root),shell,command:input.entry.command!}):undefined
+  const argv = wrapped?[wrapped.executable,...wrapped.args]:isCmd ? [shell, "/d", "/c", input.entry.command!] : [shell, "-c", input.entry.command!]
 
   let exitError = ""
   let timedOut = false
@@ -511,8 +387,8 @@ async function executeHookCommand(input: {
   let child: Process.Child
   try {
     child = await Process.spawnHost(argv, {
-      cwd,
-      exactEnv: env,
+      cwd:root??cwd,
+      exactEnv: root?{PATH:"/usr/bin:/bin"}:env,
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
@@ -660,13 +536,6 @@ const PLUGIN_EVENT_MAP: Record<string, DeclarativeHookEvent> = {
   "subagent.stop": "SubagentStop",
   notification: "Notification",
 }
-
-const TOOL_MATCHED_EVENTS = new Set<DeclarativeHookEvent>([
-  "PreToolUse",
-  "PostToolUse",
-  "PostToolUseFailure",
-  "PermissionRequest",
-])
 
 // Only pre-execution / gate lifecycle events can reject an action cleanly.
 // Post-execution observation hooks run after side effects have already occurred,

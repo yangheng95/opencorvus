@@ -17,6 +17,7 @@ import type {
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
 
 export type RsiOverviewResponse = GlobalRsiOverviewResponse
+export type RsiPlanSummary = GlobalRsiOverviewResponse["plans"][number]
 export type RsiPointerSummary = GlobalRsiOverviewResponse["global"]
 export type RsiAssetInventoryCounts = GlobalRsiOverviewResponse["globalInventory"]
 export type RsiFrictionCluster = GlobalRsiOverviewResponse["frictionClusters"][number]

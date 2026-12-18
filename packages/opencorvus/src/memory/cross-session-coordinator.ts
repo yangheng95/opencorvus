@@ -7,10 +7,9 @@ import { createInstanceState } from "@/project/instance-state"
 import { Session } from "@/session"
 import { SessionTable } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
-import { Database, and, desc, eq, isNull } from "@/storage/db"
+import { Database, and, eq, isNull } from "@/storage/db"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
-import { FrictionCollector } from "@/rsi/friction-collector"
 import { GlobalUserMemory } from "./global-user-memory"
 import { ProjectMemoryOrganizer } from "./project-memory-organizer"
 import { SessionRolloutMemory } from "./rollout-summary"
@@ -118,50 +117,6 @@ export namespace CrossSessionMemoryCoordinator {
           sessionID: input?.sessionID,
           abort: input?.abort,
         })
-
-        // Phase 3: Zero-cost RSI friction collection & online Skill / Micro-Tool crystallization.
-        try {
-          const candidateSessionIDs = input?.sessionID
-            ? [input.sessionID]
-            : Database.use((db) =>
-                db
-                  .select({ id: SessionTable.id, kind: SessionTable.kind })
-                  .from(SessionTable)
-                  .where(and(eq(SessionTable.project_id, projectID), isNull(SessionTable.parent_id)))
-                  .orderBy(desc(SessionTable.time_updated))
-                  .limit(3)
-                  .all(),
-              )
-                .filter((row) => ROOT_SESSION_KINDS.has(row.kind) && row.id !== input?.excludeSessionID)
-                .map((row) => row.id)
-
-          for (const candidateID of candidateSessionIDs) {
-            if (input?.abort?.aborted) break
-            if (!isEligibleRootSession(projectID, candidateID)) continue
-            const liveStatus = SessionStatus.get(candidateID).type
-            // Observe settled sessions in both idle and terminal states; skip only actively executing turns.
-            if (liveStatus !== "idle" && liveStatus !== "terminal") continue
-            const observed = FrictionCollector.observeSettledSession({
-              projectID,
-              sessionID: candidateID,
-            })
-            if (observed.overcameFriction || observed.hasExplicitCorrection) {
-              const { GatewayRsiDaemon } = await import("@/rsi/gateway-daemon")
-              await GatewayRsiDaemon.crystallizeFromSession({
-                projectID,
-                sessionID: candidateID,
-                abort: input?.abort,
-              })
-            }
-          }
-        } catch (rsiError) {
-          if (!input?.abort?.aborted) {
-            log.warn("online RSI friction observation or skill crystallization skipped", {
-              projectID,
-              error: rsiError instanceof Error ? rsiError.message : String(rsiError),
-            })
-          }
-        }
 
         return {
           projectID,

@@ -15,9 +15,9 @@ export type RsiGenerationStatus =
   | "pruned"
 export type RsiCriticVerdict = "approved" | "rejected" | "inconclusive" | "skipped"
 export type RsiEvaluationStatus = "evaluated" | "unevaluated"
-export type RsiFrictionKind = "tool_error_storm" | "repeat_call_loop" | "human_correction" | "cache_hit_drop"
+export type RsiFrictionKind = import("./types").RsiFrictionKind
 export type RsiFrictionSeverity = "low" | "medium" | "high"
-export type RsiEvalBucket = "hot" | "anchor_holdout" | "ood_holdout"
+export type RsiEvalBucket = import("./types").RsiEvalBucket
 export type RsiSkillOrigin = "crystallized" | "evolved" | "builtin_override" | "manual"
 export type RsiSkillLifecycle = "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
 export type RsiAuditAction =
@@ -40,16 +40,6 @@ export interface RsiChangedAssetRecord {
   key: string
   action: "added" | "modified" | "deleted"
   bytesDelta: number
-}
-
-export interface RsiEvalOracleRecord {
-  kind: "command" | "micro_tool_check" | "rubric"
-  command?: string
-  tool_id?: string
-  tool_args?: Record<string, unknown>
-  expected_substrings?: string[]
-  forbidden_substrings?: string[]
-  rubric?: string
 }
 
 export const RsiOperationTable = sqliteTable("rsi_operation", {
@@ -92,6 +82,7 @@ export const RsiGenomePointerTable = sqliteTable("rsi_genome_pointer", {
 export const RsiBudgetReservationTable = sqliteTable("rsi_budget_reservation", {
   call_id: text().primaryKey().notNull(),
   op_id: text().notNull(),
+  run_id: text(),
   step_key: text().notNull(),
   attempt: integer().notNull(),
   day: text().notNull(),
@@ -167,6 +158,7 @@ export const RsiFrictionEventTable = sqliteTable(
     session_id: text()
       .notNull()
       .references(() => SessionTable.id, { onDelete: "cascade" }),
+    occurrence_id: text(),
     fingerprint: text().notNull(),
     kind: text().notNull().$type<RsiFrictionKind>(),
     severity: text().notNull().$type<RsiFrictionSeverity>(),
@@ -182,54 +174,83 @@ export const RsiFrictionEventTable = sqliteTable(
   ],
 )
 
-export const RsiEvalCapsuleTable = sqliteTable(
-  "rsi_eval_capsule",
+export const RsiFamilyTable = sqliteTable("rsi_family", {
+  id: text().primaryKey().notNull(),
+  bucket: text().notNull(),
+})
+
+export const RsiCapsuleRevisionTable = sqliteTable("rsi_capsule_revision", {
+  id: text().primaryKey().notNull(),
+  scope_key: text().notNull(),
+  family_id: text().notNull(),
+  rev: integer().notNull(),
+  spec_ref: text().notNull(),
+  verifier_ref: text().notNull(),
+  state: text().notNull(),
+  expires_ms: integer().notNull(),
+})
+
+export const RsiEvaluationPlanTable = sqliteTable("rsi_evaluation_plan", {
+  id: text().primaryKey().notNull(),
+  op_id: text().notNull(),
+  purpose: text().notNull(),
+  frozen: text().notNull(),
+  deadline_ms: integer().notNull(),
+  cap_micro: integer().notNull(),
+  state: text().notNull(),
+})
+
+export const RsiPlanMemberTable = sqliteTable(
+  "rsi_plan_member",
   {
-    id: text().primaryKey(),
-    scope_key: text().notNull(),
-    scope: text().notNull().$type<RsiScope>(),
-    project_id: text().references(() => ProjectTable.id, { onDelete: "cascade" }),
-    bucket: text().notNull().$type<RsiEvalBucket>(),
-    fingerprint: text().notNull(),
-    title: text().notNull(),
-    task_prompt: text().notNull(),
-    base_git_commit: text(),
-    oracle: text({ mode: "json" }).notNull().$type<RsiEvalOracleRecord>(),
-    source_session_id: text().references(() => SessionTable.id, { onDelete: "set null" }),
-    pass_streak: integer().notNull().default(0),
-    last_run_passed: integer(),
-    ...Timestamps,
+    plan_id: text().notNull(),
+    pair_id: text().notNull(),
+    revision_id: text().notNull(),
+    context_ref: text().notNull(),
+    repeats: integer().notNull(),
   },
-  (table) => [
-    index("rsi_eval_capsule_scope_bucket_idx").on(table.scope_key, table.bucket, table.time_updated),
-    index("rsi_eval_capsule_fingerprint_idx").on(table.scope_key, table.fingerprint),
-  ],
+  (t) => [primaryKey({ columns: [t.plan_id, t.pair_id] })],
 )
 
-export const RsiSkillTelemetryTable = sqliteTable(
-  "rsi_skill_telemetry",
+export const RsiCapsuleRunTable = sqliteTable("rsi_capsule_run", {
+  id: text().primaryKey().notNull(),
+  plan_id: text().notNull(),
+  pair_id: text().notNull(),
+  arm: text().notNull(),
+  rep: integer().notNull(),
+  attempt: integer().notNull(),
+  session_id: text(),
+  state: text().notNull(),
+  evidence_ref: text(),
+  started_ms: integer(),
+  ended_ms: integer(),
+})
+
+export const RsiSkillUsageEventTable = sqliteTable(
+  "rsi_skill_usage_event",
   {
+    session_id: text().notNull(),
+    part_id: text().notNull(),
+    occurrence_id: text().notNull(),
     scope_key: text().notNull(),
+    activation_id: text().notNull(),
+    bundle_oid: text().notNull(),
     skill_name: text().notNull(),
-    scope: text().notNull().$type<RsiScope>(),
-    project_id: text().references(() => ProjectTable.id, { onDelete: "cascade" }),
-    origin: text().notNull().$type<RsiSkillOrigin>(),
-    lifecycle: text().notNull().$type<RsiSkillLifecycle>(),
-    trigger_signature: text().notNull().default(""),
-    verification_check: text(),
-    source_session_ids: text({ mode: "json" }).notNull().$type<string[]>(),
-    invocations: integer().notNull().default(0),
-    helped_count: integer().notNull().default(0),
-    failed_count: integer().notNull().default(0),
-    reverted_count: integer().notNull().default(0),
-    avg_token_overhead: integer().notNull().default(0),
-    last_used_at: integer(),
-    ...Timestamps,
+    outcome_seq: integer().notNull(),
+    evidence_ref: text().notNull(),
   },
-  (table) => [
-    primaryKey({ name: "rsi_skill_telemetry_pk", columns: [table.scope_key, table.skill_name] }),
-    index("rsi_skill_telemetry_lifecycle_idx").on(table.scope_key, table.lifecycle, table.invocations),
-  ],
+  (t) => [primaryKey({ columns: [t.session_id, t.part_id] })],
+)
+
+export const RsiEvidenceEdgeTable = sqliteTable(
+  "rsi_evidence_edge",
+  {
+    op_id: text().notNull(),
+    src: text().notNull(),
+    rel: text().notNull(),
+    dst: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.op_id, t.src, t.rel, t.dst] })],
 )
 
 export const RsiAuditLogTable = sqliteTable(

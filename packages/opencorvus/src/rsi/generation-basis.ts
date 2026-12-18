@@ -1,6 +1,7 @@
-import { GenomeOverlayResolver } from "./overlay-resolver"
+import { EffectiveGenome } from "./effective-genome"
 import { createHash } from "node:crypto"
-import { FactoryGenomeAssets, DEFAULT_META_POLICY } from "./factory-assets"
+import { FactoryGenomeAssets } from "./factory-assets"
+import { InvariantVerifier } from "./invariant-verifier"
 import {
   computeChangedAssets,
   verifyGenomeSmokeBoot,
@@ -8,8 +9,8 @@ import {
   GenomeSmokeBootError,
 } from "./genome-repo"
 import {
-  GenomeMetaPolicySchema,
   RsiDomainError,
+  GenomeMetaPolicySchema,
   type RsiTier,
   type RsiAssetKind,
   type ScopeRef,
@@ -59,6 +60,8 @@ export interface GenerationBasis {
   modelFamily: string
   modelID: string
   apiModelID: string
+  modelProviderID: string
+  priceRevision: string
   configRevision: string
   operatorPolicyRevision: number
   candidateTreeOID: string
@@ -95,25 +98,45 @@ export function prepareCandidate(input: {
       throw new RsiDomainError("invalid_genome")
     seen.add(path)
     if (content === null) tree.delete(path)
-    else tree.set(path, content)
+    else if (path === "meta/policy.json" && proposal.origin === "manual") {
+      try {
+        const patch = JSON.parse(content)
+        const previous = JSON.parse(tree.get(path) ?? '{"schema_version":1}')
+        if (patch.schema_version !== 1 || !patch || Array.isArray(patch))
+          throw new RsiDomainError("invalid_meta_policy")
+        for (const [field, value] of Object.entries(patch)) {
+          if (!Object.hasOwn(GenomeMetaPolicySchema.shape, field)) throw new RsiDomainError("invalid_meta_policy")
+          if (value === null) delete previous[field]
+          else previous[field] = value
+        }
+        tree.set(path, JSON.stringify(previous, null, 2) + "\n")
+      } catch {
+        throw new RsiDomainError("invalid_meta_policy")
+      }
+    } else tree.set(path, content)
   }
   function effective(layer: Tree) {
     const root = scope.scope === "project" ? global : layer
     const project = scope.scope === "project" ? layer : new Map<string, string>()
-    const keys = new Set([...FactoryGenomeAssets.keys(), ...root.keys(), ...project.keys()])
-    const base = new Map<string, string>()
-    const prefix = "overrides/models/" + input.modelFamily + "/"
-    for (const key of keys) {
-      if (key.startsWith("overrides/") && !key.startsWith(prefix)) continue
-      const target = key.startsWith(prefix) ? key.slice(prefix.length) : key
-      base.set(target, GenomeOverlayResolver.resolveInTrees(target, root, project, input.modelFamily).content)
-    }
-    return base
+    return EffectiveGenome.compile(root, project, {
+      globalCommit: deployment.commitSha,
+      projectCommit: deployment.commitSha,
+      projectID: scope.projectID,
+      modelFamily: input.modelFamily,
+      factoryRevision: FactoryGenomeAssets.revision(),
+    })
   }
   try {
     const physical = computeChangedAssets(active, tree)
-    const behavior = computeChangedAssets(effective(active), effective(tree))
-    const effectiveTier = Math.max(physical.maxRequiredTier, behavior.maxRequiredTier) as RsiTier
+    const before = effective(active),
+      after = effective(tree)
+    const behavior = computeChangedAssets(before.files, after.files)
+    const review = InvariantVerifier.checkInstructions(before.files, after.files)
+    const effectiveTier = Math.max(
+      physical.maxRequiredTier,
+      behavior.maxRequiredTier,
+      InvariantVerifier.impact(behavior.changed, before.dependencies, after.dependencies),
+    ) as RsiTier
     const effectiveModules = [...new Set([...physical.changed, ...behavior.changed].map((item) => item.kind))]
     if (effectiveModules.some((kind) => !proposal.targetModules.includes(kind)))
       throw new RsiDomainError("module_scope_exceeded")
@@ -132,14 +155,13 @@ export function prepareCandidate(input: {
       version_notes: buildDefaultVersionNotes({ ...proposal, changedAssets: physical.changed }),
     }
     tree.set("genome.json", JSON.stringify(manifest, null, 2) + "\n")
-    const inherited = global.get("meta/policy.json")
     const { policy } = verifyGenomeSmokeBoot({
       scopeKey: deployment.scopeKey,
       scope: scope.scope,
       beforeTree: active,
       candidateTree: tree,
       manifest,
-      inheritedPolicy: inherited ? GenomeMetaPolicySchema.parse(JSON.parse(inherited)) : DEFAULT_META_POLICY,
+      policy: before.policy,
     })
     const count = (items: RsiChangedAssetRecord[]) =>
       new Set(items.map((item) => (item.kind === "micro_tool" ? item.key.replace(/\.(json|ts)$/, "") : item.key))).size
@@ -151,6 +173,7 @@ export function prepareCandidate(input: {
       tree,
       manifest,
       changes: {
+        review,
         logicalAssetCount,
         netBytesDelta,
         effectiveTier,

@@ -3,11 +3,15 @@ export {
   RsiGenomePointerTable,
   RsiGenomeGenerationTable,
   RsiFrictionEventTable,
-  RsiEvalCapsuleTable,
-  RsiSkillTelemetryTable,
+  RsiFamilyTable,
+  RsiCapsuleRevisionTable,
+  RsiEvaluationPlanTable,
+  RsiPlanMemberTable,
+  RsiCapsuleRunTable,
+  RsiSkillUsageEventTable,
+  RsiEvidenceEdgeTable,
   RsiAuditLogTable,
   type RsiChangedAssetRecord,
-  type RsiEvalOracleRecord,
   type RsiFrictionSeverity,
 } from "./rsi.sql"
 export * from "./events"
@@ -16,11 +20,13 @@ export * from "./factory-assets"
 export * from "./tree-cache"
 export { RsiPublicationAuthority } from "./publication-authority"
 export * from "./session-pin"
-export * from "./overlay-resolver"
+export * from "./effective-genome"
 export * from "./micro-tool-provider"
 export * from "./friction-collector"
 export * from "./skill-crystallizer"
 export * from "./evaluator"
-export * from "./trace-fs"
+export * from "./trace-projection"
 export * from "./evolution-engine"
 export * from "./gateway-daemon"
+export * from "./invariant-verifier"
+export * from "./skill-attribution"

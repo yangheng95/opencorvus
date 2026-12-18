@@ -1,3 +1,4 @@
+import { canonicalWireSha256 } from "@/util/canonical-digest"
 /**
  * Orchestrator — master agent in the Agent Team architecture.
  *
@@ -43,7 +44,7 @@
  */
 import ORCHESTRATOR_CORE from "@/prompt/core/orchestrator-core.txt"
 import z from "zod"
-import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
+import { EffectiveGenome } from "@/rsi/effective-genome"
 import { ensureSessionGenomePin } from "@/rsi/session-pin"
 import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { withObservableWorkNarrative } from "@/prompt/fragments/observable-work-narrative"
@@ -515,10 +516,12 @@ export namespace Orchestrator {
       //    A wake can span multiple model turns while dispatch_agent waits for
       //    a child, so the contract resolves DB-backed task context per turn.
       const orchestratorGenomePin = ensureSessionGenomePin({
-        sessionID: task.session_id ?? agentSession.id,
+        sessionID: agentSession.id,
         projectID: task.project_id,
         providerID: model.providerID,
         modelID: model.id,
+        apiModelID: model.api.id,
+        configRevision: canonicalWireSha256("rsi-config", schedulerConfig),
       })
       let systemContext = await GenomeTreeCache.providePin(orchestratorGenomePin, () =>
         buildSystemParts(
@@ -527,7 +530,7 @@ export namespace Orchestrator {
           schedulerCapability,
           schedulerDispatchAgents,
           schedulerProjectDirectory,
-          { providerID: model.providerID, modelID: model.id },
+          agentSession.id, { providerID: model.providerID, modelID: model.id },
         ),
       )
       const stableSystemPrefix = systemContext.parts.slice(0, 2)
@@ -1536,15 +1539,13 @@ function resolveOrchestratorInstructions(
         modelID: options?.modelID,
       })
     : undefined
-  const resolved = GenomeOverlayResolver.resolveText("prompts/core/orchestrator-core.txt", {
+  const resolved = EffectiveGenome.resolveText("prompts/core/orchestrator-core.txt", {
     sessionID: sessionID ?? undefined,
     projectID: options?.projectID,
     providerID: options?.providerID,
     modelID: options?.modelID,
     pin,
-    fallback: ORCHESTRATOR_CORE,
   })
-  if (resolved.source === "factory") return ORCHESTRATOR_INSTRUCTIONS
   return withParticipantMessageLanguage(withObservableWorkNarrative(resolved.content))
 }
 
@@ -1741,6 +1742,7 @@ async function buildSystemParts(
   schedulerCapability: PromptProfileResolver.ResolvedSchedulerCapability,
   projectedAgents: readonly PromptProfileResolver.ResolvedProjectedAgent[],
   projectDirectory: string,
+  agentSessionID:string,
   model?: { providerID: string; modelID: string },
 ): Promise<{ parts: string[]; snapshot: TaskDesc; wakeIngressDetails: string }> {
   await assertTaskRootSessionLineage(task)
@@ -1748,7 +1750,7 @@ async function buildSystemParts(
     await PromptProfileResolver.composeResolvedAgentPrompt({
       taskID: task.id,
       projectDirectory,
-      base: resolveOrchestratorInstructions(task.session_id, {
+      base: resolveOrchestratorInstructions(agentSessionID, {
         projectID: task.project_id,
         providerID: model?.providerID,
         modelID: model?.modelID,

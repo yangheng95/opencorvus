@@ -1,3 +1,4 @@
+import {freezeTree,materialize as materializeFrozen} from "./materialize"
 import { randomUUID } from "node:crypto"
 import path from "path"
 import fs from "fs/promises"
@@ -61,6 +62,10 @@ export namespace Snapshot {
     return ProjectInstanceContext.use()
   }
 
+  export const materialize=materializeFrozen
+  export async function captureRequired(sourceOccurrenceID:string){
+    return freezeTree(await trackRequired(),sourceOccurrenceID)
+  }
   export async function track() {
     const project = currentProject().project
     if (!Project.isGitRepo(project.worktree) || Flag.OPENCORVUS_CLIENT === "acp") return

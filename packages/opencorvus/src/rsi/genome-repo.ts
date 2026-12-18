@@ -10,7 +10,7 @@ import { ConfigMarkdown } from "@/config/markdown"
 import { RsiBudgetLedger } from "./budget-ledger"
 import { deployment } from "./operator-policy"
 import { RsiOperationTable, RsiActivationTable } from "./rsi.sql"
-import { DeclarativeHooks } from "@/hooks"
+import { changedHookRisk, DeclarativeHooksFileSchema } from "@/hooks/matcher"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
 import { ProjectTable } from "@/project/project.sql"
 import { Skill } from "@/skill/skill"
@@ -19,14 +19,11 @@ import { GLOBAL_TOOL_ID_SET } from "@/tool/tool-id-catalog"
 import { hostGit } from "@/util/git"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
-import { Token } from "@/util/token"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { DEFAULT_META_POLICY } from "./factory-assets"
 import { RsiGenomeGenerationTable, RsiGenomePointerTable, type RsiChangedAssetRecord } from "./rsi.sql"
 import { COMMIT_SHA_REGEX, GenomeTreeCache } from "./tree-cache"
 import {
   GenomeManifestSchema,
-  GenomeMetaPolicySchema,
   GenomeMicroToolSpecSchema,
   GenomeRepositoryCorruptError,
   RsiGenerationItemSchema,
@@ -227,25 +224,6 @@ export function totalTreeBytes(tree: ReadonlyMap<string, string>): number {
   return bytes
 }
 
-function totalTreeTokens(tree: ReadonlyMap<string, string>): number {
-  let tokens = 0
-  for (const [k, v] of tree.entries()) {
-    if (k === "genome.json") continue
-    tokens += Token.estimate(v)
-  }
-  return tokens
-}
-
-export function estimateTreeTokenDeltaPct(
-  beforeTree: ReadonlyMap<string, string>,
-  afterTree: ReadonlyMap<string, string>,
-): number {
-  const beforeTokens = totalTreeTokens(beforeTree)
-  const afterTokens = totalTreeTokens(afterTree)
-  if (beforeTokens === 0) return afterTokens === 0 ? 0 : 100
-  return Number((((afterTokens - beforeTokens) / beforeTokens) * 100).toFixed(2))
-}
-
 export function diffGenomeTrees(
   beforeTree: ReadonlyMap<string, string>,
   afterTree: ReadonlyMap<string, string>,
@@ -289,24 +267,7 @@ export function computeChangedAssets(
           } catch {}
         }
     } else if (key === "hooks/hooks.json") {
-      // Any hooks file change that adds/modifies executable shell commands or blocking hooks requires Tier 4.
-      for (const inspectRaw of [prev, next])
-        if (inspectRaw) {
-          try {
-            const parsed = DeclarativeHooks.DeclarativeHooksFileSchema.parse(JSON.parse(inspectRaw))
-            for (const entries of Object.values(parsed.hooks)) {
-              if (!entries) continue
-              for (const entry of entries) {
-                const kind = entry.type ?? (entry.url && !entry.command ? "http" : "command")
-                if (kind === "command" || entry.fail_closed === true || entry.async !== true) {
-                  hookHasExecutableCommand = true
-                }
-              }
-            }
-          } catch {
-            hookHasExecutableCommand = true
-          }
-        }
+      hookHasExecutableCommand = changedHookRisk(prev, next)
     }
 
     const classified = classifyGenomeAssetPath(key, { microToolReadonly, hookHasExecutableCommand })
@@ -372,7 +333,7 @@ export function verifyGenomeSmokeBoot(input: {
   beforeTree: ReadonlyMap<string, string>
   candidateTree: ReadonlyMap<string, string>
   manifest: GenomeManifest
-  inheritedPolicy?: GenomeMetaPolicy
+  policy: GenomeMetaPolicy
 }): { changedAssets: RsiChangedAssetRecord[]; requiredTier: RsiTier; policy: GenomeMetaPolicy } {
   const parsedManifest = GenomeManifestSchema.safeParse(input.manifest)
   if (!parsedManifest.success) {
@@ -383,27 +344,7 @@ export function verifyGenomeSmokeBoot(input: {
     })
   }
 
-  // Always validate candidate meta/policy.json schema if present, but enforce edit/byte
-  // budgets strictly against the prior active tree's policy so a candidate cannot raise
-  // its own budget limit inside the same commit (P0-10).
-  const rawCandidatePolicy = input.candidateTree.get("meta/policy.json")
-  if (rawCandidatePolicy !== undefined) {
-    try {
-      GenomeMetaPolicySchema.parse(JSON.parse(rawCandidatePolicy))
-    } catch (error) {
-      throw new GenomeSmokeBootError({
-        scopeKey: input.scopeKey,
-        code: "invalid_manifest",
-        message: `Invalid meta/policy.json: ${error instanceof Error ? error.message : String(error)}`,
-      })
-    }
-  }
-  const rawPriorPolicy = input.beforeTree.get("meta/policy.json")
-  let policy = input.inheritedPolicy ?? DEFAULT_META_POLICY
-  if (rawPriorPolicy !== undefined) {
-    policy = GenomeMetaPolicySchema.parse(JSON.parse(rawPriorPolicy))
-  }
-
+  const policy = input.policy
   let diffInfo: ReturnType<typeof computeChangedAssets>
   try {
     for (const key of input.candidateTree.keys()) {
@@ -502,8 +443,8 @@ export function verifyGenomeSmokeBoot(input: {
 
     if (key === "hooks/hooks.json") {
       try {
-        // Reuse the exact canonical DeclarativeHooks.DeclarativeHooksFileSchema!
-        DeclarativeHooks.DeclarativeHooksFileSchema.parse(JSON.parse(content))
+        // Reuse the exact canonical DeclarativeHooksFileSchema!
+        DeclarativeHooksFileSchema.parse(JSON.parse(content))
       } catch (error) {
         throw new GenomeSmokeBootError({
           scopeKey: input.scopeKey,
@@ -537,9 +478,6 @@ export function verifyGenomeSmokeBoot(input: {
           const spec = GenomeMicroToolSpecSchema.parse(JSON.parse(content))
           if (spec.id !== toolID) {
             throw new Error(`Spec id ${JSON.stringify(spec.id)} must match filename ${JSON.stringify(toolID)}`)
-          }
-          if (spec.readonly === false && input.manifest.tier < 4) {
-            throw new Error(`Writable micro-tool ${spec.id} requires Tier 4 authorization`)
           }
           // Compile JSON Schema with Ajv so malformed schemas fail Smoke Boot immediately.
           ajvValidator.compile(spec.parameters)

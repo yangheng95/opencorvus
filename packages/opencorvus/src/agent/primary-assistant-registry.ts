@@ -13,7 +13,7 @@ import { TASK_REQUEST_SCOPE_GUIDANCE } from "@/prompt/fragments/task-request-sco
 import { withParticipantMessageLanguage } from "@/prompt/fragments/participant-message-language"
 import { WORK_RUNTIME_PROMPT } from "@/work/harness"
 import { NativeAgentRegistryCache } from "@/agent/native-agent-registry-cache"
-import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
+import { EffectiveGenome } from "@/rsi/effective-genome"
 
 export type PrimaryAssistantID = Extract<AgentRoleID, "coding" | "chat" | "work" | "control" | "mission">
 
@@ -86,16 +86,16 @@ type PrimaryAssistantState = Partial<Record<PrimaryAssistantID, NativeAgentInfo>
 async function buildState(config: Config.Info): Promise<PrimaryAssistantState> {
   const permissions = nativeAgentPermissionProfiles(config)
   const codingPrompt = [
-    GenomeOverlayResolver.resolvePrompt("prompts/modes/coding.txt", PROMPT_CODING),
+    EffectiveGenome.resolvePrompt("prompts/modes/coding.txt"),
     SOFTWARE_ENGINEERING_DISCIPLINE,
   ].join("\n\n")
   const chatPrompt = [
-    GenomeOverlayResolver.resolvePrompt("prompts/modes/chat.txt", PROMPT_CHAT),
+    EffectiveGenome.resolvePrompt("prompts/modes/chat.txt"),
     SOFTWARE_ENGINEERING_DISCIPLINE,
   ].join("\n\n")
-  const workPrompt = GenomeOverlayResolver.resolvePrompt("prompts/modes/work.txt", WORK_RUNTIME_PROMPT)
+  const workPrompt = EffectiveGenome.resolvePrompt("prompts/modes/work.txt")
   const missionPrompt = withParticipantMessageLanguage(
-    [GenomeOverlayResolver.resolvePrompt("prompts/core/mission-core.txt", MISSION_CORE), TASK_REQUEST_SCOPE_GUIDANCE].join(
+    [EffectiveGenome.resolvePrompt("prompts/core/mission-core.txt"), TASK_REQUEST_SCOPE_GUIDANCE].join(
       "\n\n",
     ),
   )

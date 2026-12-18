@@ -1,0 +1,445 @@
+import { AsyncLocalStorage } from "node:async_hooks"
+import { reservedCoreToolIDs } from "@/agent/tool-pool-data"
+import { PackageDefinition } from "@/skill/definition"
+import {
+  hookIdentity,
+  isBlockingOrExecutable,
+  DeclarativeHooksFileSchema,
+  type DeclarativeHookEvent,
+  type DeclarativeHooksConfig,
+} from "@/hooks/matcher"
+import { InvariantVerifier, type ResolvedHook } from "./invariant-verifier"
+import { createHash } from "node:crypto"
+import { ConfigMarkdown } from "@/config/markdown"
+import { ProjectInstanceContext } from "@/project/instance-context"
+import { FactoryGenomeAssets } from "./factory-assets"
+import { GenomeTreeCache, type SessionGenomePin } from "./tree-cache"
+import {
+  GenomeRuntimeFault,
+  GenomeMetaPolicySchema,
+  GenomePolicyPatchSchema,
+  RsiDomainError,
+  GenomeMicroToolSpecSchema,
+  RsiAssetContentResponseSchema,
+  RsiAssetFileEntrySchema,
+  RsiAssetInventoryCountsSchema,
+  classifyGenomeAssetPath,
+  normalizeModelFamily,
+  type GenomeMetaPolicy,
+  type GenomeMicroToolSpec,
+  type RsiAssetContentResponse,
+  type RsiAssetFileEntry,
+  type RsiAssetInventoryCounts,
+  type RsiScope,
+} from "./types"
+
+export type { SessionGenomePin } from "./tree-cache"
+
+export interface ResolvedGenomeMicroTool {
+  readonly spec: GenomeMicroToolSpec
+  readonly code: string
+  readonly source: "global" | "project"
+}
+
+export interface ResolvedGenomeSkill {
+  readonly name: string
+  readonly skillMarkdown: string
+  readonly supportingFiles: Readonly<Record<string, string>>
+  readonly source: "global" | "project"
+  readonly requiredTools: string[]
+  readonly bundleKey: string
+}
+
+export namespace EffectiveGenome {
+  function currentProjectID(): string | null {
+    try {
+      const instance = ProjectInstanceContext.tryUse()
+      return instance?.project?.id ?? null
+    } catch {
+      return null
+    }
+  }
+
+  type Tree = ReadonlyMap<string, string>
+  type Source = "global" | "project" | "model_slice" | "factory"
+  type Options = {
+    pin?: SessionGenomePin
+    sessionID?: string
+    projectID?: string | null
+    modelID?: string | null
+    apiModelID?: string | null
+    providerID?: string | null
+    ignoreAmbientPin?: boolean
+  }
+  export type Compiled = ReturnType<typeof compile>
+  const ephemeral = new AsyncLocalStorage<Compiled>()
+  const pinned = new WeakMap<SessionGenomePin, Compiled>()
+  export function provide<T>(genome: Compiled, fn: () => T): T {
+    return ephemeral.run(genome, () => GenomeTreeCache.providePin(genome.identity, fn))
+  }
+  export function compile(globalTree: Tree, projectTree: Tree, pin: SessionGenomePin) {
+    const files = new Map(Object.entries(FactoryGenomeAssets.at(pin.factoryRevision)))
+    const sources = new Map<string, Source>([...files.keys()].map((key) => [key, "factory"]))
+    let policy = GenomeMetaPolicySchema.parse(JSON.parse(files.get("meta/policy.json")!))
+    const policySources = new Map<string, Source>(Object.keys(policy).map((key) => [key, "factory"]))
+    const hooks = new Map<string, ResolvedHook>()
+    const skills = new Map<string, ResolvedGenomeSkill>()
+    const merged = new Map<string, ResolvedGenomeMicroTool>()
+    function put(key: string, content: string, source: Source) {
+      files.set(key, content)
+      sources.set(key, source)
+    }
+    function layer(tree: Tree, source: "global" | "project") {
+      const localHooks = new Set<string>()
+      const slices = new Map<string, string>()
+      const bundles = new Set<string>()
+      for (const [key, content] of tree) {
+        if (key === "genome.json") continue
+        classifyGenomeAssetPath(key)
+        if (key.startsWith("overrides/")) {
+          const match = /^overrides\/models\/([a-z0-9_-]+)\/(prompts\/.+)$/.exec(key)
+          if (!match || !["openai", "claude", "gemini", "qwen", "deepseek", "general"].includes(match[1]!))
+            throw new RsiDomainError("invalid_genome")
+          if (match[1] === pin.modelFamily) slices.set(match[2]!, content)
+          continue
+        }
+        if (key === "meta/policy.json") {
+          try {
+            const patch = GenomePolicyPatchSchema.parse(JSON.parse(content))
+            for (const field of Object.keys(patch)) if (field !== "schema_version") policySources.set(field, source)
+            policy = GenomeMetaPolicySchema.parse({ ...policy, ...patch })
+            put(key, JSON.stringify(policy, null, 2) + "\n", source)
+          } catch {
+            throw new RsiDomainError("invalid_meta_policy")
+          }
+          continue
+        }
+        if (key === "hooks/hooks.json") {
+          const config = DeclarativeHooksFileSchema.parse(JSON.parse(content))
+          for (const event of Object.keys(config.hooks) as DeclarativeHookEvent[]) {
+            for (const entry of config.hooks[event]!) {
+              const id = hookIdentity(event, entry)
+              if (localHooks.has(id)) throw new RsiDomainError("duplicate_hook_identity", {}, id)
+              localHooks.add(id)
+              hooks.set(id, { event, id, entry, source })
+            }
+          }
+          put(key, JSON.stringify(hookConfig([...hooks.values()])), source)
+          continue
+        }
+        if (key.startsWith("skills/")) {
+          const dir = "skills/" + key.split("/")[1] + "/"
+          if (!tree.has(dir + "SKILL.md")) throw new RsiDomainError("invalid_genome")
+          if (!bundles.has(dir)) {
+            bundles.add(dir)
+            for (const old of files.keys())
+              if (old.startsWith(dir)) {
+                files.delete(old)
+                sources.delete(old)
+              }
+          }
+        }
+        if (key.startsWith("micro-tools/")) {
+          const base = key.replace(/\.(ts|json)$/, "")
+          if (!tree.has(base + ".ts") || !tree.has(base + ".json")) throw new RsiDomainError("invalid_genome")
+        }
+        put(key, content, source)
+      }
+      for (const [key, value] of slices) put(key, value, source === "project" ? "project" : "model_slice")
+      collectTools(tree, source)
+      collectSkills(tree, source)
+    }
+    const collectTools = (tree: ReadonlyMap<string, string>, source: "global" | "project") => {
+      for (const [key, content] of tree.entries()) {
+        const match = /^micro-tools\/([a-z][a-z0-9_]{2,63})\.json$/.exec(key)
+        if (!match) continue
+        const id = match[1]!
+        const code = tree.get(`micro-tools/${id}.ts`)
+
+        const parsed = GenomeMicroToolSpecSchema.safeParse(safeJsonParse(content))
+        if (!code || !parsed.success || parsed.data.id !== id)
+          throw new GenomeRuntimeFault(
+            source === "project" ? "project:" + pin.projectID : "global",
+            "contract",
+            key,
+            id,
+          )
+        merged.set(id, { spec: parsed.data, code, source })
+      }
+    }
+
+    const collectSkills = (tree: ReadonlyMap<string, string>, source: "global" | "project") => {
+      const grouped = new Map<string, { skillMd?: string; files: Record<string, string> }>()
+      for (const [key, content] of tree.entries()) {
+        if (!key.startsWith("skills/")) continue
+        const rest = key.slice("skills/".length)
+        const slash = rest.indexOf("/")
+        if (slash <= 0) continue
+        const name = rest.slice(0, slash)
+        const rel = rest.slice(slash + 1)
+        if (!rel) continue
+        let entry = grouped.get(name)
+        if (!entry) {
+          entry = { files: {} }
+          grouped.set(name, entry)
+        }
+        if (rel === "SKILL.md") entry.skillMd = content
+        else entry.files[rel] = content
+      }
+      for (const [name, entry] of grouped.entries()) {
+        if (!entry.skillMd) continue
+        try {
+          const md = ConfigMarkdown.parseText(entry.skillMd, `genome:${source}:${name}`)
+          const def = PackageDefinition.parse(md.data)
+          if (def.name !== name) throw new Error("Skill bundle identity mismatch")
+          const bundleKey = createHash("sha256")
+            .update(
+              JSON.stringify({
+                source,
+                name,
+                skill: entry.skillMd,
+                files: Object.entries(entry.files).sort(([a], [b]) => a.localeCompare(b)),
+              }),
+            )
+            .digest("hex")
+          skills.set(name, {
+            name,
+            requiredTools: def.required_tools,
+            skillMarkdown: entry.skillMd,
+            supportingFiles: entry.files,
+            source,
+            bundleKey,
+          })
+        } catch {
+          throw new GenomeRuntimeFault(
+            source === "project" ? "project:" + pin.projectID : "global",
+            "contract",
+            "skills/" + name + "/SKILL.md",
+            name,
+          )
+        }
+      }
+    }
+
+    layer(globalTree, "global")
+    layer(projectTree, "project")
+    const toolCatalog = new Set(reservedCoreToolIDs())
+    for (const id of merged.keys()) {
+      if (toolCatalog.has(id)) throw new RsiDomainError("invalid_genome")
+      toolCatalog.add(id)
+    }
+    const dependencies = InvariantVerifier.dependencies(toolCatalog, skills.values(), hooks.values())
+    return {
+      identity: pin,
+      globalTree,
+      projectTree,
+      files,
+      sources,
+      skills,
+      microTools: merged,
+      hooks: [...hooks.values()],
+      policy,
+      policySources,
+      toolCatalog,
+      dependencies,
+    }
+  }
+  function hookConfig(entries: ResolvedHook[]): DeclarativeHooksConfig {
+    const hooks: DeclarativeHooksConfig["hooks"] = {}
+    for (const { event, entry } of entries) (hooks[event] ??= []).push(entry)
+    return { hooks }
+  }
+  export function current(options: Options = {}): Compiled {
+    const replay = ephemeral.getStore()
+    if (replay && !options.ignoreAmbientPin) return replay
+    const ambient = options.ignoreAmbientPin ? undefined : GenomeTreeCache.currentPin()
+    const projectID = options.projectID === undefined ? currentProjectID() : options.projectID
+    let pin = options.pin
+    if (!pin && !options.sessionID && ambient && (options.projectID === undefined || ambient.projectID === projectID))
+      pin = ambient
+    if (!pin && options.sessionID) {
+      const provider = GenomeTreeCache.getSessionPinProvider()
+      if (!provider) throw new RsiDomainError("genome_corrupt")
+      pin = provider.ensureSessionPin(options)
+    }
+    if (!pin) {
+      const global = GenomeTreeCache.getPointerSync("global")?.deployment
+      const project = projectID ? GenomeTreeCache.getPointerSync("project", projectID)?.deployment : undefined
+      pin = {
+        projectID,
+        globalCommit: global?.commitSha ?? "factory",
+        projectCommit: project?.commitSha ?? "factory",
+        globalActivationID: global?.activationID,
+        projectActivationID: project?.activationID,
+        modelFamily: normalizeModelFamily(options.apiModelID ?? options.modelID, options.providerID),
+        factoryRevision: FactoryGenomeAssets.revision(),
+      }
+    }
+    if (pin.replayRunID) throw new RsiDomainError("evaluation_incomplete")
+    const cached = pinned.get(pin)
+    if (cached) return cached
+    const result = compile(
+      GenomeTreeCache.readTreeSync({ scope: "global", commitSha: pin.globalCommit }),
+      GenomeTreeCache.readTreeSync({ scope: "project", projectID: pin.projectID, commitSha: pin.projectCommit }),
+      pin,
+    )
+    pinned.set(pin, result)
+    return result
+  }
+  export function ablate(genome: Compiled, name: string, scope: RsiScope) {
+    const skill = genome.skills.get(name)
+    if (!skill || skill.source !== scope) throw new RsiDomainError("invalid_request")
+    const tree = new Map(scope === "project" ? genome.projectTree : genome.globalTree)
+    const owner = "skills/" + name
+    const removals = new Set(
+      skill.requiredTools.filter(
+        (tool) =>
+          genome.microTools.get(tool)?.source === scope &&
+          !genome.dependencies.some(
+            (edge) => edge.from.startsWith("skills/") && edge.from !== owner && edge.to === tool,
+          ),
+      ),
+    )
+    for (const path of tree.keys())
+      if (
+        path.startsWith(owner + "/") ||
+        (path.startsWith("micro-tools/") && removals.has(path.slice(12).split(".")[0]!))
+      )
+        tree.delete(path)
+    const hooks = genome.hooks.filter((h) => h.source === scope)
+    const keep = hooks.filter((h) => {
+      const targets = genome.dependencies.filter((d) => d.from === "hooks/" + h.id)
+      return !targets.length || targets.some((target) => !removals.has(target.to))
+    })
+    if (keep.length !== hooks.length) tree.set("hooks/hooks.json", JSON.stringify(hookConfig(keep)))
+    return { tree, bundleOID: skill.bundleKey }
+  }
+  export function resolveText(path: string, options?: Options) {
+    const genome = current(options)
+    const content = genome.files.get(path)
+    if (content === undefined) throw new RsiDomainError("invalid_genome", {}, path)
+    return { content, source: genome.sources.get(path)! }
+  }
+  export function resolvePrompt(path: string, options?: Options) {
+    return resolveText(path, options).content
+  }
+  export function resolveToolDescription(id: string, description: string, options?: Options) {
+    const path = FactoryGenomeAssets.toolPromptPath(id) ?? "prompts/tools/" + id + ".txt"
+    const genome = current(options)
+    return genome.sources.get(path) && genome.sources.get(path) !== "factory" ? genome.files.get(path)! : description
+  }
+  export function resolveMetaPolicy(options?: Options): GenomeMetaPolicy {
+    return current(options).policy
+  }
+  export function resolveHooksJson(options: Options & { scope: RsiScope }) {
+    const entries = current(options).hooks.filter((h) => h.source === options.scope)
+    if (entries.length) return hookConfig(entries)
+  }
+  export function resolveSkills(options?: Options) {
+    return [...current(options).skills.values()].sort((a, b) => a.name.localeCompare(b.name))
+  }
+  export function resolveMicroTools(options?: Options) {
+    return [...current(options).microTools.values()].sort((a, b) => a.spec.id.localeCompare(b.spec.id))
+  }
+  export function computeInventory(tree: ReadonlyMap<string, string>): RsiAssetInventoryCounts {
+    let prompts = 0
+    let skills = 0
+    let microTools = 0
+    let hooks = 0
+    let meta = 0
+    let totalBytes = 0
+
+    for (const [key, content] of tree.entries()) {
+      if (key === "genome.json") continue
+      totalBytes += Buffer.byteLength(content, "utf8")
+      if (key.startsWith("prompts/") || key.startsWith("overrides/models/")) prompts++
+      else if (key.startsWith("skills/") && key.endsWith("/SKILL.md")) skills++
+      else if (key.startsWith("micro-tools/") && key.endsWith(".json")) microTools++
+      else if (key === "hooks/hooks.json") hooks++
+      else if (key.startsWith("meta/")) meta++
+    }
+
+    return RsiAssetInventoryCountsSchema.parse({
+      prompts,
+      skills,
+      microTools,
+      hooks,
+      meta,
+      totalBytes,
+    })
+  }
+
+  function describe(genome: Compiled, key: string) {
+    const tool = key.startsWith("micro-tools/") ? genome.microTools.get(key.slice(12).split(".")[0]!) : undefined
+    return classifyGenomeAssetPath(key, {
+      microToolReadonly: tool?.spec.readonly,
+      hookHasExecutableCommand: genome.hooks.some((h) => isBlockingOrExecutable(h.entry)),
+    })
+  }
+  export function listEffectiveAssetFiles(options?: {
+    scope: RsiScope
+    projectID?: string | null
+  }): RsiAssetFileEntry[] {
+    const scope = options?.scope ?? "global"
+    const projectID = scope === "project" ? (options?.projectID ?? currentProjectID()) : null
+    const genome = current({ projectID, ignoreAmbientPin: true })
+    const { globalTree, projectTree } = genome
+    const scopeTree = scope === "project" ? projectTree : globalTree
+    const allPaths = genome.files.keys()
+    const entries: RsiAssetFileEntry[] = []
+    for (const key of [...allPaths].sort()) {
+      const classified = describe(genome, key)
+      const resolved = { source: genome.sources.get(key), content: genome.files.get(key)! }
+      entries.push(
+        RsiAssetFileEntrySchema.parse({
+          path: key,
+          kind: classified.kind,
+          tier: classified.tier,
+          overriddenInScope: scopeTree.has(key),
+          effectiveSource: resolved.source,
+          bytes: Buffer.byteLength(resolved.content, "utf8"),
+        }),
+      )
+    }
+    return entries
+  }
+
+  export function readAssetContent(input: {
+    scope: RsiScope
+    path: string
+    projectID?: string | null
+  }): RsiAssetContentResponse {
+    const clean = input.path.replaceAll("\\", "/").replace(/^\/+/, "")
+    const projectID = input.scope === "project" ? (input.projectID ?? currentProjectID()) : null
+    const identity = GenomeTreeCache.getPointerSync(input.scope, projectID)
+    if (!identity) throw new RsiDomainError("project_not_found")
+    const genome = current({ projectID, ignoreAmbientPin: true })
+    const { identity: pin, globalTree, projectTree } = genome
+    const classified = describe(genome, clean)
+    const resolved = resolveText(clean, { projectID, pin })
+    const scopeTree = input.scope === "project" ? projectTree : globalTree
+    const baseCommit = input.scope === "project" ? pin.projectCommit : pin.globalCommit
+    if (baseCommit !== identity.activeCommit) throw new RsiDomainError("genome_conflict")
+    return RsiAssetContentResponseSchema.parse({
+      scope: input.scope,
+      projectID,
+      deployment: identity.deployment,
+      baseCommit,
+      path: clean,
+      kind: classified.kind,
+      tier: classified.tier,
+      effectiveSource: resolved.source,
+      overriddenInScope: scopeTree.has(clean),
+      content: resolved.content,
+      factoryContent: GenomeTreeCache.factoryContent(clean),
+    })
+  }
+}
+
+function safeJsonParse(raw: string): unknown {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return undefined
+  }
+}

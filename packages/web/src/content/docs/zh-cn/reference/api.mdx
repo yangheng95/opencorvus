@@ -64,7 +64,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/rsi/asset` | Read scope-bound Genome asset content 错误: `RsiDomainError`. | `global.rsi.asset` |
 | POST | `/global/rsi/assets/edit` | RSI editAsset 请求体: `content`, `expected`, `hypothesis`, `idempotencyKey`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `global.rsi.editAsset` |
 | GET | `/global/rsi/events` | Read ordered RSI audit events 错误: `RsiDomainError`. | `global.rsi.events` |
-| POST | `/global/rsi/evolve` | RSI evolve 请求体: `expected`, `idempotencyKey`, `maxTier`, `mode`, `projectID`, `scope`, `sessionID`, `targetModules`; 错误: `RsiDomainError`. | `global.rsi.evolve` |
+| POST | `/global/rsi/evolve` | RSI evolve 请求体: `expected`, `idempotencyKey`, `maxTier`, `mode`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; 错误: `RsiDomainError`. | `global.rsi.evolve` |
 | GET | `/global/rsi/generation/diff` | Read Git diff for a Genome generation 错误: `RsiDomainError`. | `global.rsi.generationDiff` |
 | GET | `/global/rsi/generations` | List RSI Genome generations 错误: `RsiDomainError`. | `global.rsi.generations` |
 | GET | `/global/rsi/logs` | List durable RSI operation audit logs 错误: `RsiDomainError`. | `global.rsi.logs` |
@@ -325,7 +325,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/gateway/rsi/asset` | Read scope-bound Genome asset content 错误: `RsiDomainError`. | `gateway.rsi.asset` |
 | POST | `/gateway/rsi/assets/edit` | RSI editAsset 请求体: `content`, `expected`, `hypothesis`, `idempotencyKey`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `gateway.rsi.editAsset` |
 | GET | `/gateway/rsi/events` | Read ordered RSI audit events 错误: `RsiDomainError`. | `gateway.rsi.events` |
-| POST | `/gateway/rsi/evolve` | RSI evolve 请求体: `expected`, `idempotencyKey`, `maxTier`, `mode`, `projectID`, `scope`, `sessionID`, `targetModules`; 错误: `RsiDomainError`. | `gateway.rsi.evolve` |
+| POST | `/gateway/rsi/evolve` | RSI evolve 请求体: `expected`, `idempotencyKey`, `maxTier`, `mode`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; 错误: `RsiDomainError`. | `gateway.rsi.evolve` |
 | GET | `/gateway/rsi/generation/diff` | Read Git diff for a Genome generation 错误: `RsiDomainError`. | `gateway.rsi.generationDiff` |
 | GET | `/gateway/rsi/generations` | List RSI Genome generations 错误: `RsiDomainError`. | `gateway.rsi.generations` |
 | GET | `/gateway/rsi/logs` | List durable RSI operation audit logs 错误: `RsiDomainError`. | `gateway.rsi.logs` |

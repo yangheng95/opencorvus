@@ -104,7 +104,7 @@ export namespace RsiOperationStore {
         .all<{
           id: string
         }>(
-          sql`SELECT id FROM rsi_operation WHERE scope_key=${key} AND kind!='import' ORDER BY updated_ms DESC LIMIT 12`,
+          sql`SELECT id FROM rsi_operation WHERE scope_key=${key} AND kind NOT IN ('import','observe') ORDER BY updated_ms DESC LIMIT 12`,
         )
         .map((x) => view(db, row(db, x.id))),
     )
@@ -242,6 +242,13 @@ export namespace RsiOperationStore {
   export function interrupt(db: Database.TxOrDb, op: Operation, error: unknown) {
     const bill = RsiBudgetLedger.reconcile(db, op.id)
     const cancelled = op.state === "cancelling"
+    const outcome = cancelled ? "cancelled" : "infra"
+    db.run(
+      sql`UPDATE rsi_capsule_run SET state=${outcome},ended_ms=${Date.now()} WHERE plan_id IN (SELECT id FROM rsi_evaluation_plan WHERE op_id=${op.id}) AND state IN ('queued','running')`,
+    )
+    db.run(
+      sql`UPDATE rsi_evaluation_plan SET state=${outcome} WHERE op_id=${op.id} AND state IN ('sealed','running','draining')`,
+    )
     const reason =
       bill.cost > 0 && RsiBudgetLedger.overrun(db, op.scope_key)
         ? "quote_overrun"

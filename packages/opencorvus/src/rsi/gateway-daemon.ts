@@ -1,5 +1,5 @@
-import { RsiBudgetLedger } from "./budget-ledger"
-import { RsiOperationTable } from "./rsi.sql"
+import { sql as querySQL } from "@/storage/db"
+import { EvalBank } from "./eval-bank"
 import { RsiOperationStore as Store, withRsiLease, type Command, type Operation } from "./operation-store"
 import { RsiPublicationAuthority } from "./publication-authority"
 import { RsiRecovery } from "./recovery"
@@ -8,13 +8,12 @@ import { assertControlLeaseInTransaction } from "@/engine/control-lease"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Project } from "@/project/project"
-import { SessionTable } from "@/session/session.sql"
-import { Database, and, desc, eq, inArray, isNull } from "@/storage/db"
+import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
 import { RsiAuditLog } from "./audit-log"
 import { FrictionCollector } from "./friction-collector"
 import { GenomeRepository } from "./genome-repo"
-import { GenomeOverlayResolver } from "./overlay-resolver"
+import { EffectiveGenome } from "./effective-genome"
 import { SkillCrystallizer } from "./skill-crystallizer"
 import {
   RsiGenerationDiffResponseSchema,
@@ -30,7 +29,6 @@ import {
 const log = Log.create({ service: "rsi.gateway-daemon" })
 
 const SLEEP_TIME_CHECK_INTERVAL_MS = 30 * 60_000
-const ELIGIBLE_ROOT_KINDS = ["assistant", "root", "mission"] as const
 
 let daemonTimer: ReturnType<typeof setInterval> | undefined
 let unsubscribePointerEvents: (() => void) | undefined
@@ -105,7 +103,9 @@ export namespace GatewayRsiDaemon {
   let tick: Promise<{ ran: boolean; reason?: string }> | undefined
   export async function stop(): Promise<void> {
     if (shutdown) return shutdown
-    shutdown = drain().finally(() => { shutdown = undefined })
+    shutdown = drain().finally(() => {
+      shutdown = undefined
+    })
     await shutdown
   }
 
@@ -127,7 +127,7 @@ export namespace GatewayRsiDaemon {
       const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })
       if (ptr.factoryMode || !ptr.autoEvolveEnabled) return { ran: false, reason: "disabled" }
       const clusters = FrictionCollector.listFrictionClusters({ limit: 5 })
-      const policy = GenomeOverlayResolver.resolveMetaPolicy({ ignoreAmbientPin: true })
+      const policy = EffectiveGenome.resolveMetaPolicy({ ignoreAmbientPin: true })
       if (!clusters.some((c) => c.projectCount >= policy.min_cross_project_count_for_global))
         return { ran: false, reason: "no_cross_project_cluster" }
       Database.immediateTransaction((db) => assertControlLeaseInTransaction(db, fence))
@@ -187,16 +187,40 @@ export namespace GatewayRsiDaemon {
     })
 
     return RsiOverviewResponseSchema.parse({
+      plans: Database.use((db) =>
+        db
+          .all<{
+            id: string
+            operationID: string
+            state: string
+            base: number
+            candidate: number
+            total: number
+            reason: string | null
+            verifiers: string
+          }>(
+            querySQL`
+      SELECT p.id,p.op_id operationID,p.state,
+       count(*) FILTER(WHERE r.arm='base' AND r.state IN ('pass','fail')) base,
+       count(*) FILTER(WHERE r.arm='candidate' AND r.state IN ('pass','fail')) candidate,
+       count(*) FILTER(WHERE r.arm='base' AND r.attempt=1) total,
+       max(json_extract(r.evidence_ref,'$.reason')) reason,
+       json_group_array(distinct json_extract(m.context_ref,'$.verifier.kind')) FILTER(WHERE m.plan_id IS NOT NULL) verifiers
+      FROM rsi_evaluation_plan p JOIN rsi_operation o ON p.op_id=o.id LEFT JOIN rsi_plan_member m ON m.plan_id=p.id LEFT JOIN rsi_capsule_run r ON r.plan_id=p.id AND r.pair_id=m.pair_id
+      WHERE o.scope_key=${activeViewScope === "project" ? projectPtr!.scopeKey : "global"} GROUP BY p.id ORDER BY p.rowid DESC LIMIT 12`,
+          )
+          .map((p) => ({ ...p, verifiers: JSON.parse(p.verifiers) })),
+      ),
       operations: Store.recent(activeViewScope === "project" ? projectPtr!.scopeKey : "global"),
       global: globalPtr,
       project: projectPtr,
-      globalInventory: GenomeOverlayResolver.computeInventory(globalTree),
-      projectInventory: projectTree ? GenomeOverlayResolver.computeInventory(projectTree) : null,
+      globalInventory: EffectiveGenome.computeInventory(globalTree),
+      projectInventory: projectTree ? EffectiveGenome.computeInventory(projectTree) : null,
       frictionClusters: FrictionCollector.listFrictionClusters({
         projectID: activeViewScope === "project" ? projectID : null,
         limit: 15,
       }),
-      evalBank: FrictionCollector.evalBankSummary({
+      evalBank: EvalBank.summary({
         scope: activeViewScope,
         projectID: activeViewScope === "project" ? projectID : null,
       }),
@@ -207,7 +231,7 @@ export namespace GatewayRsiDaemon {
         projectID: activeViewScope === "project" ? projectID : null,
         limit: 40,
       }),
-      assets: GenomeOverlayResolver.listEffectiveAssetFiles({
+      assets: EffectiveGenome.listEffectiveAssetFiles({
         scope: activeViewScope,
         projectID: activeViewScope === "project" ? projectID : null,
       }),
@@ -265,32 +289,6 @@ export namespace GatewayRsiDaemon {
     return Store.launch(op, async (ctx) => {
       const request = op.request as Command
       const execute = async () => {
-        if (request.mode === "crystallize" && request.projectID) {
-          const sessionID =
-            request.sessionID ??
-            ctx.op.result?.sessionID ??
-            Database.use((db) =>
-              db
-                .select({ id: SessionTable.id })
-                .from(SessionTable)
-                .where(
-                  and(
-                    eq(SessionTable.project_id, request.projectID!),
-                    inArray(SessionTable.kind, [...ELIGIBLE_ROOT_KINDS]),
-                    isNull(SessionTable.parent_id),
-                  ),
-                )
-                .orderBy(desc(SessionTable.time_updated))
-                .limit(1)
-                .get(),
-            )?.id
-          if (!sessionID) throw new RsiDomainError("invalid_request")
-          Database.immediateTransaction((db) => {
-            RsiBudgetLedger.assertRunning(db, ctx)
-            ctx.op.result = { ...ctx.op.result, sessionID }
-            db.update(RsiOperationTable).set({ result: ctx.op.result }).where(eq(RsiOperationTable.id, op.id)).run()
-          })
-        }
         await RsiPublicationAuthority.execute(ctx)
       }
       const target = request.projectID ? resolveRegisteredProject({ projectID: request.projectID }) : null
@@ -323,24 +321,5 @@ export namespace GatewayRsiDaemon {
         correlationID: op.correlation_id,
       })
     return kind === "cancel" ? Store.get(String(request.operationID)) : result
-  }
-  export async function crystallizeFromSession(input: { projectID: string; sessionID: string; abort?: AbortSignal }) {
-    const ptr = await GenomeRepository.ensureInitialized({ scope: "project", projectID: input.projectID })
-    input.abort?.throwIfAborted()
-    if (!ptr.autoEvolveEnabled) return
-    return submit(
-      "evolve",
-      {
-        scope: "project",
-        projectID: input.projectID,
-        sessionID: input.sessionID,
-        automatic: true,
-        mode: "crystallize",
-        maxTier: 2,
-        expected: ptr.deployment,
-        idempotencyKey: "crystallize:" + input.sessionID,
-      },
-      true,
-    )
   }
 }

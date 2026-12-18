@@ -1,3 +1,7 @@
+import { EvalBank } from "./eval-bank"
+import { EffectiveGenome } from "./effective-genome"
+import { RsiQualificationSchema } from "./types"
+import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { assertControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { Database, eq, sql } from "@/storage/db"
 import { RsiOperationStore as Store, withRsiLease, type OperationContext, type Command } from "./operation-store"
@@ -233,17 +237,27 @@ async function modelContext(scope: ScopeRef) {
     import("@/provider/provider"),
   ])
   const config = scope.scope === "global" ? await Config.getGlobal() : await EffectiveConfig.effective()
-  const configRevision = revision(config)
-  if (!config.model) return { modelID: "", apiModelID: "", modelFamily: "general", configRevision }
+  const configRevision = canonicalWireSha256("rsi-config", config)
+  if (!config.model)
+    return {
+      modelProviderID: "",
+      priceRevision: "",
+      modelID: "",
+      apiModelID: "",
+      modelFamily: "general",
+      configRevision,
+    }
   const ref = Provider.parseModel(config.model)
   const model =
     scope.scope === "global"
       ? await Provider.getModelGlobal(ref.providerID, ref.modelID, config)
       : await Provider.getModel(ref.providerID, ref.modelID, { config })
   return {
+    modelProviderID: model.providerID,
+    priceRevision: model.cost.available ? Ledger.quote(model).priceRevision : "",
     modelID: model.id,
     apiModelID: model.api.id,
-    modelFamily: normalizeModelFamily(model.id, model.providerID),
+    modelFamily: normalizeModelFamily(model.api.id, model.providerID),
     configRevision,
   }
 }
@@ -265,7 +279,6 @@ interface Evidence {
 function decide(db: Database.TxOrDb, id: string, basis: GenerationBasis) {
   const op = Store.row(db, id)
   const evidence = op.result?.evaluation as Evidence | undefined
-  // v17 capsule diagnostics have no frozen replay plan. A review cannot elevate them.
   if (
     !evidence ||
     evidence.operationID !== id ||
@@ -274,13 +287,7 @@ function decide(db: Database.TxOrDb, id: string, basis: GenerationBasis) {
     evidence.critic !== "approved"
   )
     return false
-  return (
-    evidence.reports.length === 4 &&
-    evidence.reports.every(
-      (r) => r.total > 0 && r.total === r.plannedTotal && r.passed === r.total && !r.aborted && !r.infraErrorCount,
-    ) &&
-    op.result?.replayPlanID != null
-  )
+  return typeof op.result?.replayPlanID === "string" && RsiEvaluator.qualified(db, id, op.result.replayPlanID, basis)
 }
 function checkBasis(db: Database.TxOrDb, basis: GenerationBasis) {
   assertDeployment(db, basis.deploymentBase)
@@ -387,7 +394,96 @@ export namespace RsiPublicationAuthority {
     })
     if (req.automatic && !policy.autoEvolveEnabled) throw new RsiDomainError("operator_policy_denied")
     const model = await modelContext(scope)
-    const proposal = await proposalFor(ctx, scope, req)
+    if (op.kind === "evolve" && (req.mode === "qualify" || req.mode === "ablate")) {
+      const base = tree(scope, req.expected.commitSha)
+      const global = tree({ scope: "global", projectID: null }, globalBase.commitSha)
+      const baseTreeOID =
+        req.expected.commitSha === "factory"
+          ? GenomeTreeCache.factoryRevision()
+          : gitTreeOID(repo_path, req.expected.commitSha)
+      const projectBase = scope.scope === "project" ? req.expected : null
+      const genome = EffectiveGenome.compile(global, projectBase ? base : new Map(), {
+        projectID: scope.projectID,
+        globalCommit: globalBase.commitSha,
+        projectCommit: projectBase?.commitSha ?? "factory",
+        factoryRevision: GenomeTreeCache.factoryRevision(),
+        ...model,
+      })
+      const ablation =
+        req.mode === "ablate" ? EffectiveGenome.ablate(genome, String(req.skillName), scope.scope) : undefined
+      const candidate = ablation?.tree ?? base
+      const candidateTreeOID = ablation
+        ? gitTreeOID(
+            repo_path,
+            createGitCommitPlumbing({
+              operationID,
+              repoDir: repo_path,
+              tree: candidate,
+              parentCommits: [],
+              message: "Skill ablation",
+            }),
+          )
+        : baseTreeOID
+      const basis: GenerationBasis = {
+        scope,
+        operationID,
+        correlationID,
+        searchParent: req.expected.commitSha,
+        deploymentBase: req.expected,
+        gitParent: null,
+        globalBase,
+        projectBase,
+        factoryRevision: genome.identity.factoryRevision,
+        operatorPolicyRevision: policy.revision,
+        ...model,
+        candidateTreeOID,
+        searchChangedAssets: [],
+        effectiveChangedAssets: computeChangedAssets(base, candidate).changed,
+        effectiveTier: computeChangedAssets(base, candidate).maxRequiredTier,
+        effectiveModules: [],
+        logicalAssetCount: 0,
+        netBytesDelta: 0,
+      }
+      const experiment = ablation
+        ? { purpose: "ablation" as const, bundleOID: ablation.bundleOID }
+        : {
+            purpose: "qualification" as const,
+            revisionID: Database.immediateTransaction((db) =>
+              EvalBank.fromOccurrence(db, scopeKey, RsiQualificationSchema.parse(req.qualification)),
+            ),
+          }
+      const result = await RsiEvaluator.evaluateGeneration(
+        ctx,
+        basis,
+        { global, base, candidate, baseTreeOID },
+        experiment,
+      )
+      return publish(ctx, (db) => {
+        checkBasis(db, basis)
+        Store.finish(db, op, result.state === "passed" ? "done" : "rejected", result.reason ?? result.state, {
+          details: { ...result },
+        })
+      })
+    }
+    const resumed =
+      op.basis && op.commit_sha && op.result?.proposal
+        ? {
+            basis: op.basis as unknown as GenerationBasis,
+            sha: op.commit_sha,
+            proposal: op.result.proposal as Proposal,
+          }
+        : undefined
+    if (resumed) {
+      Database.use((db) => checkBasis(db, resumed.basis))
+      if (
+        resumed.basis.configRevision !== model.configRevision ||
+        resumed.basis.priceRevision !== model.priceRevision ||
+        resumed.basis.apiModelID !== model.apiModelID ||
+        resumed.basis.modelID !== model.modelID
+      )
+        throw new RsiDomainError("model_identity_mismatch")
+    }
+    const proposal = resumed ? resumed.proposal : await proposalFor(ctx, scope, req)
     if (!proposal)
       return publish(ctx, (db) => {
         Store.finish(db, op, "noop", "no_proposal")
@@ -400,16 +496,29 @@ export namespace RsiPublicationAuthority {
       global,
       model.modelFamily,
     )
+    if (resumed) {
+      const saved = tree(scope, resumed.sha)
+      if (
+        computeChangedAssets(saved, candidate.tree).changed.length ||
+        gitTreeOID(repo_path, resumed.sha) !== resumed.basis.candidateTreeOID
+      )
+        throw new RsiDomainError("genome_corrupt")
+      const manifest = saved.get("genome.json")!
+      candidate.tree.set("genome.json", manifest)
+      candidate.manifest = JSON.parse(manifest)
+    }
     const { manifest, changes } = candidate
     ctx.signal.throwIfAborted()
-    const sha = createGitCommitPlumbing({
-      operationID,
-      repoDir: repo_path,
-      tree: candidate.tree,
-      parentCommits: manifest.parent_commits,
-      message: manifest.title,
-    })
-    const basis: GenerationBasis = {
+    const sha =
+      resumed?.sha ??
+      createGitCommitPlumbing({
+        operationID,
+        repoDir: repo_path,
+        tree: candidate.tree,
+        parentCommits: manifest.parent_commits,
+        message: manifest.title,
+      })
+    const basis: GenerationBasis = resumed?.basis ?? {
       ...changes,
       scope,
       operationID,
@@ -426,33 +535,34 @@ export namespace RsiPublicationAuthority {
       Ledger.assertRunning(db, ctx)
       checkBasis(db, basis)
       db.update(Ops)
-        .set({ phase: "evaluating", basis: { ...basis }, commit_sha: sha, updated_ms: Date.now() })
+        .set({
+          phase: "evaluating",
+          result: { ...ctx.op.result, proposal },
+          basis: { ...basis },
+          commit_sha: sha,
+          updated_ms: Date.now(),
+        })
         .where(eq(Ops.id, operationID))
         .run()
     })
-    const reports: Evidence["reports"] = []
-    for (const buckets of [["hot"], ["anchor_holdout", "ood_holdout"]] as const) {
-      for (const [tag, t] of [
-        ["base", active],
-        ["candidate", candidate.tree],
-      ] as const) {
-        ctx.signal.throwIfAborted()
-        const { total, passed, plannedTotal, rate, infraErrorCount, aborted } = await RsiEvaluator.evaluateGeneration({
-          ...scope,
-          tree: t,
-          commitTag: operationID + tag,
-          buckets,
-          abort: ctx.signal,
-        })
-        if (infraErrorCount || aborted) throw new RsiDomainError("sandbox_unavailable")
-        reports.push({ total, passed, plannedTotal, rate, infraErrorCount, aborted })
-      }
-    }
+    const {
+      reports,
+      replayPlanID,
+      state: planState,
+      reason: planReason,
+    } = await RsiEvaluator.evaluateGeneration(ctx, basis, {
+      base: active,
+      candidate: candidate.tree,
+      global,
+      baseTreeOID:
+        req.expected.commitSha === "factory" ? basis.factoryRevision : gitTreeOID(repo_path, req.expected.commitSha),
+    })
+    ctx.signal.throwIfAborted()
     const critic =
       deterministicAntiOverfittingCheck({
         changedEntries: manifest.changed_assets.map((x) => [x.key, candidate.tree.get(x.key) ?? null]),
       }) ??
-      (reports.every((x) => x.total > 0)
+      (planState === "passed" && reports.every((x) => x.total > 0)
         ? await RsiEvolutionEngine.streamIndependentCritic({
             ...scope,
             proposal: {
@@ -462,6 +572,7 @@ export namespace RsiPublicationAuthority {
               edits: [...proposal.edits],
               evidenceRefs: [...proposal.evidenceRefs],
             },
+            aggregate: { reports, review: changes.review },
             unifiedDiff: diffGenomeTrees(active, candidate.tree),
             abort: ctx.signal,
           })
@@ -476,7 +587,11 @@ export namespace RsiPublicationAuthority {
     Database.immediateTransaction((db) => {
       Ledger.assertRunning(db, ctx)
       db.update(Ops)
-        .set({ phase: "deciding", result: { ...ctx.op.result, evaluation }, updated_ms: Date.now() })
+        .set({
+          phase: "deciding",
+          result: { ...ctx.op.result, evaluation, replayPlanID, planState },
+          updated_ms: Date.now(),
+        })
         .where(eq(Ops.id, operationID))
         .run()
     })
@@ -524,7 +639,7 @@ export namespace RsiPublicationAuthority {
         db,
         Store.row(db, operationID),
         stage ? "staged" : "rejected",
-        stage ? "approval_required" : "evaluation_incomplete",
+        stage ? "approval_required" : (planReason ?? "evaluation_incomplete"),
         {
           commit: sha,
           event: stage ? "stage" : "audit",

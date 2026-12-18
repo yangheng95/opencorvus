@@ -63,7 +63,7 @@ export namespace RsiBudgetLedger {
   }
   export function totals(
     db: Database.TxOrDb,
-    filter: { scopeKey?: string; day?: string; operationID?: string; runID?: string },
+    filter: { scopeKey?: string; day?: string; operationID?: string; runID?: string; planID?: string },
   ) {
     const row = db.get<{ cost: number; pending: number; uncertain: number; invalid: number; open: number }>(sql`
  SELECT coalesce(sum(CASE WHEN r.state='opening' THEN r.cap_micro WHEN r.state='settled' THEN u.micro ELSE 0 END),0) cost,
@@ -75,7 +75,8 @@ export namespace RsiBudgetLedger {
  WHERE (${filter.scopeKey ?? null} IS NULL OR o.scope_key=${filter.scopeKey ?? null})
  AND (${filter.day ?? null} IS NULL OR r.day=${filter.day ?? null})
  AND (${filter.operationID ?? null} IS NULL OR r.op_id=${filter.operationID ?? null})
- AND (${filter.runID ?? null} IS NULL OR json_extract(r.quote,'$.runID')=${filter.runID ?? null})`)!
+ AND (${filter.planID ?? null} IS NULL OR r.run_id IN (SELECT id FROM rsi_capsule_run WHERE plan_id=${filter.planID ?? null}))
+ AND (${filter.runID ?? null} IS NULL OR r.run_id=${filter.runID ?? null})`)!
     if (row.invalid) throw new RsiDomainError("budget_ledger_inconsistent")
     return { ...row, committed: row.cost + row.pending }
   }
@@ -108,6 +109,18 @@ export namespace RsiBudgetLedger {
       assertRunning(db, ctx)
       const { scopeKey, operationID, runID } = ctx
       const { policy, daily_micro } = pointer(db, scopeKey)
+      if (runID) {
+        const plan = db.get<{ id: string; cap_micro: number; frozen: string; deadline_ms: number }>(
+          sql`SELECT p.* FROM rsi_capsule_run r JOIN rsi_evaluation_plan p ON p.id=r.plan_id WHERE r.id=${runID} AND r.state='running' AND p.state='running' AND p.op_id=${operationID}`,
+        )
+        if (!plan || plan.deadline_ms <= at) throw new RsiDomainError("evaluation_incomplete")
+        const f = JSON.parse(plan.frozen)
+        if (quote.providerID !== f.modelProviderID || quote.modelID !== f.modelID || quote.apiModelID !== f.apiModelID)
+          throw new RsiDomainError("model_identity_mismatch")
+        if (quote.priceRevision !== f.priceRevision) throw new RsiDomainError("pricing_unavailable")
+        if (totals(db, { planID: plan.id }).committed + cap > plan.cap_micro)
+          throw new RsiDomainError("operation_cost_cap_exceeded")
+      }
       const gateway = pointer(db, "global").policy.gatewayDailyLimitMicro
       if (cap && overrun(db, scopeKey)) throw new RsiDomainError("quote_overrun")
       if (
@@ -132,7 +145,8 @@ export namespace RsiBudgetLedger {
           attempt,
           day,
           cap_micro: cap,
-          quote: { ...quote, runID },
+          run_id: runID,
+          quote: { ...quote },
           state: "held",
           created_ms: at,
           updated_ms: at,

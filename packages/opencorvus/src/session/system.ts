@@ -1,3 +1,4 @@
+import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { createHash } from "node:crypto"
 import os from "os"
 import { asSchema, jsonSchema, type Tool as AITool } from "ai"
@@ -14,11 +15,10 @@ import { Project } from "../project/project"
 import { Shell } from "@/shell/shell"
 import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
-import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
+import { EffectiveGenome } from "@/rsi/effective-genome"
 import { ensureSessionGenomePin } from "@/rsi/session-pin"
 import type { ResolvedSkillSurface } from "@/skill/surface"
 
-import PROMPT_SYSTEM from "./prompt/system.txt"
 import type { Provider } from "@/provider/provider"
 
 function platformName(): string {
@@ -248,34 +248,33 @@ export namespace SystemPrompt {
     ].join("\n")
   }
 
-  async function resolveCoreHeaderOverride(sessionID?: string): Promise<string | undefined> {
-    if (ProjectInstanceContext.tryUse()) {
-      const cfg = await EffectiveConfig.effective(sessionID ? { sessionID } : undefined)
-      return cfg.prompt?.["core_header"]
-    }
-    return (await Config.getGlobal()).prompt?.["core_header"]
+  function promptConfig(sessionID?:string){
+    return ProjectInstanceContext.tryUse()?EffectiveConfig.effective(sessionID?{sessionID}:undefined):Config.getGlobal()
   }
 
   /** Resolve the core system prompt string, respecting config.prompt.core_header override and active Harness Genome. */
   export async function instructions(): Promise<string> {
-    return (await resolveCoreHeaderOverride()) ?? GenomeOverlayResolver.resolvePrompt("prompts/system.txt", PROMPT_SYSTEM)
+    return (await promptConfig()).prompt?.["core_header"] ?? EffectiveGenome.resolvePrompt("prompts/system.txt")
   }
 
   export async function provider(model: Provider.Model, opts?: { sessionID?: string }) {
-    const override = await resolveCoreHeaderOverride(opts?.sessionID)
-    if (override) return [override]
+    const config=await promptConfig(opts?.sessionID)
+    const override=config.prompt?.["core_header"]
     const pin = opts?.sessionID
       ? ensureSessionGenomePin({
           sessionID: opts.sessionID,
           providerID: model.providerID,
-          modelID: model.api.id,
+          modelID: model.id,
+          apiModelID: model.api.id,
+          configRevision: canonicalWireSha256("rsi-config", config),
         })
       : undefined
+    if (override) return [override]
     return [
-      GenomeOverlayResolver.resolvePrompt("prompts/system.txt", PROMPT_SYSTEM, {
+      EffectiveGenome.resolvePrompt("prompts/system.txt", {
         sessionID: opts?.sessionID,
         providerID: model.providerID,
-        modelID: model.api.id,
+        modelID: model.id, apiModelID: model.api.id,
         pin,
       }),
     ]

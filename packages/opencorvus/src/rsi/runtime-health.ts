@@ -1,9 +1,10 @@
+import { appendHealth } from "./occurrence"
 import { Database, sql } from "@/storage/db"
 import { GenomeRepository } from "./genome-repo"
 import { RsiOperationStore as Store } from "./operation-store"
 import { RsiPublicationAuthority } from "./publication-authority"
 import { deployment } from "./operator-policy"
-import { GenomeOverlayResolver } from "./overlay-resolver"
+import { EffectiveGenome } from "./effective-genome"
 import { GenomeRepositoryCorruptError, GenomeRuntimeFault } from "./types"
 import type { SessionGenomePin } from "./tree-cache"
 
@@ -24,11 +25,7 @@ export namespace RsiRuntimeHealth {
     const { outcome, job } = Database.immediateTransaction((db) => {
       const expected = deployment(db, scopeKey)
       const classification = expected?.activationID === activationID ? input.class : "stale"
-      const inserted = db.get<{
-        seq: number
-        class: string
-      }>(sql`INSERT INTO rsi_runtime_health_event(activation_id,occurrence_id,scope_key,class,evidence_ref,time_ms)
- VALUES(${activationID},${occurrenceID},${scopeKey},${classification},${input.evidenceRef},${Date.now()}) ON CONFLICT DO NOTHING RETURNING seq,class`)
+      const inserted = appendHealth(db, scopeKey, activationID, occurrenceID, classification, input.evidenceRef)
       if (!inserted)
         return {
           outcome: db.get<{ seq: number; class: string }>(
@@ -45,7 +42,7 @@ export namespace RsiRuntimeHealth {
       // treats a proven loss of deployment integrity as an emergency.
       const max = input.integrityFault
         ? 1
-        : GenomeOverlayResolver.resolveMetaPolicy({
+        : EffectiveGenome.resolveMetaPolicy({
             projectID,
             ignoreAmbientPin: true,
           }).circuit_breaker_max_failures

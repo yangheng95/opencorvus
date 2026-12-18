@@ -13,10 +13,6 @@ import { redactInlinePayloads } from "@/util/inline-base64"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { DEFAULT_TEXT_FILE_LIMIT, readTextFilePage, renderTextFilePage } from "./text-file"
 import { scoreDiscoveryFields, type DiscoverySearchField } from "@/capability/fuzzy"
-import { Instance } from "@/project/instance"
-import { FrictionCollector } from "@/rsi/friction-collector"
-import { Log } from "@/util/log"
-import { Token } from "@/util/token"
 
 const DEFAULT_SKILL_SEARCH_RESULT_LIMIT = 5
 const SAMPLED_SKILL_FILE_LIMIT = 10
@@ -116,7 +112,7 @@ const SkillParameters = z.union([
 })
 
 function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSurfaceFamily; label: string }) {
-  return Tool.define(input.id, async (ctx) => {
+  return Tool.define<typeof SkillParameters, Record<string, unknown>>(input.id, async (ctx) => {
     const surface = ctx?.skillSurface
     if (!surface || surface.family !== input.family || surface.tool_id !== input.id) {
       throw new Error(`${input.label} tool initialization requires its exact turn-resolved skill surface.`)
@@ -158,20 +154,6 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
 
         const location =
           surface.family === "mission" ? await MissionSkillCatalog.materialize(skill) : await Skill.materialize(skill)
-        if (surface.family === "production" && !("file" in params)) {
-          try {
-            FrictionCollector.recordSkillInvocation({
-              skillName: skill.name,
-              projectID: Instance.current()?.project?.id ?? null,
-              tokenOverhead: Token.estimate(skill.content),
-            })
-          } catch (telemetryError) {
-            Log.Default.warn("failed recording RSI skill invocation telemetry", {
-              skillName: skill.name,
-              error: telemetryError instanceof Error ? telemetryError.message : String(telemetryError),
-            })
-          }
-        }
         const dir = filesystemSkillDirectory(location)
         if ("file" in params) {
           if (!dir) {
@@ -271,6 +253,11 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
             total: compatible.length,
             names: [skill.name],
             name: skill.name,
+            ...(skill.location.startsWith("genome:") && skill.bundle ? {
+              genomeSource: skill.location.split(":")[1],
+              genomeBundle: skill.bundle.key,
+              genomeRequirements: skill.required_tools,
+            } : {}),
             dir: dir === undefined ? "" : dir,
             agent: surface.agent,
             scope: surface.scope,

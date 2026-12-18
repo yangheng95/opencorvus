@@ -1,0 +1,91 @@
+import { expect, test } from "bun:test"
+import { prepareCandidate, type GenomeEdit } from "../../src/rsi/generation-basis"
+import { InvariantVerifier } from "../../src/rsi/invariant-verifier"
+import { EffectiveGenome } from "../../src/rsi/effective-genome"
+import { FactoryGenomeAssets } from "../../src/rsi/factory-assets"
+
+function prepare(active: Map<string, string>, edits: GenomeEdit[]) {
+  return prepareCandidate({
+    active,
+    search: active,
+    global: new Map(),
+    modelFamily: "general",
+    scope: { scope: "global", projectID: null },
+    deployment: { scopeKey: "global", activationID: "g", commitSha: "factory", revision: 1 },
+    proposal: {
+      kind: "propose",
+      origin: "manual",
+      edits,
+      searchParent: "factory",
+      evidenceRefs: [],
+      maxTier: 4,
+      targetModules: ["micro_tool", "skill", "hook"],
+      title: "Test",
+      hypothesis: "Tool contract",
+    },
+  })
+}
+const tool = (readonly: boolean) => JSON.stringify({ id: "inspect_doc", description: "Inspect document", readonly })
+const initial = new Map([
+  ["micro-tools/inspect_doc.json", tool(false)],
+  ["micro-tools/inspect_doc.ts", "return args"],
+])
+const skill = {
+  path: "skills/audit/SKILL.md",
+  content: "---\nname: audit\ndescription: Audit\nrequired_tools: [inspect_doc]\n---\nInspect",
+}
+test("a candidate skill resolves a newly declared micro-tool", () => {
+  const result = prepare(new Map(), [...Array.from(initial, ([path, content]) => ({ path, content })), skill])
+  const g = EffectiveGenome.compile(result.tree, new Map(), {
+    projectID: null,
+    globalCommit: "factory",
+    projectCommit: "factory",
+    modelFamily: "general",
+    factoryRevision: FactoryGenomeAssets.revision(),
+  })
+  expect(g.dependencies).toContainEqual({ from: "skills/audit", to: "inspect_doc", tier: 1 })
+})
+test("risk includes the removed capability and excludes untouched tools", () => {
+  expect(prepare(initial, [{ path: "micro-tools/inspect_doc.json", content: tool(true) }]).changes.effectiveTier).toBe(
+    4,
+  )
+  expect(
+    prepare(initial, [{ ...skill, content: skill.content.replace("inspect_doc", "read") }]).changes.effectiveTier,
+  ).toBe(1)
+})
+for (const [matcher, count, code] of [
+  ["inspect_doc", 1, "hook_target_unresolved"],
+  ["missing_*", 1, "hook_matcher_empty"],
+  ["read", 2, "duplicate_hook_identity"],
+] as const) {
+  test(code, () => {
+    const content = JSON.stringify({
+      hooks: { PreToolUse: Array(count).fill({ matcher, name: "audit", command: "check" }) },
+    })
+    const before = new Map(initial).set("hooks/hooks.json", content)
+    let error
+    try {
+      prepare(
+        before,
+        Array.from(initial.keys(), (path) => ({ path, content: null })),
+      )
+    } catch (e) {
+      error = e
+    }
+    expect(error).toMatchObject({ status: 422, code })
+  })
+}
+test("long duplicated instructions and oversized final prefixes report typed errors", () => {
+  const block = "Check the result. ".repeat(200)
+  let code
+  try {
+    InvariantVerifier.checkInstructions(new Map(), new Map([["prompts/system.txt", block + "\n\n" + block]]))
+  } catch (e) {
+    code = (e as Error & { code: string }).code
+  }
+  expect(code).toBe("duplicate_instruction_block")
+  const sample = { systemTokens: 950, toolSchemaTokens: 50, totalPrefixTokens: 1000, usableContextTokens: 8000 }
+  expect(() => InvariantVerifier.prefix([sample], [{ ...sample, totalPrefixTokens: 1031 }], 1)).toThrow(
+    "prefix_budget_exceeded",
+  )
+})

@@ -1,3 +1,7 @@
+import fs from "node:fs"
+import path from "node:path"
+import { Global } from "@/global"
+import { RsiDomainError } from "./types"
 import { createHash } from "node:crypto"
 import PROMPT_SYSTEM from "@/session/prompt/system.txt"
 import PROMPT_CODING from "@/agent/prompt/coding.txt"
@@ -43,7 +47,7 @@ import { GenomeMetaPolicySchema, type GenomeMetaPolicy } from "./types"
 
 export const DEFAULT_META_PROPOSER_PROMPT = `# Meta-Engineer: Regularized Multi-Module Harness Genome Proposer
 
-You are the OpenCorvus RSI (Recursive Self-Improvement) Meta-Engineer. You inspect raw execution traces, friction clusters, skill telemetry, and prior generation diffs inside \`.rsi-view/\` and author surgical, generalizable Harness Genome improvements.
+You are the OpenCorvus RSI (Recursive Self-Improvement) Meta-Engineer. You inspect authorized development evidence and linked Skill outcomes and author surgical, generalizable Harness Genome improvements.
 
 ## Engineering Rules
 1. Diagnose root causes directly from raw tool errors, retry loops, and user corrections — never guess from high-level labels alone.
@@ -79,6 +83,14 @@ Reject any candidate that:
 
 export const DEFAULT_META_POLICY: GenomeMetaPolicy = GenomeMetaPolicySchema.parse({
   schema_version: 1,
+  max_changed_assets_per_cycle: 8,
+  max_net_byte_growth: 32_768,
+  prune_every_n_cycles: 3,
+  min_cross_project_count_for_global: 2,
+  skill_promotion_min_invocations: 3,
+  skill_promotion_min_win_rate: 0.75,
+  skill_prune_unused_days: 21,
+  circuit_breaker_max_failures: 3,
 })
 
 const FACTORY_ASSETS: Readonly<Record<string, string>> = Object.freeze({
@@ -128,18 +140,53 @@ const FACTORY_ASSETS: Readonly<Record<string, string>> = Object.freeze({
   "meta/policy.json": `${JSON.stringify(DEFAULT_META_POLICY, null, 2)}\n`,
 })
 
-const FACTORY_REVISION: string = (() => {
+function packageRevision(assets: Readonly<Record<string, string>>) {
   const hash = createHash("sha256")
-  for (const key of Object.keys(FACTORY_ASSETS).sort()) {
+  for (const key of Object.keys(assets).sort()) {
     hash.update(key)
     hash.update("\0")
-    hash.update(FACTORY_ASSETS[key]!)
+    hash.update(assets[key]!)
     hash.update("\0")
   }
   return hash.digest("hex").slice(0, 16)
-})()
+}
+const FACTORY_REVISION = packageRevision(FACTORY_ASSETS)
 
 export namespace FactoryGenomeAssets {
+  const archived = new Set<string>()
+  export function retain() {
+    const directory = path.join(Global.Path.data, "genome", "factory")
+    const file = path.join(directory, FACTORY_REVISION + ".json")
+    if (archived.has(file)) return
+    fs.mkdirSync(directory, { recursive: true })
+    const temp = file + "." + crypto.randomUUID()
+    try {
+      fs.writeFileSync(temp, JSON.stringify(FACTORY_ASSETS), { flag: "wx" })
+      try {
+        fs.linkSync(temp, file)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+        if (packageRevision(JSON.parse(fs.readFileSync(file, "utf8"))) !== FACTORY_REVISION)
+          throw new RsiDomainError("factory_revision_unavailable")
+      }
+      archived.add(file)
+    } finally {
+      fs.rmSync(temp, { force: true })
+    }
+  }
+  export function at(revision: string): Readonly<Record<string, string>> {
+    if (revision === FACTORY_REVISION) return FACTORY_ASSETS
+    if (!/^[0-9a-f]{16}$/.test(revision)) throw new RsiDomainError("factory_revision_unavailable")
+    try {
+      const assets = JSON.parse(
+        fs.readFileSync(path.join(Global.Path.data, "genome", "factory", revision + ".json"), "utf8"),
+      )
+      if (packageRevision(assets) === revision) return Object.freeze(assets)
+    } catch {
+      throw new RsiDomainError("factory_revision_unavailable")
+    }
+    throw new RsiDomainError("factory_revision_unavailable")
+  }
   export function revision(): string {
     return FACTORY_REVISION
   }

@@ -1,0 +1,113 @@
+import { Database, sql } from "@/storage/db"
+import type { Message } from "@/session/message"
+import { RsiSkillUsageEventTable } from "./rsi.sql"
+import type { ResolvedGenomeSkill } from "./effective-genome"
+import type { Outcome } from "./friction-collector"
+
+export namespace SkillAttribution {
+  export function record(db: Database.TxOrDb, tool: Message.ToolPart) {
+    if (tool.state.status !== "completed" || !["skill", "mission_skill"].includes(tool.tool)) return
+    const { genomeBundle, name, file } = tool.state.metadata
+    if (typeof name !== "string" || file !== undefined || typeof genomeBundle !== "string") return
+    const row = db.get<{ seq: number; parent: string; pin: string; project_id: string }>(sql`
+   SELECT e.seq,json_extract(m.data,'$.parentID') parent,s.project_id,p.payload pin
+   FROM session_event e JOIN message m ON m.id=${tool.messageID} AND m.session_id=e.session_id
+   JOIN session s ON s.id=e.session_id JOIN session_event p ON p.session_id=e.session_id AND p.kind='session_control'
+    AND json_extract(p.payload,'$.control_kind')='genome_pin'
+   WHERE e.kind='tool_result' AND e.ref_id=${tool.id} AND e.session_id=${tool.sessionID}
+   ORDER BY p.seq DESC LIMIT 1`)
+    if (!row) return
+    const pin = JSON.parse(row.pin)
+    if (pin.replay_run_id) return
+    const source = tool.state.metadata.genomeSource
+    if (source !== "project" && source !== "global") return
+    const activation = source === "global" ? pin.global_activation_id : pin.project_activation_id
+    if (!activation || !row.parent) return
+    db.insert(RsiSkillUsageEventTable)
+      .values({
+        session_id: tool.sessionID,
+        part_id: tool.id,
+        occurrence_id: JSON.stringify([tool.sessionID, row.parent]),
+        scope_key: source === "global" ? "global" : "project:" + row.project_id,
+        activation_id: activation,
+        bundle_oid: genomeBundle,
+        skill_name: name,
+        outcome_seq: row.seq,
+        evidence_ref: JSON.stringify({
+          message: tool.messageID,
+          part: tool.id,
+          required: tool.state.metadata.genomeRequirements,
+        }),
+      })
+      .onConflictDoNothing()
+      .run()
+  }
+  export function associate(db: Database.TxOrDb, sessionID: string, occurrenceID: string, rows: Outcome[]) {
+    const links: { bundle: string; load: string; use: string; verification: string; accepted: boolean }[] = []
+    for (const row of rows) {
+      if (row.tool !== "skill" && row.tool !== "mission_skill") continue
+      const load = db.get<{ bundle_oid: string; evidence_ref: string }>(
+        sql`SELECT bundle_oid,evidence_ref FROM rsi_skill_usage_event WHERE session_id=${sessionID} AND part_id=${row.part}`,
+      )
+      if (!load) continue
+      db.run(
+        sql`UPDATE rsi_skill_usage_event SET occurrence_id=${occurrenceID} WHERE session_id=${sessionID} AND part_id=${row.part}`,
+      )
+      const tools: string[] = JSON.parse(load.evidence_ref).required ?? []
+      for (const use of rows.filter((x) => x.seq > row.seq && tools.includes(x.tool))) {
+        use.bundle = load.bundle_oid
+        const check = rows.find((x) => x.seq >= use.seq && x.verification)
+        if (check)
+          links.push({
+            bundle: load.bundle_oid,
+            load: row.part,
+            use: use.part,
+            verification: check.part,
+            accepted: check.verification === "accepted",
+          })
+      }
+    }
+    return links
+  }
+  export function paired(samples: readonly { pair: string; withSkill: boolean; withoutSkill: boolean }[]) {
+    return {
+      samples: samples.map((x) => x.pair),
+      delta: samples.length
+        ? samples.reduce((sum, x) => sum + Number(x.withSkill) - Number(x.withoutSkill), 0) / samples.length
+        : null,
+    }
+  }
+  export function metrics(db: Database.TxOrDb, scope: string, skill: ResolvedGenomeSkill) {
+    const oid = skill.bundleKey
+    const loads = db.get<{ n: number; last: number | null }>(
+      sql`SELECT count(*) n,max(e.time_created) last FROM rsi_skill_usage_event u JOIN session_event e ON e.session_id=u.session_id AND e.seq=u.outcome_seq WHERE u.scope_key=${scope} AND u.bundle_oid=${oid}`,
+    )!
+    const links = db.get<{
+      n: number
+      wins: number
+    }>(sql`SELECT count(distinct o.id) n,count(distinct CASE WHEN json_extract(j.value,'$.accepted') THEN o.id END) wins
+   FROM rsi_operation o,json_each(o.result,'$.links') j JOIN rsi_skill_usage_event u ON u.occurrence_id=o.idem AND u.part_id=json_extract(j.value,'$.load') AND u.scope_key=${scope} WHERE o.kind='observe' AND json_extract(j.value,'$.bundle')=${oid}`)!
+    const samples = db.all<{
+      pair: string
+      a: string
+      b: string
+    }>(sql`SELECT a.id pair,a.state a,b.state b FROM rsi_evaluation_plan p
+   JOIN rsi_capsule_run a ON a.plan_id=p.id JOIN rsi_capsule_run b ON b.plan_id=a.plan_id AND b.pair_id=a.pair_id AND b.rep=a.rep
+   JOIN rsi_operation op ON p.op_id=op.id WHERE op.scope_key=${scope} AND p.purpose='ablation' AND p.state IN ('passed','regressed') AND json_extract(p.frozen,'$.bundleOID')=${oid}
+   AND a.arm='base' AND b.arm='candidate' AND a.state IN ('pass','fail') AND b.state IN ('pass','fail')`)
+    const causal = paired(
+      samples.map((x) => ({ pair: x.pair, withSkill: x.a === "pass", withoutSkill: x.b === "pass" })),
+    )
+    return {
+      bundleOID: oid,
+      invocations: loads.n,
+      lastUsedAt: loads.last,
+      associations: links.n,
+      helpedCount: links.wins,
+      failedCount: links.n - links.wins,
+      winRate: links.n ? links.wins / links.n : null,
+      contribution: causal.delta,
+      pairedSamples: causal.samples.length,
+    }
+  }
+}

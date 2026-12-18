@@ -1,3 +1,4 @@
+import { settleOccurrence } from "@/rsi/occurrence"
 import { createHash, randomUUID } from "node:crypto"
 import z from "zod"
 import { ProtocolStore } from "@/protocol/store"
@@ -1136,6 +1137,10 @@ async function settleMissionClosing(
         source: closing.source,
         requestID: closing.requestID,
         provenance: ownedClosing.provenance,
+      })
+      settleOccurrence(db, {
+        kind: "mission", projectID, sessionID: closing.sessionID,
+        missionID: closing.missionID, closureOperationID: closing.operationID,
       })
       commitMissionRetentionGateInTransaction(db, { closure: current, settledAt })
       // The closure fact is terminal, so this owner is finished. Contenders

@@ -6495,10 +6495,46 @@ export class Rsi extends HeyApiClient {
       expected: RsiDeploymentRef
       idempotencyKey: string
       maxTier?: 1 | 2 | 3 | 4
-      mode?: "crystallize" | "evolve" | "prune"
+      mode?: "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+      occurrenceID?: string
       projectID: string | null
+      qualification?: {
+        authorized: true
+        bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+        familyID: string
+        sourceOccurrenceIDs: Array<string>
+        verifier:
+          | {
+              checkerID: "artifact-content"
+              checkerRevision: "1"
+              expectedArtifactRefs: Array<string>
+              failureRef: string
+              kind: "workspace"
+              successRef: string
+            }
+          | {
+              cases: Array<{
+                category: "normal" | "boundary" | "domain_error" | "holdout"
+                expectedEffects: Array<string>
+                expectedOutput: unknown
+                input: {
+                  [key: string]: unknown
+                }
+              }>
+              kind: "micro_tool"
+              toolID: string
+            }
+          | {
+              dimensions: Array<string>
+              kind: "multi_turn_rubric"
+              minScore: number
+              requiredEvidence: Array<string>
+              rubricID: string
+            }
+      }
       scope: "global" | "project"
       sessionID?: string
+      skillName?: string
       targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
     },
     options?: Options<never, ThrowOnError>,
@@ -6512,9 +6548,12 @@ export class Rsi extends HeyApiClient {
             { in: "body", key: "idempotencyKey" },
             { in: "body", key: "maxTier" },
             { in: "body", key: "mode" },
+            { in: "body", key: "occurrenceID" },
             { in: "body", key: "projectID" },
+            { in: "body", key: "qualification" },
             { in: "body", key: "scope" },
             { in: "body", key: "sessionID" },
+            { in: "body", key: "skillName" },
             { in: "body", key: "targetModules" },
           ],
         },
@@ -8327,10 +8366,46 @@ export class Rsi2 extends HeyApiClient {
       expected: RsiDeploymentRef
       idempotencyKey: string
       maxTier?: 1 | 2 | 3 | 4
-      mode?: "crystallize" | "evolve" | "prune"
+      mode?: "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+      occurrenceID?: string
       projectID: string | null
+      qualification?: {
+        authorized: true
+        bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+        familyID: string
+        sourceOccurrenceIDs: Array<string>
+        verifier:
+          | {
+              checkerID: "artifact-content"
+              checkerRevision: "1"
+              expectedArtifactRefs: Array<string>
+              failureRef: string
+              kind: "workspace"
+              successRef: string
+            }
+          | {
+              cases: Array<{
+                category: "normal" | "boundary" | "domain_error" | "holdout"
+                expectedEffects: Array<string>
+                expectedOutput: unknown
+                input: {
+                  [key: string]: unknown
+                }
+              }>
+              kind: "micro_tool"
+              toolID: string
+            }
+          | {
+              dimensions: Array<string>
+              kind: "multi_turn_rubric"
+              minScore: number
+              requiredEvidence: Array<string>
+              rubricID: string
+            }
+      }
       scope: "global" | "project"
       sessionID?: string
+      skillName?: string
       targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
     },
     options?: Options<never, ThrowOnError>,
@@ -8344,9 +8419,12 @@ export class Rsi2 extends HeyApiClient {
             { in: "body", key: "idempotencyKey" },
             { in: "body", key: "maxTier" },
             { in: "body", key: "mode" },
+            { in: "body", key: "occurrenceID" },
             { in: "body", key: "projectID" },
+            { in: "body", key: "qualification" },
             { in: "body", key: "scope" },
             { in: "body", key: "sessionID" },
+            { in: "body", key: "skillName" },
             { in: "body", key: "targetModules" },
           ],
         },
