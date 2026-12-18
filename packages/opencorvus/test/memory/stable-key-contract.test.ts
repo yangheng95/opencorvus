@@ -2,11 +2,40 @@ import { afterEach, expect, test } from "bun:test"
 import { Memory } from "../../src/memory"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import { Database } from "../../src/storage/db"
 import { MemoryTool } from "../../src/tool/memory"
 import { Tool } from "../../src/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test("retries preserve keyed identities across truncation, compatibility letters and reopen", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectId = Instance.project.id
+    const cases = [
+      ["a".repeat(119) + "-next", "a".repeat(119)],
+      ["b".repeat(119) + "𠀀", "b".repeat(119)],
+      ["ℂ-Report", "c-report"],
+      ["d".repeat(118) + "𠀀next", "d".repeat(118) + "𠀀"],
+    ] as const
+    const write = (key: string, content: string) => Memory.writeFile({
+      projectId, key, source: "user", title: "Ledger", content,
+    })
+    const first = cases.map(([raw]) => write(raw, "draft receipt"))
+    await Database.awaitEffectIdle(30_000)
+    Database.close()
+    const retries = cases.map(([raw]) => write(raw, "second receipt"))
+    const final = cases.map(([, key]) => write(key, "signedreceipt"))
+    const identities = first.map(({ id, timeCreated }, i) => ({ id, timeCreated, key: cases[i]![1] }))
+    expect(first).toMatchObject(identities)
+    expect(retries).toMatchObject(identities)
+    expect(final).toMatchObject(identities)
+    expect(Memory.listFiles({ projectId })).toHaveLength(cases.length)
+    expect(Memory.search({ projectId, query: "signedreceipt" }).map(hit => hit.fileId).sort())
+      .toEqual(first.map(file => file.id).sort())
+  } })
+}, 60_000)
 
 function captureResult(fn: () => unknown): unknown {
   try {

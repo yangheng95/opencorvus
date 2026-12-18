@@ -126,13 +126,14 @@ export namespace Memory {
   }
 
   function normalizeKey(raw: string) {
-    const key = raw
+    const normalized = raw
       .trim()
       .toLowerCase()
       .normalize("NFKD")
       .replace(/[^\p{L}\p{N}]+/gu, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 120)
+      .replace(/^-/, "")
+    // Clipping can expose a separator and compatibility letters can expand to capitals.
+    const key = sliceUtf16(normalized, 0, 120).replace(/-$/, "").toLowerCase()
     if (!key) {
       throw new InvalidKeyError({
         message: "Memory key must contain at least one Unicode letter or number",
@@ -184,24 +185,6 @@ export namespace Memory {
     if (tokens.length > 1) variants.push(tokens.slice(0, 2).join(" "))
     if (tokens.length > 4) variants.push(tokens.slice(0, 6).join(" "))
     return [...new Set(variants.filter(Boolean))]
-  }
-
-  function findByKey(input: { projectId: string; kind: Kind; key: string }) {
-    const row = Database.use((db) =>
-      db
-        .select()
-        .from(MemoryFileTable)
-        .where(
-          and(
-            eq(MemoryFileTable.project_id, input.projectId),
-            eq(MemoryFileTable.kind, input.kind),
-            eq(MemoryFileTable.key, input.key),
-          ),
-        )
-        .get(),
-    )
-    if (!row) return null
-    return fromFile(row)
   }
 
   function parseSections(markdown: string) {
@@ -283,7 +266,7 @@ export namespace Memory {
     return items.slice(0, 8)
   }
 
-  export function createFile(input: {
+  type FileInput = {
     title: string
     source: Source
     projectId: string
@@ -291,77 +274,31 @@ export namespace Memory {
     key?: string
     importance?: number
     confidence?: number
-  }) {
-    const kind = input.kind ?? "note"
-    if (isHostOwnedMemoryKind(kind)) throw new Error(`${kind} memory is host-owned`)
-    const key = input.key === undefined ? undefined : normalizeKey(input.key)
-    const id = Identifier.ascending("memory")
-    const now = Date.now()
-    Database.use((db) =>
-      db
-        .insert(MemoryFileTable)
-        .values({
-          id,
-          project_id: input.projectId,
-          title: input.title,
-          source: input.source,
-          kind,
-          key: key ?? null,
-          importance: MemorySearch.clampScore(input.importance, DEFAULT_IMPORTANCE[kind]),
-          confidence: MemorySearch.clampScore(input.confidence, DEFAULT_CONFIDENCE[kind]),
-        })
-        .run(),
-    )
-    log.info("created memory file", {
-      id,
-      title: input.title,
-      source: input.source,
-      kind,
-      key,
-    })
-    return {
-      id,
-      projectId: input.projectId,
-      scope: "project",
-      title: input.title,
-      source: input.source,
-      kind,
-      key,
-      importance: MemorySearch.clampScore(input.importance, DEFAULT_IMPORTANCE[kind]),
-      confidence: MemorySearch.clampScore(input.confidence, DEFAULT_CONFIDENCE[kind]),
-      timeCreated: now,
-      timeUpdated: now,
-    } satisfies MemoryFile
   }
 
-  function updateFile(input: {
-    fileId: string
-    projectId: string
-    title: string
-    source: Source
-    kind: Kind
-    key?: string
-    importance?: number
-    confidence?: number
-  }) {
-    if (isHostOwnedMemoryKind(input.kind)) throw new Error(`${input.kind} memory is host-owned`)
-    const now = Date.now()
-    Database.use((db) =>
-      db
-        .update(MemoryFileTable)
-        .set({
-          title: input.title,
-          source: input.source,
-          kind: input.kind,
-          key: input.key === undefined ? null : normalizeKey(input.key),
-          importance: MemorySearch.clampScore(input.importance, DEFAULT_IMPORTANCE[input.kind]),
-          confidence: MemorySearch.clampScore(input.confidence, DEFAULT_CONFIDENCE[input.kind]),
-          time_updated: now,
-        })
-        .where(and(eq(MemoryFileTable.id, input.fileId), eq(MemoryFileTable.project_id, input.projectId)))
-        .run(),
-    )
-    return getFileInProject({ fileId: input.fileId, projectId: input.projectId })
+  function fileMetadata(input: FileInput) {
+    const kind = input.kind ?? "note"
+    if (isHostOwnedMemoryKind(kind)) throw new Error(`${kind} memory is host-owned`)
+    return {
+      title: input.title,
+      source: input.source,
+      kind,
+      key: input.key === undefined ? null : normalizeKey(input.key),
+      importance: MemorySearch.clampScore(input.importance, DEFAULT_IMPORTANCE[kind]),
+      confidence: MemorySearch.clampScore(input.confidence, DEFAULT_CONFIDENCE[kind]),
+    }
+  }
+
+  function insertFile(db: Database.TxOrDb, projectId: string, metadata: ReturnType<typeof fileMetadata>) {
+    const id = Identifier.ascending("memory")
+    const row = db.insert(MemoryFileTable).values({ id, project_id: projectId, ...metadata }).returning().get()
+    log.info("created memory file", { id, title: row.title, source: row.source, kind: row.kind, key: row.key })
+    return row
+  }
+
+  export function createFile(input: FileInput) {
+    const metadata = fileMetadata(input)
+    return Database.use(db => fromFile(insertFile(db, input.projectId, metadata)))
   }
 
   export function writeChunks(fileId: string, projectId: string, markdown: string) {
@@ -419,52 +356,26 @@ export namespace Memory {
     return chunks
   }
 
-  export function writeFile(input: {
-    title: string
-    content: string
-    source: Source
-    projectId: string
-    kind?: Kind
-    key?: string
-    importance?: number
-    confidence?: number
-  }) {
-    return Database.immediateTransaction(() => {
-      const kind = input.kind ?? "note"
-      if (isHostOwnedMemoryKind(kind)) throw new Error(`${kind} memory is host-owned`)
-      const key = input.key === undefined ? undefined : normalizeKey(input.key)
-      const existing = key
-        ? findByKey({
-            projectId: input.projectId,
-            kind,
-            key,
-          })
-        : null
-      const file =
-        existing ??
-        createFile({
-          title: input.title,
-          source: input.source,
-          projectId: input.projectId,
-          kind,
-          key,
-          importance: input.importance,
-          confidence: input.confidence,
-        })
+  export function writeFile(input: FileInput & { content: string }) {
+    const metadata = fileMetadata(input)
+    const { projectId } = input
+    return Database.immediateTransaction((db) => {
+      const existing = metadata.key === null ? undefined : db.select({ id: MemoryFileTable.id })
+        .from(MemoryFileTable)
+        .where(and(
+          eq(MemoryFileTable.project_id, projectId),
+          eq(MemoryFileTable.kind, metadata.kind),
+          eq(MemoryFileTable.key, metadata.key),
+        ))
+        .get()
+      const file = existing ?? insertFile(db, projectId, metadata)
       if (existing) {
-        updateFile({
-          fileId: existing.id,
-          projectId: input.projectId,
-          title: input.title,
-          source: input.source,
-          kind,
-          key,
-          importance: input.importance,
-          confidence: input.confidence,
-        })
+        db.update(MemoryFileTable).set(metadata)
+          .where(and(eq(MemoryFileTable.id, existing.id), eq(MemoryFileTable.project_id, projectId)))
+          .run()
       }
-      writeChunks(file.id, input.projectId, input.content)
-      return getFileInProject({ fileId: file.id, projectId: input.projectId })!
+      writeChunks(file.id, projectId, input.content)
+      return getFileInProject({ fileId: file.id, projectId })!
     })
   }
 
