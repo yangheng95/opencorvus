@@ -267,7 +267,7 @@ async function encodeImageParts(
   for (const region of regions.length ? regions : [undefined]) {
     owner?.throwIfAborted()
     const resized = await resizeForModelInputLimits({
-      bytes, ...limits, region,
+      bytes, ...limits, region, encode: normalized.encode,
       dimensions: region ? { format: dimensions.format, width: region.width, height: region.height } : dimensions,
     })
     owner?.throwIfAborted()
@@ -368,10 +368,21 @@ function losslessWebpFrame(bytes: Buffer): boolean {
   return false
 }
 
-function encodeModelView(view: ReturnType<typeof sharp>, format: ImageDimensions["format"], source: Buffer) {
-  return format === "webp" && losslessWebpFrame(source)
-    ? view.webp({ lossless: true, effort: 0 })
-    : view.toFormat(format)
+type ModelViewEncoder = (view: ReturnType<typeof sharp>) => ReturnType<typeof sharp>
+
+// Select once from the original. A crop, rotation or intermediate resize
+// must not discard color detail before the final panel is encoded.
+function modelViewEncoder(
+  format: ImageDimensions["format"],
+  source: Buffer,
+  metadata: { channels: number; chromaSubsampling?: string },
+): ModelViewEncoder {
+  const sampling = metadata.chromaSubsampling
+  if (format === "jpeg" && metadata.channels > 1 && (sampling === "4:4:4" || sampling === "4:4:4:4")) {
+    return view => view.jpeg({ chromaSubsampling: "4:4:4" })
+  }
+  if (format === "webp" && losslessWebpFrame(source)) return view => view.webp({ lossless: true, effort: 0 })
+  return view => view.toFormat(format)
 }
 
 async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, owner?: AbortSignal) {
@@ -381,11 +392,12 @@ async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, 
   const original = metadata.format
   const supported = original === "jpeg" || original === "png" || original === "webp"
   const format: ImageDimensions["format"] = supported ? original : "png"
+  const encode = modelViewEncoder(format, input.bytes, metadata)
   const mime = `image/${format}`
   const orient = metadata.orientation !== undefined && metadata.orientation > 1 && metadata.orientation <= 8
   const { width, height } = metadata.autoOrient
   const canTrim = !preserveFrame && width >= 3 && height >= 3
-  const unchanged = { mime, bytes: input.bytes, dimensions: { format, width, height }, converted: false, crop: undefined }
+  const unchanged = { mime, encode, bytes: input.bytes, dimensions: { format, width, height }, converted: false, crop: undefined }
   let checkOpacity = metadata.hasAlpha
   // Fully decode before reuse. Bound the temporary RGB(A) buffer by the
   // single-image budget and compare only in the original colour space.
@@ -403,7 +415,7 @@ async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, 
   }
   const upright = orient ? pipeline.clone().autoOrient() : pipeline
   const view = canTrim ? upright.clone().trim({ background: "white", threshold: 0, lineArt: true }) : upright
-  const { data, info } = await encodeModelView(view, format, input.bytes).toBuffer({ resolveWithObject: true })
+  const { data, info } = await encode(view).toBuffer({ resolveWithObject: true })
   owner?.throwIfAborted()
   const cropped = info.width !== width || info.height !== height
   let crop: ModelImageBlankMarginCrop | undefined
@@ -413,7 +425,7 @@ async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, 
     if (checkOpacity && !(await originalIsOpaque(pipeline, metadata, owner))) {
       owner?.throwIfAborted()
       if (supported && !orient) return unchanged
-      return { ...unchanged, bytes: await encodeModelView(upright, format, input.bytes).toBuffer(), converted: !supported }
+      return { ...unchanged, bytes: await encode(upright).toBuffer(), converted: !supported }
     }
     // Sharp trims in stored pixel coordinates before applying EXIF. Swap
     // axes first, then reflect each interval about the upright image edge.
@@ -431,7 +443,7 @@ async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, 
     }
   }
   return {
-    mime, crop, converted: !supported,
+    mime, encode, crop, converted: !supported,
     bytes: supported && !orient && !cropped ? input.bytes : data,
     dimensions: { format, width: info.width, height: info.height },
   }
@@ -439,6 +451,7 @@ async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, 
 
 async function resizeForModelInputLimits(input: {
   bytes: Buffer
+  encode: ModelViewEncoder
   region?: ImageRegion
   dimensions: ImageDimensions
   maxDimension: number
@@ -454,8 +467,7 @@ async function resizeForModelInputLimits(input: {
   const pipeline = sharp(input.bytes, { failOn: "error" })
   if (input.region) pipeline.extract(input.region)
   pipeline.resize({ width: target.width, height: target.height, fit: "inside", withoutEnlargement: true })
-  const { data, info } = await encodeModelView(pipeline, input.dimensions.format, input.bytes)
-    .toBuffer({ resolveWithObject: true })
+  const { data, info } = await input.encode(pipeline).toBuffer({ resolveWithObject: true })
   const dimensions = readModelImageDimensions(data) ?? {
     format: input.dimensions.format,
     width: info.width,

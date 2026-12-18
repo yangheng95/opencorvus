@@ -18,6 +18,39 @@ describe("model image input preparation", () => {
     })
   })
 
+  test("JPEG preserves adjacent red and blue rules through margin removal and rotation", async () => {
+    const rules = Buffer.alloc(64 * 32 * 3, Buffer.from([239, 49, 51, 22, 128, 208]))
+    const source = sharp(rules, { raw: { width: 64, height: 32, channels: 3 } })
+    const jpeg = { quality: 98, chromaSubsampling: "4:4:4" }
+    const padded = await source.clone().extend({ top: 16, bottom: 16, left: 16, right: 16, background: "white" })
+      .jpeg(jpeg).toBuffer()
+    const rotated = await source.clone().withMetadata({ orientation: 6 }).jpeg(jpeg).toBuffer()
+    const crop = await prepareModelImageInput({ bytes: padded, mime: "image/jpeg", source: "legend.jpg" })
+    const [tool] = await prepareModelToolImage({
+      bytes: rotated, mime: "image/jpeg", source: "stripes.jpg", preserveFrame: true,
+    })
+    for (const [view, width, height] of [[crop, 64, 32], [tool!, 32, 64]] as const) {
+      const { data, info } = await sharp(view.bytes).raw().toBuffer({ resolveWithObject: true })
+      expect(info).toMatchObject({ width, height, channels: 3 })
+      const colors = Array.from({ length: 64 }, (_, i) => {
+        const offset = 3 * (width === 64 ? 16 * width + i : i * width + 16)
+        return Math.sign(data[offset]! - data[offset + 2]!)
+      })
+      expect(colors).toEqual(Array.from({ length: 64 }, (_, i) => i % 2 ? -1 : 1))
+    }
+  })
+
+  test.each(["4:4:4", "4:2:0"])("JPEG %s keeps its color sampling on resize and every long view", async chromaSubsampling => {
+    const bytes = await sharp({ create: { width: 80, height: 800, channels: 3, background: "#167BD0" } })
+      .jpeg({ chromaSubsampling }).toBuffer()
+    const input = { bytes, mime: "image/jpeg", source: "guide.jpg", maxPixels: 4000 }
+    const single = await prepareModelImageInput(input)
+    const panels = await prepareModelToolImage(input)
+    expect(panels).toHaveLength(4)
+    const modes = await Promise.all([single, ...panels].map(async part => (await sharp(part.bytes).metadata()).chromaSubsampling))
+    expect(modes).toEqual(Array(5).fill(chromaSubsampling))
+  })
+
   test("lossless WebP keeps adjacent design colors through a crop and a metadata rotation", async () => {
     const pixels = Buffer.alloc(32 * 18 * 3, Buffer.from("06bb8ff25345235bd5facc68", "hex"))
     const artwork = sharp(pixels, { raw: { width: 32, height: 18, channels: 3 } })

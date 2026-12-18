@@ -830,6 +830,12 @@ pure-white margin. Such images can reuse their original bytes before any
 required resizing or panel extraction. Only the image codec performs crops.
 Temporary decoded pixels stay outside the prepared-image cache.
 
+Color JPEGs that start with full chroma resolution (4:4:4 or 4:4:4:4)
+keep full color sampling when encoded for the model. The original decoded
+metadata determines sampling for crops, rotations, resizes and every panel.
+JPEG compression remains lossy. Grayscale and subsampled sources retain
+their existing encoding policy.
+
 WebP transformations preserve the encoding mode of the decoded frame.
 After cropping, orientation correction, resizing or panel extraction, a
 lossless WebP frame is encoded losslessly to preserve the transformed
