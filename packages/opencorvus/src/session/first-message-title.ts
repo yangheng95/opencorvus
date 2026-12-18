@@ -57,18 +57,20 @@ export function setSessionTitleFromGoalInTransaction(input: { sessionID: string;
   })
 }
 
-export async function setSessionTitleFromFirstUserMessage(input: {
+export function setSessionTitleFromFirstUserMessage(input: {
   sessionID: string
   messageID: string
   parts: Message.Part[]
-}): Promise<Session.Info | undefined> {
+}): Session.Info | undefined {
   const title = openingTitle(input.parts)
   if (!title) return undefined
 
-  const session = await Session.get(input.sessionID)
+  const session = Database.use(db => Session.readLiveInTransaction(db, input))
   if (!isRightSidebarConversation(session) && !isMissionControl(session)) return undefined
 
   if (MessageStore.firstHumanInputID(input.sessionID) !== input.messageID) return undefined
 
-  return Session.setTitle({ sessionID: input.sessionID, title, expectedTitle: session.title })
+  return Database.immediateTransaction(() =>
+    Session.setTitleInTransaction({ sessionID: input.sessionID, title, expectedTitle: session.title }),
+  )
 }

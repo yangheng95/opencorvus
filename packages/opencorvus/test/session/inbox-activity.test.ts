@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
+import { sql } from "drizzle-orm"
 import { Database, eq } from "@/storage/db"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { acquireProcessLock } from "@/util/process-lock"
@@ -388,6 +389,51 @@ test("an old wake stops at its submitted revision and cannot follow a new owner"
     },
   })
 })
+
+test.each(["prompt", "sequence", "inbox"])("%s retries the original input after a failed activity write", async path => {
+  await withInboxModel(async model => {
+    const session = await Session.create({ kind: "assistant", title: "Atomic input" })
+    const sessionID = session.id
+    const input = (text: string) => ({
+      sessionID, agent: "chat", author: "user", model, messageID: Identifier.ascending("message"),
+      noReply: true, parts: [{ type: "text" as const, text }],
+    })
+    const opening = input("opening")
+    await SessionPrompt.prompt(opening)
+    const entries = (path === "sequence" ? ["first", "second"] : ["first"]).map(input)
+    const queued = path === "inbox" ? SessionInbox.enqueue({
+      sessionID, model, lane: "next_step", parts: entries[0]!.parts,
+    }).item : undefined
+    async function deliver(target: SessionInbox.Lane) {
+      if (path === "prompt") return [await SessionPrompt.prompt(entries[0]!)]
+      if (path === "sequence") return SessionPrompt.persistNoReplySequence(entries.map(input => ({ input })))
+      using owner = holdPromptOwner(sessionID)
+      const batch = await claimAndAdmitSessionInbox({
+        session, target, ownerGeneration: owner.generation, abort: new AbortController().signal,
+      })
+      return batch!.messages
+    }
+
+    await Database.awaitEffectIdle(10_000)
+    Database.use(db => db.run(sql.raw(`CREATE TEMP TRIGGER fail_input_touch BEFORE UPDATE OF time_updated ON session
+      WHEN OLD.id = '${sessionID}'
+      BEGIN SELECT RAISE(ABORT, 'activity update interrupted'); END`)))
+    try {
+      await expect(deliver("next_step")).rejects.toThrow("activity update interrupted")
+    } finally {
+      Database.use(db => db.run(sql.raw("DROP TRIGGER fail_input_touch")))
+    }
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    const history = () => Session.messages({ sessionID }).then(rows => rows.map(row => row.info.id))
+    if (queued) expect(SessionInbox.state(sessionID).nextTurn.map(item => item.id)).toEqual([queued.id])
+    expect(await history()).toEqual([opening.messageID])
+    const delivered = await deliver("next_turn")
+    if (queued) expect(delivered[0]!.info).toMatchObject({ extra: { sessionInboxItemID: queued.id } })
+    else expect(delivered.map(row => row.info.id)).toEqual(entries.map(entry => entry.messageID))
+    expect(await history()).toEqual([opening.messageID, ...delivered.map(row => row.info.id)])
+  })
+}, 60_000)
 
 test("an owner change during preparation returns the original batch for the successor", async () => {
   await withInboxModel(async (model) => {

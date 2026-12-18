@@ -1,4 +1,3 @@
-import { clearRewindCursorForSession } from "@/engine/rewind"
 import {
   currentMissionExecutionClosure,
   currentMissionExecutionClosureInTransaction,
@@ -9,14 +8,13 @@ import {
 import { requireMissionSession } from "@/mission/session"
 import { Database } from "@/storage/db"
 import { Session } from "./index"
-import { setSessionTitleFromFirstUserMessage } from "./first-message-title"
 import { SessionInbox } from "./inbox"
 import type { Message } from "./message"
 import {
   claimPreparedUserMessageRuntime,
   consumePersistedUserMessageReceipt,
   materializeUserMessage,
-  persistMaterializedUserMessageInTransaction,
+  persistMaterializedUserMessageBatchInTransaction,
   prepareUserMessage,
   type MaterializedUserMessage,
 } from "./prompt/parts"
@@ -125,10 +123,10 @@ export async function claimAndAdmitSessionInbox(input: {
         throw new Error(`Mission ${session.id} closed before inbox admission`)
       }
       const admittedMessageIDs: string[] = []
-      const handles = materialized.map((item, index) => {
+      const handles = persistMaterializedUserMessageBatchInTransaction(materialized, index => {
         const entry = claim.items[index]!
         const wake = index === 0 ? reopen : undefined
-        return persistMaterializedUserMessageInTransaction(item, {
+        return {
           deliveryLane: entry.lane,
           skipPendingDelivery: true,
           controls: wake?.controls,
@@ -137,7 +135,7 @@ export async function claimAndAdmitSessionInbox(input: {
             wake?.admission.commitBundle(message, parts)
             admittedMessageIDs.push(message.id)
           },
-        })
+        }
       })
       SessionInbox.markAdmittedInTransaction(db, {
         sessionID: session.id,
@@ -155,15 +153,6 @@ export async function claimAndAdmitSessionInbox(input: {
       messages.push(consumePersistedUserMessageReceipt(promptInputs[index]!, receipt))
     }
 
-    await clearRewindCursorForSession(session.id)
-    for (const message of messages) {
-      await setSessionTitleFromFirstUserMessage({
-        sessionID: session.id,
-        messageID: message.info.id,
-        parts: message.parts,
-      })
-    }
-    await Session.touch(session.id)
     return { claim, messages }
   } catch (error) {
     if (!committed) {

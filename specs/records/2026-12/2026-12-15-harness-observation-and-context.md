@@ -2489,3 +2489,15 @@
 - T3xdox 竞争与已有身份选择断言先通过，替换原选择块误删紧邻的 forkSnapshot 导致侧聊 500，类型也报 messages、tools。恢复该语句。原冷启动回归预期列表将 kind 推断为任意字符串，按实际 assistant 字面量收窄。另将根会话编号直接来自已有谱系校验，去掉重复缺失判断。
 
 - 复跑官方隔离运行器 server/side-chat 筛 task activation joins、Task root and settled Orchestrator、foreign source、cold history copies 为 4 项 30 断言；tool/delegate-agent-isolation-and-lifecycle 筛 live parent turn calling、fork interrupted before its first 为 3 项 26 断言；orchestrator-root-input-runtime 为 1 项 18 断言。此前 mission-acceptance-extension 筛 Mission task_owner 为 2 项 61 断言。共 10 项 135 断言。覆盖真实路由、同进程交错事务、重开、同时间历史、隔离项目和受控流式委派，未模拟两个独立系统进程同时获取写锁。六文件类型、文档、架构、路由、租约通过，生产净减 15 行。
+
+## 第 198 轮　消息接纳与会话活动一次提交
+
+### Recall
+
+- 承接总 Recall 和 baad299a1，a1fab573b 已确认在远端。读 02-data 标题写入与首位真人、03-control 收件箱与唤醒、开场标题和 12 月输入队列决策、第 193 至 196 轮、隔离运行器、收件箱活动和消息因果测试。全仓搜 Session.touch、touchSessionID、clearRewindCursorForSession、appendTaskRewindClearedInTransaction、taskIDForSession、setSessionTitleFromFirstUserMessage、firstHumanInputID、createUserMessage、persistMaterializedUserMessage 及事务版本、continuePersistedPrompt、SessionPrompt.prompt、persistNoReplySequence、claimAndAdmitSessionInbox、markAdmittedInTransaction 和 returnClaim。无委托，范围起始干净。
+- 普通输入、后台代理、任务工作者、编排器续作、使命恢复的成组参与者、下一轮与步内插入都经物化写入。现有消息、工具控制、工作者描述或使命重开及已接纳事件先提交，随后才清回卷、为首条真人命名并更新活动时间。后一步写失败时，普通入口可能返回错误但留下输入，队列 committed 已置位无法按原身份交还。第 193 轮只覆盖调用方回执；任务根及使命接受已有独立事务，不改其写入。真实用户故障频率未知。
+- 在实际项目数据库按会话注入活动更新失败，验证普通、成组和队列的可见历史、原请求顺序、重开和重试。若复现，复用同步事务内回卷事件、首条真人查询、标题与活动写入，在同一写边界每批更新一次。保留持有者代次检查、终态重开、失败交还、消息回读、首位真人资格、已有名称和项目谱系。清理重复的提交后遍历与无调用者的 createUserMessage 包装函数，不变更同名诊断文本契约。复查流式、打断、交接、并发、使命重启和任务所有权。此处限数据库原子性，提交后物理读取故障另查。无结构迁移、界面、外部模型或发布。
+
+- JXmm1V 以已有输入为基准，三条真实写路径均返回 activity update interrupted。重开后普通历史由 1 变 2，成组由 1 变 3，收件箱 inb_g0Ve6v2vT00sB5LLK5Cm 在应交还的下一轮位置实际为空。落点选物化消息写入的提交回调与批次外层事务，复用标题更新本身对活动时间的写入；工作者描述和首输入仍一起提交。
+
+- 修后官方运行器 session/inbox-activity 筛 retries the original input、owner change during preparation、interrupt returns、steering、reopen 为 6 项 33 断言，重开只见原历史，三路按原编号交还或重试。session/message-causal-frontier 4 项 13 断言（含双进程），session/opening-intent-title 13 项 26 断言，task-rewind-fact 4 项 58 断言，mission-process-recovery 5 项 15 断言，orchestrator-root-input-runtime 1 项 18 断言，orchestrator-streamed-dispatch-settlement 筛 streamed authority transaction rollback 为 2 项 25 断言。共 35 项 188 断言。核对八文件类型、文档、架构、路由、租约及差异。生产净减 25 行。复审发现收件箱两条生产路径只读取接纳布尔值，逐条回读仍可能中断已提交的接纳，单独复现。

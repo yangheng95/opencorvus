@@ -1,4 +1,3 @@
-import { clearRewindCursorForSession } from "@/engine/rewind"
 import { provideInitializedProjectExecution } from "../../project/independent-project-owner"
 import { Session } from ".."
 import { SessionContext } from "../context"
@@ -9,7 +8,7 @@ import {
   claimPreparedUserMessageRuntime,
   materializeUserMessage,
   persistMaterializedUserMessage,
-  persistMaterializedUserMessageInTransaction,
+  persistMaterializedUserMessageBatchInTransaction,
   prepareUserMessage,
   type PersistedUserMessageReceipt,
   type PreparedUserMessageRuntimeClaim,
@@ -17,7 +16,6 @@ import {
 } from "./parts"
 import type { PromptInput } from "./schema"
 import type { Message } from "../message"
-import { setSessionTitleFromFirstUserMessage } from "../first-message-title"
 import { Database } from "@/storage/db"
 
 export type PromptRuntimeHooks = UserMessagePersistenceHooks & {
@@ -66,13 +64,7 @@ export async function persistNoReplyUserMessageSequence(
   }
 
   const persisted = Database.immediateTransaction(() =>
-    materialized.map((message, index) => {
-      const hooks = entries[index]!.hooks
-      return persistMaterializedUserMessageInTransaction(message, {
-        ...hooks,
-        commitBundle: hooks?.commitBundle ?? (() => undefined),
-      })
-    }),
+    persistMaterializedUserMessageBatchInTransaction(materialized, index => entries[index]!.hooks),
   )
   const messages: Message.WithParts[] = []
   for (let index = 0; index < persisted.length; index++) {
@@ -80,15 +72,6 @@ export async function persistNoReplyUserMessageSequence(
     messages.push(consumePersistedUserMessageReceipt(entries[index]!.input, receipt))
   }
 
-  await clearRewindCursorForSession(sessionID)
-  for (const message of messages) {
-    await setSessionTitleFromFirstUserMessage({
-      sessionID,
-      messageID: message.info.id,
-      parts: message.parts,
-    })
-  }
-  await Session.touch(sessionID)
   return messages
 }
 
@@ -111,15 +94,7 @@ async function continueUserMessage(
     using _runtimeWrite = consumePreparedUserMessageRuntimeClaim(prepared, runtime.runtimeClaim)
   }
   const session = await Session.get(input.sessionID)
-  await clearRewindCursorForSession(session.id)
   return await SessionContext.provide(session, async () => {
-    await setSessionTitleFromFirstUserMessage({
-      sessionID: input.sessionID,
-      messageID: message.info.id,
-      parts: message.parts,
-    })
-    await Session.touch(input.sessionID)
-
     // Per-message `input.tools` switches are persisted on `Message.User.tools`
     // and composed orthogonally with session-level `session.permission` via
     // `visibleExecutionToolIDs` / `LLM.resolveTools`; never overwrite durable

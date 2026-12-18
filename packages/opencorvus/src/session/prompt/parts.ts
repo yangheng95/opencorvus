@@ -39,7 +39,8 @@ import type { SessionControl } from "../control"
 import { SessionRuntimeContractStore } from "../runtime-contract"
 import { SessionPromptState } from "./state"
 import { SessionPromptOwner } from "./owner"
-import { resolveSessionExecutionAuthority, runtimeExecutionOwner, type ExpectedSessionOwner } from "@/engine/task-session-lineage"
+import { appendTaskRewindClearedInTransaction } from "@/engine/rewind"
+import { resolveSessionExecutionAuthority, runtimeExecutionOwner, taskIDForSession, type ExpectedSessionOwner } from "@/engine/task-session-lineage"
 import { Database } from "@/storage/db"
 import { assertSessionDeletionAdmissionInTransaction } from "../deletion-cleanup"
 
@@ -692,14 +693,25 @@ export async function persistMaterializedUserMessage(
   materialized: MaterializedUserMessage,
   persistence: Omit<UserMessagePersistenceHooks, "prepared"> = {},
 ) {
-  const persisted = await Session.persistMessageWithCommit(...consumeMaterializedUserMessageForPersistence(materialized, persistence))
-  return persistedUserMessageReceipt(materialized, persisted)
+  return persistMaterializedUserMessageInTransaction(materialized, persistence).complete()
 }
 
-function consumeMaterializedUserMessageForPersistence(
+function commitUserActivity(messages: readonly MaterializedUserMessage[]) {
+  const { sessionID } = messages[0]!.info
+  const taskID = taskIDForSession(sessionID)
+  if (taskID) appendTaskRewindClearedInTransaction(taskID, Date.now(), "engine.clearRewindCursor")
+  for (const { info, parts } of messages) {
+    if (info.author !== "user") continue
+    if (setSessionTitleFromFirstUserMessage({ sessionID, messageID: info.id, parts })) return
+  }
+  Database.use(db => Session.touchInTransaction(db, sessionID))
+}
+
+function writeMaterializedUserMessage(
   materialized: MaterializedUserMessage,
   persistence: Omit<UserMessagePersistenceHooks, "prepared">,
-): Parameters<typeof Session.persistMessageWithCommit> {
+  afterCommitBundle?: () => void,
+) {
   if (!materializedUserMessages.has(materialized)) {
     throw new Error("Unrecognized materialized user message")
   }
@@ -711,15 +723,21 @@ function consumeMaterializedUserMessageForPersistence(
   if (persistence.skipPendingDelivery !== true) markPendingDeliveryIfTurnInFlight(info)
   const { parts } = materialized
   const { beforeVisibilityEffects, preflightBundle, signal } = persistence
-  return [
+  const persisted = Session.persistMessageWithCommitInTransaction(
     { info, parts, controls: persistence.controls?.(info) },
-    () => persistence.commitBundle?.(info, parts),
+    () => {
+      persistence.commitBundle?.(info, parts)
+      afterCommitBundle?.()
+    },
     beforeVisibilityEffects,
     (signal || preflightBundle) && (() => {
       signal?.throwIfAborted()
       preflightBundle?.(info, parts)
     }),
-  ]
+  )
+  return {
+    complete: async () => persistedUserMessageReceipt(materialized, await persisted.complete()),
+  }
 }
 
 /**
@@ -748,26 +766,17 @@ function persistedUserMessageReceipt(materialized: MaterializedUserMessage, pers
 
 export function persistMaterializedUserMessageInTransaction(
   materialized: MaterializedUserMessage,
-  persistence: Omit<UserMessagePersistenceHooks, "prepared"> & {
-    commitBundle: NonNullable<UserMessagePersistenceHooks["commitBundle"]>
-  },
+  persistence: Omit<UserMessagePersistenceHooks, "prepared"> = {},
 ) {
-  const persisted = Session.persistMessageWithCommitInTransaction(
-    ...consumeMaterializedUserMessageForPersistence(materialized, persistence),
-  )
-  return {
-    complete: async () => persistedUserMessageReceipt(materialized, await persisted.complete()),
-  }
+  return writeMaterializedUserMessage(materialized, persistence, () => commitUserActivity([materialized]))
 }
 
-export async function createUserMessage(input: PromptInput, persistence: UserMessagePersistenceHooks = {}) {
-  const materialized = await materializeUserMessage(input, persistence)
-  const receipt = await persistMaterializedUserMessage(materialized, persistence)
-  const message = consumePersistedUserMessageReceipt(input, receipt)
-  await setSessionTitleFromFirstUserMessage({
-    sessionID: input.sessionID,
-    messageID: message.info.id,
-    parts: message.parts,
-  })
-  return message
+export function persistMaterializedUserMessageBatchInTransaction(
+  messages: readonly MaterializedUserMessage[],
+  hooks: (index: number) => Omit<UserMessagePersistenceHooks, "prepared"> | undefined,
+) {
+  Database.requireActiveTransaction("persistMaterializedUserMessageBatchInTransaction")
+  const persisted = messages.map((message, index) => writeMaterializedUserMessage(message, hooks(index) ?? {}))
+  commitUserActivity(messages)
+  return persisted
 }

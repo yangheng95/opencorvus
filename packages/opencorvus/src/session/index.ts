@@ -1059,7 +1059,8 @@ export namespace Session {
     },
   )
 
-  function touchInTransaction(db: Database.TxOrDb, sessionID: string) {
+  export function touchInTransaction(db: Database.TxOrDb, sessionID: string) {
+    Database.requireActiveTransaction("Session.touchInTransaction")
     assertSessionDeletionAdmissionInTransaction(db, sessionID)
     const row = db
       .update(SessionTable)
