@@ -785,8 +785,6 @@ function buildContextComposition(input: {
   let activeUserMediaParts = 0
   let activeAssistantSteps = 0
   let activeCompactionSummaries = 0
-  let activeRegularToolCalls = 0
-  let activeFailedRegularToolCalls = 0
 
   const ensureRegularTool = (toolName: string) => {
     let entry = activeTools.get(toolName)
@@ -796,6 +794,10 @@ function buildContextComposition(input: {
     }
     return entry
   }
+
+  // App context and process notifications consume space without invoking a tool.
+  const toolText = (part: Message.TextPart) =>
+    part.source === "mcp_app" || part.source === "task_tool" ? ensureRegularTool(part.source).leaf : undefined
 
   for (let msgIndex = 0; msgIndex < activeMessages.length; msgIndex += 1) {
     const msg = activeMessages[msgIndex]!
@@ -833,11 +835,9 @@ function buildContextComposition(input: {
 
         if (part.type === "text") {
           const measure = textWeightAndChars(part.text)
-          if (part.source === "mcp_app" || part.source === "task_tool") {
-            const bucket = ensureRegularTool(part.source)
-            bucket.calls += 1
-            activeRegularToolCalls += 1
-            addLeaf(bucket.leaf, measure.weight, measure.chars, postAnchor)
+          const context = toolText(part)
+          if (context) {
+            addLeaf(context, measure.weight, measure.chars, postAnchor)
           } else if (part.kind === "control" || part.source === "system" || isHostControlAuthor) {
             addLeaf(systemRuntime, measure.weight, measure.chars, postAnchor)
           } else if (isSubagentWake) {
@@ -847,10 +847,7 @@ function buildContextComposition(input: {
               addLeaf(subagentCoordinationOverhead, measure.weight, measure.chars, postAnchor)
             }
           } else if (isProcessWake) {
-            const bucket = ensureRegularTool("process")
-            bucket.calls += 1
-            activeRegularToolCalls += 1
-            addLeaf(bucket.leaf, measure.weight, measure.chars, postAnchor)
+            addLeaf(ensureRegularTool("process").leaf, measure.weight, measure.chars, postAnchor)
           } else {
             hasActualUserContent = true
             addLeaf(userText, measure.weight, measure.chars, postAnchor)
@@ -900,7 +897,7 @@ function buildContextComposition(input: {
 
       if (part.type === "text") {
         const measure = textWeightAndChars(part.text)
-        addLeaf(assistantText, measure.weight, measure.chars, postAnchor)
+        addLeaf(toolText(part) ?? assistantText, measure.weight, measure.chars, postAnchor)
         continue
       }
 
@@ -1014,11 +1011,7 @@ function buildContextComposition(input: {
         } else {
           const bucket = ensureRegularTool(part.tool)
           bucket.calls += 1
-          activeRegularToolCalls += 1
-          if (isFailed) {
-            bucket.errors += 1
-            activeFailedRegularToolCalls += 1
-          }
+          if (isFailed) bucket.errors += 1
           addLeaf(bucket.leaf, totalPartWeight, totalPartChars, postAnchor)
         }
       }
@@ -1133,9 +1126,13 @@ function buildContextComposition(input: {
   const skillChars = skillCatalog.chars + skillSchema.chars + skillLoadedChars
 
   const toolSchemaTokens = tok(toolSchema)
+  let activeRegularToolCalls = 0
+  let activeFailedRegularToolCalls = 0
   let toolCallTokens = 0
   let toolCallChars = 0
   for (const [, entry] of toolEntries) {
+    activeRegularToolCalls += entry.calls
+    activeFailedRegularToolCalls += entry.errors
     toolCallTokens += tok(entry.leaf)
     toolCallChars += entry.leaf.chars
   }
@@ -1329,7 +1326,7 @@ function buildContextComposition(input: {
       skills: skillsBreakdown,
     },
     toolDetail: {
-      exposedTools: Math.max(exposedRegularToolCount, toolEntries.length),
+      exposedTools: exposedRegularToolCount,
       activeToolCalls: activeRegularToolCalls,
       failedToolCalls: activeFailedRegularToolCalls,
       schemaTokens: toolSchemaTokens,

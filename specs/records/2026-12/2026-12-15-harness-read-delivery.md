@@ -2139,3 +2139,14 @@
 
 - QDe7Ma 双用例原 15 条断言执行后，清理库在 db.ts:976 严格关闭失败，运行中同一进程打印并行 control plan 查询探针。该次输出截断，无法直接读取错误码；同期 observation-and-context 记录 nnRQuY 同一探针遗漏语句释放导致 SQLITE_LOCKED，修正后移除。未调整严格关闭、限时和并发。原筛选 reads settle together|reads settle after first commit 重跑会话 ses_-zULrnuZWzzzECQwDClD 及 ses_-zULrnorozzttC2G0b0O，遍历长度序列均为 1、2，各由 5 次降至 2 次，2 项 15 断言通过。
 - 删除测量后 packages/opencorvus 监督器下 bun test --timeout 180000 test/session/runtime-context-persistence.test.ts test/harness-logic-coherence-and-subtraction.test.ts test/conversation/capability-and-live-skills.test.ts -t "Pillar 7: Composed|previously delivered catalog|preserves byte-identical system|reads settle|only visible system context|mid-turn midnight crossing|a queued prompt leaves|calendar after checkpoint publication|reply acceptance retries"，21 项 142 断言。覆盖真实保存的空目录、另一个工具、上一条日期、同一结果两类更新，已交付说明、并行与串行、变更与回滚、跨午夜及压缩边界。五文件类型、文档、架构、路由、租约和差异通过。移除两处旧入口，保留实际结算前的实时发现。复审将新发现的唤醒文本被当作一次工具执行交下一轮。
+
+## 第二百零七轮 Recall 与计划，2026-12-18 后台通知被汇总成模型工具调用
+
+- 续用户要求与 022986dc2，未委托。读 02-data、03-control、06-provider、12 月 16 日上下文构成记录、SessionContextDiagnostics、消息与工具投影、活动前缀、应用上下文写入、BackgroundWakeup、收件箱、实际诊断测试和配置。全仓查 activeToolCalls、exposedTools、activeRegularToolCalls、toolDetail、背景进程和持久终端、工具上下文来源及使用者。面板和客户端直接消费后端契约，浮窗遥测测试只覆盖数据函数，本轮只验服务端诊断。后台结算登记下一轮输入，直接传递元数据，既有串并行、任务、使命、会话归属、停止重开及输入接纳不变；本轮审查计量，不涉及唤醒调度。
+- 需求明确工具上下文包括进程通知与应用文本占用，但调用数与已暴露的工具声明是不同事实。旧实现把每段文本都累计成一次调用，再按上下文里工具种类与实际声明数取大。助手上的应用上下文还会直接混入回答正文。调用总数、失败总数与分工具计数分别维护，旧测试直接把一条通知当作第二次工具调用。上下文名额、错误率和实际动作核对会受影响。子代理交接还有独立的正文推断与元数据归属问题，另轮核对。
+- 以真实持久化前缀、用户与助手内容、后台通知、关闭重开和会话事件验证。若复现，文本保留工具占用，只在工具分片统计调用和失败，汇总沿用明细累计且在前列截断前计全量；可用数只来自实际快照中的常规工具声明。保留分类、分配总量与字段契约。无模型策略、界面、存储、发布与权限改动。
+
+- Spuysl 首项从真实分配算法读出调用数 2，期望 1。新增重开用例初版缺必填 tokens.total，补齐后 vaG4qn 的 SessionEventLog 汇总只有 read 一次，前缀也只有 read，诊断却给出暴露 2、调用 2、错误 0。增加实际后台进程结束、收件箱接纳并回到模型的受控流式回归，核对一次 bash 调用和一次进程通知的明细。
+
+- wyKDaG 真实后台命令已向受控流式模型发出三次请求，工具一次 bash，通知按原模型变体唤醒，旧诊断却报 2 次。修后一次 bash，process 保留通知占用且调用数为 0；重开库暴露数、执行数、错误数分别 1、1、0，应用段保留对应字符数。总调用与失败合并到现有明细累加。未改输入调度、进程退出、页面或前缀生成。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/session/context-composition-diagnostics.test.ts test/background-command-receipt.test.ts -t "SessionContextDiagnostics active context|a background exit resumes|a reopened mission receives"，11 项 110 断言，含目的会话重开、两类执行所有权、任务重试、模型变体和压缩。三文件类型、文档、架构索引、路由、租约和差异通过。复审发现任务派发上下文将可能复用的模型调用号放在分片编号之前匹配，下轮核查。

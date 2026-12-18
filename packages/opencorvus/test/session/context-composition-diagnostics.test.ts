@@ -8,6 +8,7 @@ import { awaitTaskMessageProtocolBridgeIdle, ensureTaskMessageProtocolBridge } f
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionContextDiagnostics } from "@/session/context-diagnostics"
+import { SessionEventLog } from "@/session/event-log"
 import type { Message } from "@/session/message"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { SessionStatus } from "@/session/status"
@@ -460,9 +461,9 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
     expect(comp.skillDetail.skills[0]!.filesLoaded).toBe(1)
     expect(comp.skillDetail.skills[0]!.tokens).toBe(comp.skillDetail.loadedTokens)
 
-    // Regular tools: 2 exposed schemas (`read`, `bash`), 2 active calls (`read` + `process` wakeup).
+    // The process notification occupies context alongside the single read call.
     expect(comp.toolDetail.exposedTools).toBe(2)
-    expect(comp.toolDetail.activeToolCalls).toBe(2)
+    expect(comp.toolDetail.activeToolCalls).toBe(1)
     expect(byKey.get("tool")!.tokens).toBe(comp.toolDetail.schemaTokens + comp.toolDetail.callTokens)
     expect(comp.toolDetail.tools.map((t) => t.tool).sort()).toEqual(["process", "read"])
 
@@ -652,6 +653,50 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
     const compactionCat = compactedReport.composition.categories.find((cat) => cat.key === "compaction")
     expect(compactionCat).toBeDefined()
     expect(compactionCat!.tokens).toBeGreaterThan(100)
+  })
+
+  test("reopened tool diagnostics separate active schemas and calls from process and app context", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Tool diagnostics" })
+      const model = { providerID: "local", modelID: "review" }
+      const now = Date.now()
+      const parentID = Identifier.ascending("message")
+      const messageID = Identifier.ascending("message")
+      const notice = "Build complete."
+      const context = "The selected range changed."
+      await Session.persistMessage({
+        info: {
+          sessionID, id: parentID, role: "user", author: "process", agent: "coding", model, time: { created: now },
+          extra: { backgroundWakeup: { kind: "process", processID: "build", exitCode: 0 } },
+        },
+        parts: [{ sessionID, messageID: parentID, id: Identifier.ascending("part"), type: "text", text: notice }],
+      })
+      SystemPrompt.recordActivePrefix(sessionID, { ...model, system0: "Inspect files.", tools: { read: wireTool("Read", {}) } })
+      await Session.persistMessage({
+        info: {
+          sessionID, id: messageID, role: "assistant", parentID, author: "coding", agent: "coding", ...model,
+          path: { cwd: project.path, root: project.path }, time: { created: now + 1, completed: now + 5 },
+          cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+        parts: [
+          {
+            sessionID, messageID, id: Identifier.ascending("part"), type: "tool", tool: "read", callID: "read-note",
+            state: { status: "completed", input: { filePath: "note.txt" }, title: "note", output: "ready",
+              metadata: {}, time: { start: now + 2, end: now + 3 } },
+          },
+          { sessionID, messageID, id: Identifier.ascending("part"), type: "text", kind: "context", source: "mcp_app", text: context },
+        ],
+      })
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const { toolDetail } = (await SessionContextDiagnostics.inspect(sessionID)).composition
+      expect(SessionEventLog.readSummary(sessionID).toolCallCounts).toEqual({ read: 1 })
+      expect([toolDetail.exposedTools, toolDetail.activeToolCalls, toolDetail.failedToolCalls]).toEqual([1, 1, 0])
+      expect(Object.fromEntries(toolDetail.tools.map(t => [t.tool, t]))).toMatchObject({
+        read: { calls: 1 }, process: { calls: 0, chars: notice.length }, mcp_app: { calls: 0, chars: context.length },
+      })
+    } })
   })
 
   test("child diagnostics follow the durable lifecycle before an assistant step and across retries", async () => {

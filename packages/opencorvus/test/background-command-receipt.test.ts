@@ -11,6 +11,7 @@ import { Config } from "@/config/config"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { Instance } from "@/project/instance"
 import { SessionCompaction } from "@/session/compaction"
+import { SessionContextDiagnostics } from "@/session/context-diagnostics"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
 import { SessionPrompt } from "@/session/prompt"
@@ -620,6 +621,9 @@ test("a background exit resumes the originating model variant on the wire", asyn
         expect(efforts).toEqual(["high", "high", "high"])
         expect(wake.info).toMatchObject({ model: processModel, variant: "review" })
         expect(history.at(-1)?.info).toMatchObject({ parentID: wake.info.id, variant: "review", finish: "stop" })
+        const { toolDetail } = (await SessionContextDiagnostics.inspect(sessionID)).composition
+        expect(toolDetail.activeToolCalls).toBe(1)
+        expect(Object.fromEntries(toolDetail.tools.map(t => [t.tool, t.calls]))).toEqual({ bash: 1, process: 0 })
       } finally {
         await BackgroundProcessRegistry.disposeSession(sessionID)
       }
