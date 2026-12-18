@@ -1,21 +1,17 @@
 import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { mkdir } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Plugin } from "@/plugin"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
-import { Provider } from "@/provider/provider"
-import type { Provider as ProviderType } from "@/provider/provider"
 import { AgentLoop, type TurnCycleAdapter } from "@/runtime/agent-loop"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
 import { SessionEventLog } from "@/session/event-log"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
-import { LLM } from "@/session/llm"
 import type { Message } from "@/session/message"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionWakeHub } from "@/session/wake-hub"
@@ -36,37 +32,12 @@ import {
 } from "@/tool/execution-mode"
 import { Tool } from "@/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
-import { mockPreparedStream } from "./fixture/mock-prepared-stream"
+import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 
 afterEach(async () => {
   await PersistentShellRegistry.disposeAll("test cleanup")
   await resetMemoryDatabase()
 })
-
-function makeModel(overrides?: Partial<ProviderType.Model>): ProviderType.Model {
-  return {
-    id: "gpt-test",
-    providerID: "openai",
-    name: "GPT Test",
-    api: { id: "gpt-test", url: "https://api.openai.com/v1", npm: "@ai-sdk/openai" },
-    capabilities: {
-      temperature: true,
-      reasoning: true,
-      attachment: true,
-      toolcall: true,
-      input: { text: true, audio: false, image: true, video: false, pdf: false },
-      output: { text: true, audio: false, image: false, video: false, pdf: false },
-      interleaved: false,
-    },
-    cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
-    limit: { context: 128_000, output: 8_192 },
-    status: "active",
-    options: {},
-    headers: {},
-    release_date: "2026-01-01",
-    ...overrides,
-  } as ProviderType.Model
-}
 
 describe("Harness Convergence & Subtraction Refactor Contracts", () => {
   test("Pillar 1: TurnCycleAdapter executes multi-step cycles cleanly without throwing stubs and SessionWakeHub coalesces multi-source wakes", async () => {
@@ -184,7 +155,7 @@ describe("Harness Convergence & Subtraction Refactor Contracts", () => {
           },
         })
 
-        const effectiveArgs = await triggerToolBeforeHook({
+        const effectiveArgs = await triggerToolBeforeHook<{ query: string; tagged?: boolean }>({
           tool: "demo_tool",
           sessionID: "ses_disp_1",
           callID: "call_disp_1",
@@ -350,66 +321,63 @@ describe("Harness Convergence & Subtraction Refactor Contracts", () => {
     })
   }, 30_000)
 
-  test("Pillar 4: Per-message prompt input.tools preserves existing session.permission deny boundaries", async () => {
+  test("Pillar 4: a per-message tool selection keeps the session rules through a streamed image receipt", async () => {
     await using project = await memoryProject("session-permission-orthogonal")
-    const testModel = makeModel()
-
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        await Config.get()
+    const model = { providerID: "local-read-receipt", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: [{ id: "read-icon", name: "read", arguments: { filePath: "icon.png", asAttachment: true } }],
+    })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      const bytes = await readFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons/64x64.png"))
+      await writeFile(path.join(project.path, "icon.png"), bytes)
+      await Instance.provide({ directory: project.path, fn: async () => {
         const session = await Session.create({
           kind: "assistant",
-          title: "Read-only permission guard",
+          title: "Read-only image review",
           permission: [
             { permission: "bash", pattern: "*", action: "deny" },
             { permission: "edit", pattern: "*", action: "deny" },
           ],
         })
-        const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
-        const observedToolNames: string[][] = []
-        const streamSpy = mockPreparedStream(async (request) => {
-          observedToolNames.push(Object.keys(request.tools))
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              yield { type: "text-start", id: "t1" }
-              yield { type: "text-delta", id: "t1", text: "Done." }
-              yield { type: "text-end", id: "t1" }
-              const usage = { inputTokens: 10, outputTokens: 4, totalTokens: 14 }
-              yield { type: "finish-step", finishReason: "stop", usage }
-              yield { type: "finish", finishReason: "stop", totalUsage: usage }
-            })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+        const answer = await SessionPrompt.prompt({
+          sessionID: session.id,
+          author: "user",
+          agent: "coding",
+          model,
+          tools: { read: true, bash: true },
+          parts: [{ type: "text", text: "Save a reference to icon.png for later inspection." }],
         })
-        try {
-          await SessionPrompt.prompt({
-            sessionID: session.id,
-            author: "user",
-            agent: "coding",
-            model: { providerID: testModel.providerID, modelID: testModel.id },
-            tools: { read: true, bash: true },
-            parts: [{ type: "text", text: "Read only check" }],
-          })
-          // Durable session.permission stays intact despite per-message `tools`
-          const reloaded = await Session.get(session.id)
-          expect(reloaded.permission).toEqual([
-            { permission: "bash", pattern: "*", action: "deny" },
-            { permission: "edit", pattern: "*", action: "deny" },
-          ])
-          // Effective tool surface keeps `read` while honoring session-level deny on `bash`/`edit`/`write`
-          expect(observedToolNames).toHaveLength(1)
-          expect(observedToolNames[0]).toContain("read")
-          expect(observedToolNames[0]!.filter((name) => name === "bash" || name === "edit" || name === "write")).toEqual(
-            [],
-          )
-        } finally {
-          streamSpy.mockRestore()
-          providerSpy.mockRestore()
+        expect(answer.info).toMatchObject({ role: "assistant", finish: "stop" })
+        expect((await Session.get(session.id)).permission).toEqual([
+          { permission: "bash", pattern: "*", action: "deny" },
+          { permission: "edit", pattern: "*", action: "deny" },
+        ])
+        const requests = provider.promptRequests().map(({ body }) => body as {
+          tools: { function: { name: string } }[]
+          messages: { role: string; tool_call_id?: string; content: unknown }[]
+        })
+        expect(requests).toHaveLength(2)
+        const operations = new Set(["read", "bash", "edit", "apply_patch", "write"])
+        for (const request of requests) {
+          expect(request).toMatchObject({ stream: true, model: model.modelID })
+          expect(request.tools.map(t => t.function.name).filter(name => operations.has(name))).toEqual(["read"])
         }
-      },
-    })
-  }, 30_000)
+        const history = await Session.messages({ sessionID: session.id })
+        const part = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "read-icon")
+        if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed icon read")
+        const { source } = part.state.metadata
+        expect(source).toMatchObject({ mime: "image/png", filename: "icon.png", size: bytes.length })
+        const receipt = requests[1]!.messages.find(m => m.role === "tool" && m.tool_call_id === part.callID)
+        expect(receipt?.content).toContain(source.url)
+        const stored = await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: source.url })
+        expect(stored.bytes.equals(bytes)).toBe(true)
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 60_000)
 
   test("Pillar 5: ExtensionHost mounts real builtin service handles & studio:* subsystems, and SessionHarnessDriver converges interrupt/clearInbox & side-chat fork", async () => {
     await using project = await memoryProject("extension-host-and-harness-port")
