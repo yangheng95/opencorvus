@@ -683,10 +683,6 @@ export namespace Session {
               }
             : {}
 
-        const initialTitle = side
-          ? `Side chat · ${original.title}`
-          : (input.title ?? Database.use((db) => nextForkedTitleInProject(db, original.projectID, original.title)))
-
         // A standalone conversation fork (`purpose: "fork"`) and a side conversation
         // (`purpose: "side-chat"`) are independent root Sessions (`parentID: undefined`),
         // preventing parent/child transcript cross-talk, ChildSessionConfigError, and
@@ -696,7 +692,7 @@ export namespace Session {
           directory: side ? original.directory : targetDirectory,
           parentID: subagent ? input.sessionID : undefined,
           kind: side ? "assistant" : original.kind,
-          title: initialTitle,
+          title: side ? `Side chat · ${original.title}` : input.title,
           metadata: side
             ? { configOverlay: overlay ?? {} }
             : subagent

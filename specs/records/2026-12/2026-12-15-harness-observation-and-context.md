@@ -2718,3 +2718,15 @@
 - 4kGpMm 的托管分叉已真实创建目录。用现有占用凭据持有该路径，数据库中的 Project.sandboxes 保留目录，stat 返回真实目录，但调用者只收到原 Withdraw during worktree preparation。释放占用后正常移除成功。对照组原错误按引用返回且重试分叉编号 1。采取一个无全局状态的工作树回滚函数，清理动作与所有权判断仍归原调用点。未提交的分叉、委派启动和子代理基线准备共用错误合同，区别于后台会话删除。
 
 - 修后正式运行器 session/fork-atomic-transcript 全部 6 项 29 断言。空闲目录保留原始错误引用；持有者占用时得到 AggregateError 和原始 cause，errors 内依次是撤回与 WorktreeRemoveFailedError，路径对应项目仍保有的实际工作树。释放占用后经原 Worktree.remove 返回 true，重新分叉取得首个默认编号。首次类型检查提示测试拦截缺少 fn 的 schema 和 force，改回同样校验后重跑原文件通过。tool/delegate-agent-isolation-and-lifecycle 筛 P0-1: fork_context、a fork interrupted before its first delegated input、competing resumes commit 4 项 35 断言，runtime/subagent-runtime 筛 withdrawal during 3 项 6 断言。合计 13 项 70 断言，五文件类型、文档、架构、路由、租约及范围差异通过。仅托管分叉注入了真实双重失败，委派启动复用相同的转交函数且执行正常集成路径。e94367f1d 已确认在上游 c821e167f 内。下轮复核分叉标题计算。
+
+## 第 214 轮　分叉编号的读取时点与十进制精度
+
+### Recall
+
+- 承接总 Recall 与 321ea2974。读 03-control、02-data、c691343f7、工作树与会话事务、sota-session-fork、fork-atomic-transcript 和子代理恢复，核对全仓 nextForkedTitleInProject、fork #、initialTitle、prepared.title、prepareNext、nextMessageCreatedInTransaction、Session.fork、SessionRewind、side-chat、subagent 和项目删除过滤。无委托。
+- 未指定标题的普通与委派分叉分别在异步准备前和写事务内查项目同前缀标题，前一个值在首次持久使用前被覆盖。侧聊与显式标题分开处理，不参与默认分配。数字提示用普通数值解析，超过可精确表示区间的候选会被舍弃，源提示却未经筛选参与加一。带编号的手工标题或导入历史不要求先创建同样数量的会话。是否重复、重开是否继续及实际查询次数待测。
+- 用实际项目内并发分叉、指定标题、同名其他项目、带通配符与反斜线的标题、超精确整数边界、重开与嵌套分叉，记录真实分配次数与新建和持久结果。若复现，仅保留事务内计算，并在现有十进制语法内精确递增。保持普通编号、标题覆盖、任务禁用条件、会话谱系、缓存归属和公开协议，不增加数据表或计数缓存。无界面或版本变更。
+
+- X1YV4f 两组都在三次默认分叉中执行了六次真实编号查询。普通分支按 8、9、10 递增。源编号 9007199254740992 的两个并发分支和重开后嵌套分支却都落回源编号。改用标准任意精度整数比较与加一，仅在函数内计算，存储与返回仍是原格式标题字符串。删除首次扫描，由已有写事务在持久化前唯一决定默认编号。
+
+- 修后 session/fork-atomic-transcript 完整 8 项 33 断言。两个不同项目使用相同且含转义符的基名，另一个项目的大号不影响本项目；一次普通、一次委派并发分叉及重开嵌套分叉，三份默认标题共三次分配。普通编号依次 8、9、10，大号依次 9007199254740993、9007199254740994、9007199254740995，显式 Pinned 原样保存。session/sota-session-fork 筛 creates an independent root conversation、worktree provisions、throughMessageID, messageID 共 3 项 14 断言，runtime/subagent-runtime 筛 withdrawal during、spawn, resume, and fork 共 4 项 37 断言。合计 15 项 84 断言，三文件类型、文档、架构、路由、租约及范围差异通过。12cd419c4 已确认进入上游 b9f56d4ea。仍按原项目标题规则扫描匹配项，本轮只消除重复读取，不改变存储。

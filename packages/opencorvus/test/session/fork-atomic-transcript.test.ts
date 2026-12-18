@@ -10,6 +10,7 @@ import { CapabilityRules } from "../../src/capability/rules"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import * as ForkLineage from "../../src/session/fork-lineage"
 import type { Message } from "../../src/session/message"
 import { MessageTable, PartTable, SessionTable } from "../../src/session/session.sql"
 import { Database, eq } from "../../src/storage/db"
@@ -79,6 +80,42 @@ function assistantReply(
 }
 
 describe("Session fork commits the target and its transcript in one transaction", () => {
+  test.each([
+    ["7", "8", "9", "10"],
+    ["9007199254740992", "9007199254740993", "9007199254740994", "9007199254740995"],
+  ])("a fork after number %s allocates once per committed default title", async (current, first, second, third) => {
+    await using project = await memoryProject("numbering")
+    await using other = await memoryProject("numbering-other")
+    const title = (n: string) => "Budget %_\\Q (fork #" + n + ")"
+    await Instance.provide({
+      directory: other.path,
+      fn: () => Session.create({ kind: "assistant", title: title("9007199254740999") }),
+    })
+    using allocation = spyOn(ForkLineage, "nextForkedTitleInProject")
+    const copies = await Instance.provide({ directory: project.path, fn: async () => {
+      const source = await Session.create({ kind: "assistant", title: title(current) })
+      const branches = await Promise.all([
+        Session.fork({ sessionID: source.id }),
+        Session.fork({ sessionID: source.id, purpose: "subagent" }),
+      ])
+      const custom = await Session.fork({ sessionID: source.id, title: "Pinned" })
+      expect(custom.title).toBe("Pinned")
+      return branches
+    } })
+    await Instance.disposeAll()
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const persisted = await Promise.all(copies.map(copy => Session.get(copy.id)))
+      const nested = await Session.fork({ sessionID: copies[0]!.id })
+      expect({
+        titles: persisted.map(copy => copy.title).sort(),
+        nested: nested.title,
+        allocations: allocation.mock.calls.length,
+      }).toEqual({ titles: [title(first), title(second)], nested: title(third), allocations: 3 })
+    } })
+  }, 60_000)
+
   test.each(["held", "available"])("a withdrawn fork reports the outcome of cleanup when the worktree is %s", async state => {
     await using project = await memoryProject("fork-rollback-" + state)
     await Instance.provide({ directory: project.path, fn: async () => {

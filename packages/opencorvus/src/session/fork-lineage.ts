@@ -136,7 +136,6 @@ export function nextForkedTitleInProject(
 ): string {
   const match = sourceTitle.match(/^(.+) \(fork #(\d+)\)$/)
   const base = match ? match[1]! : sourceTitle
-  const hinted = match ? Number.parseInt(match[2]!, 10) : 0
   const prefix = `${base} (fork #`
   const rows = db
     .select({ title: SessionTable.title })
@@ -149,15 +148,15 @@ export function nextForkedTitleInProject(
       ),
     )
     .all()
-  let maxNum = hinted
+  let maxNum = BigInt(match?.[2] ?? "0")
   for (const row of rows) {
     if (!row.title.startsWith(prefix) || !row.title.endsWith(")")) continue
     const inner = row.title.slice(prefix.length, -1)
     if (!/^\d+$/.test(inner)) continue
-    const parsed = Number.parseInt(inner, 10)
-    if (Number.isSafeInteger(parsed) && parsed > maxNum) maxNum = parsed
+    const parsed = BigInt(inner)
+    if (parsed > maxNum) maxNum = parsed
   }
-  return `${base} (fork #${maxNum + 1})`
+  return `${base} (fork #${maxNum + 1n})`
 }
 
 export function listDirectSessionForkRows(
