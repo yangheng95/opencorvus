@@ -210,14 +210,15 @@ export interface AppendSessionEventInput {
   readonly timeCreated?: number
 }
 
-const wakeWaiters = new Map<string, Set<() => void>>()
+type WakeListener = (batch: readonly Readonly<Pick<SessionEventRecord, "seq" | "kind">>[]) => void
+const wakeWaiters = new Map<string, Set<WakeListener>>()
 
-function notifyWake(sessionID: string): void {
+function notifyWake(sessionID: string, batch: readonly SessionEventRecord[]): void {
   const listeners = wakeWaiters.get(sessionID)
   if (!listeners || listeners.size === 0) return
   for (const listener of [...listeners]) {
     try {
-      listener()
+      listener(batch)
     } catch (error) {
       log.warn("session event-log wake listener failed", {
         sessionID,
@@ -731,7 +732,7 @@ export namespace SessionEventLog {
     for (let index = 0; index < rows.length; index += EVENT_BATCH_SIZE) {
       db.insert(SessionEventTable).values(rows.slice(index, index + EVENT_BATCH_SIZE)).run()
     }
-    Database.effect(() => notifyWake(sessionID))
+    Database.effect(() => notifyWake(sessionID, rows))
     return rows
   }
 
@@ -1338,7 +1339,7 @@ export namespace SessionEventLog {
   }
 
   /** Subscribes to same-process post-commit event-log appends for one Session. */
-  export function subscribeWake(sessionID: string, listener: () => void): () => void {
+  export function subscribeWake(sessionID: string, listener: WakeListener): () => void {
     let listeners = wakeWaiters.get(sessionID)
     if (!listeners) {
       listeners = new Set()

@@ -2073,3 +2073,14 @@
 
 - 修后实时和重放均保留 failed 及原始 Review interrupted 错误，随后给出真实 notes.txt 的完整版本。full.txt 的真实节选留在元数据中。工作线程、进度接收和结束前刷新在两个协议用例共用。生产净减 7 行。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/tool-failure-progress.test.ts test/session/committed-write-replay.test.ts test/session/permission-message-process-recovery.test.ts -t "ACP keeps confirmed text writes|ACP delivers committed script|ACP projects each committed|a failed script keeps|stopped progress preserves|late progress preserves|after file commit|committed write|Mission recovery retains" 12 项 107 断言通过，覆盖直接、嵌套、外层失败及取消，任务组进程恢复 sctl_hKDGD94Nti4GOgvHRzB。两文件类型、文档、架构、路由、租约和差异通过。下一轮转入前台委派中反复读取子会话日志的路径。
+
+## 第二百零一轮 Recall 与计划，2026-12-18 前台委派反复回读无关日志
+
+- 续用户目标与 e741dadb7，未委托。已读 02-data、03-control、12 日事件唤醒、14 日第 15 轮、76 轮、工具请求写入、SessionEventLog.appendBatchInTransaction / list、SessionWakeHub、运行时等待、委派注册和前后台重开测试。全仓查 subscribeLiveChildProgress、latestChildTool、childToolCalls、subscribeWake、notifyWake、tool_call、同进程提交与跨进程唤醒。工具事件只存编号和工具名，不把命令参数大小当成本轮依据。
+- 前台委派从最新序号开始，在每次同进程提交后重新读一次工具调用列表。此前已下推 kind 过滤，却仍在无关事件反复查询，且遇到空结果不前移上次查询边界。该统计只提供父会话的在途进度。会话、任务、任务组的实质调度由另一唤醒中心处理，须保留全种类提交、批量原子性、重入顺序、回滚、重开及跨进程数据库唤醒。后台执行不订阅本地进度。
+- 通过真实前台委派、本机流式工作步骤、磁盘文件、提交日志和父工具回执观测读取预算。若复现，利用已有提交批次，在边界连续且无工具调用时只推进游标，出现工具或跨进程序号间隔时继续用持久查询取得事实。避免再引入一份事件流、并行注册表或缓存。复核提交和回滚、父子恢复、批处理、多项目及正常和中止结果。不改用户可见数据、调度、工具权限、协议、界面或存储格式。
+
+- CTQYc5 父代理实际收到 1/read、2/read，读到的两份不同文件先后进入真实流式请求，子会话工具记录为 read_1、read_2。但对该子会话按 tool_call 的查询实测 14 次。1 项失败。用提交批次已有的序号与种类判定是否需要读取，工具名仍从已存记录获取；只读接口不承诺提供消息内容。通知器已经逐个隔离接收方异常，删除进度处重复吞错以及每轮都为真的 updated 标记。
+
+- 修后两次工具调用只读两次，各阶段进度、调用标识和两次后续请求中的真实文件文字一致。第一次扩展回归 eChvBc 的独立订阅取消用例失效。该用例传入自有 subscribeWake，并行修改在取消事件上增加提前停止传播。已核对 04f934358 在直接流与待机入口对共享信号单独转发，未代改对应文件。完整重跑并增加两个跟随端口和待机的取消验证。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/tool/delegate-agent-isolation-and-lifecycle.test.ts test/session/session-event-log.test.ts test/runtime/subagent-runtime.test.ts test/session/permission-message-process-recovery.test.ts -t "foreground child progress|competing resumes commit|spawn, resume, and fork|a fork interrupted before|a reopened parent waits|both ports page filtered|both following ports|aborting during live|compaction replay returns|standby observes the committed|canonical Session writes|Mission recovery retains" 13 项 146 断言通过，含前后台恢复、同一父级多轮、重启原任务组发生轮次、挂起和唤醒。三文件类型、文档、架构、路由、租约和差异通过。下一轮核验会话控制记录的时间线语义。

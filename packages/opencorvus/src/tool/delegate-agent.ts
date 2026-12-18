@@ -244,35 +244,27 @@ function subscribeLiveChildProgress(input: {
   let cursorSeq = SessionEventLog.latestSeq(input.childSessionID)
   let childToolCalls = 0
   let latestChildTool: string | undefined
-  return SessionEventLog.subscribeWake(input.childSessionID, () => {
-    try {
-      const events = SessionEventLog.list(input.childSessionID, {
-        afterSeq: cursorSeq,
-        kinds: ["tool_call"],
-      })
-      if (events.length === 0) return
-      let updated = false
-      for (const ev of events) {
-        if (ev.seq > cursorSeq) cursorSeq = ev.seq
-        childToolCalls += 1
-        if (typeof ev.payload.tool === "string" && ev.payload.tool) {
-          latestChildTool = ev.payload.tool
-        }
-        updated = true
-      }
-      if (updated) {
-        input.publishMetadata({
-          title: latestChildTool ? `${input.baseTitle} · ${latestChildTool}` : input.baseTitle,
-          metadata: {
-            ...input.baseMetadata,
-            childToolCalls,
-            ...(latestChildTool ? { latestChildTool } : {}),
-          },
-        })
-      }
-    } catch {
-      // Non-fatal UI progress telemetry.
+  return SessionEventLog.subscribeWake(input.childSessionID, batch => {
+    const throughSeq = batch.at(-1)!.seq
+    if (throughSeq <= cursorSeq) return
+    // A gap may contain calls from another writer, even if this batch has none.
+    if (batch[0]!.seq === cursorSeq + 1 && !batch.some(event => event.kind === "tool_call")) {
+      cursorSeq = throughSeq
+      return
     }
+    const events = SessionEventLog.list(input.childSessionID, {
+      afterSeq: cursorSeq, throughSeq, kinds: ["tool_call"],
+    })
+    cursorSeq = throughSeq
+    if (!events.length) return
+    childToolCalls += events.length
+    for (const { payload } of events) {
+      if (typeof payload.tool === "string" && payload.tool) latestChildTool = payload.tool
+    }
+    input.publishMetadata({
+      title: latestChildTool ? `${input.baseTitle} · ${latestChildTool}` : input.baseTitle,
+      metadata: { ...input.baseMetadata, childToolCalls, ...(latestChildTool ? { latestChildTool } : {}) },
+    })
   })
 }
 

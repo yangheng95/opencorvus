@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fsSync from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import http from "node:http"
@@ -180,6 +180,48 @@ function makeDelegateCtx(parentSessionID: string, projectPath: string, model: Pr
     metadata: () => {},
   } satisfies Tool.Context
 }
+
+test("foreground child progress reads the tool log once per tool batch", async () => {
+  await using project = await memoryDirectory()
+  const files = ["first.txt", "second.txt"]
+  const requests: Record<string, unknown>[] = []
+  const stream = startControlledStreamingServer((body, step) => {
+    requests.push(body)
+    const filePath = files[step - 1]
+    return filePath
+      ? { toolCalls: [{ id: `read_${step}`, name: "read", args: { filePath } }] }
+      : { text: "Both records checked." }
+  })
+  try {
+    await writeProviderConfig(project.path, await stream.listen())
+    for (const file of files) await writeFile(path.join(project.path, file), `Receipt for ${file}`)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const parent = await Session.create({
+        kind: "assistant", title: "Check receipts", permission: [{ permission: "read", pattern: "*", action: "allow" }],
+      })
+      const model = await Provider.getModel("local-p1", "coder")
+      const delegate = await DelegateAgentTool.init()
+      const updates: unknown[] = []
+      using scans = spyOn(SessionEventLog, "list")
+      const result = await delegate.execute({ instruction: "Read both receipts." }, {
+        ...makeDelegateCtx(parent.id, project.path, model, Identifier.ascending("call")),
+        metadata: ({ metadata }) => {
+          if (metadata?.childToolCalls) updates.push([metadata.childToolCalls, metadata.latestChildTool])
+        },
+      })
+      const childID = JSON.parse(result.output).session_id
+      const reads = scans.mock.calls.filter(([id, filter]) => id === childID && filter?.kinds?.[0] === "tool_call")
+      const calls = SessionEventLog.list(childID, { kinds: ["tool_call"] })
+      expect(calls.map(event => event.payload.call_id)).toEqual(["read_1", "read_2"])
+      expect(updates).toEqual([[1, "read"], [2, "read"]])
+      expect(JSON.stringify(requests[1]!.messages)).toContain("Receipt for first.txt")
+      expect(JSON.stringify(requests[2]!.messages)).toContain("Receipt for second.txt")
+      expect(reads).toHaveLength(2)
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 120_000)
 
 test.each([false, true])("competing resumes commit the accepted child input and its permissions together (background=%s)", async (background) => {
   await using project = await memoryDirectory()
