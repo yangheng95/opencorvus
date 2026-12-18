@@ -2421,3 +2421,17 @@
 - WnqL75 阻塞在真实文件锁后，正式 setPermission 先返回 delegated-read-only 和 readOnly。应用成功，父文件为 Child draft，关闭重开后独立 permission 列仍等于已授权规则，delegation 却丢失角色及只读标记。决定在已有事务读取的行上计算内部补丁，三处只合入工作树字段；父子基线均从提交时的行取原值，其他静态补丁不改变语义。
 
 - 第 192 轮复核。应用排队时收紧委派，关闭重开后文件为提交值、工作树检查已同步，权限列和只读角色一致。session/subagent-worktree 的竞争、取消、混合冲突、重命名与保留式更新 7 项 57 断言，delegate-agent-isolation-and-lifecycle 的并发续跑、重开、清理与丢弃 6 项 80 断言。共用事务的使命草稿 HTTP 编辑 1 项 29 断言，调用方回执 2 项 13 断言。共 16 项 179 断言。五文件类型、文档、架构、路由、租约与差异通过。生产净减 4 行。
+
+## 第 193 轮　消息归属会话的更新时间失败须回滚本次写入
+
+### Recall
+
+- 延续总 Recall 与 983bd7f84。读 02-data 会话消息和活动顺序、03-control、任务控制面、使命回执、数据库事务与保存点、前两轮记录。全仓查 Session.touch、touchSessionID、metadataPatches、persistMessageBundleRows、persistMessageWithCommitInTransaction、writeMessageContent、copiedTools、persistClaimedMessagePair、recordMissionCallerReceipt、buildTaskSessionMessageBundle 和触发器测试。核对调用、任务根调度和目标消息、队列准入、普通提示、编排器会话、使命接收及重放测试。无委托。
+- Session.touch 为异步函数，单独调用均显式等待，消息包在同步立即事务内调用却丢弃其 Promise。嵌套保存点失败只会拒绝异步结果，外层可能继续提交消息、控制和回执。任务操作员、调度输入与持续目标共用任务根消息包，使命完成写回调用者另用同一入口。普通分叉和导入通过独立的静默内容写入，原调用均未向 persistMessageBundleRows 的可选复制参数传值。任务、使命、会话各轮次、并行重复与重启恢复须按原编号原子重试，独立入口、权限、跨项目边界和发布事件顺序不变。
+- 在隔离真实库以临时触发器使回执最后的调用者更新时间失败，核对错误、重开后的原会话、使命及同编号重试。使用事务内同步更新原语让错误传播，保留外部 touch 接口和删除准入。移除消息包未使用的 copiedTools 转发形参，正常分叉直接携带该映射不变。无数据库迁移、外部模型、界面或发布。
+
+- q88gOO 重现 SQLITE_CONSTRAINT_TRIGGER，堆栈从 persistMessageBundleRows 到 touch 的独立保存点，未处理的拒绝还使清理提前进入仍在使用的实例。只读重开该临时库核对，调用者 time_created 和 time_updated 同为 1797552547831，但助手 msg_hmooTGFel48RrUZ9E98g 及 1 个分片已经存在，使命 receipt.message_id 也为同号。证实部分提交。
+
+- 补充复审。原回执文件 7 项通过，类型检查暴露五处过期声明。核对 session.sql 的 PartTable 仅按 message_id 归属，删去三处测试传入的 session_id 和不必要的文本分片强制类型，损坏消息样本的真实输入保留。回放直接以 MissionReceiptMetadata.parse 核对，元数据从已读取的同一使命取值。重跑原文件、类型和任务路径。
+
+- 第 193 轮复核。失败触发器的错误直接到达调用者，重开仅原用户输入和原使命元数据，原编号重试及重放只有一个助手和回执。mission-caller-receipt-identity 7 项 28 断言并在测试声明更新后完整复跑。任务原子接收 3 项 21 断言，调度物化 1 项 7 断言，任务和使命目标并发 2 项 8 断言，分叉产物回滚 1 项 3 断言，共 14 项 67 断言。两个文件类型、文档、架构、路由、租约与差异通过。第 189 轮已确认在上游。

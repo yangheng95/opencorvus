@@ -1074,21 +1074,21 @@ export namespace Session {
     },
   )
 
-  export const touch = fn(Identifier.schema("session"), async (sessionID) => {
-    const now = Date.now()
-    Database.immediateTransaction((db) => {
-      assertSessionDeletionAdmissionInTransaction(db, sessionID)
-      const row = db
-        .update(SessionTable)
-        .set({ time_updated: now })
-        .where(eq(SessionTable.id, sessionID))
-        .returning()
-        .get()
-      if (!row) throw new NotFoundError({ message: `Session not found: ${sessionID}` })
-      const info = fromRow(row)
-      Bus.publishOwnedInTransaction(Event.Updated, { info })
-    })
-  })
+  function touchInTransaction(db: Database.TxOrDb, sessionID: string) {
+    assertSessionDeletionAdmissionInTransaction(db, sessionID)
+    const row = db
+      .update(SessionTable)
+      .set({ time_updated: Date.now() })
+      .where(eq(SessionTable.id, sessionID))
+      .returning()
+      .get()
+    if (!row) throw new NotFoundError({ message: `Session not found: ${sessionID}` })
+    Bus.publishOwnedInTransaction(Event.Updated, { info: fromRow(row) })
+  }
+
+  export const touch = fn(Identifier.schema("session"), async (sessionID) =>
+    Database.immediateTransaction(db => touchInTransaction(db, sessionID)),
+  )
 
   type PrepareNextInput = {
     /** Required. The session's role/purpose — see SessionKind in session.sql.ts.
@@ -2473,7 +2473,7 @@ export namespace Session {
       options.beforeVisibilityEffects?.(visible.time.created)
       Bus.publishOwnedInTransaction(Message.Event.Created, { info: visible })
     }
-    const context = !existing && options.publish && !options.copiedTools
+    const context = !existing && options.publish
       ? SessionRuntimeContext.buildUserMessagePartsInTransaction(db, { info: visible, parts })
       : []
     for (const part of parts) if (!streamFirst(part)) write(part)
@@ -2495,7 +2495,6 @@ export namespace Session {
     commit?: () => void,
     beforeVisibilityEffects?: (createdAt: number) => void,
     preflightBundle?: () => void,
-    options?: { copiedTools: ReadonlyMap<string, CopiedToolFacts> },
   ) {
     for (const control of input.controls ?? []) {
       if (control.sessionID !== input.info.sessionID) {
@@ -2509,10 +2508,10 @@ export namespace Session {
       // deletion fence. Both guards run before the bundle is persisted.
       preflightBundle?.()
       assertSessionDeletionAdmissionInTransaction(db, input.info.sessionID)
-      writeMessageContent(db, input, { publish: true, beforeVisibilityEffects, copiedTools: options?.copiedTools })
+      writeMessageContent(db, input, { publish: true, beforeVisibilityEffects })
       for (const control of input.controls ?? []) SessionControl.createInTransaction(db, control)
       for (const patch of input.metadataPatches ?? []) mergeMetadataInTransaction(db, patch)
-      if (input.touchSessionID) touch(input.touchSessionID)
+      if (input.touchSessionID) touchInTransaction(db, input.touchSessionID)
       commit?.()
     })
   }

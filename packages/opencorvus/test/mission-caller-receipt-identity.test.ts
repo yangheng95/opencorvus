@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { eq } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 import { Config } from "@/config/config"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { Identifier } from "@/id/id"
@@ -7,6 +7,7 @@ import {
   attachMissionCaller,
   ensureMissionCallerReceiptBridge,
   MissionCallerReceiptIdentityConflictError,
+  MissionReceiptMetadata,
   recordMissionCallerReceipt,
 } from "@/mission/caller-receipt"
 import { missionCallerReceiptOccurrenceIdentity } from "@/mission/caller-receipt-identity"
@@ -72,6 +73,32 @@ async function createMissionCallerFixture(experience: "work" | "chat" = "work") 
 }
 
 const completed = { type: "terminal", reason: "completed" } as const
+
+test("a failed caller timestamp update rolls back the complete receipt and permits the same occurrence to retry", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { callerSession, callerMessageID, missionSession } = await createMissionCallerFixture()
+    const occurrence = missionCallerReceiptOccurrenceIdentity(missionSession.id)
+    const deliver = () => recordMissionCallerReceipt({ sessionID: missionSession.id, status: completed })
+    await Database.awaitEffectIdle(10_000)
+    Database.use(db => db.run(sql.raw(`CREATE TEMP TRIGGER fail_caller_touch BEFORE UPDATE OF time_updated ON session
+      WHEN OLD.kind = 'assistant'
+      BEGIN SELECT RAISE(ABORT, 'caller timestamp unavailable'); END`)))
+    try {
+      await expect(deliver()).rejects.toThrow("caller timestamp unavailable")
+    } finally {
+      Database.use(db => db.run(sql.raw("DROP TRIGGER fail_caller_touch")))
+    }
+    Database.close()
+    const messages = () => Session.messages({ sessionID: callerSession.id }).then(rows => rows.map(row => row.info.id))
+    expect(await messages()).toEqual([callerMessageID])
+    expect((await Session.get(missionSession.id)).metadata).toEqual(missionSession.metadata)
+    const receipt = await deliver()
+    expect(receipt).toMatchObject({ message_id: occurrence.messageID, part_id: occurrence.partID })
+    expect(await deliver()).toEqual(receipt)
+    expect(await messages()).toEqual([callerMessageID, occurrence.messageID])
+  } })
+})
 
 test("persists and replays one compact Mission caller receipt with complete provenance", async () => {
   await using project = await memoryProject()
@@ -190,7 +217,7 @@ test("a replayed Chat binding preserves a pending draft and its real cancellatio
         recordMissionCallerReceipt({ sessionID: missionSession.id, status: completed }),
       ).rejects.toBeInstanceOf(MissionCallerReceiptIdentityConflictError)
       expect(await recordMissionCallerReceipt({ sessionID: missionSession.id, status })).toEqual(
-        (restored.metadata?.mission as { receipt: unknown }).receipt,
+        MissionReceiptMetadata.parse(restored.metadata?.mission?.receipt),
       )
     },
   })
@@ -224,8 +251,7 @@ test("rejects a compact Part occupied after preparation at the Mission receipt t
           .values({
             id: occurrence.partID,
             message_id: foreignMessageID,
-            session_id: fixture.callerSession.id,
-            data: { type: "text", text: "Foreign Mission receipt Part" } as never,
+            data: { type: "text", text: "Foreign Mission receipt Part" },
             time_created: now,
             time_updated: now,
           })
@@ -265,8 +291,7 @@ for (const occupiedFamily of ["message", "part"] as const)
             .values({
               id: foreignPartID,
               message_id: foreignMessageID,
-              session_id: fixture.callerSession.id,
-              data: { type: "text", text: "Foreign Mission receipt occupant" } as never,
+              data: { type: "text", text: "Foreign Mission receipt occupant" },
               time_created: now,
               time_updated: now,
             })
@@ -319,13 +344,12 @@ test("rejects replay when persisted Mission receipt provenance is not the strict
           .values({
             id: occurrence.partID,
             message_id: occurrence.messageID,
-            session_id: fixture.callerSession.id,
             data: {
               type: "text",
               text: "Legacy Mission receipt",
               source: "system",
               metadata: { foreign: true },
-            } as never,
+            },
             time_created: sentAt,
             time_updated: sentAt,
           })
@@ -339,7 +363,7 @@ test("rejects replay when persisted Mission receipt provenance is not the strict
           // immutability trigger refuses, and dropping the caller would leave
           // nothing for the receipt to be recorded against.
           mission: {
-            ...(await Session.get(fixture.missionSession.id)).metadata.mission!,
+            ...fixture.missionSession.metadata?.mission,
             receipt: {
               message_id: occurrence.messageID,
               part_id: occurrence.partID,
