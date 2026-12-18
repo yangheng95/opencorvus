@@ -47,21 +47,27 @@ test("queue replay reads the pending and claimed originals and restores the late
       const active = SessionInbox.claim({ sessionID, target: "next_turn", ownerGeneration: owner.generation })!
       const pending = enqueue("pending")
 
-      const decoded: unknown[] = []
       const column = SessionInboxItemTable.parts
       const decode = column.mapFromDriverValue.bind(column)
-      const replay = (() => {
+      function observe<T>(run: () => T) {
+        const originals: string[] = []
         using _read = spyOn(column, "mapFromDriverValue").mockImplementation((value) => {
           const parts = decode(value)
-          decoded.push(SessionInbox.literalText(SessionInbox.PartInput.array().parse(parts)))
+          originals.push(SessionInbox.literalText(SessionInbox.PartInput.array().parse(parts)))
           return parts
         })
-        return SessionInbox.state(sessionID)
-      })()
-      expect(decoded.sort()).toEqual(["claimed", "pending"])
+        return { result: run(), originals: originals.sort() }
+      }
+      const { result: replay, originals } = observe(() => SessionInbox.state(sessionID))
+      expect(originals).toEqual(["claimed", "pending"])
       expect(replay.nextTurn).toEqual([pending.item])
       expect(replay.activeClaim).toEqual(active.claim)
       expect(UserInputProvenance.read(replay.activeClaim!.items[0]!.metadata)?.literalText).toBe(text)
+      enqueue("selected")
+      const cleanup = observe(() => ["unpublished", "removed", "claimed", "selected"].map(requestID =>
+        SessionInbox.removePendingRequests({ sessionID, sourceKind: "user", requestIDs: [requestID] }).removedCount,
+      ))
+      expect(cleanup).toEqual({ result: [0, 0, 0, 1], originals: ["claimed", "pending"] })
       const returned = SessionInbox.returnClaim({ sessionID, claimID: active.claim.claimID, reason: "interrupted" })!
       expect(returned.nextTurn.map((entry) => SessionInbox.literalText(entry.parts))).toEqual([text, "pending"])
       expect(enqueue("removed")).toMatchObject({ item: { id: past.item.id }, deduplicated: true, position: -1 })
@@ -129,7 +135,9 @@ test("compound queue changes return the exact committed order and preserve origi
 
       enqueue("background-a", "next_turn")
       enqueue("background-b", "next_step")
-      const removed = SessionInbox.removePendingRequests({ sessionID, matches: id => id.startsWith("background-") })
+      const removed = SessionInbox.removePendingRequests({
+        sessionID, sourceKind: "user", requestIDs: ["background-a", "background-b"],
+      })
       expect(removed.removedCount).toBe(2)
       expect(removed.view).toEqual(SessionInbox.view(sessionID))
       using owner = holdPromptOwner(sessionID)
@@ -273,7 +281,7 @@ test("withdrawing a wake during project startup leaves a passive replacement par
       const old = enqueue("job:old", true)
       if (action === "clear") SessionInbox.clear({ sessionID })
       if (action === "remove") SessionInbox.remove({ sessionID, itemID: old.item.id })
-      if (action === "background") SessionInbox.removePendingRequests({ sessionID, matches: id => id.startsWith("job:") })
+      if (action === "background") SessionInbox.removePendingRequests({ sessionID, sourceKind: "user", requestIDs: ["job:old"] })
       const replacement = enqueue("later", false)
       await SessionInboxRunner.waitForDrainForTest(sessionID)
       expect(SessionInbox.view(sessionID)).toMatchObject({

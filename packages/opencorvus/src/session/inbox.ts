@@ -920,23 +920,27 @@ export namespace SessionInbox {
 
   export function removePendingRequests(input: {
     sessionID: string
-    matches: (requestID: string, source: SourceKind) => boolean
-  }): { removedCount: number; view: View } {
-    const active = isSessionActive(input.sessionID)
+    sourceKind: SourceKind
+    requestIDs: readonly string[]
+  }): { removedCount: number; view?: View } {
+    const { sessionID, sourceKind, requestIDs } = input
+    const active = isSessionActive(sessionID)
     const result = Database.immediateTransaction((db) => {
-      const queue = positionsForUpdate(db, input.sessionID)
-      const originals = readOriginals(db, queue)
-      const matching = [...queue.nextTurn, ...queue.nextStep].filter(entry => {
-        const item = originals.get(entry.id)
-        return item?.request_id && input.matches(item.request_id, item.source_kind)
-      })
-      for (const entry of matching) {
-        appendEvent(db, queue, "removed", { itemID: entry.id })
-      }
-      const updated = materialize(db, queue, originals)
-      return { removedCount: matching.length, view: buildViewInTransaction(db, updated, active) }
+      // A synchronous reader can collect the command before its notice is enqueued.
+      const item = SessionInboxItemTable
+      const targets = new Set(db.select({ id: item.id }).from(item).where(and(
+        eq(item.session_id, sessionID), eq(item.source_kind, sourceKind),
+        sql`${item.request_id} IN (SELECT value FROM json_each(${JSON.stringify(requestIDs)}))`,
+      )).all().map(row => row.id))
+      if (!targets.size) return
+      const queue = positionsForUpdate(db, sessionID)
+      const matching = [...queue.nextTurn, ...queue.nextStep].filter(entry => targets.has(entry.id))
+      if (!matching.length) return
+      for (const { id } of matching) appendEvent(db, queue, "removed", { itemID: id })
+      return { removedCount: matching.length, view: buildViewInTransaction(db, materialize(db, queue), active) }
     })
-    if (result.removedCount > 0) publishView(result.view)
+    if (!result) return { removedCount: 0 }
+    publishView(result.view)
     return result
   }
 

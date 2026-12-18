@@ -98,13 +98,10 @@ export namespace BackgroundWakeup {
     markConsumed: (() => void) | undefined,
     delivery: Tool.Context["delivery"],
   ) {
-    const collected = new Set(runs.filter(run => run.status === "completed" || run.status === "error").map(subagentRequestID))
-    if (!collected.size) return
+    const requestIDs = runs.filter(run => run.status === "completed" || run.status === "error").map(subagentRequestID)
+    if (!requestIDs.length) return
     const collect = () => {
-      SessionInbox.removePendingRequests({
-        sessionID,
-        matches: (id, source) => source === "subagent" && collected.has(id),
-      })
+      SessionInbox.removePendingRequests({ sessionID, sourceKind: "subagent", requestIDs })
       markConsumed?.()
     }
     if (delivery) delivery.onDelivered(collect)
@@ -113,10 +110,7 @@ export namespace BackgroundWakeup {
 
   function retireToolWake(sessionID: string, requestID: string): void {
     try {
-      SessionInbox.removePendingRequests({
-        sessionID,
-        matches: (id, source) => source === "tool_context" && id === requestID,
-      })
+      SessionInbox.removePendingRequests({ sessionID, sourceKind: "tool_context", requestIDs: [requestID] })
     } catch {
       // Non-fatal cleanup if session was concurrently removed.
     }
