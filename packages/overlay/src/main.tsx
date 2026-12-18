@@ -25,7 +25,7 @@ import { App } from "./components/App"
 import { Icon, LUCIDE_ICON_NAMES, REGISTERED_ICONS, type IconName } from "./components/ui/Icon"
 import { Conversation } from "./components/Conversation"
 import { GoalsBoardPanel, RequirementsBoardPanel } from "./components/Board"
-import { ProjectDeliveriesPanel } from "./components/ProjectDeliveries"
+import { currentConversationDeliveries, ProjectDeliveriesPanel } from "./components/ProjectDeliveries"
 import { ChatComposer, type ChatComposerProps, type ComposerStopAction } from "./components/ChatComposer"
 import {
   DEFAULT_COMPOSER_INTENT,
@@ -59,6 +59,14 @@ import {
 import { LogViewer } from "./components/LogViewer"
 import { FileExplorerPanel } from "./components/FileExplorerPanel"
 import { FileChangesPanel } from "./components/FileChangesPanel"
+import { TerminalPanel } from "./components/TerminalPanel"
+import { WorkspaceSearchPanel } from "./components/WorkspaceSearchPanel"
+import { terminalTabState } from "./services/pty"
+import { currentChangeGroups } from "./services/diff"
+import { currentConversationFileChangeSource, reduceToolFileChangeGroups } from "./utils/file-change-summary"
+import { conversationAgentRecordsForSource } from "./store/conversation-agents"
+import { isSubagentActivityRecord } from "./utils/subagent-presentation"
+import { isAgentActivityTerminalStatus } from "./utils/agent-activity"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { BrowserPreviewPanel, type BrowserPreviewPanelController } from "./components/BrowserPreviewPanel"
 import {
@@ -70,6 +78,8 @@ import { ConversationArtifactInspector } from "./components/ConversationArtifact
 import { InteractiveArtifactPart } from "./components/InteractiveArtifactPart"
 import {
   clearRightDockArtifacts,
+  openInteractiveArtifactInRightDock,
+  openTaskArtifactInRightDock,
   registerRightDockArtifactPresenter,
   removeRightDockArtifactTab,
   rightDockArtifactByTabID,
@@ -94,7 +104,7 @@ import {
   type SessionForkIsolation,
 } from "./services/session-fork"
 import type { Quotation } from "./services/quotation"
-import { RightDock, type RightDockPanel, type RightDockTab } from "./components/RightDock"
+import { RightDock, type RightDockPanel, type RightDockTab, type RightDockTabBadge } from "./components/RightDock"
 import { FileEditorPane, type FileEditorTextShortcuts } from "./components/FileEditorPane"
 import { MailboxPanel } from "./components/MailboxPanel"
 import { Button } from "./components/ui/Button"
@@ -111,7 +121,9 @@ import {
   fileWorkbenchOpen,
   fileEditorReserved,
   observeFileWorkbenchCheckout,
+  openFileEditor,
   openFileReference,
+  openSourceFileEditor,
   requestOpenFileDiskCheck,
   selectedFileTarget,
 } from "./services/file-workbench"
@@ -133,7 +145,35 @@ import { loadConversationUiStateForSource } from "./store/conversation-ui"
 import { appStore } from "./store/app"
 import { clearComposerModelProjection, projectComposerModelFromSession } from "./services/composer-model"
 import { projectComposerIntent, rememberProjectComposerIntent } from "./services/project-composer-preferences"
-import { rightDockOpen, setRightDockVisible } from "./store/right-dock"
+import {
+  isRightDockPanelOpen,
+  openRightDockTab,
+  popClosedRightDockTab,
+  reconcileRightDockForContextChange,
+  recordClosedRightDockTab,
+  removeRightDockTabs,
+  reorderRightDockTab,
+  rightDockActiveTab,
+  rightDockActiveTabID,
+  rightDockAddMenuOpen,
+  rightDockAllClosableTabIDs,
+  rightDockClosedHistory,
+  rightDockExpanded,
+  rightDockOpen,
+  rightDockOtherClosableTabIDs,
+  rightDockOverflowMenuOpen,
+  rightDockRightClosableTabIDs,
+  rightDockTabs,
+  selectAdjacentRightDockTab,
+  selectRightDockTab,
+  setRightDockAddMenuOpen,
+  setRightDockExpanded,
+  setRightDockOverflowMenuOpen,
+  setRightDockVisible,
+  toggleRightDockExpanded,
+  toggleRightDockTabPinned,
+  toggleRightDockVisible,
+} from "./store/right-dock"
 import { dialogStore } from "./store/dialog"
 import { selectTask, cancelTask, setTaskArchived, renameTask, downloadTaskProjectArchive } from "./services/task"
 import { canComposeChat, stopChatRequest } from "./services/chat"
@@ -536,49 +576,9 @@ const [logOpen, setLogOpen] = createSignal(false)
 
 window.addEventListener("oc:open-logs", () => setLogOpen(true), listenerOpts)
 
-type CenterWorkbenchPanel =
-  | "conversation"
-  | "requirements"
-  | "goals"
-  | "deliveries"
-  | "explorer"
-  | "diff"
-  | "browser"
-  | "screenshots"
-  | "subagent"
-  | "side-chat"
-  | "file"
-  | "artifact"
 type PrimaryCenterPanel = "task" | "mission" | "chat"
 type PrimaryWorkspaceSurface = "conversation" | "mission-board"
-type CenterWorkbenchTab = {
-  id: string
-  panel: CenterWorkbenchPanel
-  taskPreview?: true
-  initialUrl?: string
-}
 
-const CENTER_WORKBENCH_PANEL_ORDER: readonly CenterWorkbenchPanel[] = [
-  "conversation",
-  "requirements",
-  "goals",
-  "deliveries",
-  "explorer",
-  "diff",
-  "browser",
-  "screenshots",
-  "subagent",
-  "side-chat",
-  "file",
-  "artifact",
-]
-
-const [centerWorkbenchPanels, setCenterWorkbenchPanels] = createSignal<CenterWorkbenchTab[]>([
-  { id: "conversation", panel: "conversation" },
-])
-const [selectedCenterWorkbenchTabID, setSelectedCenterWorkbenchTabID] = createSignal("conversation")
-const [rightDockAddMenuOpen, setRightDockAddMenuOpen] = createSignal(false)
-const [rightDockOverflowMenuOpen, setRightDockOverflowMenuOpen] = createSignal(false)
 const [browserPreviewPageTitles, setBrowserPreviewPageTitles] = createSignal<Record<string, string>>({})
 const [browserPreviewTabUrls, setBrowserPreviewTabUrls] = createSignal<Record<string, string>>({})
 let primaryBrowserPreviewController: BrowserPreviewPanelController | undefined
@@ -605,7 +605,7 @@ function requestSideChat(quotation?: Quotation, prompt?: string, sourceDraft?: S
   if (!source) throw new Error(t("side_chat.source_required"))
   setSideChatRequest({ source, intent: quotation || prompt?.trim() ? "fork" : "open", quotation, prompt, sourceDraft })
   showRightDockForExplicitAction()
-  openCenterWorkbenchPanel("side-chat")
+  openRightDockSingleton("side-chat")
 }
 const [primaryCenterPanel, setPrimaryCenterPanel] = createSignal<PrimaryCenterPanel>("chat")
 const [primaryWorkspaceSurface, setPrimaryWorkspaceSurface] = createSignal<PrimaryWorkspaceSurface>("conversation")
@@ -636,36 +636,51 @@ createEffect(() => {
   }
 })
 
-function isCenterWorkbenchPanelOpen(panel: CenterWorkbenchPanel): boolean {
-  return centerWorkbenchPanels().some((tab) => tab.panel === panel)
-}
+type RightDockReveal = (view: HTMLElement) => void
+let pendingRightDockReveal: { tabID: string; onReveal?: RightDockReveal } | undefined
 
-type CenterWorkbenchReveal = (view: HTMLElement) => void
-let pendingCenterWorkbenchReveal: { panel: CenterWorkbenchPanel; onReveal?: CenterWorkbenchReveal } | undefined
-
-function revealPendingCenterWorkbenchPanel(): void {
-  const reveal = pendingCenterWorkbenchReveal
-  pendingCenterWorkbenchReveal = undefined
+function revealPendingRightDockPanel(): void {
+  const reveal = pendingRightDockReveal
+  pendingRightDockReveal = undefined
   if (!reveal) return
-  const view = getCenterWorkbenchViews()[reveal.panel]
+  const view = rightDockViewElement(reveal.tabID)
   if (!view) return
   view.scrollIntoView({ block: "nearest", inline: "nearest" })
   reveal.onReveal?.(view)
 }
 
-function resetCenterWorkbenchToPrimaryPanel(panel: PrimaryCenterPanel, retainProjectFiles = false): void {
+function cleanupBrowserTabMetadata(tabIDs: readonly string[]): void {
+  if (tabIDs.length === 0) return
+  const removeSet = new Set(tabIDs)
+  setBrowserPreviewPageTitles((current) => {
+    const next = { ...current }
+    for (const id of removeSet) delete next[id]
+    return next
+  })
+  setBrowserPreviewTabUrls((current) => {
+    const next = { ...current }
+    for (const id of removeSet) delete next[id]
+    return next
+  })
+}
+
+function resetCenterWorkbenchToPrimaryPanel(
+  panel: PrimaryCenterPanel,
+  retainProjectFiles = false,
+  targetDirectory?: string,
+): void {
   setPrimaryWorkspaceSurface("conversation")
   setSelectedSubagentSessionID("")
   setPrimaryCenterPanel(panel)
   clearRightDockArtifacts()
-  if (retainProjectFiles && (isCenterWorkbenchPanelOpen("file") || isCenterWorkbenchPanelOpen("explorer"))) {
-    removeCenterWorkbenchTabs(tab => tab.panel !== "conversation" && tab.panel !== "file" && tab.panel !== "explorer")
-    return
-  }
-  setRightDockVisible(false)
-  setCenterWorkbenchPanels([{ id: "conversation", panel: "conversation" }])
-  setSelectedCenterWorkbenchTabID("conversation")
-  scheduleCenterWorkbenchPanelReveal("conversation")
+  const currentDir = activeDirectory().trim()
+  const nextDir = targetDirectory?.trim() ?? ""
+  const scope =
+    nextDir && currentDir && projectDirectoryKey(nextDir) !== projectDirectoryKey(currentDir)
+      ? "project-changed"
+      : "same-project"
+  const removed = reconcileRightDockForContextChange({ scope, retainProjectFiles })
+  cleanupBrowserTabMetadata(removed.filter((tab) => tab.panel === "browser").map((tab) => tab.id))
 }
 
 function assertUserNavigationCurrent(selectionEpoch: number): void {
@@ -704,7 +719,7 @@ async function selectTaskWithUILifecycle(
   if (row?.kind === "task") {
     setComposerIntent({ productPillar: row.productPillar, conversationTarget: "mission" })
   }
-  resetCenterWorkbenchToPrimaryPanel("task")
+  resetCenterWorkbenchToPrimaryPanel("task", false, directory)
   await selectTask(taskID, { directory, selectionEpoch: admission.epoch, authority })
   if (!isApiAuthorityCurrent(authority)) return
   assertUserNavigationCurrent(admission.epoch)
@@ -734,7 +749,7 @@ async function selectConversationWithUILifecycle(
   assertUserNavigationCurrent(admission.epoch)
   setComposerIntent({ productPillar: productPillarFromConversationExperience(experience), conversationTarget: "chat" })
   bumpWorkspaceEpoch()
-  resetCenterWorkbenchToPrimaryPanel("chat")
+  resetCenterWorkbenchToPrimaryPanel("chat", false, directory)
   try {
     await selectConversationSession({ sessionID, directory, experience, selectionEpoch: admission.epoch, authority })
   } catch (error) {
@@ -759,17 +774,30 @@ function showRightDockForExplicitAction(): void {
   setRightDockVisible(true)
 }
 
-function openRightDockPanel(panel: RightDockPanel, onReveal?: CenterWorkbenchReveal): void {
+function openRightDockPanel(panel: RightDockPanel, onReveal?: RightDockReveal): void {
   if (panel === "side-chat" && sideChatSource()) {
     requestSideChat()
     return
   }
+  if (panel === "terminal") {
+    openOrFocusTerminalTab()
+    return
+  }
   showRightDockForExplicitAction()
-  openCenterWorkbenchPanel(panel, onReveal)
+  openRightDockSingleton(panel, onReveal)
 }
 
 function focusExplorerSearchField(view: HTMLElement, selectQuery = false): boolean {
   const input = view.querySelector<HTMLInputElement>('[data-ui="file-explorer-search-input"]')
+  if (!input?.isConnected || input.disabled || input.getClientRects().length === 0) return false
+  input.focus({ preventScroll: true })
+  if (input.ownerDocument.activeElement !== input) return false
+  if (selectQuery) input.select()
+  return true
+}
+
+function focusWorkspaceSearchField(view: HTMLElement, selectQuery = false): boolean {
+  const input = view.querySelector<HTMLInputElement>('[data-ui="workspace-search-input"]')
   if (!input?.isConnected || input.disabled || input.getClientRects().length === 0) return false
   input.focus({ preventScroll: true })
   if (input.ownerDocument.activeElement !== input) return false
@@ -786,7 +814,7 @@ function handleRightDockTextShortcut(
     !(event.ctrlKey || event.metaKey) || !rightDockOpen()
   ) return
   const target = event.target
-  const activeTab = selectedCenterWorkbenchTab()?.id
+  const activeTab = rightDockActiveTab()?.id
   if (!activeTab || !(target instanceof Element) || !event.currentTarget.contains(target)) return
   const fromTab = target.matches('[role="tab"][aria-selected="true"]') && target.getAttribute("data-tab") === activeTab
   const isFind = !event.altKey && event.key.toLowerCase() === "f"
@@ -794,9 +822,12 @@ function handleRightDockTextShortcut(
     if (isFind) fileShortcuts.find()
     else if (!event.altKey || !fileShortcuts.goToLine(event)) return
   } else if (activeTab === "explorer" && isFind) {
-    const view = getCenterWorkbenchViews().explorer
+    const view = rightDockViewElement("explorer")
     if (!view || (!fromTab && !view.contains(target)) || !focusExplorerSearchField(view, true)) return
     if (fromTab) cancelFileExplorerFolderReveal()
+  } else if (activeTab === "search" && isFind) {
+    const view = rightDockViewElement("search")
+    if (!view || (!fromTab && !view.contains(target)) || !focusWorkspaceSearchField(view, true)) return
   } else return
   event.preventDefault()
   event.stopPropagation()
@@ -813,17 +844,41 @@ function openProjectFiles(): void {
       !ownsWorkspaceSelection(selectionEpoch) ||
       activeDirectory() !== directory ||
       !rightDockOpen() ||
-      selectedCenterWorkbenchTab()?.id !== "explorer" ||
+      rightDockActiveTabID() !== "explorer" ||
       (document.activeElement !== origin && document.activeElement !== document.body)
     ) return
     focusExplorerSearchField(view)
   })
 }
 
+function openWorkspaceSearchPanel(): void {
+  openRightDockPanel("search", (view) => {
+    if (!rightDockOpen() || rightDockActiveTabID() !== "search") return
+    focusWorkspaceSearchField(view, true)
+  })
+}
+
+function openNewTerminalTab(tabID = `terminal:${randomUUID()}`, profileID?: string): void {
+  showRightDockForExplicitAction()
+  openRightDockTab({ id: tabID, panel: "terminal", ...(profileID ? { profileID } : {}) })
+  scheduleRightDockReveal(tabID)
+}
+
+function openOrFocusTerminalTab(): void {
+  const existing = untrack(rightDockTabs).find((tab) => tab.panel === "terminal")
+  if (existing) {
+    showRightDockForExplicitAction()
+    selectRightDockTab(existing.id)
+    scheduleRightDockReveal(existing.id)
+    return
+  }
+  openNewTerminalTab()
+}
+
 function presentRightDockPanel(panel: RightDockPanel): void {
   if (primaryWorkspaceSurface() !== "conversation") return
   setRightDockVisible(true)
-  openCenterWorkbenchPanel(panel)
+  openRightDockSingleton(panel)
 }
 
 function openSubagentConversation(sessionID: string): void {
@@ -869,7 +924,7 @@ function openBrowserPreviewFromMessage(url: string): void {
   })()
   if (!normalized) return
   const currentUrls = untrack(browserPreviewTabUrls)
-  const existing = untrack(centerWorkbenchPanels).find(
+  const existing = untrack(rightDockTabs).find(
     (tab) =>
       tab.panel === "browser" &&
       !tab.taskPreview &&
@@ -877,18 +932,16 @@ function openBrowserPreviewFromMessage(url: string): void {
   )
   showRightDockForExplicitAction()
   if (existing) {
-    setSelectedCenterWorkbenchTabID(existing.id)
+    selectRightDockTab(existing.id)
     return
   }
   const tabID = `browser:${randomUUID()}`
-  const tab: CenterWorkbenchTab = {
+  setBrowserPreviewTabUrls((current) => ({ ...current, [tabID]: normalized }))
+  openRightDockTab({
     id: tabID,
     panel: "browser",
     initialUrl: normalized,
-  }
-  setBrowserPreviewTabUrls((current) => ({ ...current, [tabID]: normalized }))
-  setCenterWorkbenchPanels((current) => [...current, tab])
-  setSelectedCenterWorkbenchTabID(tabID)
+  })
 }
 
 function isMissionSessionSource(): boolean {
@@ -1113,7 +1166,7 @@ async function startWorkLedgerMulticaImport(directory: string): Promise<void> {
   if (admission.kind === "unchanged") return
   const selectionEpoch = admission.epoch
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
-  resetCenterWorkbenchToPrimaryPanel("mission")
+  resetCenterWorkbenchToPrimaryPanel("mission", false, projectDirectory)
   setMissionLauncherSubmitting(true)
   try {
     const result = await wakeMission({
@@ -1145,7 +1198,7 @@ async function selectWorkLedgerProject(directory: string): Promise<void> {
   assertUserNavigationCurrent(admission.epoch)
   const intent = projectComposerIntent(settingsStore.serverUrl, projectDirectory)
   setComposerIntent(intent)
-  resetCenterWorkbenchToPrimaryPanel(intent.conversationTarget === "mission" ? "mission" : "chat")
+  resetCenterWorkbenchToPrimaryPanel(intent.conversationTarget === "mission" ? "mission" : "chat", false, projectDirectory)
   await applyDirectory(projectDirectory, {
     save: true,
     restoreWorkspace: false,
@@ -1365,7 +1418,7 @@ async function createMissionBoardWithAI(input: MissionCreateRequest): Promise<vo
   if (admission.kind === "unchanged") return
   const selectionEpoch = admission.epoch
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
-  resetCenterWorkbenchToPrimaryPanel("mission")
+  resetCenterWorkbenchToPrimaryPanel("mission", false, input.directory)
   const result = await wakeMission({
     authority,
     directory: input.directory,
@@ -1388,7 +1441,7 @@ async function dispatchMissionBoardDraft(mission: MissionRecord): Promise<void> 
   if (admission.kind === "unchanged") return
   const selectionEpoch = admission.epoch
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
-  resetCenterWorkbenchToPrimaryPanel("mission")
+  resetCenterWorkbenchToPrimaryPanel("mission", false, mission.directory)
   const result = await dispatchMission({ missionID: mission.missionID, directory: mission.directory, authority })
   if (!isApiAuthorityCurrent(authority)) return
   refreshWorkLedgerViews()
@@ -1873,7 +1926,7 @@ async function openMissionWithUILifecycle(
   await dismissSettings(admission.epoch)
   assertApiAuthorityCurrent(authority)
   assertUserNavigationCurrent(admission.epoch)
-  resetCenterWorkbenchToPrimaryPanel("mission")
+  resetCenterWorkbenchToPrimaryPanel("mission", false, directory)
   await openMissionSession(result, directory, admission.epoch, authority)
   if (!isApiAuthorityCurrent(authority)) return
   assertUserNavigationCurrent(admission.epoch)
@@ -2001,18 +2054,14 @@ async function restoreClientLocation(location: ClientWorkspaceLocation, authorit
   await openMissionWithUILifecycle(mission, mission.directory)
 }
 
-function openCenterWorkbenchPanel(panel: CenterWorkbenchPanel, onReveal?: CenterWorkbenchReveal): void {
-  const tab: CenterWorkbenchTab = {
+function openRightDockSingleton(panel: RightDockPanel, onReveal?: RightDockReveal): void {
+  const tab: RightDockTab = {
     id: panel,
     panel,
     ...(panel === "browser" ? { taskPreview: true as const } : {}),
   }
-  setCenterWorkbenchPanels((current) => {
-    if (current.some((item) => item.id === tab.id)) return current
-    return [...current, tab]
-  })
-  setSelectedCenterWorkbenchTabID(tab.id)
-  scheduleCenterWorkbenchPanelReveal(panel, onReveal)
+  openRightDockTab(tab)
+  scheduleRightDockReveal(tab.id, onReveal)
 }
 
 disposers.push(
@@ -2022,11 +2071,8 @@ disposers.push(
   registerRightDockArtifactPresenter({
     openTab: (tabID) => {
       showRightDockForExplicitAction()
-      setCenterWorkbenchPanels((current) => {
-        if (current.some((item) => item.id === tabID)) return current
-        return [...current, { id: tabID, panel: "artifact" }]
-      })
-      setSelectedCenterWorkbenchTabID(tabID)
+      openRightDockTab({ id: tabID, panel: "artifact" })
+      scheduleRightDockReveal(tabID)
     },
     closeTab: (tabID) => {
       void closeRightDockTab(tabID)
@@ -2034,122 +2080,171 @@ disposers.push(
   }),
 )
 
-function openBlankBrowserTab(tabID: string): void {
-  const tab: CenterWorkbenchTab = {
+function openBlankBrowserTab(tabID = `browser:${randomUUID()}`): void {
+  showRightDockForExplicitAction()
+  openRightDockTab({
     id: tabID,
     panel: "browser",
-  }
-  showRightDockForExplicitAction()
-  setCenterWorkbenchPanels((current) => [...current, tab])
-  setSelectedCenterWorkbenchTabID(tab.id)
+  })
+  scheduleRightDockReveal(tabID)
 }
 
-function removeCenterWorkbenchTabs(matches: (tab: CenterWorkbenchTab) => boolean): void {
-  const current = untrack(centerWorkbenchPanels)
-  const remaining = current.filter((tab) => !matches(tab))
-  if (remaining.length === current.length) return
-
-  const selectedID = untrack(selectedCenterWorkbenchTabID)
-  if (!remaining.some((tab) => tab.id === selectedID)) {
-    const remainingIDs = new Set(remaining.map((tab) => tab.id))
-    const selectedIndex = current.findIndex((tab) => tab.id === selectedID)
-    const previousDockTab =
-      selectedIndex < 0
-        ? undefined
-        : current
-            .slice(0, selectedIndex)
-            .reverse()
-            .find((tab) => tab.panel !== "conversation" && remainingIDs.has(tab.id))
-    const nextDockTab = current
-      .slice(Math.max(0, selectedIndex + 1))
-      .find((tab) => tab.panel !== "conversation" && remainingIDs.has(tab.id))
-    setSelectedCenterWorkbenchTabID(previousDockTab?.id ?? nextDockTab?.id ?? "conversation")
+function captureTabReopenRecord(tab: RightDockTab): Parameters<typeof recordClosedRightDockTab>[0] | undefined {
+  if (tab.panel === "file") {
+    const target = selectedFileTarget()
+    if (!target || target.attachment) return undefined
+    return {
+      id: tab.id,
+      panel: "file",
+      title: filePathLabel(target.displayName || target.path),
+      payload: { kind: "file", target: { ...target } },
+    }
   }
-
-  setCenterWorkbenchPanels(remaining)
-}
-
-function closeCenterWorkbenchPanel(panel: CenterWorkbenchPanel): void {
-  if (panel === "conversation") return
-  if (panel === "file") {
-    runUserNavigation("workspace.close-file", async () => {
-      await closeFileEditor()
-    })
-    return
+  if (tab.panel === "browser") {
+    const url = untrack(browserPreviewTabUrls)[tab.id] || tab.initialUrl
+    return {
+      id: tab.id,
+      panel: "browser",
+      title: untrack(browserPreviewPageTitles)[tab.id] || url,
+      payload: { kind: "browser", url, ...(tab.taskPreview ? { taskPreview: true as const } : {}) },
+    }
   }
-  removeCenterWorkbenchTabs((tab) => tab.panel === panel)
+  if (tab.panel === "terminal") {
+    const runtime = terminalTabState(tab.id)
+    return {
+      id: tab.id,
+      panel: "terminal",
+      title: runtime?.title,
+      payload: { kind: "terminal", profileID: runtime?.profileID ?? tab.profileID },
+    }
+  }
+  if (tab.panel === "artifact") {
+    const entry = rightDockArtifactByTabID(tab.id)
+    if (!entry) return undefined
+    return {
+      id: tab.id,
+      panel: "artifact",
+      title: entry.title,
+      payload: { kind: "artifact", entry },
+    }
+  }
+  return {
+    id: tab.id,
+    panel: tab.panel,
+    payload: { kind: "panel", panel: tab.panel },
+  }
 }
 
 async function closeRightDockTab(tabID: string): Promise<boolean> {
-  const tab = untrack(centerWorkbenchPanels).find((item) => item.id === tabID)
-  if (!tab || tab.panel === "conversation") return false
+  const tab = untrack(rightDockTabs).find((item) => item.id === tabID)
+  if (!tab) return false
+  const reopenRecord = captureTabReopenRecord(tab)
   if (tab.panel === "file") {
     let closed = false
     await runUserNavigation("workspace.close-file", async () => {
       closed = await closeFileEditor()
     })
+    if (closed && reopenRecord) recordClosedRightDockTab(reopenRecord)
     return closed
   }
-  removeCenterWorkbenchTabs((item) => item.id === tabID)
+  removeRightDockTabs((item) => item.id === tabID)
   if (tab.panel === "artifact") {
     removeRightDockArtifactTab(tabID)
   }
   if (tab.panel === "browser") {
-    setBrowserPreviewPageTitles((current) => {
-      const next = { ...current }
-      delete next[tabID]
-      return next
-    })
-    setBrowserPreviewTabUrls((current) => {
-      const next = { ...current }
-      delete next[tabID]
-      return next
-    })
+    cleanupBrowserTabMetadata([tabID])
   }
+  if (reopenRecord) recordClosedRightDockTab(reopenRecord)
   return true
 }
 
-function getCenterWorkbenchViews(): Record<CenterWorkbenchPanel, HTMLElement | null> {
-  return {
-    conversation: document.getElementById("centerWorkbenchConversation"),
-    requirements: document.getElementById("centerWorkbenchRequirements"),
-    goals: document.getElementById("centerWorkbenchGoals"),
-    deliveries: document.getElementById("centerWorkbenchDeliveries"),
-    explorer: document.getElementById("centerWorkbenchExplorer"),
-    diff: document.getElementById("centerWorkbenchDiff"),
-    browser: document.getElementById("centerWorkbenchBrowser"),
-    screenshots: document.getElementById("centerWorkbenchScreenshots"),
-    subagent: document.getElementById("centerWorkbenchSubagent"),
-    "side-chat": document.getElementById("centerWorkbenchSideChat"),
-    file: document.getElementById("centerWorkbenchFile"),
-    artifact: null,
+async function closeRightDockTabBatch(tabIDs: readonly string[]): Promise<void> {
+  for (const id of tabIDs) {
+    await closeRightDockTab(id)
   }
 }
 
-function orderedCenterWorkbenchPanels(panels = centerWorkbenchPanels()): CenterWorkbenchPanel[] {
-  const open = new Set(panels.map((tab) => tab.panel))
-  return CENTER_WORKBENCH_PANEL_ORDER.filter((panel) => open.has(panel))
+function reopenLastClosedRightDockTab(): void {
+  const record = popClosedRightDockTab()
+  if (!record) return
+  const payload = record.payload
+  if (payload.kind === "file") {
+    const target = payload.target
+    runUserNavigation("right-dock.reopen-file", async () => {
+      if (target.sourceAbsolutePath) {
+        await openSourceFileEditor(target.sourceAbsolutePath, { directory: target.directory }, target.range, target.displayName)
+      } else {
+        await openFileEditor(target.path, { directory: target.directory }, target.range)
+      }
+    })
+    return
+  }
+  if (payload.kind === "browser") {
+    if (payload.taskPreview) {
+      openRightDockPanel("browser")
+    } else if (payload.url) {
+      openBrowserPreviewFromMessage(payload.url)
+    } else {
+      openBlankBrowserTab()
+    }
+    return
+  }
+  if (payload.kind === "terminal") {
+    openNewTerminalTab(`terminal:${randomUUID()}`, payload.profileID)
+    return
+  }
+  if (payload.kind === "artifact") {
+    const entry = payload.entry
+    if (entry.kind === "task-resource") {
+      openTaskArtifactInRightDock({
+        taskID: entry.taskID,
+        locator: entry.locator,
+        title: entry.title,
+        directory: entry.scope.directory,
+        authority: entry.scope.authority,
+        iconName: entry.iconName,
+      })
+    } else {
+      openInteractiveArtifactInRightDock({
+        sessionID: entry.sessionID,
+        artifactID: entry.artifactID,
+        directory: entry.directory,
+        title: entry.title,
+        part: entry.part,
+        authority: entry.authority,
+        iconName: entry.iconName,
+      })
+    }
+    return
+  }
+  openRightDockPanel(payload.panel)
 }
 
-function selectedCenterWorkbenchTab(panels = centerWorkbenchPanels()): CenterWorkbenchTab | null {
-  const selectedID = selectedCenterWorkbenchTabID()
-  return panels.find((tab) => tab.id === selectedID) ?? null
+function rightDockViewElement(tabID: string): HTMLElement | null {
+  const fixed: Partial<Record<RightDockPanel, string>> = {
+    requirements: "centerWorkbenchRequirements",
+    goals: "centerWorkbenchGoals",
+    deliveries: "centerWorkbenchDeliveries",
+    explorer: "centerWorkbenchExplorer",
+    search: "centerWorkbenchSearch",
+    diff: "centerWorkbenchDiff",
+    browser: "centerWorkbenchBrowser",
+    screenshots: "centerWorkbenchScreenshots",
+    subagent: "centerWorkbenchSubagent",
+    "side-chat": "centerWorkbenchSideChat",
+    file: "centerWorkbenchFile",
+  }
+  const fixedID = fixed[tabID as RightDockPanel]
+  if (fixedID) return document.getElementById(fixedID)
+  if (tabID.startsWith("browser:")) return document.getElementById(`centerWorkbenchBrowser-${tabID}`)
+  if (tabID.startsWith("terminal:")) return document.getElementById(`centerWorkbenchTerminal-${tabID}`)
+  if (tabID.startsWith("artifact:")) return document.getElementById(`centerWorkbenchArtifact-${tabID}`)
+  return null
 }
 
-// ── Right dock tab model ──
-// The right dock hosts the tool panels as tabs. Tabs are the open panels in
-// `centerWorkbenchPanels` excluding "conversation" (which stays in the center).
-// `selectedCenterWorkbenchTabID` owns activation without changing insertion order.
-
-function rightDockTabPanels(panels = centerWorkbenchPanels()): RightDockTab[] {
-  return panels.filter((tab): tab is CenterWorkbenchTab & { panel: RightDockPanel } => tab.panel !== "conversation")
-}
-
-function activateCenterWorkbenchTab(tabID: string): void {
-  const tab = untrack(centerWorkbenchPanels).find((item) => item.id === tabID)
-  if (!tab) return
-  setSelectedCenterWorkbenchTabID(tabID)
-  scheduleCenterWorkbenchPanelReveal(tab.panel)
+function activateRightDockTab(tabID: string): void {
+  if (!selectRightDockTab(tabID)) return
+  scheduleRightDockReveal(tabID)
 }
 
 function renderRightDockWidth(): void {
@@ -2180,15 +2275,15 @@ function renderRightDockHandleSemantics(): void {
 const renderRightDockHandleSemanticsOnFrame = createAnimationFrameScheduler(renderRightDockHandleSemantics)
 disposers.push(() => renderRightDockHandleSemanticsOnFrame.cancel())
 
-const revealPendingCenterWorkbenchPanelOnFrame = createAnimationFrameScheduler(revealPendingCenterWorkbenchPanel)
+const revealPendingRightDockPanelOnFrame = createAnimationFrameScheduler(revealPendingRightDockPanel)
 disposers.push(() => {
-  revealPendingCenterWorkbenchPanelOnFrame.cancel()
-  pendingCenterWorkbenchReveal = undefined
+  revealPendingRightDockPanelOnFrame.cancel()
+  pendingRightDockReveal = undefined
 })
 
-function scheduleCenterWorkbenchPanelReveal(panel: CenterWorkbenchPanel, onReveal?: CenterWorkbenchReveal): void {
-  pendingCenterWorkbenchReveal = { panel, onReveal }
-  revealPendingCenterWorkbenchPanelOnFrame.schedule()
+function scheduleRightDockReveal(tabID: string, onReveal?: RightDockReveal): void {
+  pendingRightDockReveal = { tabID, onReveal }
+  revealPendingRightDockPanelOnFrame.schedule()
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -3083,15 +3178,13 @@ function OverlayRoot() {
   onMount(() => syncScrollbarGuttersOnFrame.schedule())
 
   createEffect(() => {
-    const panels = centerWorkbenchPanels()
     const primarySurface = primaryWorkspaceSurface()
-    const selectedTab = selectedCenterWorkbenchTab(panels)
     const workbench = document.getElementById("centerWorkbench")
-    const views = getCenterWorkbenchViews()
-    if (views.conversation) {
-      views.conversation.dataset.workbenchView = primaryCenterPanel()
-      views.conversation.dataset.open = String(primarySurface === "conversation")
-      views.conversation.dataset.active = String(primarySurface === "conversation")
+    const conversation = document.getElementById("centerWorkbenchConversation")
+    if (conversation) {
+      conversation.dataset.workbenchView = primaryCenterPanel()
+      conversation.dataset.open = String(primarySurface === "conversation")
+      conversation.dataset.active = String(primarySurface === "conversation")
     }
     const missionBoard = document.getElementById("centerWorkbenchMissionBoard")
     if (missionBoard) {
@@ -3102,16 +3195,6 @@ function OverlayRoot() {
       workbench.dataset.open = "true"
       workbench.hidden = false
     }
-    for (const [panel, body] of Object.entries(views)) {
-      if (!body) continue
-      if (panel === "conversation") {
-        continue
-      }
-      const open = panels.some((tab) => tab.panel === panel)
-      const selected = open && panel === selectedTab?.panel
-      body.dataset.open = String(open)
-      body.dataset.active = String(selected)
-    }
   })
 
   createEffect(
@@ -3119,7 +3202,7 @@ function OverlayRoot() {
       if (open) {
         openRightDockPanel("file")
       } else {
-        removeCenterWorkbenchTabs((tab) => tab.panel === "file")
+        removeRightDockTabs((tab) => tab.panel === "file")
       }
     }),
   )
@@ -3171,7 +3254,7 @@ function OverlayRoot() {
   return (
     <App
       primarySurface={primaryWorkspaceSurface}
-      sideChatVisible={rightDockOpen() && selectedCenterWorkbenchTab()?.id === "side-chat"}
+      sideChatVisible={rightDockOpen() && rightDockActiveTabID() === "side-chat"}
       missionBoard={
         <MissionBoard
           projectDirectories={missionBoardProjectDirectories()}
@@ -3411,7 +3494,7 @@ function OverlayRoot() {
             filesAvailable={filesAvailable}
             acceptedSubmissionRevision={acceptedComposerSubmissionRevision()}
             activeSubagentSessionID={() =>
-              rightDockOpen() && selectedCenterWorkbenchTab()?.panel === "subagent" ? selectedSubagentSessionID() : ""
+              rightDockOpen() && rightDockActiveTab()?.panel === "subagent" ? selectedSubagentSessionID() : ""
             }
             onOpenSubagentConversation={openSubagentConversation}
             onOpenMissionBoard={openMissionBoard}
@@ -3663,16 +3746,23 @@ function OverlayRoot() {
       rightDock={
         <RightDock
           addMenuOpen={rightDockAddMenuOpen}
-          tabs={rightDockTabPanels}
+          tabs={rightDockTabs}
           open={rightDockOpen}
-          active={() => {
-            const selected = selectedCenterWorkbenchTab()
-            return selected?.panel === "conversation" ? null : (selected?.id ?? null)
-          }}
-          onSelect={activateCenterWorkbenchTab}
+          expanded={rightDockExpanded}
+          active={rightDockActiveTabID}
+          onSelect={activateRightDockTab}
           onOpen={openRightDockPanel}
           onNewBrowserTab={openBlankBrowserTab}
+          onNewTerminalTab={(tabID) => openNewTerminalTab(tabID)}
           onClose={closeRightDockTab}
+          onCloseOtherTabs={(tabID) => closeRightDockTabBatch(rightDockOtherClosableTabIDs(tabID))}
+          onCloseTabsToRight={(tabID) => closeRightDockTabBatch(rightDockRightClosableTabIDs(tabID))}
+          onCloseAllTabs={() => closeRightDockTabBatch(rightDockAllClosableTabIDs())}
+          onTogglePin={toggleRightDockTabPinned}
+          onReorderTab={reorderRightDockTab}
+          canReopenClosedTab={() => rightDockClosedHistory().length > 0}
+          onReopenClosedTab={reopenLastClosedRightDockTab}
+          onToggleExpanded={toggleRightDockExpanded}
           onCloseDock={() => setRightDockVisible(false)}
           canNavigateTextFile={() => !!fileTextShortcuts()}
           onKeyDown={(event) => handleRightDockTextShortcut(event, fileTextShortcuts())}
@@ -3681,6 +3771,7 @@ function OverlayRoot() {
           onOverflowMenuOpenChange={setRightDockOverflowMenuOpen}
           titleForTab={(tab) => {
             if (tab.panel === "browser") return browserPreviewPageTitles()[tab.id]
+            if (tab.panel === "terminal") return terminalTabState(tab.id)?.title
             if (tab.panel === "file") {
               const target = selectedFileTarget()
               if (!target) return undefined
@@ -3690,6 +3781,23 @@ function OverlayRoot() {
             if (tab.panel === "artifact") return rightDockArtifactByTabID(tab.id)?.title
             return undefined
           }}
+          tooltipForTab={(tab) => {
+            if (tab.panel === "file") {
+              const target = selectedFileTarget()
+              if (!target) return undefined
+              return filePathLabel(target.sourceAbsolutePath || target.path)
+            }
+            if (tab.panel === "browser") {
+              const title = browserPreviewPageTitles()[tab.id]
+              const url = browserPreviewTabUrls()[tab.id] || tab.initialUrl
+              return [title, url].filter(Boolean).join("\n") || undefined
+            }
+            if (tab.panel === "terminal") {
+              const state = terminalTabState(tab.id)
+              return [state?.title, activeDirectory().trim()].filter(Boolean).join(" · ") || undefined
+            }
+            return undefined
+          }}
           iconForTab={(tab) => {
             if (tab.panel === "file") {
               const target = selectedFileTarget()
@@ -3697,56 +3805,144 @@ function OverlayRoot() {
               const name = target.displayName || target.attachment?.filename || target.path
               return fileIconName(name, target.attachment?.mime)
             }
+            if (tab.panel === "terminal") return terminalTabState(tab.id)?.profileIcon
             if (tab.panel === "artifact") return rightDockArtifactByTabID(tab.id)?.iconName
+            return undefined
+          }}
+          badgeForTab={(tab): RightDockTabBadge | undefined => {
+            if (tab.panel === "file") {
+              return hasUnsavedFileChanges() ? { dot: "warn", title: t("file_editor.unsaved") } : undefined
+            }
+            if (tab.panel === "terminal") {
+              const state = terminalTabState(tab.id)
+              if (!state) return undefined
+              if (state.status === "running") return { dot: "good", title: t("terminal.status.running") }
+              if (state.status === "starting") return { dot: "accent", title: t("terminal.status.starting") }
+              if (state.status === "error") return { dot: "bad", title: t("terminal.status.error") }
+              return { dot: "muted", title: t("terminal.status.exited") }
+            }
+            if (tab.panel === "diff") {
+              const source = currentConversationFileChangeSource()
+              const agentChanges = source ? reduceToolFileChangeGroups(source.inputs, source.facts, source.directory) : []
+              const files = new Set(
+                [...agentChanges, ...currentChangeGroups()].flatMap((group) => group.changes.map((c) => c.file)),
+              )
+              return files.size > 0 ? { text: String(files.size) } : undefined
+            }
+            if (tab.panel === "deliveries") {
+              const count = currentConversationDeliveries().length
+              return count > 0 ? { text: String(count) } : undefined
+            }
+            if (tab.panel === "screenshots") {
+              const count = cardTreeStore.screenshotItems.length
+              return count > 0 ? { text: String(count) } : undefined
+            }
+            if (tab.panel === "subagent") {
+              const working = conversationAgentRecordsForSource(boardStore.selectedSource)
+                .filter(isSubagentActivityRecord)
+                .filter((r) => r.status !== "unobserved" && !isAgentActivityTerminalStatus(r.status)).length
+              return working > 0 ? { dot: "accent", text: String(working) } : undefined
+            }
+            if (tab.panel === "goals") {
+              const goals = (boardStore.board as any)?.goals
+              if (!Array.isArray(goals) || goals.length === 0) return undefined
+              const passed = goals.filter((item: any) => item?.acceptance?.accepted === true).length
+              return { text: `${passed}/${goals.length}` }
+            }
+            if (tab.panel === "requirements") {
+              const reqs = (boardStore.board as any)?.requirements
+              if (!Array.isArray(reqs) || reqs.length === 0) return undefined
+              const passed = reqs.filter((item: any) => item?.acceptance?.accepted === true).length
+              return { text: `${passed}/${reqs.length}` }
+            }
             return undefined
           }}
         >
           <TabPanel
             value="explorer"
-            forceMount={isCenterWorkbenchPanelOpen("explorer")}
+            forceMount={isRightDockPanelOpen("explorer")}
             class="center-workbench-view"
             id="centerWorkbenchExplorer"
             data-workbench-view="explorer"
-            data-open={String(isCenterWorkbenchPanelOpen("explorer"))}
-            data-active={String(selectedCenterWorkbenchTab()?.id === "explorer")}
+            data-open={String(isRightDockPanelOpen("explorer"))}
+            data-active={String(rightDockActiveTabID() === "explorer")}
           >
             <div id="solidFileExplorerMount" class="center-workbench-activity sidebar-explorer-panel">
               <FileExplorerPanel
-                active={() => isCenterWorkbenchPanelOpen("explorer")}
-                folderRevealVisible={() => rightDockOpen() && selectedCenterWorkbenchTab()?.id === "explorer"}
+                active={() => isRightDockPanelOpen("explorer")}
+                folderRevealVisible={() => rightDockOpen() && rightDockActiveTabID() === "explorer"}
                 directory={activeDirectory}
               />
             </div>
           </TabPanel>
           <TabPanel
+            value="search"
+            forceMount={isRightDockPanelOpen("search")}
+            class="center-workbench-view"
+            id="centerWorkbenchSearch"
+            data-workbench-view="search"
+            data-open={String(isRightDockPanelOpen("search"))}
+            data-active={String(rightDockActiveTabID() === "search")}
+          >
+            <div id="solidWorkspaceSearchMount" class="center-workbench-activity workspace-search-activity">
+              <WorkspaceSearchPanel
+                active={() => rightDockOpen() && rightDockActiveTabID() === "search"}
+                directory={activeDirectory}
+              />
+            </div>
+          </TabPanel>
+          <For each={rightDockTabs().filter((tab) => tab.panel === "terminal")}>
+            {(tab) => (
+              <TabPanel
+                value={tab.id}
+                forceMount
+                class="center-workbench-view"
+                id={`centerWorkbenchTerminal-${tab.id}`}
+                data-workbench-view="terminal"
+                data-open="true"
+                data-active={String(rightDockActiveTabID() === tab.id)}
+              >
+                <div class="center-workbench-activity terminal-dock-activity">
+                  <TerminalPanel
+                    tabID={tab.id}
+                    initialProfileID={tab.profileID}
+                    active={() => rightDockOpen() && rightDockActiveTabID() === tab.id}
+                    directory={activeDirectory}
+                    onNewTerminal={() => openNewTerminalTab()}
+                  />
+                </div>
+              </TabPanel>
+            )}
+          </For>
+          <TabPanel
             value="diff"
-            forceMount={isCenterWorkbenchPanelOpen("diff")}
+            forceMount={isRightDockPanelOpen("diff")}
             class="center-workbench-view"
             id="centerWorkbenchDiff"
             data-workbench-view="diff"
-            data-open={String(isCenterWorkbenchPanelOpen("diff"))}
-            data-active={String(selectedCenterWorkbenchTab()?.id === "diff")}
+            data-open={String(isRightDockPanelOpen("diff"))}
+            data-active={String(rightDockActiveTabID() === "diff")}
           >
             <div id="solidFileChangesMount" class="center-workbench-activity sidebar-file-changes-panel">
               <FileChangesPanel
-                active={() => isCenterWorkbenchPanelOpen("file") || isCenterWorkbenchPanelOpen("diff")}
+                active={() => isRightDockPanelOpen("file") || isRightDockPanelOpen("diff")}
               />
             </div>
           </TabPanel>
           <TabPanel
             value="browser"
-            forceMount={centerWorkbenchPanels().some((tab) => tab.id === "browser")}
+            forceMount={rightDockTabs().some((tab) => tab.id === "browser")}
             class="center-workbench-view"
             id="centerWorkbenchBrowser"
             data-workbench-view="browser"
-            data-open={String(isCenterWorkbenchPanelOpen("browser"))}
-            data-active={String(selectedCenterWorkbenchTab()?.id === "browser")}
+            data-open={String(isRightDockPanelOpen("browser"))}
+            data-active={String(rightDockActiveTabID() === "browser")}
           >
             <div id="solidBrowserPreviewMount" class="center-workbench-activity chat-browser-preview-activity">
               <BrowserPreviewPanel
                 tabID="browser"
                 active={() =>
-                  rightDockOpen() && !rightDockOverflowMenuOpen() && selectedCenterWorkbenchTab()?.id === "browser"
+                  rightDockOpen() && !rightDockOverflowMenuOpen() && rightDockActiveTabID() === "browser"
                 }
                 directory={activeDirectory}
                 scrollElement={() => document.querySelector<HTMLElement>(".right-dock-body")}
@@ -3764,7 +3960,7 @@ function OverlayRoot() {
               />
             </div>
           </TabPanel>
-          <For each={centerWorkbenchPanels().filter((tab) => tab.panel === "browser" && !tab.taskPreview)}>
+          <For each={rightDockTabs().filter((tab) => tab.panel === "browser" && !tab.taskPreview)}>
             {(tab) => (
               <TabPanel
                 value={tab.id}
@@ -3773,14 +3969,14 @@ function OverlayRoot() {
                 id={`centerWorkbenchBrowser-${tab.id}`}
                 data-workbench-view="browser"
                 data-open="true"
-                data-active={String(selectedCenterWorkbenchTab()?.id === tab.id)}
+                data-active={String(rightDockActiveTabID() === tab.id)}
               >
                 <div class="center-workbench-activity chat-browser-preview-activity">
                   <BrowserPreviewPanel
                     tabID={tab.id}
                     initialUrl={tab.initialUrl}
                     active={() =>
-                      rightDockOpen() && !rightDockOverflowMenuOpen() && selectedCenterWorkbenchTab()?.id === tab.id
+                      rightDockOpen() && !rightDockOverflowMenuOpen() && rightDockActiveTabID() === tab.id
                     }
                     directory={activeDirectory}
                     scrollElement={() => document.querySelector<HTMLElement>(".right-dock-body")}
@@ -3806,11 +4002,11 @@ function OverlayRoot() {
             class="center-workbench-view"
             id="centerWorkbenchScreenshots"
             data-workbench-view="screenshots"
-            data-open={String(isCenterWorkbenchPanelOpen("screenshots"))}
-            data-active={String(selectedCenterWorkbenchTab()?.id === "screenshots")}
+            data-open={String(isRightDockPanelOpen("screenshots"))}
+            data-active={String(rightDockActiveTabID() === "screenshots")}
           >
             <div id="solidScreenshotBrowserMount" class="center-workbench-activity screenshot-browser-activity">
-              <ScreenshotBrowserPanel active={() => isCenterWorkbenchPanelOpen("screenshots")} />
+              <ScreenshotBrowserPanel active={() => isRightDockPanelOpen("screenshots")} />
             </div>
           </TabPanel>
           <TabPanel
@@ -3818,8 +4014,8 @@ function OverlayRoot() {
             class="center-workbench-view"
             id="centerWorkbenchSideChat"
             data-workbench-view="side-chat"
-            data-open={String(isCenterWorkbenchPanelOpen("side-chat"))}
-            data-active={String(selectedCenterWorkbenchTab()?.id === "side-chat")}
+            data-open={String(isRightDockPanelOpen("side-chat"))}
+            data-active={String(rightDockActiveTabID() === "side-chat")}
           >
             <SideChatPanel
               source={sideChatSource()}
@@ -3837,8 +4033,8 @@ function OverlayRoot() {
             class="center-workbench-view"
             id="centerWorkbenchSubagent"
             data-workbench-view="subagent"
-            data-open={String(isCenterWorkbenchPanelOpen("subagent"))}
-            data-active={String(selectedCenterWorkbenchTab()?.id === "subagent")}
+            data-open={String(isRightDockPanelOpen("subagent"))}
+            data-active={String(rightDockActiveTabID() === "subagent")}
           >
             <div id="solidSubagentConversationMount" class="center-workbench-activity subagent-conversation-activity">
               <SubagentConversationPanel
@@ -3846,7 +4042,7 @@ function OverlayRoot() {
                   rightDockOpen() &&
                   !rightDockAddMenuOpen() &&
                   !rightDockOverflowMenuOpen() &&
-                  selectedCenterWorkbenchTab()?.panel === "subagent"
+                  rightDockActiveTab()?.panel === "subagent"
                 }
                 sessionID={selectedSubagentSessionID}
                 onSessionSelect={setSelectedSubagentSessionID}
@@ -3858,8 +4054,8 @@ function OverlayRoot() {
             class="center-workbench-view"
             id="centerWorkbenchRequirements"
             data-workbench-view="requirements"
-            data-open={String(isCenterWorkbenchPanelOpen("requirements"))}
-            data-active={String(selectedCenterWorkbenchTab()?.id === "requirements")}
+            data-open={String(isRightDockPanelOpen("requirements"))}
+            data-active={String(rightDockActiveTabID() === "requirements")}
           >
             <div id="solidRequirementsPanelMount" class="center-workbench-activity task-scope-activity">
               <RequirementsBoardPanel />
@@ -3870,8 +4066,8 @@ function OverlayRoot() {
             class="center-workbench-view"
             id="centerWorkbenchGoals"
             data-workbench-view="goals"
-            data-open={String(isCenterWorkbenchPanelOpen("goals"))}
-            data-active={String(selectedCenterWorkbenchTab()?.id === "goals")}
+            data-open={String(isRightDockPanelOpen("goals"))}
+            data-active={String(rightDockActiveTabID() === "goals")}
           >
             <div id="solidGoalsPanelMount" class="center-workbench-activity task-scope-activity">
               <GoalsBoardPanel />
@@ -3882,8 +4078,8 @@ function OverlayRoot() {
             class="center-workbench-view"
             id="centerWorkbenchDeliveries"
             data-workbench-view="deliveries"
-            data-open={String(isCenterWorkbenchPanelOpen("deliveries"))}
-            data-active={String(selectedCenterWorkbenchTab()?.id === "deliveries")}
+            data-open={String(isRightDockPanelOpen("deliveries"))}
+            data-active={String(rightDockActiveTabID() === "deliveries")}
           >
             <div class="center-workbench-activity">
               <ProjectDeliveriesPanel />
@@ -3895,20 +4091,20 @@ function OverlayRoot() {
             class="center-workbench-view"
             id="centerWorkbenchFile"
             data-workbench-view="file"
-            data-open={String(isCenterWorkbenchPanelOpen("file"))}
-            data-active={String(selectedCenterWorkbenchTab()?.id === "file")}
+            data-open={String(isRightDockPanelOpen("file"))}
+            data-active={String(rightDockActiveTabID() === "file")}
           >
             <div
               id="solidFileEditorMount"
               class="center-workbench-activity chat-file-editor-activity file-editor-mount"
             >
               <FileEditorPane
-                active={() => rightDockOpen() && selectedCenterWorkbenchTab()?.panel === "file"}
+                active={() => rightDockOpen() && rightDockActiveTab()?.panel === "file"}
                 onTextShortcutsChange={setFileTextShortcuts}
               />
             </div>
           </TabPanel>
-          <For each={centerWorkbenchPanels().filter((tab) => tab.panel === "artifact")}>
+          <For each={rightDockTabs().filter((tab) => tab.panel === "artifact")}>
             {(tab) => {
               const entry = () => rightDockArtifactByTabID(tab.id)
               return (
@@ -3919,7 +4115,7 @@ function OverlayRoot() {
                   id={`centerWorkbenchArtifact-${tab.id}`}
                   data-workbench-view="artifact"
                   data-open="true"
-                  data-active={String(selectedCenterWorkbenchTab()?.id === tab.id)}
+                  data-active={String(rightDockActiveTabID() === tab.id)}
                 >
                   <div class="center-workbench-activity right-dock-artifact-activity">
                     <Show when={entry()}>
@@ -3962,6 +4158,10 @@ function OverlayRoot() {
       }
       onOpenRightDockPanel={openRightDockPanel}
       onOpenProjectFiles={openProjectFiles}
+      onOpenTerminal={openOrFocusTerminalTab}
+      onOpenWorkspaceSearch={openWorkspaceSearchPanel}
+      onNewBrowserTab={() => openBlankBrowserTab()}
+      onReopenClosedRightDockTab={reopenLastClosedRightDockTab}
       taskBrowserPreview={taskBrowserPreview}
       onOpenSubagentConversation={openSubagentConversation}
       onOpenRightDockAddMenu={openRightDockAddMenu}
@@ -4093,6 +4293,22 @@ function resizeRightDockByKeyboard(event: KeyboardEvent): void {
       }
     }))
     resizer.addEventListener("keydown", resizeRightDockByKeyboard, listenerOpts)
+    resizer.addEventListener(
+      "dblclick",
+      () => {
+        const dock = document.getElementById("rightDock")
+        const workspace = document.getElementById("workspaceMain")
+        if (!dock || dock.dataset.open !== "true" || !workspace) return
+        const defaultWidth = Math.round(396 * currentUIScale())
+        const halfWidth = Math.round(workspace.clientWidth * 0.5)
+        const currentWidth = Math.round(dock.getBoundingClientRect().width)
+        const targetWidth = Math.abs(currentWidth - defaultWidth) < 28 ? halfWidth : defaultWidth
+        setSettingsStore("rightDockWidth", clampRightDockWidth(targetWidth))
+        renderRightDockWidth()
+        persistMainSettings("settings.persist-right-dock-preset", "rightDockWidth")
+      },
+      listenerOpts,
+    )
   }
 }
 // ── Global event listeners (
@@ -4101,10 +4317,62 @@ window.addEventListener("keydown", handleZoomHotkey, listenerOpts)
 window.addEventListener(
   "keydown",
   (e: KeyboardEvent) => {
-    if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === "s" && sideChatSource()) {
+    if (e.defaultPrevented || e.isComposing) return
+    const hasModal = Boolean(document.querySelector(".dialog"))
+    const mod = e.ctrlKey || e.metaKey
+    const lowerKey = e.key.toLowerCase()
+
+    if (mod && e.altKey && lowerKey === "s" && sideChatSource()) {
       e.preventDefault()
       requestSideChat()
       return
+    }
+    if (!hasModal && mod && e.shiftKey && !e.altKey && lowerKey === "b") {
+      e.preventDefault()
+      toggleRightDockVisible()
+      return
+    }
+    if (!hasModal && e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.key === "`" && activeDirectory().trim()) {
+      e.preventDefault()
+      openOrFocusTerminalTab()
+      return
+    }
+    if (!hasModal && mod && e.shiftKey && !e.altKey && lowerKey === "f" && activeDirectory().trim()) {
+      e.preventDefault()
+      openWorkspaceSearchPanel()
+      return
+    }
+    if (!hasModal && mod && e.shiftKey && !e.altKey && lowerKey === "e" && activeDirectory().trim()) {
+      e.preventDefault()
+      openProjectFiles()
+      return
+    }
+    if (!hasModal && mod && e.shiftKey && !e.altKey && lowerKey === "w" && rightDockOpen()) {
+      const activeID = rightDockActiveTabID()
+      if (activeID) {
+        e.preventDefault()
+        void closeRightDockTab(activeID)
+        return
+      }
+    }
+    if (!hasModal && e.altKey && !mod && !e.shiftKey && rightDockOpen() && rightDockTabs().length > 1) {
+      if (e.key === "[" || e.key === "]") {
+        e.preventDefault()
+        selectAdjacentRightDockTab(e.key === "]" ? 1 : -1)
+        return
+      }
+    }
+    if (!hasModal && e.key === "Escape" && !mod && !e.shiftKey && !e.altKey && rightDockExpanded()) {
+      const activeEl = document.activeElement
+      const inSearchOrInput =
+        activeEl instanceof HTMLInputElement ||
+        activeEl instanceof HTMLTextAreaElement ||
+        (activeEl instanceof HTMLElement && activeEl.isContentEditable)
+      if (!inSearchOrInput) {
+        e.preventDefault()
+        setRightDockExpanded(false)
+        return
+      }
     }
     if (e.key === "F12" && getHostTransport().capabilities.nativeCommands["devtools.toggle"]) {
       e.preventDefault()

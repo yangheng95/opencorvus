@@ -21048,6 +21048,10 @@ export type FindTextData = {
      */
     directory?: string
     pattern: string
+    limit?: number
+    caseSensitive?: "true" | "false"
+    fixedStrings?: "true" | "false"
+    glob?: string
   }
   url: "/find"
 }

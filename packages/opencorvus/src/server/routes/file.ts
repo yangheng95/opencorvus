@@ -54,14 +54,25 @@ export const FileRoutes = lazy(() =>
         "query",
         z.object({
           pattern: z.string(),
+          limit: z.coerce.number().int().min(1).max(500).optional(),
+          caseSensitive: z.enum(["true", "false"]).optional(),
+          fixedStrings: z.enum(["true", "false"]).optional(),
+          glob: z.string().optional(),
         }),
       ),
       async (c) => {
-        const pattern = c.req.valid("query").pattern
+        const query = c.req.valid("query")
+        const globs = query.glob
+          ?.split(",")
+          .map((item) => item.trim())
+          .filter(Boolean)
         const result = await Ripgrep.searchHost({
           cwd: Instance.directory,
-          pattern,
-          limit: 10,
+          pattern: query.pattern,
+          limit: query.limit ?? 10,
+          caseSensitive: query.caseSensitive === undefined ? undefined : query.caseSensitive === "true",
+          fixedStrings: query.fixedStrings === "true",
+          ...(globs && globs.length > 0 ? { glob: globs } : {}),
           signal: c.req.raw.signal,
         })
         return c.json(result)

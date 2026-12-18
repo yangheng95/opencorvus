@@ -408,6 +408,8 @@ export namespace Ripgrep {
     glob?: string[]
     limit?: number
     follow?: boolean
+    caseSensitive?: boolean
+    fixedStrings?: boolean
     signal?: AbortSignal
   }) {
     if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit <= 0)) {
@@ -415,6 +417,8 @@ export namespace Ripgrep {
     }
     const args = ["--hidden", "--glob=!.git/*"]
     if (input.follow) args.push("--follow")
+    if (input.caseSensitive === false) args.push("--ignore-case")
+    if (input.fixedStrings === true) args.push("--fixed-strings")
     for (const glob of input.glob ?? []) args.push(`--glob=${glob}`)
     if (input.limit !== undefined) args.push("--sort=path")
     args.push("--", input.pattern)

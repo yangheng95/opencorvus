@@ -42,6 +42,14 @@ import {
 import { openConfigDialog } from "../services/config-dialog-control"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { CONFIG_SECTIONS, configSectionSearchText } from "../store/dialog"
+import {
+  rightDockClosedHistory,
+  rightDockExpanded,
+  rightDockOpen,
+  toggleRightDockExpanded,
+  toggleRightDockVisible,
+  type RightDockPanel,
+} from "../store/right-dock"
 import { settingsStore } from "../store/settings"
 import { localeOptions, t } from "../utils/i18n"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
@@ -140,6 +148,11 @@ export function CommandPalette(props: {
   onOpenGoal?: () => void
   goalReadOnly?: boolean
   onOpenFiles?: () => void
+  onOpenRightDockPanel?: (panel: RightDockPanel) => void
+  onOpenTerminal?: () => void
+  onOpenSearch?: () => void
+  onNewBrowserTab?: () => void
+  onReopenClosedRightDockTab?: () => void
   onSelectProject: (directory: string) => Promise<void>
   onSelectMission: (row: WorkLedgerMissionRow) => Promise<void>
   onSelectTask: (taskID: string, directory: string) => Promise<void>
@@ -169,12 +182,119 @@ export function CommandPalette(props: {
         id: "workspace:files",
         label: t("explorer.browse_project_files"),
         hint: t("cmdk.files_hint"),
+        shortcut: "Ctrl+Shift+E",
         group: t("cmdk.group.commands"),
-        keywords: "files explorer browse project workspace directory",
+        keywords: "files explorer browse project workspace directory 文件 浏览 目录",
         icon: "folder",
         runAfterClose: true,
         run: openFiles,
       })
+    }
+
+    const openSearch = props.onOpenSearch
+    if (openSearch) {
+      cmds.push({
+        id: "right-dock:search",
+        label: t("cmdk.right_dock.search"),
+        hint: t("right_dock.tool.search_desc"),
+        shortcut: "Ctrl+Shift+F",
+        group: t("cmdk.group.commands"),
+        keywords: "search find grep text code workspace content 搜索 查找 全文",
+        icon: "search",
+        runAfterClose: true,
+        run: openSearch,
+      })
+    }
+
+    const openTerminal = props.onOpenTerminal
+    if (openTerminal) {
+      cmds.push({
+        id: "right-dock:terminal",
+        label: t("cmdk.right_dock.terminal"),
+        hint: t("right_dock.tool.terminal_desc"),
+        shortcut: "Ctrl+`",
+        group: t("cmdk.group.commands"),
+        keywords: "terminal shell pty console bash powershell cmd 终端 命令行",
+        icon: "terminal",
+        runAfterClose: true,
+        run: openTerminal,
+      })
+    }
+
+    const openDockPanel = props.onOpenRightDockPanel
+    if (openDockPanel) {
+      cmds.push({
+        id: "right-dock:toggle",
+        label: t(rightDockOpen() ? "chat.right_dock_close" : "chat.right_dock_open"),
+        shortcut: "Ctrl+Shift+B",
+        group: t("cmdk.group.commands"),
+        keywords: "right dock panel sidebar toggle show hide 右侧栏 面板 切换",
+        icon: "panel-right",
+        run: () => toggleRightDockVisible(),
+      })
+      cmds.push({
+        id: "right-dock:expand",
+        label: t(rightDockExpanded() ? "right_dock.restore" : "right_dock.expand"),
+        group: t("cmdk.group.commands"),
+        keywords: "right dock expand maximize restore fullscreen focus 右侧栏 展开 最大化 还原",
+        icon: rightDockExpanded() ? "restore" : "maximize",
+        run: () => toggleRightDockExpanded(),
+      })
+      cmds.push({
+        id: "right-dock:diff",
+        label: t("cmdk.right_dock.review"),
+        hint: t("right_dock.tool.review_desc"),
+        group: t("cmdk.group.commands"),
+        keywords: "review diff changes git working tree 审阅 差异 变更",
+        icon: "files",
+        runAfterClose: true,
+        run: () => openDockPanel("diff"),
+      })
+      if (props.onNewBrowserTab) {
+        const newBrowser = props.onNewBrowserTab
+        cmds.push({
+          id: "right-dock:browser",
+          label: t("cmdk.right_dock.browser"),
+          hint: t("right_dock.tool.browser_desc"),
+          group: t("cmdk.group.commands"),
+          keywords: "browser preview web url page 浏览器 网页 预览",
+          icon: "web-search",
+          runAfterClose: true,
+          run: newBrowser,
+        })
+      }
+      cmds.push({
+        id: "right-dock:deliveries",
+        label: t("cmdk.right_dock.deliveries"),
+        hint: t("right_dock.tool.deliveries_desc"),
+        group: t("cmdk.group.commands"),
+        keywords: "deliveries artifacts outputs 交付物 产物",
+        icon: "file-document",
+        runAfterClose: true,
+        run: () => openDockPanel("deliveries"),
+      })
+      cmds.push({
+        id: "right-dock:screenshots",
+        label: t("cmdk.right_dock.screenshots"),
+        hint: t("right_dock.tool.screenshots_desc"),
+        group: t("cmdk.group.commands"),
+        keywords: "screenshots images captures 截图",
+        icon: "screenshots",
+        runAfterClose: true,
+        run: () => openDockPanel("screenshots"),
+      })
+      if (props.onReopenClosedRightDockTab && rightDockClosedHistory().length > 0) {
+        const reopen = props.onReopenClosedRightDockTab
+        cmds.push({
+          id: "right-dock:reopen-closed",
+          label: t("right_dock.tab.reopen_closed"),
+          group: t("cmdk.group.commands"),
+          keywords: "reopen undo closed tab right dock 重新打开 恢复 标签",
+          icon: "rewind",
+          runAfterClose: true,
+          run: reopen,
+        })
+      }
     }
 
     const forkCurrentChat = props.onForkCurrentChat

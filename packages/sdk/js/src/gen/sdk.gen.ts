@@ -5120,6 +5120,10 @@ export class Find extends HeyApiClient {
     parameters: {
       directory?: string
       pattern: string
+      limit?: number
+      caseSensitive?: "true" | "false"
+      fixedStrings?: "true" | "false"
+      glob?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -5130,6 +5134,10 @@ export class Find extends HeyApiClient {
           args: [
             { in: "query", key: "directory" },
             { in: "query", key: "pattern" },
+            { in: "query", key: "limit" },
+            { in: "query", key: "caseSensitive" },
+            { in: "query", key: "fixedStrings" },
+            { in: "query", key: "glob" },
           ],
         },
       ],

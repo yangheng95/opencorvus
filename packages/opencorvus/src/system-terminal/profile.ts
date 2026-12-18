@@ -106,7 +106,13 @@ export namespace TerminalProfile {
 
   async function registry(): Promise<{ defaultProfileID: string; profiles: Record<string, Resolved> }> {
     const config = await Config.get()
-    const terminal = config.terminal
+    const configured = config.terminal
+    const terminal =
+      configured?.profiles && Object.keys(configured.profiles).length > 0
+        ? configured
+        : configured?.default_profile_id
+          ? configured
+          : setupDefaultProfile()
     if (!terminal?.profiles || Object.keys(terminal.profiles).length === 0) {
       throw new ConfigError({ message: "Terminal profiles are not configured" })
     }

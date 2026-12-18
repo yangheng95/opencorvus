@@ -58,6 +58,7 @@ import { BrowserSessionMenu, BrowserSessionScope } from "./BrowserLiveViewSurfac
 import { appStore } from "../store/app"
 import { cardTreeStore } from "../store/card-tree"
 import { dialogStore } from "../store/dialog"
+import { rightDockExpanded } from "../store/right-dock"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { prewarmCommandMenuSurface } from "../services/command-menu-surface"
 import type { AutomationRunSession } from "../services/automations"
@@ -521,6 +522,10 @@ export interface AppProps {
   logViewer: JSX.Element
   onOpenRightDockPanel: (panel: RightDockPanel) => void
   onOpenProjectFiles: () => void
+  onOpenTerminal: () => void
+  onOpenWorkspaceSearch: () => void
+  onNewBrowserTab: () => void
+  onReopenClosedRightDockTab: () => void
   taskBrowserPreview: TaskBrowserPreviewRead
   onOpenSubagentConversation: (sessionID: string) => void
   onOpenRightDockAddMenu: () => void
@@ -822,7 +827,7 @@ export function App(props: AppProps) {
                 aria-valuenow="0"
                 tabIndex={0}
               />
-              <div class="workspace-main" id="workspaceMain">
+              <div class="workspace-main" id="workspaceMain" data-right-dock-expanded={String(rightDockExpanded())}>
                 <div class="conversation-workspace" id="conversationWorkspace">
                   <section class="center-workbench" id="centerWorkbench" data-open="false">
                     <div class="center-workbench-body">
@@ -1125,6 +1130,11 @@ export function App(props: AppProps) {
           onOpenGoal={props.primarySurface() === "conversation" && (props.homeActive || props.conversationItem()) ? openGoalForm : undefined}
           goalReadOnly={goalReadOnly()}
           onOpenFiles={filesAvailable() ? openProjectFiles : undefined}
+          onOpenRightDockPanel={props.onOpenRightDockPanel}
+          onOpenTerminal={activeDirectory().trim() ? props.onOpenTerminal : undefined}
+          onOpenSearch={activeDirectory().trim() ? props.onOpenWorkspaceSearch : undefined}
+          onNewBrowserTab={props.onNewBrowserTab}
+          onReopenClosedRightDockTab={props.onReopenClosedRightDockTab}
           onSelectProject={props.onSelectProject}
           onSelectMission={props.onSelectMission}
           onSelectTask={props.onSelectTask}

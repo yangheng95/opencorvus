@@ -152,7 +152,9 @@ export interface FileDocumentOrigin {
   position?: FileDocumentPosition
 }
 
+const MAX_RECENT_FILE_TARGETS = 12
 const [selectedFileTarget, setSelectedFileTarget] = createSignal<FileEditorTarget | null>(null)
+const [recentFileTargets, setRecentFileTargets] = createSignal<FileEditorTarget[]>([])
 const [fileWorkbenchOpen, setFileWorkbenchOpen] = createSignal(false)
 const [fileWorkbenchRevision, setFileWorkbenchRevision] = createSignal(0)
 const [fileEditorRevealRevision, setFileEditorRevealRevision] = createSignal(0)
@@ -216,10 +218,15 @@ const selectedFilePath = () => selectedFileTarget()?.path ?? ""
 export {
   selectedFilePath,
   selectedFileTarget,
+  recentFileTargets,
   fileWorkbenchOpen,
   fileWorkbenchRevision,
   fileEditorRevealRevision,
   fileEditorDiskChangeRevision,
+}
+
+export function clearRecentFileTargets(): void {
+  setRecentFileTargets([])
 }
 
 export function bumpFileWorkbenchRevision(): void {
@@ -365,10 +372,25 @@ function sameFileEditorTarget(left: FileEditorTarget | null, right: FileEditorTa
   )
 }
 
+function recordRecentFileTarget(target: FileEditorTarget | null): void {
+  if (!target || target.attachment) return
+  const snapshot: FileEditorTarget = {
+    directory: target.directory,
+    path: target.path,
+    ...(target.sourceAbsolutePath ? { sourceAbsolutePath: target.sourceAbsolutePath } : {}),
+    ...(target.displayName ? { displayName: target.displayName } : {}),
+  }
+  setRecentFileTargets((current) => {
+    const filtered = current.filter((item) => !sameFileEditorResource(item, snapshot))
+    return [snapshot, ...filtered].slice(0, MAX_RECENT_FILE_TARGETS)
+  })
+}
+
 function commitFileEditorTarget(target: FileEditorTarget | null): void {
   setBlockedFileNavigation(undefined)
   setSelectedFileTarget(target)
   setFileWorkbenchOpen(!!target)
+  recordRecentFileTarget(target)
 }
 
 async function prepareFileEditorTarget(
@@ -664,6 +686,19 @@ export async function moveFileItem(path: string, newPath: string, scope: FileOpe
       body: JSON.stringify({ path, newPath }),
     })) as FileMoveResult
     admission?.commit()
+    setRecentFileTargets((current) =>
+      current.map((item) => {
+        if (item.sourceAbsolutePath || item.attachment || item.directory !== scope.directory.trim()) return item
+        const suffix = descendantSuffix(item.path, result.previousPath, scope.directory)
+        if (suffix === null) return item
+        return {
+          ...item,
+          path: suffix
+            ? joinWorkbenchPath(result.path, suffix, scope.directory)
+            : normalizeProjectFilePath(result.path, scope.directory),
+        }
+      }),
+    )
     bumpFileWorkbenchRevision()
     return result
   } finally {
@@ -696,6 +731,15 @@ export async function deleteFileItem(path: string, scope: FileOperationScope): P
       method: "DELETE",
     })) as FileDeleteResult
     admission?.commit()
+    setRecentFileTargets((current) =>
+      current.filter(
+        (item) =>
+          item.sourceAbsolutePath ||
+          item.attachment ||
+          item.directory !== scope.directory.trim() ||
+          descendantSuffix(item.path, path, scope.directory) === null,
+      ),
+    )
     bumpFileWorkbenchRevision()
     return result
   } finally {

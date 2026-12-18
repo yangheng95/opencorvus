@@ -22,6 +22,9 @@ import {
   fileEditorNavigationBlocked,
   fileEditorReserved,
   observeFileEditorDiskChange,
+  openFileEditor,
+  openSourceFileEditor,
+  recentFileTargets,
   registerFileEditorBeforeNavigate,
   requestFileExplorerFolder,
   requestOpenFileDiskCheck,
@@ -76,6 +79,7 @@ import { Button } from "./ui/Button"
 import { Badge } from "./ui/Badge"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { Dialog, dialogOpeningFocusTarget } from "./ui/Dialog"
+import { DropdownMenu } from "./ui/DropdownMenu"
 import { Feedback } from "./ui/Feedback"
 import { PreviewableImage } from "./ImagePreview"
 import { TextDiffView } from "./DiffView"
@@ -1258,6 +1262,12 @@ export function FileEditorPane(props: {
     }
   }
 
+  const projectRecentFiles = createMemo(() => {
+    const dir = target()?.directory || activeDirectory().trim()
+    if (!dir) return []
+    return recentFileTargets().filter((item) => item.directory === dir)
+  })
+
   const closeCurrentFile = async (): Promise<void> => {
     if (isBusy() || fileEditorReserved()) return
     const file = target()
@@ -1372,6 +1382,56 @@ export function FileEditorPane(props: {
             <div class="file-editor-title" title={[displayName(), filePathLabel(fullFileLocation())].filter(Boolean).join("\n")}>
               <span class="file-editor-title-name">{fileTitleLabel()}</span>
             </div>
+            <Show when={projectRecentFiles().length > 1}>
+              <DropdownMenu.Root placement="bottom-start" gutter={6} fitViewport>
+                <DropdownMenu.Trigger
+                  as={Button}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  tone="neutral"
+                  data-ui="file-editor-recent-switcher"
+                  disabled={isBusy() || fileEditorReserved()}
+                  title={t("file_editor.recent_files")}
+                  aria-label={t("file_editor.recent_files")}
+                >
+                  <Icon name="chevron-down" size="compact" />
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content class="right-dock-menu file-editor-recent-menu" data-ui="file-editor-recent-menu">
+                    <div class="right-dock-menu-heading">{t("file_editor.recent_files")}</div>
+                    <For each={projectRecentFiles()}>
+                      {(item) => {
+                        const isCurrent = () => sameFileResourceTarget(item, target())
+                        const label = () => filePathLabel(item.displayName || item.path)
+                        return (
+                          <DropdownMenu.Item
+                            as="button"
+                            type="button"
+                            class="right-dock-menu-item file-editor-recent-item"
+                            data-checked={isCurrent() ? "" : undefined}
+                            onSelect={() => {
+                              if (isCurrent()) return
+                              if (item.sourceAbsolutePath) {
+                                void openSourceFileEditor(item.sourceAbsolutePath, { directory: item.directory }, undefined, item.displayName)
+                              } else {
+                                void openFileEditor(item.path, { directory: item.directory })
+                              }
+                            }}
+                          >
+                            <Icon name={fileIconName(item.displayName || item.path)} size="compact" />
+                            <span class="file-editor-recent-item__label" title={item.path}>{label()}</span>
+                            <Show when={isCurrent()}>
+                              <Icon name="check" size="compact" class="file-editor-recent-item__check" />
+                            </Show>
+                          </DropdownMenu.Item>
+                        )
+                      }}
+                    </For>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+            </Show>
             <Show when={!target()?.attachment}>
               <Button type="button" variant="ghost" size="icon" tone="neutral"
                 title={pathClipboard.label()} aria-label={pathClipboard.label()}

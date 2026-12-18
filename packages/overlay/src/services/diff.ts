@@ -1,7 +1,8 @@
 // Observed comparison evidence and immutable content authority.
 import { boardStore } from "../store/board"
 import type { FileChange, FileChangeReceipt } from "../components/DiffView"
-import { apiRequest, ApiError, captureApiAuthority, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { apiJson, apiRequest, ApiError, captureApiAuthority, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { projectScopedPath } from "./project-directory"
 import { taskScopedPath } from "./task-path"
 import { taskOwningDirectory } from "./task-directory"
 import { toolFileChangesFromState } from "../utils/tool-file-changes"
@@ -15,7 +16,13 @@ export interface DiffTarget {
 }
 export interface ChangeGroup {
   id: string
-  observationKind: "tool_interval" | "saved_session_interval" | "immutable_build_interval" | "path_coverage"
+  observationKind:
+    | "tool_interval"
+    | "saved_session_interval"
+    | "immutable_build_interval"
+    | "path_coverage"
+    | "vcs_working_tree"
+    | "vcs_branch"
   taskID?: string
   artifactID?: string
   sessionID?: string
@@ -424,4 +431,144 @@ async function readObservedTextSide(input: {
     }
   }
   return textChunks.join("")
+}
+
+export type VcsDiffMode = "git" | "branch"
+
+export interface VcsFileDiffEntry {
+  file: string
+  patch?: string
+  patchTruncated?: boolean
+  additions: number
+  deletions: number
+  status?: "added" | "deleted" | "modified"
+}
+
+/**
+ * Reconstruct before/after text from a unified diff patch produced by `GET /vcs/diff`.
+ * `GET /vcs/diff` defaults to full-file context so each hunk yields exact before/after text.
+ */
+export function reconstructUnifiedPatchSides(patch: string): { before: string; after: string } | null {
+  if (!patch) return null
+  const rawLines = patch.split(/\r?\n/)
+  const beforeLines: string[] = []
+  const afterLines: string[] = []
+  let inHunk = false
+  let beforeNoNewline = false
+  let afterNoNewline = false
+  let lastSide: "context" | "del" | "add" | null = null
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i]!
+    if (line.startsWith("@@ ")) {
+      inHunk = true
+      lastSide = null
+      continue
+    }
+    if (!inHunk) continue
+    if (line === "\\ No newline at end of file") {
+      if (lastSide === "del") beforeNoNewline = true
+      else if (lastSide === "add") afterNoNewline = true
+      else if (lastSide === "context") {
+        beforeNoNewline = true
+        afterNoNewline = true
+      }
+      continue
+    }
+    if (line === "" && i === rawLines.length - 1) continue
+    const marker = line[0]
+    const body = line.slice(1)
+    if (marker === " ") {
+      beforeLines.push(body)
+      afterLines.push(body)
+      lastSide = "context"
+    } else if (marker === "-") {
+      beforeLines.push(body)
+      lastSide = "del"
+    } else if (marker === "+") {
+      afterLines.push(body)
+      lastSide = "add"
+    }
+  }
+  if (!inHunk) return null
+  const format = (lines: string[], noNewline: boolean) =>
+    lines.length === 0 ? "" : lines.join("\n") + (noNewline ? "" : "\n")
+  return {
+    before: format(beforeLines, beforeNoNewline),
+    after: format(afterLines, afterNoNewline),
+  }
+}
+
+export function vcsDiffToChangeGroups(
+  entries: readonly VcsFileDiffEntry[],
+  mode: VcsDiffMode,
+  directory: string,
+): ChangeGroup[] {
+  if (entries.length === 0) return []
+  const observationKind = mode === "branch" ? "vcs_branch" : "vcs_working_tree"
+  const changes: FileChange[] = entries.map((entry, index) => {
+    const receipts: readonly FileChangeReceipt[] = [{ sessionID: `vcs:${mode}:${directory}`, fileIndex: index }]
+    const status = entry.status ?? (entry.additions > 0 && entry.deletions === 0 ? "modified" : "modified")
+    if (entry.patchTruncated) {
+      return {
+        file: entry.file,
+        openPath: entry.file,
+        status: entry.status,
+        additions: entry.additions,
+        deletions: entry.deletions,
+        isText: true,
+        evidence: { kind: "incomplete", reason: "excerpt", receipts },
+      }
+    }
+    const sides = entry.patch ? reconstructUnifiedPatchSides(entry.patch) : null
+    if (sides) {
+      return {
+        file: entry.file,
+        openPath: entry.file,
+        status: entry.status ?? status,
+        isText: true,
+        before: sides.before,
+        after: sides.after,
+        additions: entry.additions,
+        deletions: entry.deletions,
+        evidence: { kind: "complete", receipts },
+      }
+    }
+    return {
+      file: entry.file,
+      openPath: entry.file,
+      status: entry.status,
+      isText: false,
+      additions: null,
+      deletions: null,
+      evidence: { kind: "complete", receipts },
+    }
+  })
+
+  return [
+    {
+      id: `vcs:${mode}:${directory}`,
+      observationKind,
+      ...summarizeFileChanges(changes),
+      changes,
+    },
+  ]
+}
+
+export async function loadVcsDiffChangeGroups(input: {
+  directory: string
+  mode: VcsDiffMode
+  authority?: ApiAuthority
+  signal?: AbortSignal
+}): Promise<ChangeGroup[]> {
+  const directory = input.directory.trim()
+  if (!directory) return []
+  const authority = input.authority ?? captureApiAuthority()
+  const basePath = projectScopedPath("vcs/diff", directory)
+  const separator = basePath.includes("?") ? "&" : "?"
+  const entries = (await apiJson(`${basePath}${separator}mode=${encodeURIComponent(input.mode)}`, {
+    authority,
+    signal: input.signal,
+  })) as VcsFileDiffEntry[]
+  return vcsDiffToChangeGroups(entries, input.mode, directory)
 }

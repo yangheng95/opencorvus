@@ -3,8 +3,9 @@ import z from "zod"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { Identifier } from "@/id/id"
-import { Instance } from "@/project/instance"
+import { Instance, runOutsideInstanceContext } from "@/project/instance"
 import { PtyHost, type PtyPreparedCommand } from "@/pty/host"
+import { Database } from "@/storage/db"
 import { TerminalProfile } from "@/system-terminal/profile"
 import { Filesystem } from "@/util/filesystem"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -109,6 +110,7 @@ export namespace Pty {
 
   export async function create(input: CreateInput) {
     const cwd = projectCwd(input.cwd)
+    const projectOwner = { projectID: Instance.project.id, directory: Instance.directory }
     let command: PtyPreparedCommand | undefined
     let created = false
     let startedID: string | undefined
@@ -131,7 +133,11 @@ export namespace Pty {
             pendingExit = payload
             return
           }
-          Bus.publishOwned(Event.Exited, payload)
+          Database.runOutsideContext(() =>
+            runOutsideInstanceContext(() => {
+              Bus.publishOwned(Event.Exited, payload, projectOwner)
+            }),
+          )
         },
       })
       startedID = info.id ?? undefined

@@ -23,6 +23,10 @@ const PROJECT_IDENTITY_ROUTE_KEYS = new Set([
   "GET /vcs",
   "GET /vcs/branches",
   "GET /vcs/diff",
+  "GET /terminal/profiles",
+  "POST /terminal/open",
+  "GET /pty",
+  "POST /pty",
   "GET /project/current/worktrees",
   "GET /expert-squad/search",
   "GET /expert-squad/catalog",
@@ -118,6 +122,9 @@ const PROJECT_IDENTITY_CONVERSATION_ROUTE_PATTERNS = [
   /^POST \/session\/[^/]+\/fork$/,
   /^GET \/export\/session\/[^/]+$/,
   /^(?:GET|DELETE) \/experimental\/project-memory\/rollouts\/[^/]+$/,
+  /^(?:GET|PUT|DELETE) \/pty\/[^/]+$/,
+  /^GET \/pty\/[^/]+\/output$/,
+  /^POST \/pty\/[^/]+\/input$/,
 ]
 
 /** Selects the least-capable Project authority required by the exact route. */

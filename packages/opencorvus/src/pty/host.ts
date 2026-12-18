@@ -8,8 +8,9 @@ import {
   packagedBrowserNodeRuntimePaths,
 } from "@/browser/runtime/node-sidecar"
 import { Identifier } from "@/id/id"
-import { Instance } from "@/project/instance"
+import { Instance, runOutsideInstanceContext } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
+import { Database } from "@/storage/db"
 import { requireRuntimePackage, runtimePackageRequire } from "@/runtime/package-require"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { Log } from "@/util/log"
@@ -712,12 +713,18 @@ async function spawnPrepared(input: {
     }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
   )
   await settlePendingBridgeCleanup(owner)
-  const proc = await hostProcess({
-    command: input.command,
-    cols: input.cols,
-    rows: input.rows,
-    env,
-  })
+  // Long-lived PTY child listeners outlive the creating HTTP request lease; detach
+  // them from request-scoped Instance/Database AsyncLocalStorage contexts on spawn.
+  const proc = await Database.runOutsideContext(() =>
+    runOutsideInstanceContext(() =>
+      hostProcess({
+        command: input.command,
+        cols: input.cols,
+        rows: input.rows,
+        env,
+      }),
+    ),
+  )
   session.process = proc
   proc.onData((chunk) => {
     appendBuffer(session, chunk)
@@ -747,7 +754,16 @@ async function spawnPrepared(input: {
         })
       }
     }
-    for (const handler of session.exitHandlers) handler(event)
+    for (const handler of session.exitHandlers) {
+      try {
+        handler(event)
+      } catch (error) {
+        log.warn("PTY exit handler failed", {
+          id: session.id,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
     session.exitHandlers.clear()
     if (session.connections.size === 0 && owner.sessions.get(session.id) === session) {
       owner.sessions.delete(session.id)

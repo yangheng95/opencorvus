@@ -1531,8 +1531,9 @@ export namespace Bus {
   export function publishOwned<Definition extends BusEvent.Definition>(
     def: Definition,
     properties: z.output<Definition["properties"]>,
+    owner?: { projectID: string; directory: string },
   ): Publication {
-    return stageDurablePublication(def, properties)
+    return stageDurablePublication(def, properties, undefined, owner)
   }
 
   /** Append or replay one deterministic durable occurrence. The caller owns

@@ -8,47 +8,114 @@ import { Tooltip } from "./ui/Tooltip"
 import { randomUUID } from "../utils/random-id"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
+import type { RightDockPanel, RightDockTab } from "../store/right-dock"
 
-export type RightDockPanel =
-  | "requirements"
-  | "goals"
-  | "deliveries"
-  | "explorer"
-  | "diff"
-  | "browser"
-  | "screenshots"
-  | "subagent"
-  | "side-chat"
-  | "file"
-  | "artifact"
+export type { RightDockPanel, RightDockTab }
+
+export type RightDockToolGroupID = "workspace" | "inspect" | "task"
 
 export interface RightDockPanelMeta {
   id: RightDockPanel
   icon: IconName
   labelKey: string
   tabLabelKey: string
+  descriptionKey?: string
+  group?: RightDockToolGroupID
+  shortcut?: string
+  multiInstance?: boolean
 }
 
-export interface RightDockTab {
-  id: string
-  panel: RightDockPanel
+export interface RightDockTabBadge {
+  text?: string
+  dot?: "accent" | "good" | "warn" | "bad" | "muted"
+  title?: string
 }
 
-// Tools listed in the empty-page chooser and the "+" add menu, in display order.
-// "file" is opened programmatically by the editor, so it is not user-addable.
+// Tools listed in the empty-page chooser and the "+" add menu, grouped semantically.
 export const RIGHT_DOCK_CATALOG: readonly RightDockPanelMeta[] = [
-  { id: "browser", icon: "web-search", labelKey: "right_dock.tool.browser", tabLabelKey: "right_dock.tab.new" },
-  { id: "diff", icon: "files", labelKey: "right_dock.tool.review", tabLabelKey: "right_dock.tool.review" },
-  { id: "explorer", icon: "folder", labelKey: "explorer.title", tabLabelKey: "explorer.title" },
-  { id: "screenshots", icon: "screenshots", labelKey: "screenshots.title", tabLabelKey: "screenshots.title" },
-  { id: "deliveries", icon: "file-document", labelKey: "deliveries.title", tabLabelKey: "deliveries.title" },
+  {
+    id: "explorer",
+    icon: "folder",
+    labelKey: "explorer.title",
+    tabLabelKey: "explorer.title",
+    descriptionKey: "right_dock.tool.explorer_desc",
+    group: "workspace",
+    shortcut: "Ctrl+Shift+E",
+  },
+  {
+    id: "search",
+    icon: "search",
+    labelKey: "right_dock.tool.search",
+    tabLabelKey: "right_dock.tool.search",
+    descriptionKey: "right_dock.tool.search_desc",
+    group: "workspace",
+    shortcut: "Ctrl+Shift+F",
+  },
+  {
+    id: "terminal",
+    icon: "terminal",
+    labelKey: "right_dock.tool.terminal",
+    tabLabelKey: "right_dock.tool.terminal",
+    descriptionKey: "right_dock.tool.terminal_desc",
+    group: "workspace",
+    shortcut: "Ctrl+`",
+    multiInstance: true,
+  },
+  {
+    id: "diff",
+    icon: "files",
+    labelKey: "right_dock.tool.review",
+    tabLabelKey: "right_dock.tool.review",
+    descriptionKey: "right_dock.tool.review_desc",
+    group: "inspect",
+  },
+  {
+    id: "browser",
+    icon: "web-search",
+    labelKey: "right_dock.tool.browser",
+    tabLabelKey: "right_dock.tab.new",
+    descriptionKey: "right_dock.tool.browser_desc",
+    group: "inspect",
+    multiInstance: true,
+  },
+  {
+    id: "deliveries",
+    icon: "file-document",
+    labelKey: "deliveries.title",
+    tabLabelKey: "deliveries.title",
+    descriptionKey: "right_dock.tool.deliveries_desc",
+    group: "inspect",
+  },
+  {
+    id: "screenshots",
+    icon: "screenshots",
+    labelKey: "screenshots.title",
+    tabLabelKey: "screenshots.title",
+    descriptionKey: "right_dock.tool.screenshots_desc",
+    group: "inspect",
+  },
   {
     id: "requirements",
     icon: "spec",
     labelKey: "right_dock.tool.requirements",
     tabLabelKey: "right_dock.tool.requirements",
+    descriptionKey: "right_dock.tool.requirements_desc",
+    group: "task",
   },
-  { id: "goals", icon: "goals", labelKey: "task_scope.goals", tabLabelKey: "task_scope.goals" },
+  {
+    id: "goals",
+    icon: "goals",
+    labelKey: "task_scope.goals",
+    tabLabelKey: "task_scope.goals",
+    descriptionKey: "right_dock.tool.goals_desc",
+    group: "task",
+  },
+]
+
+const TOOL_GROUP_ORDER: readonly { id: RightDockToolGroupID; labelKey: string }[] = [
+  { id: "workspace", labelKey: "right_dock.group.workspace" },
+  { id: "inspect", labelKey: "right_dock.group.inspect" },
+  { id: "task", labelKey: "right_dock.group.task" },
 ]
 
 const FILE_PANEL_META: RightDockPanelMeta = {
@@ -79,9 +146,7 @@ const SIDE_CHAT_PANEL_META: RightDockPanelMeta = {
   tabLabelKey: "side_chat.title",
 }
 
-// Environment Information is the parent launcher for every Right Dock
-// feature. Visibility remains data-driven in TaskDirBar; this catalog only
-// centralizes identity, order, icon, and labels.
+// Environment Information is a parent launcher for Right Dock workspace tools.
 export const RIGHT_DOCK_ENVIRONMENT_TOOL_CATALOG: readonly RightDockPanelMeta[] = [
   ...RIGHT_DOCK_CATALOG,
   FILE_PANEL_META,
@@ -100,10 +165,9 @@ const FIXED_RIGHT_DOCK_TABS = new Map<RightDockPanel, RightDockTab>(
 )
 
 const META_BY_ID = Object.fromEntries(
-  [...RIGHT_DOCK_CATALOG, SUBAGENT_PANEL_META, SIDE_CHAT_PANEL_META, FILE_PANEL_META, ARTIFACT_PANEL_META].map((meta) => [
-    meta.id,
-    meta,
-  ]),
+  [...RIGHT_DOCK_CATALOG, SUBAGENT_PANEL_META, SIDE_CHAT_PANEL_META, FILE_PANEL_META, ARTIFACT_PANEL_META].map(
+    (meta) => [meta.id, meta],
+  ),
 ) as Record<RightDockPanel, RightDockPanelMeta>
 
 export function rightDockPanelMeta(id: RightDockPanel): RightDockPanelMeta {
@@ -111,16 +175,27 @@ export function rightDockPanelMeta(id: RightDockPanel): RightDockPanelMeta {
 }
 
 export interface RightDockProps {
-  /** Open tool tabs, in tab order (active tab is last). */
+  /** Open tool tabs, in tab order (pinned tabs always precede regular tabs). */
   tabs: Accessor<RightDockTab[]>
-  /** Whether the Dock is visible. Open file drafts retain their tab mount while hidden. */
+  /** Whether the Dock is visible. Open file drafts and terminals retain their mount while hidden. */
   open: Accessor<boolean>
+  /** Whether the Dock is expanded into full-workspace focus mode. */
+  expanded: Accessor<boolean>
   /** Currently active (visible) tab. */
   active: Accessor<string | null>
   onSelect: (tabID: string) => void
   onOpen: (panel: RightDockPanel) => void
   onNewBrowserTab: (tabID: string) => void
+  onNewTerminalTab: (tabID: string) => void
   onClose: (tabID: string) => Promise<boolean>
+  onCloseOtherTabs: (tabID: string) => Promise<void>
+  onCloseTabsToRight: (tabID: string) => Promise<void>
+  onCloseAllTabs: () => Promise<void>
+  onTogglePin: (tabID: string) => void
+  onReorderTab: (sourceID: string, targetID: string, position: "before" | "after") => void
+  canReopenClosedTab: Accessor<boolean>
+  onReopenClosedTab: () => void
+  onToggleExpanded: () => void
   onCloseDock: () => void
   canNavigateTextFile: Accessor<boolean>
   onKeyDown?: JSX.EventHandler<HTMLDivElement, KeyboardEvent>
@@ -129,8 +204,10 @@ export interface RightDockProps {
   overflowMenuOpen: Accessor<boolean>
   onOverflowMenuOpenChange: (open: boolean) => void
   titleForTab?: (tab: RightDockTab) => string | undefined
+  tooltipForTab?: (tab: RightDockTab) => string | undefined
   iconForTab?: (tab: RightDockTab) => IconName | undefined
-  /** Panel bodies. Open browser/file owners and the child transcript survive tool selection changes. */
+  badgeForTab?: (tab: RightDockTab) => RightDockTabBadge | undefined
+  /** Panel bodies. Open browser/terminal/file owners survive tool selection changes. */
   children: JSX.Element
 }
 
@@ -141,6 +218,17 @@ export function RightDock(props: RightDockProps): JSX.Element {
   let focusReturn: { origin: Element; tabID?: string } | undefined
   let overflowActivation: { origin: Element; tabID: string } | undefined
   const [hidden, setHidden] = createSignal<Set<string>>(new Set())
+  const [draggingTabID, setDraggingTabID] = createSignal<string | null>(null)
+  const [dropIndicator, setDropIndicator] = createSignal<{ tabID: string; position: "before" | "after" } | null>(null)
+  const [contextMenuTarget, setContextMenuTarget] = createSignal<{ tabID: string; x: number; y: number } | null>(null)
+  const contextMenuTab = createMemo(() => {
+    const target = contextMenuTarget()
+    if (!target) return null
+    return props.tabs().find((item) => item.id === target.tabID) ?? null
+  })
+  createEffect(() => {
+    if (!props.open() || !contextMenuTab()) setContextMenuTarget(null)
+  })
 
   const openSet = () => new Set(props.tabs().map((tab) => tab.id))
 
@@ -157,13 +245,12 @@ export function RightDock(props: RightDockProps): JSX.Element {
     }
 
     const stripStyle = getComputedStyle(strip)
-    const gap = Number.parseFloat(stripStyle.columnGap)
-    const minimumTabWidth = Number.parseFloat(getComputedStyle(tabEls[0]).minWidth)
-    const dockGap = Number.parseFloat(getComputedStyle(strip.parentElement!).columnGap)
-    const overflowControlWidth = Number.parseFloat(getComputedStyle(moreBtn).width) + dockGap
+    const gap = Number.parseFloat(stripStyle.columnGap) || 0
+    const firstRegular = tabEls.find((el) => el.dataset.pinned !== "true") ?? tabEls[0]!
+    const minimumTabWidth = Number.parseFloat(getComputedStyle(firstRegular).minWidth) || 110
+    const dockGap = Number.parseFloat(getComputedStyle(strip.parentElement!).columnGap) || 0
+    const overflowControlWidth = (Number.parseFloat(getComputedStyle(moreBtn).width) || 36) + dockGap
     const overflowVisible = hidden().size > 0
-    // When overflow is already visible, reconstruct the width the strip would
-    // regain after removing that control before deciding every tab fits again.
     const fullStripWidth = avail + (overflowVisible ? overflowControlWidth : 0)
     const allTabsMinimumWidth = tabEls.length * minimumTabWidth + Math.max(0, tabEls.length - 1) * gap
     if (allTabsMinimumWidth <= fullStripWidth) {
@@ -172,8 +259,6 @@ export function RightDock(props: RightDockProps): JSX.Element {
     }
 
     const budget = avail - (overflowVisible ? 0 : overflowControlWidth)
-    // Capacity follows the stable minimum contract, not the current flexed
-    // widths, so hiding one tab cannot make the next reflow hide another.
     const visibleCapacity = Math.max(1, Math.floor((budget + gap) / (minimumTabWidth + gap)))
     const order = props.tabs()
     const activeKey = props.active()
@@ -182,8 +267,13 @@ export function RightDock(props: RightDockProps): JSX.Element {
     const requiredKey = activeKey ?? lastKey
     if (requiredKey) visible.add(requiredKey)
 
+    // Pinned tabs get priority to stay visible before unpinned tabs.
+    for (let i = 0; i < order.length && visible.size < visibleCapacity; i++) {
+      if (order[i]?.pinned) visible.add(order[i]!.id)
+    }
+
     for (let j = order.length - 1; j >= 0 && visible.size < visibleCapacity; j--) {
-      visible.add(order[j].id)
+      visible.add(order[j]!.id)
     }
 
     const nextHidden = new Set<string>()
@@ -194,10 +284,6 @@ export function RightDock(props: RightDockProps): JSX.Element {
     commitHidden(nextHidden)
   }
 
-  // Only write the `hidden` signal when the overflow set actually changes.
-  // Reflow runs on every tab/active/resize change and previously allocated a
-  // fresh Set each time, so identical results still re-rendered the strip —
-  // which re-triggered the ResizeObserver and produced a visible tab flicker.
   function commitHidden(next: Set<string>): void {
     const prev = hidden()
     if (prev.size === next.size) {
@@ -248,7 +334,6 @@ export function RightDock(props: RightDockProps): JSX.Element {
     if (!activation) return
 
     focusReturn = activation
-    // Let the controlled selection and menu close settle before focusing the revealed tab.
     queueMicrotask(() => {
       if (focusReturn !== activation) return
       reflowScheduler.cancel()
@@ -264,16 +349,18 @@ export function RightDock(props: RightDockProps): JSX.Element {
   }
 
   function handleTabKeyDown(event: KeyboardEvent, tabID: string): void {
-    if (event.key !== "Delete" || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.key !== "Delete" || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return
+    }
     event.preventDefault()
     event.stopPropagation()
     void closeTab(tabID)
   }
 
   createEffect(() => {
-    // re-run when tabs/active change
     props.tabs()
     props.active()
+    props.expanded()
     scheduleReflow()
   })
 
@@ -291,6 +378,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
       props.onOverflowMenuOpenChange(false)
     }
   })
+
   const browserTabIdentitySignature = createMemo(() =>
     props
       .tabs()
@@ -303,6 +391,20 @@ export function RightDock(props: RightDockProps): JSX.Element {
     browserTabIdentitySignature()
     return { id: `browser:${randomUUID()}`, panel: "browser" }
   })
+
+  const terminalTabIdentitySignature = createMemo(() =>
+    props
+      .tabs()
+      .filter((tab) => tab.panel === "terminal")
+      .map((tab) => tab.id)
+      .sort()
+      .join("\u0000"),
+  )
+  const nextBlankTerminalTab = createMemo<RightDockTab>(() => {
+    terminalTabIdentitySignature()
+    return { id: `terminal:${randomUUID()}`, panel: "terminal" }
+  })
+
   const tabCollection = () => {
     const open = props.tabs()
     const openIDs = new Set(open.map((tab) => tab.id))
@@ -310,6 +412,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
       ...open.map((tab) => tab.id),
       ...ALL_RIGHT_DOCK_PANELS.filter((panel) => !openIDs.has(panel)),
       nextBlankBrowserTab().id,
+      nextBlankTerminalTab().id,
     ]
   }
   const tabsValue = () => (props.open() ? props.active() : null) ?? nextBlankBrowserTab().id
@@ -320,8 +423,35 @@ export function RightDock(props: RightDockProps): JSX.Element {
     if (fixedTab) return fixedTab
     const nextBrowserTab = nextBlankBrowserTab()
     if (nextBrowserTab.id === tabID) return nextBrowserTab
+    const nextTerminalTab = nextBlankTerminalTab()
+    if (nextTerminalTab.id === tabID) return nextTerminalTab
     throw new Error(`Right Dock tab "${tabID}" has no open, fixed, or reserved identity`)
   }
+
+  let knownCollectionIDs = new Set<string>()
+  let pendingMountActiveID: string | null = null
+  createEffect(() => {
+    const currentIDs = new Set(tabCollection())
+    const activeID = props.open() ? props.active() : null
+    if (activeID && !knownCollectionIDs.has(activeID)) {
+      pendingMountActiveID = activeID
+      queueMicrotask(() => {
+        if (pendingMountActiveID === activeID) pendingMountActiveID = null
+      })
+    }
+    knownCollectionIDs = currentIDs
+  })
+
+  function handleTabsValueChange(nextID: string): void {
+    // Kobalte's TabsRoot effect runs before a newly appended dynamic <Tab> registers
+    // in DomCollection and emits a spurious fallback to the first tab; ignore that
+    // mount-tick fallback so newly opened multi-instance tabs keep focus cleanly.
+    if (pendingMountActiveID && nextID !== pendingMountActiveID && props.active() === pendingMountActiveID) {
+      return
+    }
+    props.onSelect(nextID)
+  }
+
   const tabTitle = (tab: RightDockTab) => props.titleForTab?.(tab) || t(rightDockPanelMeta(tab.panel).tabLabelKey)
   const tabIcon = (tab: RightDockTab): IconName => props.iconForTab?.(tab) ?? rightDockPanelMeta(tab.panel).icon
   const tabLabels = createMemo(() => {
@@ -335,10 +465,15 @@ export function RightDock(props: RightDockProps): JSX.Element {
     const labels = new Map<string, string>()
     for (const [title, ids] of byTitle) {
       ids.forEach((id, index) => {
-        labels.set(id, ids.length === 1 ? title : t("right_dock.tab.duplicate_title", {
-          index: (index + 1).toLocaleString(localeTag()),
-          title,
-        }))
+        labels.set(
+          id,
+          ids.length === 1
+            ? title
+            : t("right_dock.tab.duplicate_title", {
+                index: (index + 1).toLocaleString(localeTag()),
+                title,
+              }),
+        )
       })
     }
     return labels
@@ -351,18 +486,64 @@ export function RightDock(props: RightDockProps): JSX.Element {
     props.onAddMenuOpenChange(true)
   }
 
-  function addMenuGroups() {
-    const items = RIGHT_DOCK_CATALOG.map((meta) => ({
-      id: meta.id,
-      label: t(meta.labelKey),
-      icon: meta.icon,
-      enabled: meta.id === "browser" || !props.tabs().some((tab) => tab.panel === meta.id),
-    }))
-    return [{ items: items.slice(0, 5) }, { items: items.slice(5, 6) }, { items: items.slice(6) }]
+  function launchCatalogTool(meta: RightDockPanelMeta): void {
+    if (meta.id === "browser") {
+      props.onNewBrowserTab(nextBlankBrowserTab().id)
+      return
+    }
+    if (meta.id === "terminal") {
+      props.onNewTerminalTab(nextBlankTerminalTab().id)
+      return
+    }
+    props.onOpen(meta.id)
+  }
+
+  const toolGroups = createMemo(() =>
+    TOOL_GROUP_ORDER.map((group) => ({
+      id: group.id,
+      labelKey: group.labelKey,
+      items: RIGHT_DOCK_CATALOG.filter((meta) => meta.group === group.id),
+    })),
+  )
+
+  function handleTabDragStart(event: DragEvent, tabID: string): void {
+    setDraggingTabID(tabID)
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move"
+      event.dataTransfer.setData("text/plain", tabID)
+    }
+  }
+
+  function handleTabDragOver(event: DragEvent, tabID: string): void {
+    const sourceID = draggingTabID()
+    if (!sourceID || sourceID === tabID) return
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    const position: "before" | "after" = event.clientX < rect.left + rect.width / 2 ? "before" : "after"
+    const current = dropIndicator()
+    if (!current || current.tabID !== tabID || current.position !== position) {
+      setDropIndicator({ tabID, position })
+    }
+  }
+
+  function handleTabDrop(event: DragEvent, targetID: string): void {
+    event.preventDefault()
+    const sourceID = draggingTabID()
+    const indicator = dropIndicator()
+    setDraggingTabID(null)
+    setDropIndicator(null)
+    if (!sourceID || sourceID === targetID) return
+    props.onReorderTab(sourceID, targetID, indicator?.tabID === targetID ? indicator.position : "before")
+  }
+
+  function clearTabDrag(): void {
+    setDraggingTabID(null)
+    setDropIndicator(null)
   }
 
   return (
-    <Tabs class="right-dock-tabs-root" value={tabsValue()} onValueChange={props.onSelect} onKeyDown={props.onKeyDown}>
+    <Tabs class="right-dock-tabs-root" value={tabsValue()} onValueChange={handleTabsValueChange} onKeyDown={props.onKeyDown}>
       <div class="right-dock-tabs">
         <TabList
           class="right-dock-tab-strip"
@@ -377,9 +558,11 @@ export function RightDock(props: RightDockProps): JSX.Element {
             {(tabID) => {
               const tab = () => tabForID(tabID)
               const title = () => tabLabel(tab())
+              const tooltipText = () => props.tooltipForTab?.(tab()) || title()
+              const badge = () => props.badgeForTab?.(tab())
               const closeLabel = () => t("right_dock.close_tab", { tab: title() })
-              const meta = () => rightDockPanelMeta(tab().panel)
               const isOpen = () => openSet().has(tabID)
+              const isPinned = () => Boolean(tab().pinned)
               const shortcuts = () => {
                 if (tabsValue() !== tabID) return "Delete"
                 if (tab().panel === "explorer") return "Delete Control+f Meta+f"
@@ -388,6 +571,8 @@ export function RightDock(props: RightDockProps): JSX.Element {
                 }
                 return "Delete"
               }
+              const dropPos = () => (dropIndicator()?.tabID === tabID ? dropIndicator()!.position : undefined)
+
               return (
                 <div
                   class="right-dock-tab-shell"
@@ -395,7 +580,34 @@ export function RightDock(props: RightDockProps): JSX.Element {
                   data-panel={tab().panel}
                   data-open={String(isOpen())}
                   data-overflowed={String(hidden().has(tabID))}
+                  data-pinned={String(isPinned())}
+                  data-dragging={draggingTabID() === tabID ? "true" : undefined}
+                  data-drop-position={dropPos()}
                   aria-hidden={!isOpen() || hidden().has(tabID)}
+                  draggable={isOpen()}
+                  onDragStart={(event: DragEvent) => handleTabDragStart(event, tabID)}
+                  onDragOver={(event: DragEvent) => handleTabDragOver(event, tabID)}
+                  onDragLeave={() => {
+                    if (dropIndicator()?.tabID === tabID) setDropIndicator(null)
+                  }}
+                  onDrop={(event: DragEvent) => handleTabDrop(event, tabID)}
+                  onDragEnd={clearTabDrag}
+                  onMouseDown={(event: MouseEvent) => {
+                    if (event.button === 1) event.preventDefault()
+                  }}
+                  onAuxClick={(event: MouseEvent) => {
+                    if (event.button !== 1 || !isOpen()) return
+                    event.preventDefault()
+                    void closeTab(tabID)
+                  }}
+                  onContextMenu={(event: MouseEvent) => {
+                    if (!isOpen()) return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    props.onAddMenuOpenChange(false)
+                    props.onOverflowMenuOpenChange(false)
+                    setContextMenuTarget({ tabID, x: event.clientX, y: event.clientY })
+                  }}
                 >
                   <Tab
                     value={tabID}
@@ -404,14 +616,35 @@ export function RightDock(props: RightDockProps): JSX.Element {
                     class="right-dock-tab"
                     data-tab={tabID}
                     data-panel={tab().panel}
+                    data-pinned={String(isPinned())}
                     disabled={!isOpen() || hidden().has(tabID)}
                     aria-label={title()}
                     aria-keyshortcuts={shortcuts()}
-                    title={title()}
+                    title={tooltipText()}
                     onKeyDown={(event) => handleTabKeyDown(event, tabID)}
                   >
+                    <Show when={isPinned()}>
+                      <Icon name="pin" size="compact" class="right-dock-tab__pin" />
+                    </Show>
                     <Icon name={tabIcon(tab())} size="medium" />
                     <span class="right-dock-tab__label">{title()}</span>
+                    <Show when={badge()}>
+                      {(currentBadge) => (
+                        <span
+                          class="right-dock-tab__badge"
+                          data-dot={currentBadge().dot}
+                          data-has-text={currentBadge().text ? "true" : undefined}
+                          title={currentBadge().title}
+                        >
+                          <Show when={currentBadge().dot}>
+                            {(dotTone) => <span class="right-dock-tab__dot" data-tone={dotTone()} aria-hidden="true" />}
+                          </Show>
+                          <Show when={currentBadge().text}>
+                            {(text) => <span class="right-dock-tab__count">{text()}</span>}
+                          </Show>
+                        </span>
+                      )}
+                    </Show>
                   </Tab>
                   <Tooltip.Root
                     disabled={!props.open() || !isOpen() || hidden().has(tabID)}
@@ -451,6 +684,117 @@ export function RightDock(props: RightDockProps): JSX.Element {
           </For>
         </TabList>
 
+        <DropdownMenu.Root
+          open={Boolean(contextMenuTab())}
+          onOpenChange={(open) => {
+            if (!open) setContextMenuTarget(null)
+          }}
+          placement="bottom-start"
+          gutter={2}
+          fitViewport
+          getAnchorRect={() => {
+            const target = contextMenuTarget()
+            return target ? { x: target.x, y: target.y, width: 0, height: 0 } : undefined
+          }}
+        >
+          <DropdownMenu.Portal>
+            <Show when={contextMenuTab()}>
+              {(targetTab) => {
+                const targetID = () => targetTab().id
+                const isPinned = () => Boolean(targetTab().pinned)
+                const otherClosable = () => props.tabs().some((item) => item.id !== targetID() && !item.pinned)
+                const rightClosable = () => {
+                  const list = props.tabs()
+                  const idx = list.findIndex((item) => item.id === targetID())
+                  return idx >= 0 && list.slice(idx + 1).some((item) => !item.pinned)
+                }
+                const allClosable = () => props.tabs().some((item) => !item.pinned)
+                return (
+                  <DropdownMenu.Content class="right-dock-menu" data-ui="right-dock-tab-context-menu">
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="right-dock-ctx-pin"
+                      onSelect={() => props.onTogglePin(targetID())}
+                    >
+                      <Icon name="pin" size="compact" />
+                      <span>{t(isPinned() ? "right_dock.tab.unpin" : "right_dock.tab.pin")}</span>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="right-dock-ctx-expand"
+                      onSelect={() => props.onToggleExpanded()}
+                    >
+                      <Icon name={props.expanded() ? "restore" : "maximize"} size="compact" />
+                      <span>{t(props.expanded() ? "right_dock.restore" : "right_dock.expand")}</span>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Separator />
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="right-dock-ctx-close"
+                      onSelect={() => void closeTab(targetID())}
+                    >
+                      <Icon name="close" size="compact" />
+                      <span>{t("right_dock.tab.close_action")}</span>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="right-dock-ctx-close-others"
+                      disabled={!otherClosable()}
+                      onSelect={() => void props.onCloseOtherTabs(targetID())}
+                    >
+                      <Icon name="close" size="compact" />
+                      <span>{t("right_dock.tab.close_others")}</span>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="right-dock-ctx-close-right"
+                      disabled={!rightClosable()}
+                      onSelect={() => void props.onCloseTabsToRight(targetID())}
+                    >
+                      <Icon name="nav-forward" size="compact" />
+                      <span>{t("right_dock.tab.close_right")}</span>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="right-dock-ctx-close-all"
+                      disabled={!allClosable()}
+                      onSelect={() => void props.onCloseAllTabs()}
+                    >
+                      <Icon name="delete" size="compact" />
+                      <span>{t("right_dock.tab.close_all")}</span>
+                    </DropdownMenu.Item>
+                    <Show when={props.canReopenClosedTab()}>
+                      <DropdownMenu.Separator />
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        class="right-dock-menu-item"
+                        data-ui="right-dock-ctx-reopen"
+                        onSelect={() => props.onReopenClosedTab()}
+                      >
+                        <Icon name="rewind" size="compact" />
+                        <span>{t("right_dock.tab.reopen_closed")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
+                  </DropdownMenu.Content>
+                )
+              }}
+            </Show>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+
         <div class="right-dock-more-wrap" data-show={String(hiddenTabs().length > 0)}>
           <DropdownMenu.Root
             open={props.overflowMenuOpen()}
@@ -474,32 +818,61 @@ export function RightDock(props: RightDockProps): JSX.Element {
               data-chrome="icon-action"
               class="right-dock-more"
               ref={moreBtnEl}
-              title={t("right_dock.more")}
-              aria-label={t("right_dock.more")}
+              title={t("right_dock.more_count", { count: hiddenTabs().length })}
+              aria-label={t("right_dock.more_count", { count: hiddenTabs().length })}
             >
               <Icon name="more-horizontal" size="medium" />
+              <Show when={hiddenTabs().length > 0}>
+                <span class="right-dock-more__count" aria-hidden="true">
+                  {hiddenTabs().length}
+                </span>
+              </Show>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content
-                class="right-dock-menu"
+                class="right-dock-menu right-dock-overflow-menu"
                 data-ui="right-dock-overflow-menu"
                 onCloseAutoFocus={onOverflowMenuCloseAutoFocus}
               >
+                <div class="right-dock-menu-heading">
+                  {t("right_dock.more_count", { count: hiddenTabs().length })}
+                </div>
                 <For each={hiddenTabs()}>
                   {(tab) => {
-                    const meta = () => rightDockPanelMeta(tab.panel)
+                    const label = () => tabLabel(tab)
+                    const badge = () => props.badgeForTab?.(tab)
                     return (
-                      <DropdownMenu.Item
-                        as="button"
-                        type="button"
-                        class="right-dock-menu-item"
-                        closeOnSelect={false}
-                        data-checked={props.active() === tab.id ? "" : undefined}
-                        onSelect={() => activateOverflowTab(tab.id)}
-                      >
-                        <Icon name={tabIcon(tab)} size="compact" />
-                        <span>{tabLabel(tab)}</span>
-                      </DropdownMenu.Item>
+                      <div class="right-dock-overflow-row">
+                        <DropdownMenu.Item
+                          as="button"
+                          type="button"
+                          class="right-dock-menu-item right-dock-overflow-item"
+                          closeOnSelect={false}
+                          data-checked={props.active() === tab.id ? "" : undefined}
+                          onSelect={() => activateOverflowTab(tab.id)}
+                        >
+                          <Icon name={tabIcon(tab)} size="compact" />
+                          <span class="right-dock-overflow-item__label">{label()}</span>
+                          <Show when={badge()?.text}>
+                            {(text) => <span class="right-dock-menu-item__badge">{text()}</span>}
+                          </Show>
+                        </DropdownMenu.Item>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          tone="neutral"
+                          class="right-dock-overflow-close"
+                          title={t("right_dock.close_tab", { tab: label() })}
+                          aria-label={t("right_dock.close_tab", { tab: label() })}
+                          onClick={(event: MouseEvent) => {
+                            event.stopPropagation()
+                            void closeTab(tab.id)
+                          }}
+                        >
+                          <Icon name="close" size="compact" />
+                        </Button>
+                      </div>
                     )
                   }}
                 </For>
@@ -533,41 +906,78 @@ export function RightDock(props: RightDockProps): JSX.Element {
               <Icon name="plus" size="medium" />
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
-              <DropdownMenu.Content class="right-dock-menu" data-ui="right-dock-add-menu">
-                <For each={addMenuGroups()}>
+              <DropdownMenu.Content class="right-dock-menu right-dock-add-menu" data-ui="right-dock-add-menu">
+                <For each={toolGroups()}>
                   {(group, groupIndex) => (
                     <>
                       <Show when={groupIndex() > 0}>
                         <DropdownMenu.Separator />
                       </Show>
+                      <div class="right-dock-menu-heading">{t(group.labelKey)}</div>
                       <For each={group.items}>
-                        {(item) => (
-                          <DropdownMenu.Item
-                            as="button"
-                            type="button"
-                            class="right-dock-menu-item"
-                            disabled={!item.enabled}
-                            onSelect={() => {
-                              if (!item.enabled) return
-                              if (item.id === "browser") {
-                                props.onNewBrowserTab(nextBlankBrowserTab().id)
-                                return
-                              }
-                              props.onOpen(item.id)
-                            }}
-                          >
-                            <Icon name={item.icon} size="compact" />
-                            <span>{item.label}</span>
-                          </DropdownMenu.Item>
-                        )}
+                        {(item) => {
+                          const alreadyOpen = () =>
+                            !item.multiInstance && props.tabs().some((tab) => tab.panel === item.id)
+                          return (
+                            <DropdownMenu.Item
+                              as="button"
+                              type="button"
+                              class="right-dock-menu-item right-dock-add-item"
+                              data-open={alreadyOpen() ? "true" : undefined}
+                              onSelect={() => launchCatalogTool(item)}
+                            >
+                              <Icon name={item.icon} size="compact" />
+                              <span class="right-dock-add-item__label">{t(item.labelKey)}</span>
+                              <Show when={alreadyOpen()}>
+                                <span
+                                  class="right-dock-add-item__open-dot"
+                                  title={t("right_dock.tab.already_open")}
+                                  aria-hidden="true"
+                                />
+                              </Show>
+                              <Show when={item.shortcut}>
+                                {(shortcut) => <kbd class="right-dock-menu-shortcut">{shortcut()}</kbd>}
+                              </Show>
+                            </DropdownMenu.Item>
+                          )
+                        }}
                       </For>
                     </>
                   )}
                 </For>
+                <Show when={props.canReopenClosedTab()}>
+                  <DropdownMenu.Separator />
+                  <DropdownMenu.Item
+                    as="button"
+                    type="button"
+                    class="right-dock-menu-item"
+                    data-ui="right-dock-add-reopen"
+                    onSelect={() => props.onReopenClosedTab()}
+                  >
+                    <Icon name="rewind" size="compact" />
+                    <span>{t("right_dock.tab.reopen_closed")}</span>
+                  </DropdownMenu.Item>
+                </Show>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
         </div>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          tone="neutral"
+          data-chrome="icon-action"
+          data-ui="right-dock-expand"
+          class="right-dock-expand"
+          aria-pressed={props.expanded()}
+          title={t(props.expanded() ? "right_dock.restore" : "right_dock.expand")}
+          aria-label={t(props.expanded() ? "right_dock.restore" : "right_dock.expand")}
+          onClick={() => props.onToggleExpanded()}
+        >
+          <Icon name={props.expanded() ? "restore" : "maximize"} size="medium" />
+        </Button>
 
         <Button
           type="button"
@@ -591,33 +1001,66 @@ export function RightDock(props: RightDockProps): JSX.Element {
       <div class="right-dock-body" id="rightDockBody">
         <Show when={props.open()}>
           <div class="right-dock-empty" data-active={String(props.tabs().length === 0)}>
-            <div class="right-dock-empty__list" aria-label={t("right_dock.open_tools")}>
-              <div class="right-dock-empty__head oc-section-heading">{t("right_dock.open_tools")}</div>
-              <For each={RIGHT_DOCK_CATALOG}>
-                {(meta) => (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="md"
-                    tone="neutral"
-                    class="right-dock-empty__item"
-                    data-ui={`right-dock-empty-${meta.id}`}
-                    onClick={(event) => {
-                      const origin = event.currentTarget
-                      if (meta.id === "browser") props.onNewBrowserTab(nextBlankBrowserTab().id)
-                      else props.onOpen(meta.id)
-                      focusReturn = { origin }
-                      scheduleReflow()
-                    }}
-                  >
-                    <span class="right-dock-empty__icon" aria-hidden="true">
-                      <Icon name={meta.icon} size="compact" />
-                    </span>
-                    <span class="right-dock-empty__label">{t(meta.labelKey)}</span>
-                    <Icon class="right-dock-empty__chevron" name="chevron" size="compact" />
-                  </Button>
+            <div class="right-dock-empty__launcher" aria-label={t("right_dock.open_tools")}>
+              <div class="right-dock-empty__hero">
+                <div class="right-dock-empty__head oc-section-heading">{t("right_dock.open_tools")}</div>
+                <p class="right-dock-empty__subtitle">{t("right_dock.empty_subtitle")}</p>
+              </div>
+              <For each={toolGroups()}>
+                {(group) => (
+                  <section class="right-dock-empty__group">
+                    <div class="right-dock-empty__group-title">{t(group.labelKey)}</div>
+                    <div class="right-dock-empty__list">
+                      <For each={group.items}>
+                        {(meta) => (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="md"
+                            tone="neutral"
+                            class="right-dock-empty__item"
+                            data-ui={`right-dock-empty-${meta.id}`}
+                            onClick={(event) => {
+                              const origin = event.currentTarget
+                              launchCatalogTool(meta)
+                              focusReturn = { origin }
+                              scheduleReflow()
+                            }}
+                          >
+                            <span class="right-dock-empty__icon" aria-hidden="true">
+                              <Icon name={meta.icon} size="compact" />
+                            </span>
+                            <span class="right-dock-empty__copy">
+                              <span class="right-dock-empty__label">{t(meta.labelKey)}</span>
+                              <Show when={meta.descriptionKey}>
+                                {(key) => <span class="right-dock-empty__desc">{t(key())}</span>}
+                              </Show>
+                            </span>
+                            <Show when={meta.shortcut}>
+                              {(shortcut) => <kbd class="right-dock-empty__shortcut">{shortcut()}</kbd>}
+                            </Show>
+                            <Icon class="right-dock-empty__chevron" name="chevron" size="compact" />
+                          </Button>
+                        )}
+                      </For>
+                    </div>
+                  </section>
                 )}
               </For>
+              <Show when={props.canReopenClosedTab()}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  class="right-dock-empty__reopen"
+                  data-ui="right-dock-empty-reopen"
+                  onClick={() => props.onReopenClosedTab()}
+                >
+                  <Icon name="rewind" size="compact" />
+                  <span>{t("right_dock.tab.reopen_closed")}</span>
+                </Button>
+              </Show>
             </div>
           </div>
         </Show>
