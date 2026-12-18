@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { isolatedTestChildEnvironment } from "@opencorvus-ai/util/test-runtime-environment"
 import { Global } from "../src/global"
+import { runHostCommandWithInactivity } from "../src/shell/command-inactivity"
 import { Database } from "../src/storage/db"
 import { Log } from "../src/util/log"
 import { currentTestChildEnvironment } from "./fixture/current-test-child-environment"
@@ -12,6 +13,21 @@ function requireAbsoluteEnvironmentPath(name: string): string {
   if (!value || !path.isAbsolute(value)) throw new Error(`${name} must be an absolute path`)
   return path.resolve(value)
 }
+
+test("the isolated check can run the installed Rust tools with per-process homes", async () => {
+  const root = requireAbsoluteEnvironmentPath("OPENCORVUS_TEST_PROCESS_ROOT")
+  for (const [name, home] of [["CARGO", "CARGO_HOME"], ["RUSTC", "RUSTUP_HOME"]] as const) {
+    expect(path.dirname(requireAbsoluteEnvironmentPath(home))).toBe(path.join(root, "toolchain"))
+    const result = await runHostCommandWithInactivity({
+      executable: requireAbsoluteEnvironmentPath(name),
+      args: ["--version"],
+      cwd: root,
+      inactivityTimeoutMs: 10_000,
+    })
+    expect(result).toMatchObject({ exitCode: 0, settlementConfirmed: true })
+    expect(result.stdout).toStartWith(name.toLowerCase() + " ")
+  }
+}, 30_000)
 
 test("owns the package runner supervisor request under its isolated runtime", async () => {
   const runnerRoot = requireAbsoluteEnvironmentPath("OPENCORVUS_TEST_RUNNER_ROOT")

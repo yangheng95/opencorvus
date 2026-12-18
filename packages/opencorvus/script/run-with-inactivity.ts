@@ -5,6 +5,7 @@ import {
   testCommandDeadlineAt,
 } from "@opencorvus-ai/util/test-runtime-environment"
 import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
+import { installedRustTools } from "./installed-rust-tool"
 
 function parsePositiveInteger(value: string | undefined, name: string): number {
   if (!value || !/^\d+$/.test(value)) throw new Error(`${name} requires a positive integer`)
@@ -25,6 +26,8 @@ function parseCommand(argv: string[]): { inactivityMs: number; executable: strin
 }
 
 const command = parseCommand(process.argv.slice(2))
+// Nested checks inherit installed executables, never the user's toolchain homes.
+const tools = installedRustTools(process.env, "optional")
 const testProcessSupervisor = prepareTestProcessSupervisor()
 const runnerRuntime = await bootstrapIsolatedTestRuntime("runner")
 if (testProcessSupervisor) process.env.OPENCORVUS_PROCESS_SUPERVISOR = testProcessSupervisor
@@ -38,7 +41,7 @@ try {
     executable: command.executable,
     args: command.args,
     cwd: process.cwd(),
-    env: isolatedTestChildEnvironment(runnerRuntime),
+    env: { ...isolatedTestChildEnvironment(runnerRuntime), ...tools },
     deadlineAt: testCommandDeadlineAt(),
     inactivityTimeoutMs: command.inactivityMs,
     onStdout: (chunk) => process.stdout.write(chunk),

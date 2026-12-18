@@ -2287,3 +2287,12 @@
 
 - 改用现有前台选项，原新用例实际收回后代、保留 ready 与根退出 7。监督器下 bun test --timeout 180000 重跑上轮所列 28 项，234 断言及进程退出 0，包含实际交接时序决定的分支。两文件类型、文档、架构索引、路由、租约、范围检查通过。
 - 同时用通用入口跑 command-inactivity-settlement、foreground-process-facade、test-runner-failure 和 test-runner-selected-files，AXZ406 先有 9 项通过、4 项失败。观测 44976 → 40456 → 24028 → 54844 → 24904 → rustup 52956，后者运行 25 秒，隔离的 rustup-home 已有 downloads 和 toolchains。标准 bun run test test/test-runner-failure.test.ts test/test-runner-selected-files.test.ts 经锁定构建 0.15 秒，5 项 30 断言都通过。只在原通用命令的启动环境用 rustup which 导出 CARGO 和 RUSTC 再跑四文件，13 项 48 断言通过，含超时与真实失败退出、合成效果原始数据、并行、字节与选定文件。下一轮按 50896a653 及 11 月 22 日记录在通用入口修复投影，保留隔离与锁定增量构建。
+
+## 第二百一十九轮 Recall 与计划，2026-12-18 隔离前遗漏嵌套检查需要的编译器
+
+- 接续总 Recall、e46345a88、AXZ406、50896a653 及 [11 月 22 日记录](../2026-11/2026-11-22-release-0.1.52.md)。读 server-runtime-readiness、run-with-inactivity、run-tests、prepare-project-index、prepare-test-process-supervisor、installed-rust-tool、隔离根生命周期和失败证据。全仓查 resolveInstalledRustTool、RUSTUP_HOME、CARGO_HOME、prepareProjectIndex、通用入口及调用者。对照 [rustup 环境变量](https://rust-lang.github.io/rustup/environment-variables.html) 的 RUSTUP_AUTO_INSTALL 与 [Cargo](https://doc.rust-lang.org/cargo/reference/environment-variables.html) 的 RUSTC。独立处理。
+- 标准脚本构建项目索引前解析已安装编译器，留下两个绝对路径。通用命令只预备监督器，已发布时直接返回，重新构建时也未将解析结果投给子命令。随后刻意隔离的工具目录为空，嵌套运行器重新查找触发 rustup 下载。上轮已对照真实进程、工具目录和测试结果。各运行器按进程准备独立用户目录，串并行与失败重试应只带已安装工具路径，不复用个人配置和缓存，不改 Task、Mission 或 Session 所有权、终态、持久化、页面和发布。
+- 统一命令入口和两处原生构建的已安装工具解析。通用入口在隔离前发现可用的工具，发现时禁用自动安装，无安装时仍可执行不依赖 Rust 的普通命令。实际构建保留完整的必需路径检查、锁定增量构建与错误诊断。用嵌套运行器检查真实子命令环境、执行两个已安装工具，核验用户目录仍隔离，复测原失败用例及通用运行器。
+
+- kJV9cM 新回归经通用入口直接报 CARGO 缺少绝对路径。修复后同一入口 test/test-runner-runtime-isolation.test.ts 筛 the isolated check can run，真实 cargo 和 rustc 输出版本，两个工具目录均在本次进程的 toolchain 下，1 项 6 断言。另以仅系统目录的 PATH 去除显式工具路径后，通用命令入口执行绝对路径的 Bun --version 返回 1.4.3、退出 0。监督器为已准备的本地二进制。
+- 原样复测上轮四文件，通用入口未手工提供编译器，13 项 48 断言通过。bun run test test/test-process-supervisor-publication.test.ts test/test-runner-runtime-isolation.test.ts 标准入口 3 项 61 断言通过，编译器真实运行、复用现有监督器、身份与环境隔离一致。五文件类型、文档、架构、路由、控制租约与范围检查通过。不同隔离目录的 Cargo 依赖缓存仍有重编译成本，本次标准入口编译 27.39 秒，未调整隔离边界或跳过编译。后续回到命令关闭后的真实上下文与恢复。

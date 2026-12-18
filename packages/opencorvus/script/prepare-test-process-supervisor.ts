@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process"
 import os from "node:os"
 import path from "node:path"
 import fs from "node:fs"
-import { resolveInstalledRustTool } from "./installed-rust-tool"
+import { installedRustTools } from "./installed-rust-tool"
 import { expectedTestProcessSupervisor } from "./test-process-supervisor"
 
 /** Publish a completed executable without replacing one already in use. */
@@ -55,14 +55,8 @@ export function prepareTestProcessSupervisor(): string | undefined {
   for (const directory of [userHome, appData, localAppData, xdgCache, xdgConfig, xdgData]) {
     fs.mkdirSync(directory, { recursive: true })
   }
-  const toolEnvironment = {
-    ...process.env,
-    RUSTUP_NO_UPDATE_CHECK: "1",
-    RUSTUP_SKIP_UPDATE_CHECK: "1",
-  }
-  const cargo = resolveInstalledRustTool("cargo", toolEnvironment)
-  const rustc = resolveInstalledRustTool("rustc", toolEnvironment)
-  const result = spawnSync(cargo, ["build", "--locked", "--manifest-path", manifest, "--target-dir", targetDirectory], {
+  const tools = installedRustTools(process.env)
+  const result = spawnSync(tools.CARGO, ["build", "--locked", "--manifest-path", manifest, "--target-dir", targetDirectory], {
     stdio: "inherit",
     windowsHide: true,
     env: {
@@ -78,7 +72,7 @@ export function prepareTestProcessSupervisor(): string | undefined {
       TEMP: temporary,
       TMP: temporary,
       TMPDIR: temporary,
-      RUSTC: rustc,
+      ...tools,
       RUSTUP_NO_UPDATE_CHECK: "1",
       RUSTUP_SKIP_UPDATE_CHECK: "1",
     },

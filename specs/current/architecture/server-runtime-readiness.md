@@ -146,8 +146,12 @@ the shared settlement budget; a low-level supervisor cleanup deadline alone
 does not bound a running command. Natural exit and `deadline_exceeded` remain
 distinct terminal receipts even when both reach complete physical settlement.
 
-Backend and Overlay checks use one900000ms execution deadline per selected file;
-the generic test command entry uses it per command. Output cannot extend it.
+Backend and Overlay checks use one 900000ms execution deadline per selected file.
+The generic test command entry uses it per command. Output cannot extend it.
+Before isolating user directories the generic runner discovers installed Cargo and
+Rust compiler paths without installing toolchains. Nested builds validate those
+paths and use isolated Cargo and rustup homes. Non-Rust checks can run without
+an installed Rust toolchain when their native prerequisites are already prepared.
 Supervisor preparation and the complete multi-file suite are separate boundaries.
 Production metrics retains its caller-supplied inactivity policy. Non-cooperative
 external asynchronous spawn observers remain outside the checked runner contract;
