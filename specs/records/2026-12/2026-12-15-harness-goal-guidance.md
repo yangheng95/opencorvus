@@ -2257,3 +2257,12 @@
 
 - 回验。历史变换分别原地改写直接读取与替换脚本消息列表，仅在第二次读取的规则段外改变附言，两者原先第三次落库又登记同一份 AGENTS.md。统一生产者段落边界和交付检查后，重开读取的真实记录仅前两次携带规则。模型侧第一次改写规则、第二次保留完整规则并修改前后文、第三次为原始页。增强替换列表用例，改变内嵌结束标签之后的正文，正确重新交付。边界取原件最末闭合位置，未引入新持久格式。对于额外反馈本身还包含相同闭合行的歧义，按较长完整段保守比较。
 - 监督器下 bun test --timeout 180000，declarative-hooks、harness-round7-instruction-worktree-memory-llm、harness-logic-coherence-and-subtraction、harness-convergence-intuitiveness-overhaul、run-script-result-integrity 筛选 `claims only scoped instructions delivered|a failed output hook releases|read delivers scoped rules once|read delivers each scoped rule|parallel observations share physical|concurrent scoped reads|parallel reads share scoped claims|disabled project discovery|a failed instruction batch|script completion delivers scoped|a failed script leaves scoped|instruction imports keep` 16 项 91 断言。增强后 new list 单例 1 项 7 断言通过。两文件类型、路由、文档、架构、租约与范围差异通过。
+
+## 第二百二十八轮 Recall 与方案，批量观察的目录遍历
+
+- 继续用户要求，未委托。重读 03-control、04-extensions、216、219、227 轮。全仓查 projectInstructionDirectories、Filesystem.contains、normalizeForCompare、InstructionPrompt.resolve 与 deliver、observedFiles、脚本和普通批读、系统前缀、项目禁用、并发与工作树边界用例。根目录以上由系统前缀负责，工作目录以下从父到子按首次观察交付。
+- 普通批量文件、重复分页、并行脚本回执最终按顺序汇集。同批候选目录在每个文件都已独立检查工作区范围、规范化每级祖先并反转数组后才去重。此前优化的导入和共享物理读取发生在这些计算之后。对同批已确认的目录可提前停止，仍需独立检查新路径。未命中、目录外路径和不同请求不能据此缓存。保持系统前缀、交付顺序、路径比较与档案格式，不影响权限、指令原文、归属与重试。
+- 在实际项目中用真实规则、深层目录、重复批次及相邻目录核对边界计算与交付顺序。若复现，只复用本次现有候选集合，随后回验主循环、脚本读取、受限工程、并行与同消息重试。
+
+- 回验。32 项同目录、祖先一项、相邻分支一项和重复一项原先共触发 35 次目录范围计算。沿现有批次集合跳过同目录并在已遍历的祖先停止，实际只核对 west/daily 和 east 两个分支。父目录和两个子目录按首次输入顺序交付。项目禁用、边界、重试、脚本汇总及并发观察保持原行为。
+- 监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm、harness-logic-coherence-and-subtraction、harness-convergence-intuitiveness-overhaul、run-script-result-integrity、harness-round15-provider-instruction-skill-delegate-composition-cache-prompt 筛选 `batched file observations walk|read delivers scoped rules once|read delivers each scoped rule|parallel observations share physical|concurrent scoped reads|parallel reads share scoped claims|disabled project discovery|InstructionPrompt enforces exact directory|InstructionPrompt discovers candidate files|script completion delivers scoped|a failed script leaves scoped|instruction imports keep` 13 项 335 断言通过。两文件类型、路由、文档、架构、租约和范围差异通过。

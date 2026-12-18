@@ -388,6 +388,30 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
     30_000,
   )
 
+  test("batched file observations walk each new directory branch in first-read order", async () => {
+    await using project = await memoryDirectory()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const root = path.join(Instance.directory, "orders")
+      const left = path.join(root, "west", "daily")
+      const right = path.join(root, "east")
+      const rules = [root, left, right].map(dir => path.join(dir, "AGENTS.md"))
+      for (const file of rules) {
+        await fs.mkdir(path.dirname(file), { recursive: true })
+        await fs.writeFile(file, "Report totals for " + path.basename(path.dirname(file)))
+      }
+      const pages = Array.from({ length: 32 }, (_, i) => path.join(left, i + ".txt"))
+      const context = {
+        sessionID: Identifier.ascending("session"), messageID: Identifier.ascending("message"), messages: [],
+      }
+      using bounds = spyOn(Filesystem, "contains")
+      const result = await InstructionPrompt.deliver(context, [
+        ...pages, path.join(root, "index.txt"), path.join(right, "today.txt"), pages[0]!,
+      ], "Batch")
+      expect(result.metadata.loaded).toEqual(rules)
+      expect(bounds.mock.calls.map(([, dir]) => dir)).toEqual([left, right])
+    } })
+  })
+
   test("parallel observations share physical rule reads and keep their own pages", async () => {
     await using project = await memoryDirectory()
     const dir = path.join(project.path, "orders")

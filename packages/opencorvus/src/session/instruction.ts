@@ -47,11 +47,13 @@ async function findNamedFile(dir: string, filenames: readonly string[] = FILES) 
 
 // The system prefix owns the working directory and its ancestors. A file
 // observation extends it only with directories below that boundary.
-function projectInstructionDirectories(file?: string): string[] {
+function projectInstructionDirectories(file?: string, known?: ReadonlySet<string>): string[] {
   if (Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) return []
   const directory = path.resolve(Instance.directory)
   const system = file === undefined
   const start = system ? directory : path.dirname(path.resolve(file))
+  // Every directory already collected for this batch includes its entire in-scope ancestry.
+  if (!system && (start === directory || known?.has(start))) return []
   const boundary = system
     ? Filesystem.contains(Instance.project.worktree, directory) ? Instance.project.worktree : Instance.worktree
     : directory
@@ -64,6 +66,7 @@ function projectInstructionDirectories(file?: string): string[] {
     dirs.push(current)
     const parent = path.dirname(current)
     if (parent === current) return system ? [start] : []
+    if (known?.has(parent)) break
     current = parent
   }
   if (system) dirs.push(current)
@@ -402,7 +405,7 @@ export namespace InstructionPrompt {
   export async function resolve(ctx: ReadContext, files: string | readonly string[]) {
     const candidateDirs = new Set<string>()
     for (const file of typeof files === "string" ? [files] : files) {
-      for (const dir of projectInstructionDirectories(file)) candidateDirs.add(dir)
+      for (const dir of projectInstructionDirectories(file, candidateDirs)) candidateDirs.add(dir)
     }
     if (candidateDirs.size === 0) return []
     const { claims, sessions, active } = state()
