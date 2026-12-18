@@ -985,10 +985,20 @@ async function execute(input: {
   })
 }
 
+function* openShells(sessionID: string) {
+  for (const entry of registryState().byKey.values()) {
+    if (entry.sessionID === sessionID && !entry.closed) yield entry
+  }
+}
+
+function openCount(sessionID: string) {
+  let count = 0
+  for (const _shell of openShells(sessionID)) count++
+  return count
+}
+
 function list(sessionID: string): PersistentShellSnapshot[] {
-  const s = registryState()
-  return [...s.byKey.values()]
-    .filter((entry) => entry.sessionID === sessionID && !entry.closed)
+  return [...openShells(sessionID)]
     .sort((a, b) => a.createdAt - b.createdAt)
     .map(shellSnapshot)
 }
@@ -1135,6 +1145,7 @@ export const PersistentShellRegistry = {
   MAX_SHELLS_PER_SESSION,
   MAX_TOTAL_SHELLS,
   execute,
+  openCount,
   list,
   find,
   busySessionIDs,

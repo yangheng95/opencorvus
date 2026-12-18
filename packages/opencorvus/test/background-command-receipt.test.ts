@@ -1169,8 +1169,15 @@ test("a long command keeps the live process and shell addressable in the list de
         const ready = await tool.execute({ action: "output", process_id, wait_ms: 10_000 }, ctx)
         expect(ready.output).toContain("BACKGROUND_READY")
         const list = { action: "list" } as const
+        using jobs = spyOn(BackgroundProcessRegistry, "list")
+        using shells = spyOn(PersistentShellRegistry, "list")
+        expect(await SessionHarnessDriver.open(ctx.sessionID).snapshot()).toMatchObject({
+          activeBackgroundProcesses: 1, activePersistentShells: 1,
+        })
         const full = await (await ProcessTool.init({ resultConsumer: "script" })).execute(list, ctx)
         expect(full.output).toContain(script)
+        expect(jobs.mock.calls).toEqual([[ctx.sessionID]])
+        expect(shells.mock.calls).toEqual([[ctx.sessionID]])
         calls.push({ id: "inventory", name: "process", arguments: list })
         await SessionHarnessDriver.open(ctx.sessionID).submit({
           type: "user_turn", text: "Identify the running process and the monitoring shell.", agent: "coding", model: processModel, wait: true,
@@ -1195,6 +1202,10 @@ test("a long command keeps the live process and shell addressable in the list de
       } finally {
         await tool.execute({ action: "stop", process_id }, ctx)
       }
+      expect(await SessionHarnessDriver.open(ctx.sessionID).snapshot()).toMatchObject({
+        activeBackgroundProcesses: 0, activePersistentShells: 1,
+      })
+      expect(BackgroundProcessRegistry.list(ctx.sessionID)).toMatchObject([{ id: process_id, status: "stopped" }])
     } })
   })
 }, 180_000)

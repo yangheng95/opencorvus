@@ -227,13 +227,22 @@ function register(input: RegisterBackgroundProcessInput) {
   }
 }
 
-function list(sessionID: string): BackgroundProcessSnapshot[] {
+function* sessionProcesses(sessionID: string) {
   const s = registryState()
-  const ids = s.bySession.get(sessionID)
-  if (!ids) return []
-  return [...ids]
-    .map((id) => s.byID.get(id))
-    .filter((item): item is ManagedBackgroundProcess => Boolean(item))
+  for (const id of s.bySession.get(sessionID) ?? []) {
+    const entry = s.byID.get(id)
+    if (entry?.sessionID === sessionID) yield entry
+  }
+}
+
+function runningCount(sessionID: string) {
+  let count = 0
+  for (const entry of sessionProcesses(sessionID)) if (entry.status === "running") count++
+  return count
+}
+
+function list(sessionID: string): BackgroundProcessSnapshot[] {
+  return [...sessionProcesses(sessionID)]
     .sort((left, right) => right.startedAt - left.startedAt)
     .map(toSnapshot)
 }
@@ -379,6 +388,7 @@ export const BackgroundProcessRegistry = {
   MAX_ENTRIES_PER_SESSION,
   MAX_TOTAL_ENTRIES,
   register,
+  runningCount,
   list,
   find,
   runningSessionIDs,

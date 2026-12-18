@@ -2074,3 +2074,12 @@
 
 - 回验。修前首次启动后两张列表各读一次，此时此前尚无记录；含测试读取与压缩账本，计数累计 3 / 2，压缩后请求结束为 4 / 3。改为只有摘要或相应观察才读取，移除用于二次查询的两张集合和一张映射表，直接从本地预期集合消除已匹配项。保留中断优先于旧交接的事实。改后特意再加入一轮只有进程记录的普通用户请求，最终进程 4 次（验收、后续输入、账本、压缩后），终端 2 次（账本、压缩后），均为同一真实会话。工具及显式查询语义不变。
 - 监督器下 bun test --timeout 180000，background-command-receipt、session/compaction-file-observations、harness-wave2-remediation、tool/delegate-agent-isolation-and-lifecycle，筛选 `a live command preview keeps|post-compaction shell delivery|a fork reads the source transcript|ephemeralHandlesUpdate|a delayed handoff preserves|older live and settled|reopened process lists recover|a long command keeps|a reopened parent can list long reviews` 10 项 112 断言通过。三文件类型、路由、文档、架构、租约与范围差异通过。下一轮核对会话快照单独计数的成本。
+
+## 第二百零八轮 Recall 与方案，会话快照只统计运行中的进程和开放终端
+
+- 延续用户减法及第 202、207 轮 33a9524a0。未委托。读 03-control 命令就绪、终态与保留、State.create、registryState、终端启动和关闭、辅助进程、驱动和工具回执。全仓查 activeBackgroundProcesses、activePersistentShells、HarnessSessionSnapshot、list、runningSessionIDs、busySessionIDs、进程和终端登记、压缩与长期运行用例。重新核查第 206 轮推送检查期间前进的并行 d14bfac28，已在本轮前一次合并范围内包含其同任务授权及验证记录，后续按核对过的精确提交号推送。
+- 快照只需要当前会话 running 进程数量和所有开放常驻终端数量，却取完整有序列表再过滤。已结束并仍持有输出的进程、空闲终端、其他会话记录等都会触发排序或字段组装。全实例运行枚举或仅统计忙碌队列与快照契约不同，不能拿来代替。State.peek 在释放时返回空，与当前注册表访问的生命周期错误不同，故保留真实访问检查。
+- 先在有实际后台监控与空闲终端的同一项目读取快照及显式列表，用透传计数核对快照、工具模型和停止后保留历史。复用会话范围的现有登记项遍历，只有详情需要排序并投影，不增加缓存和计数器。复验长命令、跨项目、容量、停止和终态。保留正常与重开、并发、租约、Task、Mission 和 Session 发生时序及现有权限，未改格式或提示。
+
+- 回验。实际启动空闲终端和运行中的后台监控，原快照和一次显式列表共构造两份完整进程清单。改为按登记项直接计数，同一查询组合中进程和终端各仅投影一次完整清单。停止后快照为 0 个活动进程、1 个开放终端，历史清单仍有真实 stopped 结果。第一次扩大回归时新增局部块令后续原件比对无法读取 full，类型检查也报告同一错误，已修正作用域并重跑。普通状态查询继续使用注册表的原始释放检查，无跨会话全局计数。
+- 监督器下 bun test --timeout 180000，background-command-receipt、harness-logic-coherence-and-subtraction、harness-p0-p1-p2-deep-convergence，筛选 `a long command keeps|reopened process lists recover|a live command preview keeps|concurrent persistent shell starts|an over-capacity session retains|a concurrent wave across sessions|an explicit background stop|numeric identifiers follow|two Projects own parallel|HarnessOpSchema enforces honest user_turn|busy-session SessionHarnessDriver`，11 项 123 断言通过。四文件类型零诊断，路由、文档、架构、租约和差异通过。远端最新 11b772d76 已包含第 207 轮。

@@ -588,11 +588,6 @@ export namespace SessionHarnessDriver {
 
       async snapshot(): Promise<HarnessSessionSnapshot> {
         const session = currentSession()
-        const activeBackgroundProcesses = BackgroundProcessRegistry.list(sessionID).filter(
-          (item) => item.status === "running",
-        ).length
-        const activePersistentShells = PersistentShellRegistry.list(sessionID).length
-        const managedSubagents = SubagentRuntime.observeManagedRuns(sessionID).length
         return {
           sessionID,
           title: session.title,
@@ -601,9 +596,9 @@ export namespace SessionHarnessDriver {
           busy: busy(),
           pendingInboxCount: SessionInbox.pendingCount(sessionID, { includeClaim: true }),
           pendingDirectMessageCount: MessageStore.pendingInputCount(sessionID),
-          activeBackgroundProcesses,
-          activePersistentShells,
-          managedSubagents,
+          activeBackgroundProcesses: BackgroundProcessRegistry.runningCount(sessionID),
+          activePersistentShells: PersistentShellRegistry.openCount(sessionID),
+          managedSubagents: SubagentRuntime.observeManagedRuns(sessionID).length,
         }
       },
     }
