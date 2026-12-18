@@ -180,7 +180,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       if (deadline) await observeToolExecutionDeadline(ctx.extra, deadline)
       const abort = deadline?.signal ?? ctx.abort
       abort.throwIfAborted()
-      const options = { sessionID: ctx.sessionID, maxChars: params.max_chars, waitMs, abort }
+      const options = { sessionID: ctx.sessionID, maxChars: params.max_chars, waitMs, abort, delivery: ctx.delivery }
       let result
       if (params.action === "output") {
         const page = { ...options, cursor: params.cursor }
@@ -232,7 +232,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     }
 
     if (!background) {
-      const shellID = await PersistentShellRegistry.stop(ctx.sessionID, params.process_id, ctx.abort)
+      const shellID = await PersistentShellRegistry.stop(ctx.sessionID, params.process_id, ctx)
       if (!shellID) throw missing()
       return {
         title: `Stopped shell:${shellID}`,
@@ -241,7 +241,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       }
     }
 
-    const stopped = await BackgroundProcessRegistry.stop({ sessionID: ctx.sessionID, processID: background.id })
+    const stopped = await BackgroundProcessRegistry.stop({ sessionID: ctx.sessionID, processID: background.id, delivery: ctx.delivery })
     if (!stopped) throw missing()
     const { snapshot } = stopped
     const exited = snapshot.status === "exited"

@@ -24,7 +24,9 @@ import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { Shell } from "@/shell/shell"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { BashTool } from "@/tool/bash"
-import { bindToolRepeatCallPolicy } from "@/tool/execution-mode"
+import { bindToolRepeatCallPolicy, ToolResultDelivery } from "@/tool/execution-mode"
+import { createToolExecutionBatchMonitor, executeCollectedToolCalls } from "@/runtime/tool-pipeline"
+import { tool } from "ai"
 import { LIVE_PROCESS_POLL_SOFT_THRESHOLD, ProcessTool } from "@/tool/process"
 import { Tool } from "@/tool/tool"
 import { shellResultOutput } from "@opencorvus-ai/util/shell-result"
@@ -606,7 +608,30 @@ test.each([false, true])("the process inbox receives the actual background hando
     expect(pending().find(item => item.requestID === "process-settled:" + id))
       .toMatchObject({ model: processModel, variant: "review" })
     expect(pending().find(item => item.requestID === "process-settled:" + id)!.textPreview).toContain("DeferredReport")
-    const result = await (await ProcessTool.init()).execute({ action: "output", process_id: id }, call())
+    const proc = await ProcessTool.init()
+    const ctx = call()
+    const monitor = createToolExecutionBatchMonitor({ idleMs: 10_000, signal: ctx.abort })
+    const failure = new Error("Receipt rejected")
+    try {
+      const failed = await executeCollectedToolCalls({
+        calls: [{ toolName: "process", toolCallId: ctx.callID!, input: { action: "output", process_id: id } }],
+        messages: [], monitor,
+        tools: { process: tool({
+          inputSchema: proc.parameters,
+          execute: (input, { context }) => {
+            if (!(context instanceof ToolResultDelivery)) throw new Error("Expected process delivery")
+            return proc.execute(input, { ...ctx, delivery: context })
+          },
+        }) },
+        onCompleted() { throw failure },
+        onError() {},
+      })
+      expect(failed.outcomes).toMatchObject([{ status: "error", error: failure }])
+      expect(pending().map(item => item.requestID).sort()).toEqual(expected)
+    } finally {
+      monitor.dispose()
+    }
+    const result = await proc.execute({ action: "output", process_id: id }, call())
     expect(result.metadata.snapshot).toMatchObject({ id, status: "exited", exitCode: 0 })
     expect(result.output).toContain("DeferredReport")
     const first = await (await ProcessTool.init()).execute({ action: "output", process_id: immediate.metadata.process_id! }, call())
@@ -716,13 +741,17 @@ test.each(["input", "deferred input", "reset", "unicode"])("unclaimed shell comm
     ])
     expect(notices.map(notice => notice.textPreview.split("Recent output tail: ")[1]?.split(" Call process(")[0]))
       .toEqual(["FirstReport", mode === "unicode" ? "..." + suffix : text])
+    const delivery = new ToolResultDelivery()
+    const ctx = { ...call(), delivery }
     if (mode === "reset") {
-      const stopped = await proc.execute({ action: "stop", process_id }, call())
+      const stopped = await proc.execute({ action: "stop", process_id }, ctx)
       expect(stopped.metadata).toMatchObject({ stoppedPersistentShellID: shell_id })
     } else {
-      const output = await proc.execute({ action: "output", process_id }, call())
+      const output = await proc.execute({ action: "output", process_id }, ctx)
       expect(output.output).toContain(text)
     }
+    expect(pending().map(item => item.id)).toEqual(notices.map(item => item.id))
+    delivery.delivered()
     expect(pending().map(item => item.id)).toEqual([first!.id])
   })
 }, 180_000)

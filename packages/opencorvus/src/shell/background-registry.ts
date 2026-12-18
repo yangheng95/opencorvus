@@ -1,7 +1,7 @@
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { State } from "@/project/state"
 import { Filesystem } from "@/util/filesystem"
-import { MAX_RETAINED_SHELL_OUTPUT_CHARS, ProcessOutput, type ProcessReadOptions } from "./process-output"
+import { collectProcessReceipt, MAX_RETAINED_SHELL_OUTPUT_CHARS, ProcessOutput, type ProcessReadOptions } from "./process-output"
 import { PROCESS_WAIT_MAX_MS } from "./timeout"
 
 export interface BackgroundProcessSnapshot {
@@ -280,18 +280,15 @@ async function readEntry(entry: ManagedBackgroundProcess, input: ProcessReadOpti
   const wait = entry.output.waitAtEnd(`Background process '${entry.id}'`, entry.status === "running", input)
   if (wait) await wait
   const page = { snapshot: toSnapshot(entry), ...entry.output.page(input.cursor ?? 0, input.maxChars) }
-  entry.collect?.()
+  collectProcessReceipt(entry.collect, input.delivery)
   return page
 }
 
-async function writeInput(input: {
+async function writeInput(input: Omit<ProcessReadOptions, "cursor"> & {
   sessionID: string
   processID: string | number
   data: string
   eof?: boolean
-  waitMs?: number
-  maxChars?: number
-  abort?: AbortSignal
 }): Promise<BackgroundProcessReadResult | undefined> {
   const entry = find(input.sessionID, input.processID)
   if (!entry) return undefined
@@ -332,10 +329,11 @@ async function writeInput(input: {
     maxChars: input.maxChars,
     waitMs: entry.tty ? 0 : totalWaitMs,
     abort: input.abort,
+    delivery: input.delivery,
   })
 }
 
-async function stop(input: {
+async function stop(input: Pick<ProcessReadOptions, "delivery"> & {
   sessionID: string
   processID: string | number
   reason?: string
@@ -343,7 +341,7 @@ async function stop(input: {
   const entry = find(input.sessionID, input.processID)
   if (!entry) return undefined
   await stopEntry(registryState(), entry, input.reason ?? "process tool stop")
-  entry.collect?.()
+  collectProcessReceipt(entry.collect, input.delivery)
   return { snapshot: toSnapshot(entry), ...entry.output.stopPage() }
 }
 

@@ -6,7 +6,7 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { State } from "@/project/state"
 import { BASH_BACKGROUND_READINESS_MAX_MS, PROCESS_WAIT_MAX_MS } from "./timeout"
 import type { BackgroundProcessReadResult, BackgroundProcessSnapshot } from "./background-registry"
-import { MAX_RETAINED_SHELL_OUTPUT_CHARS, ProcessOutput, type ProcessReadOptions } from "./process-output"
+import { collectProcessReceipt, MAX_RETAINED_SHELL_OUTPUT_CHARS, ProcessOutput, type ProcessReadOptions } from "./process-output"
 import { Filesystem } from "@/util/filesystem"
 import { Log } from "@/util/log"
 import { FifoPermitPool } from "@/util/queue"
@@ -1048,23 +1048,20 @@ async function readOutput(input: ProcessReadOptions & {
   if (!entry) return
   const wait = entry.output.waitAtEnd(`Persistent shell 'shell:${entry.shellID}'`, entry.busy, input)
   if (wait) await wait
-  return outputPage(entry, input.cursor ?? 0, input.maxChars)
+  return outputPage(entry, input.cursor ?? 0, input)
 }
 
-function outputPage(entry: ManagedPersistentShell, cursor: number, limit?: number): BackgroundProcessReadResult {
-  const page = { snapshot: toShellProcessSnapshot(entry), ...entry.output.page(cursor, limit) }
-  if (!entry.busy) entry.lastCommand.collect?.()
+function outputPage(entry: ManagedPersistentShell, cursor: number, input: ProcessReadOptions): BackgroundProcessReadResult {
+  const page = { snapshot: toShellProcessSnapshot(entry), ...entry.output.page(cursor, input.maxChars) }
+  if (!entry.busy) collectProcessReceipt(entry.lastCommand.collect, input.delivery)
   return page
 }
 
-async function writeInput(input: {
+async function writeInput(input: Omit<ProcessReadOptions, "cursor"> & {
   sessionID: string
   shellID: string | number
   data: string
   eof?: boolean
-  waitMs?: number
-  maxChars?: number
-  abort?: AbortSignal
   onBackgroundSettled?: BackgroundSettlementHandler
 }): Promise<BackgroundProcessReadResult | undefined> {
   const entry = findEntry(input.sessionID, input.shellID)
@@ -1084,7 +1081,7 @@ async function writeInput(input: {
       const cursor = entry.output.end
       if (input.eof && input.data.trim().length === 0) {
         await destroyShellEntry(s, entry, "eof requested via process input")
-        resolve(outputPage(entry, cursor, input.maxChars))
+        resolve(outputPage(entry, cursor, input))
         return
       }
       const frame = startFrameOnEntry(s, entry, {
@@ -1097,7 +1094,7 @@ async function writeInput(input: {
       })
       try {
         await frame.immediate
-        resolve(outputPage(entry, cursor, input.maxChars))
+        resolve(outputPage(entry, cursor, input))
       } finally {
         await frame.frameDone
       }
@@ -1105,16 +1102,16 @@ async function writeInput(input: {
   })
 }
 
-async function stop(sessionID: string, identifier: string | number, signal?: AbortSignal): Promise<string | undefined> {
-  signal?.throwIfAborted()
+async function stop(sessionID: string, identifier: string | number, { abort, delivery }: Pick<ProcessReadOptions, "abort" | "delivery"> = {}) {
+  abort?.throwIfAborted()
   const entry = findEntry(sessionID, identifier)
   if (!entry) return
   const s = registryState()
   // A queued reset can replace this name. Only stop the worker we resolved.
   const close = () => destroyShellEntry(s, entry, "process tool stop")
   if (entry.busy) await close()
-  else await serializeKeyOperation(s, entry, close, signal)
-  entry.lastCommand.collect?.()
+  else await serializeKeyOperation(s, entry, close, abort)
+  collectProcessReceipt(entry.lastCommand.collect, delivery)
   return entry.shellID
 }
 

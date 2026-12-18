@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer"
+import type { ToolResultDelivery } from "@/tool/execution-mode"
 import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 import { PROCESS_WAIT_MAX_MS } from "./timeout"
 
@@ -11,6 +12,13 @@ export interface ProcessReadOptions {
   maxChars?: number
   waitMs?: number
   abort?: AbortSignal
+  delivery?: Pick<ToolResultDelivery, "onDelivered">
+}
+
+export function collectProcessReceipt(collect: (() => void) | undefined, delivery: ProcessReadOptions["delivery"]) {
+  if (!collect) return
+  if (delivery) delivery.onDelivered(collect)
+  else collect()
 }
 
 /** One decoded stream for a process, including the time before background handoff.
