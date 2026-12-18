@@ -3,6 +3,8 @@ import { State } from "@/project/state"
 import { Filesystem } from "@/util/filesystem"
 import { collectProcessReceipt, MAX_RETAINED_SHELL_OUTPUT_CHARS, ProcessOutput, type ProcessReadOptions } from "./process-output"
 import { PROCESS_WAIT_MAX_MS } from "./timeout"
+import { armDeadlineTimer } from "./shell"
+import { Log } from "@/util/log"
 
 export interface BackgroundProcessSnapshot {
   id: string
@@ -13,6 +15,7 @@ export interface BackgroundProcessSnapshot {
   cwd: string
   tty: boolean
   status: "running" | "exited" | "stopped"
+  termination?: "timeout"
   exitCode: number | null
   startedAt: number
   endedAt: number | null
@@ -45,6 +48,7 @@ interface RegisterBackgroundProcessInput {
   description: string
   cwd: string
   tty?: boolean
+  leaseMs?: number | null
   stop: (reason: string) => Promise<number | null>
   writeInput?: (data: string, options?: { eof?: boolean }) => Promise<void>
   onExited?: (event: BackgroundProcessExit) => (() => void) | undefined
@@ -69,6 +73,8 @@ interface ManagedBackgroundProcess {
   collect?: () => void
   stdinClosed: boolean
   stopping?: Promise<number | null>
+  cancelLease?: () => void
+  termination?: "timeout"
 }
 
 interface BackgroundRegistryState {
@@ -86,13 +92,15 @@ function currentRegistryScopeKey(directory = ProjectInstanceContext.tryUse()?.di
 
 function settleEntry(s: BackgroundRegistryState, entry: ManagedBackgroundProcess, exitCode: number | null) {
   if (entry.status !== "running") return
+  entry.cancelLease?.()
+  entry.cancelLease = undefined
   // The supervisor can report physical exit before stopFn finishes draining output.
   entry.status = entry.stopping ? "stopped" : "exited"
   entry.exitCode = exitCode
   entry.endedAt = Date.now()
   entry.output.notify()
   if (s.byID.get(entry.id) === entry) pruneOverflow(s, entry.sessionID)
-  if (entry.status === "exited" && entry.onExitedFn) {
+  if ((entry.status === "exited" || entry.termination) && entry.onExitedFn) {
     try {
       entry.collect = entry.onExitedFn({
         snapshot: toSnapshot(entry), outputTail: entry.output.notificationTail(),
@@ -151,6 +159,7 @@ function toSnapshot(entry: ManagedBackgroundProcess): BackgroundProcessSnapshot 
     cwd: entry.cwd,
     tty: entry.tty,
     status: entry.status,
+    ...(entry.status === "stopped" && entry.termination && { termination: entry.termination }),
     exitCode: entry.exitCode,
     startedAt: entry.startedAt,
     endedAt: entry.endedAt,
@@ -213,8 +222,18 @@ function register(input: RegisterBackgroundProcessInput) {
   }
   ids.add(entry.id)
   pruneOverflow(s, entry.sessionID)
+  if (input.leaseMs != null) {
+    entry.cancelLease = armDeadlineTimer(entry.startedAt + input.leaseMs, () => {
+      if (entry.stopping || entry.status !== "running") return
+      entry.termination = "timeout"
+      void stopEntry(s, entry, "lease timeout").catch(error => {
+        Log.Default.error("background lease cleanup failed", { processID: entry.id, error: String(error) })
+      })
+    }, true)
+  }
 
   return {
+    get termination() { return entry.termination },
     append(text: string) {
       entry.output.append(text)
     },

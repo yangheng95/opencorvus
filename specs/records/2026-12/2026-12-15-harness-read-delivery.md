@@ -2245,3 +2245,17 @@
 
 - 修复后短租期同步交付 termination=timeout、空进程句柄及 stoppedPersistentShellID，下一次流式请求收到 “background lease 300 ms”；显式后台越过一秒前台期限后在原进程正常完成并保持可输入，前台让出后短租期读到 stopped 与关闭状态。删去执行层和指令帧重复输入、转抄参数和两套交接计时分支，生产净减 14 行。
 - 监督器下 bun test --timeout 180000 test/background-command-receipt.test.ts，筛 real task background、queued shell、retiring、persistent input、first stop cause、slow startup、background readiness、reopened mission、waiting reader、exit notification、两项新标题、queued persistent command、real background 租期及取消、two Projects、reopened process lists 和 process inbox，29 项 204 断言通过。另筛 unclaimed shell commands、concurrent persistent shell starts、a user quoting a process receipt，6 项 47 断言通过。含管道、伪终端和持久终端实跑，3 文件类型、文档、架构索引、路由、控制租约和范围检查通过。
+
+## 第二百一十六轮 Recall 与计划，2026-12-18 后台命令因租期到期而停止时丢失通知
+
+- 接续总 Recall 与 d3853d413。读 03-control 的退役、原始执行轮次、通知领取、恢复和压缩，复核 8f56fc48c、af17bdc07、ee2f311ae、b7121d18f、bb7bd8589。全仓查 BackgroundProcessRegistry.register、armDeadlineTimer、stopEntry、markExited、PersistentShellBackgroundSettledEvent、BackgroundProcessSnapshot、bindProcessSettlement、collectProcessReceipt、backgroundWakeup、backgroundHandoff、process 的读页、显式停止和持久化收件箱。独立完成。
+- 管道和伪终端各自调用 setTimeout 和 registration.stop，丢失了停机原因。settleEntry 只在自然退出时通知，超时与用户主动停止同为 stopped。持久终端 finalize 则排除所有 stop，且 destroyShellEntry 在关闭清理时先通知读者，先醒的读者可能早于领取回调。模型只知道“运行中”，到期后收不到真实结果，主动查询也缺少原因。自然退出码、空退出码与超时须分别保真，不能通过文字猜测。就绪期内已返回的超时走原同步回执。
+- 横查执行主体。两种注册表按实例目录和会话隔离，任务与对话共享命令结果，当前自动入箱只面向助手和仍属于原始开启事件的使命。Task（任务）取进程回执，不新建唤醒通道。并发读、停止、重试、同名连续命令、过期使命、会话关闭、实例回收和重新启动沿用原身份与持久收件箱。退出码保留物理观察；用户停止、重置、取消、关闭、尚未实际交接的结果不能变成自动超时唤醒。已领取通知依旧只由原命令的交付回调移除。
+- 先针对三类实际后台命令复现，检查入箱和读取回执。把管道和伪终端的租期定时合入共有登记，在同一停止所有权下记录超时；持久帧也在可读结果中保留原因并在通知前绑定领取。沿用原校验、工具和通知数据对象及可选 termination 字段，保持退出码及引用。测试真实终态、通知交付、已领取时序及原有撤回、跨项目、接纳轮次与历史恢复。无新持久格式、服务、来源、权限、界面、凭据或发布变更。
+
+- up0Wji 隔离的管道、伪终端和持久终端均实际运行、让出并停止。读到退出码依次为 1、-1073741510 和 null。每次预先等待末页且延迟确认交付，5 秒后数据库收件箱均为空，三项在通知身份和原因处红测。确认三者共性，保留真实退出码，不推断平台固定数值。
+
+- 复审对照 [Codex 的进程状态与调用归属](https://github.com/openai/codex/blob/main/codex-rs/core/src/unified_exec/process_manager.rs#L1149-L1162) 和 [DeepSeek 的最终结果观测](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/tool-execution-pipeline.zh.md)，分别从真实登记认定终态、保留的输出和已交付的结果。管道和伪终端共用现成 armDeadlineTimer，在首次物理退出时解除计时，删两个重复的原始定时器和伪终端重复退出回调。持久帧保留清理期间的读取者，在领取函数绑定后唤醒；关闭后仍保留的输出只提示可读取。
+- 新增 an expired .* lease wakes 三项 21 断言，三条通知在读页确认后分别只留下对应用户后续请求，实际退出码与读页一致。额外监督器下 bun test --timeout 180000 test/preview-process-directory.test.ts test/session/compaction-file-observations.test.ts 筛 a build preview runs、a fork reads the source transcript、post-compaction shell delivery、compaction distinguishes a shell deadline，6 项 41 断言通过，含关闭默认租期、指定时长、延迟服务登记、重开与压缩。服务只在临时目录本机端口响应工作目录，不涉及浏览器或页面。7 文件类型、文档、架构、路由、租约与范围差异通过。
+
+- 最终重跑监督器下 bun test --timeout 180000 ./test/background-command-receipt.test.ts，整文件 65 项 478 断言通过，包含新三项。含失败清理后的真实退出、正常与延迟读取、任务与使命、撤回、跨项目、超容量、首次停止原因及变体恢复。复审发现持久工作进程自身执行 exit 也走 stop 分支，下一轮单独验证与主动停止的区别。

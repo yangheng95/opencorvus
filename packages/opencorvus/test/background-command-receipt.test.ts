@@ -743,6 +743,43 @@ test.each([false, true])("the process inbox receives the actual background hando
   })
 }, 120_000)
 
+test.each(["pipe", "tty", "persistent"])("an expired %s lease wakes the owner until its terminal page is delivered", async mode => {
+  await using project = await memoryDirectory()
+  await withProcessInbox(project.path, async (sessionID, call) => {
+    const proc = await ProcessTool.init()
+    const launch = await (await BashTool.init()).execute({
+      command: waitForReleaseCommand(Shell.preferred()), description: "Collect a timed report",
+      tty: mode === "tty", shell_id: mode === "persistent" ? "expired" : undefined,
+      yield_time_ms: 100, leaseTimeout: 800,
+    }, call())
+    const process_id = launch.metadata.process_id!
+    expect(launch.metadata).toMatchObject({ background: true, yielded: true, process_id: expect.any(String) })
+    const delivery = new ToolResultDelivery()
+    const read = (cursor: number) => proc.execute(
+      { action: "output", process_id, cursor, wait_ms: 10_000 }, { ...call(), delivery },
+    )
+    const limit = AbortSignal.timeout(15_000)
+    let page = await read(0)
+    while (page.metadata.snapshot?.status === "running" && !limit.aborted) page = await read(page.metadata.nextCursor!)
+    expect(page.metadata.snapshot).toMatchObject({ id: process_id, status: "stopped" })
+    const pending = () => SessionInbox.state(sessionID).nextTurn
+    const published = AbortSignal.timeout(5_000)
+    while (!pending().length && !published.aborted) await Bun.sleep(50)
+    expect(pending().map(item => item.metadata?.backgroundWakeup)).toMatchObject([{
+      kind: mode === "persistent" ? "persistent_shell" : "process", processID: process_id,
+      exitCode: page.metadata.snapshot?.exitCode, termination: "timeout",
+    }])
+    expect(pending()[0]?.textPreview).toContain("background lease expired")
+    expect(page.metadata.snapshot).toMatchObject({ termination: "timeout" })
+    expect(page.output).toContain("termination: timeout")
+    const next = SessionInbox.enqueue({
+      sessionID, requestID: "continue", parts: [{ type: "text", text: "Continue the review." }],
+    }, { wakeup: false })
+    delivery.delivered()
+    expect(pending().map(item => item.id)).toEqual([next.item.id])
+  })
+}, 90_000)
+
 test.each([false, true])("a waiting reader keeps the exit notice until delivery (persistent=%s)", async persistent => {
   await using project = await memoryDirectory()
   await withProcessInbox(project.path, async (sessionID, call) => {

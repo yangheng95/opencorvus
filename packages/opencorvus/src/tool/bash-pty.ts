@@ -6,7 +6,7 @@ import { PtyHost } from "@/pty/host"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
-import { DEFAULT_BASH_BACKGROUND_LEASE_MS, waitForBackgroundReadiness } from "@/shell/timeout"
+import { waitForBackgroundReadiness } from "@/shell/timeout"
 import { ProcessOutput } from "@/shell/process-output"
 import type { Tool } from "./tool"
 import type { ToolExecutionDeadline } from "./execution-deadline"
@@ -21,7 +21,7 @@ export interface ExecuteBashPtyInput {
   description: string
   timeout: number
   background?: boolean
-  leaseTimeout?: number
+  backgroundLease: number
   handoffMs?: number
   cols?: number
   rows?: number
@@ -59,7 +59,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     description,
     timeout,
     background,
-    leaseTimeout,
+    backgroundLease,
     handoffMs,
     cols,
     rows,
@@ -147,6 +147,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
   const attachPtyToBackgroundRegistry = (targetID: string) => {
     const registration = BackgroundProcessRegistry.register({
       id: targetID,
+      leaseMs: backgroundLease,
       output: processOutput,
       sessionID: ctx.sessionID,
       pid: ptyInfo.pid ?? null,
@@ -170,29 +171,16 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       onExited,
     })
     ptyBackgroundHandle = registration
-    const backgroundLease = leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS
-    let leaseTimer: ReturnType<typeof setTimeout> | undefined
-    void ptyExitedPromise.then((code) => {
-      registration.markExited(code)
-      if (leaseTimer) clearTimeout(leaseTimer)
-      void disposePty()
-    })
-    if (!ptyExited) {
-      leaseTimer = setTimeout(() => {
-        if (!ptyExited) termination ??= "timeout"
-        void registration.stop("lease timeout")
-      }, backgroundLease)
-      leaseTimer.unref?.()
-    } else {
-      registration.markExited(ptyExitCode)
-    }
-    return { registration, backgroundLease }
+    if (ptyExited) registration.markExited(ptyExitCode)
+    void ptyExitedPromise.then(disposePty)
+    return registration
   }
 
   if (background) {
     const bgID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
-    const { registration, backgroundLease } = attachPtyToBackgroundRegistry(bgID)
+    const registration = attachPtyToBackgroundRegistry(bgID)
     await waitForBackgroundReadiness(ptyExitedPromise, handoffMs!, deadline.signal)
+    termination = registration.termination
     if (ctx.abort.aborted && !ptyExited) {
       termination ??= "cancelled"
       await registration.stop("abort")
@@ -248,7 +236,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     if (!ptyExited && !ctx.abort.aborted) {
       const bgID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
       handedOffToBackground = true
-      const { backgroundLease } = attachPtyToBackgroundRegistry(bgID)
+      attachPtyToBackgroundRegistry(bgID)
       const yieldMeta = [
         `background process_id: ${bgID}`,
         `tty: true (xterm-256color)`,

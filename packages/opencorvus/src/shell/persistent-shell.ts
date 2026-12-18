@@ -46,6 +46,8 @@ export interface PersistentShellBackgroundSettledEvent {
   readonly commandID: string
   readonly command: string
   readonly commandCount: number
+  readonly termination?: "timeout"
+  readonly closed: boolean
   readonly exitCode: number | null
   readonly cwd: string
   readonly outputTail: string
@@ -111,7 +113,7 @@ interface ManagedPersistentShell {
   busy: boolean
   closed: boolean
   lastExitCode: number | null
-  lastCommand: { text: string; startedAt: number; collect?: () => void }
+  lastCommand: { text: string; startedAt: number; termination?: "timeout"; collect?: () => void }
   readonly output: ProcessOutput
   idleTimer?: ReturnType<typeof setTimeout>
   activeFrame?: ActiveFrameHandler
@@ -276,7 +278,8 @@ function toShellProcessSnapshot(entry: ManagedPersistentShell): BackgroundProces
     description: `persistent shell ${entry.shellID}`,
     cwd: entry.cwd,
     tty: false,
-    status: entry.closed ? "stopped" : entry.busy ? "running" : "exited",
+    status: entry.busy ? "running" : entry.closed ? "stopped" : "exited",
+    ...(entry.lastCommand.termination && { termination: entry.lastCommand.termination }),
     exitCode: entry.busy ? null : entry.lastExitCode,
     startedAt: entry.lastCommand.startedAt,
     endedAt: entry.busy ? null : entry.lastUsedAt,
@@ -298,7 +301,8 @@ async function destroyShellEntry(
   if (!retainOutput && s.byKey.get(entry.key) === entry) s.byKey.delete(entry.key)
   if (entry.disposing) return entry.disposing
   entry.closed = true
-  entry.output.notify()
+  // A retained frame wakes its readers after cleanup and receipt binding.
+  if (!retainOutput) entry.output.notify()
   if (entry.idleTimer) {
     clearTimeout(entry.idleTimer)
     entry.idleTimer = undefined
@@ -731,10 +735,6 @@ function startFrameOnEntry(
       if (detachTimer) clearTimeout(detachTimer)
       input.abort.removeEventListener("abort", onAbort)
       entry.activeFrame = undefined
-      entry.busy = false
-      entry.lastUsedAt = Date.now()
-      entry.lastExitCode = parsedExitCode
-      entry.commandCount += 1
 
       const finish = async () => {
         try {
@@ -744,9 +744,13 @@ function startFrameOnEntry(
             entry.cwd = parsedPwd
             armIdleLease(s, entry)
           }
-          entry.output.notify()
+          entry.busy = false
+          entry.lastUsedAt = Date.now()
+          entry.lastExitCode = parsedExitCode
+          entry.commandCount += 1
+          if (stop?.kind === "timeout") entry.lastCommand.termination = stop.kind
           if (callerReturned) {
-            if (!stop && input.onBackgroundSettled) {
+            if ((!stop || stop.kind === "timeout") && input.onBackgroundSettled) {
               const command = entry.lastCommand
               const outputTail = entry.output.notificationTail(outputStart)
               const settledEvent: PersistentShellBackgroundSettledEvent = {
@@ -755,10 +759,12 @@ function startFrameOnEntry(
                 commandID: randomUUID(),
                 command: input.command,
                 commandCount: entry.commandCount,
+                termination: command.termination,
+                closed: entry.closed,
                 exitCode: parsedExitCode,
                 cwd: entry.cwd,
                 outputTail,
-                isCurrent: () => s.byKey.get(entry.key) === entry && !entry.closed && entry.lastCommand === command,
+                isCurrent: () => s.byKey.get(entry.key) === entry && entry.lastCommand === command,
               }
               // Bind the receipt before a woken reader can observe this frame.
               try {
@@ -788,6 +794,7 @@ function startFrameOnEntry(
             nextCursor: entry.output.end,
           })
         } finally {
+          entry.output.notify()
           resolveFrameDone()
         }
       }

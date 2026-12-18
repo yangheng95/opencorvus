@@ -210,6 +210,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
         `tty: ${snapshot.tty}`,
         background ? `status: ${snapshot.status}` : `shell_state: ${shellState} | command_status: ${snapshot.status}`,
         `exit_code: ${exitLabel(snapshot)}`,
+        ...(snapshot.termination ? [`termination: ${snapshot.termination}`] : []),
         ...(input && background ? [`stdin_open: ${snapshot.canAcceptInput}`] : []),
         `next_cursor: ${metadata.nextCursor}`,
         `has_more: ${metadata.hasMore}`,

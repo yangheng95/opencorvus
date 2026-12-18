@@ -190,7 +190,7 @@ export namespace BackgroundWakeup {
   }
 
   function notifyProcessSettled(origin: ProcessOrigin, event: ProcessExit) {
-    const { sessionID, exitCode } = "snapshot" in event ? event.snapshot : event
+    const { sessionID, exitCode, termination } = "snapshot" in event ? event.snapshot : event
     const shell = "shellID" in event
     const processID = shell ? `shell:${event.shellID}` : event.snapshot.id
     const requestID = shell
@@ -205,13 +205,15 @@ export namespace BackgroundWakeup {
         const preview = boundedPreview(event.outputTail)
         const lines = [
           `<background_process_settled process_id="${processID}" exit_code="${exitCode ?? "null"}">`,
-          shell
-            ? `Background command in persistent shell ${processID} finished with exit code ${exitCode ?? "null"} (cwd=${event.cwd}).`
-            : `Background process ${processID} (${event.snapshot.description || event.snapshot.command}) exited with code ${exitCode ?? "null"}.`,
+          termination === "timeout"
+            ? `The background lease expired for ${processID} (exit code ${exitCode ?? "unavailable"}).`
+            : shell
+              ? `Background command in persistent shell ${processID} finished with exit code ${exitCode ?? "null"} (cwd=${event.cwd}).`
+              : `Background process ${processID} (${event.snapshot.description || event.snapshot.command}) exited with code ${exitCode ?? "null"}.`,
           ...(preview ? [`Recent output tail:\n${preview}`] : []),
           !event.isCurrent()
             ? "This handle no longer identifies the completed command."
-            : shell
+            : shell && !event.closed
               ? `Call process(action="output", process_id="${processID}") if you need earlier retained output, or continue running commands on shell_id="${event.shellID}".`
               : `Call process(action="output", process_id="${processID}") if you need full retained output.`,
           "</background_process_settled>",
@@ -221,9 +223,13 @@ export namespace BackgroundWakeup {
           author: "process",
           parts: [{ type: "text", text: lines.join("\n") }],
           metadata: {
-            backgroundWakeup: shell
-              ? { kind: "persistent_shell", processID, shellID: event.shellID, commandCount: event.commandCount, exitCode }
-              : { kind: "process", processID, exitCode },
+            backgroundWakeup: {
+              ...(shell
+                ? { kind: "persistent_shell", shellID: event.shellID, commandCount: event.commandCount }
+                : { kind: "process" }),
+              processID, exitCode,
+              ...(termination && { termination }),
+            },
           },
         }
       },
