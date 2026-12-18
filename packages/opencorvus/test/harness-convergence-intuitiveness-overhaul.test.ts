@@ -2,6 +2,7 @@ import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { convertAsyncIteratorToReadableStream } from "@ai-sdk/provider-utils"
 import { tool as aiTool } from "ai"
 import z from "zod"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
@@ -22,6 +23,7 @@ import {
   createHarnessLiveEventStream,
   type HarnessLiveEvent,
   type HarnessTransientLiveEvent,
+  type RawDurableSessionEvent,
 } from "@/runtime/harness-protocol"
 import { startSpeculativeToolExecution } from "@/runtime/tool-pipeline"
 import { Sandbox } from "@/sandbox"
@@ -186,7 +188,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
           providerStep += 1
           const current = providerStep
           return {
-            stream: (async function* () {
+            stream: convertAsyncIteratorToReadableStream<{ type: string }>((async function* () {
               yield { type: "start" }
               await streamInput.prepareStep?.({ stepNumber: 0 } as never)
               yield { type: "start-step" }
@@ -222,7 +224,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
                 finishReason: "stop",
                 totalUsage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
               }
-            })(),
+            })()),
           } as Awaited<ReturnType<typeof import("@/session/llm").LLM.stream>>
         })
 
@@ -291,14 +293,14 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
         const callID = Identifier.ascending("call")
         const context: Tool.Context = {
           sessionID, messageID, callID, messages, metadata() {}, agent: "coding", abort: new AbortController().signal,
-          executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID },
+          executionAuthority: await conversationAuthority(sessionID),
           executionSurface: Tool.executionSurface(["read", "run_script"], []),
         }
         const input = mode === "script"
           ? { code: 'await tools.read({filePath:"script/source.ts"}); return "summary ".repeat(2400)' }
           : mode === "batch" ? { files: [filePath, { filePath: path.join(dir, "AGENTS.md"), limit: 1 }] }
           : { filePath, asAttachment: mode === "attachment" }
-        const result = "code" in input
+        const result = typeof input.code === "string"
           ? await (await RunScriptTool.init()).execute(input, context)
           : await reader.execute(input, context)
         expect(result.output).toContain(rule)
@@ -374,7 +376,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
 
   test("Pillar 3 & 5: createHarnessLiveEventStream + real HTTP/SQLite/SSE E2E via Plugin.openHarnessPort.stream() emits text_delta, tool_progress, status, and durable events", async () => {
     // Part A: Pure protocol-layer live stream unit verification
-    const durableRows = [
+    const durableRows: RawDurableSessionEvent[] = [
       {
         session_id: "ses_proto",
         seq: 1,
@@ -492,11 +494,14 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
 
     try {
       await using project = await memoryProject("pillar3-live-stream-e2e")
-      await fs.writeFile(path.join(project.path, "hello.txt"), "hello-live-stream\n", "utf8")
+      const file = path.join(project.path, "hello.txt")
+      const header = `<path>${file}</path>\n<type>file</type>\n<content>\n1: `
+      const prefix = "hello-live-stream ".padEnd(511 - header.length, ".")
+      await fs.writeFile(file, prefix + "🌱\n", "utf8")
       await Instance.provide({
         directory: project.path,
         fn: async () => {
-          await Config.update({
+          await Config.updateProjectPatch({
             provider: {
               [target.providerID]: {
                 name: "Live Stream Local",
@@ -569,12 +574,19 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
           await reader.catch(() => undefined)
 
           const textDeltas = observed.filter((f) => f.type === "text_delta")
-          const toolProgress = observed.filter((f) => f.type === "tool_progress" && f.tool === "read")
+          const toolProgress = observed.filter((f) => f.type === "tool_progress").filter((f) => f.tool === "read")
           const durableKinds = observed.filter((f) => f.type === "event").map((f) => f.event.kind)
           const statusTypes = observed.filter((f) => f.type === "status").map((f) => f.status.type)
 
           expect(textDeltas.map((d) => d.delta).join("")).toBe("File says: hello-live-stream")
-          expect(toolProgress.map((t) => t.status)).toContain("completed")
+          const done = toolProgress.find((frame) => frame.status === "completed")
+          const read = (await Session.messages({ sessionID: session.id })).flatMap(row => row.parts)
+            .find(part => part.id === done?.partID)
+          expect(read).toMatchObject({
+            type: "tool", callID: "call_live_read_1",
+            state: { status: "completed", output: expect.stringContaining(header + prefix + "🌱") },
+          })
+          expect(done).toMatchObject({ callID: "call_live_read_1", status: "completed", outputPreview: header + prefix })
           expect(statusTypes).toContain("streaming")
           expect(statusTypes.some((s) => s === "idle" || s === "terminal")).toBe(true)
           expect(durableKinds).toContain("user_input")
@@ -594,7 +606,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
       directory: project.path,
       fn: async () => {
         const target = { providerID: "pillar4-compact-local", modelID: "compact-model" }
-        await Config.update({
+        await Config.updateProjectPatch({
           provider: {
             [target.providerID]: {
               name: "Pillar4 Compact Local",
@@ -669,7 +681,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
           capturedSystem = streamInput.system
           capturedPrecomposed = streamInput.systemPrecomposed
           return {
-            stream: (async function* () {
+            stream: convertAsyncIteratorToReadableStream<{ type: string }>((async function* () {
               yield { type: "start" }
               yield { type: "text-start", id: "c1" }
               yield {
@@ -688,7 +700,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
                 finishReason: "stop",
                 totalUsage: { inputTokens: 120, outputTokens: 40, totalTokens: 160 },
               }
-            })(),
+            })()),
           } as Awaited<ReturnType<typeof import("@/session/llm").LLM.stream>>
         })
 
@@ -843,7 +855,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
         const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding"))
         const runCall = async () => {
           const streamSpy = mockPreparedStream(async () => ({
-            stream: (async function* () {
+            stream: convertAsyncIteratorToReadableStream<{ type: string }>((async function* () {
               yield { type: "start" }
               yield {
                 type: "tool-call",
@@ -861,7 +873,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
                 finishReason: "tool-calls",
                 totalUsage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
               }
-            })(),
+            })()),
           }) as Awaited<ReturnType<typeof import("@/session/llm").LLM.stream>>)
           try {
             return await processor.process({
@@ -934,7 +946,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
       await Instance.provide({
         directory: project.path,
         fn: async () => {
-          await Config.update({ permission_mode: "full_access" })
+          await Config.updateProjectPatch({ permission_mode: "full_access" })
           const session = await Session.create({ kind: "assistant", title: "Degraded sandbox redirect guard" })
           const bash = await BashTool.init()
           const ctx = {

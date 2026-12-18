@@ -2034,3 +2034,14 @@
 
 - 回验。真实登记为完整后台命令，压缩成功后从 Session.messages 读出的进程提示行结尾却有孤立的 U+D83C。使用现有 sliceUtf16 后，前 119 个码元与换行完整相接。落库提示及受控流式服务收到的首条请求均匹配原进程编号和完整前缀。只改该预览，继续使用真实命令、压缩摘要与执行记录。
 - 监督器下 bun test --timeout 180000，background-command-receipt、session/compaction-file-observations 与 harness-wave2-remediation 筛选 `a live command preview keeps|background readiness outlasts|post-compaction shell delivery|a fork reads the source transcript|compaction distinguishes a shell deadline|ephemeralHandlesUpdate`，8 项 40 断言通过。两文件类型零诊断，路由、文档、架构、租约和范围差异通过。远端跟踪已包含第 200 轮，推送第 201、202 轮的钩子仍在执行。横查发现实时工具完成事件的 512 码元预览也直接切片，下一轮用完整工具结果与真实事件复核。
+
+## 第二百零四轮 Recall 与方案，实时工具完成事件预览
+
+- 延续用户及第 203 轮 ce2d00dcc。未委托。重读 03-control、12 月 14 日实时流第 3、5 项、200 至 203 轮、工具进度协议、端口、SDK（Software Development Kit，软件开发工具包）类型、真实插件端口流测试与 read 文件原文呈现。全仓查 outputPreview、tool_progress、HarnessLiveEvent、PartUpdated、SessionHarnessDriver、createHarnessLiveEventStream、renderReadTextBlock、liveOutputPreview 与受限前缀。脚本日志有独立总预算，实时驱动只取已完成工具输出前 512 个码元。
+- 完整工具结果已持久化，流订阅者通过 PartUpdated 获得预览。驱动先测长度再调用普通切片，补充字符跨界时预览可能不再是由完整字符组成的原始前缀。不会影响事件序号和终态，需对比同一工具部件的数据库原文与真实端口帧。订阅按会话归属，不改 Task、Mission、Session 的生产、权限、并行提交或恢复路径。
+- 让实际流式模型调用 read，在真实文件第一行安排跨界字符，核对文件回执、实时帧和原有增量与持久事件。复用安全切片，去掉重复长度判断。保留原有输出上限、预览字段语义、错误状态和完整结果，无数据迁移和协议变更。
+
+- 范围补查。聚焦 5 项已通过，显式纳入整个 harness-convergence-intuitiveness-overhaul 测试文件做类型复核时发现 10 处既有诊断。仓库默认类型配置排除 test。重读测试及 prepared-stream、mock-prepared-stream、processor-midstream-resume、tool-result-recovery-scopes、当前 LLM.StreamResult、Config.updateProjectPatch、conversationAuthority、RawDurableSessionEvent、read 和 run_script 入参。三个测试直接把异步生成器当作可读流，三个局部配置当完整配置，持久事件数组只推导出首种类型，手填执行权缺少目录，按可选键出现与否区分脚本也未证明值类型。使用仓库已声明的 provider-utils 的 convertAsyncIteratorToReadableStream 转换惰性生成器、实际项目配置补丁、测试执行权解析和公开事件类型，按脚本参数值缩窄。复跑该文件的全部后端用例，维持真实端口验收，未改生产协议。
+
+- 回验。读取真实文件时，持久部件保留了完整字符，原先同一 partID 的 tool_progress 完成预览在第 512 个码元出现破损字符。现有 511 个完整码元与原文一致。删除长度分支，直接在已完成事件投影处使用 sliceUtf16，其他事件和完整工具输出保持原样。初筛 5 项 67 断言，随后修复本文件 10 处旧类型诊断。
+- 监督器下 bun test --timeout 180000，harness-convergence-intuitiveness-overhaul 全部 8 项与 harness-logic-coherence-and-subtraction、harness-p0-p1-p2-deep-convergence 的 `HarnessOpSchema enforces honest user_turn|busy-session SessionHarnessDriver` 共 10 项 117 断言通过，驱动和整个测试文件类型零诊断，路由、文档、架构、租约及差异通过。另查到 schedule 把公开列表的真实指令字段直接压到 200 个码元，下一轮按任务可见范围核对完整性。

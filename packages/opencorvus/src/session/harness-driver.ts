@@ -26,6 +26,7 @@ import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { awaitWithAbort } from "@/util/abort"
 import { Log } from "@/util/log"
+import { sliceUtf16 } from "@/util/utf8"
 import { Database } from "@/storage/db"
 import { Session } from "."
 import { SessionCompaction } from "./compaction"
@@ -483,12 +484,6 @@ export namespace SessionHarnessDriver {
                 const part = event.properties.part
                 if (part.sessionID !== sessionID || part.type !== "tool") return
                 const state = part.state
-                const outputPreview =
-                  state.status === "completed"
-                    ? state.output.length > 512
-                      ? state.output.slice(0, 512)
-                      : state.output
-                    : undefined
                 listener({
                   version: 1,
                   type: "tool_progress",
@@ -504,7 +499,7 @@ export namespace SessionHarnessDriver {
                         ...(state.metadata ? { metadata: state.metadata } : {}),
                       }
                     : {}),
-                  ...(outputPreview !== undefined ? { outputPreview } : {}),
+                  ...(state.status === "completed" ? { outputPreview: sliceUtf16(state.output, 0, 512) } : {}),
                   ...(state.status === "error"
                     ? {
                         error: state.failure.message,
