@@ -2295,3 +2295,12 @@
 
 - 回验。按原参数重跑，实际子进程日志为每次各一次 ping。受控流式会话中直接调用以 inspect 记录原始错误及建议，脚本捕获 inspect:ptc:1 的相同建议，完整结果交给下一次请求。复查应用型工具的过期定义、部分输入、授权与取消。既有五个目录及过期定义用例迁移至现有 serveModel 的 SDK 事件流，删除六次完整结果强转与手工恢复；这部分使用本地模型替身验证分段行为，新增两例走正式本地流式服务。已确认 ff16966ec 位于上游。
 - 监督器下 bun test --timeout 180000，capability/native-mcp-search-execution、declarative-hooks、run-script-result-integrity 筛选 `delivers MCP failure feedback|executes an exact Host-owned MCP|terminalizes typed stale|composes ask-mode|a stop inside the failure hook|tool hooks receive complete|a script corrects its request|scripts can pass the tool table|a script reports .* settles its outstanding` 14 项 47 断言通过。共享流式测试工具的 capability/live-surface-and-monotonic-reveal 2 项 14 断言；session-loop-tool-authority-integration、tool-result-control-protocol 筛选 `persists a provider-driven standalone write|a failed write snapshot|serializes and snapshots sibling script writes|a live typed park` 5 项 17 断言通过。三文件类型零诊断，路由、文档、架构、租约及范围差异通过。
+
+## 第二百三十二轮 Recall 与方案，脚本回执缩短时保留 MCP 执行结果
+
+- 按用户要求继续第 231 轮对照脚本与直接工具，未委托。复读 04-extensions、06-provider、MCP 物化、协议严格读取器、工具调用结算、会话传输、模型投影、历史裁剪和实际脚本预算。全仓查 MCP_TOOL_RESULT_METADATA_FIELD、mcpToolResultMetadata、materializeMcpToolResult、serializePtcRpcResponse、_ptcMetadataTruncated、originalMetadataChars。MCP 调用正常结束时，工具自身仍可明确报告执行失败。此事实与第 231 轮抛异常的路径不同。
+- 直接工具使用共享严格读取器保留 mcp_tool_result.is_error。脚本宿主在编码超限且元数据超过四分之一预算时整体替换为省略说明，可能把明确的真值与假值一同丢掉。内层最终由脚本消费，正文或外层成功不能用于推断协议状态。
+- 用真实物化器和工作线程接收两份同文异状态的超限结果，检查实际交付文本、状态、调用计数及编码长度，并复查直接回放。若复现，只在原省略分支按共享读取器提取有界事实，与原有省略说明一并计入同一容量计算。保留没有协议事实时的普通工具契约、完整回执、原件与截断行为。不改变持久结构、权限、生命周期或脚本的错误分支。
+
+- 回验。真实物化器交付相同文本 Processed 7 rows，带相同长度超限跟踪字段，分别声明成功和失败。原脚本将两条状态返回为 null。缩短分支复用共享严格协议读取器，修后真实 QuickJS 工作线程中两次分别得到 is_error 为 false 和 true，正文完整，省略标记为真，按实际编码计均在上限内。真实 MCP 子进程的脚本执行及持久化裁剪回放另测。同步 04-extensions。
+- 监督器下 bun test --timeout 180000，run-script-result-integrity、mcp-tool-result-model-projection、harness-round14-runscript-ls-runtime-context-system-patch-diagnostics、capability/native-mcp-search-execution 筛选 `preserve both explicit MCP outcomes|script RPC previews|a bounded script receipt|a long extension title|a long script tool title|the script worker consumes|MCP isError=|final .*framing|R14-1: RunScriptTool|executes an exact Host-owned MCP leaf via script` 23 项 133 断言通过。两文件类型、路由、文档、架构、租约与范围差异通过。

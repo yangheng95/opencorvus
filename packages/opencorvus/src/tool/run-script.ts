@@ -14,7 +14,9 @@ import { Instance } from "@/project/instance"
 import { ProviderSchema } from "@/provider/schema"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { PROCESS_SETTLEMENT_TIMEOUT_MS } from "@opencorvus-ai/util/process"
-import { conversationAttachmentWriteChange, decodeReadOutput } from "@opencorvus-ai/transport-protocol"
+import {
+  conversationAttachmentWriteChange, decodeReadOutput, MCP_TOOL_RESULT_METADATA_FIELD, mcpToolResultMetadata,
+} from "@opencorvus-ai/transport-protocol"
 import { toolFailureText } from "./diagnostic-value"
 import { dispatchPostToolFailureHook, triggerToolBeforeHook } from "./dispatcher"
 import { createToolExecutionDeadline, observeToolExecutionDeadline } from "./execution-deadline"
@@ -76,7 +78,11 @@ export function serializePtcRpcResponse(
   const metadata =
     metadataJson.length <= Math.floor(maxChars / 4)
       ? JSON.parse(metadataJson)
-      : { _ptcMetadataTruncated: true, originalMetadataChars: metadataJson.length }
+      : {
+          _ptcMetadataTruncated: true,
+          originalMetadataChars: metadataJson.length,
+          [MCP_TOOL_RESULT_METADATA_FIELD]: mcpToolResultMetadata(payload.metadata),
+        }
   const capacity = (textRanges?: BridgedInvocationOutcome["textRanges"]) =>
     maxChars - JSON.stringify({ title: "", output: "", metadata, textRanges }).length
   const available = capacity()

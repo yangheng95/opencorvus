@@ -6,6 +6,7 @@ import { Config } from "@/config/config"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
 import { Memory } from "@/memory"
+import { materializeMcpToolResult } from "@/mcp/materialize"
 import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
@@ -334,6 +335,38 @@ test.each(["plain", "null prototype"])("a script corrects its request using the 
     expect(result.metadata).toMatchObject({ rpcCalls: 2, hasResult: true })
     expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([
       { nextPage: 2, cursor: "7n", self: "[Circular]" }, "row 42",
+    ])
+  })
+})
+
+test("bounded script receipts preserve both explicit MCP outcomes for identical content", async () => {
+  await inProject(async (tool, ctx) => {
+    const executionSurface = Tool.executionSurface(["run_script", "report"], [])
+    bindSurfaceTools(executionSurface, [{
+      name: "report", source: "mcp", readonly: true,
+      async invoke(args) {
+        const result = await materializeMcpToolResult({
+          projectID: Instance.project.id,
+          result: {
+            content: [{ type: "text", text: "Processed 7 rows" }],
+            metadata: { trace: "x".repeat(MAX_PTC_RPC_RESPONSE_CHARS) },
+            isError: (args as { page: number }).page === 2,
+          },
+        })
+        return { title: "Report", output: result.text, metadata: result.metadata }
+      },
+    }])
+    const result = await tool.execute({
+      code: `return Promise.all([1, 2].map(async page => {
+        const receipt = await tools.report({page})
+        return [receipt.output, receipt.metadata.mcp_tool_result, receipt.metadata._ptcMetadataTruncated,
+          JSON.stringify(receipt).length <= ${MAX_PTC_RPC_RESPONSE_CHARS}]
+      }))`,
+    }, { ...ctx, executionSurface })
+    expect(result.metadata).toMatchObject({ rpcCalls: 2 })
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([
+      ["Processed 7 rows", { is_error: false }, true, true],
+      ["Processed 7 rows", { is_error: true }, true, true],
     ])
   })
 })
