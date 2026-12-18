@@ -33,14 +33,27 @@ import { requireRuntimePackage } from "@/runtime/package-require"
 
 let posixPathBindings: ReturnType<typeof loadPosixPathBindings> | undefined
 
+/**
+ * macOS x86_64 exports the legacy 10.5 `realpath` symbol which rejects a NULL
+ * output buffer with EINVAL; the allocating variant is `realpath$DARWIN_EXTSN`.
+ * Apple Silicon (arm64) and Linux expose the POSIX.1-2008 allocating `realpath`
+ * directly under the unmangled symbol name.
+ */
+export function posixRealpathSymbol(
+  platform: NodeJS.Platform = process.platform,
+  arch: NodeJS.Architecture = process.arch,
+): string {
+  return platform === "darwin" && arch === "x64" ? "realpath$DARWIN_EXTSN" : "realpath"
+}
+
 function loadPosixPathBindings() {
   const koffi = requireRuntimePackage<typeof import("koffi")>("koffi")
   const library = koffi.load(null)
   return {
     library,
     koffi,
-    realpath: library.func("void *realpath(const char *path, void *resolved_path)"),
-    free: library.func("void free(void *pointer)"),
+    realpath: library.func(posixRealpathSymbol(), "void *", ["const char *", "void *"]),
+    free: library.func("free", "void", ["void *"]),
   }
 }
 

@@ -10,6 +10,7 @@ import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from ".
 import { USAGE_PERIODS, UsagePeriodMismatchError, UsageServerVersionError, UsageTimeZoneMismatchError, loadUsageStatistics, userTimeZone } from "../../services/usage"
 import { usageModelCSV } from "../../services/usage-export"
 import { downloadBlob } from "../../services/file-download"
+import { reportError } from "../../services/diagnostics"
 import { useDisclosure } from "../../solid/disclosure"
 import { formatErrorDetails } from "../../utils/error-details"
 import { createUsageIntervalFormatter, formatCostUSD, formatDetailedCostUSD, formatTokenCount } from "../../utils/format-usage"
@@ -855,7 +856,13 @@ export default function UsagePanel() {
                           unpriced: t("usage.coverage_unpriced"),
                           unknown: t("usage.export_unknown"),
                         })
-                        downloadBlob(new Blob([file.text], { type: file.mime }), file.filename)
+                        void downloadBlob(new Blob([file.text], { type: file.mime }), file.filename).catch((error) => {
+                          reportError({
+                            id: "usage-export-download",
+                            title: t("common.error"),
+                            message: error instanceof Error ? error.message : String(error),
+                          })
+                        })
                       }}
                     >
                       <Icon name="download" />

@@ -181,6 +181,7 @@ export interface HostCapabilities {
 const TAURI_NATIVE_COMMANDS: NativeCommandCapabilities = {
   "open-url": true,
   "open-path": true,
+  "file.save": true,
   "browserPreview.sync": true,
   "browserPreview.navigate": true,
   "browserPreview.navigateUrl": true,
@@ -212,6 +213,7 @@ const TAURI_NATIVE_COMMANDS: NativeCommandCapabilities = {
 const BROWSER_NATIVE_COMMANDS: NativeCommandCapabilities = {
   "open-url": true,
   "open-path": false,
+  "file.save": false,
   "browserPreview.sync": false,
   "browserPreview.navigate": false,
   "browserPreview.navigateUrl": false,

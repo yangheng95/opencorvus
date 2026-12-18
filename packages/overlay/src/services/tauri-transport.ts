@@ -105,13 +105,17 @@ export async function listenTauriEvent<T>(
  * §二-8). Throws if the runtime is missing so the caller surface
  * reports unsupported native commands explicitly.
  */
-function invokeTauri(command: string, args?: Record<string, unknown>): Promise<unknown> {
+function invokeTauri(
+  command: string,
+  args?: Record<string, unknown> | Uint8Array | ArrayBuffer,
+  options?: { headers?: Record<string, string> },
+): Promise<unknown> {
   const w = (typeof globalThis !== "undefined" ? (globalThis as any).window : undefined) as any
   const fn = w?.__TAURI__?.core?.invoke
   if (typeof fn !== "function") {
     throw new Error(`Tauri runtime unavailable for ${command}`)
   }
-  return fn(command, args)
+  return options ? fn(command, args, options) : fn(command, args)
 }
 
 export async function currentExpertSquadInstallHandoff(): Promise<string | null> {
@@ -538,6 +542,10 @@ export function createTauriTransport(kind: Extract<HostKind, "tauri" | "browser"
           return invokeTauri("overlay_open_url", { url: command.url })
         case "open-path":
           return invokeTauri("overlay_open_path", { path: command.path })
+        case "file.save":
+          return invokeTauri("overlay_save_file", command.bytes, {
+            headers: { "x-opencorvus-filename": encodeURIComponent(command.filename) },
+          })
         case "browserPreview.sync":
           return invokeTauri("overlay_browser_preview_sync", {
             surfaceId: command.surfaceID,

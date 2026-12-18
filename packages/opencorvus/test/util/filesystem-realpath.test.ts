@@ -2,7 +2,14 @@ import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Global } from "../../src/global"
-import { Filesystem } from "../../src/util/filesystem"
+import { Filesystem, posixRealpathSymbol } from "../../src/util/filesystem"
+
+test("selects the allocating POSIX realpath symbol for each platform and architecture", () => {
+  expect(posixRealpathSymbol("darwin", "x64")).toBe("realpath$DARWIN_EXTSN")
+  expect(posixRealpathSymbol("darwin", "arm64")).toBe("realpath")
+  expect(posixRealpathSymbol("linux", "x64")).toBe("realpath")
+  expect(posixRealpathSymbol("linux", "arm64")).toBe("realpath")
+})
 
 test("physical paths preserve exact native entries through a directory link", async () => {
   const root = await fs.realpath(await Global.createTemporaryDirectory("physical-path-"))

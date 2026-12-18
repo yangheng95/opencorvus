@@ -544,6 +544,7 @@ describe("native command validation", () => {
       },
       { kind: "clipboard.readText" },
       { kind: "clipboard.writeText", text: "debug bundle" },
+      { kind: "file.save", filename: "report.pdf", bytes: new Uint8Array([37, 80, 68, 70]) },
       { kind: "settings.save", payload: persistedSettings, fields: ["theme"] },
       { kind: "workspace.openProjectEditor", editor: "vscode", path: "D:/workspace" },
       { kind: "workspace.openProjectEditor", editor: "cursor", path: "D:/workspace/a.ts", line: 42 },

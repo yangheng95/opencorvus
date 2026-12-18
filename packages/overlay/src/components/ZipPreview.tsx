@@ -176,7 +176,7 @@ function ZipMemberPreview(props: { open: boolean; blob: Blob; member: ZipMember;
   return <Dialog open={props.open} wide class="attachment-preview-dialog" formClass="attachment-preview-dialog__frame" title={label()}
     returnFocusTarget={props.returnFocusTarget} onClose={props.onClose}
     footer={<><Show when={binaryPreview()} fallback={<ResourceTextDownload read={textRead} filename={filename()} label={props.member.path} />}>
-      {(source) => <DownloadLink href={source().href} name={filename()} displayLabel={props.member.path} />}
+      {(source) => <DownloadLink href={source().href} blob={member()} name={filename()} displayLabel={props.member.path} />}
     </Show>
       <Button type="button" variant="outline" size="md" tone="neutral" onClick={props.onClose}>{t("common.close")}</Button></>}>
     <div class="attachment-preview-dialog__body">

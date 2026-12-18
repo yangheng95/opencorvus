@@ -349,7 +349,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         if (totalBytes > MCP_APP_MAX_DOWNLOAD_BYTES) {
           throw new Error(`MCP App download exceeds ${MCP_APP_MAX_DOWNLOAD_BYTES} bytes`)
         }
-        downloadBlob(
+        await downloadBlob(
           new Blob([new Uint8Array(payload).buffer], { type: mimeType }),
           content.type === "resource_link" ? content.name : uri,
         )

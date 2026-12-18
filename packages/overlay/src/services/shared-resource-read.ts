@@ -3,7 +3,7 @@ export function resourceAbortReason(signal: AbortSignal): unknown {
 }
 
 /** The owner decides how long to retain a result. Each consumer owns only its wait. */
-export function shareResourceRead(load: (signal: AbortSignal) => Promise<string>) {
+export function shareResourceRead<T = string>(load: (signal: AbortSignal) => Promise<T>) {
   const controller = new AbortController()
   const promise = load(controller.signal)
   let consumers = 0
@@ -11,10 +11,10 @@ export function shareResourceRead(load: (signal: AbortSignal) => Promise<string>
   const settle = () => { settled = true }
   promise.then(settle, settle)
 
-  function read(signal?: AbortSignal): Promise<string> {
+  function read(signal?: AbortSignal): Promise<T> {
     if (signal?.aborted) return Promise.reject(resourceAbortReason(signal))
     consumers++
-    return new Promise<string>((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       let released = false
       function release() {
         if (released) return
@@ -39,7 +39,7 @@ export function shareResourceRead(load: (signal: AbortSignal) => Promise<string>
   return { read, promise, signal: controller.signal }
 }
 
-export type SharedResourceRead = ReturnType<typeof shareResourceRead>
+export type SharedResourceRead<T = string> = ReturnType<typeof shareResourceRead<T>>
 
 /** One open document owns these reads. A refresh can retain completed files
  * outside the reported change, but each pass claims its own dependencies. */

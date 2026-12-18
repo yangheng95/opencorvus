@@ -1694,6 +1694,7 @@ export interface BrowserPreviewNativePage {
 export type NativeCommand =
   | { kind: "open-url"; url: string }
   | { kind: "open-path"; path: string }
+  | { kind: "file.save"; filename: string; bytes: Uint8Array }
   | {
       kind: "browserPreview.sync"
       surfaceID: string
@@ -1765,6 +1766,7 @@ export type NativeCommandKind = NativeCommand["kind"]
 export const NATIVE_COMMAND_KINDS = [
   "open-url",
   "open-path",
+  "file.save",
   "browserPreview.sync",
   "browserPreview.navigate",
   "browserPreview.navigateUrl",
@@ -2018,6 +2020,8 @@ export function isNativeCommand(value: unknown): value is NativeCommand {
       return typeof obj["url"] === "string"
     case "open-path":
       return typeof obj["path"] === "string"
+    case "file.save":
+      return isNonBlankString(obj["filename"]) && obj["bytes"] instanceof Uint8Array
     case "browserPreview.sync":
       return (
         isNonBlankString(obj["surfaceID"]) &&

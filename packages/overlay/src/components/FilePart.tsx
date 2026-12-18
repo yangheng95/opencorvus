@@ -9,6 +9,7 @@ import { createMemo, createResource, createSignal, Show, Switch, Match, lazy, Su
 import { Dynamic } from "solid-js/web"
 import {
   captureApiAuthority,
+  fetchResourceAsBlob,
   fetchResourceAsObjectUrl,
   isApiAuthorityCurrent,
   peekResourceObjectUrl,
@@ -312,8 +313,8 @@ function FolderReference(props: { url: string; name: string; label: string; stor
       }, async () => {
         if (!stored) return serverFileUrlPath(url, directory)
         if (!isStoredAttachmentUrl(url)) throw new TypeError("Invalid stored folder reference URL")
-        const href = await fetchResourceAsObjectUrl(url, { authority })
-        const manifest = await (await fetch(href)).json()
+        const blob = await fetchResourceAsBlob(url, { authority })
+        const manifest = JSON.parse(await blob.text())
         return DirectoryReferenceManifestSchema.parse(manifest).path
       }, () => ownsSource() && projectDirectoryKey(activeDirectory()) === projectDirectoryKey(directory))
       if (ownsSource() && result === "outside-project") setFailure({ kind: result })

@@ -7,7 +7,7 @@
 // browser/Vite host. Public callers stay on the same chokepoint.
 
 import { DEFAULT_SERVER } from "./default-server"
-import { joinServerBaseUrl } from "@opencorvus-ai/transport-protocol"
+import { base64ToUint8, joinServerBaseUrl } from "@opencorvus-ai/transport-protocol"
 import { getHostTransport } from "./host-transport-runtime"
 import { resourceAbortReason, shareResourceRead, type SharedResourceRead } from "./shared-resource-read"
 import type { ResponseKind, TransportRequest, TransportResponse } from "./host-transport"
@@ -359,13 +359,95 @@ const BLOB_CACHE_MAX = 256
 // of image-binary closure state. 64 is twice the typical viewport thumbnail
 // count.
 const BLOB_INFLIGHT_MAX = 64
+type CachedResource = { readonly url: string; readonly blob: Blob }
 type CachedBlob = { readonly authority?: ApiAuthority } & (
-  | { readonly url: string; readonly error?: never }
-  | { readonly url?: never; readonly error: ApiError }
+  | { readonly url: string; readonly blob: Blob; readonly error?: never }
+  | { readonly url?: never; readonly blob?: never; readonly error: ApiError }
 )
 const blobCache = new Map<string, CachedBlob>()
-const blobInFlight = new Map<string, SharedResourceRead>()
+const blobByObjectUrl = new Map<string, Blob>()
+const blobInFlight = new Map<string, SharedResourceRead<CachedResource>>()
 const blobInFlightWaiters: Array<() => void> = []
+
+/** Decode an RFC 2397 `data:` URL directly in memory without a CSP-sensitive `fetch("data:...")`. */
+export function decodeDataUrlToBytes(dataUrl: string): { bytes: Uint8Array; mime: string } {
+  if (!/^data:/i.test(dataUrl)) {
+    throw new TypeError("Invalid data URL: missing data: scheme")
+  }
+  const comma = dataUrl.indexOf(",")
+  if (comma < 0) {
+    throw new TypeError("Invalid data URL: missing comma separator")
+  }
+  const meta = dataUrl.slice(5, comma)
+  const rawPayload = dataUrl.slice(comma + 1)
+  const parts = meta.split(";")
+  const isBase64 = parts.length >= 2 && parts[parts.length - 1]!.trim().toLowerCase() === "base64"
+  const mimeParts = isBase64 ? parts.slice(0, -1) : parts
+  const mime = mimeParts.join(";").trim() || "text/plain;charset=US-ASCII"
+  if (isBase64) {
+    const percentDecoded = rawPayload.includes("%")
+      ? rawPayload.replace(/%([0-9a-fA-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+      : rawPayload
+    const normalized = /[\t\n\f\r ]/.test(percentDecoded)
+      ? percentDecoded.replace(/[\t\n\f\r ]+/g, "")
+      : percentDecoded
+    return { bytes: base64ToUint8(normalized), mime }
+  }
+  const encoder = new TextEncoder()
+  const chunks: Uint8Array[] = []
+  let totalLength = 0
+  let cursor = 0
+  for (let i = 0; i < rawPayload.length; i++) {
+    if (
+      rawPayload.charCodeAt(i) === 37 &&
+      i + 2 < rawPayload.length &&
+      /^[0-9a-fA-F]{2}$/.test(rawPayload.slice(i + 1, i + 3))
+    ) {
+      if (i > cursor) {
+        const segment = encoder.encode(rawPayload.slice(cursor, i))
+        chunks.push(segment)
+        totalLength += segment.byteLength
+      }
+      chunks.push(Uint8Array.of(parseInt(rawPayload.slice(i + 1, i + 3), 16)))
+      totalLength += 1
+      i += 2
+      cursor = i + 1
+    }
+  }
+  if (cursor < rawPayload.length) {
+    const tail = encoder.encode(rawPayload.slice(cursor))
+    chunks.push(tail)
+    totalLength += tail.byteLength
+  }
+  const bytes = new Uint8Array(totalLength)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { bytes, mime }
+}
+
+export function decodeDataUrlToBlob(dataUrl: string): Blob {
+  const { bytes, mime } = decodeDataUrlToBytes(dataUrl)
+  return new Blob([bytesToArrayBuffer(bytes)], { type: mime })
+}
+
+function revokeCachedEntry(cached: CachedBlob | undefined): void {
+  if (!cached?.url) return
+  blobByObjectUrl.delete(cached.url)
+  URL.revokeObjectURL(cached.url)
+}
+
+function storeCachedBlob(key: string, blob: Blob, authority?: ApiAuthority): CachedResource {
+  const objectUrl = URL.createObjectURL(blob)
+  evictToFitOne()
+  const previous = blobCache.get(key)
+  if (previous?.url && previous.url !== objectUrl) revokeCachedEntry(previous)
+  blobCache.set(key, { url: objectUrl, blob, authority })
+  blobByObjectUrl.set(objectUrl, blob)
+  return { url: objectUrl, blob }
+}
 
 export function captureResourceAuthority(raw: string, authority?: ApiAuthority): ApiAuthority | undefined {
   if (/^(?:data|blob|file|https?):/i.test(raw)) return undefined
@@ -382,7 +464,7 @@ onAuthChange(() => {
   for (const [key, cached] of blobCache) {
     if (cached.authority && !isApiAuthorityCurrent(cached.authority)) {
       blobCache.delete(key)
-      if (cached.url) URL.revokeObjectURL(cached.url)
+      revokeCachedEntry(cached)
     }
   }
 })
@@ -404,7 +486,7 @@ function evictToFitOne(): void {
     if (oldest === undefined) return
     const cached = blobCache.get(oldest)
     blobCache.delete(oldest)
-    if (cached?.url) URL.revokeObjectURL(cached.url)
+    revokeCachedEntry(cached)
   }
 }
 
@@ -459,6 +541,47 @@ export function peekResourceObjectUrl(raw: string): string | undefined {
   return cached?.url
 }
 
+export function peekResourceBlob(raw: string): Blob | undefined {
+  if (!raw) return undefined
+  if (/^blob:/i.test(raw)) return blobByObjectUrl.get(raw)
+  const key = resourceCacheKey(raw, captureResourceAuthority(raw))
+  const cached = blobCache.get(key)
+  if (cached) touchCache(key, cached)
+  return cached?.blob
+}
+
+async function fetchResourceEntry(
+  raw: string,
+  options: { signal?: AbortSignal; authority?: ApiAuthority; reuseRenditionError?: boolean } = {},
+): Promise<CachedResource> {
+  const signal = options.signal
+  if (signal?.aborted) throw resourceAbortReason(signal)
+  const authority = captureResourceAuthority(raw, options.authority)
+  const key = resourceCacheKey(raw, authority)
+  const cached = blobCache.get(key)
+  if (cached?.url && cached.blob) {
+    touchCache(key, cached)
+    return { url: cached.url, blob: cached.blob }
+  }
+  if (/^blob:/i.test(raw)) {
+    const known = blobByObjectUrl.get(raw)
+    if (known) return { url: raw, blob: known }
+  }
+  let inFlight = blobInFlight.get(key)
+  if (!inFlight || inFlight.signal.aborted) {
+    // A virtualized image can remount every time following the live edge
+    // changes the visible range. Only an explicit retry needs a new decode.
+    if (cached?.error && options.reuseRenditionError) {
+      touchCache(key, cached)
+      throw cached.error
+    }
+    if (cached?.error) blobCache.delete(key)
+    inFlight = createBlobInFlightEntry(raw, key, authority)
+    blobInFlight.set(key, inFlight)
+  }
+  return inFlight.read(signal)
+}
+
 /**
  * Fetch a persisted resource and return a blob object URL. Used when the
  * webview needs to display a resource via <img src> / <a href>: a raw
@@ -478,33 +601,41 @@ export async function fetchResourceAsObjectUrl(
   raw: string,
   options: { signal?: AbortSignal; authority?: ApiAuthority; reuseRenditionError?: boolean } = {},
 ): Promise<string> {
-  const signal = options.signal
-  if (signal?.aborted) throw resourceAbortReason(signal)
-  const authority = captureResourceAuthority(raw, options.authority)
-  const key = resourceCacheKey(raw, authority)
-  const cached = blobCache.get(key)
-  if (cached?.url) {
-    touchCache(key, cached)
-    return cached.url
-  }
-  let inFlight = blobInFlight.get(key)
-  if (!inFlight || inFlight.signal.aborted) {
-    // A virtualized image can remount every time following the live edge
-    // changes the visible range. Only an explicit retry needs a new decode.
-    if (cached?.error && options.reuseRenditionError) {
-      touchCache(key, cached)
-      throw cached.error
-    }
-    if (cached?.error) blobCache.delete(key)
-    inFlight = createBlobInFlightEntry(raw, key, authority)
-    blobInFlight.set(key, inFlight)
-  }
-  return inFlight.read(signal)
+  return (await fetchResourceEntry(raw, options)).url
 }
 
-function createBlobInFlightEntry(raw: string, key: string, authority?: ApiAuthority): SharedResourceRead {
+/**
+ * Fetch a persisted resource and return its materialized `Blob` directly.
+ * Shares the same authority-scoped cache and in-flight deduplication as
+ * `fetchResourceAsObjectUrl` while avoiding a second `fetch("blob:...")` or
+ * `fetch("data:...")` round-trip that macOS WKWebView CSP can block.
+ */
+export async function fetchResourceAsBlob(
+  raw: string,
+  options: { signal?: AbortSignal; authority?: ApiAuthority; reuseRenditionError?: boolean } = {},
+): Promise<Blob> {
+  const signal = options.signal
+  if (signal?.aborted) throw resourceAbortReason(signal)
+  if (/^data:/i.test(raw)) {
+    return decodeDataUrlToBlob(raw)
+  }
+  if (/^blob:/i.test(raw)) {
+    const known = blobByObjectUrl.get(raw)
+    if (known) return known
+    const res = await fetch(raw, { signal })
+    if (!res.ok) throw new Error(`resource ${res.status}: ${raw}`)
+    return await res.blob()
+  }
+  return (await fetchResourceEntry(raw, options)).blob
+}
+
+function createBlobInFlightEntry(
+  raw: string,
+  key: string,
+  authority?: ApiAuthority,
+): SharedResourceRead<CachedResource> {
   let slotReserved = false
-  const entry = shareResourceRead(async (signal) => {
+  const entry = shareResourceRead<CachedResource>(async (signal) => {
     // audit-2026-04-29 W2-P4 — bound concurrent fetches so a render
     // burst of 1000 thumbnails doesn't queue 1000 in-flight promises
     // each holding a closure over the transport request.
@@ -513,29 +644,22 @@ function createBlobInFlightEntry(raw: string, key: string, authority?: ApiAuthor
     const transport = getHostTransport()
     try {
       if (authority) assertApiAuthorityCurrent(authority)
+      if (/^data:/i.test(raw)) {
+        return storeCachedBlob(key, decodeDataUrlToBlob(raw))
+      }
+      if (/^blob:/i.test(raw)) {
+        const known = blobByObjectUrl.get(raw)
+        if (known) return { url: raw, blob: known }
+      }
       // Resource URLs may already be absolute (server-relative paths
-      // start with "/" — those go through transport; data:/blob:/http(s)/
+      // start with "/" — those go through transport; blob:/http(s):/
       // file: URLs short-circuit to plain fetch since transport can't
       // proxy arbitrary external schemes).
-      if (/^(?:data|blob|file):/i.test(raw)) {
+      if (/^(?:blob|file|https?):/i.test(raw)) {
         const res = await fetch(raw, { signal })
         if (!res.ok) throw new Error(`resource ${res.status}: ${raw}`)
         const blob = await res.blob()
-        const objectUrl = URL.createObjectURL(blob)
-        evictToFitOne()
-        blobCache.set(key, { url: objectUrl })
-        return objectUrl
-      }
-      if (/^https?:/i.test(raw)) {
-        // External web image — webview CSP already restricts these
-        // sources (plan §19.2.1); plain fetch is the right path.
-        const res = await fetch(raw, { signal })
-        if (!res.ok) throw new Error(`resource ${res.status}: ${raw}`)
-        const blob = await res.blob()
-        const objectUrl = URL.createObjectURL(blob)
-        evictToFitOne()
-        blobCache.set(key, { url: objectUrl })
-        return objectUrl
+        return storeCachedBlob(key, blob)
       }
       const { pathOnly, query } = splitPathQuery(raw.replace(/^\/+/, ""))
       const method = "GET" as const
@@ -560,10 +684,7 @@ function createBlobInFlightEntry(raw: string, key: string, authority?: ApiAuthor
       }
       const ct = res.headers["content-type"] || res.headers["Content-Type"] || "application/octet-stream"
       const blob = new Blob([bytesToArrayBuffer(res.body as Uint8Array)], { type: ct })
-      const objectUrl = URL.createObjectURL(blob)
-      evictToFitOne()
-      blobCache.set(key, { url: objectUrl, authority })
-      return objectUrl
+      return storeCachedBlob(key, blob, authority)
     } catch (error) {
       if (error instanceof ApiAuthorityChangedError) throw error
       if (authority) assertApiAuthorityCurrent(authority, { phase: "transport_failure", cause: error })

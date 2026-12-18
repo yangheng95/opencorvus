@@ -41,6 +41,8 @@ import { Dialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
 import { formatErrorDetails } from "../utils/error-details"
 import { captureApiAuthority, type ApiAuthority } from "../services/api"
+import { reportError } from "../services/diagnostics"
+import { downloadBlob } from "../services/file-download"
 import { activeProjectDirectory } from "../services/project-directory"
 import { delimitedTextFormat } from "@opencorvus-ai/util/mime"
 import { delimitedArtifactTable, delimitedCellComparator } from "../services/delimited-text-table"
@@ -532,10 +534,18 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
                 size="sm"
                 tone="neutral"
                 onClick={() => {
-                  const anchor = document.createElement("a")
-                  anchor.href = objectURL()
-                  anchor.download = filename()
-                  anchor.click()
+                  const bytes = props.content.bytes
+                  if (!bytes) return
+                  void downloadBlob(
+                    new Blob([new Uint8Array(bytes).buffer], { type: props.content.mediaType }),
+                    filename(),
+                  ).catch((error) => {
+                    reportError({
+                      id: "artifact-download",
+                      title: t("common.error"),
+                      message: error instanceof Error ? error.message : String(error),
+                    })
+                  })
                 }}
               >
                 {t("chat.artifacts.download")}

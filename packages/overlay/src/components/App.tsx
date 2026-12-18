@@ -278,9 +278,10 @@ function ChatViewTitle(props: {
         })
         : conversationExport(exported, { ...options, attachmentDestination: { kind: "server", url: serverUrl }, format })
       if (!ownsExport()) return
-      downloadBlob(
+      const saved = await downloadBlob(
         "blob" in file ? file.blob : new Blob([file.text], { type: file.mime }), file.filename,
       )
+      if (!ownsExport() || !saved) return
       const downloaded = { kind: "downloaded" } as const
       setExportState(downloaded)
       exportFeedbackTimer = window.setTimeout(() => {

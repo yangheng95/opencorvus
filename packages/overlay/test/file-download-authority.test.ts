@@ -1,32 +1,36 @@
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test"
-import { artifactExportBlob } from "../src/services/file-download"
-import { ApiAuthorityChangedError, captureApiAuthority, configure, renewApiAuthority } from "../src/services/api"
+import { afterEach, expect, test } from "bun:test"
+import { artifactExportBlob, downloadBlob } from "../src/services/file-download"
+import {
+  ApiAuthorityChangedError,
+  ApiError,
+  captureApiAuthority,
+  configure,
+  renewApiAuthority,
+} from "../src/services/api"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { createTauriTransport } from "../src/services/tauri-transport"
-import type { HostTransport, TransportRequest } from "../src/services/host-transport"
+import { HOST_CAPABILITIES, type HostTransport, type NativeCommand, type TransportRequest } from "../src/services/host-transport"
 
-const originalFetch = globalThis.fetch
-const fetchSpy = spyOn(globalThis, "fetch")
 const remote = { filename: "owned.bin", mime: "application/octet-stream", url: "/attachment/owned/download.bin" }
 const data = new Uint8Array([0, 31, 128, 255])
-afterAll(() => fetchSpy.mockRestore())
-function observeFetch(implementation: (...args: Parameters<typeof fetch>) => Promise<Response>) {
-  fetchSpy.mockImplementation(Object.assign(implementation, { preconnect: originalFetch.preconnect }))
-}
-function setup() {
+
+function setup(
+  handler?: (input: TransportRequest) => Promise<{ ok: boolean; status: number; headers: Record<string, string>; body: Uint8Array }>,
+) {
   configure({ serverUrl: "http://download-a.invalid", username: "dummy", password: "", directory: "" })
   const requests: TransportRequest[] = []
   __setHostTransportForTest({
     ...createTauriTransport("browser"),
     request: async (input: TransportRequest) => {
       requests.push(input)
+      if (handler) return handler(input)
       return { ok: true, status: 200, headers: { "content-type": remote.mime }, body: data }
     },
   } as HostTransport)
   return { authority: captureApiAuthority(), requests }
 }
+
 afterEach(() => {
-  fetchSpy.mockImplementation(originalFetch)
   __setHostTransportForTest(undefined)
   configure({ serverUrl: "http://127.0.0.1:7878", username: "opencorvus", password: "", directory: "" })
 })
@@ -48,7 +52,7 @@ test("an authored CSV signature is preserved as part of its exact source bytes",
   expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new TextEncoder().encode(text))
 })
 
-test("API resource uses the supplied original authority and returns exact native Blob bytes", async () => {
+test("API resource uses the supplied original authority and returns exact native Blob bytes directly", async () => {
   const { authority, requests } = setup()
   const blob = await artifactExportBlob(remote, { authority })
   expect(new Uint8Array(await blob.arrayBuffer())).toEqual(data)
@@ -57,31 +61,22 @@ test("API resource uses the supplied original authority and returns exact native
   expect(requests[0]!.path).toBe("attachment/owned/download.bin")
 })
 
-test("API retirement during the second native blob-body await retains its exact outcome", async () => {
-  const { authority } = setup()
-  observeFetch(async (...args) => {
-    const response = await originalFetch(...args)
-    const body = await response.blob()
-    Object.defineProperty(response, "blob", {
-      value: async () => {
-        renewApiAuthority()
-        return body
-      },
-    })
-    return response
+test("API retirement during transport response retains its exact authority outcome", async () => {
+  const { authority } = setup(async () => {
+    renewApiAuthority()
+    return { ok: true, status: 200, headers: { "content-type": remote.mime }, body: data }
   })
   await expect(artifactExportBlob(remote, { authority })).rejects.toMatchObject({
     name: "ApiAuthorityChangedError",
     expectedRevision: authority.revision,
     currentRevision: authority.revision + 1,
-    phase: "before_dispatch",
+    phase: "response",
   })
 })
 
-test("retired original local-fetch failure reports precise API control cause", async () => {
-  const { authority } = setup()
-  const cause = new TypeError("owned local blob failed")
-  observeFetch(async () => {
+test("retired original transport failure reports precise API control cause", async () => {
+  const cause = new TypeError("owned transport failed")
+  const { authority } = setup(async () => {
     renewApiAuthority()
     throw cause
   })
@@ -94,10 +89,16 @@ test("retired original local-fetch failure reports precise API control cause", a
   }
 })
 
-test("current local blob HTTP failure retains its explicit error contract", async () => {
-  const { authority } = setup()
-  observeFetch(async () => new Response("current error", { status: 503 }))
-  await expect(artifactExportBlob(remote, { authority })).rejects.toThrow("File download failed with HTTP 503")
+test("server HTTP error retains its explicit ApiError contract", async () => {
+  const { authority } = setup(async () => ({
+    ok: false,
+    status: 503,
+    headers: { "content-type": "text/plain" },
+    body: new TextEncoder().encode("current error"),
+  }))
+  const error = await artifactExportBlob(remote, { authority }).catch((reason: unknown) => reason)
+  expect(error).toBeInstanceOf(ApiError)
+  expect(error).toMatchObject({ status: 503, path: remote.url, body: "current error" })
 })
 
 test("caller cancellation returns the original precise abort reason", async () => {
@@ -108,14 +109,44 @@ test("caller cancellation returns the original precise abort reason", async () =
   await expect(artifactExportBlob(remote, { signal: controller.signal })).rejects.toBe(cause)
 })
 
-test("independent data resource keeps exact bytes through unrelated API rotation", async () => {
+test("independent data resource decodes exact bytes in memory across unrelated API rotation", async () => {
   setup()
   const file = { filename: "data.txt", mime: "text/plain", url: "data:text/plain;charset=utf-8,%E4%BD%A0%E5%A5%BD" }
-  observeFetch(async (...args) => {
-    const response = await originalFetch(...args)
-    renewApiAuthority()
-    return response
-  })
+  renewApiAuthority()
   const blob = await artifactExportBlob(file)
   expect(await blob.text()).toBe("你好")
+})
+
+test("downloadBlob dispatches native file.save command with sanitized filename and exact bytes on Tauri host", async () => {
+  const commands: NativeCommand[] = []
+  let saveResult = true
+  __setHostTransportForTest({
+    kind: "tauri",
+    capabilities: HOST_CAPABILITIES.tauri,
+    request() {
+      throw new Error("request not used")
+    },
+    openStream() {
+      throw new Error("openStream not used")
+    },
+    async native(command: NativeCommand) {
+      commands.push(command)
+      return saveResult
+    },
+  } as unknown as HostTransport)
+
+  const bytes = new Uint8Array([1, 2, 3, 4, 255])
+  const saved = await downloadBlob(new Blob([bytes], { type: "application/pdf" }), "reports/Q4:summary?.pdf")
+  expect(saved).toBe(true)
+  expect(commands).toEqual([
+    {
+      kind: "file.save",
+      filename: "Q4_summary_.pdf",
+      bytes,
+    },
+  ])
+
+  saveResult = false
+  const cancelled = await downloadBlob(new Blob([bytes]), "plan.txt")
+  expect(cancelled).toBe(false)
 })

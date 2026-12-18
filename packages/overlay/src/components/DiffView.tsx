@@ -9,6 +9,7 @@ import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense }
 import { VList } from "virtua/solid"
 import { localeTag, t, tc } from "../utils/i18n"
 import { downloadBlob } from "../services/file-download"
+import { reportError } from "../services/diagnostics"
 import { openAttachmentPreview } from "../services/attachment-preview"
 import type { StoredAttachmentReference } from "../services/attachment-reference"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
@@ -498,7 +499,13 @@ export function TextDiffView(props: {
               <Button type="button" variant="outline" size="sm" tone="neutral"
                 title={t("diff.download_version_text_hint")}
                 aria-label={t("diff.download_version_text_named", { version: versionLabel(), name: filePathLabel(path()) })}
-                onClick={() => downloadBlob(new Blob([versionText()], { type: "text/plain;charset=utf-8" }), path())}>
+                onClick={() => void downloadBlob(new Blob([versionText()], { type: "text/plain;charset=utf-8" }), path()).catch((error) => {
+                  reportError({
+                    id: "diff-version-download",
+                    title: t("common.error"),
+                    message: error instanceof Error ? error.message : String(error),
+                  })
+                })}>
                 <Icon name="download" size="compact" decorative />
                 {t("diff.download_version_text")}
               </Button>

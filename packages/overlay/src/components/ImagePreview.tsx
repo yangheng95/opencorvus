@@ -10,9 +10,11 @@ import type { ImageSequence } from "../utils/image-sequence"
 import { formatErrorDetails } from "../utils/error-details"
 import {
   captureApiAuthority,
+  fetchResourceAsBlob,
   fetchResourceAsObjectUrl,
   isApiAuthorityCurrent,
 } from "../services/api"
+import { downloadBlob } from "../services/file-download"
 import {
   calculateImagePreviewFitScale,
   calculateImagePreviewOpenScale,
@@ -33,7 +35,6 @@ import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon } from "./ui/Icon"
 import { Feedback } from "./ui/Feedback"
 import { attachmentImagePreviewUrl } from "../utils/attachment-resource"
-import { artifactFilename } from "../services/artifact-export"
 import { closeArtifactWorkspace, topLayerPortalMount } from "../utils/top-layer"
 
 const SCALE_STEP = 0.25
@@ -437,16 +438,12 @@ export function ImagePreviewHost() {
 
   async function prepareImageCopyBlob(src: string): Promise<Blob> {
     if (!src) throw new ImageCopyError(IMAGE_COPY_SOURCE_KEY)
-    let response: Response
+    let blob: Blob
     try {
-      response = await fetch(src)
+      blob = await fetchResourceAsBlob(src)
     } catch {
       throw new ImageCopyError(IMAGE_COPY_SOURCE_KEY)
     }
-    if (!response.ok) throw new ImageCopyError(IMAGE_COPY_SOURCE_KEY)
-    const blob = await response.blob().catch(() => {
-      throw new ImageCopyError(IMAGE_COPY_SOURCE_KEY)
-    })
     if (blob.type.toLowerCase() === "image/png") return blob
 
     let bitmap: ImageBitmap | undefined
@@ -554,17 +551,14 @@ export function ImagePreviewHost() {
       (!authority || isApiAuthorityCurrent(authority))
     setDownloadInFlight(true)
     try {
-      const src = preview.resourceUrl
-        ? await fetchResourceAsObjectUrl(preview.resourceUrl, { authority, signal: controller.signal })
-        : previewSource()
-      if (!src || !current()) return
-      const download = document.createElement("a")
-      download.href = src
-      download.download = preview.filename ? artifactFilename(preview.filename) : ""
-      download.rel = "noopener noreferrer"
-      document.body.append(download)
-      download.click()
-      download.remove()
+      const source = preview.resourceUrl || previewSource()
+      if (!source) return
+      const blob = preview.resourceUrl
+        ? await fetchResourceAsBlob(preview.resourceUrl, { authority, signal: controller.signal })
+        : await fetchResourceAsBlob(source, { signal: controller.signal })
+      if (!current()) return
+      await downloadBlob(blob, preview.filename || "image")
+      if (!current()) return
       const retryHasFocus = downloadRetryRef === document.activeElement
       setDownloadFailure(null)
       if (retryHasFocus) downloadButtonRef?.focus()

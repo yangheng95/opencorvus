@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [macOS 对话文件链接下载报错与 `Cannot find module 'koffi'` 根因修复及举一反三治理方案](2026-12-18-macos-download-csp-and-koffi-realpath.md)
+
 - [输入区三选一模式（Work / Code / Mission）、Mission 重点闪烁引导与消息原生提示禁用方案](2026-12-18-composer-modes-mission-cue-and-message-tooltips.md)
 
 - [macOS 文件树原生依赖与终端命令授权](2026-12-18-macos-file-tree-and-shell-approval.md)

@@ -1,6 +1,7 @@
 import { Show, createEffect, createSignal, onCleanup } from "solid-js"
 import {
   captureApiAuthority,
+  fetchResourceAsBlob,
   isApiAuthorityCurrent,
   type ApiAuthority,
 } from "../services/api"
@@ -111,12 +112,15 @@ export function OriginalFileDownload(props: {
         { authority: action.authority, signal: action.controller.signal },
       )
       if (!owns(action)) return
-      downloadBlob(blob, action.name)
-      const value: Result = { action, kind: "started" }
-      setResult(value)
-      reset = setTimeout(() => {
-        if (result() === value) setResult(undefined)
-      }, 2000)
+      const saved = await downloadBlob(blob, action.name)
+      if (!owns(action)) return
+      if (saved) {
+        const value: Result = { action, kind: "started" }
+        setResult(value)
+        reset = setTimeout(() => {
+          if (result() === value) setResult(undefined)
+        }, 2000)
+      }
     } catch (cause) {
       if (owns(action)) setResult({ action, kind: "failed", cause })
     } finally {
@@ -171,15 +175,46 @@ export function OriginalFileDownload(props: {
 export function DownloadLink(props: {
   href: string
   name: string
+  blob?: Blob
   displayLabel?: string
   actionLabel?: DownloadActionLabel
 }) {
+  const [busy, setBusy] = createSignal(false)
+  const [failure, setFailure] = createSignal<unknown>()
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+  async function save(event: MouseEvent) {
+    if (event.defaultPrevented) return
+    event.preventDefault()
+    if (busy()) return
+    setFailure(undefined)
+    setBusy(true)
+    try {
+      const blob = props.blob ?? (await fetchResourceAsBlob(props.href))
+      if (disposed) return
+      await downloadBlob(blob, props.name)
+    } catch (cause) {
+      if (!disposed) setFailure(cause)
+    } finally {
+      if (!disposed) setBusy(false)
+    }
+  }
   return (
-    <a class="msg-file-download" href={props.href} download={props.name}
-      aria-label={props.actionLabel?.accessibleName ??
-        (props.displayLabel ? t("file.download_named", { name: props.displayLabel }) : undefined)}
-      target="_blank" rel="noopener noreferrer">
-      {props.actionLabel?.text ?? t("file.download")}
-    </a>
+    <>
+      <a class="msg-file-download" href={props.href} download={props.name}
+        aria-busy={busy() || undefined}
+        aria-disabled={busy() || undefined}
+        aria-label={props.actionLabel?.accessibleName ??
+          (props.displayLabel ? t("file.download_named", { name: props.displayLabel }) : undefined)}
+        rel="noopener noreferrer"
+        onClick={(event) => void save(event)}>
+        {busy() ? t("file.downloading") : props.actionLabel?.text ?? t("file.download")}
+      </a>
+      <Show when={failure()}>
+        {(error) => <Feedback tone="error" details={formatErrorDetails(error())}>{t("file.download_failed")}</Feedback>}
+      </Show>
+    </>
   )
 }

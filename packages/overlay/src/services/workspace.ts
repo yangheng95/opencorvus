@@ -1446,7 +1446,9 @@ async function openProjectPathInWorkbench(
 
 export function editorTargetPath(target: string): string {
   const path = typeof target === "string" ? target : ""
-  if (!path || isAbsoluteServerPath(path)) return path
+  if (!path || isAbsoluteServerPath(path) || path === "~" || path.startsWith("~/") || path.startsWith("~\\")) {
+    return path
+  }
   const base = activeDirectory().trim()
   if (!base) return ""
   return `${pathWithForwardSeparators(base, base).replace(/\/+$/, "")}/${pathWithForwardSeparators(path, base).replace(/^\/+/, "")}`

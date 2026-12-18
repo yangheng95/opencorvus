@@ -202,8 +202,8 @@ export function ArtifactActions(props: {
                   onSelect={() => void run(async entry => {
                     const blob = await artifactExportBlob(file, { authority: entry.authority, signal: entry.controller.signal })
                     if (!owns(entry)) return
-                    downloadBlob(blob, file.filename)
-                    if (owns(entry)) showFeedback(entry, "download-started")
+                    const saved = await downloadBlob(blob, file.filename)
+                    if (saved && owns(entry)) showFeedback(entry, "download-started")
                   }, file)}
                 >
                   <Icon name={fileIconName(file.filename, file.mime)} size="compact" />

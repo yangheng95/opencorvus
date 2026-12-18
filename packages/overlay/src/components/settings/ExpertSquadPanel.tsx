@@ -5,7 +5,10 @@ import {
   parseSquadInstallationKey,
   type SquadRefreshSelection,
 } from "../../services/expert-squad-selection"
+import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
 import { ApiAuthorityChangedError, ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
+import { downloadBlob } from "../../services/file-download"
+import { bytesToArrayBuffer } from "../../utils/binary"
 import { formatErrorDetails } from "../../services/diagnostics"
 import { Feedback } from "../ui/Feedback"
 // ── ExpertSquadPanel ──
@@ -306,20 +309,10 @@ function captureCatalogActionScope(): CapturedCatalogActionScope | null {
   return { scope, identity: catalogScopeIdentity(scope) }
 }
 
-function saveBase64Archive(filename: string, archiveBase64: string): void {
-  const binary = atob(archiveBase64)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  const blob = new Blob([bytes], { type: "application/zip" })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = filename
-  anchor.rel = "noopener"
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  URL.revokeObjectURL(url)
+async function saveBase64Archive(filename: string, archiveBase64: string): Promise<boolean> {
+  const bytes = base64ToUint8(archiveBase64)
+  const blob = new Blob([bytesToArrayBuffer(bytes)], { type: "application/zip" })
+  return await downloadBlob(blob, filename)
 }
 
 export default function ExpertSquadPanel() {
@@ -1221,8 +1214,10 @@ export default function ExpertSquadPanel() {
       async () => {
         const result = await exportExpertSquadArchive(captured.scope.directory, squad.id, installationScope)
         if (currentScopeIdentity() !== captured.identity) return
-        saveBase64Archive(result.filename, result.archiveBase64)
-        showNotice(t("expert_squad.exported", { id: result.id, count: result.fileCount }), "active")
+        const saved = await saveBase64Archive(result.filename, result.archiveBase64)
+        if (saved && currentScopeIdentity() === captured.identity) {
+          showNotice(t("expert_squad.exported", { id: result.id, count: result.fileCount }), "active")
+        }
       },
       captured.identity,
     )

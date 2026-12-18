@@ -42,3 +42,11 @@ test("an absolute located source retains its exact suffix and read-only target",
     directory: "/repo", path, sourceAbsolutePath: path, range: { startLine: 3, endLine: 3 },
   })
 })
+
+test.each(["~", "~/Desktop/report.pdf", "~\\Documents\\plan.md"])(
+  "home-relative target %j stays unprefixed for native host home expansion",
+  (path) => {
+    setBoardStore({ selectedSource: { kind: "session", id: "session-files", directory: "/repo", sessionKind: "assistant" } })
+    expect(editorTargetPath(path)).toBe(path)
+  },
+)

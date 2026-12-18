@@ -4,6 +4,7 @@ import { baseMediaType, delimitedTextFormat } from "@opencorvus-ai/util/mime"
 import {
   assertApiAuthorityCurrent,
   captureApiAuthority,
+  fetchResourceAsBlob,
   fetchResourceAsObjectUrl,
   type ApiAuthority,
 } from "../services/api"
@@ -31,22 +32,19 @@ type TextSource = { mime: string } & (
   | { blob: Blob; readingKey: string; url?: never; authority?: never }
 )
 type PreparedTextSource = TextSource & { href?: string }
-type TextContent = { href: string; readingKey: string; value: string | TextDecodingError; focusOrigin?: HTMLButtonElement }
+type TextContent = { href: string; blob: Blob; readingKey: string; value: string | TextDecodingError; focusOrigin?: HTMLButtonElement }
 
 async function loadText(source: PreparedTextSource): Promise<TextContent> {
+  const blob = source.blob ?? (await fetchResourceAsBlob(source.url!, { authority: source.authority }))
   const href = source.blob ? source.href! : await fetchResourceAsObjectUrl(source.url!, { authority: source.authority })
   const readingKey = source.blob ? source.readingKey : href
-  const bytes = source.blob ? new Uint8Array(await source.blob.arrayBuffer()) : await (async () => {
-    const response = await fetch(href)
-    if (!response.ok) throw new Error(`Text preview failed with HTTP ${response.status}`)
-    return new Uint8Array(await response.arrayBuffer())
-  })()
+  const bytes = new Uint8Array(await blob.arrayBuffer())
   if (source.authority) assertApiAuthorityCurrent(source.authority)
   try {
-    return { href, readingKey, value: decodeText(bytes, source.mime) }
+    return { href, blob, readingKey, value: decodeText(bytes, source.mime) }
   } catch (error) {
     if (!(error instanceof TextDecodingError)) throw error
-    return { href, readingKey, value: error }
+    return { href, blob, readingKey, value: error }
   }
 }
 
@@ -89,6 +87,9 @@ export function createResourceTextRead(source: () => TextSource | undefined) {
       const url = source()?.url
       return url?.startsWith("/") ? content()?.href : url
     },
+    originalBlob() {
+      return prepared()?.blob ?? content()?.blob
+    },
   }
 }
 
@@ -97,7 +98,7 @@ type TextRead = ReturnType<typeof createResourceTextRead>
 export function ResourceTextDownload(props: { read: TextRead; filename: string; label?: string }) {
   return (
     <Show when={props.read.originalHref()}>
-      {(href) => <DownloadLink href={href()} name={props.filename} displayLabel={props.label} />}
+      {(href) => <DownloadLink href={href()} blob={props.read.originalBlob()} name={props.filename} displayLabel={props.label} />}
     </Show>
   )
 }

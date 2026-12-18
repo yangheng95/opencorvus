@@ -829,7 +829,8 @@ export function FileEditorPane(props: {
         blob = await readFileOriginal(resource, authority, controller.signal)
       }
       if (current()) {
-        downloadBlob(blob, filename)
+        await downloadBlob(blob, filename)
+        if (!current()) return
         if (originalDownloadFailure() && binaryDownloadButton?.isConnected &&
           binaryDownloadFeedback?.contains(binaryDownloadButton.ownerDocument.activeElement)) {
           binaryDownloadButton.focus({ preventScroll: true })

@@ -131,6 +131,33 @@ try {
         assert.ok(relative && !relative.startsWith("..") && !path.isAbsolute(relative), "Project belongs to test runtime")
         created.push(session)
       }
+      if (occurrence === 0) {
+        const probeDir = created[0]!.directory
+        const probeFileName = "packaged-file-probe.txt"
+        const probeBytes = Buffer.from("packaged koffi realpath + download verification\n", "utf8")
+        await fs.writeFile(path.join(probeDir, probeFileName), probeBytes)
+        const dirQuery = `directory=${encodeURIComponent(probeDir)}`
+        const listed = await request(`/file?path=&${dirQuery}`, 200)
+        assert.ok(
+          Array.isArray(listed) && listed.some((entry: any) => entry.name === probeFileName && entry.type === "file"),
+          "Packaged /file listing must resolve physical paths and include the probe file",
+        )
+        const content = await request(`/file/content?path=${encodeURIComponent(probeFileName)}&includeDiff=false&${dirQuery}`, 200)
+        assert.equal(content.type, "text")
+        assert.equal(content.content, probeBytes.toString("utf8"))
+        const downloadRes = await fetch(
+          new URL(`/file/download?path=${encodeURIComponent(probeFileName)}&${dirQuery}`, server.url),
+          { signal: AbortSignal.timeout(30_000) },
+        )
+        assert.equal(downloadRes.status, 200, "Packaged /file/download must succeed with HTTP 200")
+        assert.ok(
+          (downloadRes.headers.get("content-disposition") ?? "").includes(probeFileName),
+          "Packaged /file/download must publish Content-Disposition filename",
+        )
+        const downloadedBytes = Buffer.from(await downloadRes.arrayBuffer())
+        assert.deepEqual(downloadedBytes, probeBytes, "Packaged /file/download bytes must match original file")
+        result.fileRoutes = { status: "passed", file: probeFileName, bytes: downloadedBytes.byteLength }
+      }
       const probeNames = await fs.readdir(root)
       const receipts = await Promise.all(probeNames.filter((name) => /^plugin-(first|second)-\d+\.json$/.test(name)).map(async (name) => JSON.parse(await fs.readFile(path.join(root, name), "utf8"))))
       const probeProcesses = [...new Set(receipts.map((receipt) => receipt.pid))]

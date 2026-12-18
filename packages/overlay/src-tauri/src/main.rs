@@ -1867,16 +1867,144 @@ fn overlay_expert_squad_install_handoff_acknowledge(
     pending.acknowledge(&raw)
 }
 
+fn expand_home_path(raw: &str, home: Option<&Path>) -> String {
+    let trimmed = raw.trim();
+    if trimmed == "~" {
+        return home
+            .map(|dir| dir.to_string_lossy().to_string())
+            .unwrap_or_else(|| trimmed.to_string());
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| trimmed.strip_prefix("~\\"))
+    {
+        if let Some(dir) = home {
+            return dir.join(rest).to_string_lossy().to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
+fn percent_decode_utf8(input: &str) -> Result<String, String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            if index + 2 >= bytes.len() {
+                return Err("malformed percent-encoded filename header".to_string());
+            }
+            let hex = std::str::from_utf8(&bytes[index + 1..index + 3])
+                .map_err(|_| "malformed percent-encoded filename header".to_string())?;
+            let value = u8::from_str_radix(hex, 16)
+                .map_err(|_| "malformed percent-encoded filename header".to_string())?;
+            out.push(value);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| "filename header is not valid UTF-8".to_string())
+}
+
+fn sanitize_download_filename(raw: &str) -> String {
+    let basename = raw
+        .trim()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    let cleaned: String = basename
+        .chars()
+        .filter(|ch| !ch.is_control() && !matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect();
+    let trimmed = cleaned.trim().trim_end_matches('.');
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        "download".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn resolve_unique_download_path(dir: &Path, filename: &str) -> PathBuf {
+    let safe_name = sanitize_download_filename(filename);
+    let candidate = dir.join(&safe_name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let path = Path::new(&safe_name);
+    let stem = path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("download");
+    let ext = path.extension().and_then(|value| value.to_str());
+    for index in 1..10_000_u32 {
+        let next_name = match ext {
+            Some(ext) if !ext.is_empty() => format!("{stem} ({index}).{ext}"),
+            _ => format!("{stem} ({index})"),
+        };
+        let next = dir.join(next_name);
+        if !next.exists() {
+            return next;
+        }
+    }
+    dir.join(format!("{stem}-{}", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)))
+}
+
 #[tauri::command]
 fn overlay_open_path<R: Runtime>(app: AppHandle<R>, path: String) -> Result<bool, String> {
     if path.trim().is_empty() {
         return Ok(false);
     }
+    let home = app.path().home_dir().ok();
+    let resolved = expand_home_path(&path, home.as_deref());
 
     app.opener()
-        .open_path(path, None::<&str>)
+        .open_path(resolved, None::<&str>)
         .map(|_| true)
         .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+async fn overlay_save_file<R: Runtime>(
+    app: AppHandle<R>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<bool, String> {
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(raw) => raw.clone(),
+        tauri::ipc::InvokeBody::Json(_) => {
+            return Err("file.save requires a raw binary IPC payload".to_string());
+        }
+    };
+    let raw_name = request
+        .headers()
+        .get("x-opencorvus-filename")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("download");
+    let decoded_name = percent_decode_utf8(raw_name)?;
+    let filename = sanitize_download_filename(&decoded_name);
+    let mut dialog = app.dialog().file().set_file_name(&filename);
+    if let Ok(downloads) = app.path().download_dir() {
+        if downloads.is_dir() {
+            dialog = dialog.set_directory(downloads);
+        }
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_save_file())
+        .await
+        .map_err(|err| format!("save file dialog task failed: {err}"))?;
+    let Some(file_path) = picked else {
+        return Ok(false);
+    };
+    let dest = file_path
+        .into_path()
+        .map_err(|_| "selected save destination is not a filesystem path".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || fs::write(&dest, &bytes))
+        .await
+        .map_err(|err| format!("save file write task failed: {err}"))?
+        .map_err(|err| format!("failed to write file: {err}"))?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -2008,6 +2136,8 @@ fn overlay_open_project_editor<R: Runtime>(
     if path.trim().is_empty() {
         return Ok(false);
     }
+    let home = app.path().home_dir().ok();
+    let path = expand_home_path(&path, home.as_deref());
 
     if let Some(line) = line.filter(|line| *line >= 1) {
         return editor
@@ -5860,6 +5990,7 @@ fn main() {
         overlay_startup_open_log,
         overlay_open_path,
         overlay_open_url,
+        overlay_save_file,
         overlay_open_project_editor,
         overlay_browser_preview_sync,
         overlay_browser_preview_navigate,
@@ -5894,6 +6025,7 @@ fn main() {
         overlay_startup_open_log,
         overlay_open_path,
         overlay_open_url,
+        overlay_save_file,
         overlay_open_project_editor,
         overlay_browser_preview_sync,
         overlay_browser_preview_navigate,
@@ -5978,6 +6110,20 @@ fn main() {
                 .inner_size(placement.size.width, placement.size.height)
                 .position(placement.position.x, placement.position.y)
                 .data_directory(runtime_paths.webview_dir)
+                .on_download(|webview, event| {
+                    if let tauri::webview::DownloadEvent::Requested { destination, .. } = event {
+                        let suggested = destination
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .unwrap_or("download");
+                        let safe_name = sanitize_download_filename(suggested);
+                        if let Ok(downloads) = webview.app_handle().path().download_dir() {
+                            let _ = fs::create_dir_all(&downloads);
+                            *destination = resolve_unique_download_path(&downloads, &safe_name);
+                        }
+                    }
+                    true
+                })
                 .build()?;
             // bundle.icon applies to packaged apps; set the runtime icon as well
             // so development builds use the same native taskbar/Alt+Tab identity.
@@ -8035,6 +8181,72 @@ mod tests {
                 "embedded sidecar payload must include {path}"
             );
         }
+    }
+
+    #[test]
+    fn embedded_payload_contains_koffi_runtime() {
+        assert!(!EMBEDDED_SERVER_FILES.is_empty());
+        let native_package = if cfg!(windows) && cfg!(target_arch = "x86_64") {
+            "node_modules/@koromix/koffi-win32-x64/package.json"
+        } else if cfg!(windows) && cfg!(target_arch = "aarch64") {
+            "node_modules/@koromix/koffi-win32-arm64/package.json"
+        } else if cfg!(target_os = "macos") && cfg!(target_arch = "x86_64") {
+            "node_modules/@koromix/koffi-darwin-x64/package.json"
+        } else if cfg!(target_os = "macos") && cfg!(target_arch = "aarch64") {
+            "node_modules/@koromix/koffi-darwin-arm64/package.json"
+        } else if cfg!(target_os = "linux") && cfg!(target_arch = "x86_64") {
+            "node_modules/@koromix/koffi-linux-x64/package.json"
+        } else if cfg!(target_os = "linux") && cfg!(target_arch = "aarch64") {
+            "node_modules/@koromix/koffi-linux-arm64/package.json"
+        } else {
+            return;
+        };
+
+        for path in ["node_modules/koffi/package.json", native_package] {
+            assert!(
+                EMBEDDED_SERVER_FILES.iter().any(|file| file.path == path),
+                "embedded sidecar payload must include {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn save_file_filename_sanitization_and_decoding() {
+        assert_eq!(
+            percent_decode_utf8("Q4%20%E6%8A%A5%E5%91%8A.pdf").unwrap(),
+            "Q4 报告.pdf"
+        );
+        assert_eq!(sanitize_download_filename("../dir/Q4 报告.pdf"), "Q4 报告.pdf");
+        assert_eq!(sanitize_download_filename("a:b*c?.txt"), "abc.txt");
+        assert_eq!(sanitize_download_filename(".."), "download");
+        assert_eq!(sanitize_download_filename("   "), "download");
+    }
+
+    #[test]
+    fn expand_home_path_handles_tilde_prefixes() {
+        let home = Path::new("/Users/tester");
+        assert_eq!(expand_home_path("~", Some(home)), "/Users/tester");
+        assert_eq!(
+            expand_home_path("~/Desktop/report.pdf", Some(home)),
+            home.join("Desktop/report.pdf").to_string_lossy()
+        );
+        assert_eq!(
+            expand_home_path("/tmp/report.pdf", Some(home)),
+            "/tmp/report.pdf"
+        );
+    }
+
+    #[test]
+    fn resolve_unique_download_path_avoids_overwriting_existing_files() {
+        let dir = tempfile::tempdir().expect("create temp downloads dir");
+        let first = resolve_unique_download_path(dir.path(), "report.pdf");
+        assert_eq!(first, dir.path().join("report.pdf"));
+        fs::write(&first, b"one").expect("seed existing file");
+        let second = resolve_unique_download_path(dir.path(), "report.pdf");
+        assert_eq!(second, dir.path().join("report (1).pdf"));
+        fs::write(&second, b"two").expect("seed second file");
+        let third = resolve_unique_download_path(dir.path(), "report.pdf");
+        assert_eq!(third, dir.path().join("report (2).pdf"));
     }
 
     #[test]

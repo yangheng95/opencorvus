@@ -1,4 +1,4 @@
-import { apiJson, captureApiAuthority, type ApiAuthority } from "./api"
+import { apiJson, captureApiAuthority, decodeDataUrlToBytes, type ApiAuthority } from "./api"
 import { directoryScopedPath } from "./task-path"
 import type { StoredAttachmentReference, StoredDirectoryReference } from "./attachment-reference"
 
@@ -79,10 +79,16 @@ export async function uploadComposerDataUrl(input: {
   authority?: ApiAuthority
 }): Promise<StoredAttachmentReference> {
   const authority = input.authority ?? captureApiAuthority()
-  const response = await fetch(input.dataUrl)
-  if (!response.ok) throw new Error(`Could not read composer attachment ${input.filename}`)
+  let bytes: Uint8Array
+  try {
+    bytes = decodeDataUrlToBytes(input.dataUrl).bytes
+  } catch (error) {
+    throw new Error(`Could not read composer attachment ${input.filename}`, {
+      cause: error instanceof Error ? error : undefined,
+    })
+  }
   return await uploadComposerBytes({
-    bytes: new Uint8Array(await response.arrayBuffer()),
+    bytes,
     mime: input.mime,
     filename: input.filename,
     directory: input.directory,

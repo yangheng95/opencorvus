@@ -1,5 +1,6 @@
 import { bytesToArrayBuffer } from "../utils/binary"
 import { apiRequest, ApiError } from "./api"
+import { downloadBlob } from "./file-download"
 
 export const ZIP_ARCHIVE_DOWNLOAD_TIMEOUT_MILLISECONDS = 15 * 60 * 1000
 
@@ -9,19 +10,6 @@ function contentDispositionFilename(header: string | undefined): string | undefi
   const raw = match?.[1]?.trim()
   if (!raw) return undefined
   return raw.replace(/[\\/:*?"<>|]+/g, "-") || undefined
-}
-
-function saveBytesAsDownload(bytes: Uint8Array, filename: string): void {
-  const blob = new Blob([bytesToArrayBuffer(bytes)], { type: "application/zip" })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = filename
-  anchor.rel = "noopener"
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export async function downloadZipArchive(input: { path: string }): Promise<boolean> {
@@ -40,8 +28,7 @@ export async function downloadZipArchive(input: { path: string }): Promise<boole
   if (!filename) {
     throw new Error(`ZIP archive response is missing a Content-Disposition filename for ${input.path}`)
   }
-  saveBytesAsDownload(response.body, filename)
-  return true
+  return await downloadBlob(new Blob([bytesToArrayBuffer(response.body)], { type: "application/zip" }), filename)
 }
 
 export async function downloadProjectArchive(input: { path: string }): Promise<boolean> {

@@ -1,6 +1,14 @@
 import { expect, test, describe, beforeEach, afterEach } from "bun:test"
 import { SCREENSHOT_BROWSER_THUMBNAIL_VARIANT } from "@opencorvus-ai/transport-protocol"
-import { ApiError, configure, fetchResourceAsObjectUrl, peekResourceObjectUrl } from "../src/services/api"
+import {
+  ApiError,
+  configure,
+  decodeDataUrlToBlob,
+  fetchResourceAsBlob,
+  fetchResourceAsObjectUrl,
+  peekResourceBlob,
+  peekResourceObjectUrl,
+} from "../src/services/api"
 
 // Local Response fixtures qualify service cache, byte and cancellation contracts.
 // Native Blob URLs hold actual bytes; no renderer or DOM is involved.
@@ -149,5 +157,29 @@ describe("blob URL cache", () => {
     expect(await blobBytes((results[64] as { url: string }).url)).toEqual([64])
     expect(await blobBytes((results[63] as { url: string }).url)).toEqual([63])
     expect(requests).toEqual(paths.map(expectedRequest))
+  })
+
+  test("fetchResourceAsBlob shares the materialized Blob with fetchResourceAsObjectUrl and cached blob URLs", async () => {
+    const raw = "/attachment/proj/shared-direct-blob.bin"
+    respond = async () => new Response(new Uint8Array([9, 8, 7, 6]), { headers: { "content-type": "application/octet-stream" } })
+    const objectUrl = await fetchResourceAsObjectUrl(raw)
+    const directByRaw = await fetchResourceAsBlob(raw)
+    const directByObjectUrl = await fetchResourceAsBlob(objectUrl)
+    expect(peekResourceBlob(raw)).toBe(directByRaw)
+    expect(peekResourceBlob(objectUrl)).toBe(directByRaw)
+    expect(directByObjectUrl).toBe(directByRaw)
+    expect([...new Uint8Array(await directByRaw.arrayBuffer())]).toEqual([9, 8, 7, 6])
+    expect(requests).toEqual([expectedRequest(raw)])
+  })
+
+  test("data URLs decode directly in memory for both base64 and percent-encoded UTF-8", async () => {
+    const base64Blob = decodeDataUrlToBlob("data:application/pdf;base64,JVBERi0xLjQ=")
+    expect(base64Blob.type).toBe("application/pdf")
+    expect(await base64Blob.text()).toBe("%PDF-1.4")
+
+    const utf8Blob = await fetchResourceAsBlob("data:text/plain;charset=utf-8,%E4%BD%A0%E5%A5%BD%20macOS")
+    expect(utf8Blob.type).toBe("text/plain;charset=utf-8")
+    expect(await utf8Blob.text()).toBe("你好 macOS")
+    expect(requests).toEqual([])
   })
 })
