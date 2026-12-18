@@ -2516,21 +2516,6 @@ export namespace Session {
     })
   }
 
-  async function hydratePersistedMessageBundle(input: PersistMessageInput) {
-    const row = Database.use((db) =>
-      db
-        .select({ time_created: MessageTable.time_created })
-        .from(MessageTable)
-        .where(and(eq(MessageTable.id, input.info.id), eq(MessageTable.session_id, input.info.sessionID)))
-        .get(),
-    )
-    if (!row) throw new NotFoundError({ message: `Message not found: ${input.info.id}` })
-    return {
-      info: MessageStore.messageWithPersistedCreated(input.info, row.time_created),
-      parts: await MessageStore.parts(input.info.id),
-    }
-  }
-
   export async function persistMessage(input: PersistMessageInput) {
     return persistMessageWithCommit(input, () => undefined)
   }
@@ -2623,8 +2608,12 @@ export namespace Session {
   ) {
     const parsed = PersistMessageInput.parse(input)
     persistMessageBundleRows(parsed, commit, beforeVisibilityEffects, preflightBundle)
+    const { sessionID, id: messageID } = parsed.info
     return {
-      complete: () => hydratePersistedMessageBundle(parsed),
+      async complete() {
+        const { info, parts } = await MessageStore.get({ sessionID, messageID })
+        return { info: MessageStore.messageWithPersistedCreated(info, info.time.created), parts }
+      },
     }
   }
 

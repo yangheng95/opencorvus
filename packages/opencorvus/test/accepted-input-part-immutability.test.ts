@@ -14,6 +14,44 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
+test("deferred message reads return the accepted user and final reply with their current parts", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID } = await Session.create({ kind: "assistant" })
+    const userID = Identifier.ascending("message")
+    const model = { providerID: "local", modelID: "review" }
+    const queued = Session.persistMessageWithCommitInTransaction({
+      info: {
+        id: userID, sessionID, role: "user", author: "user", agent: "chat", model, pendingDelivery: true,
+        time: { created: 100 },
+      },
+      parts: [{ id: Identifier.ascending("part"), sessionID, messageID: userID, type: "text", text: "Review." }],
+    }, () => {})
+    const reply: Message.Assistant = {
+      id: Identifier.ascending("message"), sessionID, role: "assistant", agent: "chat", author: "chat",
+      parentID: userID, acceptedInputMessageIDs: [userID], ...model, time: { created: 110 },
+      path: { cwd: project.path, root: project.path }, cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+    }
+    await Session.beginAssistantReply(reply)
+    const started = Session.persistMessageWithCommitInTransaction({ info: reply, parts: [] }, () => {})
+    const part = {
+      id: Identifier.ascending("part"), sessionID, messageID: reply.id, type: "text" as const, text: "Reviewed.",
+    }
+    await Session.persistMessage({
+      info: { ...reply, finish: "stop", time: { ...reply.time, completed: 120 } }, parts: [part],
+    })
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    const received: Message.WithParts[] = await Promise.all([queued.complete(), started.complete()])
+    expect(received).toEqual(await Session.messages({ sessionID }))
+    expect(received[1]).toMatchObject({
+      info: { id: reply.id, finish: "stop", time: { completed: 120 }, acceptedInputMessageIDs: [userID] },
+      parts: [part],
+    })
+  } })
+})
+
 test("freezes every user Part in an accepted multi-Message reply batch", async () => {
   await using project = await memoryProject()
   await Instance.provide({
@@ -110,7 +148,8 @@ test("freezes every user Part in an accepted multi-Message reply batch", async (
       ])
 
       const accepted = await read()
-      expect(await Session.persistMessage(accepted)).toEqual(accepted)
+      const replay: Message.WithParts = await Session.persistMessage(accepted)
+      expect(replay).toEqual(accepted)
       await expect(Session.updateMessage({ ...reply, acceptedInputMessageIDs: [second.id] }))
         .rejects.toMatchObject({ code: "immutable_message" })
       const error = `Task-root causal Message ${first.id} is immutable`

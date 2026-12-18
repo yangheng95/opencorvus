@@ -2435,3 +2435,15 @@
 - 补充复审。原回执文件 7 项通过，类型检查暴露五处过期声明。核对 session.sql 的 PartTable 仅按 message_id 归属，删去三处测试传入的 session_id 和不必要的文本分片强制类型，损坏消息样本的真实输入保留。回放直接以 MissionReceiptMetadata.parse 核对，元数据从已读取的同一使命取值。重跑原文件、类型和任务路径。
 
 - 第 193 轮复核。失败触发器的错误直接到达调用者，重开仅原用户输入和原使命元数据，原编号重试及重放只有一个助手和回执。mission-caller-receipt-identity 7 项 28 断言并在测试声明更新后完整复跑。任务原子接收 3 项 21 断言，调度物化 1 项 7 断言，任务和使命目标并发 2 项 8 断言，分叉产物回滚 1 项 3 断言，共 14 项 67 断言。两个文件类型、文档、架构、路由、租约与差异通过。第 189 轮已确认在上游。
+
+## 第 194 轮　延迟领取消息使用同一个持久快照
+
+### Recall
+
+- 承接总 Recall 与 3563e6c95。复读 02-data、03-control、任务控制面、之前的子代理接收前沿、助手步骤原子写入及上轮。全仓查 hydratePersistedMessageBundle、persistMessageWithCommitInTransaction、persistMessageWithCommit、persistClaimedMessagePair、MessageStore.get、parts、fromRowInTransaction、messageWithPersistedCreated、persistedUserMessageReceipt 和回读故障注入点。核对 prompt/parts、run、processor、shell-exec、使命和任务持久调用、消息时间顺序、批量接收及子代理运行回归。无委托。
+- complete 可晚于提交执行。旧路径只读入库时间，拼上调用者原先的消息头，再用另一事务单读全部分片。后续助手收下排队请求或流式回复在回读前已完成时，可能把旧 pendingDelivery 或旧助手时间与新正文交给调用方。普通输入、收件箱、任务、使命、命令和子代理共用消息提交，真正受理与恢复仍由提交时原编号决定。两次查询之间还可能发生并发写入。原始回执用于调用者交付，不额外建立历史快照。
+- 用正式落库、已受理的输入和晚完成的助手，重开后将延迟领取与整条正式读取比较，保留规范时间、顺序和身份。复用 MessageStore.get 的单事务读取，去掉重复时间读取和分片反查。将受理后回读错误的局部注入移至对应正式读取，保留真实写入、终态与重试检查。核查不同调用方、跨进程、串并行和项目隔离，保持激活权属、终态、权限、可见性、事件与公共协议，无新迁移、界面或外部模型。
+
+- w9BALv 延迟领取给出 Reviewed. 最终正文但缺完成时间与 stop。该测试清理会删除临时库，改为重开后直接对照 Session.messages。7dMFDa 再现原用户 msg_g0Ve6nGlK006JphWjQpP 已受理而领取仍为 pendingDelivery=true，助手 msg_g0Ve6nGmV003wTz2f8wW 实际 finish=stop、completed=120，领取都缺失。保留已公开的 VisibleInfo 顺序键验证，延迟闭包只取二元身份，现有接收后故障验收随整条回读切换。上游已推送 983bd7f84。
+
+- 第 194 轮复核。延迟领取按会话和消息同时取头及分片，重开后两个结果完整等于历史，保留规范顺序键。受理和跨项目竞争 3 项 27 断言，message-causal-frontier 时钟回拨、上传、重试和双进程 4 项 13 断言，任务接收 3 项 21 断言。runtime/subagent-runtime 提交后读取失败及真实新建、恢复和分叉 6 项 94 断言，使命回滚和回放 2 项 15 断言，共 18 项 170 断言。按共同 Message.WithParts 类型修正数组与既有重放比较，复跑 3 项通过，5 文件类型、文档、架构、路由、租约与差异通过。生产净减 11 行。

@@ -371,7 +371,7 @@ describe("SubagentRuntime unified seam", () => {
             actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "Stop the review",
           },
           withExecutionContext: async (execute) => {
-            using read = spyOn(MessageStore, "parts").mockRejectedValueOnce(failure)
+            using read = spyOn(MessageStore, "get").mockRejectedValueOnce(failure)
             try {
               return await execute()
             } finally {
