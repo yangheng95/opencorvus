@@ -1263,6 +1263,8 @@ export type Event =
   | EventTaskSettled
   | EventTaskStopRequested
   | EventTaskStopSettled
+  | EventTaskTeamBoardEvent
+  | EventTaskTeamMessage
   | EventTaskUpdated
   | EventTodoUpdated
   | EventVcsBranchUpdated
@@ -2241,6 +2243,185 @@ export type EventTaskStopSettled = {
     taskID: string
   }
   type: "task.stop.settled"
+}
+
+export type EventTaskTeamBoardEvent = {
+  properties:
+    | {
+        actorAgentID: string
+        actorMemberName: string
+        items: Array<{
+          assigneeMemberName?: string
+          dependsOn?: Array<string>
+          description?: string
+          itemID: string
+          ownedPaths?: Array<string>
+          priority?: "critical" | "high" | "normal" | "low"
+          title: string
+        }>
+        op: "create_items"
+        sessionID: string
+        summary: string
+        taskID: string
+      }
+    | {
+        actorAgentID: string
+        actorMemberName: string
+        itemID: string
+        op: "claim_item"
+        ownerAgentID: string
+        ownerMemberName: string
+        ownerSessionID: string
+        sessionID: string
+        summary: string
+        taskID: string
+      }
+    | {
+        actorAgentID: string
+        actorMemberName: string
+        evidenceLocators?: Array<
+          | {
+              artifact_id: string
+              catalog_revision: number
+              expected_sha256: string
+              source: "engine_artifact"
+            }
+          | {
+              snapshot: {
+                manifest_sha256: string
+                project_id: string
+                schema_version: 2
+                snapshot_id: string
+                task_id: string
+              }
+              source: "task_artifact_snapshot"
+            }
+          | {
+              ref: {
+                bytes: number
+                media_type: string
+                path: string
+                sha256: string
+                snapshot: {
+                  manifest_sha256: string
+                  project_id: string
+                  schema_version: 2
+                  snapshot_id: string
+                  task_id: string
+                }
+                tree: string
+              }
+              source: "task_artifact_resource"
+            }
+          | {
+              session_id: string
+              source: "session"
+            }
+          | {
+              /**
+               * Exact Message ID stored in the paired session_id.
+               */
+              message_id: string
+              /**
+               * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
+               */
+              session_id: string
+              source: "session_message"
+            }
+          | {
+              goal_id: string
+              source: "goal_revision"
+            }
+          | {
+              request_id: string
+              source: "coordination_request"
+            }
+        >
+        itemID: string
+        note?: string
+        op: "update_item"
+        sessionID: string
+        status: "open" | "in_progress" | "blocked" | "completed" | "cancelled"
+        summary: string
+        taskID: string
+      }
+  type: "task.team.board.event"
+}
+
+export type EventTaskTeamMessage = {
+  properties: {
+    body: string
+    evidenceLocators?: Array<
+      | {
+          artifact_id: string
+          catalog_revision: number
+          expected_sha256: string
+          source: "engine_artifact"
+        }
+      | {
+          snapshot: {
+            manifest_sha256: string
+            project_id: string
+            schema_version: 2
+            snapshot_id: string
+            task_id: string
+          }
+          source: "task_artifact_snapshot"
+        }
+      | {
+          ref: {
+            bytes: number
+            media_type: string
+            path: string
+            sha256: string
+            snapshot: {
+              manifest_sha256: string
+              project_id: string
+              schema_version: 2
+              snapshot_id: string
+              task_id: string
+            }
+            tree: string
+          }
+          source: "task_artifact_resource"
+        }
+      | {
+          session_id: string
+          source: "session"
+        }
+      | {
+          /**
+           * Exact Message ID stored in the paired session_id.
+           */
+          message_id: string
+          /**
+           * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
+           */
+          session_id: string
+          source: "session_message"
+        }
+      | {
+          goal_id: string
+          source: "goal_revision"
+        }
+      | {
+          request_id: string
+          source: "coordination_request"
+        }
+    >
+    kind: "finding" | "contract" | "question" | "handoff" | "warning" | "reply"
+    recipientMemberName?: string
+    recipientSessionID?: string
+    recipientType: "all" | "orchestrator" | "member"
+    replyToMessageID?: string
+    senderAgentID: string
+    senderMemberName: string
+    sessionID: string
+    subject: string
+    summary: string
+    taskID: string
+  }
+  type: "task.team.message"
 }
 
 export type EventTaskUpdated = {
@@ -5859,6 +6040,10 @@ export type SessionConversationConnectionSnapshot = {
           lastDisplayMessageID?: string
           lastMessageTime: number
           lastObservedAt?: number
+          memberBoundary?: string
+          memberName?: string
+          memberOwnedPaths?: Array<string>
+          memberResponsibility?: string
           messageIDs: Array<string>
           orderKey: string
           parentSessionID?: string
@@ -5954,6 +6139,10 @@ export type SessionConversationConnectionSnapshot = {
           lastDisplayMessageID?: string
           lastMessageTime: number
           lastObservedAt?: number
+          memberBoundary?: string
+          memberName?: string
+          memberOwnedPaths?: Array<string>
+          memberResponsibility?: string
           messageIDs: Array<string>
           orderKey: string
           parentSessionID?: string
@@ -6160,6 +6349,10 @@ export type SessionConversationConnectionSnapshot = {
           lastDisplayMessageID?: string
           lastMessageTime: number
           lastObservedAt?: number
+          memberBoundary?: string
+          memberName?: string
+          memberOwnedPaths?: Array<string>
+          memberResponsibility?: string
           messageIDs: Array<string>
           orderKey: string
           parentSessionID?: string
@@ -6255,6 +6448,10 @@ export type SessionConversationConnectionSnapshot = {
           lastDisplayMessageID?: string
           lastMessageTime: number
           lastObservedAt?: number
+          memberBoundary?: string
+          memberName?: string
+          memberOwnedPaths?: Array<string>
+          memberResponsibility?: string
           messageIDs: Array<string>
           orderKey: string
           parentSessionID?: string
@@ -32298,6 +32495,10 @@ export type SessionConversationResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -32393,6 +32594,10 @@ export type SessionConversationResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -32831,6 +33036,10 @@ export type SessionConversationResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -32926,6 +33135,10 @@ export type SessionConversationResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -33118,6 +33331,10 @@ export type SessionConversationHistoryResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -33213,6 +33430,10 @@ export type SessionConversationHistoryResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -37863,6 +38084,257 @@ export type TaskBoardResponses = {
       }
       title: string
     }
+    team?: {
+      board: {
+        blockedItemIDs: Array<string>
+        counts: {
+          blocked: number
+          cancelled: number
+          completed: number
+          in_progress: number
+          open: number
+          ready: number
+          total: number
+        }
+        fileOwnershipMap: {
+          [key: string]: Array<string>
+        }
+        items: Array<{
+          assigneeMemberName?: string
+          createdAt: number
+          createdByMemberName: string
+          dependsOn: Array<string>
+          description?: string
+          evidenceLocators: Array<
+            | {
+                artifact_id: string
+                catalog_revision: number
+                expected_sha256: string
+                source: "engine_artifact"
+              }
+            | {
+                snapshot: {
+                  manifest_sha256: string
+                  project_id: string
+                  schema_version: 2
+                  snapshot_id: string
+                  task_id: string
+                }
+                source: "task_artifact_snapshot"
+              }
+            | {
+                ref: {
+                  bytes: number
+                  media_type: string
+                  path: string
+                  sha256: string
+                  snapshot: {
+                    manifest_sha256: string
+                    project_id: string
+                    schema_version: 2
+                    snapshot_id: string
+                    task_id: string
+                  }
+                  tree: string
+                }
+                source: "task_artifact_resource"
+              }
+            | {
+                session_id: string
+                source: "session"
+              }
+            | {
+                /**
+                 * Exact Message ID stored in the paired session_id.
+                 */
+                message_id: string
+                /**
+                 * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
+                 */
+                session_id: string
+                source: "session_message"
+              }
+            | {
+                goal_id: string
+                source: "goal_revision"
+              }
+            | {
+                request_id: string
+                source: "coordination_request"
+              }
+          >
+          itemID: string
+          notes: Array<{
+            actorAgentID: string
+            actorMemberName: string
+            at: number
+            eventID: string
+            evidenceLocators: Array<
+              | {
+                  artifact_id: string
+                  catalog_revision: number
+                  expected_sha256: string
+                  source: "engine_artifact"
+                }
+              | {
+                  snapshot: {
+                    manifest_sha256: string
+                    project_id: string
+                    schema_version: 2
+                    snapshot_id: string
+                    task_id: string
+                  }
+                  source: "task_artifact_snapshot"
+                }
+              | {
+                  ref: {
+                    bytes: number
+                    media_type: string
+                    path: string
+                    sha256: string
+                    snapshot: {
+                      manifest_sha256: string
+                      project_id: string
+                      schema_version: 2
+                      snapshot_id: string
+                      task_id: string
+                    }
+                    tree: string
+                  }
+                  source: "task_artifact_resource"
+                }
+              | {
+                  session_id: string
+                  source: "session"
+                }
+              | {
+                  /**
+                   * Exact Message ID stored in the paired session_id.
+                   */
+                  message_id: string
+                  /**
+                   * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
+                   */
+                  session_id: string
+                  source: "session_message"
+                }
+              | {
+                  goal_id: string
+                  source: "goal_revision"
+                }
+              | {
+                  request_id: string
+                  source: "coordination_request"
+                }
+            >
+            note?: string
+            status: "open" | "in_progress" | "blocked" | "completed" | "cancelled"
+          }>
+          ownedPaths: Array<string>
+          ownerAgentID?: string
+          ownerMemberName?: string
+          ownerSessionID?: string
+          priority: "critical" | "high" | "normal" | "low"
+          ready: boolean
+          status: "open" | "in_progress" | "blocked" | "completed" | "cancelled"
+          title: string
+          unmetDependsOn: Array<string>
+          updatedAt: number
+        }>
+        readyItemIDs: Array<string>
+      }
+      members: Array<{
+        boundary: string
+        dependsOn: Array<string>
+        dispatchArtifactID: string
+        dispatchID: string
+        expectedResult: string
+        finalMessageID?: string
+        joinMode: "all" | "any"
+        maxSteps?: number
+        memberName: string
+        model?: string
+        ownedPaths: Array<string>
+        responsibility: string
+        sessionID: string
+        status: "running" | "completed" | "blocked" | "partial" | "failed"
+        targetAgentID: string
+        updatedAt: number
+      }>
+      messages: Array<{
+        body: string
+        createdAt: number
+        evidenceLocators: Array<
+          | {
+              artifact_id: string
+              catalog_revision: number
+              expected_sha256: string
+              source: "engine_artifact"
+            }
+          | {
+              snapshot: {
+                manifest_sha256: string
+                project_id: string
+                schema_version: 2
+                snapshot_id: string
+                task_id: string
+              }
+              source: "task_artifact_snapshot"
+            }
+          | {
+              ref: {
+                bytes: number
+                media_type: string
+                path: string
+                sha256: string
+                snapshot: {
+                  manifest_sha256: string
+                  project_id: string
+                  schema_version: 2
+                  snapshot_id: string
+                  task_id: string
+                }
+                tree: string
+              }
+              source: "task_artifact_resource"
+            }
+          | {
+              session_id: string
+              source: "session"
+            }
+          | {
+              /**
+               * Exact Message ID stored in the paired session_id.
+               */
+              message_id: string
+              /**
+               * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
+               */
+              session_id: string
+              source: "session_message"
+            }
+          | {
+              goal_id: string
+              source: "goal_revision"
+            }
+          | {
+              request_id: string
+              source: "coordination_request"
+            }
+        >
+        id: string
+        kind: "finding" | "contract" | "question" | "handoff" | "warning" | "reply"
+        recipientMemberName?: string
+        recipientSessionID?: string
+        recipientType: "all" | "orchestrator" | "member"
+        replyToMessageID?: string
+        senderAgentID: string
+        senderMemberName: string
+        sessionID: string
+        subject: string
+        taskID: string
+      }>
+    }
   }
 }
 
@@ -39104,6 +39576,10 @@ export type TaskConversationResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -39199,6 +39675,10 @@ export type TaskConversationResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -39822,6 +40302,257 @@ export type TaskConversationResponses = {
         }
         title: string
       }
+      team?: {
+        board: {
+          blockedItemIDs: Array<string>
+          counts: {
+            blocked: number
+            cancelled: number
+            completed: number
+            in_progress: number
+            open: number
+            ready: number
+            total: number
+          }
+          fileOwnershipMap: {
+            [key: string]: Array<string>
+          }
+          items: Array<{
+            assigneeMemberName?: string
+            createdAt: number
+            createdByMemberName: string
+            dependsOn: Array<string>
+            description?: string
+            evidenceLocators: Array<
+              | {
+                  artifact_id: string
+                  catalog_revision: number
+                  expected_sha256: string
+                  source: "engine_artifact"
+                }
+              | {
+                  snapshot: {
+                    manifest_sha256: string
+                    project_id: string
+                    schema_version: 2
+                    snapshot_id: string
+                    task_id: string
+                  }
+                  source: "task_artifact_snapshot"
+                }
+              | {
+                  ref: {
+                    bytes: number
+                    media_type: string
+                    path: string
+                    sha256: string
+                    snapshot: {
+                      manifest_sha256: string
+                      project_id: string
+                      schema_version: 2
+                      snapshot_id: string
+                      task_id: string
+                    }
+                    tree: string
+                  }
+                  source: "task_artifact_resource"
+                }
+              | {
+                  session_id: string
+                  source: "session"
+                }
+              | {
+                  /**
+                   * Exact Message ID stored in the paired session_id.
+                   */
+                  message_id: string
+                  /**
+                   * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
+                   */
+                  session_id: string
+                  source: "session_message"
+                }
+              | {
+                  goal_id: string
+                  source: "goal_revision"
+                }
+              | {
+                  request_id: string
+                  source: "coordination_request"
+                }
+            >
+            itemID: string
+            notes: Array<{
+              actorAgentID: string
+              actorMemberName: string
+              at: number
+              eventID: string
+              evidenceLocators: Array<
+                | {
+                    artifact_id: string
+                    catalog_revision: number
+                    expected_sha256: string
+                    source: "engine_artifact"
+                  }
+                | {
+                    snapshot: {
+                      manifest_sha256: string
+                      project_id: string
+                      schema_version: 2
+                      snapshot_id: string
+                      task_id: string
+                    }
+                    source: "task_artifact_snapshot"
+                  }
+                | {
+                    ref: {
+                      bytes: number
+                      media_type: string
+                      path: string
+                      sha256: string
+                      snapshot: {
+                        manifest_sha256: string
+                        project_id: string
+                        schema_version: 2
+                        snapshot_id: string
+                        task_id: string
+                      }
+                      tree: string
+                    }
+                    source: "task_artifact_resource"
+                  }
+                | {
+                    session_id: string
+                    source: "session"
+                  }
+                | {
+                    /**
+                     * Exact Message ID stored in the paired session_id.
+                     */
+                    message_id: string
+                    /**
+                     * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
+                     */
+                    session_id: string
+                    source: "session_message"
+                  }
+                | {
+                    goal_id: string
+                    source: "goal_revision"
+                  }
+                | {
+                    request_id: string
+                    source: "coordination_request"
+                  }
+              >
+              note?: string
+              status: "open" | "in_progress" | "blocked" | "completed" | "cancelled"
+            }>
+            ownedPaths: Array<string>
+            ownerAgentID?: string
+            ownerMemberName?: string
+            ownerSessionID?: string
+            priority: "critical" | "high" | "normal" | "low"
+            ready: boolean
+            status: "open" | "in_progress" | "blocked" | "completed" | "cancelled"
+            title: string
+            unmetDependsOn: Array<string>
+            updatedAt: number
+          }>
+          readyItemIDs: Array<string>
+        }
+        members: Array<{
+          boundary: string
+          dependsOn: Array<string>
+          dispatchArtifactID: string
+          dispatchID: string
+          expectedResult: string
+          finalMessageID?: string
+          joinMode: "all" | "any"
+          maxSteps?: number
+          memberName: string
+          model?: string
+          ownedPaths: Array<string>
+          responsibility: string
+          sessionID: string
+          status: "running" | "completed" | "blocked" | "partial" | "failed"
+          targetAgentID: string
+          updatedAt: number
+        }>
+        messages: Array<{
+          body: string
+          createdAt: number
+          evidenceLocators: Array<
+            | {
+                artifact_id: string
+                catalog_revision: number
+                expected_sha256: string
+                source: "engine_artifact"
+              }
+            | {
+                snapshot: {
+                  manifest_sha256: string
+                  project_id: string
+                  schema_version: 2
+                  snapshot_id: string
+                  task_id: string
+                }
+                source: "task_artifact_snapshot"
+              }
+            | {
+                ref: {
+                  bytes: number
+                  media_type: string
+                  path: string
+                  sha256: string
+                  snapshot: {
+                    manifest_sha256: string
+                    project_id: string
+                    schema_version: 2
+                    snapshot_id: string
+                    task_id: string
+                  }
+                  tree: string
+                }
+                source: "task_artifact_resource"
+              }
+            | {
+                session_id: string
+                source: "session"
+              }
+            | {
+                /**
+                 * Exact Message ID stored in the paired session_id.
+                 */
+                message_id: string
+                /**
+                 * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
+                 */
+                session_id: string
+                source: "session_message"
+              }
+            | {
+                goal_id: string
+                source: "goal_revision"
+              }
+            | {
+                request_id: string
+                source: "coordination_request"
+              }
+          >
+          id: string
+          kind: "finding" | "contract" | "question" | "handoff" | "warning" | "reply"
+          recipientMemberName?: string
+          recipientSessionID?: string
+          recipientType: "all" | "orchestrator" | "member"
+          replyToMessageID?: string
+          senderAgentID: string
+          senderMemberName: string
+          sessionID: string
+          subject: string
+          taskID: string
+        }>
+      }
     }
     eventReplay: {
       complete: boolean
@@ -40170,6 +40901,10 @@ export type TaskConversationResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -40265,6 +41000,10 @@ export type TaskConversationResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -40534,6 +41273,10 @@ export type TaskConversationHistoryResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -40629,6 +41372,10 @@ export type TaskConversationHistoryResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -40828,6 +41575,10 @@ export type TaskConversationSessionResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string
@@ -40923,6 +41674,10 @@ export type TaskConversationSessionResponses = {
             lastDisplayMessageID?: string
             lastMessageTime: number
             lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
             messageIDs: Array<string>
             orderKey: string
             parentSessionID?: string

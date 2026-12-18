@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [OpenCorvus 动态专家团（`builtin/dynamic`）对标 SOTA 深度分析与完整成熟重构方案](2026-12-18-dynamic-expert-squad-sota-refactor.md)
+
 - [输入区精简模式按钮（Work / Code / Mission 回归左下角）、工作模式持久化防跳变与隐藏右下角 Queue 标识方案](2026-12-18-composer-compact-modes-cache-and-hide-queue-pill.md)
 
 - [OpenCorvus 右侧栏（Right Dock）对标 SOTA 深度分析与完整重构方案](2026-12-18-right-dock-sota-refactor.md)

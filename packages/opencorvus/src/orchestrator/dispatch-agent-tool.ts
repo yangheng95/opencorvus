@@ -100,6 +100,7 @@ export type LiveDispatchAgentLineageHandle = {
   /** Placement retained from the initial invocation when resuming failed preparation. */
   readonly preparedUseWorktree?: boolean
   readonly frontierWriteMemberCount?: number
+  readonly teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
   readonly adapterInput: Readonly<Record<string, unknown>>
   /** Combined caller and fenced admission cancellation for the physical effect. */
   readonly signal: AbortSignal
@@ -773,6 +774,7 @@ export function createDispatchAgentTool(input: {
           deliverySliceRevisionIDs: dispatch.deliverySliceRevisionIDs,
           existingSessionID: dispatch.existingSessionID,
           newSessionID: dispatch.newSessionID,
+          ...(dispatch.teamCharter ? { teamCharter: dispatch.teamCharter } : {}),
           turn: dispatchTurn,
           adapterInput: dispatch.adapterInput,
           signal: executionSignal,

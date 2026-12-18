@@ -215,6 +215,7 @@ function dispatchCollectionWakeDecisionForLineageInTransaction(
       `Dispatch collection ${collectionIdentity} outer member count ${outerInput.team.length} does not match ${memberCount}`,
     )
   }
+  if (outerInput.join_mode === "any") return { kind: "direct" }
   const progressByIndex = new Map<number, ReturnType<typeof readDispatchCollectionProgress>[number]>()
   const progressRows = db
     .select({ metadata: ToolPartProgressTable.metadata })
@@ -578,6 +579,9 @@ function dispatchRecoveryCollectionDeliveryQuery(descriptors: readonly DispatchR
       AND json_extract(current_lineage.payload, '$.dispatch_id')=requested.dispatch_id
       AND json_extract(current_lineage.payload, '$.child_session_id')=requested.session_id
       AND json_extract(current_lineage.payload, '$.tool_name')='dispatch_agents'
+    JOIN tool_part_request AS outer_request
+      ON outer_request.id=json_extract(current_lineage.payload, '$.tool_part_id')
+      AND COALESCE(json_extract(outer_request.data, '$.input.join_mode'), 'all')='all'
     WHERE EXISTS (
       SELECT 1
       FROM engine_artifact AS sibling_lineage

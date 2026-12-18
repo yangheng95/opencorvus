@@ -20,6 +20,7 @@ import { isDeepStrictEqual } from "node:util"
 import z from "zod"
 import {
   createDispatchAgentsInputSchema,
+  detectOwnedPathOverlaps,
   type PersistedDispatchCollectionMemberInputSchema,
   readDispatchCollectionProgress,
   writeDispatchCollectionProgress,
@@ -160,12 +161,22 @@ function createDispatchAgentsToolWithRuntime(
           : undefined
       // Include checkpointed siblings when resuming this same persisted collection.
       const dispatches = parsed.dispatches as z.output<typeof PersistedDispatchCollectionMemberInputSchema>[]
+      const joinMode = parsed.join_mode ?? "all"
       const writeCount = dispatches.filter(({ dispatch }) =>
         dispatch.turn.kind === "initial" && child.ownsWorktreeUsage(dispatch.target),
       ).length
+      const ownershipOverlaps = detectOwnedPathOverlaps(
+        parsed.team.map((teamMember) => ({
+          name: teamMember.name,
+          target: teamMember.target,
+          ownedPaths: teamMember.owned_paths,
+          writable: child.ownsWorktreeUsage(teamMember.target),
+        })),
+      )
       const members = dispatches.map((request, index) => ({
         index,
         request,
+        teamMember: parsed.team[index]!,
         name: parsed.team[index]!.name,
         target: parsed.team[index]!.target,
       }))
@@ -213,7 +224,15 @@ function createDispatchAgentsToolWithRuntime(
                   toolCallID: outer.toolCallID,
                   toolPartID: outer.toolPartID,
                   visibleToolName: "dispatch_agents",
-                  collectionMember: { index: member.index, count: members.length, writeCount },
+                  collectionMember: {
+                    index: member.index,
+                    count: members.length,
+                    writeCount,
+                    member: member.teamMember,
+                    roster: parsed.team,
+                    joinMode,
+                    ownershipOverlaps,
+                  },
                 },
               }),
             )
@@ -270,6 +289,8 @@ function createDispatchAgentsToolWithRuntime(
         metadata: {
           frontier_size: members.length,
           completed_count: completedCount,
+          join_mode: joinMode,
+          ...(ownershipOverlaps.length > 0 ? { ownership_overlaps: ownershipOverlaps } : {}),
           member_names: members.map((member) => member.name),
           targets: members.map((member) => member.target),
           members: results,

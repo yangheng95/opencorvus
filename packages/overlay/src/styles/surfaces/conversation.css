@@ -3787,8 +3787,9 @@
 .subagent-session-identity {
   display: inline-flex;
   align-items: baseline;
+  gap: var(--ui-gap-xs);
   min-width: 0;
-  max-width: calc(260px * var(--ui-scale));
+  max-width: calc(280px * var(--ui-scale));
 }
 
 .subagent-session-identity__name {
@@ -3796,6 +3797,23 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.subagent-session-identity__capability {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 var(--ui-gap-xs);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-xs);
+  background: var(--surface-inset);
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-body);
+  line-height: var(--ui-line-height-tight);
 }
 
 .subagent-session-identity__suffix {

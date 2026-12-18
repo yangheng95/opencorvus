@@ -398,6 +398,11 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     workspaceReadOnly: false,
     ptcAccess: "none",
   },
+  team_collab: {
+    observationOnly: true,
+    workspaceReadOnly: true,
+    ptcAccess: "none",
+  },
   analytics: {
     observationOnly: true,
     workspaceReadOnly: true,

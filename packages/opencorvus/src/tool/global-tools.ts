@@ -106,12 +106,13 @@ async function loadBuiltInGlobalTools(): Promise<readonly Tool.Info[]> {
     import("./skill-market"),
     import("./panel"),
   ])
-  const [ScheduleTool, WaitTool, RequestOrchestratorDecisionTool, SendMailboxMessageTool] =
+  const [ScheduleTool, WaitTool, RequestOrchestratorDecisionTool, SendMailboxMessageTool, TeamCollabTool] =
     await Promise.all([
       controlPlaneToolLoaders.schedule(),
       controlPlaneToolLoaders.wait(),
       controlPlaneToolLoaders.requestOrchestratorDecision(),
       controlPlaneToolLoaders.sendMailboxMessage(),
+      controlPlaneToolLoaders.teamCollab(),
     ])
 
   return Object.freeze([
@@ -146,6 +147,7 @@ async function loadBuiltInGlobalTools(): Promise<readonly Tool.Info[]> {
     WaitTool,
     RequestOrchestratorDecisionTool,
     SendMailboxMessageTool,
+    TeamCollabTool,
     AnalyticsTool,
     ArtifactSearchTool,
     ArtifactReadTool,

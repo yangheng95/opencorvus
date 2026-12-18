@@ -27,6 +27,10 @@ export interface ConversationAgentSessionView {
   inputMessageID?: string
   sessionID: string
   agentID: string
+  memberName?: string
+  memberResponsibility?: string
+  memberBoundary?: string
+  memberOwnedPaths?: string[]
   orderKey: string
   stage: string
   parentSessionID?: string
@@ -260,6 +264,12 @@ function agentRecordFromSession(session: ConversationAgentSessionView): AgentAct
     sessionID,
     parentSessionID: String(session?.parentSessionID || ""),
     agentID: agentID,
+    ...(session?.memberName ? { memberName: session.memberName } : {}),
+    ...(session?.memberResponsibility ? { memberResponsibility: session.memberResponsibility } : {}),
+    ...(session?.memberBoundary ? { memberBoundary: session.memberBoundary } : {}),
+    ...(Array.isArray(session?.memberOwnedPaths) && session.memberOwnedPaths.length > 0
+      ? { memberOwnedPaths: [...session.memberOwnedPaths] }
+      : {}),
     stage,
     rawStage,
     viewSource: "hydrate",
@@ -990,6 +1000,10 @@ function mergeHydratedRecordWithCurrentRecord(
     ...hydrated,
     viewSource: current.viewSource,
     parentSessionID: hydrated.parentSessionID || current.parentSessionID,
+    memberName: hydrated.memberName || current.memberName,
+    memberResponsibility: hydrated.memberResponsibility || current.memberResponsibility,
+    memberBoundary: hydrated.memberBoundary || current.memberBoundary,
+    memberOwnedPaths: hydrated.memberOwnedPaths?.length ? hydrated.memberOwnedPaths : current.memberOwnedPaths,
     startedAt: Math.min(hydrated.startedAt, current.startedAt),
     lastObservedAt: Math.max(hydrated.lastObservedAt, current.lastObservedAt),
     attempts: Math.max(hydrated.attempts, current.attempts),

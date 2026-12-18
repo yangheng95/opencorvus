@@ -33,6 +33,13 @@ import { ENGINE_ARTIFACT_KINDS } from "@/engine/engine.sql"
 import { AGENT_COORDINATION_DECISIONS } from "@/engine/agent-coordination-decision"
 import { Identifier } from "@/id/id"
 import { MailboxAcknowledgementPayload, MailboxAgentMessagePayload } from "@/engine/mailbox-event"
+import {
+  TEAM_BOARD_EVENT_TYPE,
+  TEAM_MESSAGE_EVENT_TYPE,
+  TaskTeamSnapshotSchema,
+  TeamBoardEventPayload,
+  TeamMessagePayload,
+} from "@/engine/team-collaboration-event"
 import { Message } from "@/session/message"
 import { StreamRequestIdentity } from "@/session/stream-request"
 import { PermissionDecision } from "@/permission/decision"
@@ -772,6 +779,8 @@ export const TaskBoard = z.object({
   architect: TaskBoardArchitect.optional(),
   /** Current Delivery Slice revisions with independent fact facets. */
   goals: TaskBoardGoal.array(),
+  /** Dynamic team roster, shared team board, and peer collaboration messages. */
+  team: TaskTeamSnapshotSchema.optional(),
 })
 
 export const Progress = z.object({
@@ -890,6 +899,10 @@ const TaskConversationAgentActivityItem = z.discriminatedUnion("type", [
 const TaskConversationSessionViewBase = z.object({
   sessionID: z.string(),
   agentID: z.string(),
+  memberName: z.string().min(1).optional(),
+  memberResponsibility: z.string().min(1).optional(),
+  memberBoundary: z.string().min(1).optional(),
+  memberOwnedPaths: z.array(z.string().min(1)).optional(),
   orderKey: z.string().min(1),
   stage: z.string(),
   parentSessionID: z.string().optional(),
@@ -1342,6 +1355,8 @@ export const Event = {
     payload.attention || payload.category === "notification" ? { tier: 2 } : { tier: 3 },
   ),
   MailboxAcknowledged: BusEvent.define("mailbox.acknowledged", MailboxAcknowledgementPayload, { tier: 3 }),
+  TeamMessage: BusEvent.define(TEAM_MESSAGE_EVENT_TYPE, TeamMessagePayload, { tier: 3 }),
+  TeamBoardEvent: BusEvent.define(TEAM_BOARD_EVENT_TYPE, TeamBoardEventPayload, { tier: 3 }),
   AgentCoordinationRequested: BusEvent.define(
     "agent.coordination.requested",
     z.object({

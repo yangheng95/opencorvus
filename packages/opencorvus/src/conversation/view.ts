@@ -19,6 +19,10 @@ interface ConversationSessionView {
   inputMessageID?: string
   sessionID: string
   agentID: string
+  memberName?: string
+  memberResponsibility?: string
+  memberBoundary?: string
+  memberOwnedPaths?: string[]
   orderKey: string
   stage: string
   parentSessionID?: string
@@ -72,6 +76,10 @@ export interface ConversationAgentView {
 export interface ConversationAgentSessionLedgerEntry {
   sessionID: string
   agentID: string
+  memberName?: string
+  memberResponsibility?: string
+  memberBoundary?: string
+  memberOwnedPaths?: string[]
   orderKey: string
   stage: string
   parentSessionID?: string
@@ -217,6 +225,12 @@ function applyLedgerSession(
     const created: ConversationSessionView = {
       sessionID,
       agentID,
+      ...(ledger.memberName ? { memberName: ledger.memberName } : {}),
+      ...(ledger.memberResponsibility ? { memberResponsibility: ledger.memberResponsibility } : {}),
+      ...(ledger.memberBoundary ? { memberBoundary: ledger.memberBoundary } : {}),
+      ...(ledger.memberOwnedPaths && ledger.memberOwnedPaths.length > 0
+        ? { memberOwnedPaths: ledger.memberOwnedPaths }
+        : {}),
       orderKey: ledger.orderKey,
       stage,
       parentSessionID: parentSessionID || undefined,
@@ -239,6 +253,14 @@ function applyLedgerSession(
   existing.lastObservedAt = Math.max(existing.lastObservedAt ?? existing.lastMessageTime, lastObservedAt)
   existing.status = existing.status || "unobserved"
   if (!existing.parentSessionID && parentSessionID) existing.parentSessionID = parentSessionID
+  if (!existing.memberName && ledger.memberName) existing.memberName = ledger.memberName
+  if (!existing.memberResponsibility && ledger.memberResponsibility) {
+    existing.memberResponsibility = ledger.memberResponsibility
+  }
+  if (!existing.memberBoundary && ledger.memberBoundary) existing.memberBoundary = ledger.memberBoundary
+  if (!existing.memberOwnedPaths && ledger.memberOwnedPaths?.length) {
+    existing.memberOwnedPaths = ledger.memberOwnedPaths
+  }
   applyLedgerLatestStatus(existing, ledger)
 }
 
@@ -401,6 +423,12 @@ function projectOrderedConversation(
     bySession.set(sessionID, {
       sessionID,
       agentID: sessionAgentID,
+      ...(ledger?.memberName ? { memberName: ledger.memberName } : {}),
+      ...(ledger?.memberResponsibility ? { memberResponsibility: ledger.memberResponsibility } : {}),
+      ...(ledger?.memberBoundary ? { memberBoundary: ledger.memberBoundary } : {}),
+      ...(ledger?.memberOwnedPaths && ledger.memberOwnedPaths.length > 0
+        ? { memberOwnedPaths: ledger.memberOwnedPaths }
+        : {}),
       orderKey: timelineOrderKey({
         domain: "session",
         time: created,

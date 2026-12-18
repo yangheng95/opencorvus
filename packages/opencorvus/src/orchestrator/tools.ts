@@ -2544,6 +2544,16 @@ export function createOrchestratorTools(input: {
         ...(existingSessionID ? {} : { newSessionID: claimedSessionID }),
         ...(preparedUseWorktree !== undefined ? { preparedUseWorktree } : {}),
         ...(collectionMember ? { frontierWriteMemberCount: collectionMember.writeCount } : {}),
+        ...(collectionMember?.member && collectionMember?.roster
+          ? {
+              teamCharter: Object.freeze({
+                member: collectionMember.member,
+                roster: collectionMember.roster,
+                joinMode: collectionMember.joinMode ?? "all",
+                ownershipOverlaps: collectionMember.ownershipOverlaps ?? [],
+              }),
+            }
+          : {}),
         turn,
         adapterInput: Object.freeze({ ...exactAdapterInput }),
         signal: admissionHold.signal,

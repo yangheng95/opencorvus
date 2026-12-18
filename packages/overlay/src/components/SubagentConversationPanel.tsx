@@ -60,6 +60,7 @@ import { StatusIndicator } from "./ui/StatusIndicator"
 import { SelectControl } from "./ui/SelectControl"
 import { Feedback } from "./ui/Feedback"
 import { SubagentSessionIdentity } from "./SubagentSessionIdentity"
+import { TeamCollaborationSection } from "./TeamCollaborationSection"
 
 function selectedConversationDirectory(): string {
   const source = boardStore.selectedSource
@@ -260,7 +261,10 @@ export function SubagentConversationPanel(props: {
       equals: (previous, next) =>
         previous.length === next.length &&
         previous.every(
-          (option, index) => option.sessionID === next[index]?.sessionID && option.label === next[index]?.label &&
+          (option, index) =>
+            option.sessionID === next[index]?.sessionID &&
+            option.label === next[index]?.label &&
+            option.capabilityLabel === next[index]?.capabilityLabel &&
             option.activity.status === next[index]?.activity.status,
         ),
     },
@@ -601,8 +605,31 @@ export function SubagentConversationPanel(props: {
           )}
         </Show>
       </div>
-      <Show when={!showingList() && (selectedObjective() || selectedTodos().total > 0)}>
+      <Show
+        when={
+          !showingList() &&
+          (selectedObjective() ||
+            selectedTodos().total > 0 ||
+            selectedRecord()?.memberResponsibility ||
+            (selectedRecord()?.memberOwnedPaths?.length ?? 0) > 0)
+        }
+      >
         <div class="subagent-conversation-panel__brief">
+          <Show when={selectedRecord()?.memberResponsibility}>
+            {(responsibility) => (
+              <div class="subagent-conversation-panel__charter">
+                <span class="subagent-conversation-panel__charter-label">{t("team.member.responsibility")}</span>
+                <span class="subagent-conversation-panel__charter-text">{responsibility()}</span>
+              </div>
+            )}
+          </Show>
+          <Show when={(selectedRecord()?.memberOwnedPaths?.length ?? 0) > 0}>
+            <div class="team-collab-board-item__paths">
+              {(selectedRecord()?.memberOwnedPaths ?? []).map((ownedPath) => (
+                <span class="team-collab-path-chip">{ownedPath}</span>
+              ))}
+            </div>
+          </Show>
           <Show when={selectedObjective()}>
             {(objective) => (
               <button
@@ -807,7 +834,7 @@ export function SubagentConversationPanel(props: {
               )
             }}
           </Key>
-          <Show when={sessionRows().length === 0}>
+          <Show when={sessionRows().length === 0 && !(boardStore.board?.team?.board?.items?.length || boardStore.board?.team?.messages?.length)}>
             <div class="right-dock-panel-empty">
               <span class="right-dock-panel-empty__icon" aria-hidden="true">
                 <Icon name="config-agent-models" size="medium" />
@@ -816,6 +843,7 @@ export function SubagentConversationPanel(props: {
               <p>{t("subagent.conversation.no_selection")}</p>
             </div>
           </Show>
+          <TeamCollaborationSection />
         </div>
       </Show>
     </section>

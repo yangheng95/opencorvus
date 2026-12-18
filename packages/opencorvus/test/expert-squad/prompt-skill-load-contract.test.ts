@@ -96,6 +96,7 @@ test("every explicit built-in Agent Skill instruction executes its granted loade
         expect.arrayContaining([
           { packageID: "dynamic", agent: "dynamic-builder", name: "dynamic-team-method" },
           { packageID: "dynamic", agent: "dynamic-generalist", name: "dynamic-team-method" },
+          { packageID: "dynamic", agent: "dynamic-verifier", name: "dynamic-team-method" },
         ]),
       )
     },
@@ -108,7 +109,7 @@ test("Dynamic production worker projections mount and load the exact Skill named
     directory: project.path,
     fn: async () => {
       const config = await Config.get()
-      for (const agentID of ["dynamic-builder", "dynamic-generalist"]) {
+      for (const agentID of ["dynamic-builder", "dynamic-generalist", "dynamic-verifier"]) {
         const { workerCapability, skillProjection } = await PromptProfileResolver.resolveWorkerTurnProjection({
           projectDirectory: project.path,
           config,

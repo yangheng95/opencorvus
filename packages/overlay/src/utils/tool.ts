@@ -480,6 +480,7 @@ const TOOL_PRESENTATIONS: { names: string[]; icon: IconName; label: string }[] =
   { names: ["respond_agent_coordination"], icon: "avatar-assistant", label: "tool.action.respond_coordination" },
   { names: ["request_orchestrator_decision"], icon: "avatar-assistant", label: "tool.action.request_decision" },
   { names: ["send_mailbox_message"], icon: "avatar-assistant", label: "tool.action.send_notification" },
+  { names: ["team_collab"], icon: "avatar-assistant", label: "tool.action.team_collab" },
   { names: ["scheduler_message"], icon: "avatar-assistant", label: "tool.action.scheduler_message" },
   { names: ["manage_task"], icon: "tasks", label: "tool.action.manage_task" },
   { names: ["mission_state"], icon: "tasks", label: "tool.action.mission_state" },
@@ -534,6 +535,15 @@ const MEMORY_ACTION_LABELS = new Map([
   ["delete", "tool.memory.delete"],
 ])
 
+const TEAM_COLLAB_ACTION_LABELS = new Map([
+  ["roster", "tool.team_collab.roster"],
+  ["send_message", "tool.team_collab.send_message"],
+  ["read_messages", "tool.team_collab.read_messages"],
+  ["create_item", "tool.team_collab.create_item"],
+  ["claim_item", "tool.team_collab.claim_item"],
+  ["update_item", "tool.team_collab.update_item"],
+])
+
 export function displayToolIconName(name: string): IconName {
   return toolPresentations.get(toolNameKey(name))?.icon ?? "config-tool"
 }
@@ -545,6 +555,10 @@ export function displayToolLabel(name: string, action?: unknown): string {
     if (action === "list") return t("tool.action.delegate_list")
     if (action === "resume") return t("tool.action.delegate_resume")
     if (action === "cancel") return t("tool.action.cancel_agent")
+  }
+  if (key === "teamcollab" && typeof action === "string") {
+    const labelKey = TEAM_COLLAB_ACTION_LABELS.get(action)
+    if (labelKey) return t(labelKey)
   }
   const presentation = toolPresentations.get(key)
   return presentation ? t(presentation.label) : name
@@ -775,6 +789,37 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   if (status === "completed" || status === "running" || status === "pending") {
     const native = nativeToolDetail(name, safeInput, safeState)
     if (native) return status === "pending" ? t("tool.receiving_input") : native
+  }
+  if (n === "teamcollab") {
+    if (status === "cancelled") return statusLabel
+    const action = typeof safeInput.action === "string" ? safeInput.action : ""
+    if (action === "send_message") {
+      const target =
+        firstNonEmptyString(safeInput.to_member) ||
+        (safeInput.to === "all"
+          ? t("team.messages.recipient_all")
+          : safeInput.to === "orchestrator"
+            ? t("team.messages.recipient_orchestrator")
+            : "")
+      const subject = singleLine(firstNonEmptyString(safeInput.subject))
+      return [target ? `→ ${target}` : "", subject].filter(Boolean).join(" · ") || statusLabel
+    }
+    if (action === "claim_item" || action === "update_item") {
+      const itemID = firstNonEmptyString(safeInput.item_id)
+      const nextStatus = typeof safeInput.status === "string" ? safeInput.status : ""
+      return [itemID, nextStatus ? t(`team.board.status.${nextStatus}`) : ""].filter(Boolean).join(" → ") || statusLabel
+    }
+    if (action === "create_item" && Array.isArray(safeInput.items)) {
+      const count = safeInput.items.length
+      return t("tool.team_collab.created_items", { count: count.toLocaleString(localeTag()) })
+    }
+    if (action === "read_messages") {
+      const count = safeState.metadata?.count
+      if (typeof count === "number") {
+        return t("tool.team_collab.read_count", { count: count.toLocaleString(localeTag()) })
+      }
+    }
+    return statusLabel
   }
   if (n === "delegateagent") {
     if (status === "cancelled") return statusLabel

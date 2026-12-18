@@ -5,7 +5,7 @@
   "name": "Dynamic",
   "label": "Dynamic",
   "description": "Automatically compose Task-local experts with explicit identities, capability envelopes and evidence-driven scheduling when no Expert Squad is selected.",
-  "version": "2026.12.13.1",
+  "version": "2026.12.18.1",
   "product_pillars": [
     "code",
     "work"
@@ -20,13 +20,15 @@
   "capability_projection": {
     "scheduler": {
       "capability_refs": [
+        "capability:capability_set:platform:tool-registry:orchestrator-base",
         "capability:capability_set:platform:tool-registry:scheduler-transport",
         "capability:skill:package:dynamic:dynamic%2Fshared%2Fmethod",
-        "capability:tool:platform:tool-registry:dispatch_agents",
-        "capability:tool:platform:tool-registry:manage_task",
-        "capability:tool:platform:tool-registry:read_agent_message",
-        "capability:tool:platform:tool-registry:read_task_message",
-        "capability:tool:platform:tool-registry:skill"
+        "capability:tool:platform:tool-registry:glob",
+        "capability:tool:platform:tool-registry:list",
+        "capability:tool:platform:tool-registry:read",
+        "capability:tool:platform:tool-registry:search_code",
+        "capability:tool:platform:tool-registry:team_collab",
+        "capability:tool:platform:tool-registry:todo"
       ],
       "base_role": "orchestrator",
       "prompt": "agents/orchestrator/system.md"
@@ -36,18 +38,24 @@
         "capability_refs": [
           "capability:skill:package:dynamic:dynamic%2Fshared%2Fmethod",
           "capability:tool:platform:tool-registry:capability_search",
+          "capability:tool:platform:tool-registry:code_intel",
           "capability:tool:platform:tool-registry:external_code_search",
           "capability:tool:platform:tool-registry:glob",
+          "capability:tool:platform:tool-registry:list",
+          "capability:tool:platform:tool-registry:memory",
           "capability:tool:platform:tool-registry:read",
           "capability:tool:platform:tool-registry:request_orchestrator_decision",
           "capability:tool:platform:tool-registry:search_code",
           "capability:tool:platform:tool-registry:send_mailbox_message",
           "capability:tool:platform:tool-registry:skill",
+          "capability:tool:platform:tool-registry:team_collab",
+          "capability:tool:platform:tool-registry:todo",
+          "capability:tool:platform:tool-registry:vision_inspect",
           "capability:tool:platform:tool-registry:webfetch",
           "capability:tool:platform:tool-registry:websearch"
         ],
         "label": "Dynamic Generalist",
-        "description": "Runs one generated, bounded planning, investigation, analysis, review, verification, or synthesis responsibility in an independent Session.",
+        "description": "Runs one generated, bounded read-only planning, investigation, code analysis, visual inspection, or synthesis responsibility in an independent Session.",
         "base_role": "delegated-worker",
         "prompt": "agents/dynamic-generalist/system.md"
       },
@@ -58,12 +66,51 @@
           "capability:tool:platform:tool-registry:browser_act",
           "capability:tool:platform:tool-registry:browser_eval",
           "capability:tool:platform:tool-registry:browser_observe",
-          "capability:tool:platform:tool-registry:browser_session"
+          "capability:tool:platform:tool-registry:browser_session",
+          "capability:tool:platform:tool-registry:team_collab",
+          "capability:tool:platform:tool-registry:vision_inspect",
+          "capability:tool:platform:tool-registry:work_artifact_author",
+          "capability:tool:platform:tool-registry:work_artifact_deliver",
+          "capability:tool:platform:tool-registry:work_artifact_inspect",
+          "capability:tool:platform:tool-registry:work_artifact_validate"
         ],
         "label": "Dynamic Builder",
-        "description": "Runs one generated, bounded implementation or concrete-delivery responsibility with the Build runtime's repository and verification contract.",
+        "description": "Runs one generated, bounded implementation, repository mutation, or concrete-delivery responsibility with the Build runtime's worktree and artifact contract.",
         "base_role": "build",
         "prompt": "agents/dynamic-builder/system.md"
+      },
+      "dynamic-verifier": {
+        "capability_refs": [
+          "capability:skill:package:dynamic:dynamic%2Fshared%2Fmethod",
+          "capability:tool:platform:tool-registry:bash",
+          "capability:tool:platform:tool-registry:browser_act",
+          "capability:tool:platform:tool-registry:browser_eval",
+          "capability:tool:platform:tool-registry:browser_observe",
+          "capability:tool:platform:tool-registry:browser_preview",
+          "capability:tool:platform:tool-registry:browser_session",
+          "capability:tool:platform:tool-registry:capability_search",
+          "capability:tool:platform:tool-registry:code_intel",
+          "capability:tool:platform:tool-registry:external_code_search",
+          "capability:tool:platform:tool-registry:glob",
+          "capability:tool:platform:tool-registry:list",
+          "capability:tool:platform:tool-registry:memory",
+          "capability:tool:platform:tool-registry:process",
+          "capability:tool:platform:tool-registry:read",
+          "capability:tool:platform:tool-registry:request_orchestrator_decision",
+          "capability:tool:platform:tool-registry:run_script",
+          "capability:tool:platform:tool-registry:search_code",
+          "capability:tool:platform:tool-registry:send_mailbox_message",
+          "capability:tool:platform:tool-registry:skill",
+          "capability:tool:platform:tool-registry:team_collab",
+          "capability:tool:platform:tool-registry:todo",
+          "capability:tool:platform:tool-registry:vision_inspect",
+          "capability:tool:platform:tool-registry:webfetch",
+          "capability:tool:platform:tool-registry:websearch"
+        ],
+        "label": "Dynamic Verifier",
+        "description": "Runs one generated, independent executable verification, test, benchmark, computation, browser, or visual-acceptance responsibility without repository edit tools.",
+        "base_role": "delegated-worker",
+        "prompt": "agents/dynamic-verifier/system.md"
       }
     }
   }

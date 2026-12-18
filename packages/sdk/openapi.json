@@ -3868,6 +3868,12 @@
             "$ref": "#/components/schemas/Event.task.stop.settled"
           },
           {
+            "$ref": "#/components/schemas/Event.task.team.board.event"
+          },
+          {
+            "$ref": "#/components/schemas/Event.task.team.message"
+          },
+          {
             "$ref": "#/components/schemas/Event.task.updated"
           },
           {
@@ -7501,6 +7507,829 @@
           },
           "type": {
             "const": "task.stop.settled",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ],
+        "type": "object"
+      },
+      "Event.task.team.board.event": {
+        "properties": {
+          "properties": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "actorAgentID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "actorMemberName": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "items": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "assigneeMemberName": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "dependsOn": {
+                          "default": [],
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "itemID": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "ownedPaths": {
+                          "default": [],
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "priority": {
+                          "default": "normal",
+                          "enum": [
+                            "critical",
+                            "high",
+                            "normal",
+                            "low"
+                          ],
+                          "type": "string"
+                        },
+                        "title": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "itemID",
+                        "title"
+                      ],
+                      "type": "object"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "op": {
+                    "const": "create_items",
+                    "type": "string"
+                  },
+                  "sessionID": {
+                    "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                    "type": "string"
+                  },
+                  "summary": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "taskID": {
+                    "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "actorAgentID",
+                  "actorMemberName",
+                  "summary",
+                  "items",
+                  "taskID",
+                  "sessionID"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "actorAgentID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "actorMemberName": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "itemID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "op": {
+                    "const": "claim_item",
+                    "type": "string"
+                  },
+                  "ownerAgentID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "ownerMemberName": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "ownerSessionID": {
+                    "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                    "type": "string"
+                  },
+                  "sessionID": {
+                    "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                    "type": "string"
+                  },
+                  "summary": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "taskID": {
+                    "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "actorAgentID",
+                  "actorMemberName",
+                  "summary",
+                  "itemID",
+                  "ownerSessionID",
+                  "ownerAgentID",
+                  "ownerMemberName",
+                  "taskID",
+                  "sessionID"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "actorAgentID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "actorMemberName": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "evidenceLocators": {
+                    "default": [],
+                    "items": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "artifact_id": {
+                              "maxLength": 512,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "catalog_revision": {
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            },
+                            "expected_sha256": {
+                              "pattern": "^[a-f0-9]{64}$",
+                              "type": "string"
+                            },
+                            "source": {
+                              "const": "engine_artifact",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "artifact_id",
+                            "catalog_revision",
+                            "expected_sha256"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "snapshot": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "manifest_sha256": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "project_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "schema_version": {
+                                  "const": 2,
+                                  "type": "number"
+                                },
+                                "snapshot_id": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "task_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "schema_version",
+                                "project_id",
+                                "task_id",
+                                "snapshot_id",
+                                "manifest_sha256"
+                              ],
+                              "type": "object"
+                            },
+                            "source": {
+                              "const": "task_artifact_snapshot",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "snapshot"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "ref": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "bytes": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "media_type": {
+                                  "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*\\/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "snapshot": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "manifest_sha256": {
+                                      "pattern": "^[a-f0-9]{64}$",
+                                      "type": "string"
+                                    },
+                                    "project_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "schema_version": {
+                                      "const": 2,
+                                      "type": "number"
+                                    },
+                                    "snapshot_id": {
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                      "type": "string"
+                                    },
+                                    "task_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "schema_version",
+                                    "project_id",
+                                    "task_id",
+                                    "snapshot_id",
+                                    "manifest_sha256"
+                                  ],
+                                  "type": "object"
+                                },
+                                "tree": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "snapshot",
+                                "tree",
+                                "path",
+                                "media_type",
+                                "bytes",
+                                "sha256"
+                              ],
+                              "type": "object"
+                            },
+                            "source": {
+                              "const": "task_artifact_resource",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "ref"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "session_id": {
+                              "maxLength": 512,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "source": {
+                              "const": "session",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "session_id"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "message_id": {
+                              "description": "Exact Message ID stored in the paired session_id.",
+                              "maxLength": 512,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "session_id": {
+                              "description": "Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.",
+                              "maxLength": 512,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "source": {
+                              "const": "session_message",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "session_id",
+                            "message_id"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "goal_id": {
+                              "maxLength": 512,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "source": {
+                              "const": "goal_revision",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "goal_id"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "request_id": {
+                              "maxLength": 512,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "source": {
+                              "const": "coordination_request",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "request_id"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "type": "array"
+                  },
+                  "itemID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "note": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "op": {
+                    "const": "update_item",
+                    "type": "string"
+                  },
+                  "sessionID": {
+                    "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "open",
+                      "in_progress",
+                      "blocked",
+                      "completed",
+                      "cancelled"
+                    ],
+                    "type": "string"
+                  },
+                  "summary": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "taskID": {
+                    "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "actorAgentID",
+                  "actorMemberName",
+                  "summary",
+                  "itemID",
+                  "status",
+                  "taskID",
+                  "sessionID"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "type": {
+            "const": "task.team.board.event",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ],
+        "type": "object"
+      },
+      "Event.task.team.message": {
+        "properties": {
+          "properties": {
+            "additionalProperties": false,
+            "properties": {
+              "body": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "evidenceLocators": {
+                "default": [],
+                "items": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "artifact_id": {
+                          "maxLength": 512,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "catalog_revision": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "expected_sha256": {
+                          "pattern": "^[a-f0-9]{64}$",
+                          "type": "string"
+                        },
+                        "source": {
+                          "const": "engine_artifact",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "artifact_id",
+                        "catalog_revision",
+                        "expected_sha256"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "snapshot": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "manifest_sha256": {
+                              "pattern": "^[a-f0-9]{64}$",
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "schema_version": {
+                              "const": 2,
+                              "type": "number"
+                            },
+                            "snapshot_id": {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                              "type": "string"
+                            },
+                            "task_id": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "schema_version",
+                            "project_id",
+                            "task_id",
+                            "snapshot_id",
+                            "manifest_sha256"
+                          ],
+                          "type": "object"
+                        },
+                        "source": {
+                          "const": "task_artifact_snapshot",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "snapshot"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "ref": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "bytes": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "media_type": {
+                              "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*\\/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                              "type": "string"
+                            },
+                            "path": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "pattern": "^[a-f0-9]{64}$",
+                              "type": "string"
+                            },
+                            "snapshot": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "manifest_sha256": {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                "project_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "schema_version": {
+                                  "const": 2,
+                                  "type": "number"
+                                },
+                                "snapshot_id": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "task_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "schema_version",
+                                "project_id",
+                                "task_id",
+                                "snapshot_id",
+                                "manifest_sha256"
+                              ],
+                              "type": "object"
+                            },
+                            "tree": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "snapshot",
+                            "tree",
+                            "path",
+                            "media_type",
+                            "bytes",
+                            "sha256"
+                          ],
+                          "type": "object"
+                        },
+                        "source": {
+                          "const": "task_artifact_resource",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "ref"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "session_id": {
+                          "maxLength": 512,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "source": {
+                          "const": "session",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "session_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "message_id": {
+                          "description": "Exact Message ID stored in the paired session_id.",
+                          "maxLength": 512,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "session_id": {
+                          "description": "Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.",
+                          "maxLength": 512,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "source": {
+                          "const": "session_message",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "session_id",
+                        "message_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "goal_id": {
+                          "maxLength": 512,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "source": {
+                          "const": "goal_revision",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "goal_id"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "request_id": {
+                          "maxLength": 512,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "source": {
+                          "const": "coordination_request",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "request_id"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "finding",
+                  "contract",
+                  "question",
+                  "handoff",
+                  "warning",
+                  "reply"
+                ],
+                "type": "string"
+              },
+              "recipientMemberName": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "recipientSessionID": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              },
+              "recipientType": {
+                "enum": [
+                  "all",
+                  "orchestrator",
+                  "member"
+                ],
+                "type": "string"
+              },
+              "replyToMessageID": {
+                "format": "starts_with",
+                "pattern": "^pev.*",
+                "type": "string"
+              },
+              "senderAgentID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "senderMemberName": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sessionID": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              },
+              "subject": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "summary": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "taskID": {
+                "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "taskID",
+              "sessionID",
+              "senderAgentID",
+              "senderMemberName",
+              "recipientType",
+              "kind",
+              "subject",
+              "body",
+              "summary"
+            ],
+            "type": "object"
+          },
+          "type": {
+            "const": "task.team.message",
             "type": "string"
           }
         },
@@ -20239,6 +21068,25 @@
                         "lastObservedAt": {
                           "type": "number"
                         },
+                        "memberBoundary": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "memberName": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "memberOwnedPaths": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "memberResponsibility": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "messageIDs": {
                           "items": {
                             "type": "string"
@@ -20669,6 +21517,25 @@
                         },
                         "lastObservedAt": {
                           "type": "number"
+                        },
+                        "memberBoundary": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "memberName": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "memberOwnedPaths": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "memberResponsibility": {
+                          "minLength": 1,
+                          "type": "string"
                         },
                         "messageIDs": {
                           "items": {
@@ -21511,6 +22378,25 @@
                         "lastObservedAt": {
                           "type": "number"
                         },
+                        "memberBoundary": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "memberName": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "memberOwnedPaths": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "memberResponsibility": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "messageIDs": {
                           "items": {
                             "type": "string"
@@ -21941,6 +22827,25 @@
                         },
                         "lastObservedAt": {
                           "type": "number"
+                        },
+                        "memberBoundary": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "memberName": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "memberOwnedPaths": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "memberResponsibility": {
+                          "minLength": 1,
+                          "type": "string"
                         },
                         "messageIDs": {
                           "items": {
@@ -111633,6 +112538,25 @@
                                   "lastObservedAt": {
                                     "type": "number"
                                   },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "messageIDs": {
                                     "items": {
                                       "type": "string"
@@ -112063,6 +112987,25 @@
                                   },
                                   "lastObservedAt": {
                                     "type": "number"
+                                  },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
                                   },
                                   "messageIDs": {
                                     "items": {
@@ -114112,6 +115055,25 @@
                                   "lastObservedAt": {
                                     "type": "number"
                                   },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "messageIDs": {
                                     "items": {
                                       "type": "string"
@@ -114542,6 +115504,25 @@
                                   },
                                   "lastObservedAt": {
                                     "type": "number"
+                                  },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
                                   },
                                   "messageIDs": {
                                     "items": {
@@ -115327,6 +116308,25 @@
                                   "lastObservedAt": {
                                     "type": "number"
                                   },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "messageIDs": {
                                     "items": {
                                       "type": "string"
@@ -115757,6 +116757,25 @@
                                   },
                                   "lastObservedAt": {
                                     "type": "number"
+                                  },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
                                   },
                                   "messageIDs": {
                                     "items": {
@@ -130215,6 +131234,1202 @@
                         "time"
                       ],
                       "type": "object"
+                    },
+                    "team": {
+                      "properties": {
+                        "board": {
+                          "properties": {
+                            "blockedItemIDs": {
+                              "items": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "counts": {
+                              "properties": {
+                                "blocked": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "cancelled": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "completed": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "in_progress": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "open": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "ready": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "total": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "total",
+                                "open",
+                                "ready",
+                                "in_progress",
+                                "blocked",
+                                "completed",
+                                "cancelled"
+                              ],
+                              "type": "object"
+                            },
+                            "fileOwnershipMap": {
+                              "additionalProperties": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "items": {
+                              "items": {
+                                "properties": {
+                                  "assigneeMemberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "createdAt": {
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991,
+                                    "type": "integer"
+                                  },
+                                  "createdByMemberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "dependsOn": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "evidenceLocators": {
+                                    "items": {
+                                      "oneOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "artifact_id": {
+                                              "maxLength": 512,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "catalog_revision": {
+                                              "exclusiveMinimum": 0,
+                                              "maximum": 9007199254740991,
+                                              "type": "integer"
+                                            },
+                                            "expected_sha256": {
+                                              "pattern": "^[a-f0-9]{64}$",
+                                              "type": "string"
+                                            },
+                                            "source": {
+                                              "const": "engine_artifact",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "artifact_id",
+                                            "catalog_revision",
+                                            "expected_sha256"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "snapshot": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "manifest_sha256": {
+                                                  "pattern": "^[a-f0-9]{64}$",
+                                                  "type": "string"
+                                                },
+                                                "project_id": {
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "schema_version": {
+                                                  "const": 2,
+                                                  "type": "number"
+                                                },
+                                                "snapshot_id": {
+                                                  "format": "uuid",
+                                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                                  "type": "string"
+                                                },
+                                                "task_id": {
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "schema_version",
+                                                "project_id",
+                                                "task_id",
+                                                "snapshot_id",
+                                                "manifest_sha256"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "source": {
+                                              "const": "task_artifact_snapshot",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "snapshot"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "ref": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "bytes": {
+                                                  "maximum": 9007199254740991,
+                                                  "minimum": 0,
+                                                  "type": "integer"
+                                                },
+                                                "media_type": {
+                                                  "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*\\/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                                                  "type": "string"
+                                                },
+                                                "path": {
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "sha256": {
+                                                  "pattern": "^[a-f0-9]{64}$",
+                                                  "type": "string"
+                                                },
+                                                "snapshot": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "manifest_sha256": {
+                                                      "pattern": "^[a-f0-9]{64}$",
+                                                      "type": "string"
+                                                    },
+                                                    "project_id": {
+                                                      "minLength": 1,
+                                                      "type": "string"
+                                                    },
+                                                    "schema_version": {
+                                                      "const": 2,
+                                                      "type": "number"
+                                                    },
+                                                    "snapshot_id": {
+                                                      "format": "uuid",
+                                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                                      "type": "string"
+                                                    },
+                                                    "task_id": {
+                                                      "minLength": 1,
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "schema_version",
+                                                    "project_id",
+                                                    "task_id",
+                                                    "snapshot_id",
+                                                    "manifest_sha256"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                "tree": {
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "snapshot",
+                                                "tree",
+                                                "path",
+                                                "media_type",
+                                                "bytes",
+                                                "sha256"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "source": {
+                                              "const": "task_artifact_resource",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "ref"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "session_id": {
+                                              "maxLength": 512,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "source": {
+                                              "const": "session",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "session_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "message_id": {
+                                              "description": "Exact Message ID stored in the paired session_id.",
+                                              "maxLength": 512,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "session_id": {
+                                              "description": "Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.",
+                                              "maxLength": 512,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "source": {
+                                              "const": "session_message",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "session_id",
+                                            "message_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "goal_id": {
+                                              "maxLength": 512,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "source": {
+                                              "const": "goal_revision",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "goal_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "request_id": {
+                                              "maxLength": 512,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "source": {
+                                              "const": "coordination_request",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "request_id"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      ]
+                                    },
+                                    "type": "array"
+                                  },
+                                  "itemID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "notes": {
+                                    "items": {
+                                      "properties": {
+                                        "actorAgentID": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "actorMemberName": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "at": {
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991,
+                                          "type": "integer"
+                                        },
+                                        "eventID": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "evidenceLocators": {
+                                          "items": {
+                                            "oneOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "artifact_id": {
+                                                    "maxLength": 512,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  },
+                                                  "catalog_revision": {
+                                                    "exclusiveMinimum": 0,
+                                                    "maximum": 9007199254740991,
+                                                    "type": "integer"
+                                                  },
+                                                  "expected_sha256": {
+                                                    "pattern": "^[a-f0-9]{64}$",
+                                                    "type": "string"
+                                                  },
+                                                  "source": {
+                                                    "const": "engine_artifact",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "source",
+                                                  "artifact_id",
+                                                  "catalog_revision",
+                                                  "expected_sha256"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "snapshot": {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "manifest_sha256": {
+                                                        "pattern": "^[a-f0-9]{64}$",
+                                                        "type": "string"
+                                                      },
+                                                      "project_id": {
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      },
+                                                      "schema_version": {
+                                                        "const": 2,
+                                                        "type": "number"
+                                                      },
+                                                      "snapshot_id": {
+                                                        "format": "uuid",
+                                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                                        "type": "string"
+                                                      },
+                                                      "task_id": {
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "schema_version",
+                                                      "project_id",
+                                                      "task_id",
+                                                      "snapshot_id",
+                                                      "manifest_sha256"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  "source": {
+                                                    "const": "task_artifact_snapshot",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "source",
+                                                  "snapshot"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "ref": {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "bytes": {
+                                                        "maximum": 9007199254740991,
+                                                        "minimum": 0,
+                                                        "type": "integer"
+                                                      },
+                                                      "media_type": {
+                                                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*\\/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                                                        "type": "string"
+                                                      },
+                                                      "path": {
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      },
+                                                      "sha256": {
+                                                        "pattern": "^[a-f0-9]{64}$",
+                                                        "type": "string"
+                                                      },
+                                                      "snapshot": {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                          "manifest_sha256": {
+                                                            "pattern": "^[a-f0-9]{64}$",
+                                                            "type": "string"
+                                                          },
+                                                          "project_id": {
+                                                            "minLength": 1,
+                                                            "type": "string"
+                                                          },
+                                                          "schema_version": {
+                                                            "const": 2,
+                                                            "type": "number"
+                                                          },
+                                                          "snapshot_id": {
+                                                            "format": "uuid",
+                                                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                                            "type": "string"
+                                                          },
+                                                          "task_id": {
+                                                            "minLength": 1,
+                                                            "type": "string"
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "schema_version",
+                                                          "project_id",
+                                                          "task_id",
+                                                          "snapshot_id",
+                                                          "manifest_sha256"
+                                                        ],
+                                                        "type": "object"
+                                                      },
+                                                      "tree": {
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "snapshot",
+                                                      "tree",
+                                                      "path",
+                                                      "media_type",
+                                                      "bytes",
+                                                      "sha256"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  "source": {
+                                                    "const": "task_artifact_resource",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "source",
+                                                  "ref"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "session_id": {
+                                                    "maxLength": 512,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  },
+                                                  "source": {
+                                                    "const": "session",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "source",
+                                                  "session_id"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "message_id": {
+                                                    "description": "Exact Message ID stored in the paired session_id.",
+                                                    "maxLength": 512,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  },
+                                                  "session_id": {
+                                                    "description": "Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.",
+                                                    "maxLength": 512,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  },
+                                                  "source": {
+                                                    "const": "session_message",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "source",
+                                                  "session_id",
+                                                  "message_id"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "goal_id": {
+                                                    "maxLength": 512,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  },
+                                                  "source": {
+                                                    "const": "goal_revision",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "source",
+                                                  "goal_id"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "request_id": {
+                                                    "maxLength": 512,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  },
+                                                  "source": {
+                                                    "const": "coordination_request",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "source",
+                                                  "request_id"
+                                                ],
+                                                "type": "object"
+                                              }
+                                            ]
+                                          },
+                                          "type": "array"
+                                        },
+                                        "note": {
+                                          "type": "string"
+                                        },
+                                        "status": {
+                                          "enum": [
+                                            "open",
+                                            "in_progress",
+                                            "blocked",
+                                            "completed",
+                                            "cancelled"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "eventID",
+                                        "at",
+                                        "actorMemberName",
+                                        "actorAgentID",
+                                        "status",
+                                        "evidenceLocators"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "ownedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "ownerAgentID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "ownerMemberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "ownerSessionID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "priority": {
+                                    "enum": [
+                                      "critical",
+                                      "high",
+                                      "normal",
+                                      "low"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "ready": {
+                                    "type": "boolean"
+                                  },
+                                  "status": {
+                                    "enum": [
+                                      "open",
+                                      "in_progress",
+                                      "blocked",
+                                      "completed",
+                                      "cancelled"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "unmetDependsOn": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "updatedAt": {
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "itemID",
+                                  "title",
+                                  "priority",
+                                  "status",
+                                  "dependsOn",
+                                  "unmetDependsOn",
+                                  "ready",
+                                  "ownedPaths",
+                                  "createdByMemberName",
+                                  "evidenceLocators",
+                                  "notes",
+                                  "createdAt",
+                                  "updatedAt"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "readyItemIDs": {
+                              "items": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "items",
+                            "counts",
+                            "readyItemIDs",
+                            "blockedItemIDs",
+                            "fileOwnershipMap"
+                          ],
+                          "type": "object"
+                        },
+                        "members": {
+                          "items": {
+                            "properties": {
+                              "boundary": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "dependsOn": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "dispatchArtifactID": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "dispatchID": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "expectedResult": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "finalMessageID": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "joinMode": {
+                                "enum": [
+                                  "all",
+                                  "any"
+                                ],
+                                "type": "string"
+                              },
+                              "maxSteps": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              "memberName": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "model": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "ownedPaths": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "responsibility": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sessionID": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "status": {
+                                "enum": [
+                                  "running",
+                                  "completed",
+                                  "blocked",
+                                  "partial",
+                                  "failed"
+                                ],
+                                "type": "string"
+                              },
+                              "targetAgentID": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "updatedAt": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "memberName",
+                              "targetAgentID",
+                              "sessionID",
+                              "dispatchID",
+                              "dispatchArtifactID",
+                              "responsibility",
+                              "boundary",
+                              "expectedResult",
+                              "dependsOn",
+                              "ownedPaths",
+                              "joinMode",
+                              "status",
+                              "updatedAt"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "messages": {
+                          "items": {
+                            "properties": {
+                              "body": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              "evidenceLocators": {
+                                "items": {
+                                  "oneOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "artifact_id": {
+                                          "maxLength": 512,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "catalog_revision": {
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991,
+                                          "type": "integer"
+                                        },
+                                        "expected_sha256": {
+                                          "pattern": "^[a-f0-9]{64}$",
+                                          "type": "string"
+                                        },
+                                        "source": {
+                                          "const": "engine_artifact",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "artifact_id",
+                                        "catalog_revision",
+                                        "expected_sha256"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "snapshot": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "manifest_sha256": {
+                                              "pattern": "^[a-f0-9]{64}$",
+                                              "type": "string"
+                                            },
+                                            "project_id": {
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "schema_version": {
+                                              "const": 2,
+                                              "type": "number"
+                                            },
+                                            "snapshot_id": {
+                                              "format": "uuid",
+                                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                              "type": "string"
+                                            },
+                                            "task_id": {
+                                              "minLength": 1,
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "schema_version",
+                                            "project_id",
+                                            "task_id",
+                                            "snapshot_id",
+                                            "manifest_sha256"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "source": {
+                                          "const": "task_artifact_snapshot",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "snapshot"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "ref": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "bytes": {
+                                              "maximum": 9007199254740991,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "media_type": {
+                                              "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*\\/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                                              "type": "string"
+                                            },
+                                            "path": {
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "sha256": {
+                                              "pattern": "^[a-f0-9]{64}$",
+                                              "type": "string"
+                                            },
+                                            "snapshot": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "manifest_sha256": {
+                                                  "pattern": "^[a-f0-9]{64}$",
+                                                  "type": "string"
+                                                },
+                                                "project_id": {
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "schema_version": {
+                                                  "const": 2,
+                                                  "type": "number"
+                                                },
+                                                "snapshot_id": {
+                                                  "format": "uuid",
+                                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                                  "type": "string"
+                                                },
+                                                "task_id": {
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "schema_version",
+                                                "project_id",
+                                                "task_id",
+                                                "snapshot_id",
+                                                "manifest_sha256"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "tree": {
+                                              "minLength": 1,
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "snapshot",
+                                            "tree",
+                                            "path",
+                                            "media_type",
+                                            "bytes",
+                                            "sha256"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "source": {
+                                          "const": "task_artifact_resource",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "ref"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "session_id": {
+                                          "maxLength": 512,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "source": {
+                                          "const": "session",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "session_id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "message_id": {
+                                          "description": "Exact Message ID stored in the paired session_id.",
+                                          "maxLength": 512,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "session_id": {
+                                          "description": "Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.",
+                                          "maxLength": 512,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "source": {
+                                          "const": "session_message",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "session_id",
+                                        "message_id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "goal_id": {
+                                          "maxLength": 512,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "source": {
+                                          "const": "goal_revision",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "goal_id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "request_id": {
+                                          "maxLength": 512,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "source": {
+                                          "const": "coordination_request",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "request_id"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  ]
+                                },
+                                "type": "array"
+                              },
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "finding",
+                                  "contract",
+                                  "question",
+                                  "handoff",
+                                  "warning",
+                                  "reply"
+                                ],
+                                "type": "string"
+                              },
+                              "recipientMemberName": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "recipientSessionID": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "recipientType": {
+                                "enum": [
+                                  "all",
+                                  "orchestrator",
+                                  "member"
+                                ],
+                                "type": "string"
+                              },
+                              "replyToMessageID": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "senderAgentID": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "senderMemberName": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sessionID": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "subject": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "taskID": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "taskID",
+                              "sessionID",
+                              "senderAgentID",
+                              "senderMemberName",
+                              "recipientType",
+                              "kind",
+                              "subject",
+                              "body",
+                              "evidenceLocators",
+                              "createdAt"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "members",
+                        "board",
+                        "messages"
+                      ],
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -134255,6 +136470,25 @@
                                   "lastObservedAt": {
                                     "type": "number"
                                   },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "messageIDs": {
                                     "items": {
                                       "type": "string"
@@ -134685,6 +136919,25 @@
                                   },
                                   "lastObservedAt": {
                                     "type": "number"
+                                  },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
                                   },
                                   "messageIDs": {
                                     "items": {
@@ -136767,6 +139020,1202 @@
                             "time"
                           ],
                           "type": "object"
+                        },
+                        "team": {
+                          "properties": {
+                            "board": {
+                              "properties": {
+                                "blockedItemIDs": {
+                                  "items": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "counts": {
+                                  "properties": {
+                                    "blocked": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "cancelled": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "completed": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "in_progress": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "open": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "ready": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "total": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "total",
+                                    "open",
+                                    "ready",
+                                    "in_progress",
+                                    "blocked",
+                                    "completed",
+                                    "cancelled"
+                                  ],
+                                  "type": "object"
+                                },
+                                "fileOwnershipMap": {
+                                  "additionalProperties": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "type": "object"
+                                },
+                                "items": {
+                                  "items": {
+                                    "properties": {
+                                      "assigneeMemberName": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "createdAt": {
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991,
+                                        "type": "integer"
+                                      },
+                                      "createdByMemberName": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "dependsOn": {
+                                        "items": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "description": {
+                                        "type": "string"
+                                      },
+                                      "evidenceLocators": {
+                                        "items": {
+                                          "oneOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "artifact_id": {
+                                                  "maxLength": 512,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "catalog_revision": {
+                                                  "exclusiveMinimum": 0,
+                                                  "maximum": 9007199254740991,
+                                                  "type": "integer"
+                                                },
+                                                "expected_sha256": {
+                                                  "pattern": "^[a-f0-9]{64}$",
+                                                  "type": "string"
+                                                },
+                                                "source": {
+                                                  "const": "engine_artifact",
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "source",
+                                                "artifact_id",
+                                                "catalog_revision",
+                                                "expected_sha256"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "snapshot": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "manifest_sha256": {
+                                                      "pattern": "^[a-f0-9]{64}$",
+                                                      "type": "string"
+                                                    },
+                                                    "project_id": {
+                                                      "minLength": 1,
+                                                      "type": "string"
+                                                    },
+                                                    "schema_version": {
+                                                      "const": 2,
+                                                      "type": "number"
+                                                    },
+                                                    "snapshot_id": {
+                                                      "format": "uuid",
+                                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                                      "type": "string"
+                                                    },
+                                                    "task_id": {
+                                                      "minLength": 1,
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "schema_version",
+                                                    "project_id",
+                                                    "task_id",
+                                                    "snapshot_id",
+                                                    "manifest_sha256"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                "source": {
+                                                  "const": "task_artifact_snapshot",
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "source",
+                                                "snapshot"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "ref": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "bytes": {
+                                                      "maximum": 9007199254740991,
+                                                      "minimum": 0,
+                                                      "type": "integer"
+                                                    },
+                                                    "media_type": {
+                                                      "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*\\/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                                                      "type": "string"
+                                                    },
+                                                    "path": {
+                                                      "minLength": 1,
+                                                      "type": "string"
+                                                    },
+                                                    "sha256": {
+                                                      "pattern": "^[a-f0-9]{64}$",
+                                                      "type": "string"
+                                                    },
+                                                    "snapshot": {
+                                                      "additionalProperties": false,
+                                                      "properties": {
+                                                        "manifest_sha256": {
+                                                          "pattern": "^[a-f0-9]{64}$",
+                                                          "type": "string"
+                                                        },
+                                                        "project_id": {
+                                                          "minLength": 1,
+                                                          "type": "string"
+                                                        },
+                                                        "schema_version": {
+                                                          "const": 2,
+                                                          "type": "number"
+                                                        },
+                                                        "snapshot_id": {
+                                                          "format": "uuid",
+                                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                                          "type": "string"
+                                                        },
+                                                        "task_id": {
+                                                          "minLength": 1,
+                                                          "type": "string"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "schema_version",
+                                                        "project_id",
+                                                        "task_id",
+                                                        "snapshot_id",
+                                                        "manifest_sha256"
+                                                      ],
+                                                      "type": "object"
+                                                    },
+                                                    "tree": {
+                                                      "minLength": 1,
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "snapshot",
+                                                    "tree",
+                                                    "path",
+                                                    "media_type",
+                                                    "bytes",
+                                                    "sha256"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                "source": {
+                                                  "const": "task_artifact_resource",
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "source",
+                                                "ref"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "session_id": {
+                                                  "maxLength": 512,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "source": {
+                                                  "const": "session",
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "source",
+                                                "session_id"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "message_id": {
+                                                  "description": "Exact Message ID stored in the paired session_id.",
+                                                  "maxLength": 512,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "session_id": {
+                                                  "description": "Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.",
+                                                  "maxLength": 512,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "source": {
+                                                  "const": "session_message",
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "source",
+                                                "session_id",
+                                                "message_id"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "goal_id": {
+                                                  "maxLength": 512,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "source": {
+                                                  "const": "goal_revision",
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "source",
+                                                "goal_id"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "request_id": {
+                                                  "maxLength": 512,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "source": {
+                                                  "const": "coordination_request",
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "source",
+                                                "request_id"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          ]
+                                        },
+                                        "type": "array"
+                                      },
+                                      "itemID": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "notes": {
+                                        "items": {
+                                          "properties": {
+                                            "actorAgentID": {
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "actorMemberName": {
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "at": {
+                                              "exclusiveMinimum": 0,
+                                              "maximum": 9007199254740991,
+                                              "type": "integer"
+                                            },
+                                            "eventID": {
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "evidenceLocators": {
+                                              "items": {
+                                                "oneOf": [
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "artifact_id": {
+                                                        "maxLength": 512,
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      },
+                                                      "catalog_revision": {
+                                                        "exclusiveMinimum": 0,
+                                                        "maximum": 9007199254740991,
+                                                        "type": "integer"
+                                                      },
+                                                      "expected_sha256": {
+                                                        "pattern": "^[a-f0-9]{64}$",
+                                                        "type": "string"
+                                                      },
+                                                      "source": {
+                                                        "const": "engine_artifact",
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "source",
+                                                      "artifact_id",
+                                                      "catalog_revision",
+                                                      "expected_sha256"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "snapshot": {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                          "manifest_sha256": {
+                                                            "pattern": "^[a-f0-9]{64}$",
+                                                            "type": "string"
+                                                          },
+                                                          "project_id": {
+                                                            "minLength": 1,
+                                                            "type": "string"
+                                                          },
+                                                          "schema_version": {
+                                                            "const": 2,
+                                                            "type": "number"
+                                                          },
+                                                          "snapshot_id": {
+                                                            "format": "uuid",
+                                                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                                            "type": "string"
+                                                          },
+                                                          "task_id": {
+                                                            "minLength": 1,
+                                                            "type": "string"
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "schema_version",
+                                                          "project_id",
+                                                          "task_id",
+                                                          "snapshot_id",
+                                                          "manifest_sha256"
+                                                        ],
+                                                        "type": "object"
+                                                      },
+                                                      "source": {
+                                                        "const": "task_artifact_snapshot",
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "source",
+                                                      "snapshot"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "ref": {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                          "bytes": {
+                                                            "maximum": 9007199254740991,
+                                                            "minimum": 0,
+                                                            "type": "integer"
+                                                          },
+                                                          "media_type": {
+                                                            "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*\\/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                                                            "type": "string"
+                                                          },
+                                                          "path": {
+                                                            "minLength": 1,
+                                                            "type": "string"
+                                                          },
+                                                          "sha256": {
+                                                            "pattern": "^[a-f0-9]{64}$",
+                                                            "type": "string"
+                                                          },
+                                                          "snapshot": {
+                                                            "additionalProperties": false,
+                                                            "properties": {
+                                                              "manifest_sha256": {
+                                                                "pattern": "^[a-f0-9]{64}$",
+                                                                "type": "string"
+                                                              },
+                                                              "project_id": {
+                                                                "minLength": 1,
+                                                                "type": "string"
+                                                              },
+                                                              "schema_version": {
+                                                                "const": 2,
+                                                                "type": "number"
+                                                              },
+                                                              "snapshot_id": {
+                                                                "format": "uuid",
+                                                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                                                "type": "string"
+                                                              },
+                                                              "task_id": {
+                                                                "minLength": 1,
+                                                                "type": "string"
+                                                              }
+                                                            },
+                                                            "required": [
+                                                              "schema_version",
+                                                              "project_id",
+                                                              "task_id",
+                                                              "snapshot_id",
+                                                              "manifest_sha256"
+                                                            ],
+                                                            "type": "object"
+                                                          },
+                                                          "tree": {
+                                                            "minLength": 1,
+                                                            "type": "string"
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "snapshot",
+                                                          "tree",
+                                                          "path",
+                                                          "media_type",
+                                                          "bytes",
+                                                          "sha256"
+                                                        ],
+                                                        "type": "object"
+                                                      },
+                                                      "source": {
+                                                        "const": "task_artifact_resource",
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "source",
+                                                      "ref"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "session_id": {
+                                                        "maxLength": 512,
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      },
+                                                      "source": {
+                                                        "const": "session",
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "source",
+                                                      "session_id"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "message_id": {
+                                                        "description": "Exact Message ID stored in the paired session_id.",
+                                                        "maxLength": 512,
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      },
+                                                      "session_id": {
+                                                        "description": "Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.",
+                                                        "maxLength": 512,
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      },
+                                                      "source": {
+                                                        "const": "session_message",
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "source",
+                                                      "session_id",
+                                                      "message_id"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "goal_id": {
+                                                        "maxLength": 512,
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      },
+                                                      "source": {
+                                                        "const": "goal_revision",
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "source",
+                                                      "goal_id"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "request_id": {
+                                                        "maxLength": 512,
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      },
+                                                      "source": {
+                                                        "const": "coordination_request",
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "source",
+                                                      "request_id"
+                                                    ],
+                                                    "type": "object"
+                                                  }
+                                                ]
+                                              },
+                                              "type": "array"
+                                            },
+                                            "note": {
+                                              "type": "string"
+                                            },
+                                            "status": {
+                                              "enum": [
+                                                "open",
+                                                "in_progress",
+                                                "blocked",
+                                                "completed",
+                                                "cancelled"
+                                              ],
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "eventID",
+                                            "at",
+                                            "actorMemberName",
+                                            "actorAgentID",
+                                            "status",
+                                            "evidenceLocators"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "ownedPaths": {
+                                        "items": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "ownerAgentID": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "ownerMemberName": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "ownerSessionID": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "priority": {
+                                        "enum": [
+                                          "critical",
+                                          "high",
+                                          "normal",
+                                          "low"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "ready": {
+                                        "type": "boolean"
+                                      },
+                                      "status": {
+                                        "enum": [
+                                          "open",
+                                          "in_progress",
+                                          "blocked",
+                                          "completed",
+                                          "cancelled"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "title": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "unmetDependsOn": {
+                                        "items": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "updatedAt": {
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991,
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "itemID",
+                                      "title",
+                                      "priority",
+                                      "status",
+                                      "dependsOn",
+                                      "unmetDependsOn",
+                                      "ready",
+                                      "ownedPaths",
+                                      "createdByMemberName",
+                                      "evidenceLocators",
+                                      "notes",
+                                      "createdAt",
+                                      "updatedAt"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "readyItemIDs": {
+                                  "items": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "items",
+                                "counts",
+                                "readyItemIDs",
+                                "blockedItemIDs",
+                                "fileOwnershipMap"
+                              ],
+                              "type": "object"
+                            },
+                            "members": {
+                              "items": {
+                                "properties": {
+                                  "boundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "dependsOn": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "dispatchArtifactID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "dispatchID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "expectedResult": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "finalMessageID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "joinMode": {
+                                    "enum": [
+                                      "all",
+                                      "any"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "maxSteps": {
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991,
+                                    "type": "integer"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "ownedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "responsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sessionID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "status": {
+                                    "enum": [
+                                      "running",
+                                      "completed",
+                                      "blocked",
+                                      "partial",
+                                      "failed"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "targetAgentID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "updatedAt": {
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "memberName",
+                                  "targetAgentID",
+                                  "sessionID",
+                                  "dispatchID",
+                                  "dispatchArtifactID",
+                                  "responsibility",
+                                  "boundary",
+                                  "expectedResult",
+                                  "dependsOn",
+                                  "ownedPaths",
+                                  "joinMode",
+                                  "status",
+                                  "updatedAt"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "messages": {
+                              "items": {
+                                "properties": {
+                                  "body": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "createdAt": {
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991,
+                                    "type": "integer"
+                                  },
+                                  "evidenceLocators": {
+                                    "items": {
+                                      "oneOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "artifact_id": {
+                                              "maxLength": 512,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "catalog_revision": {
+                                              "exclusiveMinimum": 0,
+                                              "maximum": 9007199254740991,
+                                              "type": "integer"
+                                            },
+                                            "expected_sha256": {
+                                              "pattern": "^[a-f0-9]{64}$",
+                                              "type": "string"
+                                            },
+                                            "source": {
+                                              "const": "engine_artifact",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "artifact_id",
+                                            "catalog_revision",
+                                            "expected_sha256"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "snapshot": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "manifest_sha256": {
+                                                  "pattern": "^[a-f0-9]{64}$",
+                                                  "type": "string"
+                                                },
+                                                "project_id": {
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "schema_version": {
+                                                  "const": 2,
+                                                  "type": "number"
+                                                },
+                                                "snapshot_id": {
+                                                  "format": "uuid",
+                                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                                  "type": "string"
+                                                },
+                                                "task_id": {
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "schema_version",
+                                                "project_id",
+                                                "task_id",
+                                                "snapshot_id",
+                                                "manifest_sha256"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "source": {
+                                              "const": "task_artifact_snapshot",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "snapshot"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "ref": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "bytes": {
+                                                  "maximum": 9007199254740991,
+                                                  "minimum": 0,
+                                                  "type": "integer"
+                                                },
+                                                "media_type": {
+                                                  "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*\\/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                                                  "type": "string"
+                                                },
+                                                "path": {
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "sha256": {
+                                                  "pattern": "^[a-f0-9]{64}$",
+                                                  "type": "string"
+                                                },
+                                                "snapshot": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "manifest_sha256": {
+                                                      "pattern": "^[a-f0-9]{64}$",
+                                                      "type": "string"
+                                                    },
+                                                    "project_id": {
+                                                      "minLength": 1,
+                                                      "type": "string"
+                                                    },
+                                                    "schema_version": {
+                                                      "const": 2,
+                                                      "type": "number"
+                                                    },
+                                                    "snapshot_id": {
+                                                      "format": "uuid",
+                                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                                      "type": "string"
+                                                    },
+                                                    "task_id": {
+                                                      "minLength": 1,
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "schema_version",
+                                                    "project_id",
+                                                    "task_id",
+                                                    "snapshot_id",
+                                                    "manifest_sha256"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                "tree": {
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "snapshot",
+                                                "tree",
+                                                "path",
+                                                "media_type",
+                                                "bytes",
+                                                "sha256"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "source": {
+                                              "const": "task_artifact_resource",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "ref"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "session_id": {
+                                              "maxLength": 512,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "source": {
+                                              "const": "session",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "session_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "message_id": {
+                                              "description": "Exact Message ID stored in the paired session_id.",
+                                              "maxLength": 512,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "session_id": {
+                                              "description": "Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.",
+                                              "maxLength": 512,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "source": {
+                                              "const": "session_message",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "session_id",
+                                            "message_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "goal_id": {
+                                              "maxLength": 512,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "source": {
+                                              "const": "goal_revision",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "goal_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "request_id": {
+                                              "maxLength": 512,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "source": {
+                                              "const": "coordination_request",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "request_id"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      ]
+                                    },
+                                    "type": "array"
+                                  },
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "finding",
+                                      "contract",
+                                      "question",
+                                      "handoff",
+                                      "warning",
+                                      "reply"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "recipientMemberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "recipientSessionID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "recipientType": {
+                                    "enum": [
+                                      "all",
+                                      "orchestrator",
+                                      "member"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "replyToMessageID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "senderAgentID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "senderMemberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sessionID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "subject": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "taskID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "taskID",
+                                  "sessionID",
+                                  "senderAgentID",
+                                  "senderMemberName",
+                                  "recipientType",
+                                  "kind",
+                                  "subject",
+                                  "body",
+                                  "evidenceLocators",
+                                  "createdAt"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "members",
+                            "board",
+                            "messages"
+                          ],
+                          "type": "object"
                         }
                       },
                       "required": [
@@ -138494,6 +141943,25 @@
                                   "lastObservedAt": {
                                     "type": "number"
                                   },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "messageIDs": {
                                     "items": {
                                       "type": "string"
@@ -138924,6 +142392,25 @@
                                   },
                                   "lastObservedAt": {
                                     "type": "number"
+                                  },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
                                   },
                                   "messageIDs": {
                                     "items": {
@@ -140007,6 +143494,25 @@
                                   "lastObservedAt": {
                                     "type": "number"
                                   },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "messageIDs": {
                                     "items": {
                                       "type": "string"
@@ -140437,6 +143943,25 @@
                                   },
                                   "lastObservedAt": {
                                     "type": "number"
+                                  },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
                                   },
                                   "messageIDs": {
                                     "items": {
@@ -141263,6 +144788,25 @@
                                   "lastObservedAt": {
                                     "type": "number"
                                   },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "messageIDs": {
                                     "items": {
                                       "type": "string"
@@ -141693,6 +145237,25 @@
                                   },
                                   "lastObservedAt": {
                                     "type": "number"
+                                  },
+                                  "memberBoundary": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberName": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "memberOwnedPaths": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "memberResponsibility": {
+                                    "minLength": 1,
+                                    "type": "string"
                                   },
                                   "messageIDs": {
                                     "items": {

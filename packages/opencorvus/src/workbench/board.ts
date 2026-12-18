@@ -44,6 +44,7 @@ import { IntegrityReviewArtifactPayloadSchema } from "@/integrity/review-artifac
 import { VisualReviewArtifactPayloadSchema } from "@/visual-qa/persist"
 import { FactCheckReviewArtifactSchema } from "@/fact-check/schema"
 import { parseProcessRecoveryFactContext } from "@/engine/process-recovery-fact"
+import { projectTaskTeamSnapshot } from "@/engine/team-collaboration"
 import { MessageTable } from "@/session/session.sql"
 import { StreamRequestIdentity } from "@/session/stream-request"
 
@@ -115,10 +116,14 @@ function buildBoard(
   // compares this against SSE event.sequence — mismatched number spaces
   // would cause ALL SSE events to be silently discarded.
   const goalFields = buildGoalFields(task, goals, artifacts, executionProjection)
+  const teamSnapshot = projectTaskTeamSnapshot(task.id, { messageLimit: 50 })
+  const hasTeamData =
+    teamSnapshot.members.length > 0 || teamSnapshot.board.items.length > 0 || teamSnapshot.messages.length > 0
   const project = Project.get(task.project_id)
   return {
     lastSequence,
     ...goalFields,
+    ...(hasTeamData ? { team: teamSnapshot } : {}),
     project: project
       ? {
           id: project.id,

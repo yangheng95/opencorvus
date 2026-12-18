@@ -5,6 +5,7 @@ import {
   VISION_TOOLKIT_TOOL_IDS,
   TASK_ARTIFACT_TOOL_IDS,
   TASK_PARTICIPANT_EVIDENCE_TOOL_IDS,
+  TEAM_COLLAB_TOOL_ID,
 } from "@/tool/tool-id-catalog"
 import { RuntimeTemplateID, type RuntimeTemplateID as RuntimeTemplateIDValue } from "./runtime-template-id"
 import {
@@ -51,6 +52,7 @@ export namespace AgentToolPool {
       ...visibleToolIDs(runtimeTemplateAssignments[exactID]),
       ...TASK_ARTIFACT_TOOL_IDS,
       ...TASK_PARTICIPANT_EVIDENCE_TOOL_IDS,
+      TEAM_COLLAB_TOOL_ID,
       ...BROWSER_USE_TOOL_IDS,
       ...COMPUTER_USE_TOOL_IDS,
       ...VISION_TOOLKIT_TOOL_IDS,
