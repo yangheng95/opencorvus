@@ -165,8 +165,9 @@ async function environment(options: {
     },
   })
   const runtime = await ACP.init({ sdk })
+  let connected!: ACP.Agent
   const agent = new AgentSideConnection(
-    (connection) => runtime.create(connection, { sdk }),
+    (connection) => (connected = runtime.create(connection, { sdk })),
     ndJsonStream(new WritableStream<Uint8Array>({ write: (chunk) => clientInput.enqueue(chunk) }), agentReadable),
   )
   const client = new ClientSideConnection(
@@ -188,6 +189,7 @@ async function environment(options: {
     requests,
     modelInputs,
     updates,
+    projectedPermissionIDs: () => [...connected["projectedPermissionRequests"]],
     cancelStarted: cancelStarted.promise,
     cancelClosed: cancelClosed.promise,
     async create(model: string, directory = project.path) {
@@ -217,6 +219,8 @@ test("ACP Permission queue presents the current complete pending set through off
   const presented: Array<Parameters<Client["requestPermission"]>[0]> = []
   const firstShown = Promise.withResolvers<void>()
   const releaseFirst = Promise.withResolvers<Awaited<ReturnType<Client["requestPermission"]>>>()
+  const nextShown = Promise.withResolvers<void>()
+  const releaseNext = Promise.withResolvers<Awaited<ReturnType<Client["requestPermission"]>>>()
   await using env = await environment({
     permissionMode: "ask",
     async requestPermission(request) {
@@ -224,6 +228,10 @@ test("ACP Permission queue presents the current complete pending set through off
       if (presented.length === 1) {
         firstShown.resolve()
         return releaseFirst.promise
+      }
+      if (request.toolCall.toolCallId === "queue-next") {
+        nextShown.resolve()
+        return releaseNext.promise
       }
       return { outcome: { outcome: "selected", optionId: "allow_once" } }
     },
@@ -296,9 +304,14 @@ test("ACP Permission queue presents the current complete pending set through off
             })),
           )
           expect(resolution).toMatchObject({ decision: "deny", request: settled })
-          expect((await env.sdk.permission.list({ directory: env.project.path }, { throwOnError: true })).data).toEqual(
-            [],
-          )
+          const next = run("queue-next")
+          await withTimeout(nextShown.promise, 10000, "next ACP permission")
+          const pending = await env.sdk.permission.list({ directory: env.project.path }, { throwOnError: true })
+          const active = requests.get("queue-next")!
+          expect(pending.data).toMatchObject([{ id: active.id, sessionID, toolCallID: "queue-next" }])
+          expect(env.projectedPermissionIDs()).toEqual([active.id])
+          releaseNext.resolve({ outcome: { outcome: "selected", optionId: "allow_once" } })
+          expect(await next).toBe("queue-next actual callback result")
         } finally {
           stop()
         }
@@ -306,6 +319,7 @@ test("ACP Permission queue presents the current complete pending set through off
     })
   } finally {
     releaseFirst.resolve({ outcome: { outcome: "cancelled" } })
+    releaseNext.resolve({ outcome: { outcome: "cancelled" } })
     await Instance.provide({
       directory: env.project.path,
       fn: () => PermissionAuthority.cancelPendingForSession(sessionID, "ACP queue contract cleanup"),

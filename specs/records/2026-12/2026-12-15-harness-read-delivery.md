@@ -1992,3 +1992,14 @@
 
 - 修正选择映射后，TS51oT 的档位已为 audit/deep，初版测试却漏列提供方内置的 low、medium、high。核对 ProviderTransform.variants 和 ACP 选择类型，补全实际列表并按 select 收窄。模型 normal 的 audit/deep 档真实发出 high，随后与档位同名的精确模型 normal/nested 只发布一个选项并接收下一轮，四条消息身份一致。删除二次拆分与常真开关，生产代码净减 51 行。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts -t "ACP selects the declared model|ACP session initialization uses|ACP keeps the selected model variant|ACP announces command input hints|ACP registered commands|ACP resolves a registered compact" 6 项 70 断言通过。两文件类型、文档、架构、路由、租约和差异通过。下轮核验权限队列中已完成请求的去重寿命。
+
+## 第一百九十四轮 Recall 与计划，2026-12-18 编辑器权限队列一直持有已结算请求
+
+- 续用户目标与 4ffc6e897。未委托。复读 02-data、03-control、04-extensions、命令行挂接修复、当前 permission-modes 检查器、权限恢复和会话投影。全仓查 permission.asked / replied、projectedPermissionRequests、permissionQueues、projectPermissionRequest、hydratePendingPermissions、durablePendingPermissionsForSession、authorizeAndExecute、reply、cancelPendingForSessions、reconcileInterruptedAttempts 与 ledger-facts。
+- 横向核对脚本、通用工具、任务工具、交互产物、公用会话、命令行、任务接口、编辑器实时通知及恢复。任务、任务组、会话的工具执行与重复请求由权限账本固定项目、请求、执行与终态，重启依靠持久请求及执行恢复。命令行只跟随当前输入。编辑器长连接内按会话串行，同一请求可由实时和重新挂接两次到达，因此需要在排队期间去重，并在真正展示前重查持久集合。旧去重集合只在取消、传输错误等个别出口释放，成功答复和轮到前已由其他人结算都可能每次永久增加一项。不能为节省查询而跳过持久重查。
+- 使用真实协议，在首项等待、同会话多项并发、其他操作者答复中间项以及下一次同会话授权时对比持久列表、在途标识和真实回调。若复现，把去重标识的清除收敛到该请求排队工作的 finally，保留队尾归属检查、断线后可恢复、既有决定和串并行。运行正式权限检查器、项目隔离、任务组进程恢复和同一请求终态重放。权限范围、策略、协议、数据库、界面、发布均不变。
+
+- 77u2oe 通过原有真实回调结算，第四项展示时公开权限列表恰有 per_hlvAcYUyVoPHJ8A5gZPo，编辑器却还持有 per_hxti96NV8X1G56aRZrgd、per_hOdfktfcRFviekRJ4CnY、per_hN4U4Lj4un8rlaDhV4sn，1 项失败。全仓核对内外两处传输错误日志仅本实现定义，共用外层错误处置并保留会话与请求号。
+
+- 修后第四次审批时编辑器与权限存储都指向该次唯一请求，确认后收到正确回调。真实连接同步去重在轮到前已结算、选择、取消和异常出口统一解除，队尾仍按原身份处理。共享账本的跨项目、并发、重启恢复和任务组执行轮次均通过。异常在编辑器连接局部，生产净减 17 行。
+- packages/opencorvus 的 bun run check:permission-modes 正式通过，实际服务会话 ses_-zULsEcgxzz4dRY0GQsb、ses_-zULsEanmzzB5ZkUlVSL 及 call_permission_check_transport 的文件为 transport-approved。监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/server/session-permission-projection.test.ts test/session/permission-message-process-recovery.test.ts test/permission-continuation-recovery.test.ts test/session/permission-message-recovery.test.ts -t "ACP Permission queue presents|cold hydrate and connected|same pending invocation|completed invocation replay|parallel Project streams|live Asked and durable|connection cutover includes|cancelled decision and replay|public TCP Session Prompt|Mission recovery retains|scans only the continuations|concurrent continuations converge|independent process can settle" 13 项 73 断言通过，含重启后原 sctl_hCezHhjUuF94ye3y9aD 轮次唤醒。两文件类型、文档、架构、路由、租约和差异通过。继续检查同一编辑器连接内工具调用编号重复造成的跨会话影响。

@@ -663,49 +663,31 @@ export namespace ACP {
           const current = (await durablePendingPermissionsForSession({ sdk: this.sdk, sessionID: permission.sessionID, directory }))
             .find(request => request.id === permission.id)
           if (!current) return
-          const res = await this.connection
-            .requestPermission({
-              sessionId: current.sessionID,
-              toolCall: {
-                toolCallId: current.toolCallID,
-                status: "pending",
-                title: current.summary,
-                rawInput: current.scope,
-                kind: toToolKind(current.toolName),
-                locations: toLocations(current.toolName, current.scope),
-              },
-              options: current.choices.map((decision) => {
-                if (decision === "allow_once") {
-                  return { optionId: decision, kind: "allow_once", name: "Allow once" } satisfies PermissionOption
-                }
-                if (decision === "deny") {
-                  return { optionId: decision, kind: "reject_once", name: "Deny" } satisfies PermissionOption
-                }
-                return {
-                  optionId: decision,
-                  kind: "allow_always",
-                  name: decision === "allow_task" ? "Allow for this task" : "Always allow this exact scope",
-                } satisfies PermissionOption
-              }),
-            })
-            .catch(async (error) => {
-              log.error("failed to request permission from ACP", {
-                error,
-                permissionID: permission.id,
-                sessionID: permission.sessionID,
-              })
-              // A disconnected or failing transport is not an operator denial.
-              // Keep the durable request pending and allow a later ACP hydration
-              // to project the same request again.
-              this.projectedPermissionRequests.delete(permission.id)
-              return undefined
-            })
-
-          if (!res) return
-          if (res.outcome.outcome !== "selected") {
-            this.projectedPermissionRequests.delete(permission.id)
-            return
-          }
+          const res = await this.connection.requestPermission({
+            sessionId: current.sessionID,
+            toolCall: {
+              toolCallId: current.toolCallID,
+              status: "pending",
+              title: current.summary,
+              rawInput: current.scope,
+              kind: toToolKind(current.toolName),
+              locations: toLocations(current.toolName, current.scope),
+            },
+            options: current.choices.map((decision) => {
+              if (decision === "allow_once") {
+                return { optionId: decision, kind: "allow_once", name: "Allow once" } satisfies PermissionOption
+              }
+              if (decision === "deny") {
+                return { optionId: decision, kind: "reject_once", name: "Deny" } satisfies PermissionOption
+              }
+              return {
+                optionId: decision,
+                kind: "allow_always",
+                name: decision === "allow_task" ? "Allow for this task" : "Always allow this exact scope",
+              } satisfies PermissionOption
+            }),
+          })
+          if (res.outcome.outcome !== "selected") return
           await this.sdk.permission.reply({
             requestID: permission.id,
             decision: res.outcome.optionId as "allow_once" | "allow_task" | "allow_project" | "deny",
@@ -714,10 +696,11 @@ export namespace ACP {
           }, { throwOnError: true })
         })
         .catch((error) => {
-          this.projectedPermissionRequests.delete(permission.id)
-          log.error("failed to handle permission", { error, permissionID: permission.id })
+          log.error("failed to handle permission", { error, permissionID: permission.id, sessionID: permission.sessionID })
         })
         .finally(() => {
+          // Deduplicate only queued and visible requests. The ledger owns the outcome across reconnects.
+          this.projectedPermissionRequests.delete(permission.id)
           if (this.permissionQueues.get(permission.sessionID) === next) {
             this.permissionQueues.delete(permission.sessionID)
           }
