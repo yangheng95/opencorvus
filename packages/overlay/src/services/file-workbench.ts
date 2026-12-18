@@ -170,6 +170,8 @@ export interface FileEditorNavigationOwner {
   getRevision: () => number
   isBusy: () => boolean
   isDirty: () => boolean
+  save?: () => Promise<boolean>
+  getDraftText?: () => string | undefined
   resourceID?: () => string | undefined
   previewPaths?: () => Iterable<string>
   requestDiskCheck?: (previewPaths?: readonly string[]) => void
@@ -199,8 +201,15 @@ export class FileEditorAdmissionError extends DOMException {
 const UNBOUND_OWNER_KEY = "__unbound__"
 
 const [openFileTabs, setOpenFileTabs] = createSignal<OpenFileTab[]>([])
-const [activeFileTabID, setActiveFileTabID] = createSignal<string | null>(null)
+const [activeFileTabID, setActiveFileTabIDSignal] = createSignal<string | null>(null)
+const [recentFileTabIDs, setRecentFileTabIDs] = createSignal<string[]>([])
 const [fileEditorOwners, setFileEditorOwners] = createSignal<ReadonlyMap<string, FileEditorNavigationOwner>>(new Map())
+
+function setActiveFileTabID(tabID: string | null): void {
+  setActiveFileTabIDSignal(tabID)
+  if (!tabID) return
+  setRecentFileTabIDs((current) => [tabID, ...current.filter((id) => id !== tabID)].slice(0, 60))
+}
 const [fileWorkbenchRevision, setFileWorkbenchRevision] = createSignal(0)
 const [fileEditorRevealRevision, setFileEditorRevealRevision] = createSignal(0)
 const [fileEditorDiskChangeRevision, setFileEditorDiskChangeRevision] = createSignal(0)
@@ -250,11 +259,55 @@ export function isFileTabDirty(tabID: string): boolean {
   return fileEditorOwners().get(tabID)?.isDirty() ?? false
 }
 
-export function hasUnsavedFileChanges(): boolean {
+export function dirtyFileTabCount(): number {
+  let count = 0
   for (const owner of fileEditorOwners().values()) {
-    if (owner.isDirty()) return true
+    if (owner.isDirty()) count += 1
   }
-  return false
+  return count
+}
+
+export function dirtyOpenFilePathsForDirectory(directory: string): string[] {
+  const dirKey = projectDirectoryKey(directory.trim())
+  if (!dirKey) return []
+  const owners = fileEditorOwners()
+  const paths: string[] = []
+  for (const tab of openFileTabs()) {
+    if (tab.target.attachment || tab.target.sourceAbsolutePath) continue
+    if (projectDirectoryKey(tab.target.directory) !== dirKey) continue
+    if (owners.get(tab.id)?.isDirty()) paths.push(tab.target.path)
+  }
+  return paths
+}
+
+export function fileTabDraftText(tabID: string): string | undefined {
+  return fileEditorOwners().get(tabID)?.getDraftText?.()
+}
+
+export async function saveAllDirtyFileTabs(): Promise<{ saved: number; failed: number }> {
+  const owners = fileEditorOwners()
+  const dirtyTabs = openFileTabs().filter((tab) => {
+    const owner = owners.get(tab.id)
+    return Boolean(owner?.isDirty() && owner.save)
+  })
+  let saved = 0
+  let failed = 0
+  for (const tab of dirtyTabs) {
+    const owner = fileEditorOwners().get(tab.id)
+    if (!owner?.save || !owner.isDirty()) continue
+    try {
+      const ok = await owner.save()
+      if (ok) saved += 1
+      else failed += 1
+    } catch {
+      failed += 1
+    }
+  }
+  return { saved, failed }
+}
+
+export function hasUnsavedFileChanges(): boolean {
+  return dirtyFileTabCount() > 0
 }
 
 export function fileEditorNavigationBlockedTabID(): string | null {
@@ -329,6 +382,7 @@ export function fileTabDisplayTitles(): ReadonlyMap<string, string> {
 export {
   openFileTabs,
   activeFileTabID,
+  recentFileTabIDs,
   fileWorkbenchRevision,
   fileEditorRevealRevision,
   fileEditorDiskChangeRevision,

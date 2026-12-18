@@ -64,6 +64,8 @@ import { StaticTextPart, type MarkdownNavigation, type MarkdownRenderedHandler }
 import { MarkdownOutline } from "./MarkdownOutline"
 import type { CodeEditorNavigation, CodeEditorSelectionInfo } from "./ui/CodeEditor"
 import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
+import { SearchField } from "./ui/SearchField"
 import { Icon } from "./ui/Icon"
 // CodeMirror and its Lezer grammars are only needed once a file is actually
 // open. This pane stays mounted to keep its state, so the editor itself is what
@@ -260,7 +262,10 @@ export function FileEditorPane(props: {
   const [saving, setSaving] = createSignal(false)
   const [reloading, setReloading] = createSignal(false)
   const [downloading, setDownloading] = createSignal(false)
-  const [textView, setTextView] = createSignal<"source" | "preview" | null>(null)
+  const [textView, setTextView] = createSignal<"source" | "split" | "preview" | null>(null)
+  const [outlineOpen, setOutlineOpen] = createSignal(false)
+  const [outlineQuery, setOutlineQuery] = createSignal("")
+  let outlineSearchInput: HTMLInputElement | undefined
   const [editorNavigation, setEditorNavigation] = createSignal<CodeEditorNavigation>()
   const [selectionInfo, setSelectionInfo] = createSignal<CodeEditorSelectionInfo | undefined>()
   const [error, setError] = createSignal<FileEditorFailure | null>(null)
@@ -393,8 +398,16 @@ export function FileEditorPane(props: {
     const kind = previewableFile()
     return kind === "csv" || kind === "tsv" ? kind : undefined
   }
-  const previewVisible = () => previewableFile() && textView() === "preview"
-  const markdownPreviewVisible = () => previewableFile() === "markdown" && textView() === "preview"
+  const markdownSplitVisible = () => previewableFile() === "markdown" && textView() === "split"
+  const previewVisible = () => Boolean(previewableFile() && (textView() === "preview" || markdownSplitVisible()))
+  const markdownPreviewVisible = () =>
+    previewableFile() === "markdown" && (textView() === "preview" || textView() === "split")
+  const documentSymbols = createMemo<DocumentSymbol[]>(() =>
+    textContent() ? extractDocumentSymbols(draft(), path()) : [],
+  )
+  const filteredDocumentSymbols = createMemo<DocumentSymbol[]>(() =>
+    filterDocumentSymbols(documentSymbols(), outlineQuery()),
+  )
   // Keep just the last project page mounted across Source and linked files.
   // Its draft always comes from the active editor, never from the return stack.
   const htmlPage = createMemo<{
@@ -676,7 +689,7 @@ export function FileEditorPane(props: {
   const comparisonReading = () => comparison()?.status === "loading"
   const comparisonUnavailable = () => comparisonReading() || isBusy() || fileEditorReserved()
   const pendingDiskUpdate = () => observationKey() !== null && observationKey() !== loadedObservationKey()
-  const switchTextView = (view: "source" | "preview") => {
+  const switchTextView = (view: "source" | "split" | "preview") => {
     if (view === "source" && markdownPreviewVisible()) {
       const preview = markdownPreview()
       if (preview && ownsRenderedPreview(preview)) {
@@ -684,6 +697,26 @@ export function FileEditorPane(props: {
       }
     }
     setTextView(view)
+  }
+
+  const toggleDocumentOutline = () => {
+    if (!textContent()) return
+    const next = !outlineOpen()
+    setOutlineOpen(next)
+    if (next) {
+      setOutlineQuery("")
+      queueMicrotask(() => outlineSearchInput?.focus({ preventScroll: true }))
+    }
+  }
+
+  const jumpToDocumentSymbol = (symbol: DocumentSymbol) => {
+    setOutlineOpen(false)
+    if (textView() === "preview") {
+      switchTextView(previewableFile() === "markdown" ? "split" : "source")
+    }
+    queueMicrotask(() => {
+      editorNavigation()?.revealLine(symbol.line)
+    })
   }
   const textNavigationTarget = () => {
     const file = target()
@@ -1018,6 +1051,8 @@ export function FileEditorPane(props: {
       const retainDraft = identity === activeTargetIdentity && dirty()
       if (identity !== activeTargetIdentity) {
         setTextView(null)
+        setOutlineOpen(false)
+        setOutlineQuery("")
       }
       activeTargetIdentity = identity
       contentAuthority = authority
@@ -1151,6 +1186,8 @@ export function FileEditorPane(props: {
   const unregisterBeforeNavigate = registerFileEditorBeforeNavigate({
     confirmLeave: decideBeforeNavigate,
     isDirty: dirty,
+    save,
+    getDraftText: () => (textContent() ? draft() : undefined),
     getRevision: () => draftRevision,
     isBusy,
     resourceID: () => savedBaseline()?.resourceID,
@@ -1375,6 +1412,12 @@ export function FileEditorPane(props: {
           addSelectionOrFileToChat()
           return
         }
+        if (event.shiftKey && !event.altKey && key === "o" && textContent()) {
+          event.preventDefault()
+          event.stopPropagation()
+          toggleDocumentOutline()
+          return
+        }
         if (event.shiftKey) return
         if (event.altKey) {
           if (handleGoToLineShortcut(event)) {
@@ -1493,6 +1536,21 @@ export function FileEditorPane(props: {
                 aria-label={t("code_editor.go_to_line")} aria-keyshortcuts="Control+Alt+G Meta+Alt+G"
                 onClick={() => runTextNavigation("goToLine")}>
                 <Icon name="locate-current" />
+              </Button>
+              <Button
+                type="button"
+                variant={outlineOpen() ? "outline" : "ghost"}
+                size="icon"
+                tone={outlineOpen() ? "accent" : "neutral"}
+                data-ui="file-editor-outline-toggle"
+                aria-pressed={outlineOpen()}
+                disabled={!resourceReady() || fileEditorReserved()}
+                title={`${t("file_editor.outline")} (Ctrl/Cmd+Shift+O)`}
+                aria-label={t("file_editor.outline")}
+                aria-keyshortcuts="Control+Shift+O Meta+Shift+O"
+                onClick={toggleDocumentOutline}
+              >
+                <Icon name="config-expert-squad-details" />
               </Button>
             </Show>
             <Show when={writable()}>
@@ -1639,18 +1697,104 @@ export function FileEditorPane(props: {
         <Show when={pathClipboard.failure()}>
           {(failure) => <Feedback tone="error" title={t("clipboard.copy_failed")} details={failure().details}>{failure().message}</Feedback>}
         </Show>
+        <Show when={textContent() && outlineOpen()}>
+          <div class="file-editor-outline" data-ui="file-editor-outline-panel" role="region" aria-label={t("file_editor.outline")}>
+            <div class="file-editor-outline__bar">
+              <SearchField
+                class="file-editor-outline__search"
+                size="sm"
+                clearable
+                inputRef={(el) => {
+                  outlineSearchInput = el
+                }}
+                inputDataUI="file-editor-outline-input"
+                value={outlineQuery()}
+                placeholder={t("file_editor.outline_placeholder")}
+                onValueChange={setOutlineQuery}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault()
+                    setOutlineOpen(false)
+                  } else if (event.key === "Enter") {
+                    const first = filteredDocumentSymbols()[0]
+                    if (first) {
+                      event.preventDefault()
+                      jumpToDocumentSymbol(first)
+                    }
+                  }
+                }}
+              />
+              <span class="file-editor-outline__count">
+                {filteredDocumentSymbols().length.toLocaleString(localeTag())}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                title={t("common.close")}
+                aria-label={t("common.close")}
+                onClick={() => setOutlineOpen(false)}
+              >
+                <Icon name="close" size="compact" />
+              </Button>
+            </div>
+            <div class="file-editor-outline__list" role="list">
+              <Show
+                when={filteredDocumentSymbols().length > 0}
+                fallback={<div class="file-editor-outline__empty">{t("file_editor.outline_empty")}</div>}
+              >
+                <For each={filteredDocumentSymbols()}>
+                  {(sym) => (
+                    <button
+                      type="button"
+                      class="file-editor-outline__item"
+                      data-ui="file-editor-outline-item"
+                      data-symbol-kind={sym.kind}
+                      style={{ "--outline-depth": String(sym.depth) }}
+                      onClick={() => jumpToDocumentSymbol(sym)}
+                    >
+                      <span class="file-editor-outline__kind">{sym.detail || sym.kind}</span>
+                      <span class="file-editor-outline__name" title={sym.name}>
+                        {sym.name}
+                      </span>
+                      <span class="file-editor-outline__line">L{sym.line}</span>
+                    </button>
+                  )}
+                </For>
+              </Show>
+            </div>
+          </div>
+        </Show>
         <Show when={previewableFile()}>
           <div class="file-editor-text-toolbar">
-            <SegmentedControl<"source" | "preview">
-              size="sm"
-              value={textView() === "preview" ? "preview" : "source"}
-              ariaLabel={t("file_editor.view")}
-              options={[
-                { value: "source", label: t("file_editor.view_source") },
-                { value: "preview", label: t(tableFormat() ? "file.table_view" : previewableFile() === "json" ? "file.tree_view" : "file_editor.view_preview") },
-              ]}
-              onChange={switchTextView}
-            />
+            <Show
+              when={previewableFile() === "markdown"}
+              fallback={
+                <SegmentedControl<"source" | "preview">
+                  size="sm"
+                  value={textView() === "preview" ? "preview" : "source"}
+                  ariaLabel={t("file_editor.view")}
+                  options={[
+                    { value: "source", label: t("file_editor.view_source") },
+                    { value: "preview", label: t(tableFormat() ? "file.table_view" : previewableFile() === "json" ? "file.tree_view" : "file_editor.view_preview") },
+                  ]}
+                  onChange={switchTextView}
+                />
+              }
+            >
+              <SegmentedControl<"source" | "split" | "preview">
+                size="sm"
+                value={textView() === "preview" ? "preview" : textView() === "split" ? "split" : "source"}
+                ariaLabel={t("file_editor.view")}
+                options={[
+                  { value: "source", label: t("file_editor.view_source") },
+                  { value: "split", label: t("file_editor.view_split") },
+                  { value: "preview", label: t("file_editor.view_preview") },
+                ]}
+                onChange={switchTextView}
+              />
+            </Show>
             <Show when={markdownPreviewVisible()}>
               <Button ref={markdownOutlineTrigger} type="button" variant="outline" size="sm" tone={markdownOutlineOpen() ? "accent" : "neutral"}
                 disabled={!resourceReady() || fileEditorReserved() || !markdownNavigation()?.sections.length}
@@ -1695,7 +1839,7 @@ export function FileEditorPane(props: {
             {t(dirty() ? "file_editor.disk_update_dirty" : "file_editor.disk_update")}
           </Feedback>
         </Show>
-        <div class="file-editor-body">
+        <div class="file-editor-body" data-md-split={markdownSplitVisible() ? "true" : undefined}>
           <Show when={htmlPage()}>
             {(page) => (
               <WorkspaceHtmlPreview
@@ -1813,7 +1957,11 @@ export function FileEditorPane(props: {
                 </Match>
                 <Match when={textContent()}>
                   <CodeEditor
-                    hidden={previewVisible() && (previewableFile() !== "json" || Boolean(jsonPreviewPayload()))}
+                    hidden={
+                      textView() === "preview" &&
+                      Boolean(previewableFile()) &&
+                      (previewableFile() !== "json" || Boolean(jsonPreviewPayload()))
+                    }
                     value={draft()}
                     path={path()}
                     lineRange={target()?.range}

@@ -2,8 +2,16 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type 
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { showAppDialog } from "../services/app-dialog"
 import { formatErrorDetails } from "../services/diagnostics"
-import { openFileEditor, requestOpenFileDiskCheck } from "../services/file-workbench"
-import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import {
+  dirtyOpenFilePathsForDirectory,
+  openFileEditor,
+  requestOpenFileDiskCheck,
+} from "../services/file-workbench"
+import {
+  formatFileContextForChat,
+  formatWorkspaceSearchResultsForChat,
+  sendContextToChat,
+} from "../services/right-dock-chat-bridge"
 import {
   buildWorkspaceSearchGlobParam,
   consumeWorkspaceSearchRequest,
@@ -32,6 +40,30 @@ export interface WorkspaceSearchPanelProps {
 
 const SEARCH_DEBOUNCE_MS = 180
 const SEARCH_RESULT_LIMIT = 200
+const SEARCH_HISTORY_STORAGE_KEY = "opencorvus.workspaceSearch.history"
+const SEARCH_HISTORY_LIMIT = 15
+
+function readSearchHistory(): string[] {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(SEARCH_HISTORY_STORAGE_KEY) : null
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, SEARCH_HISTORY_LIMIT)
+  } catch {
+    return []
+  }
+}
+
+function writeSearchHistory(entries: readonly string[]): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(SEARCH_HISTORY_STORAGE_KEY, JSON.stringify(entries.slice(0, SEARCH_HISTORY_LIMIT)))
+    }
+  } catch {
+    // Ignore storage quota or private browsing errors.
+  }
+}
 
 type ReplaceSummaryFeedback = {
   tone: "success" | "warning" | "error"
@@ -52,6 +84,9 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   const [caseSensitive, setCaseSensitive] = createSignal(false)
   const [wholeWord, setWholeWord] = createSignal(false)
   const [regex, setRegex] = createSignal(false)
+  const [preserveCase, setPreserveCase] = createSignal(false)
+  const [searchHistory, setSearchHistory] = createSignal<string[]>(readSearchHistory())
+  const [historyCursor, setHistoryCursor] = createSignal(-1)
   const [includeGlob, setIncludeGlob] = createSignal("")
   const [excludeGlob, setExcludeGlob] = createSignal("")
   const [filtersOpen, setFiltersOpen] = createSignal(false)
@@ -163,6 +198,15 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         setResult(next)
         setCollapsedFiles(new Set<string>())
         setDismissedFiles(new Set<string>())
+        const trimmedTerm = pattern.trim()
+        if (trimmedTerm && next.totalMatches > 0) {
+          setSearchHistory((current) => {
+            const updated = [trimmedTerm, ...current.filter((item) => item !== trimmedTerm)].slice(0, SEARCH_HISTORY_LIMIT)
+            writeSearchHistory(updated)
+            return updated
+          })
+          setHistoryCursor(-1)
+        }
       } catch (error) {
         if (
           generation !== searchGeneration ||
@@ -275,6 +319,37 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     if (formatted) sendContextToChat(formatted)
   }
 
+  function sendVisibleResultsToChat() {
+    const groups = visibleGroups()
+    if (groups.length === 0) return
+    const matches = groups.flatMap((group) =>
+      group.matches.map((match) => ({
+        path: match.path,
+        lineNumber: match.lineNumber,
+        lineText: match.lineText,
+      })),
+    )
+    const formatted = formatWorkspaceSearchResultsForChat({
+      query: query(),
+      totalMatches: visibleMatchCount(),
+      fileCount: groups.length,
+      matches,
+    })
+    if (formatted) sendContextToChat(formatted)
+  }
+
+  function stepSearchHistory(direction: -1 | 1) {
+    const list = searchHistory()
+    if (list.length === 0) return
+    const current = historyCursor()
+    const next =
+      direction > 0
+        ? Math.min(list.length - 1, current + 1)
+        : Math.max(-1, current - 1)
+    setHistoryCursor(next)
+    setQuery(next >= 0 ? (list[next] ?? "") : "")
+  }
+
   function focusMatchByOffset(currentButton: HTMLButtonElement | null, delta: -1 | 1 | "first" | "last") {
     const buttons = Array.from(resultsEl?.querySelectorAll<HTMLButtonElement>('[data-ui="workspace-search-match"]') ?? [])
     if (buttons.length === 0) return
@@ -314,6 +389,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
           caseSensitive: caseSensitive(),
           regex: regex(),
           wholeWord: wholeWord(),
+          preserveCase: preserveCase(),
           authority,
         })
         outcomes.push(outcome)
@@ -370,13 +446,21 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     if (groups.length === 0 || replacing()) return
     const total = visibleMatchCount()
     const num = new Intl.NumberFormat(localeTag())
+    const dirtyPaths = dirtyOpenFilePathsForDirectory(currentDirectory())
+    const dirtySet = new Set(dirtyPaths.map((item) => item.replace(/\\/g, "/").toLowerCase()))
+    const overlappingDirty = groups.filter((group) => dirtySet.has(group.path.replace(/\\/g, "/").toLowerCase()))
+    const baseMessage = t("workspace_search.replace_all_confirm", {
+      matches: num.format(total),
+      files: num.format(groups.length),
+    })
+    const confirmMessage =
+      overlappingDirty.length > 0
+        ? `${baseMessage}\n\n${t("workspace_search.replace_dirty_warning", { count: num.format(overlappingDirty.length) })}`
+        : baseMessage
     const result = await showAppDialog({
       kind: "confirm",
       title: t("workspace_search.replace_all_title"),
-      message: t("workspace_search.replace_all_confirm", {
-        matches: num.format(total),
-        files: num.format(groups.length),
-      }),
+      message: confirmMessage,
       okLabel: t("workspace_search.replace_all"),
       okTone: "danger",
       cancel: true,
@@ -401,6 +485,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
           pattern: query(),
           caseSensitive: caseSensitive(),
           wholeWord: wholeWord(),
+          preserveCase: preserveCase(),
         }
       : undefined,
   )
@@ -445,10 +530,23 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               inputDataUI="workspace-search-input"
               value={query()}
               placeholder={t("workspace_search.placeholder")}
-              onValueChange={setQuery}
+              onValueChange={(value) => {
+                setHistoryCursor(-1)
+                setQuery(value)
+              }}
               onSubmit={() => void runSearch(true)}
               onKeyDown={(event) => {
-                if (event.key === "ArrowDown" && visibleGroups().length > 0) {
+                if (event.altKey && event.key === "ArrowUp") {
+                  event.preventDefault()
+                  stepSearchHistory(1)
+                  return
+                }
+                if (event.altKey && event.key === "ArrowDown") {
+                  event.preventDefault()
+                  stepSearchHistory(-1)
+                  return
+                }
+                if (event.key === "ArrowDown" && !event.altKey && visibleGroups().length > 0) {
                   event.preventDefault()
                   focusMatchByOffset(null, "first")
                 }
@@ -531,6 +629,20 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               </TextField.Root>
               <Button
                 type="button"
+                variant={preserveCase() ? "outline" : "ghost"}
+                size="icon"
+                tone={preserveCase() ? "accent" : "neutral"}
+                class="workspace-search-panel__option-btn"
+                data-ui="workspace-search-preserve-case"
+                aria-pressed={preserveCase()}
+                title={t("workspace_search.preserve_case")}
+                aria-label={t("workspace_search.preserve_case")}
+                onClick={() => setPreserveCase((value) => !value)}
+              >
+                <span class="workspace-search-panel__option-glyph">AB</span>
+              </Button>
+              <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 tone="accent"
@@ -609,6 +721,18 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   <Button
                     type="button"
                     variant="ghost"
+                    size="icon"
+                    tone="neutral"
+                    data-ui="workspace-search-send-chat"
+                    title={t("workspace_search.send_results_to_chat")}
+                    aria-label={t("workspace_search.send_results_to_chat")}
+                    onClick={sendVisibleResultsToChat}
+                  >
+                    <Icon name="quotation" size="compact" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
                     size="sm"
                     tone="neutral"
                     class="workspace-search-panel__collapse-all"
@@ -665,6 +789,28 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                 <strong>{t("right_dock.tool.search")}</strong>
                 <p>{t("workspace_search.empty_prompt")}</p>
                 <p class="right-dock-panel-empty__hint">{t("workspace_search.empty_hint")}</p>
+                <Show when={searchHistory().length > 0}>
+                  <div class="workspace-search-history" data-ui="workspace-search-history">
+                    <span class="workspace-search-history__label">{t("workspace_search.recent_searches")}</span>
+                    <div class="workspace-search-history__chips">
+                      <For each={searchHistory().slice(0, 8)}>
+                        {(term) => (
+                          <button
+                            type="button"
+                            class="workspace-search-history__chip"
+                            data-ui="workspace-search-history-chip"
+                            onClick={() => {
+                              setQuery(term)
+                              void runSearch(true)
+                            }}
+                          >
+                            {term}
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+                </Show>
               </div>
             }
           >

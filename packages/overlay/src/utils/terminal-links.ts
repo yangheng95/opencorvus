@@ -126,6 +126,95 @@ export function findTerminalLinksInLine(lineText: string): TerminalDetectedLink[
   return links.sort((left, right) => left.startIndex - right.startIndex)
 }
 
+export interface TerminalBufferLineLike {
+  readonly isWrapped: boolean
+  translateToString(trimRight?: boolean): string
+}
+
+export interface WrappedTerminalLogicalLine {
+  readonly startRowIndex: number
+  readonly endRowIndex: number
+  readonly text: string
+  readonly rowLengths: readonly number[]
+}
+
+export interface TerminalBufferRange {
+  start: { x: number; y: number }
+  end: { x: number; y: number }
+}
+
+/**
+ * Join contiguous soft-wrapped physical terminal rows (`isWrapped === true`)
+ * around `targetRowIndex` (0-based) into a single logical line so URLs and
+ * file paths that wrap across narrow terminal widths remain intact & clickable.
+ */
+export function collectWrappedTerminalLine(
+  getLine: (rowIndex: number) => TerminalBufferLineLike | undefined,
+  totalRows: number,
+  targetRowIndex: number,
+): WrappedTerminalLogicalLine | null {
+  if (totalRows <= 0 || targetRowIndex < 0 || targetRowIndex >= totalRows) return null
+  if (!getLine(targetRowIndex)) return null
+
+  let start = targetRowIndex
+  while (start > 0 && getLine(start)?.isWrapped) {
+    start -= 1
+  }
+
+  let end = targetRowIndex
+  while (end + 1 < totalRows && getLine(end + 1)?.isWrapped) {
+    end += 1
+  }
+
+  let text = ""
+  const rowLengths: number[] = []
+  for (let row = start; row <= end; row += 1) {
+    const line = getLine(row)
+    const piece = line ? line.translateToString(row === end) : ""
+    rowLengths.push(piece.length)
+    text += piece
+  }
+
+  return {
+    startRowIndex: start,
+    endRowIndex: end,
+    text,
+    rowLengths,
+  }
+}
+
+/**
+ * Map a 0-based `[startOffset, endOffset)` span in a joined logical line back
+ * to a 1-based inclusive xterm.js `IBufferRange` across one or more physical rows.
+ */
+export function mapLogicalSpanToBufferRange(
+  wrapped: WrappedTerminalLogicalLine,
+  startOffset: number,
+  endOffset: number,
+): TerminalBufferRange | null {
+  if (startOffset < 0 || endOffset <= startOffset || endOffset > wrapped.text.length) return null
+
+  const locate = (charIndex: number): { x: number; y: number } | null => {
+    let cursor = 0
+    for (let i = 0; i < wrapped.rowLengths.length; i += 1) {
+      const len = wrapped.rowLengths[i]!
+      if (charIndex < cursor + len) {
+        return {
+          x: charIndex - cursor + 1,
+          y: wrapped.startRowIndex + i + 1,
+        }
+      }
+      cursor += len
+    }
+    return null
+  }
+
+  const start = locate(startOffset)
+  const end = locate(endOffset - 1)
+  if (!start || !end) return null
+  return { start, end }
+}
+
 export function resolveTerminalFileLink(rawPath: string, projectDirectory: string): string | null {
   const dir = projectDirectory.trim()
   const trimmed = rawPath.trim()

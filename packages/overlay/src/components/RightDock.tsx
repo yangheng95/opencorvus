@@ -183,6 +183,16 @@ export interface RightDockProps {
   expanded: Accessor<boolean>
   /** Currently active (visible) tab. */
   active: Accessor<string | null>
+  /** Optional secondary split tab shown simultaneously inside the Right Dock body. */
+  splitTabID?: Accessor<string | null>
+  splitRatio?: Accessor<number>
+  onSplitTab?: (tabID: string) => void
+  onToggleSplit?: () => void
+  onCloseSplit?: () => void
+  onSwapSplit?: () => void
+  onSplitRatioChange?: (ratio: number) => void
+  dirtyFileCount?: Accessor<number>
+  onSaveAllDirty?: () => Promise<void> | void
   onSelect: (tabID: string) => void
   onOpen: (panel: RightDockPanel) => void
   onNewBrowserTab: (tabID: string) => void
@@ -227,6 +237,7 @@ export interface RightDockProps {
 export function RightDock(props: RightDockProps): JSX.Element {
   let stripEl!: HTMLDivElement
   let moreBtnEl!: HTMLButtonElement
+  let bodyEl!: HTMLDivElement
   let disposed = false
   let focusReturn: { origin: Element; tabID?: string } | undefined
   let overflowActivation: { origin: Element; tabID: string } | undefined
@@ -234,6 +245,55 @@ export function RightDock(props: RightDockProps): JSX.Element {
   const [draggingTabID, setDraggingTabID] = createSignal<string | null>(null)
   const [dropIndicator, setDropIndicator] = createSignal<{ tabID: string; position: "before" | "after" } | null>(null)
   const [contextMenuTarget, setContextMenuTarget] = createSignal<{ tabID: string; x: number; y: number } | null>(null)
+  const [splitDragging, setSplitDragging] = createSignal(false)
+
+  const splitTab = createMemo(() => {
+    const splitID = props.splitTabID?.()
+    if (!splitID || splitID === props.active()) return null
+    return props.tabs().find((item) => item.id === splitID) ?? null
+  })
+
+  function handleSplitResizerPointerDown(event: PointerEvent) {
+    if (event.button !== 0 || !bodyEl || !props.onSplitRatioChange) return
+    event.preventDefault()
+    const target = event.currentTarget as HTMLElement
+    target.setPointerCapture?.(event.pointerId)
+    setSplitDragging(true)
+    const updateFromPointer = (clientX: number, clientY: number) => {
+      const rect = bodyEl.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      const horizontal = rect.width >= 720
+      const raw = horizontal
+        ? (clientX - rect.left) / rect.width
+        : (clientY - rect.top) / rect.height
+      props.onSplitRatioChange?.(raw)
+    }
+    const onMove = (moveEvent: PointerEvent) => {
+      updateFromPointer(moveEvent.clientX, moveEvent.clientY)
+    }
+    const onUp = () => {
+      setSplitDragging(false)
+      window.removeEventListener("pointermove", onMove)
+      window.removeEventListener("pointerup", onUp)
+      window.removeEventListener("pointercancel", onUp)
+    }
+    window.addEventListener("pointermove", onMove)
+    window.addEventListener("pointerup", onUp)
+    window.addEventListener("pointercancel", onUp)
+  }
+
+  function handleStripWheel(event: WheelEvent) {
+    const list = props.tabs()
+    if (list.length <= 1 || !props.open()) return
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
+    if (Math.abs(delta) < 12) return
+    event.preventDefault()
+    const currentIndex = list.findIndex((item) => item.id === props.active())
+    const step = delta > 0 ? 1 : -1
+    const nextIndex = currentIndex < 0 ? 0 : (currentIndex + step + list.length) % list.length
+    const next = list[nextIndex]
+    if (next) props.onSelect(next.id)
+  }
   const contextMenuTab = createMemo(() => {
     const target = contextMenuTarget()
     if (!target) return null
@@ -581,6 +641,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
           aria-label={t("right_dock.open_tools")}
           ref={stripEl}
           onDblClick={openTabChooserFromStrip}
+          onWheel={handleStripWheel}
         >
           <For each={tabCollection()}>
             {(tabID) => {
@@ -646,6 +707,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
                     data-tab={tabID}
                     data-panel={tab().panel}
                     data-pinned={String(isPinned())}
+                    data-split-secondary={splitTab()?.id === tabID ? "true" : undefined}
                     disabled={!isOpen() || hidden().has(tabID)}
                     aria-label={title()}
                     aria-keyshortcuts={shortcuts()}
@@ -764,6 +826,23 @@ export function RightDock(props: RightDockProps): JSX.Element {
                       <Icon name={props.expanded() ? "restore" : "maximize"} size="compact" />
                       <span>{t(props.expanded() ? "right_dock.restore" : "right_dock.expand")}</span>
                     </DropdownMenu.Item>
+                    <Show when={props.onSplitTab && props.tabs().length > 1}>
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        class="right-dock-menu-item"
+                        data-ui="right-dock-ctx-split"
+                        onSelect={() => {
+                          if (splitTab()?.id === targetID()) props.onCloseSplit?.()
+                          else props.onSplitTab?.(targetID())
+                        }}
+                      >
+                        <Icon name="panel-right" size="compact" />
+                        <span>
+                          {t(splitTab()?.id === targetID() ? "right_dock.split.close" : "right_dock.split.open_tab")}
+                        </span>
+                      </DropdownMenu.Item>
+                    </Show>
                     <Show when={props.onRevealTabInExplorer && props.canRevealTabInExplorer?.(targetTab())}>
                       <DropdownMenu.Item
                         as="button"
@@ -1088,6 +1167,40 @@ export function RightDock(props: RightDockProps): JSX.Element {
           </DropdownMenu.Root>
         </div>
 
+        <Show when={(props.dirtyFileCount?.() ?? 0) > 1 && props.onSaveAllDirty}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            tone="accent"
+            class="right-dock-save-all"
+            data-ui="right-dock-save-all"
+            title={t("file_editor.save_all_hint", { count: props.dirtyFileCount?.() ?? 0 })}
+            onClick={() => void props.onSaveAllDirty?.()}
+          >
+            <Icon name="check" size="compact" />
+            <span>{t("file_editor.save_all", { count: props.dirtyFileCount?.() ?? 0 })}</span>
+          </Button>
+        </Show>
+
+        <Show when={props.onToggleSplit && props.tabs().length > 0}>
+          <Button
+            type="button"
+            variant={splitTab() ? "outline" : "ghost"}
+            size="icon"
+            tone={splitTab() ? "accent" : "neutral"}
+            data-chrome="icon-action"
+            data-ui="right-dock-split-toggle"
+            class="right-dock-split-toggle"
+            aria-pressed={Boolean(splitTab())}
+            title={t(splitTab() ? "right_dock.split.close" : "right_dock.split.toggle")}
+            aria-label={t(splitTab() ? "right_dock.split.close" : "right_dock.split.toggle")}
+            onClick={() => props.onToggleSplit?.()}
+          >
+            <Icon name="panel-right" size="medium" />
+          </Button>
+        </Show>
+
         <Button
           type="button"
           variant="ghost"
@@ -1123,7 +1236,20 @@ export function RightDock(props: RightDockProps): JSX.Element {
         </Button>
       </div>
 
-      <div class="right-dock-body" id="rightDockBody">
+      <div
+        ref={bodyEl}
+        class="right-dock-body"
+        id="rightDockBody"
+        data-split={splitTab() ? "true" : undefined}
+        style={
+          splitTab()
+            ? {
+                "--right-dock-split-primary-fr": `${Math.round((props.splitRatio?.() ?? 0.5) * 1000) / 10}fr`,
+                "--right-dock-split-secondary-fr": `${Math.round((1 - (props.splitRatio?.() ?? 0.5)) * 1000) / 10}fr`,
+              }
+            : undefined
+        }
+      >
         <Show when={props.open()}>
           <div class="right-dock-empty" data-active={String(props.tabs().length === 0)}>
             <div class="right-dock-empty__launcher" aria-label={t("right_dock.open_tools")}>
@@ -1205,6 +1331,70 @@ export function RightDock(props: RightDockProps): JSX.Element {
               </Show>
             </div>
           </div>
+        </Show>
+        <Show when={splitTab()}>
+          {(secondary) => (
+            <>
+              <div
+                class="right-dock-split-resizer"
+                data-ui="right-dock-split-resizer"
+                data-active={splitDragging() ? "true" : undefined}
+                role="separator"
+                tabIndex={0}
+                title={t("right_dock.split.resizer_hint")}
+                aria-label={t("right_dock.split.resizer_hint")}
+                onPointerDown={handleSplitResizerPointerDown}
+                onDblClick={() => props.onSplitRatioChange?.(0.5)}
+                onKeyDown={(event) => {
+                  const current = props.splitRatio?.() ?? 0.5
+                  if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+                    event.preventDefault()
+                    props.onSplitRatioChange?.(current - 0.05)
+                  } else if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+                    event.preventDefault()
+                    props.onSplitRatioChange?.(current + 0.05)
+                  } else if (event.key === "Home" || event.key === "Enter") {
+                    event.preventDefault()
+                    props.onSplitRatioChange?.(0.5)
+                  }
+                }}
+              />
+              <header class="right-dock-split-header" data-ui="right-dock-split-header">
+                <div class="right-dock-split-header__identity">
+                  <Icon name={tabIcon(secondary())} size="compact" />
+                  <span class="right-dock-split-header__title" title={tabLabel(secondary())}>
+                    {tabLabel(secondary())}
+                  </span>
+                </div>
+                <div class="right-dock-split-header__actions">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    tone="neutral"
+                    data-ui="right-dock-split-swap"
+                    title={t("right_dock.split.swap")}
+                    aria-label={t("right_dock.split.swap")}
+                    onClick={() => props.onSwapSplit?.()}
+                  >
+                    <Icon name="git-compare" size="compact" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    tone="neutral"
+                    data-ui="right-dock-split-close"
+                    title={t("right_dock.split.close")}
+                    aria-label={t("right_dock.split.close")}
+                    onClick={() => props.onCloseSplit?.()}
+                  >
+                    <Icon name="close" size="compact" />
+                  </Button>
+                </div>
+              </header>
+            </>
+          )}
         </Show>
         {props.children}
       </div>

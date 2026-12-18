@@ -43,6 +43,7 @@ import { t } from "../utils/i18n"
 import { nativeOpen } from "../utils/native"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { formatErrorDetails } from "../utils/error-details"
+import { formatBrowserUrlForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { Icon } from "./ui/Icon"
 import { PreviewableImage } from "./ImagePreview"
 import { Button } from "./ui/Button"
@@ -1788,6 +1789,25 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
               variant="ghost"
               size="icon"
               tone="neutral"
+              data-ui="browser-preview-send-chat"
+              disabled={!(displayedAddress() || addressDraft().trim())}
+              title={t("browser_preview.send_url_to_chat")}
+              aria-label={t("browser_preview.send_url_to_chat")}
+              onClick={() => {
+                const url = displayedAddress() || addressDraft().trim()
+                if (!url) return
+                const title = nativeCurrentPage()?.title || webProbeResult()?.title || undefined
+                const formatted = formatBrowserUrlForChat({ url, title })
+                if (formatted) sendContextToChat(formatted)
+              }}
+            >
+              <Icon name="quotation" size="compact" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
               data-ui="browser-preview-address-open-external"
               disabled={!addressExternalOpenAvailable() || !addressDraft().trim()}
               title={t("browser_preview.address.open")}
@@ -1844,6 +1864,32 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                   </span>
                   <strong>{t("right_dock.tool.browser")}</strong>
                   <p>{t("browser_preview.web.empty_hint")}</p>
+                  <div class="browser-preview-quick-urls" data-ui="browser-preview-quick-urls">
+                    <For
+                      each={Array.from(
+                        new Set([
+                          ...(typeof window !== "undefined" && window.location.origin.startsWith("http")
+                            ? [`${window.location.origin}/ui`]
+                            : []),
+                          "http://localhost:3000",
+                          "http://localhost:5173",
+                          "http://localhost:8080",
+                        ]),
+                      )}
+                    >
+                      {(quickUrl) => (
+                        <button
+                          type="button"
+                          class="browser-preview-quick-url-chip"
+                          data-ui="browser-preview-quick-url"
+                          onClick={() => requestAddressNavigation(quickUrl)}
+                        >
+                          <Icon name="web-search" size="compact" />
+                          <span>{quickUrl.replace(/^https?:\/\//, "")}</span>
+                        </button>
+                      )}
+                    </For>
+                  </div>
                 </div>
               </Show>
             </div>

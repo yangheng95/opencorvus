@@ -176,20 +176,51 @@ export function compileWorkspaceSearchRegex(input: {
   return new RegExp(source, flags)
 }
 
+export function applyPreserveCase(matched: string, replacement: string): string {
+  if (!matched || !replacement) return replacement
+  const letters = matched.replace(/[^A-Za-z]/g, "")
+  if (!letters) return replacement
+  if (letters === letters.toUpperCase() && letters !== letters.toLowerCase()) {
+    return replacement.toUpperCase()
+  }
+  if (letters === letters.toLowerCase() && letters !== letters.toUpperCase()) {
+    return replacement.toLowerCase()
+  }
+  const firstLetter = letters[0]!
+  const restLetters = letters.slice(1)
+  if (
+    firstLetter === firstLetter.toUpperCase() &&
+    firstLetter !== firstLetter.toLowerCase() &&
+    restLetters === restLetters.toLowerCase()
+  ) {
+    return replacement.replace(/[A-Za-z]/, (ch) => ch.toUpperCase()).replace(/(?<=[A-Za-z]).*/s, (tail) => tail.toLowerCase())
+  }
+  return replacement
+}
+
 function resolveMatchReplacement(
   matchedText: string,
   replacement: string,
   matcher: RegExp | null,
+  preserveCase = false,
 ): string {
-  if (!matcher) return replacement
-  const single = new RegExp(matcher.source, matcher.flags.replace(/g/g, ""))
-  return matchedText.replace(single, replacement)
+  const base = matcher
+    ? matchedText.replace(new RegExp(matcher.source, matcher.flags.replace(/g/g, "")), replacement)
+    : replacement
+  return preserveCase ? applyPreserveCase(matchedText, base) : base
 }
 
 export function highlightLineSegments(
   lineText: string,
   submatches: readonly WorkspaceSearchSubmatch[],
-  previewReplacement?: { replacement: string; regex: boolean; pattern: string; caseSensitive: boolean; wholeWord?: boolean },
+  previewReplacement?: {
+    replacement: string
+    regex: boolean
+    pattern: string
+    caseSensitive: boolean
+    wholeWord?: boolean
+    preserveCase?: boolean
+  },
 ): HighlightSegment[] {
   const cleanLine = lineText.replace(/\r?\n$/, "")
   if (!cleanLine || submatches.length === 0) {
@@ -239,7 +270,14 @@ export function highlightLineSegments(
       text: matchedText,
       matched: true,
       ...(previewReplacement
-        ? { replacement: resolveMatchReplacement(matchedText, previewReplacement.replacement, matcher) }
+        ? {
+            replacement: resolveMatchReplacement(
+              matchedText,
+              previewReplacement.replacement,
+              matcher,
+              Boolean(previewReplacement.preserveCase),
+            ),
+          }
         : {}),
     })
     cursor = range.end
@@ -257,24 +295,25 @@ export function computeWorkspaceTextReplacement(input: {
   caseSensitive: boolean
   regex: boolean
   wholeWord?: boolean
+  preserveCase?: boolean
 }): { nextContent: string; replacementCount: number } {
   if (!input.pattern) return { nextContent: input.content, replacementCount: 0 }
   const matcher = compileWorkspaceSearchRegex(input)
   if (!input.regex) {
     let replacementCount = 0
-    const nextContent = input.content.replace(matcher, () => {
+    const nextContent = input.content.replace(matcher, (matchStr) => {
       replacementCount += 1
-      return input.replacement
+      return input.preserveCase ? applyPreserveCase(matchStr, input.replacement) : input.replacement
     })
     return { nextContent, replacementCount }
   }
   let replacementCount = 0
-  input.content.replace(matcher, (matchStr) => {
+  const single = new RegExp(matcher.source, matcher.flags.replace(/g/g, ""))
+  const nextContent = input.content.replace(matcher, (matchStr) => {
     replacementCount += 1
-    return matchStr
+    const substituted = matchStr.replace(single, input.replacement)
+    return input.preserveCase ? applyPreserveCase(matchStr, substituted) : substituted
   })
-  if (replacementCount === 0) return { nextContent: input.content, replacementCount: 0 }
-  const nextContent = input.content.replace(matcher, input.replacement)
   return { nextContent, replacementCount }
 }
 
@@ -293,6 +332,7 @@ export async function replaceWorkspaceFileMatches(input: {
   caseSensitive: boolean
   regex: boolean
   wholeWord?: boolean
+  preserveCase?: boolean
   authority?: ApiAuthority
   signal?: AbortSignal
 }): Promise<WorkspaceFileReplaceResult> {
@@ -323,6 +363,7 @@ export async function replaceWorkspaceFileMatches(input: {
       caseSensitive: input.caseSensitive,
       regex: input.regex,
       wholeWord: input.wholeWord,
+      preserveCase: input.preserveCase,
     })
 
     if (replacementCount === 0 || nextContent === loaded.content) {
