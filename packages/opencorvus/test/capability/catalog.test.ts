@@ -21,6 +21,7 @@ import {
   type CapabilityDescriptor as CapabilityDescriptorValue,
 } from "../../src/capability/descriptor"
 import { RuntimeCapabilityCatalog } from "../../src/tool/capability-runtime-catalog"
+import { exactLiveCapabilityDescriptor } from "../../src/capability/reveal-owner"
 import { capabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
 import { createHarnessGrantSet } from "../../src/capability/harness-projection"
 import { memoryProject } from "../fixture/memory"
@@ -351,16 +352,17 @@ describe("capability catalog executable discovery", () => {
       expect(refs).toHaveLength(3)
       using encoder = spyOn(CapabilityRefCodec, "encode")
       const broad = projectCapabilityCatalogSearch(snapshot, caller, { queries: [], limit: 3 })
-      const count = encoder.mock.calls.length
       const exact = projectCapabilityCatalogSearch(snapshot, caller, {
         queries: refs.toReversed().map(ref => ref.local_ref), limit: 3,
       })
-      const costs = [count, encoder.mock.calls.length - count]
+      const catalog = { snapshot, mcpToolParentBindings: [] }
+      const resolved = exact.results.map(item => exactLiveCapabilityDescriptor(catalog, item.ref))
       expect(broad.resultWindow).toMatchObject({ candidate_count: visible.length, matched_count: visible.length, returned_count: 3 })
       expect(broad.results.map(item => item.ref)).toEqual(refs)
       expect(exact.results.map(item => [item.ref, item.score])).toEqual(refs.map(ref => [ref, 2]))
-      const budget = snapshot.descriptors.length + snapshot.views.length
-      expect(Math.max(...costs)).toBeLessThanOrEqual(budget)
+      expect(resolved.map(item => item.ref)).toEqual(refs)
+      const budget = snapshot.descriptors.length + snapshot.views.length + refs.length
+      expect(encoder.mock.calls.length).toBeLessThanOrEqual(budget)
     } })
   })
 

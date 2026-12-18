@@ -459,6 +459,28 @@ function searchFields(descriptor: CapabilityDescriptorValue): DiscoverySearchFie
   ]
 }
 
+const catalogIndexes = new WeakMap<CapabilityCatalogSnapshot, {
+  descriptors: Map<string, CapabilityDescriptorValue[]>
+  views: Map<string, CapabilityCatalogViewEntryValue>
+}>()
+
+function catalogIndex(snapshot: CapabilityCatalogSnapshot) {
+  const cached = catalogIndexes.get(snapshot)
+  if (cached) return cached
+  const descriptors = Map.groupBy(snapshot.descriptors, item => CapabilityRefCodec.encode(item.ref))
+  const views = new Map(snapshot.views.map(view => [CapabilityRefCodec.encode(view.descriptor_ref), view]))
+  const index = { descriptors, views }
+  if (Object.isFrozen(snapshot)) catalogIndexes.set(snapshot, index)
+  return index
+}
+
+export function lookupCatalogEntry(snapshot: CapabilityCatalogSnapshot, encoded: string) {
+  const { descriptors, views } = catalogIndex(snapshot)
+  const matches = descriptors.get(encoded)
+  if (matches && matches.length > 1) throw new Error(`Live catalog publishes ${matches.length} descriptors for ${encoded}.`)
+  return { descriptor: matches?.[0], view: views.get(encoded) }
+}
+
 export function searchCapabilityCatalog(
   snapshot: CapabilityCatalogSnapshot,
   caller: z.infer<typeof CapabilityCaller>,
@@ -488,9 +510,7 @@ export function projectCapabilityCatalogSearch(
   const kinds = input.kinds?.length ? new Set(input.kinds) : undefined
   const nextOwnerKinds = input.next_owner_kinds?.length ? new Set(input.next_owner_kinds) : undefined
   const owners = input.owner_refs?.length ? new Set(input.owner_refs) : undefined
-  const descriptorByRef = new Map(
-    snapshot.descriptors.map((descriptor) => [CapabilityRefCodec.encode(descriptor.ref), descriptor]),
-  )
+  const { descriptors, views } = catalogIndex(snapshot)
   const needles = capabilitySearchTerms(input.queries)
   const exactNames = new Set(needles.map(needle => needle.toLowerCase()))
   // Explicit activation is independent of a nonempty text query.
@@ -506,13 +526,12 @@ export function projectCapabilityCatalogSearch(
     key: string
     score: number | null
   }> = []
-  for (const view of snapshot.views) {
+  for (const [key, view] of views) {
     if (!view.discoverable_by.includes(caller)) continue
     const ref = view.descriptor_ref
     const inScope = (!kinds || kinds.has(ref.kind)) && (!owners || owners.has(ref.owner_ref))
     if (!inScope && ref.kind !== "expert_squad") continue
-    const key = CapabilityRefCodec.encode(ref)
-    const descriptor = descriptorByRef.get(key)!
+    const descriptor = descriptors.get(key)![0]!
     if (ref.kind === "expert_squad") {
       if (input.product_pillar && !descriptor.product_pillars?.includes(input.product_pillar)) continue
       visibleExpertSquadCount++

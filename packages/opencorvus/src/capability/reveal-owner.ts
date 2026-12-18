@@ -5,7 +5,7 @@ import { Database } from "@/storage/db"
 import { Message, Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { MessageTable, ToolPartOutcomeTable, ToolPartRequestTable } from "@/session/session.sql"
-import { EXACT_CAPABILITY_NAME_SCORE, projectCapabilityCatalogSearch } from "./catalog"
+import { EXACT_CAPABILITY_NAME_SCORE, lookupCatalogEntry, projectCapabilityCatalogSearch } from "./catalog"
 import { CapabilitySearchInput, type CapabilityDescriptor } from "./descriptor"
 import type { LiveCapabilityCatalog } from "./catalog-binding"
 import { harnessGrantAllows, type HarnessGrantSet, type HarnessProjection } from "./harness-projection"
@@ -109,50 +109,20 @@ export function normalizedProviderToolDefinition(
   }
 }
 
-interface CatalogEncodedIndex {
-  readonly descriptorsByRef: Map<string, CapabilityDescriptor[]>
-  readonly viewsByRef: Map<string, LiveCapabilityCatalog["snapshot"]["views"][number]>
-}
-
-const catalogEncodedIndexCache = new WeakMap<object, CatalogEncodedIndex>()
-
-function encodedCatalogIndex(catalog: LiveCapabilityCatalog): CatalogEncodedIndex {
-  const existing = catalogEncodedIndexCache.get(catalog.snapshot)
-  if (existing) return existing
-  const descriptorsByRef = new Map<string, CapabilityDescriptor[]>()
-  for (const descriptor of catalog.snapshot.descriptors) {
-    const encoded = CapabilityRefCodec.encode(descriptor.ref)
-    const bucket = descriptorsByRef.get(encoded)
-    if (bucket) bucket.push(descriptor)
-    else descriptorsByRef.set(encoded, [descriptor])
-  }
-  const viewsByRef = new Map<string, LiveCapabilityCatalog["snapshot"]["views"][number]>()
-  for (const view of catalog.snapshot.views) {
-    const encoded = CapabilityRefCodec.encode(view.descriptor_ref)
-    if (!viewsByRef.has(encoded)) viewsByRef.set(encoded, view)
-  }
-  const built: CatalogEncodedIndex = { descriptorsByRef, viewsByRef }
-  catalogEncodedIndexCache.set(catalog.snapshot, built)
-  return built
-}
-
 export function exactLiveCapabilityDescriptor(
   catalog: LiveCapabilityCatalog,
   ref: CapabilityRef,
 ): CapabilityDescriptor {
   const encoded = CapabilityRefCodec.encode(ref)
-  const matches = encodedCatalogIndex(catalog).descriptorsByRef.get(encoded) ?? []
-  if (matches.length !== 1) throw new Error(`Live catalog publishes ${matches.length} descriptors for ${encoded}.`)
-  return matches[0]!
+  const { descriptor } = lookupCatalogEntry(catalog.snapshot, encoded)
+  if (!descriptor) throw new Error(`Live catalog publishes 0 descriptors for ${encoded}.`)
+  return descriptor
 }
 
 function revealableDescriptor(catalog: LiveCapabilityCatalog, requested: CapabilityRef): CapabilityDescriptor | string {
   const encoded = CapabilityRefCodec.encode(requested)
-  const index = encodedCatalogIndex(catalog)
-  const matches = index.descriptorsByRef.get(encoded)
-  if (!matches?.length) return `Capability ${encoded} is not present in the current catalog.`
-  if (matches.length !== 1) throw new Error(`Live catalog publishes ${matches.length} descriptors for ${encoded}.`)
-  const view = index.viewsByRef.get(encoded)
+  const { descriptor, view } = lookupCatalogEntry(catalog.snapshot, encoded)
+  if (!descriptor) return `Capability ${encoded} is not present in the current catalog.`
   if (!view?.discoverable_by.includes(catalog.snapshot.context.caller)) {
     return `Capability ${encoded} is not discoverable by ${catalog.snapshot.context.caller}.`
   }
@@ -162,7 +132,7 @@ function revealableDescriptor(catalog: LiveCapabilityCatalog, requested: Capabil
   if (view.next_owner.kind === "open_settings" || view.next_owner.kind === "unavailable") {
     return `Capability ${encoded} has no executable next owner: ${JSON.stringify(view.next_owner)}.`
   }
-  return matches[0]!
+  return descriptor
 }
 
 export function canReplayCapability(
