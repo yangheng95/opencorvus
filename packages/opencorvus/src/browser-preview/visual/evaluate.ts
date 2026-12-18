@@ -156,11 +156,25 @@ export function withVisualInspection<T>(signal: AbortSignal | undefined, run: (i
 }
 
 async function withVisualSlot<T>(signal: AbortSignal | undefined, run: () => Promise<T>) {
-  const release = await slots.acquire(signal)
+  const release = await acquireVisualSlot(signal)
   try {
     signal?.throwIfAborted()
     return await run()
   } finally {
+    await release()
+  }
+}
+
+/** A verified pair can join an active comparison or start its own. Transfer
+ * the reservation to new work only, through its actual physical settlement. */
+export async function reserveVisualComparison(signal: AbortSignal) {
+  const release = await acquireVisualSlot(signal)
+  return { release, compare: evaluateVisual }
+}
+
+async function acquireVisualSlot(signal?: AbortSignal) {
+  const release = await slots.acquire(signal)
+  return async () => {
     release()
     if (slots.snapshot.active === 0 && idleWorkers.size > 1) {
       const excess = [...idleWorkers].slice(1)

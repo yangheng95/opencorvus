@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Worker } from "node:worker_threads"
+import type { Metadata } from "sharp"
 import { ssim } from "ssim.js"
 import { PlatformCapabilitySetRegistry } from "../../src/agent/platform-capability-sets"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
@@ -254,6 +255,138 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       .rejects.toBe(reason)
     await expect(encodeVisualDiff(report.diffImage, AbortSignal.abort(reason))).rejects.toBe(reason)
   })
+
+  test("comparison reuse follows verified bytes, direction and tolerance while callers own their receipts", async () => {
+    await using project = await memoryProject("comparison-reuse")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const ctx = await createSessionToolContext(), tool = await VisionInspectTool.init()
+      const compare = (filePath: string, comparePath: string, threshold?: number) =>
+        tool.execute({ action: "diff", filePath, comparePath, threshold }, { ...ctx, callID: Identifier.ascending("call") })
+      const png = (width: number, rects: SyntheticRect[]) =>
+        createSyntheticPng({ width, height: 51, background: [255, 255, 255, 255], rects })
+      const original = await png(81, [])
+      const revised = await png(81, [{ x: 14, y: 7, width: 8, height: 5, rgba: [15, 81, 128, 255] }])
+      for (const [file, bytes] of [["page.png", original], ["design.png", original], ["work.png", revised]] as const) {
+        await fs.writeFile(path.join(project.path, file), bytes)
+      }
+      using posts = spyOn(Worker.prototype, "postMessage")
+      const [a, b] = await Promise.all([compare("page.png", "work.png"), compare("design.png", "work.png", 0.1)])
+      expect([a, b].map(r => r.attachments![0]!.filename)).toEqual(["page-vs-work.diff.png", "design-vs-work.diff.png"])
+      expect(b.metadata.snapshots).toMatchObject([
+        { filePath: "design.png", source: { filename: "design.png" } }, { filePath: "work.png" },
+      ])
+      const [left, right] = JSON.parse(a.output).snapshots
+      Object.assign(a.metadata.comparisonDimensions as object, { width: 0 })
+      Object.assign(a.metadata.exactChanges as object, { changedPixels: 0 })
+      const canonical = await compare(left.source.url, right.source.url)
+      for (const r of [b, canonical]) {
+        expect(r.metadata).toMatchObject({
+          comparisonDimensions: { width: 81, height: 51 }, exactChanges: { changedPixels: 40 },
+          diffHeatmapUrl: a.metadata.diffHeatmapUrl,
+        })
+      }
+      expect((await compare("page.png", "work.png", 1)).metadata).toMatchObject({
+        mismatchedPixels: 0, exactChanges: { unmarkedPixels: 40 },
+      })
+      expect((await compare("work.png", "page.png")).metadata.diffRegions).toMatchObject([
+        { sample: { referenceRGBA: "#0F5180FF", candidateRGBA: "#FFFFFFFF" } },
+      ])
+      await fs.writeFile(path.join(project.path, "work.png"), await png(162, []))
+      expect((await compare("page.png", "work.png")).metadata).toMatchObject({
+        candidate: { width: 162 }, nativeSamples: { affectedReferencePixels: 0 },
+      })
+      expect(posts.mock.calls.filter(([input]) => input?.regionTarget).map(([input]) => input.threshold))
+        .toEqual([0.1, 1, 0.1, 0.1])
+
+      const name = AttachmentStore.nameFromUrl(right.source.url)!.name
+      const file = AttachmentStore.resolveAbsolute(Instance.project.id, name)!
+      const damaged = Buffer.from(revised)
+      damaged[0] = 0
+      await fs.writeFile(file, damaged)
+      await expect(compare(left.source.url, right.source.url)).rejects.toThrow(
+        `attachment blob digest does not match canonical metadata: ${right.source.url}`,
+      )
+      await AttachmentStore.write(Instance.project.id, revised, "image/png", "work.png")
+      expect((await compare(left.source.url, right.source.url)).metadata).toEqual(canonical.metadata)
+    } })
+  }, 60_000)
+
+  test("withdrawing the first comparison leaves its peer able to finish and reuse the result", async () => {
+    await using project = await memoryProject("comparison-owners")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const tool = await VisionInspectTool.init()
+      const first = await createSessionToolContext(), peer = await createSessionToolContext()
+      const blank = await createSyntheticPng({ width: 38, height: 19, background: [255, 255, 255, 255], rects: [] })
+      const ink = await createSyntheticPng({ width: 38, height: 19, background: [21, 77, 120, 255], rects: [] })
+      await fs.writeFile(path.join(project.path, "blank.png"), blank)
+      await fs.writeFile(path.join(project.path, "ink.png"), ink)
+      const input = { action: "diff" as const, filePath: "blank.png", comparePath: "ink.png" }
+      const stop = new AbortController(), reason = new Error("First comparison withdrawn")
+      const reading = Promise.withResolvers<void>(), joined = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+      const codec: { metadata(): Promise<Metadata> } = getSharp().prototype
+      const metadata = codec.metadata, describe = AttachmentStore.describe
+      using decode = spyOn(codec, "metadata").mockImplementation(async function (this: typeof codec) {
+        const result = await metadata.call(this)
+        reading.resolve()
+        await release.promise
+        return result
+      })
+      let candidates = 0
+      using observed = spyOn(AttachmentStore, "describe").mockImplementation((...args) => {
+        const result = describe(...args)
+        if (args[1].equals(ink) && ++candidates === 2) joined.resolve()
+        return result
+      })
+      using posts = spyOn(Worker.prototype, "postMessage")
+      // Leave just the physical comparison and one further read slot available.
+      const holders = Array.from({ length: Math.max(0, VISUAL_COMPARISON_CONCURRENCY - 2) },
+        () => withVisualComparison(undefined, () => release.promise))
+      const pending = [tool.execute(input, { ...first, abort: stop.signal })]
+      try {
+        await withTimeout(reading.promise, 10_000, "first comparison decode")
+        const surviving = tool.execute(input, peer)
+        pending.push(surviving)
+        // A single-slot host admits the peer only after cancellation settles.
+        if (VISUAL_COMPARISON_CONCURRENCY > 1) {
+          await withTimeout(joined.promise, 10_000, "second verified pair")
+          const image = { width: 8, height: 7, data: Buffer.alloc(8 * 7 * 4, 255) }
+          const unrelated = withVisualComparison(undefined, compare => compare({ originalImage: image, renderedImage: image }))
+          expect(await withTimeout(unrelated, 10_000, "free slot while a reader waits"))
+            .toMatchObject({ totalPixels: 56, ssimScore: 1 })
+        }
+        stop.abort(reason)
+        if (VISUAL_COMPARISON_CONCURRENCY === 1) release.resolve()
+        await expect(withTimeout(pending[0]!, 5_000, "first comparison settlement")).rejects.toBe(reason)
+        release.resolve()
+        const result = await surviving
+        expect(result.metadata.exactChanges).toMatchObject({ changedPixels: 722 })
+        expect((await tool.execute(input, first)).metadata).toEqual(result.metadata)
+        expect(posts.mock.calls.filter(([input]) => input?.regionTarget)).toHaveLength(1)
+      } finally {
+        release.resolve()
+        await Promise.allSettled([...holders, ...pending])
+      }
+    } })
+  }, 60_000)
+
+  test("comparison decoder errors identify each caller's candidate and the corrected pair can retry", async () => {
+    await using project = await memoryProject("comparison-issues")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const ctx = await createSessionToolContext(), tool = await VisionInspectTool.init()
+      const image = await createSyntheticPng({ width: 32, height: 19, background: [25, 76, 41, 255], rects: [] })
+      await fs.writeFile(path.join(project.path, "original.png"), image)
+      const compare = (comparePath: string) =>
+        tool.execute({ action: "diff", filePath: "original.png", comparePath }, { ...ctx, callID: Identifier.ascending("call") })
+      await Promise.all(["one.png", "two.png"].map(async file => {
+        await fs.writeFile(path.join(project.path, file), image.subarray(0, 9))
+        await expect(compare(file)).rejects.toMatchObject({
+          name: "VisionToolkitError", code: "VISION_DECODE_FAILED", message: expect.stringContaining(file),
+        })
+      }))
+      await fs.writeFile(path.join(project.path, "one.png"), image)
+      expect((await compare("one.png")).metadata).toMatchObject({ ssimScore: 1, exactChanges: { changedPixels: 0 } })
+    } })
+  }, 60_000)
 
   test("coding comparisons locate tone and alpha corrections independently of heatmap tolerance", async () => {
     await using project = await memoryProject("tone-correction")

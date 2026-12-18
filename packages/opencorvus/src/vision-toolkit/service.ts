@@ -1,7 +1,7 @@
 import * as nativeFs from "node:fs/promises"
 import path from "node:path"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
-import { encodeVisualDiff, withVisualComparison, withVisualInspection } from "@/browser-preview/visual/evaluate"
+import { encodeVisualDiff, reserveVisualComparison, withVisualInspection } from "@/browser-preview/visual/evaluate"
 import { File } from "@/file"
 import type { Message } from "@/session/message"
 import { Instance } from "@/project/instance"
@@ -14,7 +14,7 @@ import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
 import { inspectedImageRead, isRasterFormat, rasterSourceKind } from "@/util/image-region"
 import { AsyncLruCache } from "@/util/lru-cache"
-import { MAX_PREPARED_IMAGES } from "@/util/prepared-image-cache"
+import { createPreparedImageEntries, MAX_PREPARED_IMAGES } from "@/util/prepared-image-cache"
 import {
   MAX_VISION_COLORS,
   MAX_VISION_IMAGE_DIMENSION,
@@ -41,12 +41,12 @@ export interface VisionToolExecutionResult {
 
 // Byte-identical inputs can have independent names even on a failed decode.
 class RasterFailure extends Error {
-  constructor(readonly forFile: (name: string) => VisionToolkitError) {
+  constructor(readonly forFile: (name: string) => VisionToolkitError, readonly index: 0 | 1) {
     super("Raster decode failed")
   }
 }
 
-async function decodeRasterImage(bytes: Buffer, output: "rgba" | "png", signal: AbortSignal) {
+async function decodeRasterImage(bytes: Buffer, output: "rgba" | "png", signal: AbortSignal, index: 0 | 1 = 0) {
   const sharp = getSharp()
   try {
     const pipeline = sharp(bytes, { failOn: "error", pages: 1 })
@@ -56,12 +56,12 @@ async function decodeRasterImage(bytes: Buffer, output: "rgba" | "png", signal: 
       throw new RasterFailure(displayName => new VisionToolkitError(
         "VISION_UNSUPPORTED_MEDIA",
         `vision_inspect requires a raster image. Use read to inspect the ${meta.format.toUpperCase()} document ${displayName}.`,
-      ))
+      ), index)
     }
     const orientedWidth = meta.autoOrient?.width ?? meta.width ?? 0
     const orientedHeight = meta.autoOrient?.height ?? meta.height ?? 0
     if (orientedWidth <= 0 || orientedHeight <= 0) {
-      throw new RasterFailure(name => new VisionToolkitError("VISION_DECODE_FAILED", `Image ${name} reported invalid zero dimensions.`))
+      throw new RasterFailure(name => new VisionToolkitError("VISION_DECODE_FAILED", `Image ${name} reported invalid zero dimensions.`), index)
     }
     if (
       orientedWidth > MAX_VISION_IMAGE_DIMENSION ||
@@ -71,7 +71,7 @@ async function decodeRasterImage(bytes: Buffer, output: "rgba" | "png", signal: 
       throw new RasterFailure(displayName => new VisionToolkitError(
         "VISION_IMAGE_TOO_LARGE",
         `Image ${displayName} (${orientedWidth}x${orientedHeight}) exceeds vision_inspect safety budget (${MAX_VISION_IMAGE_DIMENSION}px max edge, ${MAX_VISION_IMAGE_PIXELS} max pixels).`,
-      ))
+      ), index)
     }
 
     pipeline.autoOrient()
@@ -89,7 +89,7 @@ async function decodeRasterImage(bytes: Buffer, output: "rgba" | "png", signal: 
       "VISION_DECODE_FAILED",
       `Failed to decode raster image ${displayName}: ${cause instanceof Error ? cause.message : String(cause)}`,
       { cause },
-    ))
+    ), index)
   }
 }
 
@@ -119,14 +119,19 @@ function preparePng(input: RasterInput) {
   return decodeRasterImage(input.bytes, "png", input.signal)
 }
 
-async function namedRaster<T>(input: RasterInput, prepare: (input: RasterInput) => Promise<T>) {
+async function namedRaster<T>(inputs: [RasterInput, RasterInput?], prepare: () => Promise<T>) {
   try {
-    return await prepare(input)
+    return await prepare()
   } catch (cause) {
-    input.signal.throwIfAborted()
-    if (cause instanceof RasterFailure) throw cause.forFile(input.location.displayName)
+    inputs[0].signal.throwIfAborted()
+    if (cause instanceof RasterFailure) throw cause.forFile(inputs[cause.index]!.location.displayName)
     throw cause
   }
+}
+
+function verifiedContent(input: RasterInput) {
+  const { projectID, original, declaredMime } = input.location
+  return original?.sha ?? AttachmentStore.describe(projectID, input.bytes, declaredMime).reference.sha
 }
 
 function measureImage(source: Buffer, signal: AbortSignal) {
@@ -142,9 +147,7 @@ const inspections = new AsyncLruCache<string, Inspection>(MAX_PREPARED_IMAGES.to
 
 async function prepareInspection(input: RasterInput) {
   input.signal.throwIfAborted()
-  const { projectID, original, declaredMime } = input.location
-  const sha = original?.sha ?? AttachmentStore.describe(projectID, input.bytes, declaredMime).reference.sha
-  const key = JSON.stringify([projectID, sha])
+  const key = JSON.stringify([input.location.projectID, verifiedContent(input)])
   const report = await inspections.load(key, owner => measureImage(input.bytes, owner), input.signal)
   input.signal.throwIfAborted()
   return structuredClone(report)
@@ -231,14 +234,57 @@ async function publishRaster(input: RasterInput) {
 async function loadRasterImage<T>(ctx: Tool.Context, rawPath: string, prepare: (input: RasterInput) => Promise<T>) {
   const location = await locateRaster(ctx, rawPath)
   const input = await readRaster(location, ctx.abort)
-  const image = await namedRaster(input, prepare)
+  const image = await namedRaster([input], () => prepare(input))
   return { ...image, ...await publishRaster(input) }
 }
 
-async function prepareComparisonImage(location: RasterLocation, signal: AbortSignal) {
-  const input = await readRaster(location, signal)
-  const { bytes: data, width, height } = await namedRaster(input, sample => decodeRasterImage(sample.bytes, "rgba", sample.signal))
-  return { image: { data, width, height }, source: { input, width, height } }
+type ComparisonSlot = Awaited<ReturnType<typeof reserveVisualComparison>>
+
+async function compareRasters(
+  slot: ComparisonSlot, baseline: Buffer, revision: Buffer, threshold: number, owner: AbortSignal,
+) {
+  const image = async (bytes: Buffer, index: 0 | 1) => {
+    const { bytes: data, width, height } = await decodeRasterImage(bytes, "rgba", owner, index)
+    return { data, width, height }
+  }
+  const originalImage = await image(baseline, 0)
+  const renderedImage = await image(revision, 1)
+  const { diffImage, ...report } = await slot.compare({ originalImage, renderedImage, threshold, includeRegions: true }, owner)
+  const diffBuffer = await encodeVisualDiff(diffImage, owner)
+  return { report, diffBuffer, width: renderedImage.width, height: renderedImage.height }
+}
+
+const comparisons = createPreparedImageEntries<Awaited<ReturnType<typeof compareRasters>>>("tool", value => value.diffBuffer.byteLength)
+
+async function compareSources(baseline: RasterLocation, revision: RasterLocation, threshold: number, signal: AbortSignal) {
+  const slot = await reserveVisualComparison(signal)
+  let reading = true
+  try {
+    const first = await readRaster(baseline, signal)
+    const second = await readRaster(revision, signal)
+    const key = JSON.stringify([baseline.projectID, verifiedContent(first), verifiedContent(second), threshold])
+    const result = await namedRaster([first, second], async () => {
+      const shared = comparisons.get(key, signal)
+      if (shared !== undefined) {
+        // Waiting for another reader's result needs no decoding capacity.
+        reading = false
+        const [value] = await Promise.all([shared, slot.release()])
+        return value
+      }
+      return comparisons.load(key, async owner => {
+        // The first reader can withdraw while a peer still needs the worker.
+        reading = false
+        try {
+          return await compareRasters(slot, first.bytes, second.bytes, threshold, owner)
+        } finally {
+          await slot.release()
+        }
+      }, signal)
+    })
+    return { first, second, result }
+  } finally {
+    if (reading) await slot.release()
+  }
 }
 
 function coordinateGrid(width: number, height: number, divisions: number) {
@@ -391,33 +437,28 @@ export class VisionToolkitService {
     // those waits outside the shared comparison slots.
     const baseline = await locateRaster(ctx, params.filePath)
     const revision = await locateRaster(ctx, params.comparePath!)
-    const { first, second, report, diffBuffer } = await withVisualComparison(ctx.abort, async compare => {
-      const { image: originalImage, source: first } = await prepareComparisonImage(baseline, ctx.abort)
-      const { image: renderedImage, source: second } = await prepareComparisonImage(revision, ctx.abort)
-      const { diffImage, ...report } = await compare({ originalImage, renderedImage, threshold, includeRegions: true })
-      const diffBuffer = await encodeVisualDiff(diffImage, ctx.abort)
-      return { first, second, report, diffBuffer }
-    })
-    const primary = await publishRaster(first.input)
-    const candidate = await publishRaster(second.input)
+    const { first, second, result } = await compareSources(baseline, revision, threshold, ctx.abort)
+    const primary = await publishRaster(first)
+    const candidate = await publishRaster(second)
 
     const baseStem = path.parse(primary.displayName).name || "baseline"
     const candStem = path.parse(candidate.displayName).name || "candidate"
     const diffFilename = `${baseStem}-vs-${candStem}.diff.png`
-    const storedDiff = await AttachmentStore.write(projectID, diffBuffer, "image/png", diffFilename, ctx.abort)
+    const storedDiff = await AttachmentStore.write(projectID, result.diffBuffer, "image/png", diffFilename, ctx.abort)
 
+    // No caller receives a mutable object owned by the shared computation.
+    const report = structuredClone(result.report)
     const payload = {
       action: "diff" as const,
       snapshots: [{ index: 0, ...primary.snapshot }, { index: 1, ...candidate.snapshot }],
       baseline: {
         file: primary.displayName,
-        width: first.width,
-        height: first.height,
+        ...report.comparisonDimensions,
       },
       candidate: {
         file: candidate.displayName,
-        width: second.width,
-        height: second.height,
+        width: result.width,
+        height: result.height,
       },
       dimensionsMatch: report.dimensionsMatch,
       comparisonDimensions: report.comparisonDimensions,
