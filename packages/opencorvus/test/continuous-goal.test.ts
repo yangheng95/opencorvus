@@ -1613,11 +1613,19 @@ describe("durable continuous goal contracts", () => {
                 "mission.wake",
               )
             })
-          expect(readContinuousGoal(owner)).toMatchObject({
-            id: goal.id,
-            status: "paused",
-            reason: kind === "chat" ? "owner_cancelled" : "mission_closed",
-          })
+          await Database.awaitEffectIdle(30_000)
+          Database.close()
+          {
+            using decoded = spyOn(ProtocolEventTable.payload, "mapFromDriverValue")
+            expect(readContinuousGoal(owner)).toMatchObject({
+              id: goal.id,
+              status: "paused",
+              reason: kind === "chat" ? "owner_cancelled" : "mission_closed",
+            })
+            expect(decoded.mock.results.map(result => result.value)).toEqual([
+              expect.objectContaining({ request_id: "create" }),
+            ])
+          }
           expect(await reconcileContinuousGoal(owner)).toBe("paused")
           const resumed = updateContinuousGoal(
             owner,

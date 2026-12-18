@@ -2358,3 +2358,12 @@
 
 - 回验。隔离库中同一任务、同一用户输入，先持有重试，再释放、关闭重开、第二代执行、终态。旧路径在释放与重开时均出现引擎 inactive、Task 子会话和 Mission 两处 running、计数各 1。修复后两处依次 running 1、idle 0、idle 0、running 1、completed 0，恢复候选仍为原任务。共享静止态计算，任务活动只由引擎给出，会话活动取现有受管运行或本地实际执行。保留持久终态、项目范围、原始重试与未完成行。
 - 监督器下 bun test --timeout 180000，session/context-composition-diagnostics 8 项 94 断言，session/execution-occurrence-lifecycle、session/execution-actor-identity、engine-interrupted-session-recovery 筛选 `one reusable Session publishes|one exact generation settlement|an accepted prompt Turn publishes|a failed terminal publication|exact input ownership reports|settles a Provider request orphaned|classifies a first descriptor` 7 项 17 断言通过。收窄期望数组类型后新用例独立复跑 1 项 2 断言、两文件类型通过。路由、文档、架构、租约与范围差异通过。
+
+## 第二百三十九轮 Recall 与方案，读取暂停目标反复取回整条停止事件
+
+- 延续用户要求和 224 至 226、234 轮，未委托。复读 02-data、03-control、目标投影与重开、任务停止及显式恢复测试。全仓查 goalOwnerBoundary、ownedEvents、project、readContinuousGoal、readGoalExecutionState、owner_cancelled、mission_closed、ProtocolEventTable.payload 和历史目标投影减法。普通会话中止、任务停止请求与结算、使命关闭均以本所有者在目标末次修订之后的任一停止事实为准，不按墙钟判定，之后的空闲或重开不撤销暂停。
+- 每次读取非完成目标都查询边界。旧查询重复声明聚合归属，再按序号倒排并将整条匹配事件交给进程解码，返回值只用于是否暂停。事件包含的原因、摘要等均未消费。目标创建、修订、续轮本身仍需原文，三种所有者边界、删除与归档判断均须保留。
+- 在真实聊天与使命重开测试中记录一次目标投影实际解码的载荷，验证停止事件仍在数据库中控制暂停，显式恢复后继续。成立后复用所有者条件，只读一个匹配标识，不按新旧挑选，无变更写入、顺序、事件、恢复或权限协议。复验任务取消、跨项目、冷启动与预算。
+
+- 回验。写入真实中止再空闲、使命关闭再重开，关闭数据库重读。原来两条路径都解码创建及第二份历史载荷，分别带有中止输入身份、使命关闭来源与原因。复用 ownedEvents 并只读一条命中标识后，两者只解码创建，保持 paused 及各自的 owner_cancelled、mission_closed，显式修订恢复 active。顺序仍按聚合内序号严格晚于修订判定。
+- 监督器下 bun test --timeout 180000 ./test/continuous-goal.test.ts -t "reopening preserves cancellation|Task owner identity and cancellation|a reopened Mission goal|goal writes and retries|different Projects retain|execution candidates preserve accepted recovery|recovery follows the latest goal|resuming an operator-stopped"，11 项 122 断言通过，含受控流式会话、三类预算、跨项目与恢复。两文件类型、路由、文档、架构、租约和范围差异通过。

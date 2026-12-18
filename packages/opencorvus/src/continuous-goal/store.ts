@@ -204,25 +204,17 @@ export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): 
     if (owner.kind === "mission" && owner.missionID !== session.missionID) return "owner_unavailable"
     if (session.time_archived !== null) return "owner_archived"
     if (afterRevisionSeq !== undefined) {
-      const stopped = db
-        .select()
-        .from(ProtocolEventTable)
-        .where(
-          and(
-            eq(ProtocolEventTable.aggregate_type, owner.kind === "task" ? "task" : "session"),
-            eq(ProtocolEventTable.aggregate_id, owner.id),
-            sql`${ProtocolEventTable.seq} > ${afterRevisionSeq}`,
-            owner.kind === "chat"
-              ? sql`${ProtocolEventTable.type}='agent.execution.lifecycle' AND
-                  json_extract(${ProtocolEventTable.payload}, '$.status.type')='terminal' AND
-                  json_extract(${ProtocolEventTable.payload}, '$.status.reason')='aborted'`
-              : owner.kind === "task"
-                ? inArray(ProtocolEventTable.type, ["task.stop.requested", "task.stop.settled"])
-                : inArray(ProtocolEventTable.type, ["mission.execution.closing", "mission.execution.closed"]),
-          ),
-        )
-        .orderBy(sql`${ProtocolEventTable.seq} DESC`)
-        .get()
+      const e = ProtocolEventTable
+      const stopped = db.select({ id: e.id }).from(e).where(and(
+        ownedEvents(owner), gt(e.seq, afterRevisionSeq),
+        owner.kind === "chat"
+          ? sql`${e.type}='agent.execution.lifecycle' AND
+              json_extract(${e.payload}, '$.status.type')='terminal' AND
+              json_extract(${e.payload}, '$.status.reason')='aborted'`
+          : owner.kind === "task"
+            ? inArray(e.type, ["task.stop.requested", "task.stop.settled"])
+            : inArray(e.type, ["mission.execution.closing", "mission.execution.closed"]),
+      )).limit(1).get()
       if (stopped) return owner.kind === "mission" ? "mission_closed" : "owner_cancelled"
     }
     if (owner.kind === "task") {
