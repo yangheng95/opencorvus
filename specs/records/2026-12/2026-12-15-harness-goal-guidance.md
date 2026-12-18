@@ -2385,3 +2385,14 @@
 
 - 回验。真实读取 note.txt 后第二次流式回复，按停止事件前已读取的最终消息分片身份与落库类型核对。原路径为 step-start、text、step-finish，改后仅 text。保留真实钩子命令输出、完整已存正文和下一次模型请求。单条查询按消息及会话限定，按时间和编号排序，沿用普通分片解析与跨表同号冲突判定。全量消息读取不变。loop.ts 另有并行压缩调度改动，仅提交本轮正文读取差异。
 - 监督器下 bun test --timeout 180000，declarative-hooks、sota-harness-p0-p1-overhaul、session/session-loop-execution-occurrence、session/source-persistence-concurrency 筛选 `user and Stop hooks|Stop hook block triggers|Stop hook settles|conflicting owners|overlapping batches|source identity belongs|separate projects retain` 7 项 39 断言通过。memory/cross-session-rollout-memory 筛选 `a streamed root reply retains its citation` 三种交付 3 项 9 断言通过。三文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百四十二轮 Recall 与方案，钩子阻断说明丢失独立反馈
+
+- 延续用户和 241 轮，未委托。复读 03-control 停止及失败回执、04-extensions、12 月 13、15 日钩子决定、停止续步、结构化回复与权限反馈测试。全仓查 parseJsonHookDecision、hookSpecificOutput、additionalContext、feedback、handleHookBlock、StopHookControlOutput、DeclarativeHookBlockedError、BLOCKABLE_HOOK_EVENTS 及工具错误持久化与模型请求。命令与网络钩子共用结果分发，实际阻断和已经执行完毕的工具有不同语义。
+- 解析器允许同时提供原因与额外上下文，单独提供上下文时它还可充当原因。阻断结果在 appendFeedback 前就结束处理，只消费 reason，导致明确给出原因时额外建议丢失。Stop 的可见输入、前置拒绝、已执行工具的可见反馈都受同一分支影响。上层不能从原始命令或日志再补写消息。保留决定、错误类型、信任与输入变更规则，避免重复输出同一上下文。
+- 用受控流式模型、真实钩子进程、停止后续步与真实缺失文件回执，核实持久化消息、诊断、下一次请求。复现后在唯一的阻断入口保留互不重复的原因和反馈，清除不可能返回的控制值，复测单字段、退出码、前置拒绝、工具成功与失败、停止上限、重放与并发隔离。无权限放宽、持久化结构、调度或界面修改。
+
+- 回归新证据。既有退出码 2 的九次真实流式请求加九个命令进程用例，241 轮同机 10.48 秒完成。在 242 轮合跑、仅两条 Stop、仅九轮单测三次均由用例内 30 秒总限时打断，实测报告 33.59、37.88、36.60 秒，并在强制回收子进程时出现 SuppressedError。该路径不解析本次修改的结构化决定。先独立记录各次真实请求进度，区分总限时和单次卡住。仅在证明确实逐次推进时采用同文件真实命令用例的总时限，保留命令自身时限、九次请求、连续次数和精确最终回复断言。
+
+- 回验。原始模型请求的停止续步只有 Missing verification.，读文件失败的诊断只有 Unknown path.。将同一阻断的非空原因和反馈按顺序去重后，真实持久消息及请求分别带验证建议和文件查找建议。第二个钩子仅用 additionalContext，保留一份。执行过的错误仍是 FileNotFoundError 并带原路径。退出码 2 与结构化阻断共享原处理，删除不返回的 throw 值和重复分支。
+- 临时进度记录显示按 2938、4168、5079、6006、6952、7886、9141、10086、10998 毫秒观测到九次请求，原上限内完成。未证明前三次总限时超出的具体耗时来源，不改限时。移除计时并按原 30 秒上限重跑，停止续步和九轮分别 21.02、25.60 秒。监督器下 bun test --timeout 180000，sota-harness-p0-p1-overhaul、declarative-hooks 筛选 `Stop hook block triggers|PostToolUseFailure awaits|Stop hook settles|PreToolUse blocks with|PostToolUse injects|fail_closed blocks|a command preserves a multibyte decision|a stop inside the failure hook|user and Stop hooks|PermissionRequest` 10 项 59 断言全部通过，两文件类型、路由、文档、架构、租约和范围差异通过。下一轮检查正在执行的结束钩子如何收到用户中断。

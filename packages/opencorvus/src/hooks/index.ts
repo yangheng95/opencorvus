@@ -795,7 +795,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       }
     }
 
-    const handleHookBlock = (reason: string): "recorded" | "observed" | "throw" => {
+    const handleHookBlock = (reason: string): "recorded" | "observed" => {
       if (stopControl) {
         stopControl.blocked = true
         stopControl.hookName = hookName
@@ -879,9 +879,8 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
 
     if (result.exitCode === 2) {
       const reason = result.stderr || result.stdout || "Blocked by declarative hook (exit code 2)"
-      const action = handleHookBlock(reason)
-      if (action === "recorded") break
-      if (action === "observed") continue
+      if (handleHookBlock(reason) === "recorded") break
+      continue
     }
 
     if (result.exitCode !== 0) {
@@ -902,10 +901,11 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
 
     const parsed = parseJsonHookDecision(result.stdout)
     if (parsed?.decision === "block" || parsed?.decision === "deny") {
-      const reason = parsed.reason ?? `Blocked by declarative hook JSON decision (${parsed.decision})`
-      const action = handleHookBlock(reason)
-      if (action === "recorded") break
-      if (action === "observed") continue
+      // A single additionalContext can supply both fields. A distinct diagnostic belongs to the same decision.
+      const details = new Set([parsed.reason, parsed.feedback].filter(value => value?.trim()))
+      const reason = [...details].join("\n\n") || `Blocked by declarative hook JSON decision (${parsed.decision})`
+      if (handleHookBlock(reason) === "recorded") break
+      continue
     }
 
     if (event === "PreToolUse" && parsed?.updatedInput) {

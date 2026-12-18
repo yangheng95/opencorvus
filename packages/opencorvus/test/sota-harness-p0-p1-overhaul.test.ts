@@ -409,7 +409,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
       `  const p = JSON.parse(Buffer.concat(chunks).toString("utf8"));`,
       `  fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify(p) + "\\n");`,
       `  if (!p.stop_hook_active) {`,
-      `    console.log(JSON.stringify({ hookSpecificOutput: { decision: "block", additionalContext: "Verify tests before stopping." } }));`,
+      `    console.log(JSON.stringify({ reason: "Missing verification.", hookSpecificOutput: { decision: "block", additionalContext: "Verify tests before stopping." } }));`,
       `  }`,
       `});`,
     ].join(" ")
@@ -458,13 +458,14 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
             "auto", "auto", { type: "function", function: { name: "StructuredOutput" } },
           ])
           const correction = requests[1]!.messages.findLast((message) => message.role === "user")
+          expect(JSON.stringify(correction?.content)).toContain("Missing verification.")
           expect(JSON.stringify(correction?.content)).toContain("Verify tests before stopping.")
           const persisted = await Session.messages({ sessionID: session.id })
           const users = persisted.filter(({ info }) => info.role === "user")
           expect(users.map(({ info }) => info.author)).toEqual(["user", "hook", "orchestrator"])
           expect(users[1]!.info).toMatchObject({ format })
           expect(users[1]!.parts[0]).toMatchObject({
-            type: "text", text: '[Stop hook "verify-tests-gate" blocked completion]\nVerify tests before stopping.',
+            type: "text", text: '[Stop hook "verify-tests-gate" blocked completion]\nMissing verification.\n\nVerify tests before stopping.',
           })
           const inputIDs = users.map(({ info }) => info.id)
           expect(finalReply.info).toMatchObject({
@@ -540,7 +541,12 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
             {
               name: "missing-file-hint",
               matcher: "read",
-              command: `${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({ hookSpecificOutput: { additionalContext: 'Check glob before reading missing path.' } }))"`,
+              command: `${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({ decision: 'deny', reason: 'Unknown path.', feedback: 'Check glob before reading missing path.' }))"`,
+            },
+            {
+              name: "path-scope",
+              matcher: "read",
+              command: `${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({ hookSpecificOutput: { decision: 'block', additionalContext: 'Use the project root.' } }))"`,
             },
           ],
         },
@@ -565,14 +571,17 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
         const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
         const output = next.messages.findLast(message => message.role === "tool")?.content
         expect(output).toContain("does-not-exist.txt")
-        expect(output).toContain('<hook-feedback hook="missing-file-hint">')
-        expect(output).toContain("Check glob before reading missing path.")
+        const note = [
+          '<hook-feedback hook="missing-file-hint">\nUnknown path.\n\nCheck glob before reading missing path.\n</hook-feedback>',
+          '<hook-feedback hook="path-scope">\nUse the project root.\n</hook-feedback>',
+        ].join("\n\n")
+        expect(output).toContain(note)
         const history = await Session.messages({ sessionID: session.id })
         const read = history.flatMap(row => row.parts).find(part => part.type === "tool" && part.callID === "call_read_missing")
         const details = { path: path.join(project.path, "does-not-exist.txt") }
         expect(read).toMatchObject({ state: { status: "error", failure: {
           name: "FileNotFoundError", data: { toolName: "read", canonical_error_metadata: details },
-          message: expect.stringContaining("Check glob before reading missing path."),
+          message: expect.stringContaining(note),
         } } })
         expect(output).toContain(JSON.stringify(details))
       } })
