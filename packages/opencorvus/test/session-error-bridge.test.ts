@@ -14,7 +14,8 @@ import {
   awaitTaskMessageProtocolBridgeIdle,
   ensureTaskMessageProtocolBridge,
 } from "@/orchestrator/protocol/message-bridge"
-import { Instance } from "@/project/instance"
+import { Instance, runInstanceBackgroundWork } from "@/project/instance"
+import { withTimeout } from "@/util/await-with-timeout"
 import { ProtocolStore } from "@/protocol/store"
 import { Session } from "@/session"
 import { SessionEvents } from "@/session/events"
@@ -40,6 +41,43 @@ afterEach(async () => {
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
+
+test.each(["live", "durable"])("a %s session error settles on its serving lease while the project drains", async mode => {
+  await using project = await memoryProject("session-error-drain")
+  const order: string[] = []
+  const sessionID = await Instance.provide({ directory: project.path, fn: async () => {
+    const session = await Session.create({ kind: "assistant", title: "Drain error" })
+    ensureTaskMessageProtocolBridge()
+    const running = Promise.withResolvers<void>()
+    const work = runInstanceBackgroundWork("error-during-drain", async signal => {
+      const stopped = new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }))
+      running.resolve()
+      await stopped
+      order.push("draining")
+      const error = {
+        sessionID: session.id, orderKey: sessionLifecycleOrderKey(session.id),
+        error: Message.fromError(new Error("Interrupted stream"), { providerID: "test" }),
+      }
+      const delivery = mode === "live"
+        ? Bus.publish(SessionEvents.Error, error)
+        : Bus.publishOwned(SessionEvents.Error, error)
+      await withTimeout(delivery, 5_000, "deliver the in-flight session error")
+      order.push("delivered")
+    })
+    await running.promise
+    await Instance.dispose()
+    order.push("disposed")
+    await work
+    return session.id
+  } })
+  await awaitTaskMessageProtocolBridgeIdle()
+  expect(order).toEqual(["draining", "delivered", "disposed"])
+  await Instance.provide({ directory: project.path, fn: () => {
+    expect(ProtocolStore.latestSessionEvent(sessionID, SessionEvents.Error.type)).toMatchObject({
+      payload: { summary: "Error: Interrupted stream" },
+    })
+  } })
+}, 60_000)
 
 test("persists a session-scoped provider error without execution input-message authority", async () => {
   await using project = await memoryProject()

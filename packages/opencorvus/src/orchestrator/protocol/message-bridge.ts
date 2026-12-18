@@ -1165,8 +1165,6 @@ const CROSS_INSTANCE_HANDLERS: Record<
   },
 }
 
-const RELAY_EVENT_TYPES = new Set(Object.keys(CROSS_INSTANCE_HANDLERS))
-
 export function ensureTaskMessageProtocolBridge() {
   const localDirectory = Instance.directory
   if (!initializedLocalDirectories.has(localDirectory)) {
@@ -1216,21 +1214,23 @@ export function ensureTaskMessageProtocolBridge() {
   // Database lookups (sessionRole etc.) use the main DB, not the worktree's.
   GlobalBus.on("event", (envelope) => {
     envelope.payload?.signal?.throwIfAborted()
-    if (!envelope.payload || !RELAY_EVENT_TYPES.has(envelope.payload.type)) return
+    if (!envelope.payload || !Object.hasOwn(CROSS_INSTANCE_HANDLERS, envelope.payload.type)) return
+    const handler = CROSS_INSTANCE_HANDLERS[envelope.payload.type]!
     const props = envelope.payload.properties
     if (!props) return
     const sessionID = sessionFromProperties(props)
     if (!sessionID) throw new Error(`cross-instance message bridge ${envelope.payload.type} has no session identity`)
     const hostDirectory = hostProjectDirectoryForSession(sessionID)
-    if (
-      envelope.payload.type !== SessionEvents.Error.type &&
-      envelope.directory &&
-      Project.samePath(envelope.directory, hostDirectory)
-    ) {
+    if (envelope.payload.type === SessionEvents.Error.type) {
+      // Unlike messages and status, errors have only this global subscriber.
+      // Reacquiring the same project would wait on the drain of this publication.
+      const current = Instance.current()
+      if (current && Project.samePath(current.directory, hostDirectory)) {
+        return handler(props, envelope.payload.signal, envelope.payload.occurrenceID)
+      }
+    } else if (envelope.directory && Project.samePath(envelope.directory, hostDirectory)) {
       return
     }
-    const handler = CROSS_INSTANCE_HANDLERS[envelope.payload.type]
-    if (!handler) return
     return enqueueCrossInstanceBridge(
       envelope.payload.type,
       props,

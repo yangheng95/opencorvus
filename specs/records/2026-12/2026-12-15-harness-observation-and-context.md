@@ -2598,3 +2598,18 @@
 
 - 正式运行器 instance-nested-provide-during-preparation 6 项 21 断言，含新唤醒和重播共一次真实本机流式请求；instance-preflight-catalog-order 1 项 2 断言、instance-directory-lock-order 3 项 3 断言。server/session-inbox-routes 筛 wake releases the project、Mission stopped before ownership 为 4 项 43 断言。continuous-goal 筛停止后恢复、替换、并发交付为 4 项 36 断言，scheduler-wake-message-identity 2 项 7 断言。四文件类型、文档、架构、路由、租约与差异通过，生产净减 18 行。
 - server/global-chat-start 筛 accepts one visible streamed Chat turn 首次 NwBZ5v 在钩子等待超时，独立重跑 1 项 7 断言通过，累计 21 项通过 119 断言，仍需追查首次等待。只读该次隔离库有一条 user 和一条 finish=stop，prompt_owner 为空，目录准入和项目维护均为零。日志 02:03:47 和 49 两次启动、事件流、工作台与 51 秒重放均完成；02:03:52.276 匿名项目转换开始，02:04:25.198 测试清理开始，未见 disposing instance。现有证据不能把超时归为唤醒、项目处置或测试机器。下一轮优先查转换及共享等待，保留后续同一输入附加等待与晚到取消审计。已重拉核实 b53749038 含 391f2f2fd 和 b8e4185a0。
+
+## 第 206 轮　全局会话重放与匿名项目转换等待
+
+### Recall
+
+- 续总 Recall 与 ba2aa80b3。NwBZ5v 隔离库中消息及会话持有者事实见前轮。补查已退出进程独立测试根，转换目标父目录已建，持久发布锁目录创建于 10:03:52、最后修改 10:06:23，同一秒有记忆模型错误；进程中止时仍在定时写检查点。未碰用户应用、锁或用户数据。关联尚不能证明因果。
+- 读 03-control、05-config、项目生命周期与匿名转换记录、全局会话起始、投递与事件读取、项目路由、ImplicitProject、PromotionJournal、DurablePublicationStore、Instance、跨会话记忆和后台工作、运行器与目录准入测试。全仓检索 promote-anonymous、beforeMove、withProjectOwner、withSubjectLock、drainOtherServing、waitForIdentityAdmission、waitForLifecycleQuiet、disposeEntry、runInstanceBackgroundWork、reenterActiveInstance、SessionPrompt.waitForFinish。并行任务改动不纳入。
+- 路由持有本项目目录上下文，转换先取得该项目发布权，处置其它服务租约后才开始移动。全局聊天重放在独立项目下接管，可能与事件订阅、记忆、项目后台发布重叠。横查项目打开、重放、任务与使命恢复、待机、同目录关闭与回滚、跨项目、独立后台和停机路径，尚未知何处持有了等待资源。先用仅测试期间开启的临时观察记录租约来源和等待，再以真实项目、屏障和持久结果验证。禁止直接放宽处置、强行撤销租约、延长超时或跳过现有接受断言。复测后移除探针。无界面、外部模型、迁移或发布。
+
+- 全局启动临时跟踪两次转换时均见另一个服务租约，第二次精确追到 project-memory-organizer.ts:820 的 runInstanceBackgroundWork，随后均释放并成功。NwBZ5v 项目记忆已于 02:03:53.119 写入 retry_wait 并交还持久租约。另查持久总线，14 行 outbox 应有 42 相位回执，实际 41；77 投递只有 76 回执。缺口唯一是 02:03:52.235 session.error 的 global 订阅，于 02:03:53.013 开始，另外两次相同事件三相齐备。
+- 横查 Bus.publish、publishOwned、runAsInstanceActivity、GlobalBus、Session.Event.Error 所有生产者、任务和独立会话的桥接、enqueueCrossInstanceBridge、ProtocolStore.appendEvent、工作树、目录准入、重开、总线恢复与中止。发布活动随原租约结算。项目关闭先取消后台再排空服务租约，原租约内发布的同目录错误却无条件排到跨实例串行队列，主动离开已有身份再等待同一项目开放。其它本地生命周期及消息按所在实例交付。同一调用链将相互等待。尚无首次超时的进程栈，需用确定的关闭屏障验证。删除临时观察，在 session-error-bridge 中以真实后台取得租约，在处置期间分别触发普通和持久错误，验证完成先于处置且重开可查，先只跑可限定等待的普通路径。若成立，同项目使用在场身份交付，不再申请第二份；保留工作树到宿主路由、持久错误的真实全局订阅和跨实例有序重放。
+
+- Bo4yhe 在项目关闭通过 runInstanceBackgroundWork 的真实撤回信号开始后发布 session.error。日志 02:22:20 开始投递、02:22:25 观察等待超时后原工作才释放、处置才开始，随后发生第二次实例处置。原顺序为 draining、disposed，中间未得到 delivered。生产持久发布会额外登记在原租约活动上，不能靠结束请求消除该等待。按已有同项目生命周期的处理原则，错误仍用一个全局订阅，持有宿主上下文时直接交给同一写入函数；其它情况保留跨实例有序交接。同步删除仅重复验证相同类型的集合。
+
+- 修后正式运行器 session-error-bridge 5 项 7 断言，含普通及持久的处置期间错误和工作树宿主；server/global-chat-start 筛 accepts one visible streamed Chat turn 原验收 1 项 7 断言；persistent-instance-publication 筛 relay 为 1 项 2 断言；bus-durable-outbox 筛跨项目持久订阅、恢复与关闭 4 项 22 断言；instance-background-work 筛嵌套启动、全局关闭和交还 4 项 5 断言；runtime-execution-settlement 筛 terminal protocol evidence、settles a durable Session wake loop 为 2 项 4 断言。共 17 项 47 断言，两文件类型、文档、架构、路由、租约与范围差异通过。临时全局聊天探针已全部移除，目录生命周期与超时均未改动。首次超时未取得进程栈，不能断言其唯一原因；数据库投递缺口、真实租约来源与可重复等待路径相符。
