@@ -42,25 +42,25 @@ const UPDATED = "continuous_goal.updated"
 export const GOAL_CONTINUATION = "continuous_goal.continuation_requested"
 
 function ownerSession(db: Database.TxOrDb, projectID: string, sessionID: string) {
-  return db.select().from(SessionTable).where(and(
-    eq(SessionTable.project_id, projectID),
-    eq(SessionTable.id, sessionID),
-    sessionNotDeletedSql(SessionTable.id),
-  )).get()
+  const s = SessionTable
+  return db.select({
+    id: s.id, project_id: s.project_id, directory: s.directory, kind: s.kind,
+    parent_id: s.parent_id, time_archived: s.time_archived,
+    missionID: sql<string | null>`CASE WHEN ${s.kind}='mission' THEN json_extract(${s.metadata}, '$.mission.id') END`,
+  }).from(s).where(and(eq(s.project_id, projectID), eq(s.id, sessionID), sessionNotDeletedSql(s.id))).get()
 }
 
-function goalOwnerFromSession(input: ContinuousGoalOwner, session: typeof SessionTable.$inferSelect, taskID?: string): GoalOwner {
+function goalOwnerFromSession(input: ContinuousGoalOwner, session: NonNullable<ReturnType<typeof ownerSession>>, taskID?: string): GoalOwner {
   if (input.kind === "chat" && (session.kind !== "assistant" || session.parent_id || taskID))
     return goalError("owner_forbidden", "A Chat continuous goal belongs to its standalone primary Session.")
-  const mission = session.metadata?.mission as { id?: string } | undefined
-  if (input.kind === "mission" && (session.kind !== "mission" || !mission?.id))
+  if (input.kind === "mission" && !session.missionID)
     return goalError("owner_forbidden", "A Mission continuous goal belongs to its canonical Mission Session.")
   return {
     ...input,
     sessionID: session.id,
     projectID: session.project_id,
     directory: session.directory,
-    ...(input.kind === "mission" ? { missionID: mission!.id! } : {}),
+    ...(input.kind === "mission" && session.missionID ? { missionID: session.missionID } : {}),
   }
 }
 
@@ -196,8 +196,8 @@ function append(owner: GoalOwner, type: string, payload: Record<string, unknown>
 export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): string | undefined {
   return Database.readSnapshot((db) => {
     const session = ownerSession(db, owner.projectID, owner.sessionID)
-    if (!session || (owner.kind !== "task" && owner.id !== session.id))
-      return "owner_unavailable"
+    if (!session || (owner.kind !== "task" && owner.id !== session.id)) return "owner_unavailable"
+    if (owner.kind === "mission" && owner.missionID !== session.missionID) return "owner_unavailable"
     if (session.time_archived !== null) return "owner_archived"
     if (afterRevisionSeq !== undefined) {
       const stopped = db

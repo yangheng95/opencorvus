@@ -238,6 +238,22 @@ describe("durable continuous goal contracts", () => {
     })
   })
 
+  test("a reopened Mission goal checks its Mission identity at the execution boundary", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { owner } = await missionOwner()
+      const other = await missionOwner()
+      const goal = createContinuousGoal(owner, { requestID: "start", objective: "Collect evidence" }, "user")
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      const stale = { ...owner, missionID: other.missionID }
+      expect(errorCode(() => resolveGoalOwner(stale))).toBe("owner_unavailable")
+      expect(goalOwnerBoundary(stale)).toBe("owner_unavailable")
+      expect(readContinuousGoal(stale)).toMatchObject({ id: goal.id, status: "paused", reason: "owner_unavailable" })
+      expect(readContinuousGoal(resolveGoalOwner(owner))).toEqual(goal)
+    } })
+  })
+
   test("goal writes and retries use the session currently bound to the owner", async () => {
     await using project = await memoryProject()
     await Instance.provide({

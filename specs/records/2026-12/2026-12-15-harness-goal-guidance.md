@@ -2237,3 +2237,14 @@
 
 - 回验。数据库重开后为独立任务新建 19 字符的目标，原路径还解码了另一任务已替换且受阻的 14000 字符目标。共用按聚合与当前创建编号限定的最后决策后，只解码新目标。任务受阻时所属任务组仍得到 overlapping_owner，明确完成后任务组可以新建，历史仍列出原任务。目标恢复按 active 意图、未归档会话和执行条件筛选，预算已用完的已受理轮次仍可恢复。
 - 监督器下 bun test --timeout 180000，continuous-goal、continuous-goal-independent 筛选 `Task goal resolution and archive|goal writes and retries|Task owner identity and cancellation|Mission includes its exact|different Projects retain|archiving a Task root|production Task archive entry|execution candidates preserve accepted recovery|recovery follows the latest goal|replacing a queued goal|goal admission decodes|archived Mission retains|archived child Task|nested sessions charge|descendant inherits exact|archive and restore retain|Chat creation, exact replay|explicit blocking wins|resuming an operator-stopped goal` 23 项 198 断言通过。初次类型检查发现测试驱动的未知载荷直接读 input，补明观察字段类型后原单例重跑 1 项 5 断言，三个文件类型复查通过。路由、文档、架构、租约与范围差异通过。
+
+## 第二百二十六轮 Recall 与方案，目标边界与任务组身份
+
+- 延续用户与第 224、225 轮。未委托。复读 continuous-goal、03-control、任务组会话身份、会话元数据、会话控制权、目标创建与更新、任务嵌套和归档测试。全仓查 ownerSession、goalOwnerFromSession、goalOwnerBoundary、resolveGoalOwner、missionSessionFromInfo、MissionID、missionIDFromInfo、任务组编号提取、readContinuousGoal、候选扫描与使用方。任务组编号由持久会话的 metadata.mission.id 提供，数据库已有按项目、目录与编号取身份的索引，提示控制权已按会话种类投影编号。
+- 当前完整归属重查验证 sessionID、projectID 和 missionID，执行边界只比对会话，可能把错误的任务组编号判为仍可执行。普通目标查询亦会转换整份会话权限和元数据。归属解析用类型断言接受任意真值为任务组编号，与现有 MissionID 定义不一致。真实正常启动的会话应有合法身份，此处不推断已有用户数据损坏或擅自修复历史。
+- 真实创建两组并重开数据库，交换持有者的任务组编号，比较重查与边界、进行中目标状态，并核对当前归属。另测非规范持久化编号，复用现行标识定义与按类型提取编号的方式。保留项目、目录、根会话、任务绑定、停止、归档与已完成历史的语义。不新增权限判定流程或架构配置。任务、任务组、子会话、普通会话、已接纳轮次、重试和多项目沿原查询与调解路径回验。
+
+- 复现与收窄。两组均通过真实任务组创建入口，重开后用另一组编号重查会报 owner_unavailable，边界实际返回 undefined。另用数字编号创建会话被数据库当场拒绝。核验 src/storage/ddl.ts 的 session_mission_identity_required_insert 与更新触发器及 mission-session-identity-atomicity，数据库已经强制标识类型、形状、启动字段与不可变性。删除无法入库的探测用例，不给目标另建标识格式校验。保留合法组间错配与会话投影修复。
+
+- 回验。数据库重开后的旧持有者在重查及执行边界都得到 owner_unavailable，活动目标观察显示对应暂停，正确持有者读取仍为原活动目标。ownerSession 限定所需列，只对任务组会话提取已校验的任务组编号。没有改写原目标、任务组、会话或权限事实。
+- 监督器下 bun test --timeout 180000，continuous-goal、continuous-goal-independent、mission-session-identity-atomicity 筛选 `reopened Mission goal|enforces complete immutable launch identity|goal writes and retries|Task goal resolution and archive|goal admission decodes|Task owner identity and cancellation|Mission includes its exact|different Projects retain|execution candidates preserve accepted recovery|replacing a queued goal|archived Mission retains|archived child Task|nested sessions charge|descendant inherits exact|archive and restore retain` 19 项 162 断言通过。两个文件类型、路由、文档、架构、租约及范围差异通过。
