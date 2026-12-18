@@ -931,7 +931,13 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   未标红的实际变化计入 `unmarkedPixels`，与 `mismatchedPixels` 之和即实际变化总数。
   `unmarkedRegions` 及 `remainingUnmarkedRegions` 沿用相同的聚类、排序和列举上限。
   两类已列出的簇均以 `sample` 给出从上至下、从左至右首个命中点的零基坐标和两图
-  `#RRGGBBAA` 颜色。不同尺寸时 `exactChanges` 为 null，缩放后的比较只报告标记位置。
+  `#RRGGBBAA` 颜色。外接矩形可能包含间隙和其他变化簇。
+  同尺寸时，每类先列出变化簇，再按上述顺序用该类 12 个名额中的余量提供可选的
+  `rectangles`。它只用于多点簇，完整覆盖本簇的变化点，矩形之间互不重叠。
+  每项给出零基像素 `x`、`y`、`width`、`height` 和矩形内各自一致的
+  `referenceRGBA`、`candidateRGBA`。取两图颜色对一致的水平连续段，
+  仅合并相邻行中横向范围和颜色对相同的段。整簇放不下时保留原有位置和首点，
+  余量留给后续簇。不同尺寸时 `exactChanges` 为 null，缩放后的比较只报告标记位置。
   此时 `nativeSamples` 另给出基于两张未缩放原图的回读范围。两图分别将像素中心
   按各轴比例投向对方，取所在像素，恰落在边界上时取右方或下方。任一方向匹配
   的颜色或透明度不同，就在参考位置记一次，双方完全透明时忽略隐藏色。

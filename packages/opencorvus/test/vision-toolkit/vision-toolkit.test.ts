@@ -469,6 +469,71 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     } })
   }, 60_000)
 
+  test("a color correction keeps nested rules, touching fills and faint strokes individually addressable", async () => {
+    const width = 179, height = 151
+    const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
+    const renderedImage = { width, height, data: Buffer.from(originalImage.data) }
+    const stroke = (x: number, y: number, w: number, h: number, color: string, reference = "#FFFFFFFF") => {
+      const from = Buffer.from(reference.slice(1), "hex"), to = Buffer.from(color.slice(1), "hex")
+      for (let top = y; top < y + h; top++) for (let left = x; left < x + w; left++) {
+        const i = 4 * (top * width + left)
+        originalImage.data.set(from, i)
+        renderedImage.data.set(to, i)
+      }
+      return { x, y, width: w, height: h, referenceRGBA: reference, candidateRGBA: color }
+    }
+    const frame = [
+      stroke(3, 7, 157, 1, "#183861FF"),
+      stroke(3, 8, 1, 135, "#183861FF"), stroke(159, 8, 1, 135, "#183861FF"),
+      stroke(3, 143, 157, 1, "#183861FF"),
+    ]
+    const fills = [
+      stroke(54, 62, 1, 33, "#283082FF"),
+      stroke(61, 62, 6, 33, "#413780FF"), stroke(67, 62, 4, 33, "#103050FF"),
+      stroke(71, 62, 4, 33, "#103050FF", "#FFF299FF"),
+    ]
+    const faint = [stroke(82, 61, 21, 1, "#FFFFFFFE"), stroke(82, 63, 21, 1, "#FFFFFFFD")]
+    const { regions } = await withVisualComparison(undefined, compare =>
+      compare({ originalImage, renderedImage, includeRegions: true }))
+    expect(regions?.diffRegions.map(row => row.rectangles)).toEqual([frame, fills])
+    expect(regions?.exactChanges).toMatchObject({
+      changedPixels: 1121, alphaChangedPixels: 42, unmarkedPixels: 42,
+      unmarkedRegions: [{ changedPixels: 42, rectangles: faint }],
+    })
+    const corrected = Buffer.from(renderedImage.data)
+    for (const row of [...regions!.diffRegions, ...regions!.exactChanges!.unmarkedRegions]) {
+      for (const rect of row.rectangles!) {
+        const color = Buffer.from(rect.referenceRGBA.slice(1), "hex")
+        for (let y = rect.y; y < rect.y + rect.height; y++) {
+          const begin = 4 * (y * width + rect.x)
+          corrected.fill(color, begin, begin + 4 * rect.width)
+        }
+      }
+    }
+    expect(corrected.equals(originalImage.data)).toBe(true)
+  })
+
+  test("a detailed cluster leaves the remaining report slots for the next complete set of strokes", async () => {
+    const width = 128, height = 9
+    const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
+    const renderedImage = { width, height, data: Buffer.from(originalImage.data) }
+    // Both sets straddle a cell boundary. The first needs 11 slots, the second exactly 10.
+    for (const [left, count] of [[23, 11], [87, 10]] as const) {
+      for (let x = left; x < left + count * 2; x += 2) {
+        for (let y = 0; y < height; y++) renderedImage.data.set([8, 31, 53, 255], 4 * (y * width + x))
+      }
+    }
+    const { regions } = await withVisualComparison(undefined, compare =>
+      compare({ originalImage, renderedImage, includeRegions: true }))
+    expect(regions?.diffRegions.map(row => row.changedPixels)).toEqual([99, 90])
+    expect(regions?.diffRegions[0]?.sample).toEqual({
+      x: 23, y: 0, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#081F35FF",
+    })
+    expect(regions?.diffRegions[1]?.rectangles).toEqual(Array.from({ length: 10 }, (_, i) => ({
+      x: 87 + i * 2, y: 0, width: 1, height, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#081F35FF",
+    })))
+  })
+
   test("translated samples keep the same regions, real diagonal links and reading order", async () => {
     const width = 291, height = 151
     const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }

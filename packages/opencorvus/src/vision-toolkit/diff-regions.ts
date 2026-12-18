@@ -4,6 +4,11 @@ import type { DiffRegionEntry, PixelBox } from "./protocol"
 const DIFF_CLUSTER_CELL_PX = 32
 const MAX_REPORTED_DIFF_REGIONS = 12
 
+// One bit per column, starting at the left. An empty row is out of reach.
+function fromLeft(mask: number) {
+  return mask ? 31 - Math.clz32(mask & -mask) : DIFF_CLUSTER_CELL_PX
+}
+
 function createCells({ width, height }: ImageSize) {
   const cols = Math.ceil(width / DIFF_CLUSTER_CELL_PX)
   const rows = Math.ceil(height / DIFF_CLUSTER_CELL_PX)
@@ -13,13 +18,11 @@ function createCells({ width, height }: ImageSize) {
   const cellMaxX = new Int32Array(cols * rows).fill(-1)
   const cellMaxY = new Int32Array(cols * rows).fill(-1)
   const cellFirst = new Int32Array(cols * rows)
-  // Keep only the extreme hits of each row for diagonal neighbor queries.
-  // Offsets start at zero at the facing edge. Empty rows lie out of reach.
-  const rowsPerGrid = cols * rows * DIFF_CLUSTER_CELL_PX
-  const fromLeft = new Uint8Array(rowsPerGrid).fill(DIFF_CLUSTER_CELL_PX)
-  const fromRight = new Uint8Array(rowsPerGrid).fill(DIFF_CLUSTER_CELL_PX)
+  const masks = new Uint32Array(cols * rows * DIFF_CLUSTER_CELL_PX)
 
-  function addRow(cell: number, y: number, first: number, last: number, count: number) {
+  function addRow(cell: number, y: number, start: number, mask: number, count: number) {
+    const first = start + fromLeft(mask)
+    const last = start + 31 - Math.clz32(mask)
     if (!cellCounts[cell]) {
       cellFirst[cell] = y * width + first
       cellMinY[cell] = y
@@ -29,8 +32,7 @@ function createCells({ width, height }: ImageSize) {
     if (last > cellMaxX[cell]!) cellMaxX[cell] = last
     cellMaxY[cell] = y
     const i = cell * DIFF_CLUSTER_CELL_PX + y % DIFF_CLUSTER_CELL_PX
-    fromLeft[i] = first % DIFF_CLUSTER_CELL_PX
-    fromRight[i] = DIFF_CLUSTER_CELL_PX - 1 - last % DIFF_CLUSTER_CELL_PX
+    masks[i] = mask
   }
 
   function connected(a: number, b: number, dr: number, dc: number) {
@@ -43,29 +45,31 @@ function createCells({ width, height }: ImageSize) {
     // vertical reach. Compare their nearest hit with this row's facing edge.
     const upper = Math.min(a, b) * DIFF_CLUSTER_CELL_PX
     const lower = Math.max(a, b) * DIFF_CLUSTER_CELL_PX
-    const upperEdge = dr === dc ? fromRight : fromLeft
-    const lowerEdge = dr === dc ? fromLeft : fromRight
+    const upperEdge = dr === dc ? Math.clz32 : fromLeft
+    const lowerEdge = dr === dc ? fromLeft : Math.clz32
     let nearest = DIFF_CLUSTER_CELL_PX
     for (let r = 0; r < DIFF_CLUSTER_CELL_PX; r++) {
-      nearest = Math.min(nearest, lowerEdge[lower + r]!)
-      if (upperEdge[upper + r]! + 1 + nearest <= DIFF_CLUSTER_CELL_PX) return true
+      nearest = Math.min(nearest, lowerEdge(masks[lower + r]!))
+      if (upperEdge(masks[upper + r]!) + 1 + nearest <= DIFF_CLUSTER_CELL_PX) return true
     }
     return false
   }
-  return { addRow, connected, cols, rows, cellCounts, cellFirst, cellMinX, cellMinY, cellMaxX, cellMaxY }
+  return { addRow, connected, cols, rows, masks, cellCounts, cellFirst, cellMinX, cellMinY, cellMaxX, cellMaxY }
 }
 
 type Cells = ReturnType<typeof createCells>
+type Cluster = { pixels: PixelBox; changedPixels: number; first: number; id: number }
 
 function clusterDiffRegions({ width, height }: ImageSize, cells: Cells) {
   const { cols, rows, cellCounts, cellFirst, cellMinX, cellMinY, cellMaxX, cellMaxY } = cells
-  const visited = new Uint8Array(cols * rows)
-  const regions: { pixels: PixelBox; changedPixels: number; first: number }[] = []
+  const owner = new Uint32Array(cols * rows)
+  const regions: Cluster[] = []
   const queue: number[] = []
 
   for (let start = 0; start < cellCounts.length; start++) {
-    if (cellCounts[start] === 0 || visited[start]) continue
-    visited[start] = 1
+    if (cellCounts[start] === 0 || owner[start]) continue
+    const id = regions.length + 1
+    owner[start] = id
     queue.length = 0
     queue.push(start)
 
@@ -95,8 +99,8 @@ function clusterDiffRegions({ width, height }: ImageSize, cells: Cells) {
           const nc = cc + dc
           if (nc < 0 || nc >= cols) continue
           const next = nr * cols + nc
-          if (!visited[next] && cellCounts[next]! > 0 && cells.connected(curr, next, dr, dc)) {
-            visited[next] = 1
+          if (!owner[next] && cellCounts[next]! > 0 && cells.connected(curr, next, dr, dc)) {
+            owner[next] = id
             queue.push(next)
           }
         }
@@ -110,31 +114,107 @@ function clusterDiffRegions({ width, height }: ImageSize, cells: Cells) {
         width: maxX - minX + 1,
         height: maxY - minY + 1,
       }
-      regions.push({ pixels, changedPixels, first })
+      regions.push({ pixels, changedPixels, first, id })
     }
   }
 
-  return regions.sort((a, b) => b.changedPixels - a.changedPixels || a.first - b.first)
+  regions.sort((a, b) => b.changedPixels - a.changedPixels || a.first - b.first)
+  return { regions, owner }
 }
 
-type Samples = { original: Uint8Array; rendered: Uint8Array }
+type Samples<T = Uint8Array> = { original: T; rendered: T }
 
-function rgba(pixels: Uint8Array, index: number) {
+function rgba(pixels: Uint32Array, index: number) {
   return "#" + Buffer.from(pixels.buffer, pixels.byteOffset + index * 4, 4).toString("hex").toUpperCase()
 }
 
-function summarize(image: ImageSize, candidate: ImageSize, cells: Cells, samples?: Samples) {
-  const regions = clusterDiffRegions(image, cells)
-  const listed: DiffRegionEntry[] = regions.slice(0, MAX_REPORTED_DIFF_REGIONS).map(({ pixels, changedPixels, first }) => ({
-    ...imageBounds(pixels, image, candidate),
-    changedPixels,
-    ...(samples && {
-      sample: {
-        x: first % image.width, y: Math.floor(first / image.width),
-        referenceRGBA: rgba(samples.original, first), candidateRGBA: rgba(samples.rendered, first),
-      },
-    }),
+// Coalesce identical horizontal runs across rows. A bounding box can contain
+// gaps and even another component. Only visit hits belonging to this cluster.
+function exactRectangles(
+  region: Cluster, cells: Cells, owner: Uint32Array, width: number, samples: Samples<Uint32Array>, limit: number,
+) {
+  const { pixels, id } = region
+  const { original, rendered } = samples
+  const boxes: (PixelBox & { first: number })[] = []
+  const equal = (i: number, j: number) => original[i] === original[j] && rendered[i] === rendered[j]
+  function add(x: number, y: number, length: number) {
+    const first = y * width + x
+    for (const box of boxes) {
+      if (box.x === x && box.width === length && box.y + box.height === y && equal(box.first, first)) {
+        box.height++
+        return true
+      }
+    }
+    if (boxes.length === limit) return false
+    boxes.push({ x, y, width: length, height: 1, first })
+    return true
+  }
+  // Check each contiguous span in memory order. Dense fills should not pay
+  // for searching the mask again at every individual pixel.
+  function addSpan(y: number, start: number, end: number) {
+    const offset = y * width
+    while (start < end) {
+      const a = original[offset + start]!
+      const b = rendered[offset + start]!
+      let x = start + 1
+      while (x < end && original[offset + x] === a && rendered[offset + x] === b) x++
+      if (!add(start, y, x - start)) return false
+      start = x
+    }
+    return true
+  }
+  const left = Math.floor(pixels.x / DIFF_CLUSTER_CELL_PX)
+  const right = Math.ceil((pixels.x + pixels.width) / DIFF_CLUSTER_CELL_PX)
+  for (let y = pixels.y; y < pixels.y + pixels.height; y++) {
+    const row = Math.floor(y / DIFF_CLUSTER_CELL_PX) * cells.cols
+    let start = -1, end = -1
+    for (let col = left; col < right; col++) {
+      const cell = row + col
+      if (owner[cell] !== id) continue
+      let mask = cells.masks[cell * DIFF_CLUSTER_CELL_PX + y % DIFF_CLUSTER_CELL_PX]!
+      while (mask) {
+        // The next zero after the first hit ends this run. A shift by 32
+        // wraps to zero in JavaScript, so stop explicitly at the cell edge.
+        const bit = fromLeft(mask)
+        const next = bit + fromLeft(~(mask >>> bit))
+        const x = col * DIFF_CLUSTER_CELL_PX + bit
+        if (x !== end) {
+          if (start >= 0 && !addSpan(y, start, end)) return
+          start = x
+        }
+        end = col * DIFF_CLUSTER_CELL_PX + next
+        if (next === DIFF_CLUSTER_CELL_PX) break
+        mask &= -1 << next
+      }
+    }
+    if (start >= 0 && !addSpan(y, start, end)) return
+  }
+  return boxes.map(({ first, ...box }) => ({
+    ...box, referenceRGBA: rgba(original, first), candidateRGBA: rgba(rendered, first),
   }))
+}
+
+function summarize(image: ImageSize, candidate: ImageSize, cells: Cells, samples?: Samples<Uint32Array>) {
+  const { regions, owner } = clusterDiffRegions(image, cells)
+  // Use spare report slots only. Never present a partial cover as exact.
+  let remaining = MAX_REPORTED_DIFF_REGIONS - regions.length
+  const listed = regions.slice(0, MAX_REPORTED_DIFF_REGIONS).map(region => {
+    const { pixels, changedPixels, first } = region
+    const entry: DiffRegionEntry = { ...imageBounds(pixels, image, candidate), changedPixels }
+    if (!samples) return entry
+    entry.sample = {
+      x: first % image.width, y: Math.floor(first / image.width),
+      referenceRGBA: rgba(samples.original, first), candidateRGBA: rgba(samples.rendered, first),
+    }
+    if (remaining > 0 && changedPixels > 1) {
+      const rectangles = exactRectangles(region, cells, owner, image.width, samples, remaining)
+      if (rectangles) {
+        entry.rectangles = rectangles
+        remaining -= rectangles.length
+      }
+    }
+    return entry
+  })
   const count = regions.length - listed.length
   if (!count) return { listed, remaining: null }
 
@@ -211,8 +291,8 @@ export function summarizeDiffRegions(image: ImageSize & Samples, candidate: Nati
     // Accumulate each cell's row locally, including sparse and interleaved marks.
     for (let start = 0, cell = row; start < width; start += DIFF_CLUSTER_CELL_PX, cell++) {
       const end = Math.min(start + DIFF_CLUSTER_CELL_PX, width)
-      let hits = 0, first = 0, last = 0
-      let extra = 0, firstExtra = 0, lastExtra = 0
+      let hits = 0, hitMask = 0
+      let extra = 0, extraMask = 0
       for (let x = start; x < end; x++) {
         const i = offset + x
         if (sameSize) {
@@ -224,26 +304,27 @@ export function summarizeDiffRegions(image: ImageSize & Samples, candidate: Nati
         // Pixelmatch opaque red [255, 0, 0, 255] is the same word on either byte order.
         const red = heatmap[i] === 0xff0000ff
         if (red) {
-          if (hits++ === 0) first = x
-          last = x
+          hits++
+          hitMask |= 1 << (x - start)
         }
         if (native ? native[x] : !red) {
-          if (extra++ === 0) firstExtra = x
-          lastExtra = x
+          extra++
+          extraMask |= 1 << (x - start)
         }
       }
       markedPixels += hits
-      if (hits) marked.addRow(cell, y, first, last, hits)
+      if (hits) marked.addRow(cell, y, start, hitMask, hits)
       if (extra) {
         additional ??= createCells(image)
-        additional.addRow(cell, y, firstExtra, lastExtra, extra)
+        additional.addRow(cell, y, start, extraMask, extra)
         additionalPixels += extra
       }
     }
   }
 
-  const visible = summarize(image, candidate, marked, sameSize ? image : undefined)
-  const other = additional && summarize(image, candidate, additional, sameSize ? image : undefined)
+  const samples = sameSize ? { original: a, rendered: b } : undefined
+  const visible = summarize(image, candidate, marked, samples)
+  const other = additional && summarize(image, candidate, additional, samples)
   return {
     diffRegionCount: visible.listed.length + (visible.remaining?.count ?? 0),
     diffRegions: visible.listed,

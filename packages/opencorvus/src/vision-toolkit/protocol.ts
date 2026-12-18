@@ -113,4 +113,6 @@ export interface ImageBounds {
 export interface DiffRegionEntry extends ImageBounds {
   changedPixels: number
   sample?: { x: number; y: number; referenceRGBA: string; candidateRGBA: string }
+  /** When present, these disjoint rectangles cover all changed points of this cluster. */
+  rectangles?: Array<PixelBox & { referenceRGBA: string; candidateRGBA: string }>
 }
