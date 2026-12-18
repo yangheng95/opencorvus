@@ -6,6 +6,7 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionControl } from "@/session/control"
+import { SessionEventLog } from "@/session/event-log"
 import { Database } from "@/storage/db"
 import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -52,6 +53,45 @@ test("rollout timeline distinguishes control creation, consumption and failure a
   const plain = await runSnapshot(project.path, ...args)
   expect(plain.exit, plain.stderr).toBe(0)
   expect(plain.stdout.split(/\r?\n/).slice(-4)).toEqual(entries.map(({ label }, index) => `  #${index + 1} ${label}`))
+}, 120_000)
+
+test("rollout summary keeps the latest checkpoint and per-tool totals across ordering and reopen", async () => {
+  await using project = await memoryProject("rollout-counts")
+  const sessionID = await Instance.provideProjectIdentity({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Checkpoints" })
+      const other = await Session.create({ kind: "assistant", title: "Other tools" })
+      SessionEventLog.append({ sessionID: other.id, kind: "tool_call", refID: "other", payload: { tool: "read" } })
+      Database.transaction(db => SessionEventLog.appendBatchInTransaction(db, session.id, [
+        { kind: "session_control", refID: "baseline", payload: { text: "x".repeat(512 * 1024) } },
+        { kind: "compaction_checkpoint", refID: "first", payload: {} },
+        { kind: "tool_call", refID: "a", payload: { tool: "read" } },
+        { kind: "tool_call", refID: "b", payload: { tool: "constructor" } },
+        { kind: "tool_call", refID: "c", payload: { tool: "read" } },
+        { kind: "compaction_checkpoint", refID: "latest", payload: {} },
+        { kind: "tool_call", refID: "d", payload: {} },
+      ]))
+      return session.id
+    },
+  })
+  const expected = {
+    totalEvents: 7, latestSeq: 7, lastCompactionSeq: 6,
+    counts: {
+      user_input: 0, assistant_turn: 0, tool_call: 4, tool_result: 0,
+      compaction_checkpoint: 2, permission_decision: 0, session_control: 1,
+    },
+    toolCallCounts: { read: 2, constructor: 1 },
+  }
+  const summary = SessionEventLog.readSummary(sessionID)
+  expect(SessionEventLog.projectSummary(SessionEventLog.list(sessionID, { newestFirst: true }))).toEqual(expected)
+  expect(summary).toEqual(expected)
+  expect(Object.entries(summary.toolCallCounts)).toEqual([["read", 2], ["constructor", 1]])
+  await Database.awaitEffectIdle(10_000)
+  Database.close()
+  const result = await runSnapshot(project.path, "session", "rollout", sessionID, "--summary", "--json")
+  expect(result.exit, result.stderr).toBe(0)
+  expect(JSON.parse(result.stdout)).toEqual({ sessionID, ...expected })
 }, 120_000)
 
 test("an empty session list is a complete JSON array", async () => {

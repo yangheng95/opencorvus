@@ -945,8 +945,29 @@ export namespace SessionEventLog {
     })
   }
 
-  /** Pure-function projection summarizing session execution facts from its event log. */
+  type SummaryGroup = { kind: SessionEventKind; seq: number; count: number; tool: string | null }
+
+  /** Only tool calls require a payload lookup. Keep both aggregates in one read snapshot. */
+  export function readSummary(sessionID: string): SessionEventSummary {
+    const query = sql`
+      SELECT kind, max(seq) AS seq, count(*) AS count, NULL AS tool, min(seq) AS firstSeq
+      FROM ${SessionEventTable} WHERE session_id = ${sessionID} AND kind <> 'tool_call'
+      GROUP BY kind
+      UNION ALL
+      SELECT kind, max(seq), count(*),
+        CASE WHEN json_type(payload, '$.tool') = 'text' THEN json_extract(payload, '$.tool') END AS tool, min(seq)
+      FROM ${SessionEventTable} WHERE session_id = ${sessionID} AND kind = 'tool_call'
+      GROUP BY tool
+      ORDER BY firstSeq
+    `
+    return summarize(Database.use(db => db.all<SummaryGroup>(query)))
+  }
+
   export function projectSummary(events: readonly SessionEventRecord[]): SessionEventSummary {
+    return summarize(events)
+  }
+
+  function summarize(events: readonly (SessionEventRecord | SummaryGroup)[]): SessionEventSummary {
     const counts: Record<SessionEventKind, number> = {
       user_input: 0,
       assistant_turn: 0,
@@ -956,21 +977,25 @@ export namespace SessionEventLog {
       permission_decision: 0,
       session_control: 0,
     }
-    const toolCallCounts: Record<string, number> = {}
+    const toolCallCounts: Record<string, number> = Object.create(null)
+    let totalEvents = 0
     let latestSeq = 0
     let lastCompactionSeq: number | undefined
     for (const event of events) {
-      counts[event.kind] += 1
+      const count = "count" in event ? event.count : 1
+      totalEvents += count
+      counts[event.kind] += count
       if (event.seq > latestSeq) latestSeq = event.seq
       if (event.kind === "compaction_checkpoint") {
-        lastCompactionSeq = event.seq
+        lastCompactionSeq = Math.max(lastCompactionSeq ?? 0, event.seq)
       }
-      if (event.kind === "tool_call" && typeof event.payload.tool === "string") {
-        toolCallCounts[event.payload.tool] = (toolCallCounts[event.payload.tool] ?? 0) + 1
+      if (event.kind === "tool_call") {
+        const tool = "payload" in event ? event.payload.tool : event.tool
+        if (typeof tool === "string") toolCallCounts[tool] = (toolCallCounts[tool] ?? 0) + count
       }
     }
     return {
-      totalEvents: events.length,
+      totalEvents,
       latestSeq,
       counts,
       toolCallCounts,

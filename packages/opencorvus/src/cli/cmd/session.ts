@@ -125,8 +125,7 @@ const SessionRolloutCommand = cmd({
             ].join(EOL) + EOL
         }
       } else if (args.summary) {
-        const events = SessionEventLog.list(args.sessionID)
-        const summary = SessionEventLog.projectSummary(events)
+        const summary = SessionEventLog.readSummary(args.sessionID)
         if (args.json) {
           rendered = JSON.stringify({ sessionID: args.sessionID, ...summary }, null, 2) + EOL
         } else {

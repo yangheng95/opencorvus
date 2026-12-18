@@ -2095,3 +2095,13 @@
 
 - 修后原四个事件按 1 至 4 顺序可读为 wake_reason 创建、manual_summarize 创建、原唤醒消费、原压缩失败。结构化输出保留准确 refID 和 action，文本按同一标签交付。实际启动两个命令行进程重读原库。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/cli/import.test.ts test/session/p2-harness-telemetry.test.ts test/session/session-event-log.test.ts -t "rollout timeline distinguishes|rollout summary distinguishes|a recorded completion without|compaction replay returns|an already consumed wake|pending, list and get|canonical Session writes" 7 项 70 断言通过。两文件类型、文档、架构、路由、租约及差异通过。复核摘要模式仍解码和保留全部事件内容，下一轮调查其实际成本。
+
+## 第二百零三轮 Recall 与计划，2026-12-18 摘要读取与检查点次序
+
+- 续用户要求，专修 OpenCorvus，未委托。读 02-data 事件日志、03-control、前述导入与回放、202 轮、session.sql、event-log、session 命令、测试入口与配置。全仓查 projectSummary、SessionEventSummary、lastCompactionSeq、toolCallCounts、rollout --summary、projectMetrics、list 及 json_type 分组投影。命令行只需汇总，不同于时间线和评分的逐事件消费。旧实现先加载全行，传到驱动及对象转换层的还有大段基线与结果正文。纯投影虽取最大总序号，却按遍历末项覆盖压缩序号，传入 list 的 newestFirst 结果会把最早检查点当作最新。工具计数普通对象还会将继承属性误作已有计数。
+- 先在隔离项目中用正式追加入口写入两次检查点、重复工具名、同名对象属性工具、长文本与另一会话，量实际正文解码次数和字节，核对正反向统计与关闭数据库重开命令输出。若复现，按单会话同一读快照让数据库用已有索引聚合，只有工具调用需看工具名，按原投影仅统计字符串。复用一处计数与序号归约，空会话、缺失会话、未知工具名、输出字段、独立明细及导入契约不变。查执行计划及分组量，不承诺未量出的耗时。只读查询不改追加、唤醒、恢复、权限、模型、界面或数据版本。session-event-log.test.ts 已有并行差异，沿用命令行回归文件。
+
+- R43guW 红测，实际七条记录的摘要触发七次正文映射共 524357 字节。逆序列表的 lastCompactionSeq 实得 2，期望 6。审查并行变更仅涉 watchDatabase 与外部监听，保留。
+
+- oJybVQ 检查计划，非工具事件走 session_event_kind_idx 覆盖索引，工具调用按会话与种类命中同一索引，工具名分组与组首序号排序用临时树。七条事件只送回五组，正文映射次数和字节均降为 0。临时计划输出写入命令行标准输出致解析失败，移除探针后重跑。正式回归逐项核对最新检查点 6、四条工具请求（read 两次、constructor 一次、无工具名一次）、另一会话隔离、关闭重开与真实子进程输出。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/cli/import.test.ts test/session/p2-harness-telemetry.test.ts test/session/session-event-log.test.ts test/harness-p0-p1-modernization.test.ts -t "rollout summary keeps|Wave 4: coding surface|rollout timeline distinguishes|rollout summary distinguishes|a recorded completion without|compaction replay returns|an already consumed wake|pending, list and get|canonical Session writes"，9 项 86 断言通过。三文件类型、文档、架构索引、路由、租约与差异通过。审查只提取 event-log 中摘要两处差异。下轮核对工具结算日历是否能直接使用实际可见历史。
