@@ -23,6 +23,7 @@ import {
   prepareRolloutResources,
   packRolloutResources,
   readRolloutArtifacts,
+  rebindRolloutMetadata,
   RolloutImportError,
   RolloutResources,
 } from "./rollout-resources"
@@ -170,7 +171,7 @@ export interface HarnessBenchmarkScorecard {
   readonly outputTokens: number
   readonly reasoningTokens: number
   readonly cacheHitRatePct: number
-  readonly followUpCacheHitRatePct: number
+  readonly followUpCacheHitRatePct: number | null
   readonly totalCost: number
   readonly toolCalls: number
   readonly toolErrorCount: number
@@ -391,13 +392,13 @@ const HydrationMessages = z.array(
 const HydrationBundle = z.discriminatedUnion("version", [
   z.object({ version: z.literal(1), messages: HydrationMessages }).strict(),
   z.object({ version: z.literal(2), messages: HydrationMessages, resources: RolloutResources }).strict(),
-  z.object({ version: z.literal(3), messages: HydrationMessages, resources: RolloutResources, outputs: RolloutOutputs }).strict(),
+  z.object({ version: z.literal([3, 4]), messages: HydrationMessages, resources: RolloutResources, outputs: RolloutOutputs }).strict(),
 ])
 
 function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]) {
   const first = lines[0]!
   const index = lines.findIndex((line) => ROLLOUT_HYDRATION_KEY in line.payload)
-  if (index === -1) return { messages: [], resources: undefined, outputs: undefined }
+  if (index === -1) return { messages: [], version: 1, resources: undefined, outputs: undefined }
   if (index !== 0 || lines.some((line, i) =>
     line.session_id !== first.session_id || (i > 0 && ROLLOUT_HYDRATION_KEY in line.payload)
   )) invalidRollout("A full rollout must contain one Session with its message bundle on the first event")
@@ -435,8 +436,9 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
   }
   return {
     messages: bundle.data.messages as RolloutHydrationMessage[],
+    version: bundle.data.version,
     resources: bundle.data.version === 1 ? undefined : bundle.data.resources,
-    outputs: bundle.data.version === 3 ? bundle.data.outputs : undefined,
+    outputs: "outputs" in bundle.data ? bundle.data.outputs : undefined,
   }
 }
 
@@ -568,8 +570,12 @@ function prepareRolloutMessages(
     })
     const requests = msg.tool_requests.map((req) => {
       const request = { ...req, id: partIdMap.get(req.id)! }
+      const rebind = <T extends Record<string, unknown> | null | undefined>(metadata: T) =>
+        rebindRolloutMetadata(req.data.tool, metadata, resources.urls)
+      if (req.progress) request.progress = req.progress.map(row => ({ ...row, metadata: rebind(row.metadata) }))
       if (req.outcome) {
         let data = req.outcome.data
+        if (data.metadata) data = { ...data, metadata: rebind(data.metadata) }
         if (data.outcome === "completed") {
           if (data.output === undefined) invalidRollout("Missing completed tool output")
           const bindings = copiedToolResultBindings(req.data.tool, data, info, msgIdMap, resources.urls)
@@ -660,15 +666,15 @@ function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<typeof 
 }
 
 async function prepareRolloutImport(targetSessionID: string, lines: SessionEventRolloutLine[]) {
-  const { messages, resources, outputs } = parseRolloutHydrationMessages(lines)
+  const { messages, version, resources, outputs } = parseRolloutHydrationMessages(lines)
   if (!messages.length) return
   const sourceSessionID = lines[0]!.session_id
   const projectID = Database.use((db) => emptyRolloutProject(db, targetSessionID))
   // Version 1 omitted resource bodies. Upgrade only from the destination project's own facts.
   const bundle = resources ?? await packRolloutResources(
-    projectID, messages, Database.transaction((db) => readRolloutArtifacts(db, sourceSessionID, projectID, messages)),
+    projectID, messages, Database.transaction((db) => readRolloutArtifacts(db, sourceSessionID, projectID, messages)), true,
   )
-  const assets = await prepareRolloutResources(projectID, messages, bundle)
+  const assets = await prepareRolloutResources(projectID, messages, bundle, version)
   const originals = outputs ?? await packRolloutOutputs(projectID, sourceSessionID, messages, () =>
     Database.transaction(db => {
       const source = db.select({ projectID: SessionTable.project_id }).from(SessionTable)
@@ -807,7 +813,7 @@ export namespace SessionEventLog {
     if (messages.length) {
       const resources = await packRolloutResources(projectID, messages, artifacts)
       const outputs = await packRolloutOutputs(projectID, sessionID, messages)
-      events[0]!.payload = { ...events[0]!.payload, [ROLLOUT_HYDRATION_KEY]: { version: 3, messages, resources, outputs } }
+      events[0]!.payload = { ...events[0]!.payload, [ROLLOUT_HYDRATION_KEY]: { version: 4, messages, resources, outputs } }
     }
     return events.map((event) => JSON.stringify({ version: 1, ...event })).join("\n")
   }
@@ -1182,7 +1188,7 @@ export namespace SessionEventLog {
         count(steady, curr)
       }
     }
-    const followUpCacheHitRatePct = rate(followUp) ?? cacheHitRatePct
+    const followUpCacheHitRatePct = rate(followUp)
     const postRevealFollowUpTurns = postReveal.turns
     const postRevealCacheHitRatePct = rate(postReveal)
     const steadyFollowUpCacheHitRatePct = rate(steady)
@@ -1220,7 +1226,7 @@ export namespace SessionEventLog {
           `First-turn prompt consumed ${firstTurnPromptTokens} tokens (>25,000); verify deferred capability discovery is active.`,
         )
       }
-      if (assistantTurns >= 2 && cacheTelemetryActive && followUpCacheHitRatePct < 50) {
+      if (followUpCacheHitRatePct !== null && cacheTelemetryActive && followUpCacheHitRatePct < 50) {
         findings.push(
           `Follow-up KV cache hit rate is ${followUpCacheHitRatePct}% (<50%). Compare same-input and cross-input steps before attributing a prefix change.`,
         )
@@ -1301,7 +1307,7 @@ export namespace SessionEventLog {
       `Verdict: ${scorecard.verdict.toUpperCase()}`,
       `Turns: ${scorecard.userTurns} user / ${scorecard.assistantTurns} assistant (avg ${scorecard.avgAssistantTurnsPerUserTurn} assistant/user)`,
       `Prompt tokens: first_turn=${scorecard.firstTurnPromptTokens} | total_prompt=${scorecard.totalPromptTokens} (uncached=${scorecard.uncachedInputTokens}, cache_read=${scorecard.cacheReadTokens}, cache_write=${scorecard.cacheWriteTokens})`,
-      `KV Cache hit rate: overall=${scorecard.cacheHitRatePct}% | follow_up=${scorecard.followUpCacheHitRatePct}%`,
+      `KV Cache hit rate: overall=${scorecard.cacheHitRatePct}% | follow_up=${formatRate(scorecard.followUpCacheHitRatePct)}`,
       [
         `same_input_steady=${scorecard.steadyFollowUpTurns} (hit=${formatRate(scorecard.steadyFollowUpCacheHitRatePct)})`,
         `post_reveal=${scorecard.postRevealFollowUpTurns} (hit=${formatRate(scorecard.postRevealCacheHitRatePct)})`,

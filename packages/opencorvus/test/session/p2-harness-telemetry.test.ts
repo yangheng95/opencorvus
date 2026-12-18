@@ -359,12 +359,13 @@ describe("P2 harness observability: repeat-call guard & capability_search cache 
         id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "chat",
         model, time: { created: now },
       })
-      const step = Message.Assistant.parse(await Session.beginAssistantReply({
+      const begin = async (created: number) => Message.Assistant.parse(await Session.beginAssistantReply({
         id: Identifier.ascending("message"), sessionID, parentID: user.id, acceptedInputMessageIDs: [user.id],
-        role: "assistant", agent: "chat", author: "chat", ...model, time: { created: now + 1 },
+        role: "assistant", agent: "chat", author: "chat", ...model, time: { created },
         path: { cwd: project.path, root: project.path }, cost: 0,
         tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       }))
+      const step = await begin(now + 1)
       await Session.updateMessage({
         ...step, time: { ...step.time, completed: now + 2 },
         tokens: { total: 24, input: 10, output: 4, reasoning: 2, cache: { read: 5, write: 3 } },
@@ -379,9 +380,30 @@ describe("P2 harness observability: repeat-call guard & capability_search cache 
         { label: "assistant_turn [local/recorded] started" },
         { label: "assistant_turn [local/recorded] completed", totalTokens: 24, cacheReadTokens: 5 },
       ])
-      expect(SessionEventLog.evaluateHarnessScorecard(sessionID)).toMatchObject({
-        assistantTurns: 1, firstTurnPromptTokens: 18, outputTokens: 4, reasoningTokens: 2,
+      const first = SessionEventLog.evaluateHarnessScorecard(sessionID)
+      async function followUp(input: number, created: number) {
+        const reply = await begin(created)
+        await Session.updateMessage({
+          ...reply, time: { created, completed: created + 1 },
+          tokens: { ...reply.tokens, total: input, input },
+        })
+        Database.close()
+        return SessionEventLog.evaluateHarnessScorecard(sessionID)
+      }
+      const unknown = await followUp(0, now + 3)
+      const miss = await followUp(32, now + 5)
+      expect(unknown).toMatchObject({
+        assistantTurns: 2, cacheHitRatePct: 27.78, followUpCacheHitRatePct: null, verdict: "sota_healthy",
       })
+      expect(first).toMatchObject({
+        assistantTurns: 1, firstTurnPromptTokens: 18, outputTokens: 4, reasoningTokens: 2,
+        cacheHitRatePct: 27.78, followUpCacheHitRatePct: null, verdict: "sota_healthy",
+      })
+      expect(miss).toMatchObject({
+        assistantTurns: 3, cacheHitRatePct: 10, followUpCacheHitRatePct: 0, verdict: "needs_attention",
+      })
+      expect(SessionEventLog.formatHarnessScorecard(first)).toContain("overall=27.78% | follow_up=n/a")
+      expect(SessionEventLog.formatHarnessScorecard(miss)).toContain("overall=10% | follow_up=0%")
     } })
   }, 30_000)
 

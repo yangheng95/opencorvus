@@ -1685,3 +1685,12 @@
 
 - RMMIAH 实际处理器写入 30 条事件后回读，14 条助手事件在评分中访问用量 28 次；改后每条一次，带访问计数的完整分数与直接读库结果相同。仅作本机成本观察，同一批 30 条记录数组重复 1024 次作为已载入事件，13 次 evaluateHarnessScorecard 的中位数从 50.13 毫秒至 7.02 毫秒。重复批次重用身份，计时不代表 30720 个独立事件的生产吞吐。计时代码已删除，保留次数与实际输出。
 - 计量路径选择输出时间线条目或已完成样本，合并微压缩与工具遍历，生产净减 3 行。packages/opencorvus 监督器执行 bun test --timeout 90000 test/session/p2-harness-telemetry.test.ts test/sota-harness-alignment.test.ts test/session/session-event-log.test.ts test/sota-wave2-thinking-microcompaction-ast-worktree-lsp-eval.test.ts -t "completion without a finish reason|cache attribution follows|projects capability_search|projects repeat-call advisory|SessionEventLog.projectTimeline|canonical Session writes append|SessionEventLog.evaluateHarnessScorecard"，7 项 78 断言通过。两文件类型、文档、架构、路由、租约和差异通过。复审另发现没有后续提示词用量时，后续命中率会借用首轮，下一轮核对。
+
+## 第一百六十三轮 Recall 与计划，2026-12-18 续轮缓存计量范围
+
+- 续用户修复真实 Harness 问题要求与 bbad222dd。核对 04-extensions、12 月 13 日思考与缓存记录、7fb380b69、全仓 followUpCacheHitRatePct、HarnessBenchmarkScorecard、follow_up=、投影与命令入口，以及 context-diagnostics 单请求和累计计量。无委托。session rollout --benchmark 的结构化输出直接序列化分数，文本独立格式化，仓库其余消费是测试；外部脚本使用情况未知。
+- 无续轮或续轮提示词计数为零时，rate 已返回空，评分用整体覆盖，文本附百分号。首轮命中低、有缓存读写且第二步完成却零用量时，按助手数判断会误发续轮告警。原用例只测 93.75% 的有效分母。沿真实消息入库重开，用 5/18 的首轮、无计量续轮与有输入零命中的后续步逐次核对数字、文本和诊断。
+- 复现后移除跨组替代，续轮与已有各分组共用空值及格式化规则，告警要求实测分母，更新架构注明命令字段可空。维持整体指标、各其他诊断、历史数据与事件契约。只读计分，无执行、调度、持久化格式、界面、凭据或发布变化。
+
+- 首次试验误将第一步已生成的 orderKey 用于新的助手编号，真实存储拒绝顺序漂移，已改为逐次从新输入创建。4u4Nwg 首步后错误显示续轮 27.78%，jRiX6s 二步重开从 5 个事件看到续轮 27.78%、低于 50% 告警和 needs_attention。修后同一链上前两次为 null 且健康，第三步实测 32 个提示词单位零命中时正确告警。直接消费该字段的外部脚本需接受空值。
+- packages/opencorvus 监督器执行 bun test --timeout 90000 test/session/p2-harness-telemetry.test.ts test/sota-harness-alignment.test.ts test/session/session-event-log.test.ts test/sota-wave2-thinking-microcompaction-ast-worktree-lsp-eval.test.ts -t "completion without a finish reason|cache attribution follows|projects capability_search|projects repeat-call advisory|SessionEventLog.projectTimeline|canonical Session writes append|SessionEventLog.evaluateHarnessScorecard"，7 项 82 断言通过，含既有实测 93.75% 和受控流式处理器。两文件类型零诊断，文档、架构、路由、租约和差异通过。下一轮核对命令选择目标。
