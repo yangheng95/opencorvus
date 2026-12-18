@@ -16,14 +16,15 @@ export namespace ConfigMarkdown {
     // Keep matches in the original template. Micromark skips a leading BOM
     // before it measures offsets, but preserves the width of line endings.
     const bom = template.charCodeAt(0) === 0xfeff ? 1 : 0
-    const code = postprocess(parseMarkdown().document().write(preprocess()(template, undefined, true)))
+    const literals = postprocess(parseMarkdown().document().write(preprocess()(template, undefined, true)))
       .filter(([event, token]) => event === "enter" &&
-        (token.type === "codeText" || token.type === "codeFenced" || token.type === "codeIndented"))
+        (token.type === "characterEscape" || token.type === "codeText" ||
+          token.type === "codeFenced" || token.type === "codeIndented"))
     let cursor = 0
     return references.filter(match => {
       const offset = match.index - bom
-      while (cursor < code.length && code[cursor]![1].end.offset <= offset) cursor++
-      return cursor === code.length || offset < code[cursor]![1].start.offset
+      while (cursor < literals.length && literals[cursor]![1].end.offset <= offset) cursor++
+      return cursor === literals.length || offset < literals[cursor]![1].start.offset
     })
   }
 

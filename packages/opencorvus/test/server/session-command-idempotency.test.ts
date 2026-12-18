@@ -54,7 +54,7 @@ describe("public Session command identity", () => {
       await writeFile(path.join(Instance.directory, "notes"), "Other project notes.\n")
       await writeFile(path.join(Instance.directory, filename), contents + "\n")
       await writeFile(path.join(Instance.directory, "sample.txt"), "Example file.\n")
-      const preface = "> ~~~txt\n> @sample.txt\n> ~~~\n\nOne unmatched ` marker. "
+      const preface = "> ~~~txt\n> @sample.txt\n> ~~~\n\nExample \\@sample.txt. One unmatched ` marker. "
       await Config.updateProjectPatch({
         command: {
           "replay-probe": {

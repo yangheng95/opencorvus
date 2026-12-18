@@ -251,8 +251,9 @@ describe("Harness Logic Coherence and Subtraction", () => {
       "~~~md", "~~~more", "@still-code.md", "~~~~",
       "",
       "A lone @ and an unmatched ` marker before @guide.md",
+      String.raw`A literal \@example.md, a reference \\@actual.md and a literal \\\@policy.md`,
     ].join("\r\n")
-    const expected = ["first.md", "second.md", "guide.md"]
+    const expected = ["first.md", "second.md", "guide.md", "actual.md"]
     expect(ConfigMarkdown.files(text).map(match => [match[1], match.index]))
       .toEqual(expected.map(name => [name, text.indexOf("@" + name)]))
   })
@@ -425,7 +426,9 @@ describe("Harness Logic Coherence and Subtraction", () => {
     await fs.writeFile(earlier, "Report units.")
     await fs.writeFile(local, "Identify the source.")
     await fs.mkdir(nested)
-    await fs.writeFile(globalRule, "Follow the published review checklist.")
+    const globalText = "Follow the published review checklist. Example: \\@sample.md."
+    await fs.writeFile(globalRule, globalText)
+    await fs.writeFile(path.join(config.path, "sample.md"), "Use the sample checklist.")
     await fs.writeFile(path.join(project.path, "AGENTS.md"), "Local workspace rules")
     await fs.writeFile(rule, "# Feature notes\n@guide.md")
     await fs.writeFile(path.join(nested, "guide.md"), "Workspace-specific instructions")
@@ -455,7 +458,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
         })
         expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
         const sections = [
-          `Instructions from: ${globalRule}\nFollow the published review checklist.`,
+          `Instructions from: ${globalRule}\n${globalText}`,
           `Instructions from: ${earlier}\nReport units.`,
           `Instructions from: ${later}\nExplain rounding.`,
           `Instructions from: ${local}\nIdentify the source.`,

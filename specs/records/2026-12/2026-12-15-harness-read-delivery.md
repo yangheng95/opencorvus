@@ -1749,3 +1749,12 @@
 
 - wltC7m 重开隔离会话，保留一个主动停止的在库输入，实际接收另外 3、17 个用户输入。监测整个 SessionPrompt.loop，带 control_kind 条件的查询分别为 12、26。按候选集合读取后同组为 10、10（这是整轮相关读取，含最新输入等独立判断）。单项仍限取一条，批次沿用 session_event 的会话、目标、类型与来源校验。测试保留查询量对照、真实存储的受理顺序、回复身份与流式请求，移除临时输出。
 - packages/opencorvus 监督器下 bun test --timeout 90000 test/compaction-user-chronology.test.ts test/runtime/agent-loop.test.ts test/session-pending-delivery.test.ts -t "reply admission reads|reopened multi-input turn|an earlier queued input|copied pending history|partitionPendingDelivery|ordered batch|resumed turn owns|retries the exact failed" 与 test/scheduler-reply-boundary.test.ts test/server/session-prompt-idempotency.test.ts test/session/structured-output-enforcement.test.ts test/continuous-goal.test.ts test/mission-execution-wake-occurrence.test.ts -t "Scheduler and delegated recovery|stopping during preparation|operator stop between steps|operator stop during|resuming an operator-stopped goal|concurrent goal delivery acknowledges|persists one opened boundary"，两组分别 24 项 131 断言、9 项 111 断言。当前与旧轮次、接收前后停止、跨进程接管、命令转向、目标恢复、任务与使命并发、调度与结构化控制重开通过。四文件类型、文档、架构、路由、租约及差异通过。上次推送检查遇并行 taskOrchestratorSession 已改为两参数而 createNext 定义尚未改完，确认调用两端一致后按原流程再推。下一轮复核项目指令和全局来源在实际模型请求中的可见性。
+
+## 第一百七十轮 Recall 与计划，2026-12-18 Markdown 转义引用仍被读取
+
+- 续用户原要求、a9bc708c8、8ffeabea9 与 547b3316a。读 03-control、04-extensions、12 月 17 日外部发现方案、指令、配置和静态命令及现有回放用例。全仓查 ConfigMarkdown.files、FILE_REGEX、characterEscape、firstGlobalInstructionFile、外部开关和命令文件物化。对照 [Codex 目录规则](https://learn.chatgpt.com/docs/agent-configuration/agents-md) 与 [CommonMark 反斜杠转义](https://spec.commonmark.org/0.31.2/#backslash-escapes)。本仓目录选择有明确既定优先级，外部开关联动也有明确记录，本轮保留。未委托。
+- 共有扫描器只排除三类代码。反斜杠转义的 @ 本应作为示例原文，仍会被规则递归导入和静态命令文件解析当作指令。有同名文件可能额外物化附件并进入模型请求。原测试覆盖代码、未闭合反引号、连续点与目录，未核对转义。仓库锁定的 micromark 已对单个和三个反斜杠后的 @ 给出 characterEscape 范围，双反斜杠只转义彼此。
+- 用真实规范化请求、持久化命令回放和目录页检查交付内容，复现后复用已有语法事件作一次顺序过滤，保留原始偏移、正文、正常引用、命令参数与相对路径，不另建转义器。同步说明。影响仅限作者声明的引用选择，无变更权限、外部来源、模型调用方式、存储格式、队列、界面或发布，使用隔离文件与本地流式提供方。
+
+- n51p4n 扫描在 220、275 两处多返回了转义示例。读工具把 sample.md 加入实际 loaded，命令重放持久化输入也出现额外分片。复用已有语法解析范围后，原文照常交付，目录回执精确为真实规则与单位文件；全局配置、启用规则和模板保留真实文件名、位置与单次请求中的实际内容。生产增加一行。
+- packages/opencorvus 监督器执行 bun test --timeout 90000 test/harness-logic-coherence-and-subtraction.test.ts test/harness-round7-instruction-worktree-memory-llm.test.ts test/server/session-command-idempotency.test.ts -t "Markdown file declarations|dotted declarations|instruction imports keep|a replayed command keeps|disabled project discovery"，6 项 31 断言通过，覆盖混合换行、原文位置、代码、显式指令、真实目录读取和命令流式回放。四文件类型、文档、架构、路由、租约和差异通过。后续调查同一主目录引用在规则和命令间的路径展开。
