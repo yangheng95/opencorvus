@@ -1296,6 +1296,7 @@ test("older live and settled children keep their exact status beyond the recent 
         metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
       })
     }
+    expect((await SessionHarnessDriver.open(parentID).snapshot()).managedSubagents).toBe(32)
     const active = SubagentRuntime.listManagedRuns(parentID).filter((run) => run.status === "running")
     const followUp = SessionPrompt.prompt({
       sessionID: parentID, agent: "coding", author: "user", model: target,
@@ -1335,6 +1336,7 @@ test("older live and settled children keep their exact status beyond the recent 
   } })
   await Instance.disposeAll()
   await Instance.provide({ directory, fn: async () => {
+    expect((await SessionHarnessDriver.open(parentID).snapshot()).managedSubagents).toBe(32)
     const observed = await SubagentRuntime.waitManagedRuns({ parentSessionID: parentID, sessionIDs: [running, cancelled] })
     expect(observed.snapshots.map((run) => run.status)).toEqual(["completed", "aborted"])
     expect({ ...liveTitles, restored: observed.snapshots.map(run => run.title) }).toEqual({

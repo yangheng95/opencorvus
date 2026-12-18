@@ -2016,3 +2016,12 @@
 
 - 回验。受控流式子会话在工具后接收纠正并完成，原先重开后查状态再实际获取时，PartTable.message_id 在同一末条回复解码两次。现在本地和重开状态均精确投影为会话、角色、原始起点与 running、aborted 或 settled，正文仅在随后获取时读取一次，真实等待与已结算取消保留原交接。状态读取和完整读取共享本地选择、归属核验、执行轮次、终态证据与排序。另一路对同一测试文件的输入事务修订已在 391f2f2fd 独立提交，本轮仅保留状态验证。
 - 监督器下 bun test --timeout 180000，在 runtime/subagent-runtime、tool/delegate-agent-isolation-and-lifecycle、harness-wave2-remediation 筛选 `a tool-step correction preserves|persisted run summaries|a delayed handoff preserves|older live and settled children|ephemeralHandlesUpdate|a reopened parent waits|a cold batch validates` 9 项 81 断言，在 server/session-diff-stream、tool/delegate-agent 筛选 `a peer reply settles the exact wake on (interrupt|retry|resume)|parallel delegated calls retain` 4 项 41 断言，全部通过。三文件类型零诊断，路由、文档、架构索引、租约与范围差异通过。后续核对会话计数的同类开销。
+
+## 第二百零二轮 Recall 与方案，会话快照计数沿用活动投影
+
+- 延续用户轻量化要求及第 201 轮 b2d7f96cd。独立复读 03-control、20、91、92、200、201 轮及 HarnessSessionSnapshot、列表、工具领取和压缩账本。全仓查 managedSubagents、snapshot、MAX_MANAGED_RUNS_PER_PARENT、listManagedRuns、observeManagedRuns、SessionHarnessDriver 与长历史、重启及流式委派测试。第 201 轮检查后继续跟踪前次上游推送。
+- 读取会话快照时只需要可列出的子会话数量。驱动复用完整列表再取长度，重开后无论正文多长都按每条实际回复解码，且计数不使用内容。旧的正文查询对工具、显式领取与压缩仍有价值，完整状态区分成功、空交接和失败。单独计数全部子会话会越过最近 32 条窗口，漏掉运行中例外、项目边界、删除与当前持有者核验，不能建立另一套快速计数规则。
+- 先在真实纠正、成功或过滤、释放实例并重开后调驱动快照，再获取一次原回复，同时核对已有的空白同级会话。以委派记录超过窗口、较早运行仍活动和重开后终态为边界。复用活动投影和完整列表共用的排序与裁剪，保留指定历史和所有运行中项目。公开数值、Task、Mission、Session、重试、并发与隔离不变，不改协议或持久数据。聚焦驱动与委派回归，复核类型、路由、文档、架构和租约。
+
+- 回验。第 201 轮修正后，在同一会话重开测试中只增加一次驱动快照就使同一条正文解码由 1 次回到 2 次。切换为活动投影，两个孩子的计数为 2，状态和快照查询后获取实际回复只读 1 次；多于 32 条的真实历史在有早期活动子会话与重开后均计 32，共用排序和窗口裁剪。正文读取与实际提交、领取、压缩保持原路径。
+- 监督器下 bun test --timeout 180000，runtime/subagent-runtime、tool/delegate-agent-isolation-and-lifecycle、harness-logic-coherence-and-subtraction 与 harness-p0-p1-p2-deep-convergence，筛选 `a tool-step correction preserves|persisted run summaries|older live and settled children|a delayed handoff preserves|HarnessOpSchema enforces honest user_turn|busy-session SessionHarnessDriver|a queued child input keeps|a reopened parent can list long reviews`，9 项 131 断言全部通过。四文件类型零诊断，路由、文档、架构、租约及范围差异通过。前次推送钩子完成后上游从 1d91cd7e0 前进至 28f21e0fa，服务器拒绝旧引用；重新获取合并并复核待推送集合，随本轮继续正常推送。

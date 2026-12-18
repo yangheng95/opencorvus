@@ -142,6 +142,7 @@ describe("SubagentRuntime unified seam", () => {
       await Instance.disposeAll()
       await Instance.provide({ directory, fn: async () => {
         using owners = spyOn(PartTable.message_id, "mapFromDriverValue")
+        expect((await SessionHarnessDriver.open(expected.parentSessionID).snapshot()).managedSubagents).toBe(2)
         expect(SubagentRuntime.observeManagedRuns(expected.parentSessionID, new Set([expected.sessionID]))).toEqual([
           { sessionID: expected.sessionID, agent: "coding", startedAt: expected.original, status: "settled" },
         ])

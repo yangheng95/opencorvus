@@ -597,7 +597,7 @@ export namespace SessionHarnessDriver {
           (item) => item.status === "running",
         ).length
         const activePersistentShells = PersistentShellRegistry.list(sessionID).length
-        const managedSubagents = SubagentRuntime.listManagedRuns(sessionID).length
+        const managedSubagents = SubagentRuntime.observeManagedRuns(sessionID).length
         return {
           sessionID,
           title: session.title,

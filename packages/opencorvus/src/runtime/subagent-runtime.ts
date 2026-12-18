@@ -1073,26 +1073,29 @@ export namespace SubagentRuntime {
     return run && snapshotsOf([run], "omit")[0]
   }
 
-  export function observeManagedRuns(parentSessionID: string, referenced: ReadonlySet<string>): RunActivity[] {
+  /** Keep every live handle and resolve referenced IDs beyond the recent list. */
+  function orderedManagedRuns<T extends RunOrder>(runs: T[], referenced?: ReadonlySet<string>) {
+    const ordered = runs.sort(compareManagedRuns)
+    if (referenced || ordered.length <= MAX_MANAGED_RUNS_PER_PARENT) return ordered
+    return ordered.filter((run, index) => index < MAX_MANAGED_RUNS_PER_PARENT || run.status === "running")
+  }
+
+  export function observeManagedRuns(parentSessionID: string, referenced?: ReadonlySet<string>): RunActivity[] {
     const { local, check } = selectManagedRuns(managedSubagentStore(), parentSessionID, referenced, true)
     const restored = readPersistedManagedRuns(parentSessionID, check, { includeRunning: true, local, activityOnly: true })
     for (const run of restored) local.delete(run.sessionID)
-    return [...snapshotsOf([...local.values()], "omit"), ...restored]
-      .sort(compareManagedRuns)
+    return orderedManagedRuns([...snapshotsOf([...local.values()], "omit"), ...restored], referenced)
       .map(({ sessionID, agent, startedAt, status }) => ({
         sessionID, agent, startedAt, status: status === "running" || status === "aborted" ? status : "settled",
       }))
   }
 
-  /** Keep every live handle and resolve referenced IDs beyond the recent list. */
   export function listManagedRuns(
     parentSessionID: string,
     referenced?: ReadonlySet<string>,
   ): ManagedSubagentRunSnapshot[] {
     const runs = resolveManagedRuns(managedSubagentStore(), parentSessionID, referenced, { includeRunning: true })
-    const ordered = snapshotsOf([...runs.values()], "omit").sort(compareManagedRuns)
-    if (referenced || ordered.length <= MAX_MANAGED_RUNS_PER_PARENT) return ordered
-    return ordered.filter((run, index) => index < MAX_MANAGED_RUNS_PER_PARENT || run.status === "running")
+    return orderedManagedRuns(snapshotsOf([...runs.values()], "omit"), referenced)
   }
 
   export async function waitManagedRuns(
