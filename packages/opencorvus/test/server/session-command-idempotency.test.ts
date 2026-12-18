@@ -54,6 +54,25 @@ function request(sessionID: string, action: "command" | "init", body: Record<str
 }
 
 describe("public Session command identity", () => {
+  test("a static command keeps literal zero amounts and variable names before the supplied text", async () => {
+    await withCommandProject(async provider => {
+      const template = "Compare $0.00 with $ARGUMENTS_TOTAL and $ARGUMENTS2."
+      const args = 'Check  "February estimate"'
+      await Config.updateProjectPatch({ command: { estimate: { template, agent: "chat" } } })
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Estimate" })
+      const messageID = Identifier.ascending("message")
+      const response = await request(sessionID, "command", {
+        messageID, command: "estimate", arguments: args, model: `${model.providerID}/${model.modelID}`,
+      })()
+      expect(response.status).toBe(200)
+      const stored = await MessageStore.get({ sessionID, messageID })
+      const text = template + "\n\n" + args
+      expect(stored.parts).toMatchObject([{ type: "text", text }])
+      const wire = provider.promptRequests()[0]!.body as { messages: { role: string; content: unknown }[] }
+      expect(wire.messages.findLast(row => row.role === "user")?.content).toBe(text)
+    })
+  }, 90_000)
+
   test("command file arguments identify missing components before a corrected submission", async () => {
     await withCommandProject(async provider => {
       const folder = path.join(Instance.directory, "reports")

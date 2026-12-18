@@ -118,12 +118,13 @@ describe("Round 34 skill market, formatter, command, MCP materialization, and sh
   })
 
   test("Command.hints sorts placeholders numerically and default templates expand worktrees containing $ verbatim", async () => {
-    expect(Command.hints("Run $10 then $2 then $1 with $ARGUMENTS and $2")).toEqual([
+    expect(Command.hints("Run $10 then $2 then $1 with $ARGUMENTS...HEAD and $2. Budget $0.00 in $ARGUMENTS_TOTAL")).toEqual([
       "$1",
       "$2",
       "$10",
       "$ARGUMENTS",
     ])
+    expect(Command.hints("$ARGUMENTS中第 $01 个")).toEqual(["$01", "$ARGUMENTS"])
 
     const parentDir = await mkdtemp(path.join(os.tmpdir(), "oc-r34-cmd-"))
     const dollarDir = path.join(parentDir, "work$$dir$&1")

@@ -1937,3 +1937,14 @@
 
 - 修后真实目录 review-$1-$ARGUMENTS @notes 进入同一份持久消息及一次流式请求，重复初始化返回相同成功结果。首次扩展回归 15 过 1 失败，PnY0iJ 入库已正确，测试却把单段用户文本当作附件数组。核对 openai-compatible 转换器在唯一纯文本时发送字符串。改查实际最后一条用户消息，--timeout 90000 test/server/session-command-idempotency.test.ts -t "a replayed init" 1 项 5 断言通过。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/server/session-command-idempotency.test.ts test/round34-market-format-command-mcp-shellscope.test.ts test/server/session-prompt-attachments.test.ts test/skill/external-skill-discovery.test.ts -t "public Session command identity|Command.hints sorts|project commands follow configuration edits|project MCP discovery returns|projects global Codex" 17 项 98 断言通过。公开目录继续展示真实工作树且只声明原有参数，内部定义不再把已替换的路径送回模板。四文件类型、测试调整后类型、文档、架构、路由、租约和差异通过。下一轮追查位置 0 被当作负下标和非声明名字被截断。
+
+## 第一百八十九轮 Recall 与计划，2026-12-18 位置零和长变量名误入命令参数
+
+- 续用户目标与 e972f3afa，未委托。读 04-extensions、11 月 12 日编辑器斜杠输入和模板归属、第 34 轮记录、双语 commands 与 acp、内置 review、项目命令、外部加载和编辑器通知。全仓查 templatePlaceholder、Command.substitute / hints / get / catalog、参数模板、$0 和 $ARGUMENTS 的带后缀名字。查到的产品模板均用正位置或完整原文标记，仓外自定义依赖未知。对照 [Codex 自定义提示的历史语法](https://learn.chatgpt.com/docs/custom-prompts)，其位置从 1 开始，大写名字可含下划线。只比较语法，不引入已弃用的功能，也不缩减本仓多位参数、尾参数或原始空白。
+- 共享正则把 $0.00 的零识别成参数，最高位置为零时从下标 -1 取最后一个实参，混合其他位置又得到空值。$ARGUMENTS_SUFFIX 也会被截断。目录、编辑器提示和执行都受影响。误检还阻止无占位模板末尾追加用户原文。上轮消除了工作树的二次解释，原始声明的边界仍有问题。
+- 在项目命令真实存储和流式请求验证无参模板的字面值及后附输入，目录验证混合标记。若复现，共用正位置和完整原文名字的语法，保留前导零的正位置、内置命令的句点后缀和紧邻中文的参数。一次遍历收集唯一标记，去除多次筛选与中间数组。不增加其他模板变量系统。配置若意图拼接原文变量和英文后缀，将按完整标识符保留。无执行租约、权限、远端参数、数据库、界面或发布变化。
+
+- XN0b4K 两项失败。提示列表误列 $0。msg_g0Ve7dIii00th3OKpU6w 将零金额写成 February estimate.00，原始输入分别插入 _TOTAL 和 2 前。现行 04-extensions 的命令段同步记录语法、工作树和文件参数边界。
+
+- 修后目录的混合位置按 1、2、10、原文排序，紧邻中文的原文变量及 01 均可识别，公开命令持久正文和实际请求保留金额、两个不同的名称和独立一段的原始输入。标记收集仅保留一份去重集合并按位置排序。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/server/session-command-idempotency.test.ts test/round34-market-format-command-mcp-shellscope.test.ts test/acp-prompt-terminal.test.ts -t "static command keeps|Command.hints sorts|command file arguments|a replayed command|a replayed init|ACP announces command input hints" 6 项 51 断言通过。三文件类型、文档、架构、路由、租约、差异通过。下一轮核验执行单个命令时逐一打开全部外部模板的成本及声明覆盖。

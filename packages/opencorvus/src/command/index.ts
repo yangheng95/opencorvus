@@ -71,7 +71,7 @@ export namespace Command {
     }),
   )
 
-  const templatePlaceholder = /\$(ARGUMENTS|\d+)|\$\{path\}/g
+  const templatePlaceholder = /\$(ARGUMENTS\b|0*[1-9]\d*)|\$\{path\}/g
 
   // Only declarations are parsed. A bound path and user arguments are both literal data.
   export function substitute(value: string, worktree?: string, argument?: (marker: string, name: string) => string) {
@@ -94,11 +94,15 @@ export namespace Command {
   }
 
   export function hints(template: string): string[] {
-    const matches = [...template.matchAll(templatePlaceholder)].filter(match => match[1]).map(match => match[0])
-    const result = [...new Set(matches.filter((marker) => marker !== "$ARGUMENTS"))].sort(
+    const markers = new Set<string>()
+    for (const [marker, name] of template.matchAll(templatePlaceholder)) {
+      if (name) markers.add(marker)
+    }
+    const raw = markers.delete("$ARGUMENTS")
+    const result = [...markers].sort(
       (left, right) => Number(left.slice(1)) - Number(right.slice(1)) || left.localeCompare(right),
     )
-    if (matches.includes("$ARGUMENTS")) result.push("$ARGUMENTS")
+    if (raw) result.push("$ARGUMENTS")
     return result
   }
 
