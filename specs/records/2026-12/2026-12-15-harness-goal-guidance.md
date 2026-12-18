@@ -2367,3 +2367,12 @@
 
 - 回验。写入真实中止再空闲、使命关闭再重开，关闭数据库重读。原来两条路径都解码创建及第二份历史载荷，分别带有中止输入身份、使命关闭来源与原因。复用 ownedEvents 并只读一条命中标识后，两者只解码创建，保持 paused 及各自的 owner_cancelled、mission_closed，显式修订恢复 active。顺序仍按聚合内序号严格晚于修订判定。
 - 监督器下 bun test --timeout 180000 ./test/continuous-goal.test.ts -t "reopening preserves cancellation|Task owner identity and cancellation|a reopened Mission goal|goal writes and retries|different Projects retain|execution candidates preserve accepted recovery|recovery follows the latest goal|resuming an operator-stopped"，11 项 122 断言通过，含受控流式会话、三类预算、跨项目与恢复。两文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百四十轮 Recall 与方案，继承目标重复解码任务的任意附加信息
+
+- 延续用户要求及 214、215、224、225、239 轮，未委托。复读 02-data、03-control、任务创建者元数据、工作台任务投影、目标所有者、嵌套及归档测试。全仓查 projectTaskCreatorMetadata、inheritedContinuousGoal、missionTaskBinding、missionTaskConditions、listMissionTaskRoots、sessionLineageIdentity、continuousGoalPromptContext、captureContinuousGoalUsage 与同义查询。每次模型请求准备提示与绑定用量时均独立识别当前归属，输入预测也读取此事实。
+- 祖先链已限制在当前项目。收集候选编号时仍读取整条任务元数据，连创建者附带的无关内容也进入进程。Task 只需自身编号，Mission 从来源、创建者和使命绑定中找候选，再经真实根列表复核身份、删除与归档。不能合并两次独立观察或把候选当成授权。普通主会话与独立子会话、重启、跨项目和晚到计量同样要保持。
+- 在真实使命的工作会话和归档兄弟任务上仅改变无关数据的规模，观测两次读取的载荷与目标身份。若成立，数据库只投影既有绑定函数消费的创建者和使命信息，保留同一身份检查和真实根复核。检查嵌套、同项目独立目标、归档、删除、权限和恢复。无存储、协议、角色、调度、界面或发布变化。
+
+- 回验。12 个额外兄弟、另一个使命、已删和已归档任务同库。原查询对同一归属解码 115、262270 字节。将额外 256 KiB 备注留在原始记录后两次等长，工作会话、归档根和使命主会话均获得原目标，仍只向原有任务范围核实两个实际根。非使命来源只取任务标识和来源。复审未变更授权、继承、删除及归档规则。
+- 监督器下 bun test --timeout 180000，continuous-goal、continuous-goal-independent 筛选 `Mission includes its exact child Tasks|nested sessions charge|archived Mission retains|archived child Task|different Projects retain|descendant inherits exact|late descendant settlement|Task owner identity and cancellation|continuousGoalSystem stays byte-identical|a reopened Mission goal` 14 项 97 断言通过，含真实计量和权限错误、跨项目、嵌套及迟到结算。两文件类型、路由、文档、架构、租约及范围差异通过。

@@ -473,9 +473,16 @@ export function inheritedContinuousGoal(sessionID: string): ContinuousGoalView |
     // Mission tasks can have an independent root. Use the persisted binding to
     // narrow candidates, then verify membership with the normal scope authority.
     const ids = new Set(lineage.sessionIDs)
-    const tasks = db.select({ id: EngineTaskTable.id, source: EngineTaskTable.source, metadata: EngineTaskTable.metadata })
-      .from(EngineTaskTable)
-      .where(and(eq(EngineTaskTable.project_id, lineage.projectID), inArray(EngineTaskTable.session_id, lineage.sessionIDs)))
+    const t = EngineTaskTable
+    const tasks = db.select({
+      id: t.id,
+      source: t.source,
+      metadata: sql`CASE WHEN ${t.source} = 'mission' THEN json_object(
+        'actor', json_extract(${t.metadata}, '$.actor'),
+        'mission', json_extract(${t.metadata}, '$.mission')
+      ) END`.mapWith(t.metadata),
+    }).from(t)
+      .where(and(eq(t.project_id, lineage.projectID), inArray(t.session_id, lineage.sessionIDs)))
       .all()
     for (const task of tasks) {
       ids.add(task.id)

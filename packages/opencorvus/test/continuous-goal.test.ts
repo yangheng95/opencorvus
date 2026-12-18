@@ -1309,7 +1309,10 @@ describe("durable continuous goal contracts", () => {
         const other = await missionOwner()
         await taskOwner({ id: other.session.id, missionID: other.missionID })
         Database.immediateTransaction((db) => {
-          db.update(EngineTaskTable).set({ time_archived: Date.now() }).where(eq(EngineTaskTable.id, archived.owner.id)).run()
+          db.update(EngineTaskTable).set({
+            time_archived: Date.now(),
+            metadata: { actor: "mission", mission: { id: missionID, session_id: session.id }, notes: "x".repeat(256 * 1024) },
+          }).where(eq(EngineTaskTable.id, archived.owner.id)).run()
           ProtocolStore.appendEventInTransaction({
             kind: "event", type: "task.deleted", aggregate: "task", aggregate_id: removed.owner.id,
             task_id: null, session_id: removed.root.id, source: "test.goal-scope", payload: {},
@@ -1324,10 +1327,14 @@ describe("durable continuous goal contracts", () => {
           using reads = spyOn(db, "all")
           expect(goalScopeSessionIDs(owner).sort()).toEqual(expected.sort())
           using roots = spyOn(EngineTaskTable.session_id, "mapFromDriverValue")
+          using metadata = spyOn(EngineTaskTable.metadata, "mapFromDriverValue")
           expect(inheritedContinuousGoal(worker.id)).toEqual(goal)
           expect(inheritedContinuousGoal(archived.root.id)).toEqual(goal)
           expect(inheritedContinuousGoal(session.id)).toEqual(goal)
           expect(roots.mock.calls).toEqual([[task.root.id], [archived.root.id]])
+          const widths = metadata.mock.calls.map(([raw]) => Buffer.byteLength(String(raw)))
+          expect(widths).toHaveLength(2)
+          expect(widths[1]).toBe(widths[0]!)
           const trees = reads.mock.results.flatMap(result => {
             if (result.type !== "return" || !Array.isArray(result.value)) return []
             const ids = result.value.flatMap(row =>
