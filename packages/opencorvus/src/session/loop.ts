@@ -10,6 +10,7 @@ import type { Tool as AITool } from "ai"
 import { SessionCompaction } from "./compaction"
 import { CompactionHandoff } from "./compaction-handoff"
 import { SessionControl } from "./control"
+import { compactionControlKinds } from "./session.sql"
 import { SessionEventLog } from "./event-log"
 import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { RequestBudget } from "./request-budget"
@@ -204,13 +205,7 @@ export namespace SessionLoop {
     SessionRuntimeContractStore.consumeWake(sessionID)
   }
 
-  function isActionableSessionControl(control: SessionControl.Record): boolean {
-    return control.kind === "compaction_request" || control.kind === "manual_summarize"
-  }
-
-  function hasPendingAutomaticCompactionControl(sessionID: string): boolean {
-    return SessionControl.pending(sessionID).some((control) => control.kind === "compaction_request")
-  }
+  const actionableControlKinds: readonly SessionControl.Kind[] = compactionControlKinds
 
   function compactionControlErrorText(error: unknown): string {
     if (error && typeof error === "object") {
@@ -531,7 +526,7 @@ export namespace SessionLoop {
       throw new Error(`Session ${input.sessionID} summary control ${input.controlID} is missing`)
     }
     if (
-      (control.kind !== "manual_summarize" && control.kind !== "compaction_request") ||
+      !actionableControlKinds.includes(control.kind) ||
       control.payload.source_user_message_id !== input.sourceMessageID
     ) {
       throw new Error(
@@ -1423,7 +1418,7 @@ export namespace SessionLoop {
           !abort.aborted &&
           ((result !== undefined &&
             SessionPromptState.hasCallbacksBeyondResult(sessionID, result, directory, mode, summaryControlID)) ||
-            SessionControl.pending(sessionID).some(isActionableSessionControl) ||
+            SessionControl.hasPending(sessionID, { kinds: actionableControlKinds }) ||
             SessionRuntimeContractStore.hasPendingWake(sessionID) ||
             hasPendingConversationInbox(session)),
       )
@@ -1664,7 +1659,7 @@ export namespace SessionLoop {
                 }
                 let compaction: { control: SessionControl.Record; sourceUserMessageID: string } | undefined
                 for (const control of pending) {
-                  const actionable = isActionableSessionControl(control)
+                  const actionable = actionableControlKinds.includes(control.kind)
                   if (actionable && compaction) continue
                   const source = control.payload.source_user_message_id
                   const message = actionable && typeof source === "string"
@@ -1992,7 +1987,7 @@ export namespace SessionLoop {
                 })
               },
               async afterStep({ step: completedStep, turn, lastUser }) {
-                const pendingCompaction = turn === "continue" && hasPendingAutomaticCompactionControl(sessionID)
+                const pendingCompaction = turn === "continue" && SessionControl.hasPending(sessionID, { kinds: ["compaction_request"] })
                 if (activeRunRuntimeContractTurn && !pendingCompaction) consumeRuntimeContractTurn(sessionID)
                 await fireStepHook(sessionID, { step: completedStep, turn })
                 if (turn === "restart") {
@@ -2158,12 +2153,12 @@ export namespace SessionLoop {
         if (MessageStore.hasUserMessageAfter(sessionID, afterOrderKey)) return true
         // Later controls cannot pass the control holding this turn.
         if (waitingControlID !== undefined) {
-          return SessionControl.get(waitingControlID)?.status !== "pending" ||
+          return !SessionControl.hasPending(sessionID, { id: waitingControlID }) ||
             (currentControlLease("session_control", waitingControlID)?.expires_at ?? 0) <= Date.now()
         }
         return MessageStore.hasPendingInput(sessionID) ||
           SessionInbox.shouldWakeFromStandby(sessionID, abort) ||
-          SessionControl.pending(sessionID).some(isActionableSessionControl)
+          SessionControl.hasPending(sessionID, { kinds: actionableControlKinds })
       },
     })
   }

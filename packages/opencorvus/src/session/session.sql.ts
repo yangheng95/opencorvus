@@ -385,9 +385,9 @@ export const InteractiveArtifactTable = sqliteTable(
   (table) => [index("interactive_artifact_message_idx").on(table.message_id)],
 )
 
-export type SessionControlKind = "manual_summarize" | "compaction_request" | "wake_reason"
-
-export type SessionControlStatus = "pending" | "consumed" | "failed"
+export const compactionControlKinds = ["manual_summarize", "compaction_request"] as const
+export const sessionControlKinds = [...compactionControlKinds, "wake_reason"] as const
+export type SessionControlKind = (typeof sessionControlKinds)[number]
 
 export const SessionControlRecordTable = sqliteTable(
   "session_control_record",

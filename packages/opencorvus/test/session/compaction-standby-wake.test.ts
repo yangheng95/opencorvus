@@ -1,4 +1,7 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
+import { Database } from "@/storage/db"
+import { SessionControlRecordTable } from "@/session/session.sql"
+import { withTimeout } from "@/util/await-with-timeout"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionControl } from "@/session/control"
@@ -117,6 +120,34 @@ async function withStagedWake(
     },
   })
 }
+
+test("standby resumes from pending and settled controls while only the selected detail decodes its payload", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID } = await Session.create({ kind: "assistant", title: "Standby control reads" })
+    const source = await Session.updateMessage({
+      id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "chat",
+      model: { providerID: "test", modelID: "checkpoint" }, time: { created: Date.now() },
+    })
+    const payload = { source_user_message_id: source.id, details: "x".repeat(128 * 1024) }
+    const settled = SessionControl.create({ sessionID, kind: "compaction_request", status: "consumed", payload })
+    const selected = SessionControl.create({ sessionID, kind: "manual_summarize", payload })
+    SessionControl.create({ sessionID, kind: "compaction_request", payload })
+    await Database.awaitEffectIdle(10_000)
+    const caller = new AbortController()
+    const wait = (waitingControlID?: string) => SessionLoop.TestHooks.waitForUserMessage({
+      sessionID, abort: caller.signal, afterOrderKey: timelineMessageOrderKey({ info: source }), waitingControlID,
+    })
+    try {
+      using reads = spyOn(SessionControlRecordTable.payload, "mapFromDriverValue")
+      await withTimeout(Promise.all([wait(settled.id), wait()]), 5_000, "standby control conditions")
+      expect(SessionControl.get(selected.id)).toEqual(selected)
+      expect(reads.mock.calls.map(([value]) => String(value).length)).toEqual([JSON.stringify(payload).length])
+    } finally {
+      caller.abort()
+    }
+  } })
+}, 60_000)
 
 test("the registered standby boundary resumes a newly armed staged wake", async () => {
   await withStagedWake(async (session, contract) => {

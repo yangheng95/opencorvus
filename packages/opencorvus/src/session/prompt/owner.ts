@@ -5,7 +5,7 @@ import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from
 import { Database, and, desc, eq, exists, gt, inArray, isNotNull, or, sql, type SQL } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { assistantAcceptsInputSql } from "../completed-reply"
-import { MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable, unfinishedLocalAssistantSql } from "../session.sql"
+import { compactionControlKinds, MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable, unfinishedLocalAssistantSql } from "../session.sql"
 import { readActionableMissionProcessRecoveryWake } from "@/mission/process-recovery-facts"
 import { assertSessionDeletionAdmissionInTransaction } from "../deletion-cleanup"
 
@@ -160,7 +160,7 @@ export namespace SessionPromptOwner {
       .where(
         and(
           eq(control.session_id, current.session_id),
-          inArray(control.kind, ["manual_summarize", "compaction_request"]),
+          inArray(control.kind, [...compactionControlKinds]),
           eq(lease.target, "session_control"),
           eq(lease.owner_occurrence_id, current.generation),
           gt(lease.expires_at, now),

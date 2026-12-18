@@ -1,15 +1,15 @@
 import z from "zod"
-import { Database, and, asc, eq, notExists, sql, type SQL } from "@/storage/db"
+import { Database, and, asc, eq, inArray, notExists, sql, type SQL } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { SessionEventLog } from "./event-log"
-import { SessionControlEventTable as Receipt, SessionControlRecordTable as Request } from "./session.sql"
+import { sessionControlKinds, SessionControlEventTable as Receipt, SessionControlRecordTable as Request } from "./session.sql"
 import { isDeepStrictEqual } from "node:util"
 import { assertControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 
 export namespace SessionControl {
   const PersistedPayload = z.record(z.string(), z.json())
 
-  export const Kind = z.enum(["manual_summarize", "compaction_request", "wake_reason"])
+  export const Kind = z.enum(sessionControlKinds)
   export type Kind = z.infer<typeof Kind>
 
   export const Status = z.enum(["pending", "consumed", "failed"])
@@ -154,14 +154,22 @@ export namespace SessionControl {
     return Database.immediateTransaction((db) => createInTransaction(db, input))
   }
 
+  function pendingFor(db: Database.TxOrDb, sessionID: string) {
+    const terminal = db
+      .select({ id: Receipt.id })
+      .from(Receipt)
+      .where(and(eq(Receipt.control_id, Request.id), sql`${Receipt.kind} IN ('consumed', 'failed')`))
+    return and(eq(Request.session_id, sessionID), notExists(terminal))!
+  }
+
   export function pending(sessionID: string): Record[] {
-    return Database.use((db) => {
-      const terminal = db
-        .select({ id: Receipt.id })
-        .from(Receipt)
-        .where(and(eq(Receipt.control_id, Request.id), sql`${Receipt.kind} IN ('consumed', 'failed')`))
-      return read(db, eq(Request.session_id, sessionID), notExists(terminal))
-    })
+    return Database.use(db => read(db, pendingFor(db, sessionID)))
+  }
+
+  export function hasPending(sessionID: string, match: { id: string } | { kinds: readonly Kind[] }): boolean {
+    const filter = "id" in match ? eq(Request.id, match.id) : inArray(Request.kind, [...match.kinds])
+    return Database.use(db => db.select({ id: Request.id }).from(Request)
+      .where(and(pendingFor(db, sessionID), filter)).limit(1).get() !== undefined)
   }
 
   export function get(id: string): Record | undefined {

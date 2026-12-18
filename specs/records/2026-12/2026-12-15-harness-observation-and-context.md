@@ -2859,3 +2859,17 @@
 - c6ea64d34 的指定提交模块检查通过。M3Ij1Q 中关闭测试自建的目录监听后，独立连接更新为 During restart，原订阅 5 秒超时。根因是监听对象寿命短于共享订阅表，已有条目的再次注册也直接复用失效句柄。改为按订阅组持有可重新取得的监听，最后一人退出先清组再关闭。提前关闭且仍有订阅时重新登记并立即核对窗口内的版本变化。替换监听在任何有效文件通知之前再次失败时停止连续自启，后续订阅可再次取得监听，避免资源故障导致空转。
 
 - 修后 session/session-event-log 筛 an unexpected watch close、multiple project observers、a watch opened、both following ports 共 4 项 11 断言，原订阅取得 During restart，原订阅与新订阅随后都读到 After restart。server/session-diff-stream 筛 two .* observers receive、a peer memory notice 共 4 项 33 断言。session/permission-message-recovery 筛 an independent process can settle pending approvals 为 1 项 7 断言。session/inbox-activity 筛 a peer queue replacement、queue events, wakeups、following a waking steer 共 3 项 27 断言。共 12 项 78 断言。两文件类型、文档、架构、路由、租约和范围差异通过。未模拟长期拒绝创建监听的系统故障。并行摘要投影不在本次范围。后续查待机控制请求的完整读取。
+
+## 第 225 轮　待机、工具续步及收尾的控制请求检查
+
+### Recall
+
+- 承接总 Recall、439c5c239 及 e3b763868、d2e473cba。读 02-data、03-control、主循环、控制库与库表、收件箱、手动摘要和自动压缩、待机租约及事件日志回归。全仓检索 SessionControl.pending、get、list、isActionableSessionControl、hasPendingAutomaticCompactionControl、waitingControlID、session_control_event_terminal_idx、mapFromDriverValue 和既有读取决策。无委托。
+- 主循环收尾、工具续步、待机是否需要执行控制、等待特定控制是否结束均只需布尔判断，分别走完整 pending 或 get。此前单次有序关联读取解决往返次数，仍可能在每次重查时解码原文及所有修订。普通用户输入已存在待交付索引，不能仅据名称增加索引。核对实际解码及控制终态；执行完整控制、使命验收、面板错误交付、带修订的恢复仍应读全量原始内容。
+- 先用真实会话、不同控制类型和大载荷，经待机入口核验原始控制读量及唤醒原因。若复现，在原有控制库复用同一终态子查询判断同会话的指定编号或类型，自动压缩仍只识别自动请求，普通待机/收尾只处理两类可执行请求，不能让后来的控制越过租约。正常和失败、修订、重放、他项目、任务、使命和会话并发按已有控制编号与持久回执验证。保留现有完整读取接口、实际执行顺序、模型协议、存储结构与界面。
+
+- cqKoE4 通过 SessionLoop.TestHooks.waitForUserMessage 同时检查指定已消费控制及可执行控制，最后读取指定的手动请求。两次判断加一次显式详情读取共解码 4 份 131138 字符的载荷。复用原终态谓词，仅投影一条命中的控制编号，手动和自动可执行类型由同一列表提供。并行任务修改停止钩子的正文提取已审查，与本轮无关。
+
+- 复审补查 summaryControl、SessionPromptOwner 死亡证明回收、SessionControlKind、SessionControlStatus 和同义类型。摘要来源校验、调度与持有者清退重复列出手动和自动两种请求。两者都按原会话与代次处理，回收依据有效租约而非待处理筛选，保留其完整条件。统一在既有 session.sql 常量中声明可压缩类型与所有控制类型，由控制协议派生；整个仓库 SessionControlStatus 只有类型定义，当前正式状态由 SessionControl.Status 定义，删除这条无调用的重复类型。无建表语句、索引或数据格式变化。
+
+- session/compaction-standby-wake 筛 standby resumes from pending、maintenance wait resumes、registered standby boundary 为 11 项 60 断言。四次正文解码降到一次且实际返回原手动控制详情。session/session-event-log 筛 pending, list and get、compaction replay returns、an already consumed wake、standby observes the committed input 为 4 项 25 断言。compaction-integrity 筛 a port, its lazy streams、selects its entire first 为 9 项 29 断言。统一类型后重跑上述待机、日志和跨项目入口 16 项。compaction-task-runtime 筛 through foreign-control compaction、through usage-tool compaction 为 2 项 32 断言，session/prompt-owner-capture 筛 physical takeover frees、one prompt generation keeps 为 2 项 19 断言。去重后 28 项 165 断言，五文件类型、迁移、文档、架构、路由、租约、范围差异通过。停止钩子已独立交付于 e48e4528c，日历上下文另有并行修改，本次只取控制判断。下一轮核对修订与终态时间顺序。
