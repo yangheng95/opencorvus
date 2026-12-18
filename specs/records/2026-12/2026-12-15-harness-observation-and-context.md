@@ -2742,3 +2742,15 @@
 - FpdJy1 单次恢复正确返回最终回执，但出站事件解码 8 个，含 session.updated、两次 message.part.updated、助手创建和用户更新。部件同时加载了用户 msg_g0Ve7kwKr00zGecFd8e2 与回复 msg_g0Ve7kwKr01Txa8xPzfR。只选会话创建、用户消息创建与有完成时间的消息更新的事件类别和原始属性，保留对原始来源和终态冲突的全部具体校验。原用户采用已有的按消息编号限定且部件选择为空的读取。
 
 - 修后正式运行器 channel-ingress-recovery 筛 a streamed Control query、Control recovery reads、a real older process、a superseded original writer、Project deletion retains、a live original process、ordinary replay observes、a direct Task activity 8 项 36 断言。mission-public-session-authority 筛 serializes Mission authority from reusable 1 项 7 断言。共 9 项 43 断言。实测恢复只解码 message.created、message.updated、session.created 三份来源属性，部件只读取本次回复的消息编号。真实任务查询流式回复的重开回执仍一致。两文件类型、文档、架构、路由、租约和范围差异通过。仍需按项目判断因果编号，本轮未改变查询索引和持久化格式。17b5fd2b5 已确认推送到上游。下一轮核对接纳通知抛错和同代重复捕获。
+
+## 第 216 轮　持有者通知与接纳回滚
+
+### Recall
+
+- 承接总 Recall、81192aed2 和第 207、208、211 轮。读 03-control、ef7310ecd、780d02001、50cfbb618、88be61ecd、12 月 15 日 goal-guidance 第 62、82 轮及 read-delivery 中的接纳与资源清理。全仓复搜 withPromptOwnerCapture、publishPromptOwnerCapture、capturePromptOwner、admitStart、attach、enterLoop、releaseDurableAdmission、releaseWithInboxWake、finishPromptGeneration、waitForOwnedFinish 和代次切换。无委托。
+- 启动已经写入 session_prompt_owner 并安装工作树占用、控制信号、消息登记和生命周期。当前新持有者通知位于这些资源的异常清理之外。工作者与编排器对一次调用跨代有实际抛错契约，通知失败时主循环尚未获得运行句柄。正常启动还会在安装回调时把同一代先报告为新建、再报告为附着。控制、持久唤醒、直接提交、收件箱和外部公开请求都在消费这组信息。进程重启可接管已死持有者，不代表运行中重试可用。
+- 在真实项目和持久代次上分别观察接纳回调拒绝、启动与附加的通知、显式已有持有者捕获、并行不同会话。核对原始错误、生命周期释放、下一次正常接纳、已存在执行的保留与资源结算。若复现，接入已有回滚路径，保留真正的跨代检查，消除同次重复通知。不额外开队列、不新增占用登记或持久字段，复验任务、使命、子代理、主循环、停机和跨进程。无界面或版本变更。
+
+- VgBrG2 已在通知内读到真实持有行。抛错后只记下 captured，释放钩子未运行，必须由测试清理退出。正常代次 cal_g0Ve7mdjD00WujoaihWE 给启动者发出 true、false 两次身份，再给第二个观察者 false。已有本地回滚封装在生命周期安装周围，通知恰在封装外。把通知纳入同一接纳；同步回滚与正常结束共享本地释放和回执结算，保留异常原件及清理错误，使通知内已取得的结束等待也能结算。原有未接管的持久持有者不因附加观察者抛错被释放。利用当前异步捕获作用域记录已通知信号，保留出现不同代次时原本的检查，不新增全局登记。
+
+- 修后正式运行器 session/prompt-owner-capture 全部 7 项 40 断言，含取得持久行后拒绝通知、通知内先取消再拒绝、已有等待结算、附加拒绝不影响原持有者及并行会话。algorithm-batch-one 筛 prompt ownership termination 为 9 项 30 断言。session/prompt-cancellation-occurrence 12 项 36 断言，execution-cancellation-lifecycle 筛 exact standby/mission disposition 和 standalone delegation preserves the exact user 3 项 7 断言。mission-execution-wake-occurrence 筛 persists one opened boundary 与 typed closure outcome 2 项 12 断言。server/session-diff-stream 的完成、中断、恢复 3 项 43 断言，server/session-inbox-routes 的同输入和待机回收 4 项 40 断言。共 40 项 208 断言，两文件类型、文档、架构、路由、租约与范围差异通过。321ea2974 与 85cae92a0 均已核实位于上游 4ffc6e897。下轮审阅独立消息登记与目录错配的收尾。

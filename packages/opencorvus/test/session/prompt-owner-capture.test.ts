@@ -12,6 +12,7 @@ import { SessionPromptState } from "../../src/session/prompt/state"
 import { SessionStatus } from "../../src/session/status"
 import { SessionPromptOwnerTable } from "../../src/session/session.sql"
 import { Database, eq } from "../../src/storage/db"
+import { withTimeout } from "../../src/util/await-with-timeout"
 import { resetDatabase } from "../fixture/db"
 import { tmpdir } from "../fixture/fixture"
 
@@ -19,6 +20,70 @@ afterEach(async () => {
   await Instance.disposeAll()
   await resetDatabase()
 })
+
+test.each(["capture", "cancellation"])("a rejected owner notification during %s releases the generation for retry", async phase => {
+  await using project = await tmpdir({ git: true })
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: "Retry admission" })
+    const failure = new Error("Conflicting generation notification")
+    const events: string[] = []
+    let settled!: Promise<void>
+    const enter = () => SessionPromptState.enterLoop({ sessionID, directory, resumeExisting: false, resultMode: "reply" })
+    try {
+      await expect(SessionPromptState.withPromptOwnerCapture(sessionID, (owner, _, generation) => {
+        expect(SessionPromptOwner.current(sessionID)?.generation).toBe(generation)
+        settled = SessionPromptState.waitForOwnedFinish(sessionID, directory, owner)
+        events.push("captured")
+        if (phase === "cancellation") {
+          SessionPromptState.cancelOwned(sessionID, directory, owner, { origin: {
+            actor: "runtime", source: "runtime.prompt_owner", surface: "session", reason: failure.message,
+            requestID: Identifier.ascending("message"), targetSessionID: sessionID,
+          } })
+        }
+        throw failure
+      }, enter, undefined, () => ({
+        [Symbol.dispose]() { events.push("released") },
+      }))).rejects.toBe(failure)
+      expect(events).toEqual(["captured", "released"])
+      await withTimeout(settled, 2_000, "failed admission cleanup")
+      const retry = await enter()
+      if ("existingOwner" in retry) throw new Error("Expected a new local generation")
+      void retry.firstResult.catch(() => undefined)
+      expect(retry.startedOwner).toBe(true)
+      expect(SessionPromptOwner.current(sessionID)?.generation).toBe(SessionPromptState.localOwnerGeneration(sessionID, directory))
+    } finally {
+      await SessionPromptState.release(sessionID, directory)
+    }
+  } })
+}, 30_000)
+
+test("one loop admission reports its owner once with the actual role of each waiter", async () => {
+  await using project = await tmpdir({ git: true })
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: "Capture admission" })
+    const roles: Array<[string, boolean, string]> = []
+    const enter = (name: string) => SessionPromptState.withPromptOwnerCapture(
+      sessionID, (_, started, generation) => roles.push([name, started, generation]),
+      () => SessionPromptState.enterLoop({ sessionID, directory, resumeExisting: false, resultMode: "reply" }),
+    )
+    try {
+      for (const name of ["driver", "observer"]) {
+        const admission = await enter(name)
+        if ("existingOwner" in admission) throw new Error("Expected a local reply waiter")
+        void admission.firstResult.catch(() => undefined)
+      }
+      const generation = SessionPromptOwner.current(sessionID)!.generation
+      const rejected = new Error("Observer declined")
+      await expect(SessionPromptState.withPromptOwnerCapture(sessionID, () => { throw rejected },
+        () => SessionPromptState.enterLoop({ sessionID, directory, resumeExisting: false, resultMode: "reply" }),
+      )).rejects.toBe(rejected)
+      expect(SessionPromptOwner.current(sessionID)?.generation).toBe(generation)
+      expect(roles).toEqual([["driver", true, generation], ["observer", false, generation]])
+    } finally {
+      await SessionPromptState.release(sessionID, directory)
+    }
+  } })
+}, 30_000)
 
 test("prompt owner capture maps concurrent async Session starts to their exact target Sessions", async () => {
   await using project = await tmpdir({ git: true })

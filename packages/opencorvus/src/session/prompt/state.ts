@@ -135,6 +135,7 @@ export namespace SessionPromptState {
   const promptOwnerCapture = new AsyncLocalStorage<{
     sessionID: string
     capture: OwnerCapture
+    notified?: AbortSignal
     preflight?: (db: Database.TxOrDb) => void
     lifecycle?: (owner: AbortSignal) => Disposable
   }>()
@@ -159,7 +160,10 @@ export namespace SessionPromptState {
   }
 
   function publishPromptOwnerCapture(sessionID: string, entry: PromptState[string], startedOwner: boolean): void {
-    captureFor(sessionID)?.capture(entry.abort.signal, startedOwner, entry.durableOwner.generation)
+    const target = captureFor(sessionID)
+    if (!target || target.notified === entry.abort.signal) return
+    target.capture(entry.abort.signal, startedOwner, entry.durableOwner.generation)
+    target.notified = entry.abort.signal
   }
 
   function directoryKey(directory?: string) {
@@ -246,27 +250,33 @@ export namespace SessionPromptState {
     })
     if (!durableAdmission.acquired) return { type: "peer", authority: durableAdmission.authority }
     const s = state(key)
-    const releaseDurableAdmission = (cause: unknown): never => {
+    const rollback = (cause: unknown, match?: PromptState[string]): never => {
+      const errors: unknown[] = []
+      if (match) {
+        match.terminating = "releasing"
+        releaseLocalResources(sessionID, match, cause, errors)
+        delete s[sessionID]
+        if (sessionDirectoryIndex.get(sessionID) === key) sessionDirectoryIndex.delete(sessionID)
+        messageOwnersBySession.delete(sessionID)
+      }
+      deleteDirectoryIfEmpty(key, s)
       try {
         if (!SessionPromptOwner.release(durableAdmission.authority)) {
           throw new Error(`Session ${sessionID} prompt owner generation changed during failed local admission`)
         }
-      } catch (releaseError) {
-        throw new AggregateError(
-          [cause, releaseError],
-          `Session ${sessionID} failed local prompt admission and durable owner cleanup`,
-        )
+      } catch (error) {
+        errors.push(error)
       }
+      if (match) settleRelease(sessionID, match, errors)
+      if (errors.length) throw new AggregateError([cause, ...errors], `Session ${sessionID} failed prompt admission cleanup`)
       throw cause
     }
-    const directoryOwnership = (() => {
-      try {
-        return WorktreeOwnershipCriticalSection.acquire(key)
-      } catch (error) {
-        deleteDirectoryIfEmpty(key, s)
-        return releaseDurableAdmission(error)
-      }
-    })()
+    let directoryOwnership: WorktreeOwnershipCriticalSection.Acquisition
+    try {
+      directoryOwnership = WorktreeOwnershipCriticalSection.acquire(key)
+    } catch (error) {
+      return rollback(error)
+    }
     const controller = new AbortController()
     const finished = createFinishSignal()
     const settlement = createFinishSignal()
@@ -291,33 +301,14 @@ export namespace SessionPromptState {
     }
     sessionDirectoryIndex.set(sessionID, key)
     messageOwnersBySession.set(sessionID, { owners: new Map() })
+    const match = s[sessionID]!
     try {
       SessionStatus.beginPromptGeneration(sessionID, controller.signal)
-      s[sessionID]!.ownerLifecycle = capture?.lifecycle?.(controller.signal)
+      match.ownerLifecycle = capture?.lifecycle?.(controller.signal)
+      publishPromptOwnerCapture(sessionID, match, true)
     } catch (error) {
-      const cleanupErrors: unknown[] = [error]
-      try {
-        s[sessionID]?.ownerLifecycle?.[Symbol.dispose]()
-      } catch (lifecycleError) {
-        cleanupErrors.push(lifecycleError)
-      }
-      SessionStatus.finishPromptGeneration(sessionID, controller.signal)
-      delete s[sessionID]
-      if (sessionDirectoryIndex.get(sessionID) === key) sessionDirectoryIndex.delete(sessionID)
-      messageOwnersBySession.delete(sessionID)
-      deleteDirectoryIfEmpty(key, s)
-      try {
-        directoryOwnership[Symbol.dispose]()
-      } catch (releaseError) {
-        cleanupErrors.push(releaseError)
-      }
-      releaseDurableAdmission(
-        cleanupErrors.length === 1
-          ? error
-          : new AggregateError(cleanupErrors, `Session ${sessionID} failed prompt admission cleanup`),
-      )
+      return rollback(error, match)
     }
-    publishPromptOwnerCapture(sessionID, s[sessionID]!, true)
     return { type: "owner", abort: controller.signal }
   }
 
@@ -1172,6 +1163,69 @@ export namespace SessionPromptState {
     }
   }
 
+  function releaseLocalResources(sessionID: string, match: PromptState[string], reason: unknown, errors: unknown[]) {
+    for (const callback of match.callbacks) {
+      try {
+        callback.reject(reason)
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+    match.callbacks = []
+    try {
+      SessionStatus.finishPromptGeneration(sessionID, match.abort.signal)
+    } catch (error) {
+      errors.push(error)
+    }
+    try {
+      match.ownerLifecycle?.[Symbol.dispose]()
+    } catch (error) {
+      errors.push(error)
+    }
+    try {
+      match.directoryOwnership[Symbol.dispose]()
+    } catch (error) {
+      errors.push(error)
+    }
+  }
+
+  function settleRelease(
+    sessionID: string,
+    match: PromptState[string] | undefined,
+    errors: unknown[],
+    worktreeReleaseError?: unknown,
+  ) {
+    const terminalError =
+      errors.length === 1
+        ? errors[0]
+        : errors.length > 1
+          ? new AggregateError(errors, `Failed to terminate prompt resources for ${sessionID}`)
+          : undefined
+    const receipt = match ? cancellationReceipts.get(sessionID) : undefined
+    if (receipt && match && receipt.owner === match.abort.signal) {
+      receipt.outcome = terminalError ? "failed" : "succeeded"
+      if (terminalError && errors.length === 1 && worktreeReleaseError !== undefined) {
+        receipt.retryCleanup = async () => {
+          await releaseManagedWorktreeSessionOwner(match.worktreeOwnerAuthority)
+        }
+        startCancellationReceiptRetry(sessionID, receipt)
+      } else {
+        receipt.settle(terminalError)
+      }
+    }
+    if (!terminalError && match) {
+      if (!receipt || !receipt.settlementRequired) {
+        match.reuse()
+        if (receipt?.owner === match.abort.signal) {
+          receipt.reuse()
+          cancellationReceipts.delete(sessionID)
+        }
+      }
+    }
+    match?.finish(terminalError)
+    return terminalError
+  }
+
   async function terminatePromptResources(input: {
     sessionID: string
     abort?: AbortSignal
@@ -1195,83 +1249,28 @@ export namespace SessionPromptState {
     let through = 0
     const errors: unknown[] = []
     let worktreeReleaseError: unknown
-    try {
-      if (match && key !== undefined) {
-        const error = input.reason ?? new SessionPromptLoopFinishedError(input.sessionID)
-        for (const callback of match.callbacks) {
-          try {
-            callback.reject(error)
-          } catch (callbackError) {
-            errors.push(callbackError)
-          }
-        }
-        match.callbacks = []
-        try {
-          SessionStatus.finishPromptGeneration(input.sessionID, match.abort.signal)
-        } catch (statusError) {
-          errors.push(statusError)
-        }
+    if (match && key !== undefined) {
+      releaseLocalResources(input.sessionID, match, input.reason ?? new SessionPromptLoopFinishedError(input.sessionID), errors)
+      try {
+        await releaseManagedWorktreeSessionOwner(match.worktreeOwnerAuthority)
+      } catch (releaseError) {
+        worktreeReleaseError = releaseError
+        errors.push(releaseError)
       }
-    } finally {
-      if (match && key !== undefined) {
-        try {
-          match.ownerLifecycle?.[Symbol.dispose]()
-        } catch (lifecycleError) {
-          errors.push(lifecycleError)
-        }
-        try {
-          match.directoryOwnership[Symbol.dispose]()
-        } catch (ownershipError) {
-          errors.push(ownershipError)
-        }
-        try {
-          await releaseManagedWorktreeSessionOwner(match.worktreeOwnerAuthority)
-        } catch (releaseError) {
-          worktreeReleaseError = releaseError
-          errors.push(releaseError)
-        }
-        const durableOwnerRelease = await releaseDurableOwnerUntilSettled(match.durableOwner)
-        if (durableOwnerRelease !== undefined) through = durableOwnerRelease
-        else {
-          log.warn("Session prompt owner release settled after generation was superseded", {
-            sessionID: input.sessionID,
-            generation: match.durableOwner.generation,
-          })
-        }
-        delete promptState[input.sessionID]
-        if (sessionDirectoryIndex.get(input.sessionID) === key) sessionDirectoryIndex.delete(input.sessionID)
-        deleteDirectoryIfEmpty(key, promptState)
+      const durableOwnerRelease = await releaseDurableOwnerUntilSettled(match.durableOwner)
+      if (durableOwnerRelease !== undefined) through = durableOwnerRelease
+      else {
+        log.warn("Session prompt owner release settled after generation was superseded", {
+          sessionID: input.sessionID,
+          generation: match.durableOwner.generation,
+        })
       }
-      messageOwnersBySession.delete(input.sessionID)
+      delete promptState[input.sessionID]
+      if (sessionDirectoryIndex.get(input.sessionID) === key) sessionDirectoryIndex.delete(input.sessionID)
+      deleteDirectoryIfEmpty(key, promptState)
     }
-    const terminalError =
-      errors.length === 1
-        ? errors[0]
-        : errors.length > 1
-          ? new AggregateError(errors, `Failed to terminate prompt resources for ${input.sessionID}`)
-          : undefined
-    const receipt = match ? cancellationReceipts.get(input.sessionID) : undefined
-    if (receipt && match && receipt.owner === match.abort.signal) {
-      receipt.outcome = terminalError ? "failed" : "succeeded"
-      if (terminalError && errors.length === 1 && worktreeReleaseError !== undefined) {
-        receipt.retryCleanup = async () => {
-          await releaseManagedWorktreeSessionOwner(match.worktreeOwnerAuthority)
-        }
-        startCancellationReceiptRetry(input.sessionID, receipt)
-      } else {
-        receipt.settle(terminalError)
-      }
-    }
-    if (!terminalError && match) {
-      if (!receipt || !receipt.settlementRequired) {
-        match.reuse()
-        if (receipt?.owner === match.abort.signal) {
-          receipt.reuse()
-          cancellationReceipts.delete(input.sessionID)
-        }
-      }
-    }
-    match?.finish(terminalError)
+    messageOwnersBySession.delete(input.sessionID)
+    const terminalError = settleRelease(input.sessionID, match, errors, worktreeReleaseError)
     if (terminalError) throw terminalError
     if (through && key) return { directory: key, through }
   }
