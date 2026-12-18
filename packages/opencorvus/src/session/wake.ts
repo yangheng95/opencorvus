@@ -1,9 +1,6 @@
 import { Session } from "./index"
 import { Instance } from "@/project/instance"
-import {
-  provideInitializedProjectExecution,
-  runWithInitializedIndependentProject,
-} from "@/project/independent-project-owner"
+import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
 import { Log } from "@/util/log"
 import { SessionPrompt } from "./prompt"
 import { SessionPromptReplyError, SessionPromptState } from "./prompt/state"
@@ -224,17 +221,11 @@ export namespace SessionWake {
 
       log.info("injected wake message", { sessionID, messageID: message.info.id, wakeReason: reason.source })
 
-      // The committed input can also be observed by an owner already in standby.
-      const directory = session.directory
-      await provideInitializedProjectExecution({
-        directory,
-        signal: input.signal,
-        fn: () => undefined,
-      })
+      // The driver initializes its own project after the admitting lifecycle turn.
       const started = resumePersistedWakeWithReceipt({
         sessionID,
         messageID: message.info.id,
-        directory,
+        directory: session.directory,
         signal: input.signal,
         ownerPreflight: input.ownerPreflight,
         ownerLifecycle: input.ownerLifecycle,

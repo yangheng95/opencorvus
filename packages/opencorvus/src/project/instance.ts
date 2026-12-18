@@ -745,6 +745,13 @@ function assertInheritedLeaseOpen(lease: Lease | undefined, operation: string) {
   throw new Error(`Cannot ${operation} through a closing instance cache lease: ${lease.key}`)
 }
 
+// Reads from the initializer already own this exact context. Waiting on
+// its lifecycle tail here would wait for the current callback to return.
+function ownsActiveContext(key: string, lease: Lease | undefined): boolean {
+  const active = lifecycleContext.tryUse()
+  return lease?.key === key && active?.lease === lease && !active.closed && ProjectInstanceContext.tryUse() !== undefined
+}
+
 function assertNoRecursiveLifecycle(key: string, operation: string) {
   const active = lifecycleContext.tryUse()
   if (active?.key === key && !active.closed) {
@@ -1458,23 +1465,7 @@ export const Instance: InstanceApi = {
     assertNotDisposing(directory)
     const key = instanceCacheKey(directory)
     const inheritedLease = leaseContext.tryUse()
-    const activeLifecycle = lifecycleContext.tryUse()
-    // Work running inside this lease's own lifecycle turn is already in this
-    // project's context. Project open's Task-control recovery is such work, and
-    // a recovered Orchestrator Turn reaches project-scoped read helpers that
-    // re-enter by directory. Sending them through preparation would await the
-    // lifecycle tail that settles only when the turn making the call returns,
-    // so the guard below refuses them outright — and the Task that was being
-    // recovered dies with it. Reuse the ambient context instead, and leave
-    // preparation to the turn that owns it. An `init` still goes the long way:
-    // asking for initialization is asking for preparation.
-    if (
-      !input.init &&
-      inheritedLease?.key === key &&
-      activeLifecycle?.lease === inheritedLease &&
-      !activeLifecycle.closed &&
-      ProjectInstanceContext.tryUse() !== undefined
-    ) {
+    if (!input.init && inheritedLease && ownsActiveContext(key, inheritedLease)) {
       assertInheritedLeaseOpen(inheritedLease, "provide an instance")
       if (cache.get(key) !== inheritedLease.entry) {
         throw new Error(`Cannot re-enter replaced instance cache entry: ${key}`)
@@ -1651,7 +1642,7 @@ export const Instance: InstanceApi = {
     const key = instanceCacheKey(directory)
     const inheritedLease = leaseContext.tryUse()
     assertInheritedLeaseOpen(inheritedLease, "provide project identity")
-    assertNoRecursiveLifecycle(key, "provide project identity")
+    if (!ownsActiveContext(key, inheritedLease)) assertNoRecursiveLifecycle(key, "provide project identity")
     if (inheritedLease?.key === key) {
       const entry = cache.get(key)
       if (entry !== inheritedLease.entry) throw new Error(`Cannot re-enter replaced instance cache entry: ${key}`)

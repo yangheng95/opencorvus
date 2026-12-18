@@ -3,6 +3,10 @@ import { Config } from "@/config/config"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
+import { Session } from "@/session"
+import { SessionPrompt } from "@/session/prompt"
+import { SessionWake } from "@/session/wake"
+import { startControlledStreamingProvider, writeControlledProject } from "./fixture/controlled-streaming-provider"
 import { ProjectOpenLifecycle } from "@/project/open-lifecycle"
 import { TerminalProfile } from "@/system-terminal/profile"
 import type { Log } from "@/util/log"
@@ -68,6 +72,46 @@ describe("instance re-entry during its own context preparation", () => {
     expect(observed[0]!.worktree).toBe(project.path)
     expect(observed[0]!.projectID).toBe(outcome)
   })
+
+  test("a wake accepted during initialization runs under its own project lease", async () => {
+    await using project = await memoryProject("init-wake")
+    const directory = project.path
+    const model = { providerID: "project-start", modelID: "wake" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await writeControlledProject(directory, model, provider.apiURL)
+      let accepted!: SessionWake.WakeReceipt
+      const prompt = "Check the opening balance."
+      const receipt = await Instance.provide({
+        directory,
+        init: async () => {
+          const session = await Session.create({ kind: "assistant", title: "Opening balance" })
+          accepted = await SessionWake.wakeWithReceipt({
+            sessionID: session.id, prompt, author: "scheduler", agent: "chat", model,
+            reason: {
+              source: "scheduler.automation", jobID: "balance", jobName: "Review",
+              fireID: "open", scope: "session", recurrence: null,
+            },
+          })
+        },
+        fn: () => accepted,
+      })
+      expect(await receipt.completion).toEqual({ ok: true })
+      const { sessionID, messageID } = receipt
+      await SessionPrompt.release(sessionID, directory)
+      const replay = SessionWake.resumePersistedWakeWithReceipt({ directory, sessionID, messageID })
+      expect(await replay.completion).toEqual({ ok: true })
+      const history = await Instance.provide({ directory, fn: () => Session.messages({ sessionID }) })
+      expect(history.map(row => row.info)).toMatchObject([
+        { id: messageID, role: "user", extra: { wake_reason: { fireID: "open" } } },
+        { parentID: messageID, role: "assistant", finish: "stop" },
+      ])
+      expect(provider.promptRequests()).toHaveLength(1)
+      expect(JSON.stringify(provider.promptRequests()[0]!.body)).toContain(prompt)
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test("nested reads see the same project identity the initializer is preparing", async () => {
     await using project = await memoryProject()

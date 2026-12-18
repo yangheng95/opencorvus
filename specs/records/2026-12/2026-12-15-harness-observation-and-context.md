@@ -2583,3 +2583,18 @@
 - 4xhXen 同一真实会话下准备两份输入并持有两个写入权。错正文、错准备和错持有权均按预期抛错，但两种交接之后正确调用者在 prompt/parts:156 同样收到 already consumed，2 项均失败。两条继续生产调用都传入确切的准备和持有权。将继续入口改为要求这组配对，统一消息和持有者检查后消费；保留独立的已持久化输入读取者，避免为错误调用调起新的准备动作。
 
 - 修后正式运行器第 16 轮 R16-6 两项 10 断言：错正文、错准备和错写入权得到各自错误，正确执行者取到原件，第二次消费报告已使用，数据库唯一消息与接纳值一致。agent-runner-fresh-session-authority 3 项 59 断言、orchestrator-root-input-runtime 1 项 18 断言、第 8 轮 R8- 6 项 34 断言、session/inbox-activity 筛 retries the original input 和 owner change during preparation 为 4 项 23 断言、task-root-message-delivery-fence 筛 prepared inputs for two Projects 为 1 项 2 断言、server/session-command-idempotency 筛 hook isolates 和 hook keeps 为 6 项 26 断言。共 23 项 172 断言。七文件类型、文档、架构、路由、租约和范围差异通过。生产净减 3 行。
+
+## 第 205 轮　项目准备期间交接已提交唤醒
+
+### Recall
+
+- 承接总 Recall、391f2f2fd 与 b8e4185a0。读 03-control、task-control-plane 项目打开、12 月 11 日实例等待、第 203 轮以及 5d4bd3773、0a9d1c8d8c、46f133641 等唤醒历史。全仓查 wakeWithReceipt、resumePersistedWake、SessionWakePort、wakeSessionForTest、provideInitializedProjectExecution、runWithInitializedIndependentProject、assertNoRecursiveLifecycle、runOutsideInstanceContext、InstanceBootstrap、项目关闭与待机测试。范围起始干净，无委托。
+- 普通唤醒在消息提交后先用调用者的实例再次请求初始化并执行空函数，才登记执行预留。恢复流程直接登记。两条路径最后都由 executeWakeLoop 在独立项目作用域执行初始化与控制校验。已初始化的实例可合并同一初始器，尚未证实真正重复执行；但当前项目准备中递归申请初始化会被拒绝，发生在接纳和预留之间。生产触发频率未知。独立持有者须等待当前准备退出，不应在初始化内同步等待执行完成。
+- 横查全局会话、面板、持续目标、任务调度投递、自动化与事件、使命打开与恢复、已有持有者、重试和停止。调用者取得提交回执、激活、完成是不同边界，不能把后两者假定为成功。用正式实例初始化器内接纳后仅交还回执，在外层等待真实本地流式结果，核对持久父级、次数与重放。若复现，移除空执行，保留执行前独立初始化、取消、代次与项目检查，复测待机驱逐、恢复、执行关闭与并发。复核只等待写入回执的入口的失败语义。无绕过递归保护、队列迁移、界面、外部模型或发布。
+
+- thagw4 首次真实初始化器内投递在写入之前更早失败。EffectiveConfig.layers 明确指定会话时追到归属根与项目工作树，projectBase 调用 provideProjectIdentity 读 Config.get，同项目准备中被 assertNoRecursiveLifecycle 拒绝。横查项目身份与能力预检、异步状态、配置、技能、任务写入、命令、调度、使命、路由及项目删除入口，复读 05-config、f29d39f78、12 月 15 日生命周期决策及 instance-directory-lock-order、instance-preflight-catalog-order 等。不能把跨项目或子目录改用当前配置。普通 provide 已在无 init 且同键、同一租约、未关闭并有当前项目上下文时允许读取。将未改动的 project/instance.ts 纳入，仅复用这一精确条件让 provideProjectIdentity 走已有同租约读取，保留继承租约、替换、回滚、项目关闭、身份留存检查，异项目与真正的递归初始化仍受原合同约束。复测后再定位下一边界。
+
+- 3CRTbD 同一真实入口现已通过配置读取和消息接纳，随后在 session/wake.ts:229 请求空初始化，触发 Cannot provide an instance recursively。删除该空执行；生产 executeWakeLoop 在独立上下文持有唯一执行初始化，恢复和新建保持相同。调度与使命按 activation 确认执行，原先全局聊天只返回接纳，既有输入重放本已直接登记；执行初始化失败由 activation 与 completion 的原有错误路径报告，单独接纳不能作为执行成功的依据。
+
+- 正式运行器 instance-nested-provide-during-preparation 6 项 21 断言，含新唤醒和重播共一次真实本机流式请求；instance-preflight-catalog-order 1 项 2 断言、instance-directory-lock-order 3 项 3 断言。server/session-inbox-routes 筛 wake releases the project、Mission stopped before ownership 为 4 项 43 断言。continuous-goal 筛停止后恢复、替换、并发交付为 4 项 36 断言，scheduler-wake-message-identity 2 项 7 断言。四文件类型、文档、架构、路由、租约与差异通过，生产净减 18 行。
+- server/global-chat-start 筛 accepts one visible streamed Chat turn 首次 NwBZ5v 在钩子等待超时，独立重跑 1 项 7 断言通过，累计 21 项通过 119 断言，仍需追查首次等待。只读该次隔离库有一条 user 和一条 finish=stop，prompt_owner 为空，目录准入和项目维护均为零。日志 02:03:47 和 49 两次启动、事件流、工作台与 51 秒重放均完成；02:03:52.276 匿名项目转换开始，02:04:25.198 测试清理开始，未见 disposing instance。现有证据不能把超时归为唤醒、项目处置或测试机器。下一轮优先查转换及共享等待，保留后续同一输入附加等待与晚到取消审计。已重拉核实 b53749038 含 391f2f2fd 和 b8e4185a0。
