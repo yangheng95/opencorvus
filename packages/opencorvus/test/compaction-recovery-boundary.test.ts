@@ -126,9 +126,9 @@ test.each(handoffs)("a published checkpoint settles its original control after a
       using observer = SessionLoop.TestHooks.installStandbyObserver(id => {
         if (id !== sessionID || SessionControl.get(control.id)?.status !== "pending") return
         waiters.push(SessionPromptOwner.current(id)!.generation)
-        const held = { leaseID: lease.id, ownerOccurrenceID: lease.owner_occurrence_id, now: Date.now() }
+        const held = { leaseID: lease.id, ownerOccurrenceID: lease.owner_occurrence_id }
         if (action === "released") {
-          expect(releaseControlLease({ target: "session_control", targetID: control.id, ...held })).toBe(true)
+          expect(releaseControlLease({ target: "session_control", targetID: control.id, ...held, now: Date.now() })).toBe(true)
         } else if (action === "consumed") {
           SessionControl.consume({
             sessionID, id: control.id, lease: held,

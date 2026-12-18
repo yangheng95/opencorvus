@@ -2923,3 +2923,15 @@
 - cmmzHg 确认驱动直接抛出触发器消息；更正错误契约后 SpWPCw 已取得真实流式摘要编号，重新打开数据库时控制仍待办，当前时间 1797574451268、租约截止 1797574569438，相差 118170 毫秒。eV7afV 在两种执行失败后注入失败回执拒绝，均只暴露第二个写入错误。压缩的 ProcessFailure 已在 compaction.ts 统一为 Error，额外 compactionControlThrowable 只剩原样返回；与抛错共用失败结算，原异常对象保留。续租失败沿实际撤销信号传递。仅结算抛出时精确交还本次尝试，冲突和已成功提交仍走原事务。多重错误通过 AggregateError 保留原因与顺序。
 
 - compaction-recovery-boundary 筛 a rolled-back terminal receipt、compaction failure survives a second failure 为 3 项 14 断言，真实摘要跨数据库重开后立即复用原编号；报告与抛出的两路失败都保留原错误和回执错误并能正常重试。同文件 a published checkpoint settles its original control 自动和手动各三种交接 6 项 50 断言。control-lease-settlement 7 项 29 断言，含过期、精确归还和被替代的持有者；session/prompt-owner-capture 筛 physical takeover frees、one prompt generation keeps 为 2 项 19 断言。合计 18 项 112 断言。两文件类型、文档、架构、路由、租约和范围差异通过。生产净减 41 行。下轮核对结算在进入写事务前取时的问题。
+
+## 第 230 轮　结算控制时的租约有效时点
+
+### Recall
+
+- 承接总 Recall、4aa7b8c75、fab35ed03。读 02-data、task-control-plane 的物理租约、03-control、loop、control、control-lease、任务接纳与取消、使命清退与恢复、交接及回执测试、真实数据库写锁用例。全仓检索 assertControlLeaseInTransaction、renewControlLeaseInTransaction、renewControlLease、releaseControlLeaseInTransaction、SettlementLease、SessionControl.consume、SessionControl.fail、acquireControlLease、BEGIN IMMEDIATE 和租约授予记录。无委托。
+- 压缩循环准备结算时就取时间，排队拿写锁及读取当前持久事实之后仍使用同个时间。过期检查可能接受已过期的旧执行者。持有者和租约编号虽准确，不能证明当前仍在有效期。共享函数按传入的业务时点计算，还有历史重放、事务内取时和测试用固定时间；不在共享函数内一律替换。先核实控制入口，并继续查续租等独立入口。
+- 用同一真实文件库的已过期租约和提早捕获的时点分别测试失败与消费，校验精确错误、新尝试接管、旧尝试晚到、重开后的回执与事件。若复现，控制结算只交付租约身份，在写事务内取得时点，租约校验与释放使用一致时间，修订排序的逻辑时间仍独立。横查自动和手动压缩、任务、使命、会话、无租约初始错误、竞争失败与跨项目恢复，不改持久结构、原始错误、归属或界面。
+
+- ZM9Rzg 用当前时点减 60 秒的激活与 10 秒真实租约复现。两个控制均在已经到期约 50 秒后接受旧持有者快照，分别返回 consumed、failed。未人为占用用户数据库，按真实过期行复现进入事务后同样的时间差。只把租约身份交给控制库，写锁内读完请求再取校验时间；重放最初的过期快照也必须拒绝。共享租约函数自身仍使用调用事务认可的时间。并行的 InstructionPrompt 变更与本轮无关。
+
+- 修后 session/compaction-standby-wake 筛 an expired .* attempt yields、standby resumes from pending、maintenance wait resumes 为 12 项 68 断言。旧身份在接管前与接管后均收到 ControlLeaseFenceLostError，新尝试结论与持有者重开后准确。compaction-recovery-boundary 筛 a rolled-back terminal receipt、compaction failure survives a second failure、a published checkpoint settles its original control 为 9 项 64 断言，session/session-event-log 筛 settlement and its competing retry、control retains the exact terminal result 为 4 项 20 断言。共 25 项 152 断言。四文件类型、文档、架构、路由、租约及范围差异通过。并行指令提交最终为 cd76267bd，核实调用方时间移除仍归本次提交。下一轮转到独立续租入口的过期校验。

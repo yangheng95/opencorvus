@@ -289,7 +289,7 @@ export namespace SessionLoop {
       leaseAbort.signal.throwIfAborted()
       const target = {
         id: input.control.id, sessionID: input.sessionID,
-        lease: { leaseID: attempt.leaseID, ownerOccurrenceID, now: Date.now() },
+        lease: { leaseID: attempt.leaseID, ownerOccurrenceID },
       }
       settled = result.status === "failed"
         ? SessionControl.fail({ ...target, error: compactionControlErrorText(result.error) })

@@ -10,7 +10,7 @@ import { Identifier } from "@/id/id"
 import { timelineMessageOrderKey } from "@/timeline/order"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { ensureMissionSession } from "@/mission/session"
-import { acquireControlLease, releaseControlLease, currentControlLease } from "@/engine/control-lease"
+import { acquireControlLease, ControlLeaseFenceLostError, releaseControlLease, currentControlLease } from "@/engine/control-lease"
 import { Config } from "@/config/config"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { MCP } from "@/mcp"
@@ -120,6 +120,38 @@ async function withStagedWake(
     },
   })
 }
+
+test.each(["consumed", "failed"])("an expired %s attempt yields its pending control to the current owner", async status => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID } = await Session.create({ kind: "assistant", title: "Expired control" })
+    const control = SessionControl.create({ sessionID, kind: "manual_summarize", payload: {} })
+    const acquire = (ownerOccurrenceID: string, now: number) => {
+      const grant = acquireControlLease({
+        target: "session_control", targetID: control.id, ownerOccurrenceID, now, leaseMilliseconds: 10_000,
+      })
+      if (!grant.acquired) throw new Error("Expected a fresh control lease")
+      return { leaseID: grant.lease.id, ownerOccurrenceID, now: grant.lease.time_activated }
+    }
+    // The dispatch snapshot was valid before the write transaction finally started.
+    const previous = acquire("expired-owner", Date.now() - 60_000)
+    const settle = (lease: typeof previous) => status === "consumed"
+      ? SessionControl.consume({ sessionID, id: control.id, lease })
+      : SessionControl.fail({ sessionID, id: control.id, lease, error: "Failed attempt" })
+    expect(() => settle(previous)).toThrow(ControlLeaseFenceLostError)
+    expect(SessionControl.pending(sessionID)).toEqual([control])
+    const current = acquire("current-owner", Date.now())
+    expect(() => settle(previous)).toThrow(ControlLeaseFenceLostError)
+    const winner = SessionControl.Record.parse(settle(current))
+    expect(winner).toMatchObject({ id: control.id, sessionID, status })
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    expect(SessionControl.get(control.id)).toEqual(winner)
+    expect(currentControlLease("session_control", control.id)).toMatchObject({
+      id: current.leaseID, owner_occurrence_id: "current-owner",
+    })
+  } })
+}, 60_000)
 
 test("standby resumes from pending and settled controls while only the selected detail decodes its payload", async () => {
   await using project = await memoryProject()
@@ -360,7 +392,6 @@ for (const kind of ["assistant", "mission", "orchestrator"] as const) {
           const lease = {
             leaseID: acquisition.lease.id,
             ownerOccurrenceID: acquisition.lease.owner_occurrence_id,
-            now: Date.now(),
           }
           const controller = new AbortController()
           const observations = ["pending"]
@@ -379,13 +410,13 @@ for (const kind of ["assistant", "mission", "orchestrator"] as const) {
             expect(SessionControl.pending(session.id).map(item => item.id)).toEqual([control.id, second.id])
             await Bun.sleep(20)
             if (status === "consumed")
-              SessionControl.consume({ id: control.id, sessionID: session.id, lease: { ...lease, now: Date.now() } })
+              SessionControl.consume({ id: control.id, sessionID: session.id, lease })
             else if (status === "failed")
               SessionControl.fail({
                 id: control.id,
                 sessionID: session.id,
                 error: "Exact foreign owner failure",
-                lease: { ...lease, now: Date.now() },
+                lease,
               })
             else releaseControlLease({ target: "session_control", targetID: control.id, ...lease, now: Date.now() })
             observations.push(status)

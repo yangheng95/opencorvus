@@ -192,7 +192,7 @@ export namespace SessionControl {
     return Database.use((db) => read(db, eq(Request.session_id, sessionID)))
   }
 
-  type SettlementLease = { leaseID: string; ownerOccurrenceID: string; now: number }
+  type SettlementLease = { leaseID: string; ownerOccurrenceID: string }
 
   export function consume(input: {
     id: string
@@ -226,14 +226,16 @@ export namespace SessionControl {
   }): Record | undefined {
     return Database.immediateTransaction((db) => {
       const current = read(db, eq(Request.id, input.id), eq(Request.session_id, input.sessionID), pendingReceipt)[0]
-      const lease = input.lease && { ...input.lease, target: "session_control" as const, targetID: input.id }
+      // A lease can expire while the writer is queued. Validate at the actual settlement boundary.
+      const checkedAt = Date.now()
+      const lease = input.lease && { ...input.lease, target: "session_control" as const, targetID: input.id, now: checkedAt }
       if (!current) {
         // A competing settlement still retires this caller's attempt.
         if (lease) releaseControlLeaseInTransaction(db, lease)
         return undefined
       }
       if (lease) assertControlLeaseInTransaction(db, lease)
-      const now = Math.max(Date.now(), current.time.created + 1, current.time.updated + 1)
+      const now = Math.max(checkedAt, current.time.created + 1, current.time.updated + 1)
       if (input.kind === "consumed" && input.payload !== undefined) {
         const revision = db.insert(Receipt).values({
           id: Identifier.ascending("session_control"),
