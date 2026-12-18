@@ -1694,3 +1694,13 @@
 
 - 首次试验误将第一步已生成的 orderKey 用于新的助手编号，真实存储拒绝顺序漂移，已改为逐次从新输入创建。4u4Nwg 首步后错误显示续轮 27.78%，jRiX6s 二步重开从 5 个事件看到续轮 27.78%、低于 50% 告警和 needs_attention。修后同一链上前两次为 null 且健康，第三步实测 32 个提示词单位零命中时正确告警。直接消费该字段的外部脚本需接受空值。
 - packages/opencorvus 监督器执行 bun test --timeout 90000 test/session/p2-harness-telemetry.test.ts test/sota-harness-alignment.test.ts test/session/session-event-log.test.ts test/sota-wave2-thinking-microcompaction-ast-worktree-lsp-eval.test.ts -t "completion without a finish reason|cache attribution follows|projects capability_search|projects repeat-call advisory|SessionEventLog.projectTimeline|canonical Session writes append|SessionEventLog.evaluateHarnessScorecard"，7 项 82 断言通过，含既有实测 93.75% 和受控流式处理器。两文件类型零诊断，文档、架构、路由、租约和差异通过。下一轮核对命令选择目标。
+
+- 并行复核记录。首次范围差异为 event-log.ts 4 加 4 减，6cbff553c 在复核与提交间另带入同文件归档第 4 版改动。保留文件原状，031866d14 只在索引分离并行改动。期间 c19d96f12 已落库对应资源实现，ddaef7052 原样重接该提交的导入接口，c19d96f12 到 ddaef7052 合计零差异。未改写历史。集成后重跑上述组合并加入 preserves a streamed code literal，8 项 93 断言，含真实流式正文、导入、再分支和缓存分组。三文件类型零诊断。后续先暂存已审查差异再提交，排除并行工作区变更。
+
+## 第一百六十四轮 Recall 与计划，2026-12-18 命令续跑目标冲突
+
+- 续用户原目标与真实执行路径，未委托。核对 03-control、12 月 14 日分支设计、21ea25ead、8b182bc31、skills/opencorvus/references/operations.md、全仓 --continue、--session、--fork、args.continue、session.list、Session.fork、Identifier.schema、错误输出与挂接测试。选择器文档写明二选一，但 run 用三元表达式静默忽略明确给出的编号。空的 --session 或 --continue --fork 在没有根时也会掉到新建，发送给意料之外的会话。149 轮只修翻页查根，检查参数名称未验证互斥与实际来源。
+- 在已有隔离测试服务和本机流式提供方上，运行真实命令，核实冲突、缺失编号、空项目分支的退出、目标和错误，再回测有效根、显式会话和派生来源。若复现，拒绝歧义，用已有会话编号契约校验显式目标，分支必须有可解析来源。保留普通无选择器新建与单独 --continue 首次使用、服务端真实权限和范围。同步命令说明。仅影响参数和目标解析，未进入既有投递前判定，Task、Mission、Session 执行轮次、重试恢复、并发控制、终态、存储和接口沿用，隔离项目、无界面、凭据和发布。
+
+- xUPXDB 将第二项目的清理放在当前实例作用域内，触发全局回收并遮盖测试失败，已改为在两实例关闭后回收。fvT7oC 真实进程三次均退出 0，指定 ses_-zULtEsJmzzgeJWrw1UB 却写入 ses_-zULtEsJ2zzKNrgWp8gp，后者落库一对用户、助手消息。空编号新建 ses_-zULtEnVjzz7oDRyBS9s，空项目指定分支新建 ses_-zULtEkguzzMpUDTjBXX，均有消息且无分支来源。已删除临时观察代码。
+- 输入检查提前，互斥目标、非规范编号与缺少来源分别返回独立结构化错误、进程退出 1。提取共用真实命令运行器。packages/opencorvus 监督器执行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts -t "run (rejects ambiguous|continue|fork title|new title|mixed|file only|command arguments)"，8 项 95 断言通过，含初次创建、101 个子会话后的继续与分支、命令和管道、挂接真实服务、附件持久化与流式请求。两文件类型、文档、架构、路由、租约及差异通过。并行归档整合另验 test/session/compaction-file-observations.test.ts test/session/fork-interactive-artifact.test.ts -t "a portable image read|rollout retains one|a portable rollout restores|a cited attachment"，4 项 54 断言通过。下一步检查重连时已开始的推理分片是否误作正文。

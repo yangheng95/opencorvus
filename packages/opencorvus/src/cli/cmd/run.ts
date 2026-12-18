@@ -260,12 +260,12 @@ export const RunCommand = cmd({
       })
       .option("continue", {
         alias: ["c"],
-        describe: "continue the last session",
+        describe: "continue the last root session in this project (exclusive with --session)",
         type: "boolean",
       })
       .option("session", {
         alias: ["s"],
-        describe: "session id to continue",
+        describe: "session id to continue (exclusive with --continue)",
         type: "string",
       })
       .option("fork", {
@@ -326,6 +326,16 @@ export const RunCommand = cmd({
   handler: async (args) => {
     let sessionID: string | undefined
     try {
+      if (args.session !== undefined) {
+        if (args.continue) throw new Error("Cannot combine --continue and --session")
+        if (!Identifier.schema("session").safeParse(args.session).success) {
+          throw new Error("--session requires a valid session ID")
+        }
+      }
+      if (args.fork && !args.continue && !args.session) {
+        throw new Error("--fork requires --continue or --session")
+      }
+
       const words = [...args.message, ...(args["--"] || [])]
       const positional = args.command ? Command.formatArguments(words) : words.join(" ")
 
@@ -369,10 +379,6 @@ export const RunCommand = cmd({
         throw new Error("You must provide a message, a file, or a command")
       }
 
-      if (args.fork && !args.continue && !args.session) {
-        throw new Error("--fork requires --continue or --session")
-      }
-
       const rules: CapabilityRules.Ruleset = [
         {
           permission: "question",
@@ -386,6 +392,7 @@ export const RunCommand = cmd({
           ? (await runRequest("session.list", sdk.session.list({ roots: "true", limit: 1 }, { signal })))[0]?.id
           : args.session
 
+        if (args.fork && !baseID) throw new Error("No root session to fork in this project")
         if (baseID && !args.fork) return baseID
         let title = args.title
         if (title === "") title = text ? deriveTitle(text.text) : deriveFileTitle(files[0]?.filename ?? "")

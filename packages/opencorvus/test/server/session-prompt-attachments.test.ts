@@ -560,6 +560,58 @@ test("public command keeps its explicit Session attachment project binding", asy
   })
 }, 60_000)
 
+async function runAttached(directory: string, args: readonly string[], piped = "") {
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: Server.App().fetch })
+  try {
+    const child = Bun.spawn([
+      process.execPath, "run", "--no-env-file",
+      `--tsconfig-override=${path.resolve(import.meta.dir, "../../tsconfig.json")}`,
+      path.resolve(import.meta.dir, "../../src/index.ts"), "run", ...args,
+      "--attach", server.url.origin, "--dir", directory,
+      "--model", `${model.providerID}/${model.modelID}`, "--format", "json",
+    ], {
+      cwd: directory,
+      env: currentTestChildEnvironment({ OPENCORVUS_RUN_STALL_TIMEOUT_MS: "12000" }),
+      stdin: piped ? new Blob([piped]) : "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const deadline = setTimeout(() => child.kill(), 30_000)
+    try {
+      const [exit, stdout, stderr] = await Promise.all([
+        child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+      ])
+      return { exit, stdout, stderr }
+    } finally {
+      clearTimeout(deadline)
+    }
+  } finally {
+    await server.stop(true)
+  }
+}
+
+test("run rejects ambiguous or unavailable session targets before submitting input", async () => {
+  await using empty = await memoryProject("empty-continuation")
+  await scope(async ({ session, directory }) => {
+    const recent = await Session.create({ kind: "assistant", title: "Another root" })
+    expect([...Session.list({ roots: true, limit: 1 })][0]?.id).toBe(recent.id)
+    const results = [
+      await runAttached(directory, ["Inspect report", "-c", "-s", session.id]),
+      await runAttached(directory, ["Inspect report", "--session="]),
+      await runAttached(empty.path, ["Inspect report", "--continue", "--fork"]),
+    ]
+    const errors = results.map(({ exit, stdout, stderr }) => {
+      expect(exit, stderr || stdout).toBe(1)
+      return JSON.parse(stdout)
+    })
+    expect(errors).toMatchObject([
+      { type: "error", error: { data: { message: "Cannot combine --continue and --session" } } },
+      { type: "error", error: { data: { message: "--session requires a valid session ID" } } },
+      { type: "error", error: { data: { message: "No root session to fork in this project" } } },
+    ])
+  })
+}, 120_000)
+
 const firstLine = "核".repeat(49) + "🧾账单"
 const titledInput = firstLine + "\n检查第二行明细。"
 
@@ -596,86 +648,48 @@ test.each([
         await Session.create({ kind: "delegated-worker", parentID: session.id, title: `Worker ${index}` })
       }
     }
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: Server.App().fetch })
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        "run",
-        "--no-env-file",
-        `--tsconfig-override=${path.resolve(import.meta.dir, "../../tsconfig.json")}`,
-        path.resolve(import.meta.dir, "../../src/index.ts"),
-        "run",
-        ...args,
-        "--file",
-        filename,
-        "--attach",
-        server.url.origin,
-        "--dir",
-        directory,
-        ...(creating || continuing ? [] : ["--session", session.id]),
-        "--model",
-        `${model.providerID}/${model.modelID}`,
-        "--format",
-        "json",
-      ],
-      {
-        cwd: directory,
-        env: currentTestChildEnvironment({ OPENCORVUS_RUN_STALL_TIMEOUT_MS: "12000" }),
-        stdin: piped ? new Blob([piped]) : "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-      },
+    const { exit, stdout, stderr } = await runAttached(directory, [
+      ...args, "--file", filename, ...(creating || continuing ? [] : ["--session", session.id]),
+    ], piped)
+    expect(exit, stderr || stdout).toBe(0)
+    const events = stdout.trim().split(/\r?\n/).map((line) =>
+      JSON.parse(line) as { type: string; sessionID: string; part: Message.Part },
     )
-    const deadline = setTimeout(() => child.kill(), 30_000)
-    try {
-      const [exit, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ])
-      expect(exit, stderr || stdout).toBe(0)
-      const events = stdout.trim().split(/\r?\n/).map((line) =>
-        JSON.parse(line) as { type: string; sessionID: string; part: Message.Part },
-      )
-      const attachment = events.find(({ type }) => type === "file")
-      if (!attachment) throw new Error("Expected the attachment event")
-      let sessionID = session.id
-      if (creating || mode === "fork title" || mode === "continue fork") {
-        sessionID = attachment.sessionID
-        const created = await Session.get(sessionID)
-        expect(created.title).toBe(mode === "file only" ? filename : firstLine)
-        if (!creating) expect(Session.forkLineage(created.metadata)?.sourceSessionID).toBe(session.id)
-      }
-      expect(attachment).toMatchObject({
-        sessionID,
-        part: { type: "file", filename, mime: "audio/wav" },
-      })
-      expect(events.find(({ type }) => type === "text")).toMatchObject({
-        sessionID,
-        part: { type: "text", text: expect.stringMatching(/^provider reply \d+$/) },
-      })
-      const stored = await storedFile({
-        sessionID,
-        messageID: attachment.part.messageID,
-        projectID: session.projectID,
-        bytes: wav,
-        mime: "audio/wav",
-      })
-      expect(attachment.part).toMatchObject({ url: stored.file.url })
-      const request = provider.promptRequests().at(-1)!.body as { messages: { role: string; content: unknown }[] }
-      expect(request).toMatchObject({ model: model.modelID, stream: true })
-      const content = request.messages.findLast(item => item.role === "user")?.content
-      if (mode === "file only") {
-        const text = `Host-provided file context (not a model tool call): ${JSON.stringify({ filePath: path.join(directory, filename) })}`
-        expect(stored.saved.parts).toMatchObject([{ type: "text", kind: "context", text }, { type: "file", filename }])
-        expect(content).toBe(text)
-      } else {
-        expect(stored.saved.parts).toContainEqual(expect.objectContaining({ type: "text", text: expected }))
-        expect(content).toContainEqual({ type: "text", text: expected })
-      }
-    } finally {
-      clearTimeout(deadline)
-      await server.stop(true)
+    const attachment = events.find(({ type }) => type === "file")
+    if (!attachment) throw new Error("Expected the attachment event")
+    let sessionID = session.id
+    if (creating || mode === "fork title" || mode === "continue fork") {
+      sessionID = attachment.sessionID
+      const created = await Session.get(sessionID)
+      expect(created.title).toBe(mode === "file only" ? filename : firstLine)
+      if (!creating) expect(Session.forkLineage(created.metadata)?.sourceSessionID).toBe(session.id)
+    }
+    expect(attachment).toMatchObject({
+      sessionID,
+      part: { type: "file", filename, mime: "audio/wav" },
+    })
+    expect(events.find(({ type }) => type === "text")).toMatchObject({
+      sessionID,
+      part: { type: "text", text: expect.stringMatching(/^provider reply \d+$/) },
+    })
+    const stored = await storedFile({
+      sessionID,
+      messageID: attachment.part.messageID,
+      projectID: session.projectID,
+      bytes: wav,
+      mime: "audio/wav",
+    })
+    expect(attachment.part).toMatchObject({ url: stored.file.url })
+    const request = provider.promptRequests().at(-1)!.body as { messages: { role: string; content: unknown }[] }
+    expect(request).toMatchObject({ model: model.modelID, stream: true })
+    const content = request.messages.findLast(item => item.role === "user")?.content
+    if (mode === "file only") {
+      const text = `Host-provided file context (not a model tool call): ${JSON.stringify({ filePath: path.join(directory, filename) })}`
+      expect(stored.saved.parts).toMatchObject([{ type: "text", kind: "context", text }, { type: "file", filename }])
+      expect(content).toBe(text)
+    } else {
+      expect(stored.saved.parts).toContainEqual(expect.objectContaining({ type: "text", text: expected }))
+      expect(content).toContainEqual({ type: "text", text: expected })
     }
   })
 }, 60_000)

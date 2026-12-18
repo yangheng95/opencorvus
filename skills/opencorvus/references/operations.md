@@ -35,7 +35,7 @@ opencorvus run "Implement the requested change and verify it." \
   --format json
 ```
 
-Use `--continue` to continue the last root session, or `--session <session-id>` for an exact session. Use `--fork` only with one of those continuation selectors. Use `--attach http://127.0.0.1:7878` to run through an existing server and `--dir` to identify the server-side project directory.
+Use `--continue` for the most recent root session in the project or `--session <session-id>` for an exact session. The selectors are mutually exclusive. In an empty project, `--continue` starts a new session. Adding `--fork` requires an existing source selected by one of these options. Use `--attach http://127.0.0.1:7878` to run through an existing server and `--dir` to identify the server-side project directory.
 
 ## Start the headless service
 
