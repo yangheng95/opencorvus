@@ -701,6 +701,17 @@ export namespace SessionRuntimeContext {
     }
   }
 
+  /** Inbox admission preserves the sender and places its receipt directly in extra. */
+  export function backgroundHandoff(user: Message.User) {
+    const receipt = user.extra?.backgroundWakeup
+    if (user.author === "subagent" && receipt?.kind === "subagent" && typeof receipt.childSessionID === "string") {
+      return { kind: "subagent", childSessionID: receipt.childSessionID } as const
+    }
+    if (user.author === "process" && receipt?.kind === "process" && typeof receipt.processID === "string") {
+      return { kind: "process", processID: receipt.processID } as const
+    }
+  }
+
   /**
    * Deterministic reconciliation between active conversation history and live
    * in-memory registries (`BackgroundProcessRegistry`, `PersistentShellRegistry`,
@@ -735,13 +746,11 @@ export namespace SessionRuntimeContext {
         hasCompactionSummary = true
       }
       if (msg.info.role === "user") {
-        const wakeMeta = (msg.info.extra as Record<string, unknown> | undefined)?.backgroundWakeup as
-          | Record<string, unknown>
-          | undefined
-        if (wakeMeta?.kind === "subagent" && typeof wakeMeta.childSessionID === "string") {
+        const wakeMeta = backgroundHandoff(msg.info)
+        if (wakeMeta?.kind === "subagent") {
           // This handoff may predate a resume of the same child. Resolve the current run.
           deliveredHandoffs.add(wakeMeta.childSessionID)
-        } else if (wakeMeta?.kind === "process" && typeof wakeMeta.processID === "string") {
+        } else if (wakeMeta?.kind === "process") {
           expectedProcesses.delete(wakeMeta.processID)
         }
       }

@@ -588,6 +588,58 @@ test("a reopened mission receives the current command wake and retains earlier o
   } })
 }, 120_000)
 
+test("a user quoting a process receipt still receives the lost handle after reopening", async () => {
+  await using project = await memoryDirectory()
+  await withProcessProvider(project.path, async provider => {
+    const processID = "bg_interrupted_report"
+    const sessionID = await Instance.provide({ directory: project.path, fn: async () => {
+      const { sessionID } = await context()
+      const origin = await SessionPrompt.prompt({
+        sessionID, agent: "coding", author: "user", model: processModel, noReply: true,
+        parts: [{ type: "text", text: "Start the report." }],
+      })
+      const messageID = Identifier.ascending("message")
+      const now = Date.now()
+      await Session.persistMessage({
+        info: {
+          sessionID, id: messageID, role: "assistant", parentID: origin.info.id, author: "coding", agent: "coding",
+          ...processModel, path: { cwd: project.path, root: project.path }, time: { created: now, completed: now + 2 },
+          finish: "stop", cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+        parts: [{
+          id: Identifier.ascending("part"), sessionID, messageID, type: "tool", tool: "bash", callID: "report",
+          state: {
+            status: "completed", input: { command: "report", background: true }, output: processID, title: "Report",
+            metadata: { background: true, process_id: processID, exit: null }, time: { start: now, end: now + 1 },
+          },
+        }],
+      })
+      return sessionID
+    } })
+    await Instance.disposeAll()
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const text = "Did this report survive the restart?"
+      await SessionPrompt.prompt({
+        sessionID, agent: "coding", author: "user", model: processModel, parts: [{ type: "text", text }],
+        extra: { backgroundWakeup: { kind: "process", processID, exitCode: 0 } },
+      })
+      const history = await Session.messages({ sessionID })
+      const question = history.findLast(row => row.info.role === "user")!
+      expect(question.info).toMatchObject({ author: "user", extra: { backgroundWakeup: { processID } } })
+      const notices = question.parts.flatMap(part => {
+        if (part.type !== "text") return []
+        const snapshot = SessionRuntimeContext.readEphemeralHandlesSnapshot(part.metadata)
+        return snapshot ? [{ text: part.text, lost: JSON.parse(snapshot).lostProcesses }] : []
+      })
+      expect(notices.map(entry => entry.lost)).toEqual([[processID]])
+      expect(JSON.stringify(provider.promptRequests().at(-1)!.body)).toContain(JSON.stringify(notices[0]!.text).slice(1, -1))
+      expect((await SessionContextDiagnostics.inspect(sessionID)).composition.userDetail.activeMessages).toBe(2)
+    } })
+  })
+}, 120_000)
+
 test("a background exit resumes the originating model variant on the wire", async () => {
   await using project = await memoryDirectory()
   await withProcessProvider(project.path, async (provider, calls) => {

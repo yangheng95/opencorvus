@@ -451,28 +451,6 @@ function parseJsonRecord(raw: unknown): Record<string, unknown> | undefined {
   }
 }
 
-function readBackgroundWakeupFromUser(
-  user: Message.User,
-): { kind: string; childSessionID?: string } | undefined {
-  const extra = asRecord(user.extra)
-  const wakeup = asRecord(extra?.backgroundWakeup) ?? asRecord(asRecord(extra?.metadata)?.backgroundWakeup)
-  if (!wakeup || typeof wakeup.kind !== "string") return undefined
-  const childSessionID = nonEmptyTrimmed(wakeup.childSessionID)
-  return {
-    kind: wakeup.kind,
-    ...(childSessionID ? { childSessionID } : {}),
-  }
-}
-
-function extractSettledSubagentSessionIDFromText(parts: readonly Message.Part[]): string | undefined {
-  for (const part of parts) {
-    if (part.type !== "text") continue
-    const match = /<background_subagent_settled\b[^>]*\bsession_id="([^"]+)"/.exec(part.text)
-    if (match?.[1]?.trim()) return match[1].trim()
-  }
-  return undefined
-}
-
 function runtimeContextPartKind(part: Message.Part): string | undefined {
   if (!isHostRuntimeContextPart(part) || part.type !== "text") return undefined
   const meta = asRecord(part.metadata)
@@ -711,20 +689,13 @@ function buildContextComposition(input: {
 
     if (msg.info.role === "user") {
       const postAnchor = isMessagePostAnchor(msgIndex)
-      const wakeup = readBackgroundWakeupFromUser(msg.info)
-      const isSubagentWake = msg.info.author === "subagent" || wakeup?.kind === "subagent"
-      const isProcessWake =
-        msg.info.author === "process" ||
-        wakeup?.kind === "process" ||
-        wakeup?.kind === "persistent_shell"
+      const wakeup = SessionRuntimeContext.backgroundHandoff(msg.info)
+      const isSubagentWake = msg.info.author === "subagent"
+      const isProcessWake = msg.info.author === "process"
       const isHostControlAuthor =
         !options?.sessionIsDelegatedChild && HOST_CONTROL_USER_AUTHORS.has(msg.info.author)
 
-      const wakeupChildID = isSubagentWake
-        ? wakeup?.childSessionID ?? extractSettledSubagentSessionIDFromText(msg.parts)
-        : undefined
-      const canonicalWakeupChild =
-        wakeupChildID !== undefined ? knownSubagentsByKey.get(wakeupChildID) : undefined
+      const canonicalWakeupChild = wakeup?.kind === "subagent" ? knownSubagentsByKey.get(wakeup.childSessionID) : undefined
 
       let hasActualUserContent = false
 

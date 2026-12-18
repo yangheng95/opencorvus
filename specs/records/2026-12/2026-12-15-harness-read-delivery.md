@@ -2205,3 +2205,14 @@
 
 - 修后重开正式消息投影仍是四组汉字和表情、历史标记与四组尾文，汇总和 read 各为 604，活跃输入加输出为 658。一次报告中相同历史分片只投影一次，读取一次历史回执，普通输出仍直接使用原文；历史评分按码点计算。没有改变存量回执数值。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/session/tool-context-pruning.test.ts test/session/context-composition-diagnostics.test.ts test/session/sota-session-fork.test.ts test/harness-round6-runscript-edit-lsp-truncate-budget-diag-lru.test.ts -t "historical pruning follows|R6-6: SessionContextDiagnostics|KV cache continuity preserves|reopened tool diagnostics|partitions system|retains Unicode head|one shared text budget|an omitted middle|current receipts state|structured JSON remains|replay policy preserves"，14 项 86 断言。补充投影次数后 test/session/tool-context-pruning.test.ts -t "historical pruning follows" 重过 1 项 3 断言。类型、文档、架构、路由、租约及差异通过。下轮核对主循环的后台交接依据与诊断是否一致。
+
+## 第二百一十三轮 Recall 与计划，2026-12-18 普通输入附带的交接数据不能代替后台参与者
+
+- 续用户要求与 c90270e89、3a447dcf8，未委托。重读 03-control 的后台唤醒、02-data、goal-guidance 第 200 至 204 轮、SessionInbox、inbox-admission、prompt/parts、工具生命周期与上下文诊断。全仓查 backgroundWakeup、background_subagent_settled、sessionInboxSourceKind、notifySubagentSettled、bindProcessSettlement、trigger/claim、collectSubagentResults、ephemeralHandlesUpdate、lostProcesses、lostSubagents、compaction、进程与子代理入口及测试。进程和持久终端以 process 作者入队，子会话以 subagent 作者入队；接纳将元数据平铺到 extra。常规输入也允许额外数据。现在恢复投影只看顶层标记，不看作者；诊断另读嵌套字段、正文标签，能把普通使用者内容计入后台开销或改变某一子会话的归属。
+- 按唤醒共性路径横查：真实后台交接在会话或使命开启代次内绑定原入口、项目、请求号与来源，已收取的工具结果清退待交接，使命重开复核代次；任务根、普通会话及子代理在当前项目按会话加载。历史恢复按对话顺序折叠，分叉跳过复制句柄，已恢复运行和中断优先由登记表判定，持久终端单条命令结束不关闭终端。关注重启、前后任、同时运行与延迟通知。本轮未发现入队或所有者异常，先只修读取者的参与者识别。
+- 在隔离会话持久化先前的后台请求，重新打开后以带同名额外信息的普通用户提问，核对实际模型请求、上下文分片和诊断。若复现，让两处依赖同一组真实作者和结构化字段，删除嵌套字段与正则表达式猜测，不改入队、消息、权限、数据和模型工具可见性。复验真实进程结束、使命重开、子代理延迟交接、串并行与隔离、折叠和重启。
+
+- EwBkw5 在隔离会话保存带进程标识的后台启动结果，实例释放、数据库重开后通过 SessionPrompt 发送带引用数据的普通用户问题。持久输入作者确为 user，模型请求结束后该问题没有应有的 bg_interrupted_report 丢失通知。复核入队、接纳、退出广播和进程列表均无需修改；误认发生在可见历史折叠与诊断。
+
+- 修后在实际回复前追加一份含原进程号的句柄丢失通知，持久化问题仍为普通用户所写，受控流式请求收到同一通知，诊断准确计入两次用户输入。已验证真实后台进程退出、使命重开、两个项目并行、同步领取及延迟子代理交接和恢复。无额外消息通道，删除了旧正则猜测和嵌套路径。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/background-command-receipt.test.ts test/session/context-composition-diagnostics.test.ts test/harness-wave2-remediation.test.ts test/tool/delegate-agent-isolation-and-lifecycle.test.ts -t "a user quoting a process|a delayed handoff preserves|a background exit resumes|a reopened mission receives|partitions system|reopened tool diagnostics|Wave2-P0-1: background|ephemeralHandlesUpdate|two Projects own parallel background|older live and settled children"，11 项 123 断言。三文件类型、文档、架构、路由、租约及差异通过。下一轮核对模型工具参数的数值转换是否与游标和等待契约一致。
