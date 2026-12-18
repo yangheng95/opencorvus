@@ -2,7 +2,7 @@ import type { AttachmentStore as Store } from "@/storage/attachment-store"
 import path from "node:path"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
+import { attachmentNameFromUrl, conversationAttachmentWriteChange, recordedAttachmentEndpoint } from "@opencorvus-ai/transport-protocol"
 import { InteractiveArtifactPayload } from "@/interactive-artifact/schema"
 import { and, eq, type Database } from "@/storage/db"
 import { InteractiveArtifactTable, MessageTable, SessionTable } from "./session.sql"
@@ -75,7 +75,50 @@ export function readRolloutArtifacts(
 
 type FileRef = { url: string; mime: string; sha?: string; size?: number }
 
-async function fileReferences(messages: readonly RolloutHydrationMessage[], artifacts: Snapshot[]) {
+// Only the structured observations owned by these tools identify originals.
+// A crop may be the only delivered media and a replacement may have none.
+function recordedFiles(tool: string, metadata: Record<string, unknown>) {
+  const refs: FileRef[] = []
+  function add(value: unknown) {
+    if (recordedAttachmentEndpoint(value)) refs.push(value as FileRef)
+  }
+  function snapshot(row: unknown) {
+    if (!row || typeof row !== "object" || !("source" in row) || !recordedAttachmentEndpoint(row.source)) return
+    add(row.source)
+    const region = "imageRegion" in row && row.imageRegion
+    if (region && typeof region === "object" && "detail" in region) add(region.detail)
+  }
+  function write(row: unknown) {
+    if (!conversationAttachmentWriteChange(row)) return
+    const change = row as Record<string, unknown>
+    add(change.previousSource)
+    add(change.source)
+  }
+  if (tool === "read" || tool === "vision_inspect" || tool === "run_script") {
+    if (Array.isArray(metadata.snapshots)) metadata.snapshots.forEach(snapshot)
+    else if (tool === "read") snapshot(metadata)
+  }
+  if (tool === "write") write(metadata)
+  if (tool === "run_script" && Array.isArray(metadata.files)) metadata.files.forEach(write)
+  return refs
+}
+
+/** Keep the source metadata intact for checkpoint coverage verification. */
+export function rebindRolloutMetadata<T extends Record<string, unknown> | null | undefined>(
+  tool: string, metadata: T, urls: ReadonlyMap<string, string>,
+): T {
+  if (!metadata || !urls.size || !recordedFiles(tool, metadata).some(ref => urls.has(ref.url) && urls.get(ref.url) !== ref.url)) {
+    return metadata
+  }
+  const local = structuredClone(metadata)
+  for (const ref of recordedFiles(tool, local)) {
+    const url = urls.get(ref.url)
+    if (url) ref.url = url
+  }
+  return local
+}
+
+async function fileReferences(messages: readonly RolloutHydrationMessage[], artifacts: Snapshot[], legacyFiles?: Set<string>) {
   const refs = new Map<string, FileRef[]>()
   const sources = new Set<string>()
   function add(ref: FileRef) {
@@ -88,8 +131,16 @@ async function fileReferences(messages: readonly RolloutHydrationMessage[], arti
       if (data.type === "file") add(data)
       if (data.type === "source-file" && data.origin === "attachment") sources.add(data.path)
     }
-    for (const { outcome } of msg.tool_requests) {
+    for (const { data, outcome, progress } of msg.tool_requests) {
       if (outcome?.data.outcome === "completed") outcome.data.attachments?.forEach(add)
+      const collect = (metadata?: Record<string, unknown> | null) => {
+        if (!metadata) return
+        for (const ref of recordedFiles(data.tool, metadata)) {
+          if (!legacyFiles || legacyFiles.has(ref.url)) add(ref)
+        }
+      }
+      collect(outcome?.data.metadata)
+      for (const row of progress ?? []) collect(row.metadata)
     }
   }
   if (artifacts.length) {
@@ -130,8 +181,9 @@ export async function packRolloutResources(
   projectID: string,
   messages: readonly RolloutHydrationMessage[],
   artifacts: Snapshot[],
+  legacy = false,
 ): Promise<Resources> {
-  const { refs, sources } = await fileReferences(messages, artifacts)
+  const { refs, sources } = await fileReferences(messages, artifacts, legacy ? new Set() : undefined)
   await addSourceFiles(projectID, sources, refs)
   const files: Resources["files"] = []
   if (refs.size) {
@@ -151,6 +203,7 @@ export async function prepareRolloutResources(
   projectID: string,
   messages: readonly RolloutHydrationMessage[],
   resources: Resources,
+  version: number,
 ) {
   const owners = artifactOwners(messages)
   const artifacts = new Map<string, Snapshot>()
@@ -160,7 +213,10 @@ export async function prepareRolloutResources(
   }
   if (artifacts.size !== owners.size) invalidRollout("Missing artifact snapshot")
 
-  const { refs, sources } = await fileReferences(messages, resources.artifacts)
+  // Earlier archives did not promise original snapshots. Only bind those
+  // already carried by their inventory, without consulting a source project.
+  const legacyFiles = version < 4 ? new Set(resources.files.map(file => file.url)) : undefined
+  const { refs, sources } = await fileReferences(messages, resources.artifacts, legacyFiles)
   const verified = new Map<string, { reference: Store.Reference; bytes: Buffer }>()
   const urls = new Map<string, string>()
   const sourcePaths = new Map<string, string>()
