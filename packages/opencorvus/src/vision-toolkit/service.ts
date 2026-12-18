@@ -14,7 +14,7 @@ import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
 import { inspectedImageRead, isRasterFormat, normalizedImageInterval, rasterSourceKind } from "@/util/image-region"
 import { LruCache } from "@/util/lru-cache"
-import { pixelStatistics, type DecodedPNG } from "@/util/pixel-stats"
+import { pixelStatistics, visiblePalette, type DecodedPNG } from "@/util/pixel-stats"
 import { MAX_PREPARED_IMAGES } from "@/util/prepared-image-cache"
 import {
   MAX_VISION_COLORS,
@@ -126,7 +126,9 @@ function preparePixels(input: RasterInput) {
 
 async function measureImage(input: RasterInput) {
   const { width, height, format, hasAlpha, bytes } = await preparePixels(input)
-  const analysis = analyzeDecodedImage({ width, height, data: bytes }, MAX_VISION_COLORS)
+  // This decode is exclusively owned by inspect. Reuse it after measuring bounds.
+  const scratch = bytes.byteOffset % 4 === 0 ? new Uint32Array(bytes.buffer, bytes.byteOffset, width * height) : undefined
+  const analysis = analyzeDecodedImage({ width, height, data: bytes }, MAX_VISION_COLORS, scratch)
   return { width, height, format, hasAlpha, analysis }
 }
 
@@ -287,11 +289,12 @@ function imageBounds(pixels: PixelBox, image: ImageSize, candidate?: ImageSize):
   }
 }
 
-export function analyzeDecodedImage(decoded: DecodedPNG, maxColors: number) {
+export function analyzeDecodedImage(decoded: DecodedPNG, maxColors: number, scratch?: Uint32Array) {
   const { colors, background: bg, visiblePixels, opaquePixels, contentPixelRatio, bounds } = pixelStatistics(decoded)
   const totalPixels = decoded.width * decoded.height
+  const swatches = visiblePalette(decoded, maxColors, scratch ?? new Uint32Array(totalPixels))
   const background = bg ? { hex: rgbToHex(...bg), rgb: bg, relativeLuminance: computeRelativeLuminance(...bg) } : null
-  const palette: DominantColorEntry[] = colors.slice(0, maxColors).map(({ count, rgb }) => {
+  const palette: DominantColorEntry[] = swatches.map(({ count, rgb }) => {
     const lum = computeRelativeLuminance(...rgb)
     const contrastVsWhite = computeContrastRatio(lum, 1)
     const contrastVsBlack = computeContrastRatio(lum, 0)

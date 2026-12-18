@@ -42,14 +42,14 @@ required_tools:
 
 Use this Skill whenever working with UI reference screenshots, design mockups, long scrolling captures, chart/diagram images, or before/after visual regression comparisons.
 
-> **Tool Availability**: `vision_inspect` is a deferred specialist tool. If `vision_inspect` is not yet in your active callable tool list for this session, call `capability_search({ query: "vision_inspect" })` once to reveal it, then invoke `vision_inspect` directly.
+> If `vision_inspect` is missing from the active tools, request it with `capability_search({ queries: ["vision_inspect"] })`.
 
 ## Single-Source Tool Division (`vision_inspect` + `read`)
 
 OpenCorvus splits visual engineering cleanly across two complementary tools — never use shell scripts or guesswork when these deterministic native primitives apply:
 
 1. **`vision_inspect({ action: "inspect", filePath, maxColors? })`** — **Quantitative Metadata, Bounds & Palette**:
-   - Returns oriented dimensions, `contentBounds` in pixels and `normalized1000` coordinates, `contentPixelRatio`, and the dominant `palette`. The palette uses visible pixels (alpha at least 16 of 255). Compare `visibleRatio` with `opaqueRatio` (alpha 255) to spot partial transparency.
+   - Returns oriented dimensions, `contentBounds` in pixels and `normalized1000` coordinates, `contentPixelRatio`, and a `palette` ranked by frequency. Each entry is an exact red, green and blue (RGB) value observed in the decoded image. Its share counts visible pixels (alpha at least 16 of 255). Compare `visibleRatio` with `opaqueRatio` (alpha 255) to spot partial transparency.
    - If most outer pixels are transparent, bounds follow the visible silhouette. A null `background` means the tool cannot determine a backing color. In that case `contrastVsBackground` and `onBackground` are null.
 2. **`vision_inspect({ action: "grid", filePath, gridDivisions? })`** — **Spatial Coordinate Grounding**:
    - Composites a high-contrast dual-halo coordinate grid over the image (`0..1000` normalized ticks on top/left, exact `px` ticks on bottom/right) and returns the annotated image attachment so you can read exact target bounding boxes without guessing coordinates.
@@ -65,7 +65,7 @@ OpenCorvus splits visual engineering cleanly across two complementary tools — 
 ## Core Visual Workflows
 
 ### 1. Screenshot-to-Code / Reference UI Parity Restoration
-1. Call `vision_inspect({ action: "inspect", filePath, maxColors: 12 })` on the reference image to lock exact canvas dimensions, aspect ratio, background hex, accent hexes, and contrast ratios — never eyeball hex codes!
+1. Call `vision_inspect({ action: "inspect", filePath, maxColors: 12 })` on the reference for dimensions and palette colors. The `background` estimate can average several shades. For a small accent or a specific surface, inspect a precise crop from `read` using its returned attachment locator.
 2. Call `vision_inspect({ action: "grid", filePath, gridDivisions: 10 })` to map exact layout column proportions (`x1..x2` in `0..1000`) and vertical section rhythm (`y1..y2`).
 3. For dense typography, icons, tables, or micro-controls, batch-crop focal regions at `zoom: 2` via `read({ files: [{ filePath, imageRegion: { x1, y1, x2, y2, zoom: 2 } }, ...] })`.
 4. After rendering your implementation at the matching viewport (`browser_session` / `browser_observe` with `screenshot: true`), run `vision_inspect({ action: "diff", filePath: referencePath, comparePath: renderedAttachmentUrl })` to inspect `ssimScore`, `diffRegions`, and the heatmap, then zoom into top `diffRegions` and fix layout/color discrepancies.

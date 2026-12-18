@@ -7,6 +7,42 @@ function measure(background: string, sample: string, size = 10) {
   return analyzeDecodedImage({ data, width: size, height: size }, 3)
 }
 
+test("nearby design colors retain their exact values and shares inside each background bucket", () => {
+  const bands = [
+    ["FFFFFF", 40], ["FAFAFB", 25], ["F2F4F7", 15],
+    ["101112", 10], ["191A1C", 7], ["147BC1", 3],
+  ] as const
+  const data = Buffer.concat(bands.map(([hex, count]) => Buffer.alloc(count * 4, Buffer.from(hex + "ff", "hex"))))
+  const result = analyzeDecodedImage({ data, width: 10, height: 10 }, 16)
+  expect(result.uniqueColorBuckets).toBe(3)
+  expect(result.background?.hex).toBe("#FBFBFC")
+  expect(result.palette.map(({ hex, share }) => [hex, share])).toEqual(bands.map(([hex, n]) => ["#" + hex, n / 100]))
+  expect(result.contentPixelRatio).toBe(0.2)
+})
+
+test("equal frequencies use stable RGB order across visible alphas and opposite scan orders", () => {
+  const samples = ["ffffff10", "20212580", "202124ff", "202123ff", "fffffffe", "202123f0", "20212410", "202125ff", "0000000f"]
+  for (const order of [samples, samples.toReversed()]) {
+    const data = Buffer.from(order.join(""), "hex")
+    const result = analyzeDecodedImage({ data, width: 3, height: 3 }, 3)
+    expect(result.palette.map(({ hex, share }) => [hex, share])).toEqual([
+      ["#202123", 0.25], ["#202124", 0.25], ["#202125", 0.25],
+    ])
+  }
+})
+
+test.each([255, 256, 257, 65537])("a run of %i visible samples shares an in-place tally with later runs", (n) => {
+  const data = Buffer.concat([
+    Buffer.alloc(4 * n, Buffer.from("fffefdff", "hex")),
+    Buffer.from("00000000fffefd10fffefeffffffff80fffefdff", "hex"),
+  ])
+  const decoded = { data, width: n + 5, height: 1 }
+  const result = analyzeDecodedImage(decoded, 3, new Uint32Array(data.buffer, data.byteOffset, decoded.width))
+  expect(result.palette.map(({ hex, share }) => [hex, share])).toEqual([
+    ["#FFFEFD", (n + 2) / (n + 4)], ["#FFFEFE", 1 / (n + 4)], ["#FFFFFF", 1 / (n + 4)],
+  ])
+})
+
 test("a solid mark on a transparent canvas retains its complete footprint and its own palette", () => {
   const data = Buffer.alloc(12 * 10 * 4, Buffer.from([9, 9, 9, 0]))
   for (let y = 1; y < 9; y++) {

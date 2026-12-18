@@ -60,7 +60,7 @@ export const VisionInspectParamsSchema = z
       .min(3)
       .max(MAX_VISION_COLORS)
       .optional()
-      .describe(`Max dominant palette colors for \`inspect\` (3..${MAX_VISION_COLORS}, default 8).`),
+      .describe(`Max distinct visible RGB colors by frequency for \`inspect\` (3..${MAX_VISION_COLORS}, default 8).`),
     gridDivisions: z.coerce
       .number()
       .int()
