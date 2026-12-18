@@ -2,7 +2,7 @@ import z from "zod"
 import { Database, and, eq, sql } from "@/storage/db"
 import { EngineArtifactTable, EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { insertEngineArtifact } from "@/engine/artifact"
-import { currentControlLeaseInTransaction } from "@/engine/control-lease"
+import { activeControlLeaseInTransaction } from "@/engine/control-lease"
 import { Identifier } from "@/id/id"
 import { TaskObservationAnchorSchema } from "@/engine/task-observation-schema"
 import { taskWorkInTransaction } from "@/engine/task-observation"
@@ -154,8 +154,8 @@ export function applyMissionAcceptanceExtensionAtLease(
     .get()!
   const recorded = readMissionAcceptanceExtensionRequest(db, ingress.task_id, { ingressID })
   if (!recorded) return undefined
-  const lease = currentControlLeaseInTransaction(db, "task_root_ingress", ingressID)
-  if (!lease || lease.id !== activationID || lease.expires_at <= now)
+  const lease = activeControlLeaseInTransaction(db, "task_root_ingress", ingressID, now)?.lease
+  if (lease?.id !== activationID)
     throw new MissionAcceptanceGapIntegrityError(
       ingress.task_id,
       "Acceptance extension requires the exact live root input lease.",

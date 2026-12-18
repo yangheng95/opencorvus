@@ -1,10 +1,12 @@
 import { afterEach, expect, test } from "bun:test"
+import { releaseControlLease } from "@/engine/control-lease"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
 import {
   acceptTaskRootIngressInTransaction,
   acquireTaskRootIngressLease,
+  projectTaskRootIngress,
   assertTaskRootActivationLeaseFenceInTransaction,
 } from "@/engine/task-root-fact-store"
 import { TaskRootActivationSupersededError } from "@/engine/task-root-ingress-integrity"
@@ -92,6 +94,43 @@ function cancellation(
   )
   return { event, origin }
 }
+
+test.each(["write", "reclaim"] as const)("a Task handback survives clock rollback during %s", async (action) => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { taskID, ingress, lease, now } = await activatedTask("Release before rollback")
+      const activationID = lease.activationID
+      const ownerOccurrenceID = `${taskID}:owner`
+      expect(releaseControlLease({
+        target: "task_root_ingress", targetID: ingress.id,
+        leaseID: activationID, ownerOccurrenceID, now: now + 500,
+      })).toBe(true)
+      Database.close()
+      const observedAt = now + 100
+      if (action === "write") {
+        const check = (allowAcceptedActivitySettlement: boolean) => Database.use(db =>
+          assertTaskRootActivationLeaseFenceInTransaction(db, {
+            activationID, now: observedAt, allowAcceptedActivitySettlement,
+          }),
+        )
+        expect(check(true)).toEqual({ ingressID: ingress.id, taskID, ownerOccurrenceID, expiresAt: now + 500 })
+        expect(() => check(false)).toThrow(TaskRootActivationSupersededError)
+        return
+      }
+      expect(projectTaskRootIngress(ingress.id, observedAt)).toEqual({ state: "ready" })
+      const next = acquireTaskRootIngressLease({
+        ingressID: ingress.id, ownerOccurrenceID: "successor", now: observedAt,
+        leaseMilliseconds: 30_000, assertControlOwnerInTransaction: () => undefined,
+      })
+      if (!next.acquired) throw new Error("Expected successor ownership after handback")
+      expect(projectTaskRootIngress(ingress.id, observedAt)).toEqual({
+        state: "leased", activationID: next.activationID, ownerOccurrenceID: "successor", expiresAt: next.expiresAt,
+      })
+    },
+  })
+})
 
 test.each(["user", "mission"] as const)(
   "current activation carries the original %s cancellation and its peer remains writable",

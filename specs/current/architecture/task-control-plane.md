@@ -238,6 +238,13 @@ use the same ordered leases. The read transaction ends before waiting or
 running an activation. Acquisition and final disposition still recheck the
 facts in their own write transactions.
 
+A committed handback ends the activation's authority for new work even if the
+clock moves behind the recorded handback. Ingress projection, new wait
+registration and assistant writes use the latest immutable grant to recognize
+this boundary. The original activation may still settle an already accepted
+activity under the existing settlement rules. Process observation and
+reconciliation of unreceipted requests still precede successor execution.
+
 The ingress reducer first preserves an immutable operator abandonment, then detects source integrity errors and immutable input rejection. Otherwise its total order is:
 
 1. `host_fault` for a broken Host write invariant, named by which one;

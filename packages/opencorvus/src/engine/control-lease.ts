@@ -91,7 +91,12 @@ export function currentControlLeaseInTransaction(
 
 // The current expiry can only be shortened without a new grant by a handback.
 // Read both facts in one snapshot so a clock regression cannot revive it.
-function currentLeaseAuthority(db: Database.TxOrDb, target: EngineControlActivationTarget, targetID: string) {
+export function controlLeaseAuthorityInTransaction(
+  db: Database.TxOrDb,
+  target: EngineControlActivationTarget,
+  targetID: string,
+  invalidGrant?: (leaseID: string) => Error,
+) {
   const lease = EngineControlActivationLeaseTable
   const grant = EngineControlActivationLeaseGrantTable
   const winner = currentControlLeaseRowsSQL(target, [targetID])
@@ -101,12 +106,13 @@ function currentLeaseAuthority(db: Database.TxOrDb, target: EngineControlActivat
     .orderBy(desc(grant.ordinal)).limit(1).get()
   if (!row) return
   if (!row.grant || row.lease.expires_at > row.grant.expires_at) {
+    if (invalidGrant) throw invalidGrant(row.lease.id)
     throw new ControlLeaseFenceLostError(`Control lease ${row.lease.id} has inconsistent grant history`)
   }
   return { lease: row.lease, grant: row.grant, released: row.lease.expires_at < row.grant.expires_at }
 }
 
-function isActive(authority: NonNullable<ReturnType<typeof currentLeaseAuthority>>, now: number) {
+export function isActiveControlLease(authority: NonNullable<ReturnType<typeof controlLeaseAuthorityInTransaction>>, now: number) {
   return !authority.released && authority.lease.expires_at > now
 }
 
@@ -116,8 +122,8 @@ export function activeControlLeaseInTransaction(
   targetID: string,
   now: number,
 ) {
-  const current = currentLeaseAuthority(db, target, targetID)
-  if (current && isActive(current, now)) return current
+  const current = controlLeaseAuthorityInTransaction(db, target, targetID)
+  if (current && isActiveControlLease(current, now)) return current
 }
 
 export type ControlLeaseAcquisition = { acquired: true; lease: ControlLease } | { acquired: false; lease: ControlLease }
@@ -148,8 +154,8 @@ export function acquireControlLeaseInTransaction(
   input: AcquireControlLeaseInput,
 ): ControlLeaseAcquisition {
   if (input.leaseMilliseconds <= 0) throw new Error("Control lease duration must be positive")
-  const authority = currentLeaseAuthority(db, input.target, input.targetID)
-  if (authority && isActive(authority, input.now) && authority.lease.id !== input.supersedeLeaseID) {
+  const authority = controlLeaseAuthorityInTransaction(db, input.target, input.targetID)
+  if (authority && isActiveControlLease(authority, input.now) && authority.lease.id !== input.supersedeLeaseID) {
     return { acquired: false as const, lease: authority.lease }
   }
   const current = authority?.lease

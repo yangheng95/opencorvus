@@ -132,7 +132,10 @@ describe("Task-root fact reducer", () => {
       activityRequests: [{ id: "tool_1", activationID: "act_1", assistantMessageID: "msg_tool", idempotency: "query_required" }],
     })
 
-    expect(reduceTaskRootIngressFacts(input, 41)).toEqual({ state: "reconcile_required", requestIDs: ["tool_1"] })
+    const expected = { state: "reconcile_required" as const, requestIDs: ["tool_1"] }
+    expect(reduceTaskRootIngressFacts(input, 41)).toEqual(expected)
+    const released = { ...input, leases: [{ ...input.leases[0]!, released: true }] }
+    expect(reduceTaskRootIngressFacts(released, 35)).toEqual(expected)
   })
 
   test("keeps a settled provider error eligible for retry until the physical activation budget is spent", () => {

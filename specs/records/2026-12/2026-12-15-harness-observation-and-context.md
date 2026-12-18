@@ -2974,3 +2974,17 @@
 - 59hah8 的助手和编排等待超时，使命标识最初含空格未通过输入约束。改为 clock-rollback 后 BIshiZ 三类会话都先读到两条准确待办，交还后均在 1500 毫秒内未恢复。将生效判断提取到活跃租约查询及获取，复用同一条不可变授予与当前行，等待仍先核对精确待办。
 
 - session/compaction-standby-wake 筛 maintenance wait resumes、an expired .* attempt yields、standby resumes from pending 为 15 项 86 断言，三类会话保持精确交还时点与顺序。compaction-recovery-boundary 筛 a rolled-back terminal receipt、compaction failure survives a second failure、a published checkpoint settles its original control 为 9 项 64 断言，control-lease-settlement 全文件 12 项 52 断言，compaction-task-runtime 筛 through foreign-control compaction 真正进入任务入口、压缩与助手续行，1 项 18 断言。合计 37 项 220 断言。三文件类型、文档、架构、路由、租约与差异通过。下查任务入口、收尾、等待创建和接管。
+
+## P234　任务根入口在主动归还后统一投影、新写入与接管
+
+### Recall
+
+- 接续总 Recall 与 P232、P233，继续修复 OpenCorvus 实际行为。复读 task-control-plane 的顺序、投影、执行轮次、进程存活与已接纳活动契约，engine.sql、control-lease、task-root-fact-store、task-root-ingress-reducer 与 delivery、task-wait、mission/acceptance-extension、session/index。全仓查 assertTaskRootActivationLeaseFenceInTransaction、allowAcceptedActivitySettlement、taskRootIngressLeasesInTransaction、latestTaskRootIngressLease、createTaskWait、ActivationLeaseFact、recoverTaskRootActivationOwner 及取消、接管、进程重开、任务等待与使命测试。无委托。
+- 普通获取能识别归还，上游任务投影却只带期限。回拨后可能先判 leased，阻塞再领或推迟未决请求对账。会话写入及 wait 首次登记也只对照当前身份与截止。使命扩展在新激活事务内校验。自然超时、主动归还、执行被后继替代、终态已消费和停止波次要分开，已接纳活动仍需按原身份收尾，登记重放仍须返回原结果。先验证真实归还后重开、时间仍在激活之后时的写入、投影、再领和晚到等待。
+- 若确认，统一查不可变的最后一次授予与当前激活，保持历史时点、执行预算、先到先处理、原参与者消息和跨项目隔离。按任务事实复用现有有序读取，普通写入和新等待按生效租约，释放后的精确旧身份永久失效；保留已接纳活动收尾与存活进程检查，不能仅凭到期推断对端死亡。复验用户及使命取消、回拨重开、并发交接、其他项目、对账及正常任务等待。无数据库迁移、交付版本、界面或外部模型变化。
+
+- AxgdG3 的真实 Task 激活在主动归还后重开，回看时钟早于归还 400 毫秒。普通写入直接返回原持有人与有效期，投影仍是 leased。4kR5ID 精确持久化的助手和工具请求还能新建 scheduled 等待，dueAt 比登记时间晚 60000 毫秒。按现有 TaskRootActivationSupersededError 的永久失效语义处理旧写入。查进程恢复处另一对分开的赢家和授予查询，同事务快照复核也重复，统一使用同一读取并保留 ProcessLivenessOwnerUnavailableError。
+
+- 首轮加载暴露使命扩展内局部变量重名，改回 lease 后重跑。类型复核时 task-wait-fire-identity 的编排器用例仍按 P231 之前传 now、expiresAt。再次全仓查 renewTaskRootIngressLease 及 renewControlLease 的时点参数，此处为唯一遗留调用。改按 120000 毫秒传时长，实跑工具执行、登记与终态回放，验证过期执行的错误类型。同时给未决外部请求补充早于交还时刻的对账断言。
+
+- task-root-cancellation-fence 5 项 17 断言、task-root-fact-store 2 项 11 断言、task-root-ingress-reducer 12 项 17 断言、task-root-process-owner 10 项 29 断言、mission-acceptance-extension 2 项 61 断言。task-wait-fire-identity 筛 a late wait reports、a newer accepted Task ingress atomically 为 6 项 13 断言，筛 orchestrator wait carries one result 为 3 项 20 断言。合计 40 项 168 断言，含真实进程退出、跨项目接管与原执行结果。新增对账期望标注状态字面量后重查该文件并重跑 requires reconciliation for an unreceipted irreversible request，1 项 2 断言。九文件类型、文档、架构、路由、租约、差异通过。下查权限与通道的执行租约重复读取。

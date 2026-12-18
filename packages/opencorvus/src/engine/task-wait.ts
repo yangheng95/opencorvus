@@ -19,7 +19,7 @@ import {
   taskStopBoundaryInTransaction,
   taskStopCoversIngress,
 } from "./task-stop-fence"
-import { currentControlLeaseInTransaction } from "./control-lease"
+import { activeControlLeaseInTransaction } from "./control-lease"
 import { taskDeletedInTransaction } from "./store"
 
 export type TaskWaitToolOccurrence = Omit<ScheduledToolOccurrence, "toolName">
@@ -112,13 +112,13 @@ export function createTaskWait(input: {
       .get()
     if (!task) throw new Error(`Task wait target does not exist in Project: ${input.taskID}`)
     const creatorIngress = latestTaskIngressInTransaction(db, input.taskID)
-    const creatorLease = creatorIngress && currentControlLeaseInTransaction(db, "task_root_ingress", creatorIngress.id)
+    const creatorLease = creatorIngress && activeControlLeaseInTransaction(db, "task_root_ingress", creatorIngress.id, now)?.lease
     const creatorMessage = db.select().from(MessageTable).where(eq(MessageTable.id, input.occurrence.messageID)).get()
     const creatorActivationID =
       creatorMessage?.data.role === "assistant" && "activationID" in creatorMessage.data
         ? creatorMessage.data.activationID
         : undefined
-    if (!creatorIngress || !creatorLease || creatorLease.id !== creatorActivationID || creatorLease.expires_at <= now) {
+    if (!creatorIngress || !creatorLease || creatorLease.id !== creatorActivationID) {
       throw scheduledToolOccurrenceConflict(
         { toolName: "wait", toolPartID: input.occurrence.toolPartID },
         "no longer owns the latest Task input",

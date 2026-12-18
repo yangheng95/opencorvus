@@ -59,7 +59,6 @@ import {
   type TaskRootMessageKind,
 } from "@/protocol/task-root-message-schema"
 import {
-  EngineControlActivationLeaseGrantTable,
   EngineInteractionRequestTable,
   EngineArtifactTable,
   EngineTaskRootIngressTable,
@@ -117,7 +116,7 @@ import {
 } from "./task-control-driver"
 import { TaskRootIngressIntegrityError } from "./task-root-ingress-integrity"
 import { joinProcessLiveness, observeProcessLiveness, ProcessLivenessOwnerUnavailableError } from "./process-liveness"
-import { currentControlLease, currentControlLeaseInTransaction, releaseControlLeaseInTransaction, releaseControlLeaseOnErrorPath } from "./control-lease"
+import { controlLeaseAuthorityInTransaction, currentControlLease, releaseControlLeaseInTransaction, releaseControlLeaseOnErrorPath } from "./control-lease"
 import { TaskRootIngressError, taskRootDirectory } from "./task-directory"
 import { findDispatchLineageByDispatchID } from "./dispatch-lineage"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
@@ -907,22 +906,20 @@ async function recoverTaskRootActivationOwner(
   const latest = latestTaskRootIngressLease(facts)
   if (!latest || taskRootIngressActivationConsumed(facts, latest.id)) return {}
   const local = latest.ownerOccurrenceID === ownerOccurrenceID()
-  if (local && latest.expiresAt > now) return {}
+  if (local && !latest.released && latest.expiresAt > now) return {}
   const ingressID = facts.ingress.id
+  const authority = (db: Database.TxOrDb) => controlLeaseAuthorityInTransaction(
+    db, "task_root_ingress", ingressID,
+    id => new ProcessLivenessOwnerUnavailableError(`Task-root activation ${id} has inconsistent lease grants`),
+  )
   const snapshot = Database.use((db) => {
-    const lease = currentControlLeaseInTransaction(db, "task_root_ingress", ingressID)
-    if (!lease || lease.id !== latest.id || lease.expires_at !== latest.expiresAt ||
-      lease.owner_occurrence_id !== latest.ownerOccurrenceID) return
-    const grant = db.select().from(EngineControlActivationLeaseGrantTable)
-      .where(eq(EngineControlActivationLeaseGrantTable.lease_id, lease.id))
-      .orderBy(desc(EngineControlActivationLeaseGrantTable.ordinal)).get()
-    if (!grant || lease.expires_at > grant.expires_at) {
-      throw new ProcessLivenessOwnerUnavailableError(`Task-root activation ${lease.id} has inconsistent lease grants`)
-    }
+    const current = authority(db)
+    if (!current || current.lease.id !== latest.id || current.lease.expires_at !== latest.expiresAt ||
+      current.lease.owner_occurrence_id !== latest.ownerOccurrenceID) return
     const task = db.select({ rootSessionID: EngineTaskTable.session_id }).from(EngineTaskTable)
       .where(eq(EngineTaskTable.id, facts.ingress.taskID)).get()
     if (!task?.rootSessionID) throw new TaskRootIngressIntegrityError(ingressID, "Task has no root Session")
-    return { lease, grant, rootSessionID: task.rootSessionID }
+    return { ...current, rootSessionID: task.rootSessionID }
   })
   if (!snapshot) return { changed: true }
   if (local) {
@@ -931,18 +928,16 @@ async function recoverTaskRootActivationOwner(
       return { wakeAt: now + TASK_CONTROL_HEARTBEAT_MS }
     }
   } else if (observeProcessLiveness(latest.ownerOccurrenceID, observe) !== "dead_or_reused") {
-    return { wakeAt: latest.expiresAt > now
+    return { wakeAt: !latest.released && latest.expiresAt > now
       ? Math.min(latest.expiresAt, now + TASK_CONTROL_HEARTBEAT_MS)
       : now + TASK_CONTROL_HEARTBEAT_MS }
   }
   const sameSnapshot = (db: Database.TxOrDb) => {
-    const lease = currentControlLeaseInTransaction(db, "task_root_ingress", ingressID)
-    const grant = db.select().from(EngineControlActivationLeaseGrantTable)
-      .where(eq(EngineControlActivationLeaseGrantTable.lease_id, snapshot.lease.id))
-      .orderBy(desc(EngineControlActivationLeaseGrantTable.ordinal)).get()
-    return lease?.id === snapshot.lease.id && lease.owner_occurrence_id === snapshot.lease.owner_occurrence_id &&
-      lease.expires_at === snapshot.lease.expires_at && grant?.ordinal === snapshot.grant.ordinal &&
-      grant.expires_at === snapshot.grant.expires_at
+    const current = authority(db)
+    return current?.lease.id === snapshot.lease.id &&
+      current.lease.owner_occurrence_id === snapshot.lease.owner_occurrence_id &&
+      current.lease.expires_at === snapshot.lease.expires_at && current.grant.ordinal === snapshot.grant.ordinal &&
+      current.grant.expires_at === snapshot.grant.expires_at
   }
   if (beforeTaskRootOwnerSettlementForTest) {
     await beforeTaskRootOwnerSettlementForTest({ ingressID, activationID: latest.id })

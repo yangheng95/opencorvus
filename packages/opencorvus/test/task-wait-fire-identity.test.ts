@@ -400,7 +400,7 @@ describe("native Task wait occurrence", () => {
     })
   }, 30_000)
 
-  for (const change of ["same millisecond", "later millisecond", "new activation", "settled stop"] as const) {
+  for (const change of ["same millisecond", "later millisecond", "new activation", "handback before clock rollback", "settled stop"] as const) {
     test(`a late wait reports its stale Task occurrence after a change of authority: ${change}`, async () => {
       await using project = await memoryProject()
       await Instance.provide({
@@ -412,7 +412,12 @@ describe("native Task wait occurrence", () => {
             taskID: task.taskID, sessionID: task.scheduler.id, toolInput,
           })
           const now = Date.now() + 10
-          if (change === "new activation") {
+          if (change === "handback before clock rollback") {
+            expect(releaseControlLease({
+              target: "task_root_ingress", targetID: occurrence.ingressID, leaseID: occurrence.activationID,
+              ownerOccurrenceID: occurrence.ownerOccurrenceID, now: now + 500,
+            })).toBe(true)
+          } else if (change === "new activation") {
             const current = acquireControlLease({
               target: "task_root_ingress", targetID: occurrence.ingressID,
               ownerOccurrenceID: "replacement", supersedeLeaseID: occurrence.activationID,
@@ -736,8 +741,7 @@ describe("native Task wait occurrence", () => {
               ingressID: occurrence.ingressID,
               activationID: occurrence.activationID,
               ownerOccurrenceID: occurrence.ownerOccurrenceID,
-              now: end + 1,
-              expiresAt: end + 120_000,
+              leaseMilliseconds: 120_000,
             })).toThrow(TaskRootActivationSupersededError)
             const observe = () => {
               const row = requireTask(task.taskID)

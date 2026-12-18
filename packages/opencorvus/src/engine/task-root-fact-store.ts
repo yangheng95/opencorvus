@@ -14,6 +14,7 @@ import {
 import { Database, and, asc, count, eq, lt, sql } from "@/storage/db"
 import {
   EngineControlActivationLeaseTable,
+  EngineControlActivationLeaseGrantTable,
   EngineArtifactTable,
   EngineTaskTable,
   EngineTaskRootIngressPolicyTable,
@@ -55,7 +56,8 @@ export { DEFAULT_TASK_ROOT_INGRESS_POLICY } from "./task-root-ingress-identity"
 import { Project } from "@/project/project"
 import {
   acquireControlLeaseInTransaction,
-  currentControlLeaseInTransaction,
+  controlLeaseAuthorityInTransaction,
+  isActiveControlLease,
   renewControlLeaseInTransaction,
 } from "./control-lease"
 import { exactDueTaskWaitForIngressInTransaction, settleTaskWaitsForIngressInTransaction } from "./task-wait"
@@ -324,6 +326,7 @@ function lifecycleFacts(db: Database.TxOrDb, taskID: string): TaskLifecycleFact[
 
 export function taskRootIngressLeasesInTransaction(db: Database.TxOrDb, ingressID: string) {
   const lease = EngineControlActivationLeaseTable
+  const grant = EngineControlActivationLeaseGrantTable
   return db
     .select({
       id: lease.id,
@@ -331,6 +334,10 @@ export function taskRootIngressLeasesInTransaction(db: Database.TxOrDb, ingressI
       ownerOccurrenceID: lease.owner_occurrence_id,
       timeActivated: lease.time_activated,
       expiresAt: lease.expires_at,
+      released: sql<boolean>`${lease.expires_at} < (
+        SELECT ${grant.expires_at} FROM ${grant}
+        WHERE ${grant.lease_id} = ${lease.id} ORDER BY ${grant.ordinal} DESC LIMIT 1
+      )`.mapWith(Boolean),
     })
     .from(lease)
     .where(and(eq(lease.target, "task_root_ingress"), eq(lease.target_id, ingressID)))
@@ -558,7 +565,7 @@ export function assertTaskRootActivationLeaseFenceInTransaction(
   if (!lease || lease.target !== "task_root_ingress") {
     throw new Error(`Task-root activation fence rejected unknown activation ${input.activationID}`)
   }
-  const latest = currentControlLeaseInTransaction(db, "task_root_ingress", lease.target_id)
+  const latest = controlLeaseAuthorityInTransaction(db, "task_root_ingress", lease.target_id)
   const ingress = db
     .select()
     .from(EngineTaskRootIngressTable)
@@ -596,8 +603,8 @@ export function assertTaskRootActivationLeaseFenceInTransaction(
     .all()
     .some((row) => assistantActivityState(db, row.id) !== "pending")
   if (
-    latest?.id !== lease.id ||
-    (!input.allowAcceptedActivitySettlement && lease.expires_at <= input.now) ||
+    latest?.lease.id !== lease.id ||
+    (!input.allowAcceptedActivitySettlement && !isActiveControlLease(latest, input.now)) ||
     (!input.allowAcceptedActivitySettlement &&
       policy.absoluteDeadline !== null &&
       input.now >= policy.absoluteDeadline) ||
@@ -605,10 +612,10 @@ export function assertTaskRootActivationLeaseFenceInTransaction(
     stoppedIngress ||
     (pendingStop !== undefined && !input.allowAcceptedActivitySettlement)
   ) {
-    const permanent = activationConsumed || stoppedIngress || latest?.id !== lease.id
+    const permanent = activationConsumed || stoppedIngress || latest?.lease.id !== lease.id || latest.released
     const detail =
       `Task-root activation fence rejected ${input.activationID}; ` +
-      `latest=${latest?.id ?? "none"} expiry=${lease.expires_at} deadline=${policy.absoluteDeadline ?? "none"} consumed=${activationConsumed} stopped=${stoppedIngress} pendingStop=${pendingStop?.requestEventID ?? "none"}`
+      `latest=${latest?.lease.id ?? "none"} released=${latest?.released} expiry=${lease.expires_at} deadline=${policy.absoluteDeadline ?? "none"} consumed=${activationConsumed} stopped=${stoppedIngress} pendingStop=${pendingStop?.requestEventID ?? "none"}`
     if (!permanent) {
       const cancellation = taskCancellationAuthorityExecutionErrorInTransaction(
         db,

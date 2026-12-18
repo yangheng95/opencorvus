@@ -47,6 +47,7 @@ export type ActivationLeaseFact = {
   ownerOccurrenceID: string
   timeActivated: number
   expiresAt: number
+  released?: boolean
 }
 
 export type AssistantTurnFact = {
@@ -339,7 +340,8 @@ export function reduceTaskRootIngressFacts(facts: TaskRootIngressFacts, now: num
   if (finalReply) return { state: "resolved", decisionIDs: [finalReply.id] }
 
   const latest = latestTaskRootIngressLease(facts)
-  if (latest && latest.expiresAt > now && !taskRootIngressActivationConsumed(facts, latest.id)) {
+  const live = latest && !latest.released && latest.expiresAt > now
+  if (live && !taskRootIngressActivationConsumed(facts, latest.id)) {
     return {
       state: "leased",
       activationID: latest.id,
@@ -358,7 +360,7 @@ export function reduceTaskRootIngressFacts(facts: TaskRootIngressFacts, now: num
     (request) =>
       (outcomes.get(request.id)?.length ?? 0) === 0 &&
       !pendingReconciliationRequests.has(request.id) &&
-      (!latest || latest.expiresAt <= now || taskRootIngressActivationConsumed(facts, request.activationID)),
+      (!live || taskRootIngressActivationConsumed(facts, request.activationID)),
   )
   if (unknown.length > 0)
     return { state: "reconcile_required", requestIDs: unknown.map((request) => request.id).toSorted() }
