@@ -953,34 +953,8 @@ export namespace SubagentRuntime {
       }
       const failures = readSessionFailures(db, executions)
       const replyIDs: string[] = []
-      for (const row of rows) {
-        const failure = failures.get(row.id)
-        if (failure && failure.finalMessageID !== (row.replyID ?? undefined)) failures.delete(row.id)
-        if (!options.activityOnly && row.replyID && !active.has(row.id) && !failures.has(row.id)) replyIDs.push(row.replyID)
-      }
       const chunks = new Map<string, string[]>()
-      if (replyIDs.length) {
-        // Drive the lookup by reply ID, not the global Part type index.
-        const parts = db.select({
-          id: PartTable.message_id,
-          text: sql<string>`json_extract(${PartTable.data}, '$.text')`,
-        }).from(sql`json_each(${JSON.stringify(replyIDs)}) AS replies`)
-          .crossJoin(PartTable)
-          .where(and(
-            eq(PartTable.message_id, sql`replies.value`),
-            sql`json_extract(${PartTable.data}, '$.type') = 'text'`,
-            sql`json_type(${PartTable.data}, '$.text') = 'text'`,
-          ))
-          .orderBy(asc(PartTable.message_id), asc(PartTable.time_created), asc(PartTable.id))
-          .all()
-        for (const { id, text } of parts) {
-          const bucket = chunks.get(id)
-          if (bucket) bucket.push(text)
-          else chunks.set(id, [text])
-        }
-      }
-
-      return rows.map((row): ObservedRun => {
+      const runs = rows.map((row): ObservedRun | (() => ObservedRun) => {
         const { delegation, input: user, reply } = row
         const agent = reply?.agent ?? user?.agent ??
           (typeof delegation.parentAgent === "string" && delegation.parentAgent.trim() ? delegation.parentAgent : "coding")
@@ -1004,7 +978,7 @@ export namespace SubagentRuntime {
           endedAt: reply?.time.completed ?? Math.max(row.startedAt, row.updatedAt),
         }
         const terminal = failures.get(row.id)
-        if (terminal) {
+        if (terminal && terminal.finalMessageID === (row.replyID ?? undefined)) {
           return { ...run, status: terminal.reason, error: terminal.error, endedAt: reply?.time.completed ?? terminal.emittedAt }
         }
         if (!reply || !row.replyID) {
@@ -1018,10 +992,36 @@ export namespace SubagentRuntime {
         if (options.activityOnly) return { sessionID: row.id, agent, startedAt: row.startedAt, status: "settled" }
         const failure = buildHardErrorFromFinalMessage({ kind: row.kind, agentName: agent, finalMessage: { info: reply } })
         if (failure) return { ...run, status: "error", error: failure.message }
-        const handoff = handoffText(chunks.get(row.replyID) ?? [])
-        if (!handoff) return { ...run, status: "error", error: emptyHandoffError(row.kind, agent).message }
-        return { ...run, status: "completed", handoff }
+        // Only an otherwise successful reply needs its text to determine the handoff.
+        const replyID = row.replyID
+        replyIDs.push(replyID)
+        return () => {
+          const handoff = handoffText(chunks.get(replyID) ?? [])
+          if (!handoff) return { ...run, status: "error", error: emptyHandoffError(row.kind, agent).message }
+          return { ...run, status: "completed", handoff }
+        }
       })
+      if (replyIDs.length) {
+        // Drive the lookup by reply ID, not the global Part type index.
+        const parts = db.select({
+          id: PartTable.message_id,
+          text: sql<string>`json_extract(${PartTable.data}, '$.text')`,
+        }).from(sql`json_each(${JSON.stringify(replyIDs)}) AS replies`)
+          .crossJoin(PartTable)
+          .where(and(
+            eq(PartTable.message_id, sql`replies.value`),
+            sql`json_extract(${PartTable.data}, '$.type') = 'text'`,
+            sql`json_type(${PartTable.data}, '$.text') = 'text'`,
+          ))
+          .orderBy(asc(PartTable.message_id), asc(PartTable.time_created), asc(PartTable.id))
+          .all()
+        for (const { id, text } of parts) {
+          const bucket = chunks.get(id)
+          if (bucket) bucket.push(text)
+          else chunks.set(id, [text])
+        }
+      }
+      return runs.map(run => typeof run === "function" ? run() : run)
     })
   }
 

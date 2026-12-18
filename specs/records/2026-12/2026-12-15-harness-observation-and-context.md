@@ -3050,3 +3050,15 @@
 - IgO4qQ 三类候选身份和预算均正确。聊天和使命在同次选取分别以同一会话、user、localOnly 查询两次，任务只查一次。把最新本地输入定位移到现有 store 并与单次作用域的任务列表和活动状态一样按需复用。异步交付准备和拥有者复核仍直接查当时的最新输入。
 
 - continuous-goal 筛 execution candidates preserve accepted recovery、an idle goal ancestor、recovery follows the latest goal、replacing a queued goal keeps、different Projects retain exact independent、reopening preserves cancellation、a settled assistant batch、goal scans decode a stable reply size、goal recovery reports a conflicting user、an attachment-only fork 为 13 项 118 断言。三类已接纳目标各定位一次，子会话执行期间的选择及不同项目保持准确。continuous-goal-model-block 筛 retains its turn when the scheduler withdraws、a user pause wins 为 4 项 21 断言。合计 17 项 139 断言。三文件类型、文档、架构、路由、租约及差异通过。下一轮核查子代理失败交接时读取的正文。
+
+## P240　子代理重开只为需要交接的回复加载正文
+
+### Recall
+
+- 接续总 Recall 和既有子代理异常交接、终态恢复、活动投影记录。查 03-control、02-data、readPersistedManagedRuns、observeManagedRuns、waitManagedRuns、readSessionFailures、buildHardErrorFromFinalMessage、handoffText、collectSubagentResults、消息排序和按父会话领取。读 runtime/subagent-runtime、run-error、session/terminal-receipt、background-wakeup、subagent-wait、harness-driver、控制器和流式子会话测试。无委托。
+- 交接结果在本地句柄、持久化列表、精确等待和重开时共用消息与状态。存活执行、独立终态失败与活动查询会跳过正文。若助手已经带硬错误或中断，执行终态尚未写入，当前路径仍先取齐每个分片，随后才根据错误返回。压缩、重试、纠正消息和同一子会话前次失败不能改变当前归属。任务与使命的专家执行共用错误判定，但此列表只覆盖父会话所属的 session-local 委派。跨项目与删除筛选在读取之前。
+- 用同父多名子会话持久化实际成功、失败和中断，重开后按回复标识测量进入进程的分片，核对精确交接与错误。若成立，在选择正文前统一判断原终态和助手错误，只有需要正文判定的回复进入现有批量查询，保持空交接契约、首尾空白、调用顺序及单快照。回验流式子会话、并行等待、重试和恢复。无新增状态、消息、权限、数据库格式、模型接口和界面改动。
+
+- QaUxPQ 同父三个真实子会话重开后按失败、成功、取消顺序等待。原错误类型、交接分片顺序与空白、取消原因都正确；PartTable.message_id 解码却得到四行，含两段各 128 KiB 的失败和取消文本。把终态归属检查移入原结果判定，先按同一顺序归类；仅对需要成功交接的回复在批量查询后组装正文，不加独立的错误规则。
+
+- runtime/subagent-runtime 筛 a reopened mixed wait、a streamed child ending、a tool-step correction preserves、recovered run summaries stay、a committed child input retains 为 13 项 133 断言。实测只读取成功回复的两段，两份原始失败保留，流式纠正、不同终态与重开一致。tool/delegate-agent-isolation-and-lifecycle 筛 cancelling concurrent batch waits、a delayed handoff preserves、older live and settled children、a batch wait observes 为 4 项 45 断言，覆盖取消、工作树丢弃、并发和历史窗口外的精确交接。共 17 项 178 断言。两文件类型、文档、架构、路由、租约及差异通过。初查正文排序与 MessageStore 一致，本地数据库带零字符的十字符读回也完整。下查等待超时或取消后尚未结算子会话保留的观察者。

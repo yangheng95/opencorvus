@@ -11,6 +11,7 @@ import { MessageStore } from "@/session/message-store"
 import { PartTable } from "@/session/session.sql"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
+import { Database } from "@/storage/db"
 import * as PromptParts from "@/session/prompt/parts"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { SessionHarnessDriver } from "@/session/harness-driver"
@@ -52,6 +53,56 @@ describe("SubagentRuntime unified seam", () => {
       expect(before).toHaveLength(1)
       await Session.mergeMetadata({ sessionID: child.id, patch: { notes: "Review observations. ".repeat(4096) } })
       expect(read()).toEqual(before)
+    } })
+  })
+
+  test("a reopened mixed wait fetches text for the exact handoff and returns each original failure", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const parent = await Session.create({ kind: "assistant" })
+      const model = { providerID: "summary-provider", modelID: "review" }
+      const create = async (finish: "stop" | "content-filter" | "error") => {
+        const { id: sessionID } = await Session.create({
+          kind: "assistant", parentID: parent.id, metadata: { delegation: { kind: "session-local" } },
+        })
+        const time = Date.now()
+        const input = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID, role: "user", author: "user",
+          agent: "work", model, time: { created: time },
+        })
+        const reply = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID, role: "assistant", author: "coding", agent: "coding",
+          ...model, parentID: input.id, path: { cwd: project.path, root: project.path }, cost: 0,
+          tokens: { total: 2, input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created: time + 1 },
+        })
+        if (reply.role !== "assistant") throw new Error("Expected a delegated reply")
+        for (const text of finish === "stop" ? ["  First", "Last  "] : ["x".repeat(128 * 1024)]) {
+          await Session.updatePart({
+            id: Identifier.ascending("part"), sessionID, messageID: reply.id, type: "text", text,
+          })
+        }
+        await Session.updateMessage({
+          ...reply, finish, time: { created: time + 1, completed: time + 2 },
+          ...(finish === "error" && { error: new Message.AbortedError({ message: "Operator ended review" }).toObject() }),
+        })
+        return { sessionID, finalMessageID: reply.id }
+      }
+      const failed = await create("content-filter")
+      const ready = await create("stop")
+      const cancelled = await create("error")
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      using owners = spyOn(PartTable.message_id, "mapFromDriverValue")
+      const wait = await SubagentRuntime.waitManagedRuns({
+        parentSessionID: parent.id, sessionIDs: [failed.sessionID, ready.sessionID, cancelled.sessionID], waitMs: 0,
+      })
+      expect(wait.snapshots).toMatchObject([
+        { ...failed, status: "error", error: expect.stringContaining("incomplete response (content-filter)") },
+        { ...ready, status: "completed", handoff: "  First\n\nLast  " },
+        { ...cancelled, status: "aborted", error: "Operator ended review" },
+      ])
+      expect(owners.mock.calls).toEqual([[ready.finalMessageID], [ready.finalMessageID]])
     } })
   })
 
