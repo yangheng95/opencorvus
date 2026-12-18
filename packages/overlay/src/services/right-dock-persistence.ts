@@ -12,6 +12,8 @@ export interface PersistedRightDockProjectState {
   open: boolean
   expanded: boolean
   activeTabIndex: number
+  splitTabIndex?: number
+  splitRatio?: number
   tabs: PersistedRightDockTab[]
   updatedAt: number
 }
@@ -60,6 +62,8 @@ export function serializeRightDockSnapshot(input: {
   open: boolean
   expanded: boolean
   activeTabID: string | null
+  splitTabID?: string | null
+  splitRatio?: number
   tabs: readonly RightDockTab[]
   fileTargetForTab: (tabID: string) => { path: string; sourceAbsolutePath?: string; attachment?: unknown } | undefined
   browserUrlForTab: (tabID: string) => string | undefined
@@ -67,6 +71,7 @@ export function serializeRightDockSnapshot(input: {
 }): PersistedRightDockProjectState {
   const tabs: PersistedRightDockTab[] = []
   let activeTabIndex = -1
+  let splitTabIndex = -1
 
   for (const tab of input.tabs) {
     let persisted: PersistedRightDockTab | null = null
@@ -110,14 +115,25 @@ export function serializeRightDockSnapshot(input: {
 
     if (persisted) {
       if (tab.id === input.activeTabID) activeTabIndex = tabs.length
+      if (input.splitTabID && tab.id === input.splitTabID) splitTabIndex = tabs.length
       tabs.push(persisted)
     }
   }
 
+  const resolvedActiveIndex = activeTabIndex >= 0 ? activeTabIndex : tabs.length > 0 ? 0 : -1
+  const resolvedSplitIndex =
+    splitTabIndex >= 0 && splitTabIndex !== resolvedActiveIndex ? splitTabIndex : undefined
+  const resolvedSplitRatio =
+    typeof input.splitRatio === "number" && Number.isFinite(input.splitRatio)
+      ? Math.min(0.75, Math.max(0.25, Math.round(input.splitRatio * 1000) / 1000))
+      : undefined
+
   return {
     open: input.open,
     expanded: input.open && input.expanded,
-    activeTabIndex: activeTabIndex >= 0 ? activeTabIndex : tabs.length > 0 ? 0 : -1,
+    activeTabIndex: resolvedActiveIndex,
+    ...(resolvedSplitIndex !== undefined ? { splitTabIndex: resolvedSplitIndex } : {}),
+    ...(resolvedSplitIndex !== undefined && resolvedSplitRatio !== undefined ? { splitRatio: resolvedSplitRatio } : {}),
     tabs,
     updatedAt: Date.now(),
   }
@@ -173,8 +189,23 @@ export function parsePersistedRightDockProjectState(value: unknown): PersistedRi
   const expanded = open && item.expanded === true
   const rawIndex = typeof item.activeTabIndex === "number" && Number.isInteger(item.activeTabIndex) ? item.activeTabIndex : -1
   const activeTabIndex = rawIndex >= 0 && rawIndex < tabs.length ? rawIndex : tabs.length > 0 ? 0 : -1
+  const rawSplitIndex = typeof item.splitTabIndex === "number" && Number.isInteger(item.splitTabIndex) ? item.splitTabIndex : -1
+  const splitTabIndex =
+    rawSplitIndex >= 0 && rawSplitIndex < tabs.length && rawSplitIndex !== activeTabIndex ? rawSplitIndex : undefined
+  const rawSplitRatio =
+    typeof item.splitRatio === "number" && Number.isFinite(item.splitRatio)
+      ? Math.min(0.75, Math.max(0.25, Math.round(item.splitRatio * 1000) / 1000))
+      : undefined
   const updatedAt = typeof item.updatedAt === "number" && Number.isFinite(item.updatedAt) ? item.updatedAt : 0
-  return { open, expanded, activeTabIndex, tabs, updatedAt }
+  return {
+    open,
+    expanded,
+    activeTabIndex,
+    ...(splitTabIndex !== undefined ? { splitTabIndex } : {}),
+    ...(splitTabIndex !== undefined && rawSplitRatio !== undefined ? { splitRatio: rawSplitRatio } : {}),
+    tabs,
+    updatedAt,
+  }
 }
 
 export function parsePersistedRightDockRecords(raw: unknown): PersistedRightDockRecords {

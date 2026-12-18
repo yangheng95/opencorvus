@@ -3566,3 +3566,89 @@
   margin-inline-start: var(--ui-gap-3xs);
   font-weight: var(--ui-font-weight-medium);
 }
+
+.workspace-search-history {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  margin-top: var(--ui-gap-sm);
+  max-width: 100%;
+}
+
+.workspace-search-history__label {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.workspace-search-history__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--ui-gap-xs);
+}
+
+.workspace-search-history__chip,
+.browser-preview-quick-url-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  cursor: pointer;
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard), border-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.workspace-search-history__chip:is(:hover, :focus-visible),
+.browser-preview-quick-url-chip:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  color: var(--text-strong);
+}
+
+.browser-preview-quick-urls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--ui-gap-xs);
+  margin-top: var(--ui-gap-sm);
+  max-width: 100%;
+}
+
+.terminal-panel__scripts-menu {
+  max-width: calc(320px * var(--ui-scale));
+  max-height: calc(280px * var(--ui-scale));
+  overflow-y: auto;
+}
+
+.terminal-panel__script-item {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  width: 100%;
+  min-width: 0;
+}
+
+.terminal-panel__script-name {
+  flex: 0 0 auto;
+  color: var(--text-strong);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.terminal-panel__script-cmd {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+}

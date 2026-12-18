@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  applyPreserveCase,
   buildWorkspaceSearchGlobParam,
   computeWorkspaceTextReplacement,
   consumeWorkspaceSearchRequest,
@@ -133,5 +134,25 @@ describe("workspace search service", () => {
     expect(req).toMatchObject({ directory: "/repo/demo", includeGlob: "src/**" })
     consumeWorkspaceSearchRequest(req!)
     expect(workspaceSearchRequest()).toBeUndefined()
+  })
+
+  test("preserves UPPER, lower, and Title casing during replacement", () => {
+    expect(applyPreserveCase("USER", "account")).toBe("ACCOUNT")
+    expect(applyPreserveCase("user", "ACCOUNT")).toBe("account")
+    expect(applyPreserveCase("User", "account")).toBe("Account")
+    expect(applyPreserveCase("uSeR", "account")).toBe("account")
+
+    const replaced = computeWorkspaceTextReplacement({
+      content: "USER, User, user",
+      pattern: "user",
+      replacement: "account",
+      caseSensitive: false,
+      regex: false,
+      preserveCase: true,
+    })
+    expect(replaced).toEqual({
+      nextContent: "ACCOUNT, Account, account",
+      replacementCount: 3,
+    })
   })
 })

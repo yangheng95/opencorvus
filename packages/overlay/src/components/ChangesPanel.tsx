@@ -4,7 +4,10 @@
 // FileChangesView renders the result inline below the row.
 
 import { createEffect, createMemo, createResource, createSignal, onCleanup, Show } from "solid-js"
-import { activeTaskID, boardStore, selectedTaskDirectory } from "../store/board"
+import { activeSessionID, activeTaskID, boardStore, selectedTaskDirectory } from "../store/board"
+import { commitVcsChanges, pushVcsBranch, streamVcsCommitMessage } from "../services/meta"
+import type { StreamHandle } from "../services/host-transport"
+import { formatErrorDetails } from "../utils/error-details"
 import {
   changeGroupsRevisionKey,
   currentChangeGroups,
@@ -55,6 +58,27 @@ export function ChangesPanel(props: ChangesPanelProps) {
   const [scopeMode, setScopeMode] = createSignal<ReviewScopeMode>("session")
   const [userPickedScope, setUserPickedScope] = createSignal(false)
   const [vcsRefreshToken, setVcsRefreshToken] = createSignal(0)
+  const [commitDrawerOpen, setCommitDrawerOpen] = createSignal(false)
+  const [commitMessage, setCommitMessage] = createSignal("")
+  const [generatingMessage, setGeneratingMessage] = createSignal(false)
+  const [committing, setCommitting] = createSignal(false)
+  const [commitFeedback, setCommitFeedback] = createSignal<{
+    tone: "success" | "error"
+    message: string
+    details?: string
+  } | null>(null)
+  let commitStreamHandle: StreamHandle | undefined
+  let commitStreamController: AbortController | undefined
+
+  function stopCommitMessageStream(): void {
+    commitStreamController?.abort()
+    commitStreamController = undefined
+    commitStreamHandle?.close("consumer-dispose")
+    commitStreamHandle = undefined
+    setGeneratingMessage(false)
+  }
+
+  onCleanup(() => stopCommitMessageStream())
 
   const selectScope = (next: ReviewScopeMode) => {
     setUserPickedScope(true)
@@ -70,6 +94,10 @@ export function ChangesPanel(props: ChangesPanelProps) {
     void boardStore.selectedSource?.kind
     void boardStore.selectedSource?.id
     void projectDirectory()
+    stopCommitMessageStream()
+    setCommitDrawerOpen(false)
+    setCommitMessage("")
+    setCommitFeedback(null)
     setUserPickedScope(false)
     setScopeMode("session")
   })
@@ -175,6 +203,84 @@ export function ChangesPanel(props: ChangesPanelProps) {
     return info.branch || (info.commit ? info.commit.slice(0, 8) : "")
   })
 
+  const canCommitGitChanges = createMemo(() => {
+    if (scopeMode() !== "git" || !projectDirectory()) return false
+    return groups().some((group) => group.changes.length > 0)
+  })
+
+  function handleGenerateCommitMessage(): void {
+    if (generatingMessage()) {
+      stopCommitMessageStream()
+      return
+    }
+    const dir = projectDirectory()
+    if (!dir) return
+    stopCommitMessageStream()
+    const controller = new AbortController()
+    commitStreamController = controller
+    setGeneratingMessage(true)
+    setCommitFeedback(null)
+    setCommitMessage("")
+    let accumulated = ""
+    commitStreamHandle = streamVcsCommitMessage({
+      taskID: activeTaskID() || undefined,
+      sessionID: activeSessionID() || undefined,
+      signal: controller.signal,
+      onDelta: (delta) => {
+        if (commitStreamController !== controller) return
+        accumulated += delta
+        setCommitMessage(accumulated)
+      },
+      onDone: (message) => {
+        if (commitStreamController !== controller) return
+        setCommitMessage(message || accumulated)
+        stopCommitMessageStream()
+      },
+      onError: (error) => {
+        if (commitStreamController !== controller) return
+        setCommitFeedback({
+          tone: "error",
+          message: t("diff.commit.generate_failed"),
+          details: formatErrorDetails(error),
+        })
+        stopCommitMessageStream()
+      },
+    })
+  }
+
+  async function handleCommit(andPush: boolean): Promise<void> {
+    const dir = projectDirectory()
+    const message = commitMessage().trim()
+    if (!dir || !message || committing()) return
+    stopCommitMessageStream()
+    setCommitting(true)
+    setCommitFeedback(null)
+    const info = boardStore.vcsDirectory === dir ? (boardStore.vcs as { branch?: string } | null) : null
+    const expectedBranch = info?.branch ?? null
+    try {
+      const result = await commitVcsChanges(message, dir, expectedBranch)
+      if (andPush) {
+        await pushVcsBranch(dir, expectedBranch)
+      }
+      setCommitMessage("")
+      setCommitFeedback({
+        tone: "success",
+        message: t(andPush ? "diff.commit.pushed" : "diff.commit.committed", {
+          hash: result.commit.slice(0, 8),
+        }),
+      })
+      setVcsRefreshToken((value) => value + 1)
+    } catch (error) {
+      setCommitFeedback({
+        tone: "error",
+        message: t(andPush ? "diff.commit.push_failed" : "diff.commit.failed"),
+        details: formatErrorDetails(error),
+      })
+    } finally {
+      setCommitting(false)
+    }
+  }
+
   // When opening Review on a conversation with no edits yet in a dirty Git repo,
   // automatically present live Git working-tree changes unless the user explicitly chose a scope.
   createEffect(() => {
@@ -212,6 +318,24 @@ export function ChangesPanel(props: ChangesPanelProps) {
               </span>
             )}
           </Show>
+          <Show when={canCommitGitChanges() || commitDrawerOpen()}>
+            <Button
+              type="button"
+              variant={commitDrawerOpen() ? "solid" : "outline"}
+              size="sm"
+              tone={commitDrawerOpen() ? "accent" : "neutral"}
+              data-ui="changes-commit-toggle"
+              aria-expanded={commitDrawerOpen()}
+              title={t("diff.commit.toggle_hint")}
+              onClick={() => {
+                setCommitFeedback(null)
+                setCommitDrawerOpen((open) => !open)
+              }}
+            >
+              <Icon name="check" size="compact" />
+              <span>{t("diff.commit.button")}</span>
+            </Button>
+          </Show>
           <Show when={scopeMode() !== "session" && projectDirectory()}>
             <Button
               type="button"
@@ -229,6 +353,74 @@ export function ChangesPanel(props: ChangesPanelProps) {
           </Show>
         </div>
       </div>
+      <Show when={scopeMode() === "git" && commitDrawerOpen()}>
+        <div class="changes-commit-drawer" data-ui="changes-commit-drawer">
+          <div class="changes-commit-drawer__header">
+            <span class="changes-commit-drawer__title">{t("diff.commit.drawer_title")}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone={generatingMessage() ? "danger" : "accent"}
+              data-ui="changes-commit-generate"
+              disabled={committing()}
+              onClick={handleGenerateCommitMessage}
+            >
+              <Icon name={generatingMessage() ? "stop" : "mission"} size="compact" />
+              <span>{t(generatingMessage() ? "common.stop" : "diff.commit.generate")}</span>
+            </Button>
+          </div>
+          <textarea
+            class="changes-commit-drawer__input"
+            data-ui="changes-commit-input"
+            rows={3}
+            value={commitMessage()}
+            placeholder={t("diff.commit.placeholder")}
+            aria-label={t("diff.commit.placeholder")}
+            disabled={committing()}
+            onInput={(event) => setCommitMessage(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault()
+                void handleCommit(false)
+              }
+            }}
+          />
+          <div class="changes-commit-drawer__actions">
+            <Button
+              type="button"
+              variant="solid"
+              size="sm"
+              tone="accent"
+              data-ui="changes-commit-submit"
+              disabled={!commitMessage().trim() || committing() || generatingMessage()}
+              aria-busy={committing() || undefined}
+              onClick={() => void handleCommit(false)}
+            >
+              <span>{t("diff.commit.button")}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tone="neutral"
+              data-ui="changes-commit-push"
+              disabled={!commitMessage().trim() || committing() || generatingMessage()}
+              onClick={() => void handleCommit(true)}
+            >
+              <Icon name="arrow-up-right" size="compact" />
+              <span>{t("diff.commit.commit_and_push")}</span>
+            </Button>
+          </div>
+          <Show when={commitFeedback()}>
+            {(feedback) => (
+              <Feedback tone={feedback().tone} details={feedback().details}>
+                {feedback().message}
+              </Feedback>
+            )}
+          </Show>
+        </div>
+      </Show>
       <Show when={panelActive() && scopeMode() === "session" && hasOlderConversationHistory()}>
         <p class="empty-hint">{t("files.loaded_changes_hint")}</p>
       </Show>

@@ -7,7 +7,7 @@ import { ProviderTransform } from "../src/provider/transform"
 import { Message } from "../src/session/message"
 import { RequestBudget } from "../src/session/request-budget"
 import { MODEL_IMAGE_INPUT_PIXEL_BUDGET, prepareModelImageInput, prepareModelToolImage } from "../src/session/model-image-input"
-import { PROJECTION_INPUT_LIMIT } from "../src/session/model-image-projection"
+import { createImageProjection, PROJECTION_INPUT_LIMIT } from "../src/session/model-image-projection"
 import { MAX_TEXT_DECODE_BYTES } from "../src/session/text-mime"
 import { Instance } from "../src/project/instance"
 import { AttachmentStore } from "../src/storage/attachment-store"
@@ -19,6 +19,7 @@ import sharp from "sharp"
 import { Identifier } from "../src/id/id"
 import { acquireProcessLock } from "../src/util/process-lock"
 import { withTimeout } from "../src/util/await-with-timeout"
+import { MAX_PREPARED_IMAGES } from "../src/util/prepared-image-cache"
 
 const openAIModel = {
   id: "gpt-5",
@@ -546,6 +547,59 @@ describe("tool-result attachment provider projection", () => {
       }
     } })
   }, 30_000)
+
+  test("a queued original keeps its preparation priority through admission and verification", async () => {
+    await using project = await memoryProject("queued-image")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const bytes = await sharp({ create: { width: 14, height: 12, channels: 3, background: "#387799" } }).png().toBuffer()
+      const file = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "swatch.png")
+      const projection = createImageProjection()
+      projection.observe(file)
+      const queued = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const pending = projection.readOriginal(file, {
+        tryAcquire: () => false,
+        acquire: () => {
+          queued.resolve()
+          return release.promise
+        },
+      })
+      try {
+        await withTimeout(queued.promise, 5_000, "image read admission")
+        expect(projection.needsImage(file.url)).toBe(true)
+      } finally {
+        release.resolve()
+      }
+      expect((await pending).bytes).toEqual(bytes)
+    } })
+  })
+
+  test("a long replay reuses the resident image window after reading its cold prefix", async () => {
+    await using project = await memoryProject("image-scan")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const projectID = Instance.project.id
+      const prefix = 6
+      const entries: Parameters<typeof imageHistory>[0] = []
+      for (let i = 0; i < MAX_PREPARED_IMAGES.tool + prefix; i++) {
+        const filename = `card-${i}.png`
+        const bytes = await sharp({ create: { width: 12, height: 12, channels: 3, background: { r: i, g: 49, b: 115 } } }).png().toBuffer()
+        const ref = await AttachmentStore.write(projectID, bytes, "image/png", filename)
+        entries.push({ filename, ref })
+      }
+      const prepared = async (entry: (typeof entries)[number]) => {
+        const { url, mime } = entry.ref
+        const { bytes } = await AttachmentStore.readVerifiedReference({ projectID, url, mime })
+        const [image] = await prepareModelToolImage({ verifiedURL: url, bytes, mime, source: entry.filename })
+        return image!.bytes
+      }
+      const window = entries.slice(prefix)
+      const resident = await Promise.all(window.map(prepared))
+      const projection = await Message.toModelProjection(imageHistory(entries), openAIModel)
+      expect(projection.toolResults.size).toBe(entries.length)
+      const replayed = await Promise.all(window.map(prepared))
+      expect(replayed.filter((bytes, i) => bytes === resident[i])).toHaveLength(window.length)
+    } })
+  }, 90_000)
 
   test("script crops bind original coordinates and measured color to each alias in live and replayed output", async () => {
     await using project = await memoryProject("script-crop-mapping")

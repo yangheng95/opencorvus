@@ -335,6 +335,23 @@ test.each([["tool", 64], ["preview", 16]] as const)("%s keeps a full window of s
   expect(await cache("1", async () => fresh)).toBe(fresh)
 })
 
+test("a replay admits new results against both budgets while keeping its upcoming entries", async () => {
+  const load = createPreparedImageCache<{ name: string; mb: number }>("preview", item => item.mb * 1024 * 1024)
+  const upcoming = { name: "later", mb: 30 }
+  const old = { name: "idle", mb: 2 }
+  const fresh = { name: "new", mb: 1 }
+  const keep = (value: typeof old) => value.name === "later"
+  await load("later", async () => upcoming)
+  await load("idle", async () => old)
+  const large = { name: "transient", mb: 4 }
+  expect(await load("transient", async () => large, undefined, keep)).toBe(large)
+  expect(await load("idle", async () => fresh)).toBe(old)
+  expect(await load("new", async () => fresh, undefined, keep)).toBe(fresh)
+  expect(await load("later", async () => fresh)).toBe(upcoming)
+  expect(await load("idle", async () => fresh)).toBe(fresh)
+  expect(await load("transient", async () => fresh)).toBe(fresh)
+})
+
 test("prepared images share active work, evict by byte cost and retry a failed preparation", async () => {
   const cache = createPreparedImageCache<{ bytes: number }>("tool", (image) => image.bytes)
   const pending = Promise.withResolvers<{ bytes: number }>()

@@ -8,7 +8,7 @@ import type { ProviderModel } from "./model-schema"
 import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { iife } from "@/util/iife"
 import { Flag } from "@/flag/flag"
-import { type AdmitInput, createImageProjection, projectInputs, verifiedOriginal } from "@/session/model-image-projection"
+import { type AdmitInput, createImageProjection, projectInputs } from "@/session/model-image-projection"
 import { ModelImagePreparationError, prepareModelImageInput } from "@/session/model-image-input"
 import { assertValidDataUrlBase64, decodeDataUrlBase64Bytes, decodeRawBase64Payload } from "@/session/text-mime"
 import { normalizeVendorMessages } from "./vendor-messages"
@@ -468,6 +468,7 @@ export namespace ProviderTransform {
       signal.throwIfAborted()
       const prepared = await prepareModelImageInput({
         mime: mediaType, bytes, source: source ?? verifiedURL ?? "inline file data URL", verifiedURL,
+        needsImage: projection.needsImage,
       }, signal)
       signal.throwIfAborted()
       const payload = projection.encode(prepared.bytes)
@@ -492,7 +493,7 @@ export namespace ProviderTransform {
         const file = { url: value, mime }
         projection.observe(file)
         return async admit => {
-          const { reference, bytes } = await verifiedOriginal(file, projection.forAttachment(file), signal, admit)
+          const { reference, bytes } = await projection.readOriginal(file, admit)
           return materialize(field, bytes, reference.url)
         }
       }

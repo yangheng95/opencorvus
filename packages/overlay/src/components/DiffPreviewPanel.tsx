@@ -16,7 +16,11 @@ import {
 } from "../services/diff"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { fileEditorReserved, openFileReference } from "../services/file-workbench"
-import { formatDiffContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import {
+  formatDiffContextForChat,
+  formatDiffLineCommentForChat,
+  sendContextToChat,
+} from "../services/right-dock-chat-bridge"
 import { boardStore } from "../store/board"
 import { Panel } from "./ui/Panel"
 import { Button } from "./ui/Button"
@@ -101,7 +105,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
     ),
   )
 
-  const openCurrentFile = async () => {
+  const openCurrentFile = async (line?: number) => {
     const path = props.currentFilePath
     const directory = props.directory.trim()
     if (!path || !directory || opening() || fileEditorReserved()) return
@@ -117,7 +121,11 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
     setOpening(true)
     setOpenFailure(null)
     try {
-      await openFileReference(path, { directory, authority })
+      await openFileReference(
+        path,
+        { directory, authority },
+        line ? { startLine: line, endLine: line } : undefined,
+      )
     } catch (error) {
       if (current()) setOpenFailure({ error })
     } finally {
@@ -281,7 +289,26 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                         (group) => group.id === props.target?.groupID && group.observationKind === "tool_interval",
                       )
                     }
-                    fallback={<DiffView item={current} />}
+                    fallback={
+                      <DiffView
+                        item={current}
+                        onOpenLine={
+                          props.currentFilePath && props.directory.trim()
+                            ? (line) => void openCurrentFile(line)
+                            : undefined
+                        }
+                        onCommentLine={(payload) => {
+                          const text = formatDiffLineCommentForChat({
+                            path: current.openPath || current.file,
+                            line: payload.line,
+                            side: payload.side,
+                            lineText: payload.lineText,
+                            comment: payload.comment,
+                          })
+                          if (text) sendContextToChat(text)
+                        }}
+                      />
+                    }
                   >
                     <RecordedToolComparisons item={current} />
                   </Show>

@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import {
   appendToDraftText,
+  formatBrowserUrlForChat,
   formatDiffContextForChat,
+  formatDiffLineCommentForChat,
   formatFileContextForChat,
   formatTerminalContextForChat,
+  formatWorkspaceSearchResultsForChat,
   registerRightDockChatComposerBridge,
   sendContextToChat,
 } from "../src/services/right-dock-chat-bridge"
@@ -77,5 +80,35 @@ describe("right dock chat bridge", () => {
     } finally {
       unregister()
     }
+  })
+
+  test("formats inline diff line comments, workspace search summaries, and browser URLs for chat", () => {
+    const comment = formatDiffLineCommentForChat({
+      path: "src\\store\\right-dock.ts",
+      line: 42,
+      side: "after",
+      lineText: "const ratio = clampSplitRatio(next)",
+      comment: "Should we also clamp NaN here?",
+    })
+    expect(comment).toContain("Review comment on `src/store/right-dock.ts:L42` (after):")
+    expect(comment).toContain("const ratio = clampSplitRatio(next)")
+    expect(comment).toContain("Should we also clamp NaN here?")
+
+    const searchSummary = formatWorkspaceSearchResultsForChat({
+      query: "rightDockSplitTabID",
+      totalMatches: 2,
+      fileCount: 2,
+      matches: [
+        { path: "src/store/right-dock.ts", lineNumber: 65, lineText: "const [rightDockSplitTabID] = createSignal()" },
+        { path: "src/main.tsx", lineNumber: 4010, lineText: "splitTabID={rightDockSplitTabID}" },
+      ],
+    })
+    expect(searchSummary).toContain("Workspace search for `rightDockSplitTabID` (2 matches across 2 files):")
+    expect(searchSummary).toContain("- `src/store/right-dock.ts:65` —")
+
+    expect(formatBrowserUrlForChat({ url: "http://localhost:5173/ui", title: "OpenCorvus" })).toBe(
+      "[OpenCorvus](http://localhost:5173/ui)",
+    )
+    expect(formatBrowserUrlForChat({ url: "http://localhost:5173/ui" })).toBe("http://localhost:5173/ui")
   })
 })

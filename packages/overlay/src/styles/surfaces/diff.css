@@ -167,6 +167,7 @@
 }
 
 .diff-gutter {
+  position: relative;
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -174,10 +175,101 @@
   user-select: none;
 }
 
+.diff-gutter__comment-btn {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  padding: 0;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.diff-row:is(:hover, :focus-within) .diff-gutter__comment-btn,
+.diff-split-cell:is(:hover, :focus-within) .diff-gutter__comment-btn,
+.diff-gutter__comment-btn:focus-visible {
+  opacity: 1;
+}
+
 .diff-num {
   padding: var(--ui-gap-xs) var(--ui-input-padding-x);
   text-align: right;
   user-select: none;
+}
+
+.diff-num-btn {
+  display: inline-block;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+
+.diff-num-btn:is(:hover, :focus-visible) {
+  color: var(--accent-fg);
+  text-decoration: underline;
+}
+
+.diff-inline-comment {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid var(--border);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+}
+
+.diff-inline-comment__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+}
+
+.diff-inline-comment__label {
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.diff-inline-comment__input {
+  width: 100%;
+  min-height: calc(40px * var(--ui-scale));
+  resize: vertical;
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+}
+
+.diff-inline-comment__input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.diff-inline-comment__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-gap-xs);
 }
 
 .diff-code {

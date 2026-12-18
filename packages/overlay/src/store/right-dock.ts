@@ -45,6 +45,14 @@ export interface RightDockClosedTabRecord {
 }
 
 const MAX_CLOSED_TAB_HISTORY = 20
+const MIN_SPLIT_RATIO = 0.25
+const MAX_SPLIT_RATIO = 0.75
+const DEFAULT_SPLIT_RATIO = 0.5
+
+function clampSplitRatio(ratio: number): number {
+  if (!Number.isFinite(ratio)) return DEFAULT_SPLIT_RATIO
+  return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, Math.round(ratio * 1000) / 1000))
+}
 
 const WORKSPACE_SCOPED_PANELS = new Set<RightDockPanel>(["explorer", "search", "terminal", "file"])
 const CONVERSATION_REACTIVE_PANELS = new Set<RightDockPanel>([
@@ -59,6 +67,8 @@ const [rightDockOpen, setRightDockOpen] = createSignal(false)
 const [rightDockExpanded, setRightDockExpandedSignal] = createSignal(false)
 const [rightDockTabs, setRightDockTabs] = createSignal<RightDockTab[]>([])
 const [rightDockActiveTabID, setRightDockActiveTabID] = createSignal<string | null>(null)
+const [rightDockSplitTabID, setRightDockSplitTabID] = createSignal<string | null>(null)
+const [rightDockSplitRatio, setRightDockSplitRatioSignal] = createSignal<number>(DEFAULT_SPLIT_RATIO)
 const [rightDockAddMenuOpen, setRightDockAddMenuOpen] = createSignal(false)
 const [rightDockOverflowMenuOpen, setRightDockOverflowMenuOpen] = createSignal(false)
 const [rightDockClosedHistory, setRightDockClosedHistory] = createSignal<RightDockClosedTabRecord[]>([])
@@ -68,6 +78,8 @@ export {
   rightDockExpanded,
   rightDockTabs,
   rightDockActiveTabID,
+  rightDockSplitTabID,
+  rightDockSplitRatio,
   rightDockAddMenuOpen,
   rightDockOverflowMenuOpen,
   rightDockClosedHistory,
@@ -79,6 +91,88 @@ export function rightDockActiveTab(tabs = rightDockTabs()): RightDockTab | null 
   const activeID = rightDockActiveTabID()
   if (!activeID) return null
   return tabs.find((tab) => tab.id === activeID) ?? null
+}
+
+export function rightDockSplitTab(tabs = rightDockTabs()): RightDockTab | null {
+  const splitID = rightDockSplitTabID()
+  if (!splitID || splitID === rightDockActiveTabID()) return null
+  return tabs.find((tab) => tab.id === splitID) ?? null
+}
+
+export function isRightDockTabVisible(tabID: string): boolean {
+  if (!rightDockOpen()) return false
+  return rightDockActiveTabID() === tabID || rightDockSplitTabID() === tabID
+}
+
+export function rightDockSplitRole(tabID: string): "primary" | "secondary" | undefined {
+  const splitID = rightDockSplitTabID()
+  const activeID = rightDockActiveTabID()
+  if (!splitID || !activeID || splitID === activeID) return undefined
+  if (tabID === activeID) return "primary"
+  if (tabID === splitID) return "secondary"
+  return undefined
+}
+
+export function setRightDockSplitRatio(ratio: number): void {
+  setRightDockSplitRatioSignal(clampSplitRatio(ratio))
+}
+
+export function closeRightDockSplit(): void {
+  setRightDockSplitTabID(null)
+}
+
+export function openRightDockSplitTab(tabID: string): boolean {
+  const tabs = rightDockTabs()
+  if (!tabs.some((tab) => tab.id === tabID)) return false
+  const activeID = rightDockActiveTabID()
+  if (activeID === tabID) {
+    const other = tabs.find((tab) => tab.id !== tabID)
+    if (!other) return false
+    batch(() => {
+      setRightDockOpen(true)
+      setRightDockActiveTabID(other.id)
+      setRightDockSplitTabID(tabID)
+    })
+    return true
+  }
+  batch(() => {
+    setRightDockOpen(true)
+    if (!activeID) {
+      const firstOther = tabs.find((tab) => tab.id !== tabID)
+      if (firstOther) setRightDockActiveTabID(firstOther.id)
+    }
+    setRightDockSplitTabID(tabID)
+  })
+  return true
+}
+
+export function swapRightDockSplitPanes(): boolean {
+  const activeID = rightDockActiveTabID()
+  const splitID = rightDockSplitTabID()
+  if (!activeID || !splitID || activeID === splitID) return false
+  batch(() => {
+    setRightDockActiveTabID(splitID)
+    setRightDockSplitTabID(activeID)
+  })
+  return true
+}
+
+export function toggleRightDockSplit(): boolean {
+  if (rightDockSplitTabID()) {
+    closeRightDockSplit()
+    return false
+  }
+  const tabs = rightDockTabs()
+  const activeID = rightDockActiveTabID()
+  const candidates = tabs.filter((tab) => tab.id !== activeID)
+  if (candidates.length === 0) return false
+  const preferred =
+    candidates.find((tab) => tab.panel === "terminal") ??
+    candidates.find((tab) => tab.panel === "diff") ??
+    candidates.find((tab) => tab.panel === "browser") ??
+    candidates[candidates.length - 1]
+  if (!preferred) return false
+  return openRightDockSplitTab(preferred.id)
 }
 
 export function isRightDockPanelOpen(panel: RightDockPanel): boolean {
@@ -123,6 +217,8 @@ function normalizeTabPartition(tabs: readonly RightDockTab[]): RightDockTab[] {
 
 export function openRightDockTab(tab: RightDockTab, options?: { reveal?: boolean }): void {
   const reveal = options?.reveal ?? true
+  const prevActive = rightDockActiveTabID()
+  const prevSplit = rightDockSplitTabID()
   batch(() => {
     if (reveal) setRightDockOpen(true)
     setRightDockTabs((current) => {
@@ -130,13 +226,23 @@ export function openRightDockTab(tab: RightDockTab, options?: { reveal?: boolean
       return normalizeTabPartition([...current, tab])
     })
     setRightDockActiveTabID(tab.id)
+    if (prevSplit === tab.id) {
+      setRightDockSplitTabID(prevActive && prevActive !== tab.id ? prevActive : null)
+    }
   })
 }
 
 export function selectRightDockTab(tabID: string): boolean {
   const exists = rightDockTabs().some((tab) => tab.id === tabID)
   if (!exists) return false
-  setRightDockActiveTabID(tabID)
+  const prevActive = rightDockActiveTabID()
+  const prevSplit = rightDockSplitTabID()
+  batch(() => {
+    setRightDockActiveTabID(tabID)
+    if (prevSplit === tabID) {
+      setRightDockSplitTabID(prevActive && prevActive !== tabID ? prevActive : null)
+    }
+  })
   return true
 }
 
@@ -149,7 +255,7 @@ export function selectAdjacentRightDockTab(delta: -1 | 1): string | null {
     currentIndex < 0 ? (delta > 0 ? 0 : tabs.length - 1) : (currentIndex + delta + tabs.length) % tabs.length
   const target = tabs[nextIndex]
   if (!target) return null
-  setRightDockActiveTabID(target.id)
+  selectRightDockTab(target.id)
   return target.id
 }
 
@@ -159,7 +265,7 @@ export function selectRightDockTabByIndex(index: number): string | null {
   if (!target) return null
   batch(() => {
     setRightDockOpen(true)
-    setRightDockActiveTabID(target.id)
+    selectRightDockTab(target.id)
   })
   return target.id
 }
@@ -207,9 +313,16 @@ export function removeRightDockTabs(matches: (tab: RightDockTab) => boolean): Ri
     nextSelectedID = previousTab?.id ?? nextTab?.id ?? null
   }
 
+  const currentSplitID = rightDockSplitTabID()
+  const nextSplitID =
+    currentSplitID && currentSplitID !== nextSelectedID && remaining.some((tab) => tab.id === currentSplitID)
+      ? currentSplitID
+      : null
+
   batch(() => {
     setRightDockTabs(remaining)
     setRightDockActiveTabID(nextSelectedID)
+    setRightDockSplitTabID(nextSplitID)
   })
   return removed
 }
@@ -353,6 +466,8 @@ export function resetRightDockStoreForTest(): void {
     setRightDockExpandedSignal(false)
     setRightDockTabs([])
     setRightDockActiveTabID(null)
+    setRightDockSplitTabID(null)
+    setRightDockSplitRatioSignal(DEFAULT_SPLIT_RATIO)
     setRightDockAddMenuOpen(false)
     setRightDockOverflowMenuOpen(false)
     setRightDockClosedHistory([])

@@ -1,9 +1,16 @@
 import fuzzysort from "fuzzysort"
 
 export interface ParsedQuickOpenQuery {
+  mode: "file" | "line" | "symbol"
   pathQuery: string
+  symbolQuery?: string
   line?: number
   column?: number
+}
+
+export interface QuickOpenHighlightSegment {
+  text: string
+  matched: boolean
 }
 
 export interface QuickOpenCandidate {
@@ -13,6 +20,8 @@ export interface QuickOpenCandidate {
   isOpen: boolean
   isDirty: boolean
   tabID?: string
+  fileNameMatchIndexes?: readonly number[]
+  directoryMatchIndexes?: readonly number[]
 }
 
 function splitPathParts(rawPath: string): { fileName: string; directory: string } {
@@ -31,23 +40,67 @@ function parsePositiveInt(value: string | undefined): number | undefined {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
 }
 
+export function splitHighlightSegments(
+  text: string,
+  indexes?: readonly number[],
+): QuickOpenHighlightSegment[] {
+  if (!text) return []
+  if (!indexes || indexes.length === 0) return [{ text, matched: false }]
+  const hit = new Set<number>()
+  for (const idx of indexes) {
+    if (Number.isInteger(idx) && idx >= 0 && idx < text.length) hit.add(idx)
+  }
+  if (hit.size === 0) return [{ text, matched: false }]
+  const segments: QuickOpenHighlightSegment[] = []
+  let start = 0
+  let currentMatched = hit.has(0)
+  for (let i = 1; i < text.length; i += 1) {
+    const matched = hit.has(i)
+    if (matched !== currentMatched) {
+      segments.push({ text: text.slice(start, i), matched: currentMatched })
+      start = i
+      currentMatched = matched
+    }
+  }
+  segments.push({ text: text.slice(start), matched: currentMatched })
+  return segments
+}
+
 /**
  * Parse Quick Open queries such as:
  * - `RightDock.tsx`
  * - `src/main.tsx:420`
  * - `src/main.tsx:420:12`
  * - `src/main.tsx#L420`
+ * - `:42` (jump to line in active file)
+ * - `@render` (jump to symbol in active file)
  */
 export function parseQuickOpenQuery(raw: string): ParsedQuickOpenQuery {
   const trimmed = raw.trim()
-  if (!trimmed) return { pathQuery: "" }
+  if (!trimmed) return { mode: "file", pathQuery: "" }
+
+  if (trimmed.startsWith("@")) {
+    return { mode: "symbol", pathQuery: "", symbolQuery: trimmed.slice(1).trim() }
+  }
+
+  const activeLineMatch = trimmed.match(/^:(\d+)(?::(\d+))?$/)
+  if (activeLineMatch) {
+    const line = parsePositiveInt(activeLineMatch[1])
+    const column = parsePositiveInt(activeLineMatch[2])
+    return {
+      mode: "line",
+      pathQuery: "",
+      ...(line ? { line } : {}),
+      ...(column ? { column } : {}),
+    }
+  }
 
   const hashMatch = trimmed.match(/^(.*?)#L(\d+)(?:C(\d+))?$/i)
   if (hashMatch) {
     const pathQuery = hashMatch[1]!.trim()
     const line = parsePositiveInt(hashMatch[2])
     const column = parsePositiveInt(hashMatch[3])
-    return { pathQuery, ...(line ? { line } : {}), ...(column ? { column } : {}) }
+    return { mode: "file", pathQuery, ...(line ? { line } : {}), ...(column ? { column } : {}) }
   }
 
   const colonMatch = trimmed.match(/^(.*?):(\d+)(?::(\d+))?$/)
@@ -55,21 +108,34 @@ export function parseQuickOpenQuery(raw: string): ParsedQuickOpenQuery {
     const pathQuery = colonMatch[1]!.trim()
     const line = parsePositiveInt(colonMatch[2])
     const column = parsePositiveInt(colonMatch[3])
-    return { pathQuery, ...(line ? { line } : {}), ...(column ? { column } : {}) }
+    return { mode: "file", pathQuery, ...(line ? { line } : {}), ...(column ? { column } : {}) }
   }
 
-  return { pathQuery: trimmed }
+  return { mode: "file", pathQuery: trimmed }
 }
 
 export function rankQuickOpenCandidates(input: {
   query: string
   openTabs: readonly { tabID: string; path: string; dirty: boolean }[]
   workspacePaths: readonly string[]
+  recentTabIDs?: readonly string[]
   limit?: number
 }): QuickOpenCandidate[] {
   const limit = input.limit ?? 50
+  const mruRank = new Map<string, number>()
+  if (input.recentTabIDs) {
+    input.recentTabIDs.forEach((id, index) => {
+      if (!mruRank.has(id)) mruRank.set(id, index)
+    })
+  }
+  const orderedOpenTabs = [...input.openTabs].sort((left, right) => {
+    const leftRank = mruRank.get(left.tabID) ?? Number.MAX_SAFE_INTEGER
+    const rightRank = mruRank.get(right.tabID) ?? Number.MAX_SAFE_INTEGER
+    return leftRank - rightRank
+  })
+
   const openByNormalized = new Map<string, { tabID: string; path: string; dirty: boolean }>()
-  for (const tab of input.openTabs) {
+  for (const tab of orderedOpenTabs) {
     const normalized = tab.path.replace(/\\/g, "/")
     if (!openByNormalized.has(normalized)) openByNormalized.set(normalized, tab)
   }
@@ -93,7 +159,7 @@ export function rankQuickOpenCandidates(input: {
     })
   }
 
-  for (const tab of input.openTabs) addCandidate(tab.path)
+  for (const tab of orderedOpenTabs) addCandidate(tab.path)
   for (const item of input.workspacePaths) {
     if (!item.endsWith("/")) addCandidate(item)
   }
@@ -110,10 +176,31 @@ export function rankQuickOpenCandidates(input: {
   })
 
   return results
-    .map((entry) => ({
-      item: entry.obj,
-      score: entry.score + (entry.obj.isOpen ? 0.05 : 0),
-    }))
+    .map((entry) => {
+      const fileNameResult = entry[0]
+      const pathResult = entry[1]
+      const fileNameIndexes = fileNameResult?.indexes ? Array.from(fileNameResult.indexes) : undefined
+      let directoryIndexes: number[] | undefined
+      if (pathResult?.indexes && entry.obj.directory) {
+        const dirLen = entry.obj.directory.length
+        const mapped = Array.from(pathResult.indexes).filter((idx) => idx < dirLen)
+        if (mapped.length > 0) directoryIndexes = mapped
+      }
+      const mruBoost =
+        entry.obj.tabID && mruRank.has(entry.obj.tabID)
+          ? Math.max(0.01, 0.08 - mruRank.get(entry.obj.tabID)! * 0.005)
+          : entry.obj.isOpen
+            ? 0.04
+            : 0
+      return {
+        item: {
+          ...entry.obj,
+          ...(fileNameIndexes && fileNameIndexes.length > 0 ? { fileNameMatchIndexes: fileNameIndexes } : {}),
+          ...(directoryIndexes && directoryIndexes.length > 0 ? { directoryMatchIndexes: directoryIndexes } : {}),
+        },
+        score: entry.score + mruBoost,
+      }
+    })
     .sort((left, right) => right.score - left.score)
     .map((entry) => entry.item)
 }

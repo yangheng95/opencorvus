@@ -1,13 +1,26 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
 import { ApiAuthorityChangedError, apiJson, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { formatErrorDetails } from "../services/diagnostics"
-import { isFileTabDirty, openFileEditor, openFileTabs } from "../services/file-workbench"
+import {
+  activeFileTab,
+  fileTabDraftText,
+  isFileTabDirty,
+  openFileEditor,
+  openFileTabs,
+  recentFileTabIDs,
+} from "../services/file-workbench"
 import { activeDirectory } from "../services/workspace"
 import { useDisclosure } from "../solid/disclosure"
 import { useHotkey } from "../solid/hotkey"
+import { extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
 import { fileIconName } from "../utils/file-icon"
 import { t } from "../utils/i18n"
-import { parseQuickOpenQuery, rankQuickOpenCandidates, type QuickOpenCandidate } from "../utils/quick-open-query"
+import {
+  parseQuickOpenQuery,
+  rankQuickOpenCandidates,
+  splitHighlightSegments,
+  type QuickOpenCandidate,
+} from "../utils/quick-open-query"
 import { Dialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
@@ -49,18 +62,49 @@ export function QuickOpenDialog() {
       }))
   })
 
-  const candidates = createMemo<QuickOpenCandidate[]>(() =>
-    rankQuickOpenCandidates({
+  const activeTextFile = createMemo(() => {
+    const current = activeFileTab()
+    if (!current || current.target.attachment) return null
+    return {
+      tabID: current.id,
+      path: current.target.path,
+      directory: current.target.directory,
+      fileName: current.target.path.replace(/\\/g, "/").split("/").at(-1) || current.target.path,
+    }
+  })
+
+  const symbolCandidates = createMemo<DocumentSymbol[]>(() => {
+    const parsed = parsedQuery()
+    if (parsed.mode !== "symbol") return []
+    const current = activeTextFile()
+    if (!current) return []
+    const draft = fileTabDraftText(current.tabID)
+    if (!draft) return []
+    const all = extractDocumentSymbols(draft, current.path)
+    return filterDocumentSymbols(all, parsed.symbolQuery ?? "")
+  })
+
+  const candidates = createMemo<QuickOpenCandidate[]>(() => {
+    if (parsedQuery().mode !== "file") return []
+    return rankQuickOpenCandidates({
       query: parsedQuery().pathQuery,
       openTabs: openTabsForProject(),
       workspacePaths: workspacePaths(),
+      recentTabIDs: recentFileTabIDs(),
       limit: QUICK_OPEN_FILE_LIMIT,
-    }),
-  )
+    })
+  })
+
+  const visibleItemCount = createMemo(() => {
+    const mode = parsedQuery().mode
+    if (mode === "symbol") return symbolCandidates().length
+    if (mode === "line") return activeTextFile() && parsedQuery().line ? 1 : 0
+    return candidates().length
+  })
 
   createEffect(() => {
-    const list = candidates()
-    setSelectedIndex((current) => (list.length === 0 ? 0 : Math.max(0, Math.min(current, list.length - 1))))
+    const count = visibleItemCount()
+    setSelectedIndex((current) => (count === 0 ? 0 : Math.max(0, Math.min(current, count - 1))))
   })
 
   function cancelPending() {
@@ -117,8 +161,8 @@ export function QuickOpenDialog() {
 
   createEffect(
     on(
-      () => [disclosure.open(), directory(), parsedQuery().pathQuery, captureApiAuthority().revision] as const,
-      ([open, dir, term]) => {
+      () => [disclosure.open(), directory(), parsedQuery().mode, parsedQuery().pathQuery, captureApiAuthority().revision] as const,
+      ([open, dir, mode, term]) => {
         cancelPending()
         if (!open) {
           setRawQuery("")
@@ -127,8 +171,8 @@ export function QuickOpenDialog() {
           setSelectedIndex(0)
           return
         }
-        if (!dir) {
-          setWorkspacePaths([])
+        if (!dir || mode !== "file") {
+          if (!dir) setWorkspacePaths([])
           return
         }
         if (!term) {
@@ -165,6 +209,31 @@ export function QuickOpenDialog() {
       { directory: dir },
       line ? { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) } : undefined,
     )
+  }
+
+  function jumpInActiveFile(line: number, column?: number) {
+    const current = activeTextFile()
+    if (!current) return
+    close()
+    void openFileEditor(
+      current.path,
+      { directory: current.directory },
+      { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) },
+    )
+  }
+
+  function selectActiveIndex() {
+    const parsed = parsedQuery()
+    if (parsed.mode === "line" && parsed.line) {
+      jumpInActiveFile(parsed.line, parsed.column)
+      return
+    }
+    if (parsed.mode === "symbol") {
+      const sym = symbolCandidates()[selectedIndex()]
+      if (sym) jumpInActiveFile(sym.line)
+      return
+    }
+    selectCandidate(candidates()[selectedIndex()])
   }
 
   function scrollActiveIntoView(index: number) {
@@ -236,7 +305,7 @@ export function QuickOpenDialog() {
             setSelectedIndex(0)
           }}
           onKeyDown={(event) => {
-            const list = candidates()
+            const count = visibleItemCount()
             if (event.key === "Escape") {
               event.preventDefault()
               event.stopPropagation()
@@ -245,23 +314,23 @@ export function QuickOpenDialog() {
             }
             if (event.key === "ArrowDown") {
               event.preventDefault()
-              if (list.length === 0) return
-              const next = (selectedIndex() + 1) % list.length
+              if (count === 0) return
+              const next = (selectedIndex() + 1) % count
               setSelectedIndex(next)
               scrollActiveIntoView(next)
               return
             }
             if (event.key === "ArrowUp") {
               event.preventDefault()
-              if (list.length === 0) return
-              const next = (selectedIndex() - 1 + list.length) % list.length
+              if (count === 0) return
+              const next = (selectedIndex() - 1 + count) % count
               setSelectedIndex(next)
               scrollActiveIntoView(next)
               return
             }
             if (event.key === "Enter") {
               event.preventDefault()
-              selectCandidate(list[selectedIndex()])
+              selectActiveIndex()
             }
           }}
         />
@@ -288,43 +357,149 @@ export function QuickOpenDialog() {
           aria-label={t("quick_open.title")}
         >
           <Show
-            when={candidates().length > 0}
+            when={parsedQuery().mode === "line"}
             fallback={
-              <div class="quick-open-empty" role="status">
-                {loading() ? t("common.loading") : t("quick_open.empty")}
-              </div>
+              <Show
+                when={parsedQuery().mode === "symbol"}
+                fallback={
+                  <Show
+                    when={candidates().length > 0}
+                    fallback={
+                      <div class="quick-open-empty" role="status">
+                        {loading() ? t("common.loading") : t("quick_open.empty")}
+                      </div>
+                    }
+                  >
+                    <For each={candidates()}>
+                      {(item, index) => {
+                        const isSelected = () => index() === selectedIndex()
+                        const nameSegments = createMemo(() =>
+                          splitHighlightSegments(item.fileName, item.fileNameMatchIndexes),
+                        )
+                        const dirSegments = createMemo(() =>
+                          splitHighlightSegments(item.directory, item.directoryMatchIndexes),
+                        )
+                        return (
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected()}
+                            class="quick-open-item"
+                            data-ui="quick-open-item"
+                            data-quick-open-index={index()}
+                            data-selected={isSelected() ? "true" : undefined}
+                            title={item.path}
+                            onMouseEnter={() => setSelectedIndex(index())}
+                            onClick={() => selectCandidate(item)}
+                          >
+                            <Icon name={fileIconName(item.path)} size="compact" />
+                            <span class="quick-open-item__name">
+                              <For each={nameSegments()}>
+                                {(seg) =>
+                                  seg.matched ? (
+                                    <mark class="quick-open-match">{seg.text}</mark>
+                                  ) : (
+                                    seg.text
+                                  )
+                                }
+                              </For>
+                            </span>
+                            <Show when={item.directory}>
+                              <span class="quick-open-item__dir">
+                                <For each={dirSegments()}>
+                                  {(seg) =>
+                                    seg.matched ? (
+                                      <mark class="quick-open-match">{seg.text}</mark>
+                                    ) : (
+                                      seg.text
+                                    )
+                                  }
+                                </For>
+                              </span>
+                            </Show>
+                            <Show when={item.isOpen}>
+                              <span class="quick-open-item__badge" data-dirty={item.isDirty ? "true" : undefined}>
+                                {t(item.isDirty ? "quick_open.unsaved" : "quick_open.open_tab")}
+                              </span>
+                            </Show>
+                          </button>
+                        )
+                      }}
+                    </For>
+                  </Show>
+                }
+              >
+                <Show
+                  when={activeTextFile()}
+                  fallback={
+                    <div class="quick-open-empty" role="status">
+                      {t("quick_open.no_active_file")}
+                    </div>
+                  }
+                >
+                  <Show
+                    when={symbolCandidates().length > 0}
+                    fallback={
+                      <div class="quick-open-empty" role="status">
+                        {t("quick_open.no_symbols")}
+                      </div>
+                    }
+                  >
+                    <For each={symbolCandidates()}>
+                      {(sym, index) => {
+                        const isSelected = () => index() === selectedIndex()
+                        return (
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected()}
+                            class="quick-open-item"
+                            data-ui="quick-open-symbol-item"
+                            data-quick-open-index={index()}
+                            data-selected={isSelected() ? "true" : undefined}
+                            onMouseEnter={() => setSelectedIndex(index())}
+                            onClick={() => jumpInActiveFile(sym.line)}
+                          >
+                            <span class="quick-open-symbol__kind">{sym.detail || sym.kind}</span>
+                            <span class="quick-open-item__name">{sym.name}</span>
+                            <span class="quick-open-item__badge">L{sym.line}</span>
+                          </button>
+                        )
+                      }}
+                    </For>
+                  </Show>
+                </Show>
+              </Show>
             }
           >
-            <For each={candidates()}>
-              {(item, index) => {
-                const isSelected = () => index() === selectedIndex()
-                return (
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected()}
-                    class="quick-open-item"
-                    data-ui="quick-open-item"
-                    data-quick-open-index={index()}
-                    data-selected={isSelected() ? "true" : undefined}
-                    title={item.path}
-                    onMouseEnter={() => setSelectedIndex(index())}
-                    onClick={() => selectCandidate(item)}
-                  >
-                    <Icon name={fileIconName(item.path)} size="compact" />
-                    <span class="quick-open-item__name">{item.fileName}</span>
-                    <Show when={item.directory}>
-                      <span class="quick-open-item__dir">{item.directory}</span>
-                    </Show>
-                    <Show when={item.isOpen}>
-                      <span class="quick-open-item__badge" data-dirty={item.isDirty ? "true" : undefined}>
-                        {t(item.isDirty ? "quick_open.unsaved" : "quick_open.open_tab")}
-                      </span>
-                    </Show>
-                  </button>
-                )
-              }}
-            </For>
+            <Show
+              when={activeTextFile() && parsedQuery().line}
+              fallback={
+                <div class="quick-open-empty" role="status">
+                  {t("quick_open.no_active_file")}
+                </div>
+              }
+            >
+              <button
+                type="button"
+                role="option"
+                aria-selected="true"
+                class="quick-open-item"
+                data-ui="quick-open-line-item"
+                data-quick-open-index={0}
+                data-selected="true"
+                onClick={() => jumpInActiveFile(parsedQuery().line!, parsedQuery().column)}
+              >
+                <Icon name="locate-current" size="compact" />
+                <span class="quick-open-item__name">
+                  {t("quick_open.jump_active_file", {
+                    file: activeTextFile()!.fileName,
+                    line: parsedQuery().line!,
+                  })}
+                </span>
+                <span class="quick-open-item__dir">{activeTextFile()!.path}</span>
+              </button>
+            </Show>
           </Show>
         </div>
         <footer class="quick-open-footer">

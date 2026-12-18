@@ -34,6 +34,7 @@ const filePaneLineScope = "file-pane-line-navigation"
 export interface CodeEditorNavigation {
   find: () => void
   goToLine: () => void
+  revealLine: (line: number, column?: number) => void
   handleGoToLineShortcut: (event: KeyboardEvent) => boolean
 }
 
@@ -282,6 +283,21 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
       },
       goToLine: () => {
         if (view === editor) gotoLine(editor)
+      },
+      revealLine: (lineNumber: number, columnNumber?: number) => {
+        if (view !== editor) return
+        const clampedLine = Math.max(1, Math.min(editor.state.doc.lines, Math.trunc(lineNumber)))
+        const lineInfo = editor.state.doc.line(clampedLine)
+        const offset = columnNumber && columnNumber > 1 ? Math.min(columnNumber - 1, lineInfo.length) : 0
+        const pos = lineInfo.from + offset
+        editor.dispatch({
+          selection: EditorSelection.cursor(pos),
+          effects: [
+            EditorView.scrollIntoView(pos, { y: "center" }),
+            revealLinesEffect({ fromLine: clampedLine, toLine: clampedLine }),
+          ],
+        })
+        editor.focus()
       },
       handleGoToLineShortcut: (event) => view === editor && runScopeHandlers(editor, event, filePaneLineScope),
     })

@@ -2,8 +2,8 @@ import { FitAddon } from "@xterm/addon-fit"
 import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search"
 import { Terminal, type IDisposable, type ILink } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type Accessor } from "solid-js"
-import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Accessor } from "solid-js"
+import { ApiAuthorityChangedError, apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { copyText } from "../services/clipboard"
 import { formatErrorDetails } from "../services/diagnostics"
 import { openFileEditor } from "../services/file-workbench"
@@ -30,13 +30,85 @@ import type { StreamHandle } from "../services/host-transport"
 import { observeAppliedTheme } from "../services/theme"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { localeTag, t } from "../utils/i18n"
-import { findTerminalLinksInLine, resolveTerminalFileLink } from "../utils/terminal-links"
+import {
+  collectWrappedTerminalLine,
+  findTerminalLinksInLine,
+  mapLogicalSpanToBufferRange,
+  resolveTerminalFileLink,
+} from "../utils/terminal-links"
 import { Button } from "./ui/Button"
+import { DropdownMenu } from "./ui/DropdownMenu"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { SearchField } from "./ui/SearchField"
 import { SelectControl } from "./ui/SelectControl"
 import { TextField } from "./ui/TextField"
+
+const TERMINAL_FONT_SIZE_STORAGE_KEY = "opencorvus.terminal.fontSize"
+const DEFAULT_TERMINAL_FONT_SIZE = 12.5
+const MIN_TERMINAL_FONT_SIZE = 10
+const MAX_TERMINAL_FONT_SIZE = 20
+
+function clampTerminalFontSize(size: number): number {
+  if (!Number.isFinite(size)) return DEFAULT_TERMINAL_FONT_SIZE
+  return Math.min(MAX_TERMINAL_FONT_SIZE, Math.max(MIN_TERMINAL_FONT_SIZE, Math.round(size * 2) / 2))
+}
+
+function readStoredTerminalFontSize(): number {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(TERMINAL_FONT_SIZE_STORAGE_KEY) : null
+    if (!raw) return DEFAULT_TERMINAL_FONT_SIZE
+    return clampTerminalFontSize(Number(raw))
+  } catch {
+    return DEFAULT_TERMINAL_FONT_SIZE
+  }
+}
+
+const [sharedTerminalFontSize, setSharedTerminalFontSizeSignal] = createSignal<number>(readStoredTerminalFontSize())
+
+function setSharedTerminalFontSize(size: number): void {
+  const clamped = clampTerminalFontSize(size)
+  setSharedTerminalFontSizeSignal(clamped)
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(TERMINAL_FONT_SIZE_STORAGE_KEY, String(clamped))
+    }
+  } catch {
+    // Ignore storage errors in private mode.
+  }
+}
+
+interface ProjectPackageScript {
+  name: string
+  command: string
+}
+
+const PRIORITY_SCRIPT_ORDER = ["dev", "start", "test", "build", "typecheck", "lint", "check", "format"]
+
+function parsePackageScripts(rawJson: string): { runner: "bun" | "pnpm" | "yarn" | "npm"; scripts: ProjectPackageScript[] } {
+  try {
+    const parsed = JSON.parse(rawJson) as { packageManager?: unknown; scripts?: unknown }
+    const pm = typeof parsed.packageManager === "string" ? parsed.packageManager.toLowerCase() : ""
+    const runner = pm.startsWith("bun") ? "bun" : pm.startsWith("pnpm") ? "pnpm" : pm.startsWith("yarn") ? "yarn" : "npm"
+    if (!parsed.scripts || typeof parsed.scripts !== "object" || Array.isArray(parsed.scripts)) {
+      return { runner, scripts: [] }
+    }
+    const list: ProjectPackageScript[] = Object.entries(parsed.scripts as Record<string, unknown>)
+      .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].trim().length > 0)
+      .map(([name, command]) => ({ name, command }))
+    list.sort((left, right) => {
+      const li = PRIORITY_SCRIPT_ORDER.indexOf(left.name)
+      const ri = PRIORITY_SCRIPT_ORDER.indexOf(right.name)
+      if (li >= 0 && ri >= 0) return li - ri
+      if (li >= 0) return -1
+      if (ri >= 0) return 1
+      return left.name.localeCompare(right.name)
+    })
+    return { runner, scripts: list }
+  } catch {
+    return { runner: "npm", scripts: [] }
+  }
+}
 
 export interface TerminalPanelProps {
   tabID: string
@@ -181,6 +253,63 @@ export function TerminalPanel(props: TerminalPanelProps) {
   })
   const [hasSelection, setHasSelection] = createSignal(false)
   const [scrolledUp, setScrolledUp] = createSignal(false)
+  const [packageRunner, setPackageRunner] = createSignal<"bun" | "pnpm" | "yarn" | "npm">("bun")
+  const [packageScripts, setPackageScripts] = createSignal<ProjectPackageScript[]>([])
+
+  function adjustTerminalFontSize(delta: number) {
+    setSharedTerminalFontSize(sharedTerminalFontSize() + delta)
+  }
+
+  function resetTerminalFontSize() {
+    setSharedTerminalFontSize(DEFAULT_TERMINAL_FONT_SIZE)
+  }
+
+  function runProjectScript(scriptName: string) {
+    const cmd = `${packageRunner()} run ${scriptName}\r`
+    if (status() !== "running") {
+      void startSession(selectedProfileID() || undefined).then(() => {
+        if (!disposed && status() === "running") enqueueInput(cmd)
+      })
+      return
+    }
+    enqueueInput(cmd)
+    terminal?.focus()
+  }
+
+  createEffect(() => {
+    const size = sharedTerminalFontSize()
+    if (!terminal) return
+    if (terminal.options.fontSize !== size) {
+      terminal.options.fontSize = size
+      fitScheduler.schedule()
+    }
+  })
+
+  createEffect(
+    on(
+      () => [currentDirectory(), captureApiAuthority().revision] as const,
+      ([dir]) => {
+        setPackageScripts([])
+        if (!dir) return
+        const authority = captureApiAuthority()
+        const controller = new AbortController()
+        onCleanup(() => controller.abort())
+        const query = new URLSearchParams({ path: "package.json", directory: dir, includeDiff: "false" })
+        void apiJson(`file/content?${query.toString()}`, { authority, signal: controller.signal })
+          .then((loaded) => {
+            if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+            const data = loaded as { type?: string; content?: string }
+            if (data.type !== "text" || typeof data.content !== "string") return
+            const parsed = parsePackageScripts(data.content)
+            setPackageRunner(parsed.runner)
+            setPackageScripts(parsed.scripts)
+          })
+          .catch(() => {
+            // Projects without a root package.json simply omit the scripts menu.
+          })
+      },
+    ),
+  )
   const [copiedSelection, setCopiedSelection] = createSignal(false)
 
   const currentDirectory = createMemo(() => props.directory().trim())
@@ -621,7 +750,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
       cursorBlink: true,
       convertEol: false,
       scrollback: 10_000,
-      fontSize: 12.5,
+      fontSize: sharedTerminalFontSize(),
       lineHeight: 1.35,
     })
     fitAddon = new FitAddon()
@@ -634,13 +763,21 @@ export function TerminalPanel(props: TerminalPanelProps) {
     scrollSub = terminal.onScroll(() => updateScrollState())
     linkProviderSub = terminal.registerLinkProvider({
       provideLinks(bufferLineNumber, callback) {
-        const line = terminal?.buffer.active.getLine(bufferLineNumber - 1)
-        if (!line) {
+        const buffer = terminal?.buffer.active
+        if (!buffer) {
           callback(undefined)
           return
         }
-        const text = line.translateToString(false)
-        const detected = findTerminalLinksInLine(text)
+        const wrapped = collectWrappedTerminalLine(
+          (rowIndex) => buffer.getLine(rowIndex),
+          buffer.length,
+          bufferLineNumber - 1,
+        )
+        if (!wrapped || !wrapped.text) {
+          callback(undefined)
+          return
+        }
+        const detected = findTerminalLinksInLine(wrapped.text)
         if (detected.length === 0) {
           callback(undefined)
           return
@@ -648,12 +785,11 @@ export function TerminalPanel(props: TerminalPanelProps) {
         const dir = currentDirectory()
         const links: ILink[] = []
         for (const item of detected) {
+          const range = mapLogicalSpanToBufferRange(wrapped, item.startIndex, item.endIndex)
+          if (!range || range.start.y > bufferLineNumber || range.end.y < bufferLineNumber) continue
           if (item.kind === "url") {
             links.push({
-              range: {
-                start: { x: item.startIndex + 1, y: bufferLineNumber },
-                end: { x: item.endIndex, y: bufferLineNumber },
-              },
+              range,
               text: item.text,
               decorations: { pointerCursor: true, underline: true },
               activate: () => {
@@ -665,10 +801,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
           const resolvedPath = resolveTerminalFileLink(item.rawPath, dir)
           if (!resolvedPath) continue
           links.push({
-            range: {
-              start: { x: item.startIndex + 1, y: bufferLineNumber },
-              end: { x: item.endIndex, y: bufferLineNumber },
-            },
+            range,
             text: item.text,
             decorations: { pointerCursor: true, underline: true },
             activate: () => {
@@ -738,10 +871,27 @@ export function TerminalPanel(props: TerminalPanelProps) {
         return false
       }
 
+      // Terminal font size zoom: Ctrl/Cmd + =/+/-/0.
+      if (mod && !event.altKey && !event.shiftKey && (event.key === "=" || event.key === "+")) {
+        event.preventDefault()
+        adjustTerminalFontSize(1)
+        return false
+      }
+      if (mod && !event.altKey && !event.shiftKey && event.key === "-") {
+        event.preventDefault()
+        adjustTerminalFontSize(-1)
+        return false
+      }
+      if (mod && !event.altKey && !event.shiftKey && event.key === "0") {
+        event.preventDefault()
+        resetTerminalFontSize()
+        return false
+      }
+
       // Let workspace, Quick Open, Command Palette & Right Dock shortcuts bubble cleanly.
       if (
         (mod && !event.altKey && !event.shiftKey && (key === "k" || key === "p")) ||
-        (mod && event.altKey && !event.shiftKey && (key === "b" || key === "w" || key === "m" || key === "t" || key === "s")) ||
+        (mod && event.altKey && !event.shiftKey && (key === "b" || key === "w" || key === "m" || key === "t" || key === "s" || event.code === "Backslash")) ||
         (mod && event.shiftKey && !event.altKey && (key === "f" || key === "e")) ||
         (event.altKey && !mod && !event.shiftKey && (event.key === "[" || event.key === "]" || /^[1-9]$/.test(event.key))) ||
         (event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.key === "`")
@@ -954,6 +1104,97 @@ export function TerminalPanel(props: TerminalPanelProps) {
                 <Icon name={copiedSelection() ? "check" : "copy"} size="compact" />
               </Button>
             </Show>
+            <Show when={packageScripts().length > 0}>
+              <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
+                <DropdownMenu.Trigger
+                  as={Button}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  tone="neutral"
+                  data-ui="terminal-scripts-menu"
+                  title={t("terminal.run_script")}
+                  aria-label={t("terminal.run_script")}
+                >
+                  <Icon name="run" size="compact" />
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content class="right-dock-menu terminal-panel__scripts-menu" data-ui="terminal-scripts-list">
+                    <div class="right-dock-menu-heading">{t("terminal.package_scripts")}</div>
+                    <For each={packageScripts()}>
+                      {(item) => (
+                        <DropdownMenu.Item
+                          as="button"
+                          type="button"
+                          class="right-dock-menu-item terminal-panel__script-item"
+                          data-ui="terminal-script-item"
+                          title={item.command}
+                          onSelect={() => runProjectScript(item.name)}
+                        >
+                          <Icon name="run" size="compact" />
+                          <span class="terminal-panel__script-name">{item.name}</span>
+                          <span class="terminal-panel__script-cmd">{item.command}</span>
+                        </DropdownMenu.Item>
+                      )}
+                    </For>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+            </Show>
+            <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
+              <DropdownMenu.Trigger
+                as={Button}
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                data-ui="terminal-font-menu"
+                title={t("terminal.font_size", { size: sharedTerminalFontSize() })}
+                aria-label={t("terminal.font_size", { size: sharedTerminalFontSize() })}
+              >
+                <Icon name="zoom-in" size="compact" />
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content class="right-dock-menu" data-ui="terminal-font-controls">
+                  <DropdownMenu.Item
+                    as="button"
+                    type="button"
+                    class="right-dock-menu-item"
+                    data-ui="terminal-font-increase"
+                    disabled={sharedTerminalFontSize() >= MAX_TERMINAL_FONT_SIZE}
+                    onSelect={() => adjustTerminalFontSize(1)}
+                  >
+                    <Icon name="zoom-in" size="compact" />
+                    <span>{t("terminal.font_increase")}</span>
+                    <kbd class="right-dock-menu-shortcut">Ctrl+=</kbd>
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    as="button"
+                    type="button"
+                    class="right-dock-menu-item"
+                    data-ui="terminal-font-decrease"
+                    disabled={sharedTerminalFontSize() <= MIN_TERMINAL_FONT_SIZE}
+                    onSelect={() => adjustTerminalFontSize(-1)}
+                  >
+                    <Icon name="zoom-out" size="compact" />
+                    <span>{t("terminal.font_decrease")}</span>
+                    <kbd class="right-dock-menu-shortcut">Ctrl+-</kbd>
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    as="button"
+                    type="button"
+                    class="right-dock-menu-item"
+                    data-ui="terminal-font-reset"
+                    disabled={sharedTerminalFontSize() === DEFAULT_TERMINAL_FONT_SIZE}
+                    onSelect={resetTerminalFontSize}
+                  >
+                    <Icon name="refresh" size="compact" />
+                    <span>{t("terminal.font_reset", { size: DEFAULT_TERMINAL_FONT_SIZE })}</span>
+                    <kbd class="right-dock-menu-shortcut">Ctrl+0</kbd>
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
             <Button
               type="button"
               variant="ghost"

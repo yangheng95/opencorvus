@@ -93,6 +93,119 @@ export interface FileChange {
 }
 
 const LONG_DIFF_RUN = 80
+const DIFF_VIEW_MODE_STORAGE_KEY = "opencorvus.diff.viewMode"
+
+function readStoredDiffViewMode(): "unified" | "split" {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(DIFF_VIEW_MODE_STORAGE_KEY) : null
+    return raw === "split" ? "split" : "unified"
+  } catch {
+    return "unified"
+  }
+}
+
+const [sharedDiffViewMode, setSharedDiffViewModeSignal] = createSignal<"unified" | "split">(readStoredDiffViewMode())
+
+function setSharedDiffViewMode(mode: "unified" | "split"): void {
+  setSharedDiffViewModeSignal(mode)
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(DIFF_VIEW_MODE_STORAGE_KEY, mode)
+    }
+  } catch {
+    // Ignore storage quota or private browsing errors.
+  }
+}
+
+export interface DiffLineCommentPayload {
+  line: number
+  side: "before" | "after"
+  lineText: string
+  comment: string
+}
+
+interface ActiveLineCommentTarget {
+  key: string
+  line: number
+  side: "before" | "after"
+  lineText: string
+}
+
+function InlineCommentComposer(props: {
+  target: ActiveLineCommentTarget
+  onSubmit: (comment: string) => void
+  onCancel: () => void
+}) {
+  const [draft, setDraft] = createSignal("")
+  let boxRef: HTMLDivElement | undefined
+  let inputRef: HTMLTextAreaElement | undefined
+  createEffect(() => {
+    queueMicrotask(() => {
+      boxRef?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+      inputRef?.focus({ preventScroll: true })
+    })
+  })
+  const submit = () => {
+    const text = draft().trim()
+    if (!text) return
+    props.onSubmit(text)
+  }
+  return (
+    <div
+      ref={(el) => {
+        boxRef = el
+      }}
+      class="diff-inline-comment"
+      data-ui="diff-inline-comment-box"
+    >
+      <div class="diff-inline-comment__header">
+        <span class="diff-inline-comment__label">
+          {t("diff.comment_line_label", { line: props.target.line.toLocaleString(localeTag()) })}
+        </span>
+      </div>
+      <textarea
+        ref={(el) => {
+          inputRef = el
+        }}
+        class="diff-inline-comment__input"
+        data-ui="diff-inline-comment-input"
+        rows={2}
+        value={draft()}
+        placeholder={t("diff.comment_placeholder")}
+        aria-label={t("diff.comment_placeholder")}
+        onInput={(event) => setDraft(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault()
+            event.stopPropagation()
+            props.onCancel()
+          } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault()
+            event.stopPropagation()
+            submit()
+          }
+        }}
+      />
+      <div class="diff-inline-comment__actions">
+        <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={props.onCancel}>
+          {t("common.cancel")}
+        </Button>
+        <Button
+          type="button"
+          variant="solid"
+          size="sm"
+          tone="accent"
+          data-ui="diff-inline-comment-submit"
+          disabled={!draft().trim()}
+          onClick={submit}
+        >
+          <Icon name="quotation" size="compact" />
+          <span>{t("diff.send_comment_to_chat")}</span>
+        </Button>
+      </div>
+    </div>
+  )
+}
 
 function DiffCodeSegments(props: { line: RichDiffLine }) {
   return (
@@ -112,49 +225,250 @@ function DiffCodeSegments(props: { line: RichDiffLine }) {
   )
 }
 
-function DiffLineRow(props: { line: RichDiffLine; activeHunk?: boolean }) {
+function DiffLineRow(props: {
+  line: RichDiffLine
+  activeHunk?: boolean
+  onOpenLine?: (line: number) => void
+  canComment?: boolean
+  activeCommentKey?: string
+  onStartComment?: (target: ActiveLineCommentTarget) => void
+  onSubmitComment?: (comment: string) => void
+  onCancelComment?: () => void
+}) {
+  const numericLine = () => {
+    const raw = props.line.kind === "del" ? props.line.left : props.line.right || props.line.left
+    const parsed = Number.parseInt(String(raw ?? ""), 10)
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
+  }
+  const commentSide = (): "before" | "after" => (props.line.kind === "del" ? "before" : "after")
+  const commentKey = () => {
+    const num = numericLine()
+    return num ? `u:${commentSide()}:${num}` : ""
+  }
+  const openableLine = () => {
+    const raw = props.line.right || props.line.left
+    const parsed = Number.parseInt(String(raw ?? ""), 10)
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
+  }
+  const isCommenting = () => Boolean(commentKey() && props.activeCommentKey === commentKey())
+
   return (
-    <div
-      class="diff-row"
-      data-kind={props.line.kind}
-      data-hunk={props.line.hunkIndex}
-      data-active-hunk={props.activeHunk ? "true" : undefined}
-    >
-      <div class="diff-gutter">{props.line.kind === "add" ? "+" : props.line.kind === "del" ? "-" : " "}</div>
-      <div class="diff-num">{props.line.left}</div>
-      <div class="diff-num">{props.line.right}</div>
-      <div class="diff-code">
-        <DiffCodeSegments line={props.line} />
+    <>
+      <div
+        class="diff-row"
+        data-kind={props.line.kind}
+        data-hunk={props.line.hunkIndex}
+        data-active-hunk={props.activeHunk ? "true" : undefined}
+      >
+        <div class="diff-gutter">
+          <Show
+            when={props.canComment && numericLine()}
+            fallback={props.line.kind === "add" ? "+" : props.line.kind === "del" ? "-" : " "}
+          >
+            {(lineNum) => (
+              <>
+                <span class="diff-gutter__sign">
+                  {props.line.kind === "add" ? "+" : props.line.kind === "del" ? "-" : " "}
+                </span>
+                <button
+                  type="button"
+                  class="diff-gutter__comment-btn"
+                  data-ui="diff-line-comment-trigger"
+                  title={t("diff.comment_on_line", { line: lineNum().toLocaleString(localeTag()) })}
+                  aria-label={t("diff.comment_on_line", { line: lineNum().toLocaleString(localeTag()) })}
+                  onClick={() =>
+                    props.onStartComment?.({
+                      key: commentKey(),
+                      line: lineNum(),
+                      side: commentSide(),
+                      lineText: props.line.text,
+                    })
+                  }
+                >
+                  +
+                </button>
+              </>
+            )}
+          </Show>
+        </div>
+        <div class="diff-num">{props.line.left}</div>
+        <div class="diff-num">
+          <Show when={props.onOpenLine && openableLine()} fallback={props.line.right}>
+            {(lineNum) => (
+              <button
+                type="button"
+                class="diff-num-btn"
+                data-ui="diff-open-line"
+                title={t("diff.open_line_in_editor", { line: lineNum().toLocaleString(localeTag()) })}
+                onClick={() => props.onOpenLine?.(lineNum())}
+              >
+                {props.line.right || props.line.left}
+              </button>
+            )}
+          </Show>
+        </div>
+        <div class="diff-code">
+          <DiffCodeSegments line={props.line} />
+        </div>
       </div>
-    </div>
+      <Show when={isCommenting() && numericLine()}>
+        {(lineNum) => (
+          <InlineCommentComposer
+            target={{
+              key: commentKey(),
+              line: lineNum(),
+              side: commentSide(),
+              lineText: props.line.text,
+            }}
+            onSubmit={(comment) => props.onSubmitComment?.(comment)}
+            onCancel={() => props.onCancelComment?.()}
+          />
+        )}
+      </Show>
+    </>
   )
 }
 
-function SplitDiffRowView(props: { row: SplitDiffRow; activeHunk?: boolean }) {
+function SplitDiffRowView(props: {
+  row: SplitDiffRow
+  activeHunk?: boolean
+  onOpenLine?: (line: number) => void
+  canComment?: boolean
+  activeCommentKey?: string
+  onStartComment?: (target: ActiveLineCommentTarget) => void
+  onSubmitComment?: (comment: string) => void
+  onCancelComment?: () => void
+}) {
   const left = () => props.row.left
   const right = () => props.row.right
+  const parseNum = (raw: string | number | undefined) => {
+    const parsed = Number.parseInt(String(raw ?? ""), 10)
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
+  }
+  const leftNum = () => parseNum(left()?.left)
+  const rightNum = () => parseNum(right()?.right)
+  const leftKey = () => (leftNum() ? `s:before:${leftNum()}` : "")
+  const rightKey = () => (rightNum() ? `s:after:${rightNum()}` : "")
+  const activeTarget = (): ActiveLineCommentTarget | undefined => {
+    if (rightKey() && props.activeCommentKey === rightKey() && rightNum()) {
+      return { key: rightKey(), line: rightNum()!, side: "after", lineText: right()?.text ?? "" }
+    }
+    if (leftKey() && props.activeCommentKey === leftKey() && leftNum()) {
+      return { key: leftKey(), line: leftNum()!, side: "before", lineText: left()?.text ?? "" }
+    }
+    return undefined
+  }
   return (
-    <div
-      class="diff-split-row"
-      data-kind={props.row.kind}
-      data-hunk={props.row.hunkIndex}
-      data-active-hunk={props.activeHunk ? "true" : undefined}
-    >
-      <div class="diff-split-cell" data-side="left" data-kind={left()?.kind ?? "empty"}>
-        <div class="diff-num">{left()?.left ?? ""}</div>
-        <div class="diff-gutter">{left()?.kind === "del" ? "-" : " "}</div>
-        <div class="diff-code">
-          <Show when={left()}>{(line) => <DiffCodeSegments line={line()} />}</Show>
+    <>
+      <div
+        class="diff-split-row"
+        data-kind={props.row.kind}
+        data-hunk={props.row.hunkIndex}
+        data-active-hunk={props.activeHunk ? "true" : undefined}
+      >
+        <div class="diff-split-cell" data-side="left" data-kind={left()?.kind ?? "empty"}>
+          <div class="diff-num">
+            <Show when={props.onOpenLine && leftNum()} fallback={left()?.left ?? ""}>
+              {(num) => (
+                <button
+                  type="button"
+                  class="diff-num-btn"
+                  data-ui="diff-open-line"
+                  title={t("diff.open_line_in_editor", { line: num().toLocaleString(localeTag()) })}
+                  onClick={() => props.onOpenLine?.(num())}
+                >
+                  {left()?.left}
+                </button>
+              )}
+            </Show>
+          </div>
+          <div class="diff-gutter">
+            <Show when={props.canComment && leftNum()} fallback={left()?.kind === "del" ? "-" : " "}>
+              {(num) => (
+                <>
+                  <span class="diff-gutter__sign">{left()?.kind === "del" ? "-" : " "}</span>
+                  <button
+                    type="button"
+                    class="diff-gutter__comment-btn"
+                    data-ui="diff-line-comment-trigger"
+                    title={t("diff.comment_on_line", { line: num().toLocaleString(localeTag()) })}
+                    aria-label={t("diff.comment_on_line", { line: num().toLocaleString(localeTag()) })}
+                    onClick={() =>
+                      props.onStartComment?.({
+                        key: leftKey(),
+                        line: num(),
+                        side: "before",
+                        lineText: left()?.text ?? "",
+                      })
+                    }
+                  >
+                    +
+                  </button>
+                </>
+              )}
+            </Show>
+          </div>
+          <div class="diff-code">
+            <Show when={left()}>{(line) => <DiffCodeSegments line={line()} />}</Show>
+          </div>
+        </div>
+        <div class="diff-split-cell" data-side="right" data-kind={right()?.kind ?? "empty"}>
+          <div class="diff-num">
+            <Show when={props.onOpenLine && rightNum()} fallback={right()?.right ?? ""}>
+              {(num) => (
+                <button
+                  type="button"
+                  class="diff-num-btn"
+                  data-ui="diff-open-line"
+                  title={t("diff.open_line_in_editor", { line: num().toLocaleString(localeTag()) })}
+                  onClick={() => props.onOpenLine?.(num())}
+                >
+                  {right()?.right}
+                </button>
+              )}
+            </Show>
+          </div>
+          <div class="diff-gutter">
+            <Show when={props.canComment && rightNum()} fallback={right()?.kind === "add" ? "+" : " "}>
+              {(num) => (
+                <>
+                  <span class="diff-gutter__sign">{right()?.kind === "add" ? "+" : " "}</span>
+                  <button
+                    type="button"
+                    class="diff-gutter__comment-btn"
+                    data-ui="diff-line-comment-trigger"
+                    title={t("diff.comment_on_line", { line: num().toLocaleString(localeTag()) })}
+                    aria-label={t("diff.comment_on_line", { line: num().toLocaleString(localeTag()) })}
+                    onClick={() =>
+                      props.onStartComment?.({
+                        key: rightKey(),
+                        line: num(),
+                        side: "after",
+                        lineText: right()?.text ?? "",
+                      })
+                    }
+                  >
+                    +
+                  </button>
+                </>
+              )}
+            </Show>
+          </div>
+          <div class="diff-code">
+            <Show when={right()}>{(line) => <DiffCodeSegments line={line()} />}</Show>
+          </div>
         </div>
       </div>
-      <div class="diff-split-cell" data-side="right" data-kind={right()?.kind ?? "empty"}>
-        <div class="diff-num">{right()?.right ?? ""}</div>
-        <div class="diff-gutter">{right()?.kind === "add" ? "+" : " "}</div>
-        <div class="diff-code">
-          <Show when={right()}>{(line) => <DiffCodeSegments line={line()} />}</Show>
-        </div>
-      </div>
-    </div>
+      <Show when={activeTarget()}>
+        {(target) => (
+          <InlineCommentComposer
+            target={target()}
+            onSubmit={(comment) => props.onSubmitComment?.(comment)}
+            onCancel={() => props.onCancelComment?.()}
+          />
+        )}
+      </Show>
+    </>
   )
 }
 
@@ -251,6 +565,8 @@ export function ChangeLineStats(props: { additions: number | null; deletions: nu
 interface DiffViewProps {
   item: FileChange
   editLabel?: string
+  onOpenLine?: (line: number) => void
+  onCommentLine?: (payload: DiffLineCommentPayload) => void
 }
 
 export function DiffView(props: DiffViewProps) {
@@ -289,8 +605,15 @@ export function DiffView(props: DiffViewProps) {
     >
       {(value) => (
         <div class="diff-comparison">
-          <TextDiffView before={value().before} after={value().after} path={props.item.openPath}
-            beforePath={props.item.previousPath} showLineHeader />
+          <TextDiffView
+            before={value().before}
+            after={value().after}
+            path={props.item.openPath}
+            beforePath={props.item.previousPath}
+            showLineHeader
+            onOpenLine={props.onOpenLine}
+            onCommentLine={props.onCommentLine}
+          />
         </div>
       )}
     </Show>
@@ -396,11 +719,15 @@ export function TextDiffView(props: {
   beforeLabel?: string
   afterLabel?: string
   showLineHeader?: boolean
+  onOpenLine?: (line: number) => void
+  onCommentLine?: (payload: DiffLineCommentPayload) => void
 }) {
   let diffContainerEl: HTMLElement | undefined
   const [readerOpen, setReaderOpen] = createSignal(false)
-  const [viewMode, setViewMode] = createSignal<"unified" | "split">("unified")
+  const viewMode = sharedDiffViewMode
+  const setViewMode = setSharedDiffViewMode
   const [activeHunkIndex, setActiveHunkIndex] = createSignal(-1)
+  const [activeCommentTarget, setActiveCommentTarget] = createSignal<ActiveLineCommentTarget | null>(null)
   const [version, setVersion] = createSignal<"before" | "after">("after")
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
   const beforeLabel = () => props.beforeLabel ?? t("artifact.diff.original")
@@ -427,6 +754,7 @@ export function TextDiffView(props: {
   createEffect(on(() => [props.before, props.after, props.path, props.beforePath], () => {
     setReaderOpen(false)
     setActiveHunkIndex(-1)
+    setActiveCommentTarget(null)
   }, { defer: true }))
   const endings = createMemo(() => compareLineEndings(props.before, props.after))
   const richDiff = createMemo(() => {
@@ -548,7 +876,28 @@ export function TextDiffView(props: {
                         line.kind === "skip" ? (
                           <DiffContext lines={line.lines} />
                         ) : (
-                          <DiffLineRow line={line} activeHunk={line.hunkIndex !== undefined && line.hunkIndex === activeHunkIndex()} />
+                          <DiffLineRow
+                            line={line}
+                            activeHunk={line.hunkIndex !== undefined && line.hunkIndex === activeHunkIndex()}
+                            onOpenLine={props.onOpenLine}
+                            canComment={Boolean(props.onCommentLine)}
+                            activeCommentKey={activeCommentTarget()?.key}
+                            onStartComment={(target) =>
+                              setActiveCommentTarget((current) => (current?.key === target.key ? null : target))
+                            }
+                            onSubmitComment={(comment) => {
+                              const current = activeCommentTarget()
+                              if (!current) return
+                              props.onCommentLine?.({
+                                line: current.line,
+                                side: current.side,
+                                lineText: current.lineText,
+                                comment,
+                              })
+                              setActiveCommentTarget(null)
+                            }}
+                            onCancelComment={() => setActiveCommentTarget(null)}
+                          />
                         )
                       }
                     </For>
@@ -568,7 +917,28 @@ export function TextDiffView(props: {
                     row.kind === "skip" ? (
                       <SplitDiffContext rows={row.rows} />
                     ) : (
-                      <SplitDiffRowView row={row} activeHunk={row.hunkIndex !== undefined && row.hunkIndex === activeHunkIndex()} />
+                      <SplitDiffRowView
+                        row={row}
+                        activeHunk={row.hunkIndex !== undefined && row.hunkIndex === activeHunkIndex()}
+                        onOpenLine={props.onOpenLine}
+                        canComment={Boolean(props.onCommentLine)}
+                        activeCommentKey={activeCommentTarget()?.key}
+                        onStartComment={(target) =>
+                          setActiveCommentTarget((current) => (current?.key === target.key ? null : target))
+                        }
+                        onSubmitComment={(comment) => {
+                          const current = activeCommentTarget()
+                          if (!current) return
+                          props.onCommentLine?.({
+                            line: current.line,
+                            side: current.side,
+                            lineText: current.lineText,
+                            comment,
+                          })
+                          setActiveCommentTarget(null)
+                        }}
+                        onCancelComment={() => setActiveCommentTarget(null)}
+                      />
                     )
                   }
                 </For>

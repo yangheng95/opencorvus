@@ -4,13 +4,15 @@
 
 - [个人偏好自动抽取整理、上下文占用透明归因与欢迎页个性化快速启动建议方案](2026-12-18-personal-preferences-context-attribution-and-welcome-suggestions.md)
 
-- [OpenCorvus 动态专家团（`builtin/dynamic`）对标 SOTA 深度分析与完整成熟重构方案](2026-12-18-dynamic-expert-squad-sota-refactor.md)
-
 - [输入区精简模式按钮（Work / Code / Mission 回归左下角）、工作模式持久化防跳变与隐藏右下角 Queue 标识方案](2026-12-18-composer-compact-modes-cache-and-hide-queue-pill.md)
+
+- [OpenCorvus 动态专家团（`builtin/dynamic`）对标 SOTA 深度分析与完整成熟重构方案](2026-12-18-dynamic-expert-squad-sota-refactor.md)
 
 - [OpenCorvus 右侧栏（Right Dock）对标 SOTA 深度分析与完整重构方案](2026-12-18-right-dock-sota-refactor.md)
 
 - [OpenCorvus 右侧栏（Right Dock）第二阶段 SOTA 深度分析与成熟重构方案](2026-12-18-right-dock-sota-phase2.md)
+
+- [OpenCorvus 右侧栏（Right Dock）第三阶段 SOTA 深度分析与成熟重构方案](2026-12-18-right-dock-sota-phase3.md)
 
 - [Right Dock Gap Closure, File Explorer Git Status Badges, and Audit Hardening](2026-12-18-right-dock-gap-closure-and-explorer-git-status.md)
 
@@ -38,13 +40,15 @@
 
 - [对标 Codex V2 的两阶段渐进式跨会话记忆与近实时接力架构方案](2026-12-17-codex-progressive-cross-session-memory.md)
 
+- [模型服务商设置页（`ProvidersPanel`）视觉层级与美感重构方案](2026-12-17-providers-panel-aesthetic-refinement.md)
+
 - [基于 OpenCorvus（`builtin/game-development` + `openai/gpt-6.3-astra`）研发原创餐厅经营养成游戏《星火食肆：万味烟火录》调研、产品需求文档（PRD）与全链路除错方案](2026-12-17-ember-bistro-restaurant-sim-prd-and-opencorvus-plan.md)
 
 - [基于 OpenCorvus（`builtin/game-development` + `openai/gpt-6.3-astra`）全自动复刻经典日式角色扮演游戏《吞食天地：诸葛孔明传》全八章工程方案](2026-12-17-tenchi-wo-kurau-jrpg-full-remake.md)
 
-- [模型服务商设置页（`ProvidersPanel`）视觉层级与美感重构方案](2026-12-17-providers-panel-aesthetic-refinement.md)
-
 - [原生内建四大高热度社区插件核心能力方案（`vision_inspect` + `archify` + `open-design` + `nuwa`）](2026-12-16-builtin-flagship-community-capabilities.md)
+
+- [第一阶段 · 安装和运行 DeepSeek Harness 社区工具](2026-12-16-dsh-tool-plugins.md)
 
 - [本地 Auth、API Key 与可用模型全生态自动扫描及无感引导方案](2026-12-16-local-auth-apikey-model-auto-discovery.md)
 

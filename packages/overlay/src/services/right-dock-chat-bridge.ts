@@ -29,6 +29,26 @@ export interface DiffChatContextInput {
   after?: string
 }
 
+export interface DiffLineCommentChatInput {
+  path: string
+  line: number
+  side: "before" | "after"
+  lineText: string
+  comment: string
+}
+
+export interface WorkspaceSearchSummaryChatInput {
+  query: string
+  totalMatches: number
+  fileCount: number
+  matches: readonly { path: string; lineNumber: number; lineText: string }[]
+}
+
+export interface BrowserUrlChatInput {
+  url: string
+  title?: string
+}
+
 export type RightDockChatComposerHandler = (formattedContext: string) => void
 
 let composerHandler: RightDockChatComposerHandler | undefined
@@ -141,6 +161,43 @@ export function formatDiffContextForChat(input: DiffChatContextInput): string {
   }
 
   return heading
+}
+
+export function formatDiffLineCommentForChat(input: DiffLineCommentChatInput): string {
+  const normalizedPath = input.path.replace(/\\/g, "/").trim()
+  const comment = input.comment.trim()
+  if (!normalizedPath || !comment) return ""
+  const sideLabel = input.side === "before" ? "before" : "after"
+  const heading = `Review comment on \`${normalizedPath}:L${input.line}\` (${sideLabel}):`
+  const codeLine = input.lineText.replace(/\r?\n$/, "")
+  const lang = extToLang(normalizedPath) || ""
+  if (!codeLine.trim()) {
+    return `${heading}\n${comment}`
+  }
+  const fence = chooseFence(codeLine)
+  return `${heading}\n${fence}${lang}\n${codeLine}\n${fence}\n${comment}`
+}
+
+export function formatWorkspaceSearchResultsForChat(input: WorkspaceSearchSummaryChatInput): string {
+  const query = input.query.trim()
+  if (!query || input.matches.length === 0) return ""
+  const cap = 25
+  const shown = input.matches.slice(0, cap)
+  const lines = shown.map((item) => {
+    const cleanPath = item.path.replace(/\\/g, "/").trim()
+    const snippet = item.lineText.replace(/\r?\n$/, "").trim()
+    return `- \`${cleanPath}:${item.lineNumber}\` — ${snippet}`
+  })
+  const overflow =
+    input.totalMatches > shown.length ? `\n… (${input.totalMatches - shown.length} more matches)` : ""
+  return `Workspace search for \`${query}\` (${input.totalMatches} matches across ${input.fileCount} files):\n${lines.join("\n")}${overflow}`
+}
+
+export function formatBrowserUrlForChat(input: BrowserUrlChatInput): string {
+  const url = input.url.trim()
+  if (!url) return ""
+  const title = input.title?.trim()
+  return title ? `[${title}](${url})` : url
 }
 
 export function appendToDraftText(existing: string, addition: string): string {

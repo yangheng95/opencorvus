@@ -133,6 +133,7 @@ import {
   isFileTabDirty,
   fileEditorRevealRevision,
   fileEditorNavigationBlockedTabID,
+  dirtyFileTabCount,
   fileExplorerFolderRequest,
   completeFileExplorerFolderRequest,
   fileEditorReserved,
@@ -143,6 +144,7 @@ import {
   openSourceFileEditor,
   requestFileExplorerFolder,
   requestOpenFileDiskCheck,
+  saveAllDirtyFileTabs,
   selectFileTab,
   selectedFileTarget,
 } from "./services/file-workbench"
@@ -165,7 +167,10 @@ import { appStore } from "./store/app"
 import { clearComposerModelProjection, projectComposerModelFromSession } from "./services/composer-model"
 import { projectComposerIntent, rememberProjectComposerIntent } from "./services/project-composer-preferences"
 import {
+  closeRightDockSplit,
   isRightDockPanelOpen,
+  isRightDockTabVisible,
+  openRightDockSplitTab,
   openRightDockTab,
   popClosedRightDockTab,
   reconcileRightDockForContextChange,
@@ -182,6 +187,9 @@ import {
   rightDockOtherClosableTabIDs,
   rightDockOverflowMenuOpen,
   rightDockRightClosableTabIDs,
+  rightDockSplitRatio,
+  rightDockSplitRole,
+  rightDockSplitTabID,
   rightDockTabs,
   selectAdjacentRightDockTab,
   selectRightDockTab,
@@ -189,8 +197,11 @@ import {
   setRightDockAddMenuOpen,
   setRightDockExpanded,
   setRightDockOverflowMenuOpen,
+  setRightDockSplitRatio,
   setRightDockVisible,
+  swapRightDockSplitPanes,
   toggleRightDockExpanded,
+  toggleRightDockSplit,
   toggleRightDockTabPinned,
   toggleRightDockVisible,
   updateRightDockTab,
@@ -888,6 +899,31 @@ function openWorkspaceSearchPanel(): void {
     if (!rightDockOpen() || rightDockActiveTabID() !== "search") return
     focusWorkspaceSearchField(view, true)
   })
+}
+
+function handleToggleRightDockSplit(): void {
+  if (rightDockSplitTabID()) {
+    closeRightDockSplit()
+    return
+  }
+  if (rightDockTabs().length >= 2) {
+    toggleRightDockSplit()
+    return
+  }
+  const primaryID = rightDockActiveTabID()
+  if (!primaryID) return
+  const dir = activeDirectory().trim()
+  if (dir && primaryID !== "terminal") {
+    const termID = `terminal:${randomUUID()}`
+    openNewTerminalTab(termID, undefined, { reveal: false })
+    selectRightDockTab(primaryID)
+    openRightDockSplitTab(termID)
+    return
+  }
+  const fallbackPanel = primaryID === "diff" ? "explorer" : "diff"
+  openRightDockTab({ id: fallbackPanel, panel: fallbackPanel }, { reveal: false })
+  selectRightDockTab(primaryID)
+  openRightDockSplitTab(fallbackPanel)
 }
 
 function openNewTerminalTab(
@@ -2813,6 +2849,8 @@ function OverlayRoot() {
       open: untrack(rightDockOpen),
       expanded: untrack(rightDockExpanded),
       activeTabID: untrack(rightDockActiveTabID),
+      splitTabID: untrack(rightDockSplitTabID),
+      splitRatio: untrack(rightDockSplitRatio),
       tabs: untrack(rightDockTabs),
       fileTargetForTab,
       browserUrlForTab: (tabID) => untrack(browserPreviewTabUrls)[tabID],
@@ -2897,6 +2935,13 @@ function OverlayRoot() {
             selectRightDockTab(targetActiveID)
             if (targetActiveID.startsWith("file:")) selectFileTab(targetActiveID)
           }
+          if (saved.splitTabIndex !== undefined) {
+            const targetSplitID = restoredIDs[saved.splitTabIndex]
+            if (targetSplitID && targetSplitID !== targetActiveID) {
+              if (saved.splitRatio !== undefined) setRightDockSplitRatio(saved.splitRatio)
+              openRightDockSplitTab(targetSplitID)
+            }
+          }
           setRightDockVisible(saved.open)
           if (saved.open && saved.expanded) setRightDockExpanded(true)
         }
@@ -2915,6 +2960,8 @@ function OverlayRoot() {
     rightDockOpen()
     rightDockExpanded()
     rightDockActiveTabID()
+    rightDockSplitTabID()
+    rightDockSplitRatio()
     rightDockTabs()
     openFileTabs()
     browserPreviewTabUrls()
@@ -4010,6 +4057,21 @@ function OverlayRoot() {
           open={rightDockOpen}
           expanded={rightDockExpanded}
           active={rightDockActiveTabID}
+          splitTabID={rightDockSplitTabID}
+          splitRatio={rightDockSplitRatio}
+          onSplitTab={(tabID) => {
+            openRightDockSplitTab(tabID)
+          }}
+          onToggleSplit={handleToggleRightDockSplit}
+          onCloseSplit={closeRightDockSplit}
+          onSwapSplit={() => {
+            swapRightDockSplitPanes()
+            const nextActive = rightDockActiveTabID()
+            if (nextActive?.startsWith("file:")) selectFileTab(nextActive)
+          }}
+          onSplitRatioChange={setRightDockSplitRatio}
+          dirtyFileCount={dirtyFileTabCount}
+          onSaveAllDirty={() => void saveAllDirtyFileTabs()}
           onSelect={activateRightDockTab}
           onOpen={openRightDockPanel}
           onNewBrowserTab={openBlankBrowserTab}
@@ -4210,12 +4272,13 @@ function OverlayRoot() {
             id="centerWorkbenchExplorer"
             data-workbench-view="explorer"
             data-open={String(isRightDockPanelOpen("explorer"))}
-            data-active={String(rightDockActiveTabID() === "explorer")}
+            data-active={String(isRightDockTabVisible("explorer"))}
+            data-split-role={rightDockSplitRole("explorer")}
           >
             <div id="solidFileExplorerMount" class="center-workbench-activity sidebar-explorer-panel">
               <FileExplorerPanel
                 active={() => isRightDockPanelOpen("explorer")}
-                folderRevealVisible={() => rightDockOpen() && rightDockActiveTabID() === "explorer"}
+                folderRevealVisible={() => isRightDockTabVisible("explorer")}
                 directory={activeDirectory}
                 onOpenSearchInFolder={(folderPath) => {
                   const dir = activeDirectory().trim()
@@ -4244,11 +4307,12 @@ function OverlayRoot() {
             id="centerWorkbenchSearch"
             data-workbench-view="search"
             data-open={String(isRightDockPanelOpen("search"))}
-            data-active={String(rightDockActiveTabID() === "search")}
+            data-active={String(isRightDockTabVisible("search"))}
+            data-split-role={rightDockSplitRole("search")}
           >
             <div id="solidWorkspaceSearchMount" class="center-workbench-activity workspace-search-activity">
               <WorkspaceSearchPanel
-                active={() => rightDockOpen() && rightDockActiveTabID() === "search"}
+                active={() => isRightDockTabVisible("search")}
                 directory={activeDirectory}
               />
             </div>
@@ -4264,7 +4328,8 @@ function OverlayRoot() {
                   id={`centerWorkbenchTerminal-${tabID}`}
                   data-workbench-view="terminal"
                   data-open="true"
-                  data-active={String(rightDockActiveTabID() === tabID)}
+                  data-active={String(isRightDockTabVisible(tabID))}
+                  data-split-role={rightDockSplitRole(tabID)}
                 >
                   <div class="center-workbench-activity terminal-dock-activity">
                     <TerminalPanel
@@ -4274,7 +4339,7 @@ function OverlayRoot() {
                       initialTitle={initialTab?.title}
                       initialRelativeDirectory={initialTab?.initialRelativeDirectory}
                       renameRequestRevision={() => terminalRenameRevisions()[tabID] ?? 0}
-                      active={() => rightDockOpen() && rightDockActiveTabID() === tabID}
+                      active={() => isRightDockTabVisible(tabID)}
                       directory={activeDirectory}
                       onNewTerminal={() => openNewTerminalTab()}
                       onOpenUrl={openBrowserPreviewFromMessage}
@@ -4298,7 +4363,8 @@ function OverlayRoot() {
             id="centerWorkbenchDiff"
             data-workbench-view="diff"
             data-open={String(isRightDockPanelOpen("diff"))}
-            data-active={String(rightDockActiveTabID() === "diff")}
+            data-active={String(isRightDockTabVisible("diff"))}
+            data-split-role={rightDockSplitRole("diff")}
           >
             <div id="solidFileChangesMount" class="center-workbench-activity sidebar-file-changes-panel">
               <FileChangesPanel
@@ -4313,13 +4379,14 @@ function OverlayRoot() {
             id="centerWorkbenchBrowser"
             data-workbench-view="browser"
             data-open={String(isRightDockPanelOpen("browser"))}
-            data-active={String(rightDockActiveTabID() === "browser")}
+            data-active={String(isRightDockTabVisible("browser"))}
+            data-split-role={rightDockSplitRole("browser")}
           >
             <div id="solidBrowserPreviewMount" class="center-workbench-activity chat-browser-preview-activity">
               <BrowserPreviewPanel
                 tabID="browser"
                 active={() =>
-                  rightDockOpen() && !rightDockOverflowMenuOpen() && rightDockActiveTabID() === "browser"
+                  !rightDockOverflowMenuOpen() && isRightDockTabVisible("browser")
                 }
                 directory={activeDirectory}
                 scrollElement={() => document.querySelector<HTMLElement>(".right-dock-body")}
@@ -4348,14 +4415,15 @@ function OverlayRoot() {
                   id={`centerWorkbenchBrowser-${tabID}`}
                   data-workbench-view="browser"
                   data-open="true"
-                  data-active={String(rightDockActiveTabID() === tabID)}
+                  data-active={String(isRightDockTabVisible(tabID))}
+                  data-split-role={rightDockSplitRole(tabID)}
                 >
                   <div class="center-workbench-activity chat-browser-preview-activity">
                     <BrowserPreviewPanel
                       tabID={tabID}
                       initialUrl={initialTab?.initialUrl}
                       active={() =>
-                        rightDockOpen() && !rightDockOverflowMenuOpen() && rightDockActiveTabID() === tabID
+                        !rightDockOverflowMenuOpen() && isRightDockTabVisible(tabID)
                       }
                       directory={activeDirectory}
                       scrollElement={() => document.querySelector<HTMLElement>(".right-dock-body")}
@@ -4379,11 +4447,13 @@ function OverlayRoot() {
           </For>
           <TabPanel
             value="screenshots"
+            forceMount={isRightDockPanelOpen("screenshots")}
             class="center-workbench-view"
             id="centerWorkbenchScreenshots"
             data-workbench-view="screenshots"
             data-open={String(isRightDockPanelOpen("screenshots"))}
-            data-active={String(rightDockActiveTabID() === "screenshots")}
+            data-active={String(isRightDockTabVisible("screenshots"))}
+            data-split-role={rightDockSplitRole("screenshots")}
           >
             <div id="solidScreenshotBrowserMount" class="center-workbench-activity screenshot-browser-activity">
               <ScreenshotBrowserPanel active={() => isRightDockPanelOpen("screenshots")} />
@@ -4391,11 +4461,13 @@ function OverlayRoot() {
           </TabPanel>
           <TabPanel
             value="side-chat"
+            forceMount={isRightDockPanelOpen("side-chat")}
             class="center-workbench-view"
             id="centerWorkbenchSideChat"
             data-workbench-view="side-chat"
             data-open={String(isRightDockPanelOpen("side-chat"))}
-            data-active={String(rightDockActiveTabID() === "side-chat")}
+            data-active={String(isRightDockTabVisible("side-chat"))}
+            data-split-role={rightDockSplitRole("side-chat")}
           >
             <SideChatPanel
               source={sideChatSource()}
@@ -4414,15 +4486,15 @@ function OverlayRoot() {
             id="centerWorkbenchSubagent"
             data-workbench-view="subagent"
             data-open={String(isRightDockPanelOpen("subagent"))}
-            data-active={String(rightDockActiveTabID() === "subagent")}
+            data-active={String(isRightDockTabVisible("subagent"))}
+            data-split-role={rightDockSplitRole("subagent")}
           >
             <div id="solidSubagentConversationMount" class="center-workbench-activity subagent-conversation-activity">
               <SubagentConversationPanel
                 active={() =>
-                  rightDockOpen() &&
                   !rightDockAddMenuOpen() &&
                   !rightDockOverflowMenuOpen() &&
-                  rightDockActiveTab()?.panel === "subagent"
+                  isRightDockTabVisible("subagent")
                 }
                 sessionID={selectedSubagentSessionID}
                 onSessionSelect={setSelectedSubagentSessionID}
@@ -4431,11 +4503,13 @@ function OverlayRoot() {
           </TabPanel>
           <TabPanel
             value="requirements"
+            forceMount={isRightDockPanelOpen("requirements")}
             class="center-workbench-view"
             id="centerWorkbenchRequirements"
             data-workbench-view="requirements"
             data-open={String(isRightDockPanelOpen("requirements"))}
-            data-active={String(rightDockActiveTabID() === "requirements")}
+            data-active={String(isRightDockTabVisible("requirements"))}
+            data-split-role={rightDockSplitRole("requirements")}
           >
             <div id="solidRequirementsPanelMount" class="center-workbench-activity task-scope-activity">
               <RequirementsBoardPanel />
@@ -4443,11 +4517,13 @@ function OverlayRoot() {
           </TabPanel>
           <TabPanel
             value="goals"
+            forceMount={isRightDockPanelOpen("goals")}
             class="center-workbench-view"
             id="centerWorkbenchGoals"
             data-workbench-view="goals"
             data-open={String(isRightDockPanelOpen("goals"))}
-            data-active={String(rightDockActiveTabID() === "goals")}
+            data-active={String(isRightDockTabVisible("goals"))}
+            data-split-role={rightDockSplitRole("goals")}
           >
             <div id="solidGoalsPanelMount" class="center-workbench-activity task-scope-activity">
               <GoalsBoardPanel />
@@ -4455,11 +4531,13 @@ function OverlayRoot() {
           </TabPanel>
           <TabPanel
             value="deliveries"
+            forceMount={isRightDockPanelOpen("deliveries")}
             class="center-workbench-view"
             id="centerWorkbenchDeliveries"
             data-workbench-view="deliveries"
             data-open={String(isRightDockPanelOpen("deliveries"))}
-            data-active={String(rightDockActiveTabID() === "deliveries")}
+            data-active={String(isRightDockTabVisible("deliveries"))}
+            data-split-role={rightDockSplitRole("deliveries")}
           >
             <div class="center-workbench-activity">
               <ProjectDeliveriesPanel />
@@ -4474,12 +4552,13 @@ function OverlayRoot() {
                 id={`centerWorkbenchFile-${tabID}`}
                 data-workbench-view="file"
                 data-open="true"
-                data-active={String(rightDockActiveTabID() === tabID)}
+                data-active={String(isRightDockTabVisible(tabID))}
+                data-split-role={rightDockSplitRole(tabID)}
               >
                 <div class="center-workbench-activity chat-file-editor-activity file-editor-mount">
                   <FileEditorPane
                     tabID={tabID}
-                    active={() => rightDockOpen() && rightDockActiveTabID() === tabID}
+                    active={() => isRightDockTabVisible(tabID)}
                     onCloseTab={() => closeRightDockTab(tabID)}
                     onTextShortcutsChange={(shortcuts) => {
                       setFileTextShortcutsByTabID((current) => {
@@ -4509,7 +4588,8 @@ function OverlayRoot() {
                   id={`centerWorkbenchArtifact-${tabID}`}
                   data-workbench-view="artifact"
                   data-open="true"
-                  data-active={String(rightDockActiveTabID() === tabID)}
+                  data-active={String(isRightDockTabVisible(tabID))}
+                  data-split-role={rightDockSplitRole(tabID)}
                 >
                   <div class="center-workbench-activity right-dock-artifact-activity">
                     <Show when={entry()}>
@@ -4729,6 +4809,11 @@ window.addEventListener(
     if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "m") {
       e.preventDefault()
       toggleRightDockExpanded()
+      return
+    }
+    if (!hasModal && mod && e.altKey && !e.shiftKey && (e.code === "Backslash" || e.key === "\\")) {
+      e.preventDefault()
+      handleToggleRightDockSplit()
       return
     }
     if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "t" && rightDockClosedHistory().length > 0) {

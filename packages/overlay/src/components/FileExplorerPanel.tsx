@@ -516,6 +516,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
   const deferredSearch = createDeferred(() => query().trim())
   const deferredQuery = createMemo(() => query().trim() && deferredSearch())
   const [expandedPaths, setExpandedPaths] = createSignal(new Set<string>([""]))
+  const [changedOnly, setChangedOnly] = createSignal(false)
   const [childrenByPath, setChildrenByPath] = createSignal(new Map<string, FileListingNode[]>())
   const [gitStatusIndex, setGitStatusIndex] = createSignal<ProjectGitStatusIndex>(EMPTY_PROJECT_GIT_STATUS)
   const [loadingPaths, setLoadingPaths] = createSignal(new Set<string>())
@@ -814,6 +815,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     captureApiAuthority()
     boardStore.selectEpoch
     setQuery("")
+    setChangedOnly(false)
     setExpandedPaths(new Set<string>([""]))
     setMutationOperation(null)
     setMutationFeedback(null)
@@ -1177,9 +1179,15 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     const children = childrenByPath()
     const loading = loadingPaths()
     const errors = directoryErrors()
+    const filterChanged = changedOnly()
+    const gitIndex = gitStatusIndex()
+    const dir = directory()
     const output: ExplorerRow[] = []
     const pushChildren = (path: string, depth: number) => {
       for (const node of children.get(path) ?? []) {
+        if (filterChanged && !lookupExplorerGitStatus(gitIndex, node.path, node.directoryTarget, dir)) {
+          continue
+        }
         const nodeExpanded = node.directoryTarget && expanded.has(node.path)
         output.push({
           kind: "node",
@@ -2829,6 +2837,85 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
   }
   const renderRowKey = (key: string) => <Show when={rowByKey().get(key)}>{renderRow}</Show>
 
+  function collapseAllFolders(): void {
+    setExpandedPaths(new Set<string>([""]))
+  }
+
+  const activeProjectFilePath = createMemo(() => {
+    const dir = directory()
+    const target = selectedFileTarget()
+    if (!dir || !target || target.attachment || target.sourceAbsolutePath) return ""
+    if (projectDirectoryKey(target.directory) !== projectDirectoryKey(dir)) return ""
+    return normalizeExplorerPath(target.path)
+  })
+
+  async function locateActiveFile(origin: HTMLButtonElement): Promise<void> {
+    const targetPath = activeProjectFilePath()
+    const scope = currentOperationScope()
+    if (!targetPath || !scope) return
+    setQuery("")
+    if (changedOnly() && !lookupExplorerGitStatus(gitStatusIndex(), targetPath, false, scope.directory)) {
+      setChangedOnly(false)
+    }
+    const ancestors = parentDirectoryPaths(targetPath)
+    for (const dirPath of ancestors) {
+      const result = await loadDirectory(dirPath, { required: true, scope })
+      if (!ownsExplorerOperation(scope) || result.status !== "loaded") return
+    }
+    const windows = isWindowsPath(scope.directory)
+    const parent = parentPath(targetPath)
+    const matchNode = childrenByPath()
+      .get(parent)
+      ?.find((node) => (windows ? node.path.toLowerCase() === targetPath.toLowerCase() : node.path === targetPath))
+    batch(() => {
+      setExpandedPaths((paths) => new Set([...paths, ...ancestors]))
+      if (matchNode) setSingleSelection(selectionFromNode(matchNode))
+    })
+    if (!matchNode) return
+    const row = rows().find((entry) => entry.kind === "node" && entry.node.path === matchNode.path)
+    if (row) focusRow(row, origin)
+  }
+
+  function toggleChangedOnlyFilter(): void {
+    const next = !changedOnly()
+    setChangedOnly(next)
+    if (next) {
+      setQuery("")
+      const scope = currentOperationScope()
+      if (!scope) return
+      const index = gitStatusIndex()
+      const dirsToExpand = Array.from(index.directoryStatusByKey.keys()).slice(0, 40)
+      if (dirsToExpand.length > 0) {
+        void (async () => {
+          const loadedDirs: string[] = [""]
+          for (const dirKey of dirsToExpand) {
+            const segments = dirKey.split("/").filter(Boolean)
+            let parent = ""
+            for (const seg of segments) {
+              const res = await loadDirectory(parent, { required: true, scope })
+              if (!ownsExplorerOperation(scope) || res.status !== "loaded") return
+              const expected = joinExplorerPath(parent, seg)
+              const windows = isWindowsPath(scope.directory)
+              const match = childrenByPath()
+                .get(parent)
+                ?.find((n) => n.directoryTarget && (windows ? n.path.toLowerCase() === expected.toLowerCase() : n.path === expected))
+              if (!match) break
+              parent = match.path
+              loadedDirs.push(parent)
+            }
+            if (parent) {
+              await loadDirectory(parent, { required: true, scope })
+              if (!ownsExplorerOperation(scope)) return
+            }
+          }
+          setExpandedPaths((prev) => new Set([...prev, ...loadedDirs]))
+        })()
+      }
+    }
+  }
+
+  const hasExpandedSubfolders = createMemo(() => expandedPaths().size > 1)
+
   return (
     <section
       ref={explorerElement}
@@ -2879,6 +2966,52 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
               onKeyDown={handleSearchKeyDown}
               clearDataUI="file-explorer-search-clear"
             />
+            <Show when={gitStatusIndex().totalChanged > 0 || changedOnly()}>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                tone={changedOnly() ? "accent" : "neutral"}
+                data-ui="file-explorer-changed-only"
+                aria-pressed={changedOnly()}
+                disabled={!directory()}
+                title={t("explorer.changed_only_hint", { count: gitStatusIndex().totalChanged })}
+                aria-label={t("explorer.changed_only")}
+                onClick={toggleChangedOnlyFilter}
+              >
+                <Icon name="git-compare" size="compact" />
+              </Button>
+            </Show>
+            <Show when={activeProjectFilePath()}>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                tone="neutral"
+                data-ui="file-explorer-locate-active"
+                disabled={!directory() || commandBusy()}
+                title={t("explorer.locate_active")}
+                aria-label={t("explorer.locate_active")}
+                onClick={(event) => void locateActiveFile(event.currentTarget)}
+              >
+                <Icon name="locate-current" size="compact" />
+              </Button>
+            </Show>
+            <Show when={hasExpandedSubfolders()}>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                tone="neutral"
+                data-ui="file-explorer-collapse-all"
+                disabled={!directory()}
+                title={t("explorer.collapse_all")}
+                aria-label={t("explorer.collapse_all")}
+                onClick={collapseAllFolders}
+              >
+                <Icon name="minimize" size="compact" />
+              </Button>
+            </Show>
             <Button
               type="button"
               variant="outline"

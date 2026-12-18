@@ -46,17 +46,30 @@ export class LruCache<K, V> {
     return this.values.delete(key)
   }
 
-  /** Evict the oldest positive-weight entries first, leaving zero-weight work in flight. */
-  trimToWeight(limit: number, weightOf: (value: V) => number): void {
+  /** Reserve room before insertion. If protected values alone exceed the
+   * remaining budget, leave the resident window intact. */
+  trimToWeight(
+    limit: number,
+    weightOf: (value: V) => number,
+    maxEntries = this.limit,
+    keep?: (value: V) => boolean,
+  ): boolean {
     let total = 0
     for (const value of this.values.values()) total += weightOf(value)
+    if (total <= limit && this.size <= maxEntries) return true
+    const victims: K[] = []
     for (const [key, value] of this.values) {
-      if (total <= limit) break
+      if (keep?.(value)) continue
       const weight = weightOf(value)
-      if (weight === 0) continue
-      this.values.delete(key)
+      if (weight === 0 && this.size - victims.length <= maxEntries) continue
+      victims.push(key)
       total -= weight
+      if (total <= limit && this.size - victims.length <= maxEntries) {
+        for (const victim of victims) this.values.delete(victim)
+        return true
+      }
     }
+    return false
   }
 
   clear(): void {
@@ -82,7 +95,24 @@ export class AsyncLruCache<K, V> {
     return job ? this.join(key, job, signal) : this.ready?.get(key)
   }
 
-  async load(key: K, start: (owner: AbortSignal) => Promise<V>, signal?: AbortSignal): Promise<V> {
+  private retain(key: K, value: V, keep?: (resident: V) => boolean) {
+    const ready = this.ready
+    if (!ready) return
+    if (this.budget || keep) {
+      const remaining = this.budget ? this.budget.max - this.budget.size(value) : 0
+      if (remaining < 0) return
+      const weightOf = this.budget?.size ?? (() => 0)
+      if (!ready.trimToWeight(remaining, weightOf, ready.limit - 1, keep)) return
+    }
+    ready.set(key, value)
+  }
+
+  async load(
+    key: K,
+    start: (owner: AbortSignal) => Promise<V>,
+    signal?: AbortSignal,
+    keep?: (resident: V) => boolean,
+  ): Promise<V> {
     const existing = this.get(key, signal)
     if (existing !== undefined) return existing
 
@@ -92,10 +122,7 @@ export class AsyncLruCache<K, V> {
         owner.signal.throwIfAborted()
         const value = await start(owner.signal)
         owner.signal.throwIfAborted()
-        if (this.pending.get(key)?.owner === owner && this.ready && (!this.budget || this.budget.size(value) <= this.budget.max)) {
-          this.ready.set(key, value)
-          if (this.budget) this.ready.trimToWeight(this.budget.max, this.budget.size)
-        }
+        if (this.pending.get(key)?.owner === owner) this.retain(key, value, keep)
         return value
       } finally {
         if (this.pending.get(key)?.owner === owner) this.pending.delete(key)

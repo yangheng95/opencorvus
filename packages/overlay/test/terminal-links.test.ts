@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { findTerminalLinksInLine, resolveTerminalFileLink } from "../src/utils/terminal-links"
+import {
+  collectWrappedTerminalLine,
+  findTerminalLinksInLine,
+  mapLogicalSpanToBufferRange,
+  resolveTerminalFileLink,
+  type TerminalBufferLineLike,
+} from "../src/utils/terminal-links"
 
 describe("terminal link detection and workspace path resolution", () => {
   test("extracts HTTP(S) URLs while trimming trailing sentence punctuation and balanced parens", () => {
@@ -40,5 +46,53 @@ describe("terminal link detection and workspace path resolution", () => {
     expect(resolveTerminalFileLink("D:\\repo\\demo\\src\\utils\\math.ts", "D:\\repo\\demo")).toBe("src/utils/math.ts")
     expect(resolveTerminalFileLink("/workspace/app/src/index.ts", "/workspace/app")).toBe("src/index.ts")
     expect(resolveTerminalFileLink("../outside/secret.txt", "/workspace/app")).toBeNull()
+  })
+
+  test("joins soft-wrapped terminal rows and maps multi-row URL and file links back to exact xterm buffer ranges", () => {
+    const makeRow = (raw: string, isWrapped: boolean): TerminalBufferLineLike => ({
+      isWrapped,
+      translateToString: (trimRight?: boolean) => (trimRight ? raw.replace(/\s+$/, "") : raw),
+    })
+
+    // Simulate a 40-column narrow terminal where a URL wraps across 2 rows and a file path wraps across 2 rows.
+    const rows: TerminalBufferLineLike[] = [
+      makeRow("Listening on http://127.0.0.1:4096/ui?ta", false),
+      makeRow("b=terminal&view=split                   ", true),
+      makeRow("Error at packages/overlay/src/components", false),
+      makeRow("/RightDock.tsx:128:4                    ", true),
+    ]
+
+    const wrappedUrl = collectWrappedTerminalLine((idx) => rows[idx], rows.length, 1)
+    expect(wrappedUrl).toEqual({
+      startRowIndex: 0,
+      endRowIndex: 1,
+      text: "Listening on http://127.0.0.1:4096/ui?tab=terminal&view=split",
+      rowLengths: [40, 21],
+    })
+    const urlLinks = findTerminalLinksInLine(wrappedUrl!.text)
+    expect(urlLinks).toHaveLength(1)
+    expect(urlLinks[0]).toMatchObject({
+      kind: "url",
+      url: "http://127.0.0.1:4096/ui?tab=terminal&view=split",
+    })
+    expect(mapLogicalSpanToBufferRange(wrappedUrl!, urlLinks[0]!.startIndex, urlLinks[0]!.endIndex)).toEqual({
+      start: { x: 14, y: 1 },
+      end: { x: 21, y: 2 },
+    })
+
+    const wrappedFile = collectWrappedTerminalLine((idx) => rows[idx], rows.length, 2)
+    expect(wrappedFile?.text).toBe("Error at packages/overlay/src/components/RightDock.tsx:128:4")
+    const fileLinks = findTerminalLinksInLine(wrappedFile!.text)
+    expect(fileLinks).toHaveLength(1)
+    expect(fileLinks[0]).toMatchObject({
+      kind: "file",
+      rawPath: "packages/overlay/src/components/RightDock.tsx",
+      line: 128,
+      column: 4,
+    })
+    expect(mapLogicalSpanToBufferRange(wrappedFile!, fileLinks[0]!.startIndex, fileLinks[0]!.endIndex)).toEqual({
+      start: { x: 10, y: 3 },
+      end: { x: 20, y: 4 },
+    })
   })
 })

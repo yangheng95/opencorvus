@@ -29,6 +29,8 @@ describe("right dock persistence serialization and parsing", () => {
       open: true,
       expanded: true,
       activeTabID: "terminal:1",
+      splitTabID: "file:1",
+      splitRatio: 0.62,
       tabs,
       fileTargetForTab: (tabID) => {
         if (tabID === "file:1") return { path: "src/index.ts" }
@@ -43,6 +45,8 @@ describe("right dock persistence serialization and parsing", () => {
     expect(snapshot.open).toBe(true)
     expect(snapshot.expanded).toBe(true)
     expect(snapshot.activeTabIndex).toBe(2)
+    expect(snapshot.splitTabIndex).toBe(1)
+    expect(snapshot.splitRatio).toBe(0.62)
     expect(snapshot.tabs).toEqual([
       { kind: "panel", panel: "explorer", pinned: true },
       { kind: "file", path: "src/index.ts" },

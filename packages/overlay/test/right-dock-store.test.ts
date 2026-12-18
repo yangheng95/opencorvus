@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import {
+  closeRightDockSplit,
+  isRightDockTabVisible,
+  openRightDockSplitTab,
   openRightDockTab,
   popClosedRightDockTab,
   reconcileRightDockForContextChange,
@@ -15,12 +18,19 @@ import {
   rightDockOpen,
   rightDockOtherClosableTabIDs,
   rightDockRightClosableTabIDs,
+  rightDockSplitRatio,
+  rightDockSplitRole,
+  rightDockSplitTabID,
   rightDockTabs,
   selectAdjacentRightDockTab,
+  selectRightDockTab,
   selectRightDockTabByIndex,
   setRightDockExpanded,
+  setRightDockSplitRatio,
   setRightDockVisible,
+  swapRightDockSplitPanes,
   toggleRightDockExpanded,
+  toggleRightDockSplit,
   toggleRightDockTabPinned,
   updateRightDockTab,
 } from "../src/store/right-dock"
@@ -165,5 +175,43 @@ describe("right-dock store", () => {
     const snapshot = rightDockTabs()
     expect(updateRightDockTab("terminal:1", { ptyID: "pty-1", title: "Build Shell" })).toBe(false)
     expect(rightDockTabs()).toBe(snapshot)
+  })
+
+  test("manages split pane lifecycle, ratio clamping, swapping, selection invariant, and tab removal", () => {
+    openRightDockTab({ id: "explorer", panel: "explorer" })
+    openRightDockTab({ id: "terminal:1", panel: "terminal" })
+    openRightDockTab({ id: "file:1", panel: "file" })
+
+    expect(rightDockActiveTabID()).toBe("file:1")
+    expect(toggleRightDockSplit()).toBe(true)
+    expect(rightDockSplitTabID()).toBe("terminal:1")
+    expect(isRightDockTabVisible("file:1")).toBe(true)
+    expect(isRightDockTabVisible("terminal:1")).toBe(true)
+    expect(isRightDockTabVisible("explorer")).toBe(false)
+    expect(rightDockSplitRole("file:1")).toBe("primary")
+    expect(rightDockSplitRole("terminal:1")).toBe("secondary")
+
+    setRightDockSplitRatio(0.95)
+    expect(rightDockSplitRatio()).toBe(0.75)
+    setRightDockSplitRatio(0.1)
+    expect(rightDockSplitRatio()).toBe(0.25)
+
+    expect(swapRightDockSplitPanes()).toBe(true)
+    expect(rightDockActiveTabID()).toBe("terminal:1")
+    expect(rightDockSplitTabID()).toBe("file:1")
+
+    // Selecting the split tab as primary swaps the former primary into secondary.
+    expect(selectRightDockTab("file:1")).toBe(true)
+    expect(rightDockActiveTabID()).toBe("file:1")
+    expect(rightDockSplitTabID()).toBe("terminal:1")
+
+    // Removing the split tab closes split mode cleanly.
+    removeRightDockTabs((tab) => tab.id === "terminal:1")
+    expect(rightDockSplitTabID()).toBeNull()
+
+    expect(openRightDockSplitTab("explorer")).toBe(true)
+    expect(rightDockSplitTabID()).toBe("explorer")
+    closeRightDockSplit()
+    expect(rightDockSplitTabID()).toBeNull()
   })
 })
