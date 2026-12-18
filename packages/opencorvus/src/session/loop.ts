@@ -1063,7 +1063,7 @@ export namespace SessionLoop {
                   messages,
                   liveProcesses: BackgroundProcessRegistry.list(stepInput.sessionID),
                   liveShells: PersistentShellRegistry.list(stepInput.sessionID),
-                  resolveSubagents: (ids) => SubagentRuntime.listManagedRuns(stepInput.sessionID, ids),
+                  resolveSubagents: (ids) => SubagentRuntime.observeManagedRuns(stepInput.sessionID, ids),
                 })
                 if (handlesUpdate) {
                   pendingRuntimeContextParts.push(

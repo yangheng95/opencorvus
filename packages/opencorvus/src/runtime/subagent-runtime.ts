@@ -593,7 +593,11 @@ export namespace SubagentRuntime {
     }
   }
 
-  type RunOrder = Pick<ManagedSubagentRunSnapshot, "status" | "startedAt" | "sessionID">
+  type RunActivity = Pick<ManagedSubagentRunSnapshot, "sessionID" | "agent" | "startedAt"> & {
+    status: "running" | "aborted" | "settled"
+  }
+  type ObservedRun = ManagedSubagentRunSnapshot | RunActivity
+  type RunOrder = Pick<ObservedRun, "status" | "startedAt" | "sessionID">
   function compareManagedRuns(left: RunOrder, right: RunOrder) {
     return Number(right.status === "running") - Number(left.status === "running") ||
       right.startedAt - left.startedAt || compareCanonicalStrings(right.sessionID, left.sessionID)
@@ -768,16 +772,28 @@ export namespace SubagentRuntime {
   const delegatedInput = alias(MessageTable, "delegated_input")
   const delegatedReply = alias(MessageTable, "delegated_reply")
 
-  /** Recover one turn per child and its text in a single read transaction. */
+  type RunQuery = {
+    includeRunning?: boolean
+    waitInputs?: Map<string, string>
+    local?: ReadonlyMap<string, ManagedSubagentEntry>
+  }
+
+  /** Recover one turn per child and, for full snapshots, its text in the same transaction. */
+  function readPersistedManagedRuns(
+    parentSessionID: string,
+    targetSessionIDs: readonly string[] | undefined,
+    options: RunQuery & { activityOnly: true },
+  ): ObservedRun[]
   function readPersistedManagedRuns(
     parentSessionID: string,
     targetSessionIDs?: readonly string[],
-    options: {
-      includeRunning?: boolean
-      waitInputs?: Map<string, string>
-      local?: ReadonlyMap<string, ManagedSubagentEntry>
-    } = {},
-  ): ManagedSubagentRunSnapshot[] {
+    options?: RunQuery,
+  ): ManagedSubagentRunSnapshot[]
+  function readPersistedManagedRuns(
+    parentSessionID: string,
+    targetSessionIDs?: readonly string[],
+    options: RunQuery & { activityOnly?: boolean } = {},
+  ): ObservedRun[] {
     if (!options.includeRunning && targetSessionIDs?.length === 0) return []
     const activeProjectID = ProjectInstanceContext.use().project.id
     const scope = and(
@@ -926,7 +942,7 @@ export namespace SubagentRuntime {
       for (const row of rows) {
         const failure = failures.get(row.id)
         if (failure && failure.finalMessageID !== (row.replyID ?? undefined)) failures.delete(row.id)
-        if (row.replyID && !active.has(row.id) && !failures.has(row.id)) replyIDs.push(row.replyID)
+        if (!options.activityOnly && row.replyID && !active.has(row.id) && !failures.has(row.id)) replyIDs.push(row.replyID)
       }
       const chunks = new Map<string, string[]>()
       if (replyIDs.length) {
@@ -950,7 +966,7 @@ export namespace SubagentRuntime {
         }
       }
 
-      return rows.map((row): ManagedSubagentRunSnapshot => {
+      return rows.map((row): ObservedRun => {
         const { delegation } = row
         const user = row.input as Omit<Message.User, "id" | "sessionID"> | null
         const reply = replyOf(row)
@@ -985,6 +1001,9 @@ export namespace SubagentRuntime {
         if (Message.AbortedError.isInstance(reply.error) || Message.ProcessExecutionInterruptedError.isInstance(reply.error)) {
           return { ...run, status: "aborted", error: reply.error.data.message }
         }
+        // Reconciliation needs interruptions, but only a full read can tell
+        // a successful handoff from an empty one.
+        if (options.activityOnly) return { sessionID: row.id, agent, startedAt: row.startedAt, status: "settled" }
         const failure = buildHardErrorFromFinalMessage({ kind: row.kind, agentName: agent, finalMessage: { info: reply } })
         if (failure) return { ...run, status: "error", error: failure.message }
         const handoff = handoffText(chunks.get(row.replyID) ?? [])
@@ -994,14 +1013,14 @@ export namespace SubagentRuntime {
     })
   }
 
-  function resolveManagedRuns(
+  function selectManagedRuns(
     store: ManagedSubagentStore,
     parentSessionID: string,
     targets: ReadonlySet<string> | undefined,
-    options: { includeRunning?: boolean; waitInputs?: Map<string, string> } = {},
+    includeRunning = false,
   ) {
     const local = new Map<string, ManagedSubagentEntry>()
-    const candidates = options.includeRunning ? store.byParentID.get(parentSessionID) : targets
+    const candidates = includeRunning ? store.byParentID.get(parentSessionID) : targets
     for (const id of candidates ?? []) {
       const entry = store.bySessionID.get(id)
       if (entry?.parentSessionID !== parentSessionID) continue
@@ -1009,6 +1028,16 @@ export namespace SubagentRuntime {
       local.set(id, entry)
     }
     const check = targets && [...targets].filter(id => local.get(id)?.status !== "running")
+    return { local, check }
+  }
+
+  function resolveManagedRuns(
+    store: ManagedSubagentStore,
+    parentSessionID: string,
+    targets: ReadonlySet<string> | undefined,
+    options: { includeRunning?: boolean; waitInputs?: Map<string, string> } = {},
+  ) {
+    const { local, check } = selectManagedRuns(store, parentSessionID, targets, options.includeRunning)
     const runs = new Map<string, ManagedSubagentEntry | ManagedSubagentRunSnapshot>(local)
     for (const run of readPersistedManagedRuns(parentSessionID, check, { ...options, local })) runs.set(run.sessionID, run)
     return runs
@@ -1044,8 +1073,18 @@ export namespace SubagentRuntime {
     return run && snapshotsOf([run], "omit")[0]
   }
 
-  /** Keep every live handle. For context reconciliation, resolve only the
-   * referenced history, including exact IDs beyond the recent list. */
+  export function observeManagedRuns(parentSessionID: string, referenced: ReadonlySet<string>): RunActivity[] {
+    const { local, check } = selectManagedRuns(managedSubagentStore(), parentSessionID, referenced, true)
+    const restored = readPersistedManagedRuns(parentSessionID, check, { includeRunning: true, local, activityOnly: true })
+    for (const run of restored) local.delete(run.sessionID)
+    return [...snapshotsOf([...local.values()], "omit"), ...restored]
+      .sort(compareManagedRuns)
+      .map(({ sessionID, agent, startedAt, status }) => ({
+        sessionID, agent, startedAt, status: status === "running" || status === "aborted" ? status : "settled",
+      }))
+  }
+
+  /** Keep every live handle and resolve referenced IDs beyond the recent list. */
   export function listManagedRuns(
     parentSessionID: string,
     referenced?: ReadonlySet<string>,

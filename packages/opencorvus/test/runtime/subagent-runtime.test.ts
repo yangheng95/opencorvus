@@ -127,6 +127,9 @@ describe("SubagentRuntime unified seam", () => {
           allSettled: true, snapshots: [{ sessionID, finalMessageID: final.id, ...result }],
         })
         expect(isConsumed()).toBe(true)
+        expect(SubagentRuntime.observeManagedRuns(parentSessionID, new Set([sessionID]))).toEqual([
+          { sessionID, agent: "coding", startedAt: child.time.created, status: "settled" },
+        ])
         expect(SessionStatus.get(sessionID)).toMatchObject({
           type: "terminal", reason: status, final_message_id: final.id,
         })
@@ -138,8 +141,11 @@ describe("SubagentRuntime unified seam", () => {
       } })
       await Instance.disposeAll()
       await Instance.provide({ directory, fn: async () => {
+        using owners = spyOn(PartTable.message_id, "mapFromDriverValue")
+        expect(SubagentRuntime.observeManagedRuns(expected.parentSessionID, new Set([expected.sessionID]))).toEqual([
+          { sessionID: expected.sessionID, agent: "coding", startedAt: expected.original, status: "settled" },
+        ])
         if (expected.status === "completed") {
-          using owners = spyOn(PartTable.message_id, "mapFromDriverValue")
           const run = SubagentRuntime.getManagedRun(expected.parentSessionID, expected.sessionID)
           expect(run).toMatchObject({ finalMessageID: expected.finalMessageID, handoff: "provider reply 2" })
           expect(owners.mock.calls).toEqual([[expected.finalMessageID]])
