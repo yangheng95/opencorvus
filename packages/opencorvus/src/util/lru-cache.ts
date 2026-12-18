@@ -64,10 +64,12 @@ export class LruCache<K, V> {
   }
 }
 
+type Pending<V> = { owner: AbortController; result: Promise<V>; readers: number }
+
 /** Share pending work until settlement or invalidation. Only completed values
  * compete for retention. A zero limit shares requests without retaining results. */
 export class AsyncLruCache<K, V> {
-  private readonly pending = new Map<K, Promise<V>>()
+  private readonly pending = new Map<K, Pending<V>>()
   private readonly ready?: LruCache<K, V>
 
   constructor(limit: number, private readonly budget?: { max: number; size: (value: V) => number }) {
@@ -75,25 +77,59 @@ export class AsyncLruCache<K, V> {
   }
 
   get(key: K) {
-    return this.pending.get(key) ?? this.ready?.get(key)
+    const job = this.pending.get(key)
+    return job ? this.join(key, job) : this.ready?.get(key)
   }
 
-  async load(key: K, start: () => Promise<V>): Promise<V> {
-    const existing = this.get(key)
+  async load(key: K, start: (owner: AbortSignal) => Promise<V>, signal?: AbortSignal): Promise<V> {
+    signal?.throwIfAborted()
+    const active = this.pending.get(key)
+    if (active) return this.join(key, active, signal)
+    const existing = this.ready?.get(key)
     if (existing !== undefined) return existing
 
-    const work = Promise.resolve().then(start)
-    this.pending.set(key, work)
-    try {
-      const result = await work
-      if (this.pending.get(key) === work && this.ready && (!this.budget || this.budget.size(result) <= this.budget.max)) {
-        this.ready.set(key, result)
-        if (this.budget) this.ready.trimToWeight(this.budget.max, this.budget.size)
+    const owner = new AbortController()
+    const result = Promise.resolve().then(async () => {
+      try {
+        owner.signal.throwIfAborted()
+        const value = await start(owner.signal)
+        owner.signal.throwIfAborted()
+        if (this.pending.get(key)?.owner === owner && this.ready && (!this.budget || this.budget.size(value) <= this.budget.max)) {
+          this.ready.set(key, value)
+          if (this.budget) this.ready.trimToWeight(this.budget.max, this.budget.size)
+        }
+        return value
+      } finally {
+        if (this.pending.get(key)?.owner === owner) this.pending.delete(key)
       }
-      return result
-    } finally {
-      if (this.pending.get(key) === work) this.pending.delete(key)
+    })
+    const job = { owner, result, readers: 0 }
+    this.pending.set(key, job)
+    return this.join(key, job, signal)
+  }
+
+  private join(key: K, job: Pending<V>, signal?: AbortSignal) {
+    // Readers without a cancellation signal stay through physical settlement.
+    job.readers++
+    if (!signal) return job.result
+    const reader = AbortSignal.any([signal])
+    const wait = Promise.withResolvers<V>()
+    const withdraw = () => {
+      if (--job.readers > 0) {
+        wait.reject(reader.reason)
+        return
+      }
+      // Retire synchronously so a retry in this same turn gets its own job.
+      // The last reader waits for the owner's actual cleanup below.
+      if (this.pending.get(key) === job) this.pending.delete(key)
+      job.owner.abort(reader.reason)
     }
+    reader.addEventListener("abort", withdraw, { once: true })
+    job.result.then(wait.resolve, wait.reject)
+    return wait.promise.finally(() => {
+      reader.removeEventListener("abort", withdraw)
+      reader.throwIfAborted()
+    })
   }
 
   delete(key: K) {

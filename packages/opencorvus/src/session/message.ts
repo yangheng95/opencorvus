@@ -1157,7 +1157,7 @@ export namespace Message {
 
   type PreparedImages = Awaited<ReturnType<typeof prepareModelToolImage>>
 
-  async function prepareToolImage(attachment: ResolvedToolResultAttachment, preserveFrame: boolean): Promise<PreparedImages> {
+  async function prepareToolImage(attachment: ResolvedToolResultAttachment, preserveFrame: boolean, signal: AbortSignal): Promise<PreparedImages> {
     // resolveToolResultAttachment verifies the original on every replay before
     // reaching this point. The canonical URL includes both project and digest.
     return prepareModelToolImage({
@@ -1166,7 +1166,7 @@ export namespace Message {
       bytes: attachment.bytes,
       source: attachment.filename ?? attachment.safeReference,
       verifiedURL: attachmentNameFromUrl(attachment.safeReference) ? attachment.safeReference : undefined,
-    })
+    }, signal)
   }
 
   function unwrapToolModelOutputArgs(args: unknown): unknown {
@@ -1288,7 +1288,7 @@ export namespace Message {
           firstImage.set(key, index)
           let images: PreparedImages
           try {
-            images = await prepareToolImage(attachment, frames.has(key))
+            images = await prepareToolImage(attachment, frames.has(key), batch.signal)
           } catch (error) {
             if (!(error instanceof ModelImagePreparationError)) throw error
             return { parts: [], failure: error }
@@ -1419,7 +1419,7 @@ export namespace Message {
         bytes,
         source: part.filename ?? part.url,
         verifiedURL: reference.url,
-      })
+      }, signal)
       signal?.throwIfAborted()
       const mime = baseMediaType(prepared.mime)
       return {

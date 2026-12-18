@@ -467,7 +467,7 @@ export namespace ProviderTransform {
       signal?.throwIfAborted()
       const prepared = await prepareModelImageInput({
         mime: mediaType, bytes, source: source ?? verifiedURL ?? "inline file data URL", verifiedURL,
-      })
+      }, signal)
       signal?.throwIfAborted()
       const payload = prepared.bytes.toString("base64")
       const value = field === "data" ? payload : `data:${prepared.mime};base64,${payload}`

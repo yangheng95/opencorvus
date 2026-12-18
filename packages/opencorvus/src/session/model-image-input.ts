@@ -130,13 +130,13 @@ interface ModelImageInput {
 
 type PreparationMode = "single" | "tool" | "region"
 
-export async function prepareModelImageInput(input: ModelImageInput): Promise<PreparedModelImageInput> {
-  const parts = await prepareImageParts(input, "single")
+export async function prepareModelImageInput(input: ModelImageInput, signal?: AbortSignal): Promise<PreparedModelImageInput> {
+  const parts = await prepareImageParts(input, "single", signal)
   return parts[0]!
 }
 
-export function prepareModelToolImage(input: ModelImageInput & { preserveFrame?: boolean }): Promise<PreparedModelImageInput[]> {
-  return prepareImageParts(input, input.preserveFrame ? "region" : "tool")
+export function prepareModelToolImage(input: ModelImageInput & { preserveFrame?: boolean }, signal?: AbortSignal): Promise<PreparedModelImageInput[]> {
+  return prepareImageParts(input, input.preserveFrame ? "region" : "tool", signal)
 }
 
 const LONG_IMAGE_ASPECT = 4
@@ -169,7 +169,8 @@ const preparedImages = createPreparedImageCache<Awaited<ReturnType<typeof encode
   ({ parts }) => parts.reduce((sum, part) => sum + part.bytes.length, 0),
 )
 
-async function prepareImageParts(input: ModelImageInput, mode: PreparationMode): Promise<PreparedModelImageInput[]> {
+async function prepareImageParts(input: ModelImageInput, mode: PreparationMode, signal?: AbortSignal): Promise<PreparedModelImageInput[]> {
+  signal?.throwIfAborted()
   if (mediaInputModality(input.mime) !== "image") {
     return [{ mime: input.mime, bytes: input.bytes }]
   }
@@ -177,16 +178,18 @@ async function prepareImageParts(input: ModelImageInput, mode: PreparationMode):
   const maxDimension = input.maxDimension ?? MAX_MODEL_IMAGE_INPUT_DIMENSION
   const maxPixels = input.maxPixels ?? MODEL_IMAGE_INPUT_PIXEL_BUDGET
   const allowPanels = mode !== "single"
-  const encode = () => encodeImageParts(input, mode, { maxDimension, maxPixels })
+  const encode = (owner?: AbortSignal) => encodeImageParts(input, mode, { maxDimension, maxPixels }, owner)
   const work = input.verifiedURL
-    ? preparedImages(JSON.stringify([input.verifiedURL, input.mime, mode, maxDimension, maxPixels]), encode)
-    : encode()
+    ? preparedImages(JSON.stringify([input.verifiedURL, input.mime, mode, maxDimension, maxPixels]), encode, signal)
+    : encode(signal)
   const { parts, dimensions, converted, views } = await work.catch((error: unknown) => {
+    signal?.throwIfAborted()
     if (error instanceof ModelImagePreparationError) {
       throw new ModelImagePreparationError(input.source, input.mime, error.cause)
     }
     throw error
   })
+  signal?.throwIfAborted()
   const first = parts[0]!
   const { crop, resize } = first
   const width = crop?.originalWidth ?? dimensions.width
@@ -221,10 +224,12 @@ async function encodeImageParts(
   input: ModelImageInput,
   mode: PreparationMode,
   limits: { maxDimension: number; maxPixels: number },
+  owner?: AbortSignal,
 ) {
   // Only codec failures belong to one attachment. Storage integrity, request
   // limits and programming errors outside the decoder retain their contracts.
-  const normalized = await decodeModelImage(input, mode === "region").catch((cause) => {
+  const normalized = await decodeModelImage(input, mode === "region", owner).catch((cause) => {
+    owner?.throwIfAborted()
     throw new ModelImagePreparationError(input.verifiedURL ?? input.source, input.mime, cause)
   })
   const { bytes, dimensions, crop } = normalized
@@ -235,10 +240,12 @@ async function encodeImageParts(
   const parts: PreparedModelImageInput[] = []
   // Process one region at a time so a long document doesn't multiply peak decoder memory.
   for (const region of regions.length ? regions : [undefined]) {
+    owner?.throwIfAborted()
     const resized = await resizeForModelInputLimits({
       bytes, ...limits, region,
       dimensions: region ? { format: dimensions.format, width: region.width, height: region.height } : dimensions,
     })
+    owner?.throwIfAborted()
     const output = resized?.bytes ?? bytes
     const resize = resized?.resize
     assertModelImageInputWithinLimits({ mime: normalized.mime, bytes: output, source: input.verifiedURL ?? input.source, ...limits }, crop)
@@ -296,7 +303,11 @@ function opaqueBytes(data: Buffer, channels: 1 | 4) {
 // passes and the temporary buffer (one byte per pixel instead of four).
 const MAX_OPACITY_STRIPS = 5
 
-async function originalIsOpaque(pipeline: ReturnType<typeof sharp>, metadata: { width: number; height: number; depth: string }) {
+async function originalIsOpaque(
+  pipeline: ReturnType<typeof sharp>,
+  metadata: { width: number; height: number; depth: string },
+  owner?: AbortSignal,
+) {
   const { width, height, depth } = metadata
   const rows = Math.floor(4 * MODEL_IMAGE_INPUT_PIXEL_BUDGET / width)
   if (depth !== "uchar" || height > rows * MAX_OPACITY_STRIPS) return (await pipeline.stats()).isOpaque
@@ -304,14 +315,16 @@ async function originalIsOpaque(pipeline: ReturnType<typeof sharp>, metadata: { 
     const alpha = await pipeline.clone()
       .extract({ top, left: 0, width, height: Math.min(rows, height - top) })
       .extractChannel("alpha").raw().toBuffer()
+    owner?.throwIfAborted()
     if (!opaqueBytes(alpha, 1)) return false
   }
   return true
 }
 
-async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean) {
+async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, owner?: AbortSignal) {
   const pipeline = sharp(input.bytes, { failOn: "error", pages: 1 })
   const metadata = await pipeline.metadata()
+  owner?.throwIfAborted()
   const original = metadata.format
   const supported = original === "jpeg" || original === "png" || original === "webp"
   const format: ImageDimensions["format"] = supported ? original : "png"
@@ -326,6 +339,7 @@ async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean) 
   if (supported && !orient && width * height <= MODEL_IMAGE_INPUT_PIXEL_BUDGET &&
       metadata.space === "srgb" && metadata.depth === "uchar" && !metadata.hasProfile) {
     const { data, info } = await pipeline.clone().raw().toBuffer({ resolveWithObject: true })
+    owner?.throwIfAborted()
     if (!canTrim || contentTouchesAllEdges(data, info)) return unchanged
     // Opaque white can be the subject on a transparent canvas. A file with
     // an alpha channel can also be an entirely opaque page with white margins.
@@ -337,12 +351,14 @@ async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean) 
   const upright = orient ? pipeline.clone().autoOrient() : pipeline
   const view = canTrim ? upright.clone().trim({ background: "white", threshold: 0, lineArt: true }) : upright
   const { data, info } = await view.toFormat(format).toBuffer({ resolveWithObject: true })
+  owner?.throwIfAborted()
   const cropped = info.width !== width || info.height !== height
   let crop: ModelImageBlankMarginCrop | undefined
   if (cropped) {
     // For other formats and oversized inputs, check the original only when
     // trimming would remove pixels. Keep large raw samples out of JS memory.
-    if (checkOpacity && !(await originalIsOpaque(pipeline, metadata))) {
+    if (checkOpacity && !(await originalIsOpaque(pipeline, metadata, owner))) {
+      owner?.throwIfAborted()
       if (supported && !orient) return unchanged
       return { ...unchanged, bytes: await upright.toFormat(format).toBuffer(), converted: !supported }
     }

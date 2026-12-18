@@ -68,6 +68,18 @@ describe("model image input preparation", () => {
     expect(panels[0]?.note).toContain(",4100) ->")
   })
 
+  test("inline preparation preserves the caller's stop reason and retries with the requested panels", async () => {
+    const bytes = await sharp({ create: { width: 100, height: 1000, channels: 3, background: "#121212" } }).png().toBuffer()
+    const input = { mime: "image/png", bytes, source: "inline.png", maxPixels: 16_000 }
+    const stop = new AbortController(), reason = new Error("cancel the current image")
+    const pending = prepareModelToolImage(input, stop.signal)
+    stop.abort(reason)
+    await expect(pending).rejects.toBe(reason)
+    const retry = await prepareModelToolImage(input, new AbortController().signal)
+    expect(retry).toHaveLength(4)
+    expect(retry[0]?.note).toContain("4 overlapping panels, top to bottom")
+  })
+
   test("checks the last source rows for transparency before orienting a large canvas", async () => {
     const raw = Buffer.alloc(1024 * 4101 * 4, 255)
     raw.set([30, 40, 50, 254], raw.length - 4)

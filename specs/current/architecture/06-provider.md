@@ -853,10 +853,13 @@ image positions, file labels, and protocol metadata.
 History replay, title preparation, and direct provider file inputs pass
 the owning request's cancellation signal to attachment reads, including
 lock waits. Compaction observes both the turn and its control lease while
-pricing the retained tail and projecting the source. Cancelling one reader
-preserves its original stop reason and leaves other readers' image preparation
-and locks under their own owners. Already admitted work settles before the
-cancelled projection returns.
+pricing the retained tail and projecting the source. Each reader of shared image work
+can withdraw independently with its original stop reason. Other readers keep their
+own waits. The last withdrawal retires the active entry immediately, signals the
+physical owner, and waits for the current native operation to settle. Image preparation
+checks cancellation between decode, margin and opacity checks, conversion, resizing
+and individual panels. Inline images use their caller's signal directly. An immediate
+retry starts a separate computation. Only successful current results enter the cache.
 An unrecoverable attachment failure also withdraws pending lock waits in
 the same projection, live result or direct file batch. Nested readers
 share the batch signal. After they settle, the earliest actual failure in
@@ -865,8 +868,9 @@ Per-image decode diagnostics remain local to the affected image.
 
 After verifying the original, typed user files, direct provider files and
 tool attachments share a process-local cache of prepared images. Its key
-includes the project-scoped content address, media type, single-image or
-panel mode and effective size limits. Filenames and decode diagnostics are bound to each caller after
+includes the project-scoped content address, media type, preparation mode
+(single image, tool image or selected region) and effective size limits.
+Filenames and decode diagnostics are bound to each caller after
 shared preparation. At most 64 entries can be
 resident, sharing a 32 MiB budget for prepared image bytes. Oldest unused
 results are evicted first when the budget is exceeded. Concurrent callers

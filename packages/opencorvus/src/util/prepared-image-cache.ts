@@ -8,5 +8,5 @@ const MAX_BYTES = 32 * 1024 * 1024
 /** Each image pipeline shares in-flight work and retains only complete results within its budget. */
 export function createPreparedImageCache<T>(scope: keyof typeof MAX_PREPARED_IMAGES, size: (image: T) => number) {
   const entries = new AsyncLruCache<string, T>(MAX_PREPARED_IMAGES[scope], { max: MAX_BYTES, size })
-  return (key: string, prepare: () => Promise<T>) => entries.load(key, prepare)
+  return entries.load.bind(entries)
 }

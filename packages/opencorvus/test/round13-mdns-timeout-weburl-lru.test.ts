@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test"
 import { createMDNSPublisher, type MDNSBackend } from "../src/server/mdns"
 import { AwaitTimeoutError, withTimeout } from "../src/util/await-with-timeout"
-import { LruCache } from "../src/util/lru-cache"
+import { AsyncLruCache, LruCache } from "../src/util/lru-cache"
 import { createPreparedImageCache } from "../src/util/prepared-image-cache"
 import { isHttpWebpageUrl } from "../src/util/web-url"
 
@@ -236,6 +236,80 @@ describe("Round 13: util/web-url strict HTTP(S) validation contract", () => {
       dataScheme: false,
     })
   })
+})
+
+test("one image reader can withdraw while the other receives the shared value", async () => {
+  const load = createPreparedImageCache<Blob>("tool", image => image.size)
+  const first = new AbortController(), second = new AbortController()
+  const started = Promise.withResolvers<AbortSignal>()
+  const finish = Promise.withResolvers<Blob>()
+  const stopped = new Error("withdraw first reader")
+  const a = load("image", async owner => {
+    started.resolve(owner)
+    return finish.promise
+  }, first.signal)
+  const owner = await started.promise
+  const b = load("image", async () => new Blob(["different"]), second.signal)
+  const original = new Blob(["shared"])
+  try {
+    first.abort(stopped)
+    await expect(withTimeout(a, 2000, "withdraw one reader")).rejects.toBe(stopped)
+    owner.throwIfAborted()
+  } finally {
+    finish.resolve(original)
+  }
+  expect(await b).toBe(original)
+  expect(await load("image", async () => new Blob(["retry"]))).toBe(original)
+})
+
+test("the last reader joins physical cleanup while a same-turn retry owns its own result", async () => {
+  const cache = new AsyncLruCache<string, string>(2)
+  const reader = new AbortController()
+  const started = Promise.withResolvers<AbortSignal>()
+  const finish = Promise.withResolvers<void>()
+  const events: string[] = []
+  const stopped = new Error("withdraw last reader")
+  const old = cache.load("image", async owner => {
+    started.resolve(owner)
+    await finish.promise
+    events.push("original released")
+    return "original"
+  }, reader.signal).catch(reason => {
+    events.push("caller settled")
+    return reason
+  })
+  const owner = await started.promise
+  reader.abort(stopped)
+  const next = cache.load("image", async () => "new")
+  try {
+    expect(owner.reason).toBe(stopped)
+    expect(await withTimeout(next, 2000, "new generation")).toBe("new")
+    events.push("retry completed")
+  } finally {
+    finish.resolve()
+  }
+  expect(await old).toBe(stopped)
+  expect(events).toEqual(["retry completed", "original released", "caller settled"])
+  expect(cache.get("image")).toBe("new")
+})
+
+test("a pending cache read holds its own result through invalidation and replacement", async () => {
+  const cache = new AsyncLruCache<string, string>(1)
+  const finish = Promise.withResolvers<string>()
+  const reader = new AbortController()
+  const stopped = new Error("withdraw only this caller")
+  const owner = cache.load("asset", () => finish.promise, reader.signal)
+  const pending = cache.get("asset")
+  cache.delete("asset")
+  try {
+    reader.abort(stopped)
+    await expect(withTimeout(owner, 2000, "leave shared asset")).rejects.toBe(stopped)
+    expect(await cache.load("asset", async () => "replacement")).toBe("replacement")
+  } finally {
+    finish.resolve("first")
+  }
+  expect(await pending).toBe("first")
+  expect(cache.get("asset")).toBe("replacement")
 })
 
 test("image preparation stays shared while other images fill the completed cache", async () => {

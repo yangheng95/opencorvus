@@ -11,10 +11,9 @@ import { executionFiles } from "@/tool/execution-files"
 import { assertExternalDirectory, isSessionOwnedToolOutputTarget } from "@/tool/external-directory"
 import { fileSource } from "@/tool/source"
 import { Tool } from "@/tool/tool"
-import { awaitWithAbort } from "@/util/abort"
 import { Filesystem } from "@/util/filesystem"
 import { inspectedImageRead, isRasterFormat, rasterSourceKind } from "@/util/image-region"
-import { LruCache } from "@/util/lru-cache"
+import { AsyncLruCache } from "@/util/lru-cache"
 import { MAX_PREPARED_IMAGES } from "@/util/prepared-image-cache"
 import {
   MAX_VISION_COLORS,
@@ -139,45 +138,16 @@ function measureImage(source: Buffer, signal: AbortSignal) {
 }
 
 type Inspection = Awaited<ReturnType<typeof measureImage>>
-const inspections = new LruCache<string, Inspection>(MAX_PREPARED_IMAGES.tool)
-const measuring = new Map<string, { owner: AbortController; result: Promise<Inspection>; readers: number }>()
+const inspections = new AsyncLruCache<string, Inspection>(MAX_PREPARED_IMAGES.tool)
 
 async function prepareInspection(input: RasterInput) {
   input.signal.throwIfAborted()
   const { projectID, original, declaredMime } = input.location
   const sha = original?.sha ?? AttachmentStore.describe(projectID, input.bytes, declaredMime).reference.sha
   const key = JSON.stringify([projectID, sha])
-  const cached = inspections.get(key)
-  if (cached) return structuredClone(cached)
-
-  let job = measuring.get(key)
-  if (!job) {
-    const owner = new AbortController()
-    const result = measureImage(input.bytes, owner.signal).then(report => {
-      owner.signal.throwIfAborted()
-      inspections.set(key, report)
-      return report
-    }).finally(() => {
-      if (measuring.get(key)?.owner === owner) measuring.delete(key)
-    })
-    job = { owner, result, readers: 0 }
-    measuring.set(key, job)
-  }
-  job.readers++
-  try {
-    const report = await awaitWithAbort(job.result, input.signal)
-    input.signal.throwIfAborted()
-    return structuredClone(report)
-  } finally {
-    job.readers--
-    if (job.readers === 0 && measuring.get(key) === job) {
-      // A retry must not attach to a retiring worker. Only its last reader
-      // waits for physical cleanup, preserving the caller's own stop reason.
-      measuring.delete(key)
-      job.owner.abort(input.signal.reason)
-      await Promise.allSettled([job.result])
-    }
-  }
+  const report = await inspections.load(key, owner => measureImage(input.bytes, owner), input.signal)
+  input.signal.throwIfAborted()
+  return structuredClone(report)
 }
 
 async function locateRaster(ctx: Tool.Context, rawPath: string) {
