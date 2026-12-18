@@ -2128,3 +2128,14 @@
 
 - 回归修复后源会话、第一代、第二代、子代理副本和第一次分叉的导入均为 1 个片段、节约 2818 字符，格式化与结构化一致。另一组真实模型消息投影只裁剪首条，第二条保留 400 字符，诊断与评分共同反映 204 字符节约。保留原事件数，沿用回执验证和结果归属，不增加数据库查询。删除旧评分测试中脱离工具事实的虚构汇总，真实分叉测试接管用量与格式断言。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/session/sota-session-fork.test.ts test/session/tool-context-pruning.test.ts test/session/p2-harness-telemetry.test.ts test/sota-wave2-thinking-microcompaction-ast-worktree-lsp-eval.test.ts -t "SessionEventLog.evaluateHarnessScorecard computes|cache attribution follows|a recorded completion without|cache stalls require|imported baselines use|current receipts state|one shared text budget|KV cache continuity preserves|historical pruning follows"，9 项 53 断言。四文件类型、文档、架构、路由、租约和差异通过。02-data 另有并行任务修订控制回执读取，只提交本轮事件日志段落。继续核对主循环中可见技能的重复扫描。
+
+## 第二百零六轮 Recall 与计划，2026-12-18 每份模型请求重复遍历活跃历史
+
+- 续用户要求与 ae526f367，未委托。读 06-provider、03-control、12 月 14 日上下文合并、近期技能领取和日历恢复、主循环与工具处理器、真实技能回归、上下文持久化及配置。全仓查 visibleCalendar、visibleUpdates、latestVisibleSkillCatalogFromMessages、readAllMetadata、parseSkillCatalogSnapshot、sessionSkills、resolveMidTurnSkillCatalogUpdate、prepareContext、isTaskRootCausalMessage、会话接受及调用测试。loop 中另有停止钩子信号差异，保留。
+- 每次实际准备，日历与可见技能沿同一批消息与分片倒序查找。技能中途更新的初始依据又对加过上下文的消息再查一遍。没有相应增量时三次查完整项；有增量时可能重复解析同一份目录。技能实时发现另有用途，不能把首次未变判断保持到后续工具。未变更分片、受保护输入、不同技能工具和历史基线不能串用。
+- 用隔离流式服务、两次真实读取与当步更新量化可见历史遍历，若成立则按当次请求一次查日期和对应工具的完整目录，分别选最新有效记录，空目录也是已交付状态。保留预备用户增量在模型实际顺序中的位置、压缩与排队窗、重建、回滚、任务与使命输入保护、期间热更新及后续流式请求。合并旧的两处查询并同步实际使用者，避免额外驻留、跨轮记忆、存储、权限、界面与调度改动。
+
+- 修前 ses_-zULrogEzzzeRNf8UWuq 同批结算、ses_-zULroc13zzGxBKWamY7 首次提交后变化，各有两份模型请求。可见历史入口均记录长度序列 1、1、1、2、2。taskRootMessageIsImmutable 对已接受输入禁止补写，普通输入仅在接受前准备，故可直接传递新目录；已冻结输入继续使用活跃历史中的可见目录。
+
+- QDe7Ma 双用例原 15 条断言执行后，清理库在 db.ts:976 严格关闭失败，运行中同一进程打印并行 control plan 查询探针。该次输出截断，无法直接读取错误码；同期 observation-and-context 记录 nnRQuY 同一探针遗漏语句释放导致 SQLITE_LOCKED，修正后移除。未调整严格关闭、限时和并发。原筛选 reads settle together|reads settle after first commit 重跑会话 ses_-zULrnuZWzzzECQwDClD 及 ses_-zULrnorozzttC2G0b0O，遍历长度序列均为 1、2，各由 5 次降至 2 次，2 项 15 断言通过。
+- 删除测量后 packages/opencorvus 监督器下 bun test --timeout 180000 test/session/runtime-context-persistence.test.ts test/harness-logic-coherence-and-subtraction.test.ts test/conversation/capability-and-live-skills.test.ts -t "Pillar 7: Composed|previously delivered catalog|preserves byte-identical system|reads settle|only visible system context|mid-turn midnight crossing|a queued prompt leaves|calendar after checkpoint publication|reply acceptance retries"，21 项 142 断言。覆盖真实保存的空目录、另一个工具、上一条日期、同一结果两类更新，已交付说明、并行与串行、变更与回滚、跨午夜及压缩边界。五文件类型、文档、架构、路由、租约和差异通过。移除两处旧入口，保留实际结算前的实时发现。复审将新发现的唤醒文本被当作一次工具执行交下一轮。

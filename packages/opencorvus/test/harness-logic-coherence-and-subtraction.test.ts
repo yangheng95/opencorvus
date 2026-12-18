@@ -803,12 +803,10 @@ describe("Harness Logic Coherence and Subtraction", () => {
             parts: [toolPart],
           }
 
-          const latestSkills = SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
-            toolID: "skill",
-            messages: [msg],
-            baselineEntries: [],
+          expect(SessionRuntimeContext.visibleContext([msg], { toolID: "skill", baselineEntries: [] })).toEqual({
+            calendar: calendarMeta.snapshot,
+            skills: [{ name: "deploy-audit", description: "Verify deployment readiness" }],
           })
-          expect(latestSkills).toEqual([{ name: "deploy-audit", description: "Verify deployment readiness" }])
         },
       })
     } finally {

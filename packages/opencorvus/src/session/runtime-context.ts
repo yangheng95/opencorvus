@@ -516,11 +516,22 @@ export namespace SessionRuntimeContext {
     }
   }
 
-  export function visibleCalendar(messages: readonly Message.WithParts[], baseline: string) {
+  /** A single reverse traversal finds the latest date and matching catalog independently. */
+  export function visibleContext(
+    messages: readonly Message.WithParts[],
+    skill?: { toolID: string; baselineEntries: readonly SkillCatalogSnapshotEntry[] },
+  ) {
+    let calendar: string | undefined
+    let skills: SkillCatalogSnapshotEntry[] | undefined
     for (const meta of visibleUpdates(messages)) {
-      if (meta.kind === "calendar") return meta.snapshot
+      if (meta.kind === "calendar") calendar ??= meta.snapshot
+      if (skill && !skills && meta.kind === "skills_catalog") {
+        const parsed = parseSkillCatalogSnapshot(meta.snapshot)
+        if (parsed?.toolID === skill.toolID) skills = parsed.entries
+      }
+      if (calendar !== undefined && (!skill || skills)) break
     }
-    return baseline
+    return { calendar, skills: skills ?? skill?.baselineEntries ?? [] }
   }
 
   /**
@@ -573,25 +584,6 @@ export namespace SessionRuntimeContext {
     }
 
     return extra
-  }
-
-  /**
-   * Resolve the latest skill catalog already visible to the model in active
-   * (post-compaction) conversation history. Checks persisted `skills_catalog`
-   * replacement records (on user text parts or settled tool outputs) from newest
-   * to oldest before falling back to the session's initial `skill_surface_baseline`.
-   */
-  export function latestVisibleSkillCatalogFromMessages(input: {
-    toolID: string
-    messages: readonly Message.WithParts[]
-    baselineEntries: readonly SkillCatalogSnapshotEntry[]
-  }): SkillCatalogSnapshotEntry[] {
-    for (const meta of visibleUpdates(input.messages)) {
-      if (meta.kind !== "skills_catalog") continue
-      const parsed = parseSkillCatalogSnapshot(meta.snapshot)
-      if (parsed?.toolID === input.toolID) return parsed.entries
-    }
-    return [...input.baselineEntries]
   }
 
   export interface PersistedSkillSurfaceBaseline {

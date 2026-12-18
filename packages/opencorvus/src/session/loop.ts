@@ -1029,7 +1029,11 @@ export namespace SessionLoop {
                   kind, snapshot, text,
                 }))
               }
-              visibleCalendar = SessionRuntimeContext.visibleCalendar(messages, calendar.text)
+              const visible = SessionRuntimeContext.visibleContext(messages, skillSurface && sessionSkillSections
+                ? { toolID: skillSurface.tool_id, baselineEntries: sessionSkillSections.baselineEntries }
+                : undefined)
+              visibleCalendar = visible.calendar ?? calendar.text
+              let visibleSkills = visible.skills
               if (lastUserWithParts && !Session.isTaskRootCausalMessage(stepInput.lastUser.id, "appendContext")) {
                 const pendingCalendar = SessionRuntimeContext.calendarChange(visibleCalendar)
                 if (pendingCalendar) {
@@ -1046,18 +1050,16 @@ export namespace SessionLoop {
                   if (update.kind === "project_memory") prepareContext(update.kind, update.snapshot, update.text)
                 }
                 if (skillSurface && sessionSkillSections) {
-                  const lastVisibleCatalog = SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
-                    toolID: skillSurface.tool_id,
-                    messages,
-                    baselineEntries: sessionSkillSections.baselineEntries,
-                  })
                   const update = SessionRuntimeContext.skillCatalogUpdate({
                     toolID: skillSurface.tool_id,
-                    previous: lastVisibleCatalog,
+                    previous: visibleSkills,
                     entries: sessionSkillSections.currentEntries,
                     toolAvailable: sessionSkillSections.toolAvailable,
                   })
-                  if (update) prepareContext("skills_catalog", update.metadata.snapshot, update.text)
+                  if (update) {
+                    visibleSkills = sessionSkillSections.currentEntries
+                    prepareContext("skills_catalog", update.metadata.snapshot, update.text)
+                  }
                 }
                 const handlesUpdate = SessionRuntimeContext.ephemeralHandlesUpdate({
                   messages,
@@ -1106,11 +1108,6 @@ export namespace SessionLoop {
                 !runtimeContract?.identity &&
                 ConversationCapability.isAgentID(agentID)
               ) {
-                const latestVisibleMidTurn = SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
-                  toolID: skillSurface.tool_id,
-                  messages: turnMessages,
-                  baselineEntries: sessionSkillSections.baselineEntries,
-                })
                 const midTurnToolNames = new Set([...visibleToolIDs, ...Object.keys(tools)])
                 const skillLoaderPermitted =
                   permanentRefs.some((ref) => ref.local_ref === skillSurface.tool_id) ||
@@ -1135,7 +1132,7 @@ export namespace SessionLoop {
                     : []
                   return SessionRuntimeContext.skillCatalogUpdate({
                     toolID: liveSurface.tool_id,
-                    previous: latestVisibleMidTurn,
+                    previous: visibleSkills,
                     entries: liveEntries,
                     toolAvailable: loaderExposed,
                   })

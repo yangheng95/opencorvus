@@ -326,8 +326,8 @@ describe("Phase 2: independent capability configuration & live replacement skill
       Database.close()
       const stored = SessionRuntimeContext.loadSkillSurfaceBaseline(sessionID, "work", "skill")!
       expect(stored).toEqual({ stableSection, baselineEntries })
-      const previous = SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
-        messages: [], toolID: "skill", baselineEntries: stored.baselineEntries,
+      const { skills: previous } = SessionRuntimeContext.visibleContext([], {
+        toolID: "skill", baselineEntries: stored.baselineEntries,
       })
       const current = SessionRuntimeContext.normalizeSkillCatalogEntries(baselineEntries)
       expect(previous).toEqual(baselineEntries)

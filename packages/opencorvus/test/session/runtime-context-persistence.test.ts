@@ -425,8 +425,8 @@ describe("Persisted append-only runtime context", () => {
         expect(await projected()).toBe(folded ? 0 : 1)
         const recovered = Database.transaction(db =>
           SessionRuntimeContext.latestActiveCalendarInTransaction(db, sessionID, session.time.created))
-        const visible = SessionRuntimeContext.visibleCalendar(await Message.filterCompacted(MessageStore.stream(sessionID)), original)
-        const tool = SessionRuntimeContext.calendarChange(visible, day)
+        const visible = SessionRuntimeContext.visibleContext(await Message.filterCompacted(MessageStore.stream(sessionID)))
+        const tool = SessionRuntimeContext.calendarChange(visible.calendar ?? original, day)
         const next = await persistUserTurn({ sessionID, text: "Next step", created: created + 5 })
         expect({
           recovered, tool: tool?.text, parts: next.parts.map(part => part.type === "text" ? part.text : part.type),
@@ -591,7 +591,7 @@ describe("Persisted append-only runtime context", () => {
               abort: AbortSignal.timeout(30_000),
             }, {
               beforeRequest: async () => true,
-              visibleCalendar: SessionRuntimeContext.visibleCalendar(history, SessionRuntimeContext.formatCalendar(new Date(yesterday))),
+              visibleCalendar: SessionRuntimeContext.visibleContext(history).calendar ?? SessionRuntimeContext.formatCalendar(new Date(yesterday)),
             })
           }
 
@@ -619,9 +619,10 @@ describe("Persisted append-only runtime context", () => {
             output: "job-step-2", metadata: { step: 2 },
           })
           const baseline = [{ name: "original", description: "Available" }]
-          expect(SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
-            toolID: "skill", messages: await Session.messages({ sessionID: session.id }), baselineEntries: baseline,
-          })).toEqual(baseline)
+          const visible = SessionRuntimeContext.visibleContext(await Session.messages({ sessionID: session.id }), {
+            toolID: "skill", baselineEntries: baseline,
+          })
+          expect(visible).toEqual({ calendar: SessionRuntimeContext.formatCalendar(), skills: baseline })
           // Step 2 HTTP request actually received the persisted <current_time_reminder> in call 1's tool message.
           const step2ToolMsg = (requests[1]?.messages ?? []).find(
             (m: { role?: string; tool_call_id?: string }) => m.role === "tool" && m.tool_call_id === "call_midnight_1",
@@ -791,9 +792,29 @@ describe("Persisted append-only runtime context", () => {
           { kind: "context", source: "system", text: SessionRuntimeContext.formatCalendarUpdateText(today) },
           { kind: "context", source: "system", text: SessionRuntimeContext.formatContinuedUserInputText() },
         ])
-        expect(SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
-          toolID: "skill", messages: [msg], baselineEntries: baseline,
-        })).toEqual(baseline)
+        expect(SessionRuntimeContext.visibleContext([msg], { toolID: "skill", baselineEntries: baseline }))
+          .toEqual({ calendar: today, skills: baseline })
+        const nextID = Identifier.ascending("message")
+        const catalog = (toolID: string, entries: typeof baseline) => {
+          const update = SessionRuntimeContext.skillCatalogUpdate({
+            toolID, previous: entries.length ? [] : baseline, entries, toolAvailable: true,
+          })!
+          return SessionRuntimeContext.buildContextPart({
+            sessionID, messageID: nextID, kind: "skills_catalog", snapshot: update.metadata.snapshot, text: update.text,
+          })
+        }
+        await Session.persistMessage({
+          info: {
+            id: nextID, role: "user", sessionID, agent: "coding", author: "user", model: modelRef,
+            time: { created: next.getTime() + 1 },
+          },
+          parts: [catalog("skill", []), catalog("other", baseline)],
+        })
+        const history = await Session.messages({ sessionID })
+        expect(SessionRuntimeContext.visibleContext(history, { toolID: "skill", baselineEntries: baseline }))
+          .toEqual({ calendar: today, skills: [] })
+        expect(SessionRuntimeContext.visibleContext(history, { toolID: "other", baselineEntries: [] }))
+          .toEqual({ calendar: today, skills: baseline })
       },
     })
   }, 30_000)
