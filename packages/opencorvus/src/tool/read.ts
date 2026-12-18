@@ -20,6 +20,7 @@ import { MAX_MODEL_IMAGE_INPUT_DIMENSION, modelImageInputTargetDimensions } from
 import { IMAGE_REGION_SCALE, isRasterFormat, pixelRgbaHex, rasterSourceKind, regionEndPixel, regionStartPixel } from "../util/image-region"
 import { redactInlinePayloads } from "../util/inline-base64"
 import { AsyncLruCache } from "../util/lru-cache"
+import { cancellableBatch, FifoPermitPool } from "../util/queue"
 import { MAX_PREPARED_IMAGE_BYTES } from "../util/prepared-image-cache"
 import {
   DEFAULT_TEXT_FILE_LIMIT,
@@ -240,7 +241,6 @@ const ReadToolParameters = z.union([
 })
 
 type ReadBatch = {
-  signal: AbortSignal
   references?: AsyncLruCache<string, AttachmentStore.Reference>
 }
 
@@ -284,42 +284,44 @@ async function resolveReadTarget(
   return { filepath, files, stat, original, title, streamText, attachmentLocator }
 }
 
-async function* batchReadTargets(ctx: Tool.Context, entries: z.infer<typeof ReadFileEntry>[]) {
+async function readBatchTargets(
+  ctx: Tool.Context,
+  entries: z.infer<typeof ReadFileEntry>[],
+  consume: (input: {
+    index: number
+    entry: z.infer<typeof ReadFileEntry>
+    target: Awaited<ReturnType<typeof resolveReadTarget>>
+    context: Tool.Context
+  }) => Promise<void>,
+) {
   ctx.abort.throwIfAborted()
-  const adapter = executionFiles(ctx)
-  const native = Tool.requireExecutionAuthority(ctx).kind !== "task"
-  const stop = new AbortController()
-  const batch: ReadBatch = {
-    signal: AbortSignal.any([ctx.abort, stop.signal]),
-    references: entries.length > 1 ? new AsyncLruCache(entries.length) : undefined,
-  }
-  // Overlap only immutable attachment metadata within the bounded batch.
-  // Mutable workspace stats and Task file workers stay on demand.
+  const batch = cancellableBatch(ctx.abort)
+  const context = { ...ctx, abort: batch.signal }
+  // A Task can launch a file broker for each operation. Serialize those
+  // operations, leaving publication lock waits outside the worker slot.
+  const workers = new FifoPermitPool(1)
+  const adapter = executionFiles(ctx, operation => workers.run(operation, batch.signal))
+  const references = entries.length > 1 ? new AsyncLruCache<string, AttachmentStore.Reference>(entries.length) : undefined
   const locations = AttachmentStore.resolveReadLocators(entries.map(entry => entry.filePath), Instance.project.id, Instance.directory)
   const prepared = entries.map(async ({ filePath }, index) => {
     const resolved = locations[index]!
-    if ("error" in resolved) return { error: resolved.error }
+    if ("error" in resolved) throw resolved.error
     const { location } = resolved
-    if (!location || !native) return { location }
-    try {
-      return { target: await resolveReadTarget(ctx, filePath, adapter, { ...batch, location }) }
-    } catch (error) {
-      return { error }
-    }
+    if (location) return resolveReadTarget(context, filePath, adapter, { references, location })
   })
-  try {
-    for (const [idx, entry] of entries.entries()) {
-      const result = await prepared[idx]!
-      ctx.abort.throwIfAborted()
-      if ("error" in result) throw result.error
-      const target = result.target ?? await resolveReadTarget(ctx, entry.filePath, adapter, { ...batch, location: result.location })
-      yield { idx, entry, target }
+
+  async function readPages() {
+    for (const [index, entry] of entries.entries()) {
+      batch.signal.throwIfAborted()
+      // Mutable workspace paths are resolved only when their turn arrives.
+      const target = await prepared[index]! ?? await resolveReadTarget(context, entry.filePath, adapter, { location: undefined })
+      batch.signal.throwIfAborted()
+      await consume({ index, entry, target, context })
     }
-  } finally {
-    // A failed page must release later lock waiters before the tool settles.
-    stop.abort()
-    await Promise.all(prepared)
   }
+  // Observe every failure immediately, even when the ordered consumer is
+  // blocked on an earlier metadata read or publication of identical bytes.
+  await batch.join([readPages(), ...prepared])
 }
 
 // An explicit locator binds the recorded name even across sessions. A bare
@@ -332,7 +334,7 @@ async function readAttachmentReference(
 ) {
   // Each path has already been admitted. Share only its publication metadata,
   // never the name selected by an individual upload or a history locator.
-  const load = () => AttachmentStore.readReference(location.projectID, location.name, batch?.signal ?? ctx.abort)
+  const load = () => AttachmentStore.readReference(location.projectID, location.name, ctx.abort)
   const stored = await (batch?.references ? batch.references.load(location.path, load) : load())
   if (location.occurrence) {
     return location.occurrence.filename ? { ...stored, filename: location.occurrence.filename } : stored
@@ -654,13 +656,13 @@ export const ReadTool = Tool.define("read", {
       const attachments: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[] = []
       let firstTitle = ""
 
-      for await (const { idx, entry, target } of batchReadTargets(ctx, entries)) {
+      await readBatchTargets(ctx, entries, async ({ index: idx, entry, target, context }) => {
         const { filepath, files: entryFiles, stat, original, title: entryTitle, streamText, attachmentLocator } = target
         if (!stat) {
           missing.push({ index: idx, path: filepath })
           const block = `<path>${filepath}</path>\n<type>missing</type>\nRead item ${idx + 1}: File not found.`
           items.push({ kind: "fixed", block, preview: `${path.relative(Instance.worktree, filepath)} (not found)` })
-          continue
+          return
         }
 
         const limit = Math.min(entry.limit ?? DEFAULT_TEXT_FILE_LIMIT, DEFAULT_TEXT_FILE_LIMIT)
@@ -671,10 +673,10 @@ export const ReadTool = Tool.define("read", {
           if (entry.column !== undefined) throw new Error(`Column is only available for text files: ${filepath}`)
           const page = await readDirectoryPage(entryFiles, filepath, entry.offset ?? 1, limit)
           items.push({ kind: "directory", title: entryTitle, page })
-          continue
+          return
         }
 
-        const snapshot = await readSnapshot(ctx, {
+        const snapshot = await readSnapshot(context, {
           files: entryFiles, filepath, size: stat.size, original, regions, column: entry.column, imageRegion: entry.imageRegion,
           // A path is a reuse hint only. The next entry reads and verifies its own bytes.
           laterRegions: regions && entry.imageRegion && entries.slice(idx + 1).flatMap(next =>
@@ -698,10 +700,10 @@ export const ReadTool = Tool.define("read", {
               ...(original ? { origin: "attachment" as const } : {}),
             }),
           })
-          continue
+          return
         }
         const { page, key, revision } = await readObservedTextPage({
-          ctx,
+          ctx: context,
           files: entryFiles,
           filepath,
           offset: entry.offset,
@@ -712,7 +714,7 @@ export const ReadTool = Tool.define("read", {
         })
         items.push({ kind: "text", title: entryTitle, filepath, attachment: !!original, page })
         observations.push({ key, revision })
-      }
+      })
 
       ctx.abort.throwIfAborted()
       const available = entries.length - missing.length

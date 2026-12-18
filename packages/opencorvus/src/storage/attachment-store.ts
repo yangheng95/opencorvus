@@ -373,11 +373,7 @@ export namespace AttachmentStore {
     let reference: Reference | undefined
     if (metadata !== undefined) {
       try {
-        const canonical = parseReferenceMetadata(JSON.parse(metadata.toString("utf8")), {
-          projectID: input.projectID,
-          name: input.name,
-          abs: input.abs,
-        })
+        const canonical = parseReferenceMetadata(metadata.toString("utf8"), input)
         if (canonical.sha === input.sha && canonical.size === input.size) reference = canonical
       } catch {
         // An incomplete or malformed receipt retains the existing staging repair contract.
@@ -391,9 +387,16 @@ export namespace AttachmentStore {
     }
   }
 
-  function parseReferenceMetadata(value: unknown, input: { projectID: string; name: string; abs: string }): Reference {
+  function parseReferenceMetadata(text: string, input: { projectID: string; name: string }): Reference {
+    const malformed = `AttachmentStore.readReference: malformed metadata for ${input.projectID}/${input.name}`
+    let value: unknown
+    try {
+      value = JSON.parse(text)
+    } catch (cause) {
+      throw new Error(malformed, { cause })
+    }
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-      throw new Error(`AttachmentStore.readReference: malformed metadata for ${input.projectID}/${input.name}`)
+      throw new Error(malformed)
     }
     const record = value as Record<string, unknown>
     const sha = typeof record.sha === "string" ? record.sha : ""
@@ -610,8 +613,7 @@ export namespace AttachmentStore {
 
   async function readReferenceUnlocked(projectID: string, name: string, abs: string): Promise<Reference> {
     const text = await fs.readFile(metadataPath(abs), "utf8")
-    const parsed = JSON.parse(text) as unknown
-    return parseReferenceMetadata(parsed, { projectID, name, abs })
+    return parseReferenceMetadata(text, { projectID, name })
   }
 
   /** Read the canonical metadata sidecar for a stored attachment reference. */

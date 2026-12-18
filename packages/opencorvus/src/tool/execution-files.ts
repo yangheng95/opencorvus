@@ -20,10 +20,13 @@ const nativeToolFiles = Object.freeze({
   writeFile: nativeFiles.writeFile,
 }) as ToolFiles
 
-export function executionFiles(ctx: Pick<Tool.Context, "executionAuthority">): ToolFiles {
+export function executionFiles(
+  ctx: Pick<Tool.Context, "executionAuthority">,
+  trackTaskOperation: Parameters<typeof createPluginToolFilesHost>[0] = operation => operation(),
+): ToolFiles {
   const authority = Tool.requireExecutionAuthority(ctx)
   return authority.kind === "task"
-    ? createPluginToolFilesHost((operation) => operation(), { taskID: authority.taskID })
+    ? createPluginToolFilesHost(trackTaskOperation, { taskID: authority.taskID })
     : nativeToolFiles
 }
 

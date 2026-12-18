@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Hono } from "hono"
+import { recordedAttachmentEndpoint } from "@opencorvus-ai/transport-protocol"
 import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js"
 import { ConfigPaths } from "@/config/paths"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
@@ -18,6 +19,7 @@ import { EditTool } from "@/tool/edit"
 import { ReadTool } from "@/tool/read"
 import { WriteTool } from "@/tool/write"
 import { Tool } from "@/tool/tool"
+import { acquireProcessLock } from "@/util/process-lock"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -46,10 +48,43 @@ async function context(task = false): Promise<Tool.Context> {
 }
 
 function reference(result: Awaited<ReturnType<Awaited<ReturnType<typeof ReadTool.init>>["execute"]>>) {
+  if (!("source" in result.metadata) || !recordedAttachmentEndpoint(result.metadata.source)) {
+    throw new Error("Expected a single file snapshot")
+  }
   return result.metadata.source as AttachmentStore.Reference
 }
 
 for (const task of [false, true]) {
+  test(`a ${task ? "Task" : "conversation"} batch reports a damaged receipt while an earlier image is locked`, async () => {
+    await using project = await memoryProject("batch-receipt-" + task)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const reader = await ReadTool.init(), ctx = await context(task)
+      const projectID = Instance.project.id
+      const icon = (name: string) => fs.readFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons", name))
+      const [first, second] = await Promise.all([icon("128x128.png"), icon("128x128@2x.png")])
+      const locked = await AttachmentStore.write(projectID, first, "image/png", "first.png")
+      const broken = await AttachmentStore.write(projectID, second, "image/png", "second.png")
+      const name = (ref: AttachmentStore.Reference) => AttachmentStore.nameFromUrl(ref.url)!.name
+      const original = (ref: AttachmentStore.Reference) => AttachmentStore.resolveAbsolute(projectID, name(ref))!
+      await fs.writeFile(path.join(project.path, "copy.png"), first)
+      await fs.writeFile(original(broken) + ".metadata.json", '{"mime":')
+      const release = await acquireProcessLock(original(locked), { realpath: false })
+      try {
+        for (const files of [[locked.url, broken.url, locked.url], ["copy.png", broken.url]]) {
+          await expect(reader.execute({ files }, { ...ctx, abort: AbortSignal.timeout(4_000) }))
+            .rejects.toThrow(`AttachmentStore.readReference: malformed metadata for ${projectID}/${name(broken)}`)
+        }
+      } finally {
+        await release()
+      }
+      await AttachmentStore.write(projectID, second, broken.mime, broken.filename)
+      const result = await reader.execute({ files: [locked.url, broken.url, "copy.png"] }, ctx)
+      expect(result.attachments?.map(item => [item.filename, item.url])).toEqual([
+        ["first.png", locked.url], ["second.png", broken.url], ["copy.png", locked.url],
+      ])
+    } })
+  }, 30_000)
+
   test(`a ${task ? "Task" : "conversation"} can edit copies while published originals stay read-only`, async () => {
     await using project = await memoryProject("attachment-target-" + task)
     const config = ConfigPaths.projectFile(project.path)
@@ -152,7 +187,7 @@ test("an explicit renamed snapshot supplies its own named download action", asyn
   await Instance.provide({ directory: project.path, fn: async () => {
     const bytes = Buffer.from([0x50, 0x4b, 255]), reader = await ReadTool.init(), ctx = await context()
     const names = ["原包.zip", "复核 #1 (O'Brien)🙂%.zip"]
-    const results = []
+    const results: AttachmentStore.Reference[] = []
     for (const filename of names) {
       const filePath = path.join(project.path, filename)
       await fs.writeFile(filePath, bytes)
@@ -186,7 +221,7 @@ test("an actual ZIP snapshot downloads its exact immutable bytes and original Un
     await fs.writeFile(filePath, "source changed after publication")
     const app = new Hono().route("/attachment", AttachmentRoutes())
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0,
-      fetch: request => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+      fetch: async request => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
     })
     try {
       const response = await fetch(new URL(ref.url, server.url))
