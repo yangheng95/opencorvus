@@ -559,19 +559,18 @@ export namespace SessionCompaction {
             "</output>\n",
           )
           if (part.state.attachments?.length) {
-            const { locations } = toolImageBindings(part.tool, part.state.attachments, part.state.metadata, part.id)
-            const attachments = part.state.attachments
-              .map((item, index) =>
-                JSON.stringify({
-                  filename: item.filename,
-                  mime: item.mime,
-                  url: item.url.startsWith("data:") ? undefined : item.url,
-                  ...locations[index],
-                }),
-              )
-              .map(escapeTranscriptText)
-              .join(", ")
-            lines.push(`<attachments>${attachments}</attachments>\n`)
+            const files = part.state.attachments
+            const { locations } = toolImageBindings(part.tool, files, part.state.metadata, part.id)
+            // An occurrence is executable even after import or a path revision.
+            // Expand redundant storage URLs together, keeping every slot in order.
+            const list = (compact: boolean) => files.map((item, index) => jsonForTranscript({
+              filename: item.filename,
+              mime: item.mime,
+              url: item.url.startsWith("data:") || (compact && locations[index]) ? undefined : item.url,
+              ...locations[index],
+            })).join(", ")
+            const full = list(false)
+            lines.push("<attachments>", locations.some(Boolean) ? encodedField(full, list(true), 3) : full, "</attachments>\n")
           }
         } else if (part.state.status === "error") {
           lines.push(

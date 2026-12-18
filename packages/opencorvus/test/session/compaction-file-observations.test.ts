@@ -91,10 +91,13 @@ test.each(["read", "copy", "binary"] as const)("compaction keeps original input 
       const originals = refs.filter(r => r.role === "original")
       expect(originals).toHaveLength(36)
       const transcript = SessionCompaction.TestHooks.createCompactionTranscript(history)
-      const result = transcript.render({ system: [], promptText: "Summarize", maxTokens: 10000, expandFields: false })
-      expect(result.fits).toBe(true)
-      const text = result.messages.flatMap(m => typeof m.content === "string" ? [m.content] :
-        m.content.flatMap(p => p.type === "text" ? [p.text] : [])).join("\n")
+      const render = (maxTokens: number, expandFields: boolean) => {
+        const result = transcript.render({ system: [], promptText: "Summarize", maxTokens, expandFields })
+        expect(result.fits).toBe(true)
+        return result.messages.flatMap(m => typeof m.content === "string" ? [m.content] :
+          m.content.flatMap(p => p.type === "text" ? [p.text] : [])).join("\n")
+      }
+      const text = render(10000, false)
       const metadata = JSON.parse(text.split("<metadata>")[1]!.split("</metadata>")[0]!)
       if (mode === "copy") {
         expect(metadata.recordedFileChanges).toMatchObject({
@@ -113,14 +116,19 @@ test.each(["read", "copy", "binary"] as const)("compaction keeps original input 
           original: originals.find(r => r.fileIndex === 35)!.locator, imageRegion: { left: 0, top: 0, width: edge, height: edge } },
         { fileIndex: 36, filePath: "icon.png", original: originals.find(r => r.fileIndex === 36)!.locator },
       ])
-      const media = JSON.parse("[" + text.split("<attachments>")[1]!.split("</attachments>")[0]! + "]")
+      const attachments = (body: string) => JSON.parse("[" + body.split("<attachments>")[1]!.split("</attachments>")[0]! + "]")
+      const media = attachments(text)
+      const files = part.state.attachments!
       const full = originals.find(r => r.fileIndex === 33)!
       const crop = refs.find(r => r.role === "region" && r.fileIndex === 35)!
-      expect(media[16]).toMatchObject({ url: full.url, locator: full.locator })
-      expect(media[17]).toMatchObject({
-        url: crop.url, locator: crop.locator, originalLocator: originals.find(r => r.fileIndex === 35)!.locator,
+      expect(media[16]).toEqual({ filename: "icon.png", mime: "image/png", locator: full.locator })
+      expect(media[17]).toEqual({
+        filename: files[17]!.filename, mime: "image/png",
+        locator: crop.locator, originalLocator: originals.find(r => r.fileIndex === 35)!.locator,
       })
+      expect(ConversationHistory.resolveAttachmentLocator(media[16].locator, Instance.project.id).url).toBe(full.url)
       expect(ConversationHistory.resolveAttachmentLocator(media[17].locator, Instance.project.id).url).toBe(crop.url)
+      expect(attachments(render(100000, true))).toEqual(media.map((entry: object, i: number) => ({ ...entry, url: files[i]!.url })))
       if (mode === "binary") {
         const input = reads.files.at(-2).read
         expect(input).toEqual({
