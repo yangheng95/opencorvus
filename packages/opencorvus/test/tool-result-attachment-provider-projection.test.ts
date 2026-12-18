@@ -470,6 +470,56 @@ describe("tool-result attachment provider projection", () => {
     } })
   }, 30_000)
 
+  test("one projection verifies shared user and tool images together, preserving each occurrence", async () => {
+    await using project = await memoryProject("image-occurrences")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const image = async (background: string) => {
+        const bytes = await sharp({ create: { width: 36, height: 24, channels: 3, background } }).png().toBuffer()
+        return AttachmentStore.write(Instance.project.id, bytes, "image/png", "layer.png")
+      }
+      const draft = await image("#162740"), shared = await image("#813721")
+      const [tool] = imageHistory([{ filename: "read.png", ref: shared }])
+      if (tool?.info.role !== "assistant") throw new Error("Expected the stored image read")
+      const { sessionID, parentID: messageID } = tool.info
+      const files = [draft, shared, draft].map(({ url, mime }, index) => ({
+        type: "file" as const, id: Identifier.ascending("part"), messageID, sessionID,
+        url, mime, filename: `layer-${index}.png`,
+      }))
+      const input: Message.WithParts = {
+        info: { id: messageID, sessionID, role: "user", author: "user", agent: "coding", time: { created: 1 },
+          model: { providerID: openAIModel.providerID, modelID: openAIModel.id } },
+        parts: files,
+      }
+      const checks: string[] = []
+      const previous = AttachmentStore.TestHooks.afterVerifiedBlobStat
+      AttachmentStore.TestHooks.afterVerifiedBlobStat = ({ name }) => { checks.push(name) }
+      try {
+        for (const history of [[input, tool], [tool, input]]) {
+          checks.length = 0
+          const result = await Message.toModelProjection(history, openAIModel)
+          const user = result.messages.find(m => m.role === "user")
+          expect(user?.content).toMatchObject(files.flatMap(p => [
+            { type: "file", filename: p.filename, mediaType: p.mime },
+            { type: "text", text: expect.stringContaining(`Image "${p.filename}"; read/write: attachment:${p.id}/file/0`) },
+          ]))
+          const id = tool.parts[0]!.id
+          expect(result.toolResults.get(id)?.result.output).toMatchObject({
+            type: "content", value: [
+              { type: "text", text: expect.stringContaining(`Tool attachment 1 "read.png" -> image 1; ref=${shared.url}`) },
+              { type: "image-data", mediaType: shared.mime },
+            ],
+          })
+          expect(checks).toEqual([draft, shared].map(ref => AttachmentStore.nameFromUrl(ref.url)!.name))
+        }
+        const conflict = { ...files[2]!, mime: "image/jpeg" }
+        await expect(Message.toModelProjection([{ ...input, parts: [files[0]!, conflict] }], openAIModel))
+          .rejects.toThrow("attachment MIME does not match canonical metadata")
+      } finally {
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
+      }
+    } })
+  })
+
   test("history verifies a repeated tool image once per projection and binds each result to its own name", async () => {
     await using project = await memoryProject("image-history")
     await Instance.provide({ directory: project.path, fn: async () => {

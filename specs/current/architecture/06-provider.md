@@ -834,8 +834,9 @@ damaged image must leave the rest of the conversation usable. Attachment store
 verification, data URL validation and model input limits keep their own errors.
 
 Each history projection reads and verifies the canonical bytes and metadata
-together. Repeated tool images within that projection can share one verified
-read per project, canonical address and declared media type. Only repeated
+together. Typed user images and completed tool results within that projection
+share verified image reads per project, canonical address and declared media
+type, including repetitions across the two roles. Only repeated
 images enter this request-local cache, capped at 64 entries and 32 MiB.
 Each new projection verifies the originals again. Live tool calls share
 reads only within their own result.

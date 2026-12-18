@@ -2,6 +2,7 @@ import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { BusEvent } from "@/bus/bus-event"
 import { createHash } from "node:crypto"
 import { createPreparedImageCache } from "@/util/prepared-image-cache"
+import { lazy } from "@/util/lazy"
 import { AsyncLruCache } from "@/util/lru-cache"
 import { cancellableBatch } from "@/util/queue"
 import type { AttachmentStore } from "@/storage/attachment-store"
@@ -1046,22 +1047,31 @@ export namespace Message {
   // attachment batch and must never multiply that batch by another one.
   const REPLAY_ATTACHMENT_WINDOW = 3
 
-  // One snapshot per history projection. Track references while assembling
-  // the tool calls so a one-off original never has to live past its result.
-  function projectionImages(signal?: AbortSignal) {
-    const repeated = new Map<string, boolean>()
+  // A user image can be needed before a later tool result has been assembled.
+  // Inspect history only on the first stored image, retaining only repeat reads.
+  function projectionImages(history: WithParts[], userImages: boolean, signal?: AbortSignal) {
+    const repeated = lazy(() => {
+      const seen = new Map<string, boolean>()
+      function observe({ url, mime }: ToolResultAttachment) {
+        if (mediaInputModality(mime) === "image" && attachmentNameFromUrl(url)) seen.set(url, seen.has(url))
+      }
+      for (const { info, parts } of history) {
+        for (const part of parts) {
+          if (info.role === "user") {
+            if (userImages && part.type === "file" && !part.presentation) observe(part)
+          } else if (part.type === "tool" && part.state.status === "completed" && part.metadata?.origin !== "mcp-app") {
+            for (const attachment of part.state.attachments ?? []) observe(attachment)
+          }
+        }
+      }
+      return seen
+    })
     const load = createPreparedImageCache<VerifiedOriginal>("tool", (original) => original.bytes.length)
     const encoded = new WeakMap<Buffer, string>()
     return {
       batch: cancellableBatch(signal),
-      observe(attachments: readonly ToolResultAttachment[]) {
-        for (const { url, mime } of attachments) {
-          if (mediaInputModality(mime) !== "image" || !attachmentNameFromUrl(url)) continue
-          repeated.set(url, repeated.has(url))
-        }
-      },
       forAttachment({ url, mime }: ToolResultAttachment) {
-        return repeated.get(url) && mediaInputModality(mime) === "image" ? load : undefined
+        return mediaInputModality(mime) === "image" && attachmentNameFromUrl(url) && repeated().get(url) ? load : undefined
       },
       encode(bytes: Buffer) {
         const present = encoded.get(bytes)
@@ -1071,6 +1081,18 @@ export namespace Message {
         return data
       },
     }
+  }
+
+  async function verifiedOriginal(
+    { url, mime }: ToolResultAttachment,
+    load?: AsyncLruCache<string, VerifiedOriginal>["load"],
+    signal?: AbortSignal,
+  ) {
+    signal?.throwIfAborted()
+    const { AttachmentStore } = await import("@/storage/attachment-store")
+    const projectID = ProjectInstanceContext.use().project.id
+    const verify = () => AttachmentStore.readVerifiedReference({ projectID, url, mime, signal })
+    return load ? load(JSON.stringify([projectID, url, mime]), verify) : verify()
   }
 
   const resolveToolResultAttachment = async (
@@ -1113,11 +1135,7 @@ export namespace Message {
     }
 
     try {
-      const { AttachmentStore } = await import("@/storage/attachment-store")
-      const projectID = ProjectInstanceContext.use().project.id
-      const { url, mime } = attachment
-      const verify = () => AttachmentStore.readVerifiedReference({ projectID, url, mime, signal })
-      const { reference, bytes } = await (load ? load(JSON.stringify([projectID, url, mime]), verify) : verify())
+      const { reference, bytes } = await verifiedOriginal(attachment, load, signal)
       return {
         mime: reference.mime,
         bytes,
@@ -1369,6 +1387,7 @@ export namespace Message {
     const toolSources = new Map<string, ToolPart[]>()
     const sourceKey = (name: string, callID: string) => JSON.stringify([name, callID])
     const coveredDiagnostics = CompactionCoverage.coveredDiagnostics(input)
+    const replay = projectionImages(input, model.capabilities.input.image, signal)
 
     // Persisted file parts have one source: a canonical AttachmentStore URL.
     // Bytes are read on demand and converted to the AI SDK (Artificial
@@ -1385,13 +1404,7 @@ export namespace Message {
           `Persisted file part ${part.filename ?? part.mime} must use a canonical AttachmentStore URL; received ${part.url}`,
         )
       }
-      const { AttachmentStore } = await import("@/storage/attachment-store")
-      const { reference, bytes } = await AttachmentStore.readVerifiedReference({
-        projectID: ProjectInstanceContext.use().project.id,
-        url: part.url,
-        mime: part.mime,
-        signal,
-      })
+      const { reference, bytes } = await verifiedOriginal(part, replay.forAttachment(part), signal)
       signal?.throwIfAborted()
       const prepared = await prepareModelImageInput({
         mime: part.mime,
@@ -1402,7 +1415,7 @@ export namespace Message {
       signal?.throwIfAborted()
       const mime = baseMediaType(prepared.mime)
       return {
-        url: `data:${mime};base64,${prepared.bytes.toString("base64")}`,
+        url: `data:${mime};base64,${replay.encode(prepared.bytes)}`,
         mime,
         ...(prepared.note ? { note: prepared.note } : {}),
       }
@@ -1410,7 +1423,6 @@ export namespace Message {
 
     // The SDK awaits toModelOutput serially. Prepare independent historical
     // results first, leaving ordering and error conversion to the SDK.
-    const replay = projectionImages(signal)
     const pending: { width: number; prepare: () => Promise<void> }[] = []
     const toModelOutput = ({ output }: { output: ToolResultPart["output"] }) => output
 
@@ -1563,7 +1575,6 @@ export namespace Message {
             if (part.state.status === "completed") {
               const outputText = part.state.output
               const attachments = options.stripMedia ? [] : (part.state.attachments ?? [])
-              replay.observe(attachments)
               const mcpResult = mcpToolResultMetadata(part.state.metadata)
 
               const completed: UIMessage["parts"][number] = {
