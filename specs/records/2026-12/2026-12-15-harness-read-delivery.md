@@ -1805,3 +1805,13 @@
 
 - oD7SuU 用真实项目、会话与 work 目录重现，浏览和三个逆序并列精确命中的编码调用分别为 150、126 次，修后均为 122 次，即描述和视图各一次。窗口、顺序、分数与原始引用一致，生产净减 20 行。
 - packages/opencorvus 监督器下 bun test --timeout 90000 test/capability/catalog.test.ts test/capability/reveal-owner.test.ts test/session/p2-harness-telemetry.test.ts -t "runtime search reuses|exact lookup distinguishes|bounded browsing|empty structural filters|projects exactly the immutable Mission|searches stable owner|explicit empty queries|persists bounded search|persists an exact diagnostic|auto-reveals matched|projects capability_search" 共 11 项 182 断言通过，覆盖实际激活、会话事件及落库。两文件类型、文档、架构、路由、租约和差异通过。复审发现未指定能力种类时互斥筛选无法返回诊断，下一轮复现。
+
+## 第一百七十六轮 Recall 与计划，2026-12-18 被误报为空的结构筛选
+
+- 续用户目标、04404da4e 和 412ad2289。已读 capability-search-runtime 第 230–249 行、04-extensions、descriptor、catalog、reveal-owner、两处测试与正式搜索输入。全仓查 requested_kinds、filter_diagnostic、CapabilitySearchFilterDiagnostic、compatible_next_owner_kinds、incompatible_structural_filters 和同义筛选，唯一生成处是共享目录投影，执行者交付原样结果、摘要码并按调用身份回放，未委托。
+- 架构规定当前可发现集合经拥有者、类别和产品范围过滤后仍有候选，后续操作再排除全部时应说明冲突。权限、实际类别和操作分别判定。仅按拥有者或不限定来源都允许省略 kinds 或传空数组，但诊断取决于显式非空 kinds，且输出定义禁止如实报告空数组。之前只测明确的专家团类别，普通空结果的权限提示无法说明已有的兼容操作。
+- 在正式会话执行含专家团的查找，分别限制类别、限制拥有者、仅限制后续操作及显式空类别，检查结构窗口、诊断、持久工具结果与回放。若复现，按后续操作是否限定收集已授权可见的兼容选项，去除类别前置条件，空数组表示未限定，保留原有排序和去重。检查有交集、真正空候选及实际流式搜索。只扩展诊断字段允许的值，不改权限、激活、调度、存储格式、界面或发布。
+- 修前正式搜索 4 项中只有显式类别通过，其余三项 filter_diagnostic 均为 null。复查 0e5c37a9d、recovery-guidance、架构、历史记录和全仓输出消费，原有通用权限引导用于真空结果和无法激活的操作。当前即便明确是结构冲突，仍把协调移交乃至结束执行的权限指引附给模型。已有精确修正操作的冲突只给出该诊断，保留普通搜索未命中及拒绝时的真实权限引导。用实际无匹配查询和回放核对分工，去除冲突时重复的无关说明。
+
+- 监督器下 packages/opencorvus 的 bun test --timeout 90000 test/capability/catalog.test.ts test/capability/reveal-owner.test.ts test/capability/recovery-guidance.test.ts test/session/p2-harness-telemetry.test.ts -t "empty structural filters|projects exactly the immutable Mission|persists bounded search|persists an exact diagnostic|auto-reveals matched|projects capability_search|guidance|recovery|grant" 共 15 项 162 断言通过。四种冲突都拿到正确的可选操作及回放原文，普通无匹配查询保留原权限说明。覆盖使命目录、真实激活与本地流式会话，五文件类型、文档、架构、路由、租约和差异通过。
+- 复审发现交互会话的可见专家团数量独立遍历视图，未应用本次产品范围。下一轮与使命投影对照。前两轮推送中分别遇到远端并发推进和并行修改的 vision-toolkit/service.ts 类型尚未同步，保留其工作区并随本轮重新核对、合并和验收。

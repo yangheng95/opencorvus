@@ -496,7 +496,7 @@ export function projectCapabilityCatalogSearch(
   const selectedRefs = needles.length === 0 && input.exact_refs.length
     ? new Set(input.exact_refs.map(CapabilityRefCodec.encode))
     : undefined
-  const compatible = kinds && nextOwnerKinds ? new Set<string>() : undefined
+  const compatible = nextOwnerKinds ? new Set<string>() : undefined
   let candidateCount = 0
   const ranked: Array<{
     descriptor: CapabilityDescriptorValue
@@ -533,15 +533,15 @@ export function projectCapabilityCatalogSearch(
     ranked.push({ descriptor, view, key, score })
   }
   let filterDiagnostic: CapabilitySearchFilterDiagnosticValue | null = null
-  if (compatible?.size && candidateCount === 0) {
+  if (nextOwnerKinds && compatible?.size && candidateCount === 0) {
     const available = [...compatible].sort(compareCanonicalStrings)
     filterDiagnostic = CapabilitySearchFilterDiagnostic.parse({
       code: "incompatible_structural_filters",
-      requested_kinds: [...kinds!].sort(compareCanonicalStrings),
-      requested_next_owner_kinds: [...nextOwnerKinds!].sort(compareCanonicalStrings),
+      requested_kinds: [...(kinds ?? [])].sort(compareCanonicalStrings),
+      requested_next_owner_kinds: [...nextOwnerKinds].sort(compareCanonicalStrings),
       compatible_next_owner_kinds: available,
       message:
-        `The requested capability kinds are visible, but none have the requested next-owner kinds. ` +
+        `No visible candidate matches next_owner_kinds. ` +
         `Use one of ${JSON.stringify(available)} or omit next_owner_kinds.`,
     })
   }

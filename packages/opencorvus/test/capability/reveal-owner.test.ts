@@ -323,6 +323,7 @@ describe("occurrence capability reveal owner", () => {
           { queries: [""], limit: 1, matched: 3, returned: 1, complete: false },
           { queries: ["read"], limit: 1, matched: 2, returned: 1, complete: false },
           { queries: ["read"], limit: 5, matched: 2, returned: 2, complete: true },
+          { queries: ["zzzzzzzzzzzz"], limit: 5, matched: 0, returned: 0, complete: true },
         ]
         for (const [index, search] of searches.entries()) {
           const params = CapabilitySearchInput.parse({ queries: search.queries, limit: search.limit })
@@ -336,7 +337,10 @@ describe("occurrence capability reveal owner", () => {
           expect(visible.search_window).toEqual({
             candidate_count: 3, matched_count: search.matched, returned_count: search.returned, complete: search.complete,
           })
-          if (search.queries.some((query) => query)) expect(visible.results[0].ref).toEqual(readRef)
+          if (search.matched === 0) {
+            expect(visible.filter_diagnostic).toBeNull()
+            expect(visible.recovery_guidance).toContain("this occurrence has no callable permission-request tool")
+          } else if (search.queries.some((query) => query)) expect(visible.results[0].ref).toEqual(readRef)
           const persisted = (await MessageStore.parts(occurrence.first.id)).find((candidate) => candidate.id === part.id)
           expect(persisted?.type === "tool" && persisted.state.status === "completed" && persisted.state.output).toBe(result.output)
           expect(await owner.execute(params, execution)).toEqual(result)
@@ -345,7 +349,12 @@ describe("occurrence capability reveal owner", () => {
     })
   })
 
-  test("persists an exact diagnostic for mutually exclusive Expert Squad filters", async () => {
+  test.each([
+    { filters: { kinds: ["expert_squad"] }, next: "call_tool", available: ["create_task_with_expert_squad"] },
+    { filters: { owner_refs: ["expert-squad-registry"] }, next: "call_tool", available: ["create_task_with_expert_squad"] },
+    { filters: { kinds: [], owner_refs: ["tool-registry"] }, next: "load_skill", available: ["call_tool"] },
+    { filters: {}, next: "load_skill", available: ["call_tool", "create_task_with_expert_squad"] },
+  ])("persists an exact diagnostic for mutually exclusive filters %j", async ({ filters, next, available }) => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -353,8 +362,8 @@ describe("occurrence capability reveal owner", () => {
         const occurrence = await boundOccurrence(catalogSnapshot({ includeExpertSquad: true }))
         const params = CapabilitySearchInput.parse({
           queries: [""],
-          kinds: ["expert_squad"],
-          next_owner_kinds: ["call_tool"],
+          ...filters,
+          next_owner_kinds: [next],
           product_pillar: "work",
         })
         const part = await runningSearchPart({
@@ -363,27 +372,30 @@ describe("occurrence capability reveal owner", () => {
           callID: "call_expert_squad_filter_diagnostic",
           params,
         })
-        const result = await revealOwner({
+        const owner = revealOwner({
           occurrenceID: occurrence.userMessageID,
           snapshot: occurrence.snapshot,
-        }).execute(params, {
+        })
+        const execution = {
           callID: "call_expert_squad_filter_diagnostic",
           messageID: occurrence.first.id,
           sessionID: occurrence.session.id,
           toolPartID: part.id,
-        })
+        }
+        const result = await owner.execute(params, execution)
         expect(JSON.parse(result.output)).toMatchObject({
           caller: "conversation",
           visible_expert_squad_count: 1,
           product_pillar: "work",
           filter_diagnostic: {
             code: "incompatible_structural_filters",
-            requested_kinds: ["expert_squad"],
-            requested_next_owner_kinds: ["call_tool"],
-            compatible_next_owner_kinds: ["create_task_with_expert_squad"],
+            requested_kinds: params.kinds ?? [],
+            requested_next_owner_kinds: [next],
+            compatible_next_owner_kinds: available,
+            message: `No visible candidate matches next_owner_kinds. Use one of ${JSON.stringify(available)} or omit next_owner_kinds.`,
           },
+          search_window: { candidate_count: 0, matched_count: 0, returned_count: 0, complete: true },
           results: [],
-          recovery_guidance: expect.stringContaining("this occurrence has no callable permission-request tool"),
         })
         expect(result.metadata).toMatchObject({
           result_count: 0,
@@ -396,7 +408,8 @@ describe("occurrence capability reveal owner", () => {
         const completed = persisted.find(
           (candidate): candidate is Message.ToolPart => candidate.type === "tool" && candidate.id === part.id,
         )
-        expect(completed?.state.status).toBe("completed")
+        expect(completed?.state).toMatchObject({ status: "completed", output: result.output })
+        expect(await owner.execute(params, execution)).toEqual(result)
       },
     })
   })

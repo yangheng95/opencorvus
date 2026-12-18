@@ -293,7 +293,7 @@ export type CapabilitySearchInput = z.infer<typeof CapabilitySearchInput>
 export const CapabilitySearchFilterDiagnostic = z
   .object({
     code: z.literal("incompatible_structural_filters"),
-    requested_kinds: z.array(CapabilityKind).min(1),
+    requested_kinds: z.array(CapabilityKind),
     requested_next_owner_kinds: z.array(CapabilityNextOwnerKind).min(1),
     compatible_next_owner_kinds: z.array(CapabilityNextOwnerKind).min(1),
     message: z.string().min(1),

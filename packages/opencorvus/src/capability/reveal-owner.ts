@@ -492,7 +492,9 @@ export function createCapabilityRevealOwner(input: {
           : {}),
         filter_diagnostic: search.filterDiagnostic,
         search_window: search.resultWindow,
-        ...(results.length === 0 && params.exact_refs.length === 0 ? { recovery_guidance: recovery } : {}),
+        ...(results.length === 0 && params.exact_refs.length === 0 && !search.filterDiagnostic
+          ? { recovery_guidance: recovery }
+          : {}),
         results,
       }
       const output = JSON.stringify(visible, null, 2)

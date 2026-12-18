@@ -240,7 +240,10 @@ apply to metadata independently of activation. A nonempty text query searches
 the structural window independently of explicit activation. If the complete structural candidate
 set is non-empty and the supplied `next_owner_kinds` remove every candidate, the
 live view returns a structured incompatible-filter diagnostic instead of making
-the empty result look like an absent capability. Both the live Catalog view and
+the empty result look like an absent capability. The diagnostic reports
+`requested_kinds: []` for omitted or empty kind filters and lists the compatible
+next owners within the caller's visible scope. Its correction replaces generic
+permission recovery guidance for this conflict. Both the live Catalog view and
 Harness must authorize every requested leaf and its behavior target. A
 Capability Set is never executable; `auto_reveal` activates only visible,
 authorized, non-permanent extension leaves returned in `result_refs` when

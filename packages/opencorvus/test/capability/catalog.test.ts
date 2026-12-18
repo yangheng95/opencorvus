@@ -225,7 +225,7 @@ describe("capability catalog executable discovery", () => {
             requested_next_owner_kinds: ["call_tool"],
             compatible_next_owner_kinds: ["create_task_with_expert_squad"],
             message:
-              'The requested capability kinds are visible, but none have the requested next-owner kinds. Use one of ["create_task_with_expert_squad"] or omit next_owner_kinds.',
+              'No visible candidate matches next_owner_kinds. Use one of ["create_task_with_expert_squad"] or omit next_owner_kinds.',
           },
         })
         expect(
