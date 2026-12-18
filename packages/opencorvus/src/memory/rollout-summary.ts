@@ -9,7 +9,7 @@ import { MessageStore } from "@/session/message-store"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
 import { MessageTable, SessionPromptOwnerTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
-import { Database, and, asc, desc, eq, getColumns, gt, or, sql, type SQL, type SQLWrapper } from "@/storage/db"
+import { Database, and, asc, desc, eq, getColumns, gt, notInArray, or, sql, type SQL, type SQLWrapper } from "@/storage/db"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Log } from "@/util/log"
 import { mapBounded } from "@/util/queue"
@@ -23,9 +23,8 @@ import {
 import { sanitizeConversationSearchText, sanitizeMemoryText } from "./sanitize-text"
 import {
   memoryExcerptMarkers,
-  memoryFtsQuery,
+  memoryFtsPhrases,
   memoryIndexTextV1,
-  memoryQueryTerms,
   memorySourceExcerpt,
 } from "./search-text"
 
@@ -566,20 +565,13 @@ export namespace SessionRolloutMemory {
     const sanitizedQuery = sanitizeConversationSearchText(input.query).trim()
     const limit = Math.max(1, Math.min(50, input.limit ?? 10))
     if (!sanitizedQuery) return { query: "", results: [] }
-    const { ftsQuery, tokenCount } = memoryFtsQuery(sanitizedQuery, 32)
-    if (tokenCount === 0 || !ftsQuery) return { query: sanitizedQuery, results: [] }
+    const phrases = memoryFtsPhrases(sanitizedQuery, 32)
+    if (!phrases.length) return { query: sanitizedQuery, results: [] }
 
     const markers = memoryExcerptMarkers()
-    const orFtsQuery =
-      tokenCount > 1
-        ? memoryQueryTerms(sanitizedQuery)
-            .slice(0, 32)
-            .map((token) => `"${memoryIndexTextV1(token)}"`)
-            .join(" OR ")
-        : null
     const candidates = Database.readSnapshot((db) => {
       const summary = MemoryRolloutSummaryTable
-      const queryHits = (matchExpr: string) =>
+      const queryHits = (matchExpr: string, selected: string[] = []) =>
         db.select({
           row: evidenceColumns,
           // Apply the same relevance and usage score before limiting each match tier.
@@ -594,22 +586,16 @@ export namespace SessionRolloutMemory {
           .where(and(
             sql`memory_rollout_fts MATCH ${matchExpr}`,
             visibleInProject(projectID),
+            selected.length ? notInArray(summary.session_id, selected) : undefined,
           ))
           .orderBy(({ score }) => [desc(score), desc(summary.time_updated), asc(summary.session_id)])
-          .limit(limit)
+          .limit(limit - selected.length)
           .all()
 
-      const hits = queryHits(ftsQuery)
-      if (hits.length < limit && orFtsQuery) {
-        const seen = new Set(hits.map(hit => hit.row.session_id))
-        for (const extra of queryHits(orFtsQuery)) {
-          if (seen.has(extra.row.session_id)) continue
-          seen.add(extra.row.session_id)
-          hits.push(extra)
-          if (hits.length >= limit) break
-        }
+      const hits = queryHits(phrases.join(" "))
+      if (hits.length < limit && phrases.length > 1) {
+        hits.push(...queryHits(phrases.join(" OR "), hits.map(hit => hit.row.session_id)))
       }
-      // Partial matches fill spare slots after the full matches.
       return hits
     })
 

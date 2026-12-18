@@ -18,7 +18,7 @@ import { VISIBLE_PART_TYPE } from "@/session/part-types"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Log } from "@/util/log"
 import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
-import { memoryExcerptMarkers, memoryFtsQuery, memoryIndexTextV1, memorySourceExcerpt } from "./search-text"
+import { memoryExcerptMarkers, memoryFtsPhrases, memoryIndexTextV1, memorySourceExcerpt } from "./search-text"
 import { sanitizeConversationSearchText, sanitizeMemoryText } from "./sanitize-text"
 import { historyCitation, isOriginalUserMessage, isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 
@@ -713,7 +713,8 @@ export namespace ConversationHistory {
   }): SearchResponse {
     const query = sanitizeConversationSearchText(input.query)
     const echoedQuery = truncateUtf16Safe(query, MAX_ECHOED_QUERY_CHARS).text
-    const { ftsQuery, tokenCount } = memoryFtsQuery(query, MAX_FTS_QUERY_TOKENS)
+    const phrases = memoryFtsPhrases(query, MAX_FTS_QUERY_TOKENS)
+    const ftsQuery = phrases.join(" ")
     if (!ftsQuery) {
       return { authority: HISTORICAL_EVIDENCE_AUTHORITY, query: echoedQuery, results: [] }
     }
@@ -878,7 +879,7 @@ export namespace ConversationHistory {
     log.info("historical conversation search", {
       projectId: input.projectId,
       queryLength: query.length,
-      tokenCount,
+      tokenCount: phrases.length,
       found: results.length,
       contextWindow,
       includeArchived,

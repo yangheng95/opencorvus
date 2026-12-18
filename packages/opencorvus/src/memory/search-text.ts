@@ -16,12 +16,8 @@ export function memoryQueryTerms(raw: string, grouping: "words" | "hyphenated" =
   return raw.normalize("NFC").match(pattern) ?? []
 }
 
-export function memoryFtsQuery(raw: string, maxTerms?: number) {
-  const tokens = memoryQueryTerms(raw).slice(0, maxTerms)
-  return {
-    ftsQuery: tokens.map((token) => `"${memoryIndexTextV1(token)}"`).join(" "),
-    tokenCount: tokens.length,
-  }
+export function memoryFtsPhrases(raw: string, maxTerms?: number) {
+  return memoryQueryTerms(raw).slice(0, maxTerms).map((token) => `"${memoryIndexTextV1(token)}"`)
 }
 
 /** A verbatim window in the committed Markdown, separate from ranked note hits.

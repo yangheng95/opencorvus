@@ -2540,3 +2540,12 @@
 
 - 回验。加入实际落库的 1 字节、256 KiB 推理，两条助手回复与中间用户消息的普通分片从 reasoning、text、text、reasoning、text 五条解码为三个 text。临时 EXPLAIN QUERY PLAN 在真实参数下命中 part_message_time_idx 的 message_id，末列排序仍有临时树，未加索引。初次探针未释放语句导致清理锁定，改用显式 finalize 后原例通过，已移除探针。
 - 监督器下 bun test --timeout 180000 ./test/memory/conversation-history-search.test.ts 整文件 21 项 415 断言通过。类型检查发现观测返回值为 unknown，改按三个对象的类型字段核对，原例 1 项 4 断言复测通过。两文件类型、文档、架构、租约与范围差异通过。路由检查报工作区另一个任务正在改的 read-agent-message.ts 数字参数与 OpenAPI 默认值差异，未改其范围，等该契约同步后复核。
+
+## 第二百五十九轮 Recall 与方案，交接检索补齐一页时再次读取完整命中
+
+- 延续用户真实执行体验与减法要求，未委托。复读 project-memory、12 月 17 日跨会话记忆记录、255–256 轮与查询、写入、派生索引重建、三类检索和测试。全仓查 memoryFtsQuery、memoryQueryTerms、memoryIndexTextV1、SessionRolloutMemory.search、memory_rollout_fts、notInArray、预取、工具和调用者。
+- 交接检索第一次全词匹配，余额仍以原页大小做任一词匹配，已选会话同样会进入第二次正文、原文高亮和列解码，再由集合丢弃。更早还按同一上限重复分词与汉字转换。单次快照解决并发混读，未消除这些重读。索引写入按会话先删再插，重建按主表 ready 行，项目和会话仍须同时约束。普通记忆及会话历史仅用全词，保持各自原有上限及词序、重复词权重。
+- 在重开后的真实整词与部分词混合查询同时检查回传身份、顺序与实际解码次数。共用带引号的检索短语，余位才拼任一词，数据库排除已有会话并只取剩余条数。回验无完整命中、完整页、另一连接更新与嵌套快照、中文、文件名、跨项目及历史检索。无持久化、权限、索引版本、消息、界面及工具参数改动。
+
+- 回验。实际持久化两条交接再重开，audit handoff 取两条，修前解码为完整、部分、完整三条，修后两条身份顺序与返回页一致。去掉进程内集合和二次整页解码，三个调用共用 memoryFtsPhrases。五个代码和测试文件增 24 删 38 行。未推断磁盘实际扫描减少量。
+- 监督器下 bun test --timeout 180000 ./test/memory/cross-session-rollout-memory.test.ts -t "full and partial handoff matches|short and long handoff searches|reads a full page of ranked|records noop watermark|handoff discovery, evidence reads|consolidates session rollouts|shares Global USER_MEMORY" 7 项 59 断言通过；整文件 conversation-history-search、search-han-text 34 项 477 断言通过。五文件类型、文档、架构、租约、范围差异通过。前轮推送八个类型任务通过后同样在工作区路由检查中报告并行工具默认值差异，后续将重新核对上游并重跑。

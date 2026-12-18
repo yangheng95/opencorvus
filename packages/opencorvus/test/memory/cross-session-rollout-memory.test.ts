@@ -947,11 +947,14 @@ describe("Codex V2 progressive cross-session memory", () => {
         .results.map(hit => hit.sessionID)
       expect({
         first: page("handoff", 1), both: page("handoff", 2),
-        allTerms: page("audit handoff", 1), expanded: page("audit handoff", 2),
+        allTerms: page("audit handoff", 1),
       }).toEqual({
-        first: [frequent.id], both: [frequent.id, exact.id],
-        allTerms: [exact.id], expanded: [exact.id, frequent.id],
+        first: [frequent.id], both: [frequent.id, exact.id], allTerms: [exact.id],
       })
+      using decoded = spyOn(MemoryRolloutSummaryTable.session_id, "mapFromDriverValue")
+      const expanded = page("audit handoff", 2)
+      expect(expanded).toEqual([exact.id, frequent.id])
+      expect(decoded.mock.calls.map(([id]) => id)).toEqual(expanded)
     } })
   }, 60_000)
 

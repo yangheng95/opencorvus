@@ -2,7 +2,7 @@ import { Database, eq, sql } from "@/storage/db"
 import { Log } from "@/util/log"
 import { MemoryFileTable } from "./memory.sql"
 import type { HostOwnedMemoryKind, MemoryKind, MemorySearchResult, MemorySource } from "./types"
-import { memoryExcerptMarkers, memoryFtsQuery, memorySourceExcerpt } from "./search-text"
+import { memoryExcerptMarkers, memoryFtsPhrases, memorySourceExcerpt } from "./search-text"
 
 export namespace MemorySearch {
   const log = Log.create({ service: "memory.search" })
@@ -81,7 +81,7 @@ export namespace MemorySearch {
     }
     const searchedKinds = requestedKinds ?? SEARCHABLE_KINDS
 
-    const { ftsQuery: query } = memoryFtsQuery(input.query)
+    const query = memoryFtsPhrases(input.query).join(" ")
     if (!query) {
       log.info("empty search query after tokenization")
       return []
