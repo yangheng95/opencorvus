@@ -405,6 +405,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       using deadline = createToolWaitDeadline(waitMs, ctx.abort)
       await observeToolExecutionDeadline(ctx.extra, deadline)
       const waited = await waitManagedSubagents({
+        delivery: ctx.delivery,
         parentSessionID: parent.id,
         sessionIDs: input.session_ids ?? [input.session_id!],
         waitMs,
@@ -440,6 +441,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
 
     if (action === "cancel") {
       const { snapshot, worktree, ...receipt } = await cancelManagedSubagent({
+        delivery: ctx.delivery,
         parentSessionID: parent.id,
         sessionID: input.session_id!,
         reason: `Interrupted via delegate_agent(action="cancel") by parent session ${parent.id}`,
@@ -459,6 +461,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         cwd: Instance.directory,
       })
       const receipt = await applyManagedSubagent({
+        delivery: ctx.delivery,
         parentSessionID: parent.id,
         sessionID: input.session_id!,
         messageID: ctx.messageID,
@@ -484,6 +487,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
 
     if (action === "discard") {
       const { snapshot, ...receipt } = await discardManagedSubagent({
+        delivery: ctx.delivery,
         parentSessionID: parent.id,
         sessionID: input.session_id!,
         reason: `Discarded via delegate_agent(action="discard") by parent session ${parent.id}`,

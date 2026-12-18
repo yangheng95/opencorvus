@@ -21,6 +21,7 @@ import { SessionTable } from "@/session/session.sql"
 import { FileCheckpoints, type FileCheckpointChange } from "@/snapshot/checkpoint"
 import { existingRewindDirectory } from "@/snapshot/rewind-target"
 import { Database, NotFoundError, and, eq, inArray, sql } from "@/storage/db"
+import type { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
 import { gitPathBatches, hostGit } from "@/util/git"
 import { redactInlinePayloads } from "@/util/inline-base64"
@@ -695,9 +696,8 @@ export async function inspectSubagentWorktree(
   })
 }
 
-function consumeActionResult(run: ManagedSubagentRunSnapshot) {
-  SubagentRuntime.markManagedRunConsumed(run)
-  BackgroundWakeup.retireCollectedSubagentWakes(run.parentSessionID, [run])
+function consumeActionResult(run: ManagedSubagentRunSnapshot, delivery: Tool.Context["delivery"]) {
+  BackgroundWakeup.collectSubagentResults(run.parentSessionID, [run], SubagentRuntime.bindManagedRunConsumption(run), delivery)
 }
 
 /**
@@ -706,6 +706,7 @@ function consumeActionResult(run: ManagedSubagentRunSnapshot) {
  * cancellation, reports `cancelled: false, already_settled: true` truthfully.
  */
 export async function cancelManagedSubagent(input: {
+  readonly delivery?: Tool.Context["delivery"]
   readonly parentSessionID: string
   readonly sessionID: string
   readonly reason?: string
@@ -713,7 +714,7 @@ export async function cancelManagedSubagent(input: {
   const { delegation } = await assertOwnedChildSession(input.parentSessionID, input.sessionID)
   const { snapshot, cancelled } = await SubagentRuntime.cancelManagedRun(input)
   const worktree = await inspectSubagentWorktree(delegation)
-  consumeActionResult(snapshot)
+  consumeActionResult(snapshot, input.delivery)
   return {
     kind: "cancelled",
     session_id: snapshot.sessionID,
@@ -733,6 +734,7 @@ export async function cancelManagedSubagent(input: {
  * fails closed.
  */
 export async function discardManagedSubagent(input: {
+  readonly delivery?: Tool.Context["delivery"]
   readonly parentSessionID: string
   readonly sessionID: string
   readonly reason?: string
@@ -744,7 +746,7 @@ export async function discardManagedSubagent(input: {
     reason: input.reason ?? `Discarded by parent session ${input.parentSessionID}`,
   })
   if (delegation.worktreeIsolation !== true) {
-    consumeActionResult(snapshot)
+    consumeActionResult(snapshot, input.delivery)
     return {
       kind: "discarded",
       session_id: snapshot.sessionID,
@@ -768,7 +770,7 @@ export async function discardManagedSubagent(input: {
     worktreeState: "discarded" satisfies SubagentWorktreeState,
     discardedAt: Date.now(),
   }))
-  consumeActionResult(snapshot)
+  consumeActionResult(snapshot, input.delivery)
   return {
     kind: "discarded",
     session_id: snapshot.sessionID,
@@ -790,6 +792,7 @@ export async function discardManagedSubagent(input: {
  * on the parent session, and cleans up the temporary worktree by default.
  */
 export async function applyManagedSubagent(input: {
+  readonly delivery?: Tool.Context["delivery"]
   readonly parentSessionID: string
   readonly sessionID: string
   readonly signal: AbortSignal
@@ -996,7 +999,7 @@ export async function applyManagedSubagent(input: {
     }))
   }
 
-  if (run) consumeActionResult(run)
+  if (run) consumeActionResult(run, input.delivery)
   return {
     kind: "applied",
     applied: true,

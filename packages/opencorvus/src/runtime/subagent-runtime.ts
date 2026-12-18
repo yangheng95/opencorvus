@@ -1063,7 +1063,7 @@ export namespace SubagentRuntime {
       readonly waitMs?: number
       readonly signal?: AbortSignal
     },
-    collect?: (snapshots: readonly ManagedSubagentRunSnapshot[]) => Promise<void>,
+    collect?: (snapshots: readonly ManagedSubagentRunSnapshot[], markConsumed: () => void) => Promise<void>,
   ): Promise<{
     readonly snapshots: ManagedSubagentRunSnapshot[]
     readonly allSettled: boolean
@@ -1131,21 +1131,24 @@ export namespace SubagentRuntime {
     }
     input.signal?.throwIfAborted()
     const snapshots = snapshotsOf(resolved.map(item => item.kind === "live" ? item.entry : item.snapshot))
-    if (collect) await collect(snapshots)
-    // A running child may have finished during collection of a sibling.
-    for (const [index, item] of resolved.entries()) {
-      if (item.kind === "live" && snapshots[index]!.status !== "running") item.entry.consumedByParent = true
+    const markConsumed = () => {
+      // A running child may finish while a sibling is inspected or delivered.
+      for (const [index, item] of resolved.entries()) {
+        if (item.kind === "live" && snapshots[index]!.status !== "running") item.entry.consumedByParent = true
+      }
     }
+    if (collect) await collect(snapshots, markConsumed)
+    else markConsumed()
     const allSettled = snapshots.every((item) => item.status !== "running")
     return { snapshots, allSettled, timedOut: !allSettled }
   }
 
-  export function markManagedRunConsumed(run: ManagedSubagentRunSnapshot): void {
+  export function bindManagedRunConsumption(run: ManagedSubagentRunSnapshot) {
     const entry = managedSubagentStore().bySessionID.get(run.sessionID)
     if (!entry || entry.parentSessionID !== run.parentSessionID || entry.status !== run.status) return
     // A worktree operation can finish after this child has started another run.
     if (entry.startedAt === run.startedAt && entry.finalMessageID === run.finalMessageID && entry.endedAt === run.endedAt)
-      entry.consumedByParent = true
+      return () => { entry.consumedByParent = true }
   }
 
   export async function cancelManagedRun(input: {

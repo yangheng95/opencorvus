@@ -26,6 +26,7 @@ import { SessionPrompt } from "@/session/prompt"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { Tool } from "@/tool/tool"
+import { ToolResultDelivery } from "@/tool/execution-mode"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
 import type { ToolExecutionDeadline } from "@/tool/execution-deadline"
 import { RunScriptTool } from "@/tool/run-script"
@@ -914,12 +915,13 @@ test("cancelling concurrent batch waits delivers the completed child's original 
       const limit = AbortSignal.timeout(30_000)
       const partial = await SubagentRuntime.waitManagedRuns({
         parentSessionID: parentID, sessionIDs: [train, meal], waitMs: 0,
-      }, async () => {
+      }, async (_, markConsumed) => {
         request.release()
         while (SubagentRuntime.getManagedRun(parentID, meal)?.status === "running") {
           limit.throwIfAborted()
           await Bun.sleep(20)
         }
+        markConsumed()
       })
       expect(partial.snapshots).toMatchObject([
         { sessionID: train, status: "completed" }, { sessionID: meal, status: "running" },
@@ -1104,10 +1106,11 @@ test.each([
         const latest = SubagentRuntime.getManagedRun(parentID, session_id)!
         expect(latest).toMatchObject({ sessionID: session_id, status: "completed", handoff: "Review 2 delivered." })
         expect(second!.requestID).toBe(`subagent-settled:${session_id}:${latest.finalMessageID}`)
+        const delivery = new ToolResultDelivery()
         if (action === "apply") {
           await writeFile(path.join(worktree_path, "review.txt"), "Approved")
           await writeFile(draft, "Local changes")
-          const apply = async () => JSON.parse((await delegate.execute({ action, session_id }, context())).output)
+          const apply = async () => JSON.parse((await delegate.execute({ action, session_id }, { ...context(), delivery })).output)
           expect(await apply()).toMatchObject({ kind: "apply_conflict", conflicts: [{ path: "review.txt" }] })
           expect(SessionInbox.state(parentID).nextTurn.map(item => item.id)).toEqual([first!.id, second!.id])
           await writeFile(draft, "Draft")
@@ -1117,7 +1120,7 @@ test.each([
           const receipt = await SessionHarnessDriver.open(parentID).submit({ type: "subagent", action, sessionID: session_id })
           expect(receipt.detail).toMatchObject({ snapshot: latest })
         } else {
-          const receipt = await delegate.execute({ action, session_id }, context())
+          const receipt = await delegate.execute({ action, session_id }, { ...context(), delivery })
           const result = JSON.parse(receipt.output)
           if (action === "wait") {
             expect(result).toMatchObject({
@@ -1126,6 +1129,10 @@ test.each([
           } else {
             expect(result).toMatchObject({ kind: action === "cancel" ? "cancelled" : "discarded", session_id, status: "completed" })
           }
+        }
+        if (caller === "tool") {
+          expect(SessionInbox.state(parentID).nextTurn.map(item => item.id)).toEqual([first!.id, second!.id])
+          delivery.delivered()
         }
         expect(SessionInbox.state(parentID).nextTurn).toMatchObject([{
           id: first!.id, requestID: first!.requestID, textPreview: expect.stringContaining("Review 1 delivered."),

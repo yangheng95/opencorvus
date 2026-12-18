@@ -5,6 +5,7 @@ import type { ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
 import type { BackgroundProcessExit } from "@/shell/background-registry"
 import type { PersistentShellBackgroundSettledEvent } from "@/shell/persistent-shell"
 import { Database } from "@/storage/db"
+import type { Tool } from "@/tool/tool"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
@@ -91,13 +92,23 @@ export namespace BackgroundWakeup {
     return `${SUBAGENT_WAKE_PREFIX}${run.sessionID}:${run.finalMessageID ?? run.endedAt ?? run.startedAt}`
   }
 
-  export function retireCollectedSubagentWakes(sessionID: string, runs: readonly ManagedSubagentRunSnapshot[]) {
+  export function collectSubagentResults(
+    sessionID: string,
+    runs: readonly ManagedSubagentRunSnapshot[],
+    markConsumed: (() => void) | undefined,
+    delivery: Tool.Context["delivery"],
+  ) {
     const collected = new Set(runs.filter(run => run.status === "completed" || run.status === "error").map(subagentRequestID))
     if (!collected.size) return
-    SessionInbox.removePendingRequests({
-      sessionID,
-      matches: (id, source) => source === "subagent" && collected.has(id),
-    })
+    const collect = () => {
+      SessionInbox.removePendingRequests({
+        sessionID,
+        matches: (id, source) => source === "subagent" && collected.has(id),
+      })
+      markConsumed?.()
+    }
+    if (delivery) delivery.onDelivered(collect)
+    else collect()
   }
 
   function retireToolWake(sessionID: string, requestID: string): void {
