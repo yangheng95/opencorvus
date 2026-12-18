@@ -1696,7 +1696,7 @@ export namespace EngineService {
       },
     )
     let ingressID: string | undefined
-    await Session.persistMessageWithCommit(
+    Session.persistMessageWithCommitInTransaction(
       bundle,
       () => {
         Database.use((db) => {
@@ -3848,7 +3848,7 @@ export namespace EngineService {
       "mission",
     )
     try {
-      await Session.persistMessageWithCommit(bundle, () =>
+      Session.persistMessageWithCommitInTransaction(bundle, () =>
         Database.use((db) => {
           validate(db)
           const now = Date.now()
@@ -4020,8 +4020,12 @@ export namespace EngineService {
           durableReceipt = committed
           return
         }
-        const persisted = await Session.persistMessageWithCommit(bundle, () => {
+        Session.persistMessageWithCommitInTransaction(bundle, () => {
           Database.use((db) => {
+            const participant = MessageStore.info({ sessionID: bundle.info.sessionID, messageID: bundle.info.id })
+            if (participant.role !== "user" || participant.author !== "mission") {
+              throw new Error(`Mission acceptance-resume message ${participant.id} has invalid persisted participant.`)
+            }
             const persisted = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.taskID)).get()
             if (!persisted || taskDeletedInTransaction(db, input.taskID)) {
               throw new NotFoundError({ message: `Task not found: ${input.taskID}` })
@@ -4095,9 +4099,6 @@ export namespace EngineService {
             durableReceipt = { artifactID, receipt }
           })
         })
-        if (persisted.info.role !== "user" || persisted.info.author !== "mission") {
-          throw new Error(`Mission acceptance-resume message ${persisted.info.id} has invalid persisted participant.`)
-        }
       },
     })
     if (!durableReceipt) throw new Error(`Mission acceptance-resume transaction committed without a receipt.`)

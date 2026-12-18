@@ -3,13 +3,14 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
 import {
+  ArtifactProducerSchema,
   ArtifactReadInputSchema,
   type ArtifactReadLocator,
   type CrossTaskArtifactSource,
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { recordEngineArtifact } from "@/engine/artifact"
 import { engineArtifactCatalogMetadataSHA256 } from "@/engine/artifact-catalog-metadata"
-import { EngineArtifactTable, EngineArtifactCatalogRevisionTable } from "@/engine/engine.sql"
+import { EngineArtifactTable, EngineArtifactCatalogRevisionTable, type EngineMetadata } from "@/engine/engine.sql"
 import {
   listCrossTaskArtifactImportMappings,
   resolveCrossTaskArtifactSources,
@@ -41,7 +42,7 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-function artifact(taskID: string, payload: unknown): ArtifactReadLocator {
+function artifact(taskID: string, payload: EngineMetadata): ArtifactReadLocator {
   const id = recordEngineArtifact({
     taskID,
     kind: "expert_output",
@@ -328,8 +329,8 @@ test("a source occurrence change before commit returns exact authority failure a
         messages: await Session.messages({ sessionID: requireTask(f.taskID).session_id! }),
         ledger: readLatestTaskAcceptanceLedger(f.taskID),
       }
-      const persist = Session.persistMessageWithCommit
-      using beforeCommit = spyOn(Session, "persistMessageWithCommit").mockImplementationOnce(async (...args) => {
+      const persist = Session.persistMessageWithCommitInTransaction
+      using beforeCommit = spyOn(Session, "persistMessageWithCommitInTransaction").mockImplementationOnce((...args) => {
         artifact(f.sourceID, { concurrent_change: true })
         return persist(...args)
       })
@@ -384,6 +385,7 @@ test("corrupt imported evidence uses the durable Mission receipt integrity contr
               ...row,
               artifact_id: row.id,
               label_index: row.label,
+              catalog_producer: ArtifactProducerSchema.nullable().parse(row.catalog_producer),
               catalog_resource_count: 999,
             }),
           })

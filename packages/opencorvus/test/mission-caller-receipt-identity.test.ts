@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { eq, sql } from "drizzle-orm"
 import { Config } from "@/config/config"
 import { createRightSidebarConversationSession } from "@/chat/session"
@@ -93,7 +93,10 @@ test("a failed caller timestamp update rolls back the complete receipt and permi
     const messages = () => Session.messages({ sessionID: callerSession.id }).then(rows => rows.map(row => row.info.id))
     expect(await messages()).toEqual([callerMessageID])
     expect((await Session.get(missionSession.id)).metadata).toEqual(missionSession.metadata)
-    const receipt = await deliver()
+    const receipt = await (async () => {
+      using read = spyOn(MessageStore, "get").mockRejectedValueOnce(new Error("Caller transcript read interrupted"))
+      return await deliver()
+    })()
     expect(receipt).toMatchObject({ message_id: occurrence.messageID, part_id: occurrence.partID })
     expect(await deliver()).toEqual(receipt)
     expect(await messages()).toEqual([callerMessageID, occurrence.messageID])

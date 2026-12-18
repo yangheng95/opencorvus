@@ -252,9 +252,9 @@ export async function recordMissionCallerReceipt(input: {
   })
   const mission = await PrimaryAssistantRegistry.get("mission")
   const model = await resolveAgentModelRef(mission.name, { sessionID })
-  const result = Database.immediateTransaction((db) => {
+  return Database.immediateTransaction((db) => {
     const latest = inspect(db)
-    if (latest.receipt) return { receipt: latest.receipt }
+    if (latest.receipt) return latest.receipt
     const now = Session.nextMessageCreatedInTransaction(db, callerSession.id, Date.now())
     const message: Message.Assistant = {
       id: messageID,
@@ -286,7 +286,7 @@ export async function recordMissionCallerReceipt(input: {
       terminal_reason: status.reason,
       sent_at: now,
     })
-    const persisted = Session.persistMessageWithCommitInTransaction(
+    Session.persistMessageWithCommitInTransaction(
       {
         info: message,
         parts: [part],
@@ -295,10 +295,8 @@ export async function recordMissionCallerReceipt(input: {
       },
       () => undefined,
     )
-    return { receipt, persisted }
+    return receipt
   })
-  await result.persisted?.complete()
-  return result.receipt
 }
 
 export function ensureMissionCallerReceiptBridge() {

@@ -813,6 +813,12 @@ describe("scheduler Task-root Message protocol", () => {
         })
         let receipt: Awaited<typeof receiptPending>
         let peerReceipt: Awaited<typeof peerReceiptPending>
+        const get = MessageStore.get
+        const read = async (input: Parameters<typeof get>[0]) => {
+          if (input.sessionID === root.id) throw new Error("Root transcript read interrupted")
+          return get(input)
+        }
+        using rootRead = spyOn(MessageStore, "get").mockImplementation(Object.assign(read, get))
         try {
           ;[receipt, peerReceipt] = await Promise.race([
             Promise.all([receiptPending, peerReceiptPending]),
