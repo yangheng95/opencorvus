@@ -41,11 +41,13 @@ export namespace SessionObservationMicroCompactor {
 
     let mutatedAnyMessage = false
     const nextMessages = messages.map((msg) => {
+      if (msg.info.sessionID !== sessionID || msg.info.role !== "assistant") return msg
       let mutatedParts = false
       const nextParts = msg.parts.map((part) => {
         if (part.type !== "tool" || part.contextPruning) return part
         const receipt = receipts.get(part.id)
-        if (!receipt) return part
+        if (!receipt || receipt.sourceMessageID !== msg.info.id) return part
+        if (part.messageID !== msg.info.id || part.sessionID !== sessionID) return part
         mutatedParts = true
         return {
           ...part,

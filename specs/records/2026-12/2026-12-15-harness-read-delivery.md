@@ -1856,3 +1856,13 @@
 
 - TDaIT5 同一真实项目目录两次查询及三个真实工具绑定合计编码 369 次。复用同一快照的描述与视图索引后通过上限 125（各索引一次和三个请求引用）检查。按精确名称命中后的身份、分数及顺序一致。查询和激活使用同一私有索引，取消独立桶构造，生产净减 11 行。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/capability/catalog.test.ts test/capability/reveal-owner.test.ts test/capability/reveal-request-metadata.test.ts test/conversation/capability-and-live-skills.test.ts -t "runtime search reuses|exact lookup distinguishes|immutable Mission|empty structural filters|returns exact typed errors|publishes distinct|maps one owner|keeps MCP owner|resolves one live descriptor|restores the direct task tool|streams filter corrections|one search loads a combined|opted-in fuzzy|parallel projects retain|after expiry|after uninstall" 通过 16 项 182 断言。包含跨拥有者同名、重复和歧义、不同调用者、技能过期与卸载、真实排队、项目重开及跨项目。三文件类型、文档、架构、路由、租约与差异通过。下一轮核实压缩引用清单与实际系统指令的对应关系。
+
+## 第一百八十一轮 Recall 与计划，2026-12-18 历史观察裁剪的来源与诊断
+
+- 续用户目标。上游 11b772d76 已含 d14bfac28 和 7d5165380。已读 03-control、04-extensions、06-provider、0658167b0、原第 23 轮压缩预算。纠正疑点，压缩按本次有效配置解析指令文件路径，系统前缀按原会话快照冻结，不能把二者强制对齐。转查指令段的历史微压缩回放。
+- 读 6d419ffec 移除主动裁剪前的真实写入器、7c367d46e、21f1c9441、2b1ca9a50、历史回放器、消息转换、事件读取和导入、分叉、诊断与回归。全仓查 observation_micro_compaction、contextPruning、validReceipts、copiedReceipts、projectLatchedReceipts、ToolContextPruning.project、listAfterLatestKind、SessionContextDiagnostics.inspect 和 filterCompacted。未委托。
+- 旧写入器以结果编号为键，另存该结果所在助手消息的 sourceMessageID。复制与导入分别重绑两者。读取只校验结构，投影时按结果编号命中就应用，错绑可能使模型看到其他消息的裁剪决定。未见真实用户旧数据的损坏率。诊断为有效窗口与全历史分别查询并解码同一组历史事件，两次之间控制事实可能改变。保留时序、已生效检查点、正常回放、原有历史格式和用户数据。
+- 在真实会话内创建两次同名同调用编号的完整工具结果，写入结构有效的历史事件并重开，分别核对来源正确和错绑时模型正文、诊断和事件读取次数。若复现，在投影入口校验消息、结果和会话归属，诊断先统一应用再划分窗口。复核有效历史、同名、导入、分叉和跨检查点。当前主循环不产生新裁剪决策，不迁移或改写历史，不涉及调度、授权、界面或发布。
+
+- q3Z84a 同一会话内两条 400 字符、同一调用编号的真实结果，构造两条均绑定第一条助手的历史记录。重开后两条均被裁成 196 字符，诊断总数 392，事件查两次。修后第一条 196，第二条 400 字符完整原文，诊断 596，查一次。使用已有 Session.messages 完成历史投影，再取有效压缩窗口，生产净减 8 行。未推断现有用户数据库有错绑。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/session/tool-context-pruning.test.ts test/session/context-composition-diagnostics.test.ts test/session/sota-session-fork.test.ts test/harness-intuitiveness-subtraction.test.ts test/harness-convergence-intuitiveness-overhaul.test.ts test/harness-round12-message-store-file-index-micro-compaction-event-log-code-intel-schema.test.ts -t "historical pruning follows|append-only projection|inspect\(\) aggregates|calibrates active context|KV cache continuity preserves|historical latched micro|retains full instruction segments|R12-3" 通过 8 项 63 断言，覆盖模型消息转换、指令尾段、有效窗口、事件导入查询、分叉重绑和子会话诊断。三文件类型、文档、架构、路由、租约和差异通过。复查发现历史裁剪按码点统计，当前诊断其他正文按字符串长度统计，另查真实差异。

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import type { ToolResultOutput } from "@ai-sdk/provider-utils"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
@@ -6,10 +6,13 @@ import { Instance } from "@/project/instance"
 import type { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { ContextBudget } from "@/session/context-budget"
+import { SessionContextDiagnostics } from "@/session/context-diagnostics"
+import { SessionEventLog } from "@/session/event-log"
 import { SessionLoop } from "@/session/loop"
 import { Message } from "@/session/message"
 import { RequestBudget } from "@/session/request-budget"
 import { ToolContextPruning } from "@/session/tool-context-pruning"
+import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -229,6 +232,47 @@ async function resultPart(sessionID: string, parentID: string, output = text, at
   )
   return { info, part }
 }
+
+test("historical pruning follows the source assistant and diagnostics read the same receipts once", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID } = await Session.create({ kind: "assistant", title: "Observation history" })
+    const user = await source(sessionID)
+    const first = await resultPart(sessionID, user.id, "a".repeat(400))
+    const original = "b".repeat(400)
+    const second = await resultPart(sessionID, user.id, original)
+    const trimmed = "a".repeat(8) + markerForText + "a".repeat(8)
+    const receipt = ToolContextPruning.Receipt.parse({
+      version: ToolContextPruning.CURRENT_VERSION, actor: "orchestrator", policy,
+      providerID: model.providerID, modelID: model.id, sourceMessageID: first.info.id,
+      charsBefore: 400, charsAfter: trimmed.length, timeCreated: Date.now(), promptGeneration: user.id,
+    })
+    SessionEventLog.append({
+      sessionID, kind: "session_control", refID: `micro-compaction:${first.info.id}`,
+      payload: {
+        control_kind: ToolContextPruning.CONTROL_KIND,
+        receipts: { [first.part.id]: receipt, [second.part.id]: receipt },
+      },
+    })
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    const projected = await Message.toModelProjection(await Session.messages({ sessionID }), model)
+    using events = spyOn(SessionEventLog, "listAfterLatestKind")
+    const report = await SessionContextDiagnostics.inspect(sessionID)
+    const reads = events.mock.calls.filter(([, options]) => options.controlKind === ToolContextPruning.CONTROL_KIND)
+    expect({
+      first: projected.toolResults.get(first.part.id)?.result.output,
+      second: projected.toolResults.get(second.part.id)?.result.output,
+      chars: report.payloadChars.toolOutputChars,
+      reads: reads.length,
+    }).toEqual({
+      first: { type: "text", value: trimmed },
+      second: { type: "text", value: original },
+      chars: trimmed.length + original.length,
+      reads: 1,
+    })
+  } })
+})
 
 test("append-only projection preserves historical tool results verbatim at the 90% compaction boundary and accepts legacy compaction config keys", async () => {
   await using project = await memoryProject()

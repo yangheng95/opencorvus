@@ -32,9 +32,7 @@ import { ContextBudget } from "./context-budget"
 import { Session } from "./index"
 import { SessionEventLog } from "./event-log"
 import { Message } from "./message"
-import { MessageStore } from "./message-store"
 import { rawToolResultOutput } from "./tool-result-normalization"
-import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { RequestBudget } from "./request-budget"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { SessionRuntimeContext } from "./runtime-context"
@@ -1975,16 +1973,8 @@ async function resolveModelLimitsForSession(input: {
 }
 
 export async function inspect(sessionID: string): Promise<SessionContextDiagnosticsReport> {
-  const newestFirst: Message.WithParts[] = []
-  for await (const msg of MessageStore.stream(sessionID)) {
-    newestFirst.push(msg)
-  }
-  const rawActive = await Message.filterCompacted(newestFirst)
-  const activeMessages = SessionObservationMicroCompactor.projectLatchedReceipts(sessionID, rawActive)
-  const allMessages = SessionObservationMicroCompactor.projectLatchedReceipts(
-    sessionID,
-    [...newestFirst].reverse(),
-  )
+  const allMessages = await Session.messages({ sessionID })
+  const activeMessages = await Message.filterCompacted(allMessages.toReversed())
 
   const session = await Session.get(sessionID).catch(() => undefined)
   const activePrefix = SystemPrompt.activePrefix(sessionID)
