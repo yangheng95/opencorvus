@@ -101,7 +101,9 @@ function localReadOutput(raw: string, metadata: Message.ToolStateCompleted["meta
 export function projectAttachmentReceipt(partID: string, tool: string, state: Message.ToolStateCompleted) {
   if (tool === "vision_inspect") return projectInspection(partID, state)
   const { metadata, output } = state
-  if (tool !== "read" || metadata.truncated || (!metadata.source && !metadata.snapshots)) return
+  // A text or directory cursor sets truncated for the whole batch. Binary
+  // sections in that page are complete. Only a materialized preview is external.
+  if (tool !== "read" || metadata.outputPath !== undefined || (!metadata.source && !metadata.snapshots)) return
   const raw = rawToolResultOutput(output, metadata)
   const body = localReadOutput(raw, metadata)
   const downloadUrl = localReadDownload(metadata)

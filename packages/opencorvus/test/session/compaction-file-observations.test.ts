@@ -162,7 +162,7 @@ function handleNotices(messages: Message.WithParts[]) {
   }))
 }
 
-test("imported read receipts follow their originals while quoted links and notices retain their text", async () => {
+test.each([false, true])("imported read receipts follow their originals while quoted links and notices retain their text (paged=%s)", async paged => {
   await using owner = await memoryProject("snapshot-owner")
   await using target = await memoryProject("snapshot-target")
   const model = { providerID: "portable-snapshot", modelID: "session-prompt-owner-model" }
@@ -171,7 +171,9 @@ test("imported read receipts follow their originals while quoted links and notic
   const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: [
     { id: "save", name: "read", arguments: { filePath: filename, asAttachment: true } },
     { id: "mixed", name: "read", arguments: { files: [
-      "quote.txt", filename, { filePath: "chart.png", imageRegion: { x: 4, y: 7, width: 13, height: 19 } },
+      { filePath: "quote.txt", limit: 1 }, filename,
+      { filePath: "chart.png", imageRegion: { x: 4, y: 7, width: 13, height: 19 } },
+      { filePath: "pages", limit: 1 },
     ] } },
   ] })
   try {
@@ -183,7 +185,10 @@ test("imported read receipts follow their originals while quoted links and notic
       const quoted = `Original: ${original.url}`
       await fs.writeFile(path.join(owner.path, filename), workbook)
       await fs.writeFile(path.join(owner.path, "chart.png"), icon)
-      await fs.writeFile(path.join(owner.path, "quote.txt"), quoted)
+      await fs.writeFile(path.join(owner.path, "quote.txt"), paged ? quoted + "\nNext correction" : quoted)
+      await fs.mkdir(path.join(owner.path, "pages"))
+      await fs.writeFile(path.join(owner.path, "pages", "first.txt"), "A")
+      if (paged) await fs.writeFile(path.join(owner.path, "pages", "second.txt"), "B")
       const session = await Session.create({ kind: "assistant", title: "Read the visual report" })
       await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text: "Save the workbook and read the chart", agent: "coding", model, wait: true })
       return { archive: await SessionEventLog.exportJsonl(session.id), quoted, original }
@@ -210,7 +215,10 @@ test("imported read receipts follow their originals while quoted links and notic
         } else {
           const sections = decodeReadOutput(body, receipt.metadata)!.sections
           const [office, crop] = receipt.metadata.snapshots
+          const cursor = paged ? { offset: 2 } : null
+          expect(receipt.metadata).toMatchObject({ truncated: paged, nextPages: [cursor, null, null, cursor] })
           expect(sections[0]!.body).toBe(`1: ${quoted}`)
+          expect(sections[3]!.body).toBe("first.txt")
           const snapshot = sections[1]!.body
           expect(JSON.parse(snapshot.slice(snapshot.indexOf("\n") + 1))).toEqual({ source: office.source, profile: office.profile })
           expect(sections[2]!.body).toContain(`Original: ${crop.source.url}`)
