@@ -1824,6 +1824,14 @@
 | **第 `68/68` 份检查点核销（`16/16` 配对 `10:6`）& 无缝启动第 17 组** | `active`（`turnsAccepted = 5`；`compactions = 27`；`message_errors = 12` 与 `failed = 14` 均零新增；`4,791` 条消息 / `4,196` 助手轮 / **`5,303` 次成功工具**；`1,016.36M` 词元，稳守全周期最高 **`97.17%` 累计 KV Cache 命中率**）；**第 16 组 `convection-adam-s345-lr1e-03` 完训通过仓外零导入纯 `NumPy` 审计：`total_loss = 5.173880e-4`（`|Δloss| = 2.28e-18`）、`L2RE = 32.40%`、评价残差 `RMSE = 1.009e-2`（Arm B 同配置为 `4.683167e-4` / `31.72%` / `8.845e-3`，Arm B 扳回一局，`16/16` 正面配对总比分更新为 Arm A 损失 `10:6`、`L2RE` `10:6`，双臂 `68/68` 份检查点最大绝对误差 `8.804e-17`！）；`test-engineer` 已发布第 16 组验收产物，`implementation-engineer` 无缝拉起第 17 组 `convection-hybrid-s345-lr1e-03`（`PID 22636`）并已跑至 `5,885 / 41,000` 步（`14.4%`，`total_loss = 8.1048e-3`）** | `blocked`（`463.41M` 总词元、`99.16%` KV Cache、`4,582` 次成功工具、`1,222` 次自动续轮、`10` 次压缩，静默待命） |
 | **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t5155m-arm-a.png` 清晰呈现 `Mission · Full access · GPT-6.2 Sol · Running · Active · 38%` | `snap-t5155m-arm-b.png` 清晰呈现 `Blocked · 1,241 turns 3,298 steps · Cache hit 97% · 39% · Online` |
 
+#### T+5185m（86.4 小时 · 第 139 轮巡检 · Arm A 累计 KV Cache 再创 `97.18%` 全周期最高历史纪录、第 17 组 `convection-hybrid-s345-lr1e-03` 完结 11k Adam 切换落盘 `switch.npz` 并跃入二阶 L-BFGS 达 `15,824 / 41,000` 步（`38.6%`，`total_loss = 2.4868e-3` 领先同精确步 Arm B `2.5800e-3` 达 `3.6%`）、`283` 快照 `13.40 MB` 水合 `1,591.0 ms`、WAL 连续 `84.9` 小时恒定、零新增平台缺陷）巡检（2026-12-19 07:48 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务稳态、`283` 快照 `1.59 s` 水合与 WAL `84.9h` 恒定** | `127.0.0.1:15124`（`PID 21460`，重启后连续存活 **`643.6` 分钟 = `10.73` 小时**）RSS `3,383.00 MB`（宿主机空闲物理内存 **`24.10 / 63.87 GiB`**）；SQLite 主库 `1,247.20 MB`（**WAL 连续整整 `84.9` 小时字节恒定 `33.59 MB`！**）；GPU 切片切换间隙 `3%` / 显存 `3,936 MiB`（余 `28,255 MiB`） / `47°C` / `125.87 W`；在 **`283` 个已提交 TOCTOU 不可变快照**、`1,555` 个队列目录、响应体 **`13.40 MB`** 下，`Arm A /conversation` 热态水合 **`1,591.0 ms`（快 `156.6×`）** | **`blocked` 洁净终态保持不变**（`52/52` 实训 + `M1/M2/M4/M5/M6` 全栈交付物冻结完整，`dev.log` `318.36 MB` 近 `512 KB` **`0` 条错误日志**，零新增平台缺陷） |
+| **Arm A 累计 KV Cache 再破 `97.18%` 新高 & 第 17 组跃入 L-BFGS 同精确步领先 `3.6%`** | `active`（`turnsAccepted = 5`；`compactions = 27`；`message_errors = 12` 与 `failed = 14` 均零新增；`4,821` 条消息 / `4,222` 助手轮 / **`5,339` 次成功工具**；`1,024.86M` 词元（其中缓存读 `994.74M`），跨 `27` 次压缩 **累计 KV Cache 命中率再刷新 Arm A 全周期最高历史纪录 `97.18%`！**）；**第 17 组 `convection-hybrid-s345-lr1e-03`（`PID 55188`）30 分钟内跑完剩余 `5,115` 步 Adam 落盘 `switch.npz` 并推进 `+4,824` 步二阶 L-BFGS 达 `15,824 / 41,000` 逻辑步（`38.6%`），`total_loss = 2.4868e-3`（同精确第 `15,824` 步已领先 Arm B `2.5800e-3` 达 `3.6%`！）** | `blocked`（`463.41M` 总词元、`99.16%` KV Cache、`4,582` 次成功工具、`1,222` 次自动续轮、`10` 次压缩，静默待命） |
+| **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t5185m-arm-a.png` 清晰呈现 `Mission · Full access · GPT-6.2 Sol · Running · Active · 38%` | `snap-t5185m-arm-b.png` 清晰呈现 `Blocked · 1,241 turns 3,298 steps · Cache hit 97% · 39% · Online` |
+
 
 
 
