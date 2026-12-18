@@ -21,6 +21,7 @@ import {
   auditSchedulerSessionDeliverySettlement,
   claimNextSchedulerDelivery,
   deadLetterSchedulerDelivery,
+  deadLetterSchedulerTaskDeliveriesInTransaction,
   enqueueSchedulerMessageInTransaction,
   listPendingSchedulerRecipientIDs,
   listPendingSchedulerProjectIDs,
@@ -39,7 +40,7 @@ import {
   SchedulerMessageDeliveryService,
   sendSchedulerMessage,
 } from "@/protocol/scheduler-message"
-import { ProtocolInboxTable } from "@/protocol/protocol.sql"
+import { ProtocolDeliveryReceiptTable, ProtocolInboxTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
 import { seedSchedulerTaskSettlement } from "./fixture/engine-task"
 import { TaskRootMessageProvenance } from "@/protocol/task-root-message-schema"
@@ -209,6 +210,41 @@ afterEach(async () => {
 })
 
 describe("scheduler Task-root Message protocol", () => {
+  test.each(["clock rollback", "late retry"])("an immutable scheduler terminal wins after %s", async scenario => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const recipient = await establishSchedulerTaskDelivery(project.path)
+      const { inboxID } = recipient.enqueue()
+      const { actorID } = requireSchedulerDelivery(inboxID)
+      const now = Date.now()
+      const ownerID = "delivery-owner"
+      expect(claimNextSchedulerDelivery({ actor: "task", actorID, ownerID, leaseMilliseconds: 60_000, now }))
+        .toMatchObject({ id: inboxID, status: "leased", attempt: 1 })
+      const retry = () => rescheduleSchedulerDelivery({
+        inboxID, ownerID, error: "Temporary interruption", visibleAt: now + 10_000, now: now + 1_000,
+      })
+      if (scenario === "clock rollback") expect(retry()).toMatchObject({ status: "pending", lastError: "Temporary interruption" })
+      const close = () => Database.immediateTransaction(db => deadLetterSchedulerTaskDeliveriesInTransaction(db, {
+        taskIDs: [actorID], errorName: "TaskDeletedError", message: "Recipient retired", now: now + 500,
+      }))
+      expect(close()).toBe(1)
+      const late = scenario === "late retry" ? retry() : undefined
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const expected = {
+        id: inboxID, status: "dead_letter", lastError: "Recipient retired", attempt: 1, timeCompleted: now + 500,
+        deliveryResult: { kind: "dead_letter", error_name: "TaskDeletedError", message: "Recipient retired" },
+      }
+      const kinds = Database.use(db => db.select({ kind: sql<string>`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.kind')` })
+        .from(ProtocolDeliveryReceiptTable).where(eq(ProtocolDeliveryReceiptTable.inbox_id, inboxID))
+        .orderBy(sql`rowid`).all().map(row => row.kind))
+      expect({ delivery: requireSchedulerDelivery(inboxID), kinds }).toMatchObject({
+        delivery: expected, kinds: late ? ["dead_letter"] : ["retry_wait", "dead_letter"],
+      })
+      if (late) expect(late).toMatchObject(expected)
+    } })
+  }, 90_000)
+
   test("fresh Mission delivery propagates Project cancellation through its actual wake reservation and settles the receipt", async () => {
     await using project = await memoryProject()
     const evidence = await Instance.provide({

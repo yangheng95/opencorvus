@@ -776,7 +776,7 @@ function parseDeliveryRow(row: ProtocolDeliveryRow) {
     attempt: row.attempt,
     visibleAt: row.visible_at,
     lastError: row.last_error ?? undefined,
-    deliveryResult: row.delivery_result ? ProtocolInboxDeliveryResult.parse(row.delivery_result) : undefined,
+    deliveryResult: row.delivery_result ?? undefined,
     timeCompleted: row.time_completed ?? undefined,
   }
 }
@@ -1105,24 +1105,13 @@ export function settleSchedulerDeliveryInTransaction(
   if (!current) throw new Error(`Scheduler delivery not found: ${input.inboxID}`)
   const projected = projectProtocolDeliveryInTransaction(db, current, now)
   requireDeliveryResultOccurrence(db, projected, result)
-  const terminal = db
-    .select()
-    .from(ProtocolDeliveryReceiptTable)
-    .where(
-      and(
-        eq(ProtocolDeliveryReceiptTable.inbox_id, input.inboxID),
-        sql`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.kind') <> 'retry_wait'`,
-      ),
-    )
-    .get()
-  if (terminal) {
-    if (JSON.stringify(terminal.receipt) !== JSON.stringify(result)) {
+  if (projected.delivery_result) {
+    if (JSON.stringify(projected.delivery_result) !== JSON.stringify(result)) {
       throw new Error(`Scheduler delivery ${input.inboxID} conflicts with its immutable terminal receipt`)
     }
-    return parseDeliveryRow(projectProtocolDeliveryInTransaction(db, current, now))
+    return parseDeliveryRow(projected)
   }
-  const lease = currentControlLeaseInTransaction(db, "protocol_delivery", input.inboxID)
-  if (!lease || lease.owner_occurrence_id !== input.ownerID || lease.expires_at <= now)
+  if (projected.status !== "leased" || projected.lease_owner !== input.ownerID)
     throw new Error(`Scheduler delivery ${input.inboxID} is not leased by ${input.ownerID}`)
   db.insert(ProtocolDeliveryReceiptTable)
     .values({ id: Identifier.ascending("protocol_inbox"), inbox_id: input.inboxID, receipt: result, time_created: now })
@@ -1152,7 +1141,15 @@ export function rescheduleSchedulerDelivery(input: {
   const now = input.now ?? Date.now()
   const error = input.error instanceof Error ? input.error.message : String(input.error)
   return Database.immediateTransaction((db) => {
-    const current = db.select().from(ProtocolInboxTable).where(eq(ProtocolInboxTable.id, input.inboxID)).get()
+    const row = db.select({ inbox: ProtocolInboxTable, terminal: ProtocolDeliveryReceiptTable.id })
+      .from(ProtocolInboxTable)
+      .leftJoin(ProtocolDeliveryReceiptTable, and(
+        eq(ProtocolDeliveryReceiptTable.inbox_id, ProtocolInboxTable.id),
+        sql`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.kind') <> 'retry_wait'`,
+      ))
+      .where(eq(ProtocolInboxTable.id, input.inboxID)).get()
+    const current = row?.inbox
+    if (row?.terminal) return parseDeliveryRow(projectProtocolDeliveryInTransaction(db, row.inbox, now))
     const lease = currentControlLeaseInTransaction(db, "protocol_delivery", input.inboxID)
     if (!current || !lease || lease.owner_occurrence_id !== input.ownerID || lease.expires_at <= now)
       throw new Error(`Scheduler delivery ${input.inboxID} is not leased by ${input.ownerID}`)

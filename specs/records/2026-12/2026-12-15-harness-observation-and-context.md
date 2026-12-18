@@ -3098,3 +3098,15 @@
 - dv2cqS 仅最后的外部订阅报错，调用方收到原失败。重试后同一条真实已提交事件 1 依次交给 interrupted 和 current，消息总线也保留两份回调。按已有一次性资源栈托管每个注册句柄，完整获取所有来源后再移交，删除手写数组与 disposed 标记。
 
 - session/session-event-log 筛 retrying a partially opened wake、both following ports、aborting during live delivery、multiple project observers、standby observes the committed input、a retained database observer，7 项 21 断言。重试只交给 current，登记为基线加一，关闭后回到原值。session/compaction-standby-wake 筛 maintenance wait resumes、standby resumes from pending 为 13 项 74 断言。session/permission-message-recovery 筛 an independent process can settle pending approvals 为 1 项 7 断言。合计 21 项 102 断言。两文件类型、文档、架构、路由、租约和差异通过。下一轮查协议投递终态与重试收敛。
+
+## P244　协议投递以唯一终态收敛，避免晚到重试覆盖结果
+
+### Recall
+
+- 接续总 Recall 与 P232 至 P236。复读 task-control-plane 投递与唤醒、02-data、protocol.sql、不可变回执触发器、delivery-projection、delivery、scheduler-message、Task 接纳、使命关闭记录与会话重开。全仓检索 protocol_delivery_receipt、projectProtocolDeliveryInTransaction、claimNextSchedulerDelivery、settleSchedulerDeliveryInTransaction、rescheduleSchedulerDelivery、deadLetterScheduler、requireDeliveryResultOccurrence、审计与调度头选择，查 protocol-delivery-fact-storage、scheduler-task-root-message-schema。无委托。
+- 按收件箱的部分唯一索引保证一个不可变终态，调度队首按它排除。详情却拉取所有尝试与回执，按时间末条算状态，另将全历史逆序再解码取结果。时钟回拨时两者可能指向不同记录。错误重排在事务外预查状态，进入事务只核对租约，期间若任务删除、使命关闭或其他并发操作已经提交终态，仍可能追加等待并复活投影。会话与任务共享此表，使命执行按原打开轮次判定。串行、并行、跨项目、正常、重放与删除都要保留原身份。
+- 从真实使命工具输入发送给任务，分别验证重试之后较早时点终结、终结后较晚重排。重开核对原收件箱、终态种类、时间、尝试数和重试数量。若成立，按唯一终态优先读取一条，普通重试维持当前顺序。历史尝试由数据库计数，删除重复回执解码和重放再次投影；重排在写事务复查原终态。保留真冲突、原终态和所有历史，不迁移存储，不改模型、权限、队列或产品界面。另查领取前后事务窗口、显式归还与回拨。
+
+- RgQMSL 两种顺序均失败。晚重排在 dead_letter 后追加 retry_wait，重开时结果仍是原终态却显示 leased 且缺失 timeCompleted。时钟回拨也使终态被先写的重试遮挡。按不可变终态优先排序，未终结时保留最新重试顺序；读尝试总数而不解码完整历史。结算重放直接复用已验证的投影，重排按同一写事务联查终态身份，有终态时直接返回。
+
+- scheduler-task-root-message-schema 筛 an immutable scheduler terminal wins、settles a Mission delivery against、materializes one delivery reference 为 4 项 22 断言。原终态和完成时间、单次尝试、迟到重排返回值与重开回执顺序一致。筛 pages only due unresolved recipient heads 为 1 项 76 断言，覆盖 70 条历史终态、未到期队首、并行项目及共享容量。protocol-delivery-fact-storage 全文件 1 项 9 断言。合计 6 项 107 断言。三文件类型、文档、架构、路由、租约及差异通过。下一轮复现队首选取与写入之间的竞争。
