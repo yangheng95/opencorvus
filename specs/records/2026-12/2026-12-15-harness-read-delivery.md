@@ -1948,3 +1948,14 @@
 
 - 修后目录的混合位置按 1、2、10、原文排序，紧邻中文的原文变量及 01 均可识别，公开命令持久正文和实际请求保留金额、两个不同的名称和独立一段的原始输入。标记收集仅保留一份去重集合并按位置排序。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/server/session-command-idempotency.test.ts test/round34-market-format-command-mcp-shellscope.test.ts test/acp-prompt-terminal.test.ts -t "static command keeps|Command.hints sorts|command file arguments|a replayed command|a replayed init|ACP announces command input hints" 6 项 51 断言通过。三文件类型、文档、架构、路由、租约、差异通过。下一轮核验执行单个命令时逐一打开全部外部模板的成本及声明覆盖。
+
+## 第一百九十轮 Recall 与计划，2026-12-18 单命令执行读取全部外部提示
+
+- 续用户持续修复与轻量化目标、7c1875795。读 04-extensions 第 1339 行、12 月 17 日外部能力投影、11 月 12 日命令目录更新、37bb5a9f0、930d9a80c、项目命令来源优先级及编辑器通知。全仓查 Command.get / list / catalog / definitions、loadExternalCommands / loadExternalCommandDirectory、Filesystem.up、Glob.scan、MCP.prompts、目录开关、命令和远程读取测试，未委托。
+- 单个命令经 session.command 到 Command.get，与项目命令目录共用完整投影。外部文件由路径决定名称，却在读全文、解析头和检查正文后才计算名字。内置或项目命令优先级已高于外部文件，同样付出逐份冷读取成本。目录不能缓存旧模板，过去遇到更新未生效和远端连接归属错配。命令来源、文件内容和当前连接仍以本次调用为准。
+- 隔离项目内用已提交 Git 目录、明确本地配置及嵌套外部命令，通过真实读取观察外部路径集合，在文件更改前后核对公开命令、入库和流式正文。若复现，保留完整目录的声明顺序和来源优先级，点名执行时只为有机会被选中的路径读取正文，沿已有路径匹配和覆盖规则，避免任意名称拼接路径、常驻缓存和新增扫描器。核验目录、修改、覆盖、远端提示、更换连接和多项目。权限、配置、持久格式、调度、界面与发布不变。
+
+- 3kCHtL 点名查询项目 local、嵌套 reports/daily 和改写后的真实公开执行，三次各读 archive、local、reports/daily，共 9 次。入库及流式为 Publish today.。红测 1 项 7 断言。目录枚举保持原顺序；点名执行先在高优先级声明中查找，未声明时沿同一外部目录规则按名字过滤，再读候选文件。
+
+- 修后真实读盘 9 次变为 2 次，均为 reports/daily.md，目录声明仍有 archive 和项目覆盖的 local。改写前 Draft $1.，随后实际入库和流式正文均为 Publish today.。点名外部命令仍按原路径规则枚举名字，未追加缓存或第二种路径推断。编辑器提交前另有完整目录预检，后续继续审查。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/server/session-command-idempotency.test.ts test/server/session-prompt-attachments.test.ts test/skill/external-skill-discovery.test.ts test/acp-prompt-terminal.test.ts -t "named commands read|static command keeps|a replayed init|project MCP discovery returns|project commands follow|projects global Codex|ACP announces command input hints|ACP exposes a real HTTP missing-session" 8 项 68 断言通过。两文件类型、文档、架构、路由、租约和差异通过。复审发现编辑器对普通提示发送推理档位，命令请求未带同一字段，下一轮核对实际请求。

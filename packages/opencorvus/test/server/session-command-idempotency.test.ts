@@ -1,9 +1,11 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
 import path from "node:path"
 import { mkdir, writeFile } from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 import { Config } from "../../src/config/config"
+import { Command } from "../../src/command"
+import { Filesystem } from "../../src/util/filesystem"
 import { Identifier } from "../../src/id/id"
 import { Plugin } from "../../src/plugin"
 import { Instance } from "../../src/project/instance"
@@ -54,6 +56,39 @@ function request(sessionID: string, action: "command" | "init", body: Record<str
 }
 
 describe("public Session command identity", () => {
+  test("named commands read the selected external template afresh and preserve project precedence", async () => {
+    await withCommandProject(async provider => {
+      const root = path.join(Instance.worktree, ".claude", "commands")
+      const daily = path.join(root, "reports", "daily.md")
+      await mkdir(path.dirname(daily), { recursive: true })
+      await writeFile(daily, "Draft $1.")
+      await writeFile(path.join(root, "local.md"), "External draft.")
+      await writeFile(path.join(root, "archive.md"), "Archive the report.")
+      await Config.updateProjectPatch({ command: { local: { template: "Project draft.", agent: "chat" } } })
+      expect(await Command.list()).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: "reports/daily", template: "Draft $1." }),
+        expect.objectContaining({ name: "archive", template: "Archive the report." }),
+        expect.objectContaining({ name: "local", template: "Project draft." }),
+      ]))
+      using reads = spyOn(Filesystem, "readText")
+      expect(await Command.get("local")).toMatchObject({ template: "Project draft." })
+      expect(await Command.get("reports/daily")).toMatchObject({ template: "Draft $1." })
+      await writeFile(daily, "Publish $1.")
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Daily report" })
+      const messageID = Identifier.ascending("message")
+      const response = await request(sessionID, "command", {
+        messageID, command: "reports/daily", arguments: "today", agent: "chat", model: `${model.providerID}/${model.modelID}`,
+      })()
+      expect(response.status).toBe(200)
+      const stored = await MessageStore.get({ sessionID, messageID })
+      expect(stored.parts).toMatchObject([{ type: "text", text: "Publish today." }])
+      const wire = provider.promptRequests()[0]!.body as { messages: { role: string; content: unknown }[] }
+      expect(wire.messages.findLast(row => row.role === "user")?.content).toBe("Publish today.")
+      const opened = reads.mock.calls.map(([file]) => file).filter(file => file.startsWith(root + path.sep))
+      expect(opened).toEqual([daily, daily])
+    })
+  }, 90_000)
+
   test("a static command keeps literal zero amounts and variable names before the supplied text", async () => {
     await withCommandProject(async provider => {
       const template = "Compare $0.00 with $ARGUMENTS_TOTAL and $ARGUMENTS2."

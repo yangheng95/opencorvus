@@ -113,7 +113,7 @@ export namespace Command {
 
   const log = Log.create({ service: "command" })
 
-  async function loadExternalCommandDirectory(rootDir: string, target: Record<string, Definition>) {
+  async function loadExternalCommandDirectory(rootDir: string, target: Record<string, Definition>, requested?: string) {
     if (!(await Filesystem.isDir(rootDir))) return
     let matches: string[]
     try {
@@ -133,6 +133,10 @@ export namespace Command {
     }
     for (const item of matches.sort()) {
       try {
+        const relative = path.relative(rootDir, item).replaceAll("\\", "/")
+        const ext = path.posix.extname(relative)
+        const name = (ext ? relative.slice(0, -ext.length) : relative).trim()
+        if (!name || (requested !== undefined && name !== requested)) continue
         const raw = await Filesystem.readText(item)
         const stripped = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw
         const parsed = /^---[ \t]*\r?\n/.test(stripped)
@@ -140,10 +144,6 @@ export namespace Command {
           : { data: {} as Record<string, unknown>, content: stripped }
         const template = parsed.content.trim()
         if (!template) continue
-        const relative = path.relative(rootDir, item).replaceAll("\\", "/")
-        const ext = path.posix.extname(relative)
-        const name = (ext ? relative.slice(0, -ext.length) : relative).trim()
-        if (!name) continue
         const data =
           parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data)
             ? (parsed.data as Record<string, unknown>)
@@ -170,10 +170,9 @@ export namespace Command {
     }
   }
 
-  async function loadExternalCommands(target: Record<string, Definition>) {
+  async function loadExternalCommands(target: Record<string, Definition>, requested?: string) {
     if (Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS) return
-    await loadExternalCommandDirectory(path.join(codexHome(), "prompts"), target)
-    await loadExternalCommandDirectory(path.join(claudeHome(), "commands"), target)
+    const roots = [path.join(codexHome(), "prompts"), path.join(claudeHome(), "commands")]
     const current = Instance.current()
     if (current && !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) {
       const projectClaudeRoots = await Array.fromAsync(
@@ -183,17 +182,17 @@ export namespace Command {
           stop: current.worktree,
         }),
       )
-      for (const dotClaude of projectClaudeRoots.toReversed()) {
-        await loadExternalCommandDirectory(path.join(dotClaude, "commands"), target)
-      }
+      for (const root of projectClaudeRoots.reverse()) roots.push(path.join(root, "commands"))
     }
+    for (const root of roots) await loadExternalCommandDirectory(root, target, requested)
   }
 
-  async function definitions() {
+  async function definitions(requested?: string) {
     const cfg = await Config.getForProjectRuntime()
 
     const result: Record<string, Definition> = Object.create(null)
-    await loadExternalCommands(result)
+    // Preserve catalog order. A named lookup needs external files only if no higher-priority source owns it.
+    if (requested === undefined) await loadExternalCommands(result)
     result[Default.INIT] = {
       name: Default.INIT,
       description: "create/update AGENTS.md",
@@ -211,6 +210,7 @@ export namespace Command {
     }
 
     for (const [name, command] of entries((cfg.command ?? {}) as NonNullable<Config.Info["command"]>)) {
+      if (requested !== undefined && requested !== name) continue
       result[name] = {
         name,
         agent: command.agent,
@@ -222,6 +222,7 @@ export namespace Command {
       }
     }
     for (const [name, prompt] of entries(await MCP.prompts(cfg))) {
+      if (requested !== undefined && requested !== name) continue
       const argumentsInfo = prompt.arguments ?? []
       result[name] = {
         name,
@@ -245,11 +246,12 @@ export namespace Command {
       }
     }
 
+    if (requested !== undefined && !Object.hasOwn(result, requested)) await loadExternalCommands(result, requested)
     return result
   }
 
   export async function get(name: string) {
-    const available = await definitions()
+    const available = await definitions(name)
     if (!Object.hasOwn(available, name)) throw new NotFoundError({ message: `Command not found: ${name}` })
     return available[name]
   }
