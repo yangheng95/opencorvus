@@ -27,7 +27,7 @@ import { MessageStore } from "@/session/message-store"
 import { Message } from "@/session/message"
 import { SessionProcessor } from "@/session/processor"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
-import { bindToolRepeatCallPolicy, type ToolRepeatCallPolicyResolver } from "@/tool/execution-mode"
+import { bindToolRepeatCallPolicy, ToolResultDelivery, type ToolRepeatCallPolicyResolver } from "@/tool/execution-mode"
 import { BashTool } from "@/tool/bash"
 import { ReadTool } from "@/tool/read"
 import { WorkArtifactAuthorTool } from "@/tool/work-artifact"
@@ -555,7 +555,7 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     repeatPolicy?: "shell" | ToolRepeatCallPolicyResolver
     steps?: number
     scriptedStep: (step: number, body: any) => string
-    onExecute: (args: { id: string }) => { title: string; output: string; metadata: Record<string, unknown> }
+    onExecute: (args: { id: string }, delivery: unknown) => { title: string; output: string; metadata: Record<string, unknown> }
   }) {
     const requests: any[] = []
     let step = 0
@@ -640,7 +640,7 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
           const inspectTool = tool({
             description: "Inspect one record by id.",
             inputSchema: z.object({ id: z.string() }),
-            execute: async (args) => input.onExecute(args),
+            execute: async (args, { context }) => input.onExecute(args, context),
           })
           const policy = input.repeatPolicy === "shell" ? (await BashTool.init()).repeatCallPolicy : input.repeatPolicy
           if (policy) bindToolRepeatCallPolicy(inspectTool, policy)
@@ -886,6 +886,30 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
       },
     })
   }, 30_000)
+
+  test("an observation failure preserves the accepted tool result and reaches the assistant", async () => {
+    const { persisted, projection } = await runProcessorTurn({
+      steps: 1,
+      onExecute: ({ id }, delivery) => {
+        if (!(delivery instanceof ToolResultDelivery)) throw new Error("Expected batch delivery")
+        delivery.onDelivered(() => { throw new Error("Revision publication failed") })
+        return { title: id, output: "Confirmed inspection", metadata: {} }
+      },
+      scriptedStep: () => sseChunk("inspection", {
+        role: "assistant",
+        tool_calls: [{
+          index: 0, id: "inspect", type: "function",
+          function: { name: "inspect_record", arguments: JSON.stringify({ id: "receipt" }) },
+        }],
+      }, null) + sseChunk("inspection-end", {}, "tool_calls"),
+    })
+    expect(persisted.parts.filter(part => part.type === "tool")).toMatchObject([{
+      callID: "inspect", state: { status: "completed", output: "Confirmed inspection" },
+    }])
+    expect(projection).toContain("Confirmed inspection")
+    expect(persisted.info).toMatchObject({ role: "assistant", finish: "error" })
+    expect(JSON.stringify(persisted.info)).toContain("Revision publication failed")
+  })
 
   test("a long four-call cycle persists the configured warning and ends the streamed turn", async () => {
     const steps = LIVE_PROCESS_POLL_HARD_THRESHOLD + 1

@@ -237,6 +237,29 @@ test("a failed error receipt settles after its already running peer commits", as
   expect(events).toEqual(["bad", "slow:ready", "settled"])
 })
 
+test("delivery faults settle every accepted observation and preserve their order", async () => {
+  using run = batch(["one"], async id => id)
+  const published: string[] = []
+  const faults = [new Error("First observation"), new Error("Last observation")]
+  const result = executeCollectedToolCalls({
+    ...run.input,
+    tools: { read_record: tool({
+      inputSchema: z.object({ id: z.string() }),
+      execute: async ({ id }, { context }) => {
+        if (!(context instanceof ToolResultDelivery)) throw new Error("Expected batch delivery")
+        context.onDelivered(() => { throw faults[0] })
+        context.onDelivered(() => published.push("observed " + id))
+        context.onDelivered(() => { throw faults[1] })
+        return id
+      },
+    }) },
+    onCompleted(call) { published.push("accepted " + call.toolCallId) },
+    onError(call) { published.push("failed " + call.toolCallId) },
+  })
+  await expect(result).rejects.toMatchObject({ name: "AggregateError", errors: faults })
+  expect(published).toEqual(["accepted one", "observed one"])
+})
+
 test("multiple rejected receipts retain failure identities in request order", async () => {
   const failures = [new Error("first write"), new Error("second write")]
   using run = batch(["first", "second"], async (id) => {

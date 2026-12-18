@@ -361,13 +361,13 @@ export async function executeCollectedToolCalls(input: {
           if (speculative) input.speculativeExecutions!.delete(call.toolCallId)
           const monitor = speculative ? AbortSignal.any([signal]) : undefined
           const cancelRead = () => speculative?.abort(signal.reason)
+          const delivery = speculative?.delivery ?? new ToolResultDelivery()
           try {
             if (monitor?.aborted) {
               cancelRead()
               await speculative?.promise
             } else monitor?.addEventListener("abort", cancelRead, { once: true })
             signal.throwIfAborted()
-            const delivery = speculative?.delivery ?? new ToolResultDelivery()
             let output: unknown
             if (speculative) {
               const boxed = await speculative.promise
@@ -383,9 +383,6 @@ export async function executeCollectedToolCalls(input: {
               output = await resolveToolExecutionOutput(raw, signal, () => input.monitor.observe())
             }
             const persisted = await input.onCompleted(call, output)
-            // A discarded prefetch or a failed receipt never reaches this point.
-            // Publish before the following serialized wave starts.
-            delivery.delivered()
             outcomes[index] = {
               status: "completed",
               toolCallId: call.toolCallId,
@@ -395,10 +392,13 @@ export async function executeCollectedToolCalls(input: {
             }
           } catch (error) {
             await recordFailure(index, call, error)
+            return
           } finally {
             monitor?.removeEventListener("abort", cancelRead)
             finishCall()
           }
+          // The receipt is committed. Publication faults belong to batch settlement.
+          delivery.delivered()
         }),
       )
       const failures = settled.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
