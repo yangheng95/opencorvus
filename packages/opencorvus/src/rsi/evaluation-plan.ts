@@ -37,6 +37,8 @@ export interface FrozenPlan {
   deadlineMs: number
   costCapMicroUsd: number
   bundleOID?: string
+  meta?: import("./meta-evaluation").MetaEvaluationPlan
+  generation?: number
 }
 export interface Run {
   id: string
@@ -80,10 +82,28 @@ export namespace EvaluationPlan {
         (plan.purpose === "publication" && frozen.bucket === "meta_holdout")
       )
         throw new RsiDomainError("evaluation_incomplete")
+      if (
+        plan.purpose === "meta" &&
+        (!plan.meta ||
+          (plan.generation === 1
+            ? frozen.bucket !== "hot" || !plan.meta.sealedTrainingFamilyIDs.includes(frozen.familyID)
+            : plan.generation !== 2 ||
+              frozen.bucket !== "meta_holdout" ||
+              !plan.meta.sealedEvaluationFamilyIDs.includes(frozen.familyID)))
+      )
+        throw new RsiDomainError("holdout_family_exposed")
       const repeats =
         plan.basis.effectiveTier >= 3 || plan.purpose === "meta" || frozen.state === "quarantined"
           ? KernelLimits.riskRepeats
           : KernelLimits.regularRepeats
+      for (const occurrenceID of frozen.sourceOccurrenceIDs) {
+        db.run(
+          sql`INSERT OR IGNORE INTO rsi_evidence_edge VALUES(${plan.operationID},${occurrenceID},'source',${frozen.id})`,
+        )
+        db.run(
+          sql`INSERT OR IGNORE INTO rsi_evidence_edge SELECT ${plan.operationID},${occurrenceID},'friction',id FROM rsi_friction_event WHERE occurrence_id=${occurrenceID}`,
+        )
+      }
       const pair = frozen.familyID
       db.run(
         sql`INSERT INTO rsi_plan_member VALUES(${plan.id},${pair},${frozen.id},${JSON.stringify(frozen)},${repeats})`,
@@ -140,7 +160,7 @@ export namespace EvaluationPlan {
       if (plan.purpose === "qualification" && base.some((r) => r.state === "fail")) regression = true
       if (candidate.some((r) => r.state === "fail")) regression = true
       const prefixes = (arm: Run[]) => arm.flatMap((r) => (JSON.parse(r.evidence_ref!) as ReplayReceipt).prefixes ?? [])
-      if (plan.purpose === "publication") {
+      if (plan.purpose === "publication" || plan.purpose === "meta") {
         try {
           InvariantVerifier.prefix(prefixes(base), prefixes(candidate), plan.basis.effectiveTier)
         } catch (e) {

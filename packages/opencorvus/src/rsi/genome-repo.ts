@@ -699,7 +699,6 @@ export namespace GenomeRepository {
         lastKnownGoodCommit: recovery?.sha ?? "factory",
         stagedOperationID: staged?.id ?? null,
         stagedCommit: staged?.commit_sha ?? null,
-        paretoCommits: [],
         consecutiveBootFailures: health.failures,
         activeCommitVerifiedRuns: health.verified,
         autoEvolveEnabled: row.policy.autoEvolveEnabled,
@@ -742,7 +741,14 @@ export namespace GenomeRepository {
             }),
       modules: extractModulesFromChangedAssets(row.changed_assets),
       changedAssets: row.changed_assets,
-      status: row.status,
+      status:
+        pointer?.activeCommit === row.commit_sha
+          ? "active"
+          : pointer?.stagedCommit === row.commit_sha
+            ? "staged_l2"
+            : row.status === "rejected" || row.status === "rolled_back" || row.status === "pruned"
+              ? row.status
+              : "experimental",
       evaluationStatus: row.evaluation_status,
       passRate: row.pass_rate,
       holdoutPassRate: row.holdout_pass_rate,
@@ -760,7 +766,6 @@ export namespace GenomeRepository {
       isActive: pointer?.activeCommit === row.commit_sha,
       isLastKnownGood: pointer ? pointer.lastKnownGoodCommit === row.commit_sha : false,
       isStaged: pointer?.stagedCommit === row.commit_sha,
-      isPareto: pointer ? pointer.paretoCommits.includes(row.commit_sha) : false,
       timeCreated: row.time_created,
     })
   }
@@ -808,19 +813,10 @@ export namespace GenomeRepository {
         )
         .get(),
     )
-    const base =
-      input.baseCommitSha && COMMIT_SHA_REGEX.test(input.baseCommitSha)
-        ? input.baseCommitSha
-        : genRow?.parent_commits[0] && COMMIT_SHA_REGEX.test(genRow.parent_commits[0])
-          ? genRow.parent_commits[0]
-          : ""
-
-    const diffArgs = base
-      ? ["diff", "--no-color", base, input.commitSha]
-      : ["show", "--no-color", "--format=medium", input.commitSha]
-    const diffText = await gitMustSucceed(ptr.repoPath, diffArgs, "fast")
+    const baseCommitSha = input.baseCommitSha ?? genRow?.parent_commits[0] ?? "factory"
+    const diffText = diffGenomeTrees(readTreeSync({ ...input, commitSha: baseCommitSha }), readTreeSync(input))
     return {
-      baseCommitSha: base || "root",
+      baseCommitSha,
       diffText,
       generation: genRow ? toGenerationItem(genRow, ptr) : null,
     }

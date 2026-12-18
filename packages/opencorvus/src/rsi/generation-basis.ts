@@ -1,3 +1,4 @@
+import { assertPolicyNarrowing, evolutionPolicy } from "./operator-policy"
 import { EffectiveGenome } from "./effective-genome"
 import { createHash } from "node:crypto"
 import { FactoryGenomeAssets } from "./factory-assets"
@@ -23,6 +24,7 @@ export interface GenomeEdit {
   content: string | null
 }
 export interface Proposal {
+  exactPolicy?: boolean
   kind: "propose"
   origin: "slow_evolve" | "fast_compile" | "ablation_prune" | "manual"
   edits: readonly GenomeEdit[]
@@ -64,6 +66,8 @@ export interface GenerationBasis {
   priceRevision: string
   configRevision: string
   operatorPolicyRevision: number
+  limits?: ReturnType<typeof evolutionPolicy>
+  deploymentChangedAssets?: readonly RsiChangedAssetRecord[]
   candidateTreeOID: string
   searchChangedAssets: readonly RsiChangedAssetRecord[]
   effectiveChangedAssets: readonly RsiChangedAssetRecord[]
@@ -84,6 +88,7 @@ export function prepareCandidate(input: {
   search: Tree
   global: Tree
   modelFamily: string
+  limits?: ReturnType<typeof evolutionPolicy>
 }) {
   const { proposal, scope, deployment, active, search, global } = input
   const tree = new Map(search)
@@ -98,19 +103,23 @@ export function prepareCandidate(input: {
       throw new RsiDomainError("invalid_genome")
     seen.add(path)
     if (content === null) tree.delete(path)
-    else if (path === "meta/policy.json" && proposal.origin === "manual") {
+    else if (path === "meta/policy.json") {
       try {
         const patch = JSON.parse(content)
-        const previous = JSON.parse(tree.get(path) ?? '{"schema_version":1}')
+        const previous =
+          proposal.origin === "manual" && !proposal.exactPolicy
+            ? JSON.parse(tree.get(path) ?? '{"schema_version":1}')
+            : {}
         if (patch.schema_version !== 1 || !patch || Array.isArray(patch))
           throw new RsiDomainError("invalid_meta_policy")
         for (const [field, value] of Object.entries(patch)) {
-          if (!Object.hasOwn(GenomeMetaPolicySchema.shape, field)) throw new RsiDomainError("invalid_meta_policy")
+          if (!Object.hasOwn(GenomeMetaPolicySchema.shape, field)) throw new RsiDomainError("policy_self_expansion")
           if (value === null) delete previous[field]
           else previous[field] = value
         }
         tree.set(path, JSON.stringify(previous, null, 2) + "\n")
-      } catch {
+      } catch (error) {
+        if (error instanceof RsiDomainError) throw error
         throw new RsiDomainError("invalid_meta_policy")
       }
     } else tree.set(path, content)
@@ -130,6 +139,9 @@ export function prepareCandidate(input: {
     const physical = computeChangedAssets(active, tree)
     const before = effective(active),
       after = effective(tree)
+    const limits = input.limits ?? evolutionPolicy({ revision: 1, autoEvolveEnabled: false }, Infinity, before.policy)
+    if (physical.changed.some((item) => item.key === "meta/policy.json"))
+      assertPolicyNarrowing(before.policy, after.policy, limits)
     const behavior = computeChangedAssets(before.files, after.files)
     const review = InvariantVerifier.checkInstructions(before.files, after.files)
     const effectiveTier = Math.max(
@@ -138,7 +150,9 @@ export function prepareCandidate(input: {
       InvariantVerifier.impact(behavior.changed, before.dependencies, after.dependencies),
     ) as RsiTier
     const effectiveModules = [...new Set([...physical.changed, ...behavior.changed].map((item) => item.kind))]
-    if (effectiveModules.some((kind) => !proposal.targetModules.includes(kind)))
+    if (
+      effectiveModules.some((kind) => !proposal.targetModules.includes(kind) || !limits.allowedModules.includes(kind))
+    )
       throw new RsiDomainError("module_scope_exceeded")
     if (effectiveTier > proposal.maxTier) throw new RsiDomainError("tier_exceeded")
     const gitParent = deployment.commitSha === "factory" ? null : deployment.commitSha

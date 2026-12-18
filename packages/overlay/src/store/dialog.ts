@@ -119,7 +119,7 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
       "evolution",
       "self-evolution",
       "genome",
-      "pareto",
+      "MAP-Elites",
       "crystallize",
       "skills",
       "prompts",

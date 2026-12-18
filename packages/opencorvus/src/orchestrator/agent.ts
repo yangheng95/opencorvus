@@ -521,6 +521,7 @@ export namespace Orchestrator {
         providerID: model.providerID,
         modelID: model.id,
         apiModelID: model.api.id,
+        catalogFamily: model.family,
         configRevision: canonicalWireSha256("rsi-config", schedulerConfig),
       })
       let systemContext = await GenomeTreeCache.providePin(orchestratorGenomePin, () =>

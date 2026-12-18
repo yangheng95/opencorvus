@@ -1,5 +1,7 @@
+import { globalEvidence } from "./generalization"
 import { Database, sql } from "@/storage/db"
 import { runtimeProfileID } from "@/snapshot/materialize"
+import type { MetaEvaluationPlan } from "./meta-evaluation"
 import { EvalBank } from "./eval-bank"
 import { EvaluationPlan, KernelLimits, type FrozenPlan, type Arm } from "./evaluation-plan"
 import { ReplayHarness } from "./replay-harness"
@@ -16,14 +18,17 @@ export namespace RsiEvaluator {
     ctx: OperationContext,
     basis: GenerationBasis,
     trees: { base: Tree; candidate: Tree; global: Tree; baseTreeOID: string },
-    experiment?: { purpose: "ablation"; bundleOID: string } | { purpose: "qualification"; revisionID: string },
+    experiment?:
+      | { purpose: "ablation"; bundleOID: string }
+      | { purpose: "qualification"; revisionID: string }
+      | { purpose: "meta"; meta: MetaEvaluationPlan; generation: number; revisionIDs: string[] },
   ) {
     const key = basis.deploymentBase.scopeKey
     const purpose = experiment?.purpose ?? "publication"
     const plan = Database.immediateTransaction((db) => {
       Ledger.assertRunning(db, ctx)
       const existing = db.get<{ frozen: string }>(
-        sql`SELECT frozen FROM rsi_evaluation_plan WHERE op_id=${ctx.operationID} AND purpose=${purpose}`,
+        sql`SELECT frozen FROM rsi_evaluation_plan WHERE op_id=${ctx.operationID} AND purpose=${purpose} AND (purpose!='meta' OR json_extract(frozen,'$.generation')=${experiment?.purpose === "meta" ? experiment.generation : 0})`,
       )
       if (existing) {
         const prior: FrozenPlan = JSON.parse(existing.frozen)
@@ -32,11 +37,14 @@ export namespace RsiEvaluator {
         return prior
       }
       const capsules =
-        experiment?.purpose === "qualification"
-          ? [EvalBank.read(db, experiment.revisionID)]
-          : EvalBank.eligible(db, key, basis.modelFamily)
+        experiment?.purpose === "meta"
+          ? experiment.revisionIDs.map((id) => EvalBank.read(db, id))
+          : experiment?.purpose === "qualification"
+            ? [EvalBank.read(db, experiment.revisionID)]
+            : EvalBank.eligible(db, key, basis.modelFamily)
       const { policy, daily_micro } = pointer(db, key)
       const costCapMicroUsd = Math.min(
+        ctx.maxCost ?? daily_micro,
         policy.planLimitMicro ?? daily_micro,
         policy.operationLimitMicro ?? daily_micro,
         daily_micro,
@@ -46,6 +54,7 @@ export namespace RsiEvaluator {
         operationID: ctx.operationID,
         basis,
         purpose,
+        ...(experiment?.purpose === "meta" ? { meta: experiment.meta, generation: experiment.generation } : {}),
         bundleOID: experiment?.purpose === "ablation" ? experiment.bundleOID : undefined,
         baseTreeOID: trees.baseTreeOID,
         candidateTreeOID: basis.candidateTreeOID,
@@ -94,7 +103,14 @@ export namespace RsiEvaluator {
           replayRunID: row.id,
         },
       )
-      return Ledger.run({ ...ctx, runID: row.id }, () => ReplayHarness.run(frozen, row, capsule, signal, genome))
+      return Ledger.run(
+        {
+          ...ctx,
+          runID: row.id,
+          experiment: frozen.meta ? { arm: row.arm, cap: frozen.meta.perArmCostMicroUsd } : undefined,
+        },
+        () => ReplayHarness.run(frozen, row, capsule, signal, genome),
+      )
     })
     if (state === "passed" && experiment?.purpose === "qualification")
       Database.immediateTransaction((db) => EvalBank.calibrate(db, experiment.revisionID))
@@ -129,13 +145,53 @@ export namespace RsiEvaluator {
       !frozen.capsuleRevisionIDs.length
     )
       return false
+    if (
+      frozen.modelProviderID !== basis.modelProviderID ||
+      frozen.modelID !== basis.modelID ||
+      frozen.apiModelID !== basis.apiModelID ||
+      frozen.basis.modelFamily !== basis.modelFamily ||
+      frozen.runtimeProfileID !== runtimeProfileID()
+    )
+      return false
     const members = frozen.capsuleRevisionIDs.map((id) => EvalBank.read(db, id))
     if (
-      !members.every((c) => c.state === "eligible" && c.expiresAt > Date.now()) ||
+      !members.every(
+        (c) =>
+          c.state === "eligible" &&
+          c.expiresAt > Date.now() &&
+          c.modelFamily === basis.modelFamily &&
+          c.bucket !== "meta_holdout",
+      ) ||
       !members.some((c) => c.bucket === "hot") ||
       !members.some((c) => c.bucket !== "hot")
     )
       return false
+    if (
+      !basis.limits ||
+      members.length < basis.limits.minEvidence ||
+      basis.effectiveModules.some((m) => !basis.limits!.allowedModules.includes(m))
+    )
+      return false
+    if (
+      basis.scope.scope === "global" &&
+      basis.effectiveModules.some((m) => m === "skill" || m === "prompt") &&
+      !globalEvidence(db, frozen, basis.limits.minProjects).qualified
+    )
+      return false
+    const changes = basis.deploymentChangedAssets ?? []
+    const slices = changes.filter((x) => x.key.startsWith("overrides/models/"))
+    if (slices.length) {
+      if (slices.some((x) => x.key.split("/")[2] !== basis.modelFamily)) return false
+      // A shared change needs separate per-family evidence. A single slice
+      // cannot certify it for other enabled models.
+      if (slices.length !== changes.length) return false
+      if (
+        !db.get(
+          sql`SELECT 1 FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id) WHERE r.plan_id=${planID} AND arm='base' AND state='fail' AND json_extract(m.context_ref,'$.bucket')!='hot'`,
+        )
+      )
+        return false
+    }
     const rows = EvaluationPlan.results(db, planID)
     return (
       rows.length > 0 &&

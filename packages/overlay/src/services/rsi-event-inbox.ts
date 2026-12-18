@@ -1,0 +1,191 @@
+import { createSignal } from "solid-js"
+import { ApiError, isApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { apiPrincipal } from "./api-state"
+import { openBrowserRecord, type BrowserRecord } from "./browser-record-storage"
+import { fetchRsiEvents, type RsiEvent, type RsiEventPage } from "./rsi-genome"
+import { AppLog } from "../utils/log"
+
+interface Inbox {
+  cursor: number
+  items: RsiEvent[]
+  gap?: { from: number; to: number; recovery: NonNullable<RsiEventPage["recovery"]> }
+}
+const empty = (): Inbox => ({ cursor: 0, items: [] })
+const [inbox, setInbox] = createSignal(empty())
+const [revision, setRevision] = createSignal(0)
+export const rsiInbox = inbox
+export const rsiRevision = revision
+export const [rsiSyncError, setSyncError] = createSignal(false)
+export const pinned = (e: RsiEvent) =>
+  e.kind === "breaker" || e.kind === "stage" || e.kind === "supersede" || e.reasonCode === "quote_overrun"
+
+export function groupedEvents(items: RsiEvent[]) {
+  const groups: RsiEvent[][] = []
+  for (const e of items) {
+    if (pinned(e)) continue
+    const small = e.scope.projectID && e.kind === "activate" && (e.effectiveTier ?? 4) <= 2
+    const group =
+      small &&
+      groups.find(
+        ([first]) =>
+          first?.kind === "activate" &&
+          first.scope.projectID === e.scope.projectID &&
+          (first.effectiveTier ?? 4) <= 2 &&
+          Math.abs(e.createdAt - first.createdAt) <= 60000,
+      )
+    if (group) group.push(e)
+    else groups.unshift([e])
+  }
+  return groups.sort((a, b) => b.at(-1)!.seq - a.at(-1)!.seq)
+}
+
+function consume(prior: Inbox, page: RsiEventPage, gap?: Inbox["gap"]) {
+  let items = prior.items
+  for (const e of page.events) {
+    if (e.seq <= prior.cursor) continue
+    if (e.operationID && e.kind !== "stage")
+      items = items.filter((x) => x.kind !== "stage" || x.operationID !== e.operationID)
+    if (pinned(e) || e.kind === "activate" || e.kind === "rollback") items = [...items, e]
+  }
+  if (page.recovery)
+    items = items.filter((e) => e.kind !== "stage" || page.recovery!.some((s) => s.stagedOperationID === e.operationID))
+  return { items, cursor: Math.max(prior.cursor, page.nextCursor), gap: gap ?? prior.gap }
+}
+
+let active: ReturnType<typeof connect> | undefined
+function connect(authority: ApiAuthority) {
+  let record: BrowserRecord<Inbox> | undefined,
+    instance = "",
+    closed = false,
+    busy = false,
+    dirty = false,
+    serial = 0
+  let retry: ReturnType<typeof setTimeout> | undefined
+  const current = () => !closed && isApiAuthorityCurrent(authority)
+  async function update(change: (prior: Inbox) => Inbox) {
+    if (!record || !current()) return
+    const seq = ++serial
+    const { records } = await record.write((prior) => ({ records: current() ? change(prior) : prior, value: null }))
+    if (current() && seq === serial)
+      setInbox((prev) => {
+        if (
+          prev.cursor === records.cursor &&
+          prev.gap?.to === records.gap?.to &&
+          prev.items.length === records.items.length &&
+          prev.items.every((e, i) => records.items[i]?.seq === e.seq)
+        )
+          return prev
+        const existing = new Map(prev.items.map((item) => [item.seq, item]))
+        return { ...records, items: records.items.map((item) => existing.get(item.seq) ?? item) }
+      })
+  }
+  async function pull() {
+    const identity = instance || (await fetchRsiEvents(authority)).gatewayInstanceID
+    if (!current()) return
+    if (instance !== identity) {
+      record?.close()
+      record = undefined
+      serial++
+      setInbox(empty())
+      const opened = await openBrowserRecord<Inbox>({
+        name: JSON.stringify(["opencorvus-rsi", identity, apiPrincipal(), "all"]),
+        store: "inbox",
+        key: "feed",
+        initialValue: empty,
+      })
+      if (!current()) {
+        opened.close()
+        return
+      }
+      instance = identity
+      record = opened
+    }
+    const prior = await record!.read()
+    if (inbox().cursor !== prior.cursor) setRevision((n) => n + 1)
+    let cursor = prior.cursor
+    let gap: Inbox["gap"]
+    while (current()) {
+      let page: RsiEventPage
+      try {
+        page = await fetchRsiEvents(authority, cursor, !!gap)
+      } catch (error) {
+        const body =
+          error instanceof ApiError
+            ? (error.body as { error?: { code: string; retainedFrom: number; gap: { from: number; to: number } } })
+            : null
+        if (!(error instanceof ApiError && error.status === 410 && body?.error?.code === "event_cursor_expired"))
+          throw error
+        gap = { ...body.error.gap, recovery: [] }
+        cursor = body.error.retainedFrom
+        continue
+      }
+      if (page.gatewayInstanceID !== instance) {
+        instance = ""
+        dirty = true
+        return
+      }
+      if (gap) gap.recovery = page.recovery ?? []
+      if (page.events.length || gap || page.nextCursor !== cursor || inbox().cursor !== prior.cursor)
+        await update((old) => consume(old, page, gap))
+      if (!current()) return
+      if (page.events.length || gap) setRevision((n) => n + 1)
+      gap = undefined
+      cursor = page.nextCursor
+      if (!page.hasMore) break
+    }
+  }
+  async function wake() {
+    dirty = true
+    if (busy || !current()) return
+    busy = true
+    clearTimeout(retry)
+    try {
+      while (dirty && current()) {
+        dirty = false
+        await pull()
+      }
+      if (current()) setSyncError(false)
+    } catch {
+      if (current()) {
+        setSyncError(true)
+        AppLog.warn("rsi-events", "Inbox synchronization interrupted")
+        retry = setTimeout(wake, 4000)
+      }
+    } finally {
+      busy = false
+    }
+  }
+  window.addEventListener("focus", wake)
+  return {
+    wake,
+    update,
+    close() {
+      closed = true
+      clearTimeout(retry)
+      window.removeEventListener("focus", wake)
+      record?.close()
+    },
+  }
+}
+export function bindInbox(authority: ApiAuthority) {
+  active?.close()
+  active = connect(authority)
+  void active.wake()
+}
+export function closeInbox() {
+  active?.close()
+  active = undefined
+  setInbox(empty())
+  setSyncError(false)
+}
+export function wakeInbox() {
+  void active?.wake()
+}
+export function dismissRsiEvents(events: RsiEvent[]) {
+  void active
+    ?.update((old) => ({ ...old, items: old.items.filter((item) => !events.some((e) => e.seq === item.seq)) }))
+    .catch(() => setSyncError(true))
+}
+export function acknowledgeGap() {
+  void active?.update((old) => ({ ...old, gap: undefined })).catch(() => setSyncError(true))
+}

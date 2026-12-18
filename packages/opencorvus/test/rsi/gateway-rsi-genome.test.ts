@@ -190,12 +190,14 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
           projectID,
           providerID: gptModel.providerID,
           modelID: gptModel.id,
+          catalogFamily: gptModel.family,
         })
         const claudePin = await ensureSessionGenomePin({
           sessionID: sessionClaude.id,
           projectID,
           providerID: claudeModel.providerID,
           modelID: claudeModel.id,
+          catalogFamily: claudeModel.family,
         })
         expect(gptPin.factoryRevision).toMatch(/^[a-f0-9]{16}$/)
 
@@ -263,6 +265,7 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
           projectID,
           providerID: gptModel.providerID,
           modelID: gptModel.id,
+          catalogFamily: gptModel.family,
         })
         await GenomeTreeCache.providePin(freshPin, async () => {
           const [gptSysFresh] = await SystemPrompt.provider(gptModel, { sessionID: sessionNew.id })
@@ -496,7 +499,7 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         expect(missing.status).toBe(428)
         const events = await app.request("/gateway/rsi/events")
         expect(events.status).toBe(200)
-        expect(await events.json()).toMatchObject({ events: [{ kind: "audit", audit: { action: "policy_update" } }] })
+        expect(await events.json()).toMatchObject({ events: [{ kind: "audit", reasonCode: "policy_updated" }] })
       },
     })
   })

@@ -23,7 +23,6 @@ export const RsiGenerationStatusSchema = z.enum([
   "experimental",
   "staged_l2",
   "active",
-  "pareto",
   "rejected",
   "rolled_back",
   "pruned",
@@ -106,6 +105,9 @@ export type GenomeMicroToolSpec = z.infer<typeof GenomeMicroToolSpecSchema>
 export const GenomeMetaPolicySchema = z
   .object({
     schema_version: z.literal(1),
+    max_cost_micro_usd: z.number().int().nonnegative().optional(),
+    min_evidence: z.number().int().positive().optional(),
+    allowed_modules: z.array(RsiAssetKindSchema).nonempty().optional(),
     max_changed_assets_per_cycle: z.number().int().min(1).max(16),
     max_net_byte_growth: z.number().int().min(256).max(131_072),
     prune_every_n_cycles: z.number().int().min(2).max(20),
@@ -130,16 +132,41 @@ export function rsiScopeKey(scope: RsiScope, projectID?: string | null): string 
   return `project:${projectID.trim()}`
 }
 
-export function normalizeModelFamily(modelID?: string | null, providerID?: string | null): string {
-  const raw = `${providerID ?? ""}/${modelID ?? ""}`.toLowerCase()
-  if (raw.includes("claude")) return "claude"
-  if (raw.includes("gemini")) return "gemini"
-  if (raw.includes("deepseek")) return "deepseek"
-  if (raw.includes("qwen")) return "qwen"
-  if (raw.includes("gpt") || raw.includes("o1") || raw.includes("o3") || raw.includes("o4") || raw.includes("codex")) {
-    return "openai"
+export const modelFamilies = ["openai", "claude", "gemini", "deepseek", "qwen", "general"] as const
+export type ModelFamily = (typeof modelFamilies)[number]
+export const RsiDomainSchema = z.enum([
+  "coding",
+  "research",
+  "analysis",
+  "task_recovery",
+  "mission_coordination",
+  "tool_compilation",
+])
+
+// The family belongs to the catalog entry, shared by its public and wire IDs.
+export function normalizeModelFamily(family?: string | null): ModelFamily {
+  const key = family
+    ?.trim()
+    .toLowerCase()
+    .split(/[-_.:/]/)[0]
+  switch (key) {
+    case "gpt":
+    case "codex":
+    case "o1":
+    case "o3":
+    case "o4":
+    case "openai":
+      return "openai"
+    case "anthropic":
+    case "claude":
+      return "claude"
+    case "gemini":
+    case "deepseek":
+    case "qwen":
+      return key
+    default:
+      return "general"
   }
-  return "general"
 }
 
 export interface ClassifiedGenomePath {
@@ -230,6 +257,10 @@ export const errorStatuses = {
   genome_conflict: 409,
   staged_superseded: 409,
   generation_not_head: 409,
+  revert_dependency_conflict: 409,
+  comparison_cohort_required: 422,
+  policy_self_expansion: 422,
+  insufficient_evidence: 422,
   idempotency_conflict: 409,
   lease_busy: 409,
   event_cursor_expired: 410,
@@ -274,6 +305,12 @@ export class RsiDomainError extends Error {
       scopeKey?: string
       expected?: DeploymentRef
       actual?: DeploymentRef
+      affectedAssets?: string[]
+      subsequentActivations?: string[]
+      retainedFrom?: number
+      earliestSeq?: number | null
+      gap?: { from: number; to: number }
+      history?: string
     } = {},
     message: string = code,
   ) {
@@ -348,7 +385,6 @@ export const RsiPointerSummarySchema = z
     activeCommit: z.string(),
     lastKnownGoodCommit: z.string(),
     stagedCommit: z.string().nullable(),
-    paretoCommits: z.array(z.string()),
     consecutiveBootFailures: z.number().int().nonnegative(),
     activeCommitVerifiedRuns: z.number().int().nonnegative(),
     autoEvolveEnabled: z.boolean(),
@@ -450,7 +486,6 @@ export const RsiGenerationItemSchema = z
     isActive: z.boolean(),
     isLastKnownGood: z.boolean(),
     isStaged: z.boolean(),
-    isPareto: z.boolean(),
     timeCreated: z.number().int(),
   })
   .strict()
@@ -491,6 +526,9 @@ export type RsiAuditStatus = z.infer<typeof RsiAuditStatusSchema>
 
 export const RsiAuditLogItemSchema = z
   .object({
+    seq: z.number().int(),
+    operationID: z.string().nullable(),
+    correlationID: z.string().nullable(),
     id: z.string(),
     scopeKey: z.string(),
     scope: RsiScopeSchema,
@@ -513,47 +551,87 @@ export type RsiAuditLogItem = z.infer<typeof RsiAuditLogItemSchema>
 export const RsiAuditLogsResponseSchema = z
   .object({
     logs: z.array(RsiAuditLogItemSchema),
+    nextBeforeSeq: z.number().nullable(),
   })
   .strict()
 export type RsiAuditLogsResponse = z.infer<typeof RsiAuditLogsResponseSchema>
 
-export const RsiGenomeEvolvedEventSchema = z
-  .object({
-    eventID: z.string(),
-    previousActivationID: z.string(),
-    operationID: z.string(),
-    deployment: DeploymentRefSchema,
-    scopeKey: z.string(),
-    scope: RsiScopeSchema,
-    projectID: z.string().nullable(),
-    action: z.enum([
-      "activated",
-      "staged_l2",
-      "crystallized",
-      "pruned",
-      "promoted",
-      "rolled_back",
-      "circuit_breaker_rollback",
-      "manual_commit",
-    ]),
-    tier: RsiTierSchema,
-    origin: RsiGenerationOriginSchema,
-    commitSha: z.string(),
-    previousCommitSha: z.string(),
-    title: z.string(),
-    versionNotes: z.string(),
+export const RsiDurableEventSchema = z
+  .strictObject({
+    seq: z.number().int(),
+    auditID: z.string(),
+    operationID: z.string().nullable(),
+    correlationID: z.string().nullable(),
+    scope: z.strictObject({ scope: RsiScopeSchema, projectID: z.string().nullable() }),
+    kind: z.enum(["audit", "stage", "activate", "rollback", "breaker", "supersede"]),
+    deploymentBefore: DeploymentRefSchema.nullable(),
+    deploymentAfter: DeploymentRefSchema.nullable(),
+    generationCommit: z.string().nullable(),
+    effectiveTier: RsiTierSchema.nullable(),
     modules: z.array(RsiAssetKindSchema),
     changedAssets: z.array(RsiChangedAssetSchema),
-    passRate: z.number().nullable(),
-    holdoutPassRate: z.number().nullable(),
-    tokenDeltaPct: z.number().nullable(),
-    canRollback: z.boolean(),
-    requiresApproval: z.boolean(),
-    timestamp: z.number().int(),
+    costMicroUsd: z.number().nullable(),
+    title: z.string(),
+    versionNotes: z.string(),
+    createdAt: z.number(),
+    reasonCode: z.string(),
+    status: RsiAuditStatusSchema,
   })
-  .strict()
-export type RsiGenomeEvolvedEvent = z.infer<typeof RsiGenomeEvolvedEventSchema>
-
+  .meta({ ref: "RsiDurableEvent" })
+export type RsiDurableEvent = z.infer<typeof RsiDurableEventSchema>
+export const RsiEventPageSchema = z.strictObject({
+  gatewayInstanceID: z.string(),
+  events: z.array(RsiDurableEventSchema),
+  nextCursor: z.number(),
+  highWatermark: z.number(),
+  hasMore: z.boolean(),
+  retainedFrom: z.number(),
+  recovery: z
+    .array(z.strictObject({ deployment: DeploymentRefSchema, stagedOperationID: z.string().nullable() }))
+    .optional(),
+})
+export const RsiOperationDetailsSchema = RsiOperationSchema.extend({
+  plans: z.array(
+    z.strictObject({
+      id: z.string(),
+      purpose: z.string(),
+      state: z.string(),
+      modelID: z.string(),
+      apiModelID: z.string(),
+    }),
+  ),
+  runs: z.array(
+    z.strictObject({
+      id: z.string(),
+      planID: z.string(),
+      pairID: z.string(),
+      arm: z.string(),
+      rep: z.number(),
+      attempt: z.number(),
+      state: z.string(),
+      revisionID: z.string(),
+    }),
+  ),
+  charges: z.array(
+    z.strictObject({
+      callID: z.string(),
+      runID: z.string().nullable(),
+      usageID: z.string().nullable(),
+      state: z.string(),
+      micro: z.number().nullable(),
+    }),
+  ),
+  edges: z.array(z.strictObject({ src: z.string(), rel: z.string(), dst: z.string() })),
+  audits: z.array(z.strictObject({ seq: z.number(), id: z.string(), operationID: z.string() })),
+  activations: z.array(z.strictObject({ id: z.string(), priorID: z.string().nullable(), commitSha: z.string() })),
+}).meta({ ref: "RsiOperationDetails" })
+export const RsiLineageSchema = z.strictObject({
+  id: z.string(),
+  priorID: z.string().nullable(),
+  commitSha: z.string(),
+  priorCommit: z.string().nullable(),
+  time: z.number(),
+})
 export const RsiPlanSummarySchema = z.strictObject({
   id: z.string(),
   operationID: z.string(),
@@ -578,6 +656,9 @@ export const RsiPlanSummarySchema = z.strictObject({
 })
 export const RsiOverviewResponseSchema = z
   .object({
+    eliteCommits: z.array(z.string()),
+    gatewayInstanceID: z.string(),
+    lineage: z.array(RsiLineageSchema),
     operations: z.array(RsiOperationSchema),
     plans: z.array(RsiPlanSummarySchema),
     global: RsiPointerSummarySchema,
@@ -661,6 +742,7 @@ export const VerifierSpecSchema = z.discriminatedUnion("kind", [
   }),
 ])
 export const RsiQualificationSchema = z.strictObject({
+  domain: RsiDomainSchema.optional(),
   sourceOccurrenceIDs: z.array(evidenceRef).nonempty(),
   authorized: z.literal(true),
   familyID: evidenceRef,
@@ -690,6 +772,8 @@ export const RsiPromoteRequestSchema = RsiMutationSchema.extend({
 })
 const limit = z.number().min(0).max(100000)
 export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
+  allowedModules: z.array(RsiAssetKindSchema).nonempty().optional(),
+  minEvidence: z.number().int().positive().optional(),
   autoEvolveEnabled: z.boolean().optional(),
   dailyBudgetUsd: limit.optional(),
   operationLimitUsd: limit.nullable().optional(),

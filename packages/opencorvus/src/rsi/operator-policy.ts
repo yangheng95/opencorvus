@@ -1,7 +1,14 @@
 import { Decimal } from "decimal.js"
 import { type Database, eq, sql } from "@/storage/db"
 import { RsiGenomePointerTable as Pointer } from "./rsi.sql"
-import { RsiDomainError, type DeploymentRef, type RsiPolicyUpdateRequest } from "./types"
+import {
+  RsiDomainError,
+  RsiAssetKindSchema,
+  type RsiAssetKind,
+  type GenomeMetaPolicy,
+  type DeploymentRef,
+  type RsiPolicyUpdateRequest,
+} from "./types"
 
 export function toMicroUsd(usd: Decimal.Value) {
   const amount = new Decimal(usd)
@@ -11,17 +18,69 @@ export function toMicroUsd(usd: Decimal.Value) {
   return n.toNumber()
 }
 export interface OperatorPolicy {
+  allowedModules?: RsiAssetKind[]
+  minEvidence?: number
   autoEvolveEnabled: boolean
   revision: number
   operationLimitMicro?: number | null
   planLimitMicro?: number | null
   gatewayDailyLimitMicro?: number | null
 }
+export const evolutionLimits = Object.freeze({
+  maxCost: 100_000 * 1e6,
+  minEvidence: 2,
+  allowedModules: Object.freeze([...RsiAssetKindSchema.options]),
+  minProjects: 5,
+})
+export function evolutionPolicy(operator: OperatorPolicy, daily: number, meta: GenomeMetaPolicy) {
+  return {
+    maxCost: Math.min(
+      evolutionLimits.maxCost,
+      daily,
+      operator.operationLimitMicro ?? Infinity,
+      operator.planLimitMicro ?? Infinity,
+      meta.max_cost_micro_usd ?? Infinity,
+    ),
+    minEvidence: Math.max(evolutionLimits.minEvidence, operator.minEvidence ?? 0, meta.min_evidence ?? 0),
+    allowedModules: evolutionLimits.allowedModules.filter(
+      (k) =>
+        (!operator.allowedModules || operator.allowedModules.includes(k)) &&
+        (!meta.allowed_modules || meta.allowed_modules.includes(k)),
+    ),
+    minProjects: Math.max(evolutionLimits.minProjects, meta.min_cross_project_count_for_global),
+  }
+}
+export function assertPolicyNarrowing(
+  before: GenomeMetaPolicy,
+  after: GenomeMetaPolicy,
+  limits: ReturnType<typeof evolutionPolicy>,
+) {
+  if (
+    (after.max_cost_micro_usd ?? Infinity) > (before.max_cost_micro_usd ?? Infinity) ||
+    (after.max_cost_micro_usd !== before.max_cost_micro_usd &&
+      (after.max_cost_micro_usd ?? Infinity) > limits.maxCost) ||
+    (after.min_evidence ?? 0) < (before.min_evidence ?? 0) ||
+    (after.min_evidence !== before.min_evidence && (after.min_evidence ?? 0) < limits.minEvidence) ||
+    (after.allowed_modules ?? evolutionLimits.allowedModules).some(
+      (k) => before.allowed_modules && !before.allowed_modules.includes(k),
+    ) ||
+    (after.allowed_modules &&
+      JSON.stringify(after.allowed_modules) !== JSON.stringify(before.allowed_modules) &&
+      after.allowed_modules.some((k) => !limits.allowedModules.includes(k))) ||
+    after.max_changed_assets_per_cycle > before.max_changed_assets_per_cycle ||
+    after.max_net_byte_growth > before.max_net_byte_growth ||
+    after.circuit_breaker_max_failures > before.circuit_breaker_max_failures ||
+    after.min_cross_project_count_for_global < before.min_cross_project_count_for_global ||
+    after.skill_promotion_min_invocations < before.skill_promotion_min_invocations ||
+    after.skill_promotion_min_win_rate < before.skill_promotion_min_win_rate
+  )
+    throw new RsiDomainError("policy_self_expansion")
+}
 export function deployment(db: Database.TxOrDb, key: string) {
   return db.get<DeploymentRef>(sql`SELECT p.scope_key as scopeKey,p.active_id as activationID,p.rev as revision,a.commit_sha as commitSha
  FROM rsi_genome_pointer p JOIN rsi_activation a ON a.id=p.active_id WHERE p.scope_key=${key}`)
 }
-export function assertDeployment(db: Database.TxOrDb, expected: DeploymentRef) {
+export function assertDeployment(db: Database.TxOrDb, expected: DeploymentRef, rollback = false) {
   const actual = deployment(db, expected.scopeKey)
   if (
     !actual ||
@@ -29,7 +88,10 @@ export function assertDeployment(db: Database.TxOrDb, expected: DeploymentRef) {
     actual.commitSha !== expected.commitSha ||
     actual.revision !== expected.revision
   )
-    throw new RsiDomainError("genome_conflict", { scopeKey: expected.scopeKey, expected, actual })
+    throw new RsiDomainError(
+      rollback && actual?.activationID !== expected.activationID ? "generation_not_head" : "genome_conflict",
+      { scopeKey: expected.scopeKey, expected, actual },
+    )
   return actual
 }
 export function pointer(db: Database.TxOrDb, key: string) {
@@ -41,6 +103,8 @@ export function updatePolicy(db: Database.TxOrDb, input: RsiPolicyUpdateRequest)
   const key = input.expected.scopeKey
   const row = pointer(db, key)
   const policy = { ...row.policy, revision: row.policy.revision + 1 }
+  if (input.allowedModules) policy.allowedModules = input.allowedModules
+  if (input.minEvidence) policy.minEvidence = input.minEvidence
   if (input.autoEvolveEnabled !== undefined) policy.autoEvolveEnabled = input.autoEvolveEnabled
   if (input.gatewayDailyLimitUsd !== undefined && input.scope !== "global")
     throw new RsiDomainError("operator_policy_denied")

@@ -8,8 +8,8 @@ import {
 import { currentRuntimeOccurrenceID, currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Database, eq, sql } from "@/storage/db"
 import { isDeepStrictEqual } from "node:util"
-import { RsiOperationTable as Ops, RsiAuditLogTable, RsiEventTable } from "./rsi.sql"
-import { RsiAuditLog, toAuditItem, type RecordRsiAuditInput } from "./audit-log"
+import { RsiOperationTable as Ops } from "./rsi.sql"
+import { RsiAuditLog, type RecordRsiAuditInput } from "./audit-log"
 import { RsiBudgetLedger, type RsiAccountingContext } from "./budget-ledger"
 import { assertDeployment } from "./operator-policy"
 import {
@@ -17,6 +17,7 @@ import {
   domainError,
   rsiScopeKey,
   RsiOperationSchema,
+  RsiOperationDetailsSchema,
   type RsiMutation,
   type RsiOperation,
 } from "./types"
@@ -92,11 +93,37 @@ export namespace RsiOperationStore {
       costMicro: totals.cost,
       pendingMicro: totals.pending,
       evidence: op.basis,
-      evaluation: op.result?.evaluation ?? null,
+      evaluation: op.result?.evaluation
+        ? { ...(op.result.evaluation as Record<string, unknown>), meta: op.result.meta }
+        : null,
     })
   }
   export function get(id: string) {
     return Database.use((db) => view(db, row(db, id)))
+  }
+  export function details(id: string) {
+    return Database.transaction((db) => {
+      const op = view(db, row(db, id))
+      const chain = sql`SELECT id FROM rsi_operation WHERE correlation_id=${op.correlationID} AND scope_key=${op.scopeKey}`
+      return RsiOperationDetailsSchema.parse({
+        ...op,
+        plans: db.all(
+          sql`SELECT id,purpose,state,json_extract(frozen,'$.modelID') modelID,json_extract(frozen,'$.apiModelID') apiModelID FROM rsi_evaluation_plan WHERE op_id IN (${chain}) ORDER BY rowid`,
+        ),
+        runs: db.all(sql`SELECT r.id,r.plan_id planID,r.pair_id pairID,r.arm,r.rep,r.attempt,r.state,m.revision_id revisionID FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id)
+          JOIN rsi_evaluation_plan p ON p.id=r.plan_id WHERE p.op_id IN (${chain}) ORDER BY r.rowid`),
+        charges: db.all(
+          sql`SELECT r.call_id callID,r.run_id runID,u.usage_id usageID,r.state,u.micro FROM rsi_budget_reservation r LEFT JOIN rsi_usage_link u USING(call_id) WHERE r.op_id IN (${chain}) ORDER BY r.created_ms`,
+        ),
+        edges: db.all(sql`SELECT src,rel,dst FROM rsi_evidence_edge WHERE op_id IN (${chain})`),
+        audits: db.all(
+          sql`SELECT seq,audit_id id,op_id operationID FROM rsi_event WHERE op_id IN (${chain}) ORDER BY seq`,
+        ),
+        activations: db.all(
+          sql`SELECT id,prior_id priorID,commit_sha commitSha FROM rsi_activation WHERE id IN (${chain})`,
+        ),
+      })
+    })
   }
   export function recent(key: string) {
     return Database.use((db) =>
@@ -109,7 +136,12 @@ export namespace RsiOperationStore {
         .map((x) => view(db, row(db, x.id))),
     )
   }
-  export function enqueue(kind: string, request: Command, correlationID: string = crypto.randomUUID()) {
+  export function enqueue(
+    kind: string,
+    request: Command,
+    correlationID: string = crypto.randomUUID(),
+    validate?: (db: Database.TxOrDb) => void,
+  ) {
     if (stopping) throw new RsiDomainError("provider_unavailable")
     if (request.scope === "project" && !request.projectID) throw new RsiDomainError("project_identity_required")
     if (request.scope === "global" && request.projectID !== null) throw new RsiDomainError("invalid_request")
@@ -131,12 +163,14 @@ export namespace RsiOperationStore {
       }
       if (kind === "approve") {
         const staged = row(db, String(request.stagedOperationID))
+        correlationID = staged.correlation_id
         if (staged.scope_key !== scope_key) throw new RsiDomainError("operation_not_found")
         if (staged.state === "superseded") throw new RsiDomainError("staged_superseded")
         if (staged.state !== "staged" || staged.commit_sha !== request.candidateCommit)
           throw new RsiDomainError("generation_not_promotable")
       }
-      assertDeployment(db, request.expected)
+      assertDeployment(db, request.expected, kind === "rollback")
+      validate?.(db)
       const now = Date.now()
       const op = db
         .insert(Ops)
@@ -280,6 +314,10 @@ export namespace RsiOperationStore {
   export function cancel(db: Database.TxOrDb, id: string, scopeKey: string) {
     const op = row(db, id)
     if (op.scope_key !== scopeKey) throw new RsiDomainError("operation_not_found")
+    if (op.state === "staged") {
+      finish(db, op, "rejected", "approval_rejected")
+      return
+    }
     if (["queued", "running", "reconciling"].includes(op.state)) {
       db.update(Ops)
         .set({ state: "cancelling", phase: "cancel_requested", updated_ms: Date.now() })
@@ -357,30 +395,5 @@ export namespace RsiOperationStore {
     ).finally(() => jobs.delete(op.id))
     jobs.set(op.id, { abort, promise })
     return promise
-  }
-  export function events(after: number, limit: number) {
-    return Database.use((db) => {
-      const min = db.get<{ seq: number | null }>(sql`SELECT min(seq) seq FROM rsi_event`)?.seq
-      if (
-        after &&
-        ((min && after < min - 1) ||
-          (!min && db.get(sql`SELECT 1 FROM sqlite_sequence WHERE name='rsi_event' AND seq>=${after}`)))
-      )
-        throw new RsiDomainError("event_cursor_expired")
-      return db
-        .select({ event: RsiEventTable, audit: RsiAuditLogTable })
-        .from(RsiEventTable)
-        .innerJoin(RsiAuditLogTable, eq(RsiEventTable.audit_id, RsiAuditLogTable.id))
-        .where(sql`seq>${after}`)
-        .orderBy(RsiEventTable.seq)
-        .limit(limit)
-        .all()
-        .map(({ event, audit }) => ({
-          seq: event.seq,
-          operationID: event.op_id,
-          kind: event.kind,
-          audit: toAuditItem(audit),
-        }))
-    })
   }
 }

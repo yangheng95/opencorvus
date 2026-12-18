@@ -266,6 +266,7 @@ export namespace SystemPrompt {
           providerID: model.providerID,
           modelID: model.id,
           apiModelID: model.api.id,
+          catalogFamily: model.family,
           configRevision: canonicalWireSha256("rsi-config", config),
         })
       : undefined
@@ -275,6 +276,7 @@ export namespace SystemPrompt {
         sessionID: opts?.sessionID,
         providerID: model.providerID,
         modelID: model.id, apiModelID: model.api.id,
+          catalogFamily: model.family,
         pin,
       }),
     ]

@@ -9,6 +9,7 @@ export type VerifierSpec = z.infer<typeof VerifierSpecSchema>
 export interface CapsuleRevision {
   id: string
   familyID: string
+  domain?: z.infer<typeof import("./types").RsiDomainSchema>
   scopeKey: string
   revision: number
   bucket: RsiEvalBucket
@@ -124,6 +125,7 @@ export namespace EvalBank {
       sourceEvidenceRefs,
       sourceOccurrenceIDs: request.sourceOccurrenceIDs,
       familyID: request.familyID,
+      domain: request.domain,
       bucket: request.bucket,
       verifier: request.verifier,
     })

@@ -1,6 +1,7 @@
 import type {
-  EventRsiAuditRecorded,
-  EventRsiGenomeEvolved,
+  GlobalRsiEventsResponse,
+  GlobalRsiOperationResponse,
+  GlobalRsiRevertData,
   GlobalRsiAssetResponse,
   GlobalRsiEvolveResponse,
   GlobalRsiGenerationDiffResponse,
@@ -36,19 +37,39 @@ export type RsiAssetKind = RsiAssetFileEntry["kind"]
 export type RsiSkillLifecycle = RsiSkillItem["lifecycle"]
 export type RsiEvolveOutcome = RsiEvolveResponse["state"]
 export type RsiAuditAction = RsiAuditLogItem["action"]
-export type RsiGenomeEvolvedEvent = EventRsiGenomeEvolved["properties"]
-export type RsiAuditRecordedEvent = EventRsiAuditRecorded["properties"]
+export type RsiEventPage = GlobalRsiEventsResponse
+export type RsiEvent = RsiEventPage["events"][number]
+export interface RsiViewIdentity {
+  gatewayInstanceID: string
+  authorityRevision: number
+  scopeKey: string
+  projectID: string | null
+  activationID: string
+  revision: number
+  requestSequence: number
+}
+export function fetchRsiEvents(authority: ApiAuthority, after?: number, recover = false) {
+  const query = new URLSearchParams({ limit: after === undefined ? "1" : "100" })
+  if (after !== undefined) query.set("after", String(after))
+  if (recover) query.set("recover", "true")
+  return apiJson<RsiEventPage>("global/rsi/events?" + query, { authority })
+}
+export function fetchRsiOperation(id: string, authority: ApiAuthority) {
+  return apiJson<GlobalRsiOperationResponse>("global/rsi/operations/" + encodeURIComponent(id), { authority })
+}
 
 export async function fetchRsiOverview(input: {
   scope: RsiScope
   directory?: string
+  projectID?: string | null
   authority?: ApiAuthority
   signal?: AbortSignal
 }): Promise<RsiOverviewResponse> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const params = new URLSearchParams({ scope: input.scope })
-  if (input.directory?.trim()) params.set("directory", input.directory.trim())
+  if (input.projectID) params.set("projectID", input.projectID)
+  else if (input.directory?.trim()) params.set("directory", input.directory.trim())
   return apiJson<RsiOverviewResponse>(`global/rsi/overview?${params.toString()}`, {
     authority,
     signal: input.signal,
@@ -57,7 +78,10 @@ export async function fetchRsiOverview(input: {
 
 export async function fetchRsiLogs(input: {
   scope?: RsiScope
-  directory?: string
+  projectID?: string | null
+  beforeSeq?: number
+  operationID?: string
+  correlationID?: string
   action?: RsiAuditAction
   limit?: number
   authority?: ApiAuthority
@@ -67,7 +91,10 @@ export async function fetchRsiLogs(input: {
   assertApiAuthorityCurrent(authority)
   const params = new URLSearchParams()
   if (input.scope) params.set("scope", input.scope)
-  if (input.directory?.trim()) params.set("directory", input.directory.trim())
+  if (input.projectID) params.set("projectID", input.projectID)
+  if (input.beforeSeq) params.set("beforeSeq", String(input.beforeSeq))
+  if (input.operationID) params.set("operationID", input.operationID)
+  if (input.correlationID) params.set("correlationID", input.correlationID)
   if (input.action) params.set("action", input.action)
   if (input.limit) params.set("limit", String(input.limit))
   const qs = params.toString()
@@ -81,7 +108,7 @@ export async function fetchRsiGenerationDiff(input: {
   scope: RsiScope
   commitSha: string
   baseCommitSha?: string
-  directory?: string
+  projectID: string | null
   authority?: ApiAuthority
   signal?: AbortSignal
 }): Promise<RsiGenerationDiffResponse> {
@@ -92,7 +119,8 @@ export async function fetchRsiGenerationDiff(input: {
     commitSha: input.commitSha,
   })
   if (input.baseCommitSha) params.set("baseCommitSha", input.baseCommitSha)
-  if (input.directory?.trim()) params.set("directory", input.directory.trim())
+  if (input.scope === "project" && !input.projectID) throw new Error("project_identity_required")
+  if (input.projectID) params.set("projectID", input.projectID)
   return apiJson<RsiGenerationDiffResponse>(`global/rsi/generation/diff?${params.toString()}`, {
     authority,
     signal: input.signal,
@@ -102,16 +130,14 @@ export async function fetchRsiGenerationDiff(input: {
 export async function fetchRsiAssetContent(input: {
   scope: RsiScope
   path: string
-  directory?: string
+  projectID: string | null
   authority?: ApiAuthority
   signal?: AbortSignal
 }): Promise<RsiAssetContentResponse> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const params = new URLSearchParams({ scope: input.scope, path: input.path })
-  if (input.scope === "project" && input.directory?.trim()) {
-    params.set("directory", input.directory.trim())
-  }
+  if (input.projectID) params.set("projectID", input.projectID)
   return apiJson<RsiAssetContentResponse>(`global/rsi/asset?${params.toString()}`, {
     authority,
     signal: input.signal,
@@ -133,6 +159,8 @@ export const triggerRsiEvolution = (input: Mutation<GlobalRsiEvolveData["body"]>
   mutate<GlobalRsiEvolveData["body"]>("evolve", input)
 export const promoteRsiCommit = (input: Mutation<GlobalRsiPromoteData["body"]>) =>
   mutate<GlobalRsiPromoteData["body"]>("promote", input)
+export const revertRsiGeneration = (input: Mutation<GlobalRsiRevertData["body"]>) =>
+  mutate<GlobalRsiRevertData["body"]>("revert", input)
 export const rollbackRsiGenome = (input: Mutation<GlobalRsiRollbackData["body"]>) =>
   mutate<GlobalRsiRollbackData["body"]>("rollback", input)
 export const updateRsiPolicy = (input: Mutation<GlobalRsiUpdatePolicyData["body"]>) =>

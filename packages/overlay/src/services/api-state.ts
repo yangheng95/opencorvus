@@ -101,6 +101,10 @@ export function configure(opts: { serverUrl?: string; username?: string; passwor
   })
 }
 
+export function apiPrincipal():string{
+  return authCredentials.username
+}
+
 export function getServerUrl(): string {
   return serverUrl
 }

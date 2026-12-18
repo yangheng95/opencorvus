@@ -65,7 +65,9 @@ export async function materialize(
   const store = ProjectRuntimePaths.snapshotCacheRoot(project.worktree, project.id)
   if ((await git(store, ["rev-parse", "--verify", "refs/rsi/snapshots/" + oid], signal)) !== oid)
     throw new RsiDomainError("workspace_unreproducible")
-  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "oc-replay-"))
+  if(!/^[a-zA-Z0-9_-]+$/.test(runID)) throw new RsiDomainError("invalid_request")
+  const prefix="oc-replay-"+runID+"-"
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(),prefix))
   const root = path.join(temp, "workspace")
   const dispose = () => fs.rm(temp, { recursive: true, force: true, maxRetries: 3 })
   try {

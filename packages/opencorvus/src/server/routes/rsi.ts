@@ -1,3 +1,4 @@
+import { RsiEventFeed } from "@/rsi/event-feed"
 import { Hono, type Context } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import z from "zod"
@@ -15,7 +16,8 @@ import {
   RsiMutationSchema,
   RsiAssetEditRequestSchema,
   RsiRevertRequestSchema,
-  RsiAuditLogItemSchema,
+  RsiEventPageSchema,
+  RsiOperationDetailsSchema,
   errorStatuses,
   RsiAssetContentResponseSchema,
   RsiAuditActionSchema,
@@ -65,6 +67,12 @@ const ErrorSchema = z
       operationID: z.string().optional(),
       expected: DeploymentRefSchema.optional(),
       actual: DeploymentRefSchema.optional(),
+      affectedAssets: z.array(z.string()).optional(),
+      subsequentActivations: z.array(z.string()).optional(),
+      retainedFrom: z.number().optional(),
+      earliestSeq: z.number().nullable().optional(),
+      gap: z.object({ from: z.number(), to: z.number() }).optional(),
+      history: z.string().optional(),
       retryable: z.boolean(),
     }),
   })
@@ -109,8 +117,11 @@ const GenerationDiffQuerySchema = z.object({
   directory: z.string().optional(),
   projectID: z.string().min(1).optional(),
   scope: RsiScopeSchema.default("global"),
-  commitSha: z.string().min(1),
-  baseCommitSha: z.string().optional(),
+  commitSha: z.string().regex(/^(factory|[0-9a-f]{40})$/),
+  baseCommitSha: z
+    .string()
+    .regex(/^(factory|[0-9a-f]{40})$/)
+    .optional(),
 })
 
 const AssetContentQuerySchema = z.object({
@@ -125,11 +136,12 @@ const SkillsQuerySchema = z.object({
   projectID: z.string().min(1).optional(),
 })
 
-const LogsQuerySchema = z.object({
+const LogsQuerySchema = z.strictObject({
   scope: RsiScopeSchema.optional(),
-  directory: z.string().optional(),
   projectID: z.string().min(1).optional(),
-  before: z.coerce.number().int().positive().optional(),
+  beforeSeq: z.coerce.number().int().positive().optional(),
+  operationID: z.string().min(1).optional(),
+  correlationID: z.string().min(1).optional(),
   action: RsiAuditActionSchema.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 })
@@ -188,7 +200,8 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       "/generations",
       describeRoute({
         summary: "List RSI Genome generations",
-        description: "Lists Git-backed Genome generations and Pareto frontier status for Global or Project scope.",
+        description:
+          "Lists Git-backed Genome generations and quality-diversity elite status for Global or Project scope.",
         operationId: op("generations"),
         responses: {
           200: {
@@ -433,12 +446,18 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       describeRoute({
         summary: "Inspect RSI operation and usage",
         operationId: op("operation"),
-        responses: { 200: operation, ...errors },
+        responses: {
+          200: {
+            description: "Operation evidence chain",
+            content: { "application/json": { schema: resolver(RsiOperationDetailsSchema) } },
+          },
+          ...errors,
+        },
       }),
       validator("param", z.object({ id: z.string() })),
       (c) => {
         try {
-          return c.json(Store.get(c.req.param("id")))
+          return c.json(Store.details(c.req.param("id")))
         } catch (error) {
           return handleRsiDomainError(c, error)
         }
@@ -454,18 +473,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
             description: "Durable event page",
             content: {
               "application/json": {
-                schema: resolver(
-                  z.object({
-                    events: z.array(
-                      z.object({
-                        seq: z.number(),
-                        operationID: z.string().nullable(),
-                        kind: z.string(),
-                        audit: RsiAuditLogItemSchema,
-                      }),
-                    ),
-                  }),
-                ),
+                schema: resolver(RsiEventPageSchema),
               },
             },
           },
@@ -475,14 +483,16 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       validator(
         "query",
         z.object({
-          after: z.coerce.number().int().nonnegative().default(0),
+          after: z.coerce.number().int().nonnegative().optional(),
+          scope: RsiScopeSchema.optional(),
+          projectID: z.string().min(1).optional(),
+          recover: z.stringbool().optional(),
           limit: z.coerce.number().int().min(1).max(200).default(50),
         }),
       ),
       (c) => {
         try {
-          const { after, limit } = c.req.valid("query")
-          return c.json({ events: Store.events(after, limit) })
+          return c.json(RsiEventFeed.page(c.req.valid("query"), surface))
         } catch (error) {
           return handleRsiDomainError(c, error)
         }
@@ -533,19 +543,8 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID =
-            query.scope === "project"
-              ? resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
-              : null
-          const logs = GatewayRsiDaemon.listLogs({
-            scope: query.scope,
-            directory: query.directory,
-            projectID,
-            action: query.action,
-            before: query.before,
-            limit: query.limit,
-          })
-          return c.json({ logs })
+          const logs = RsiEventFeed.logs(query)
+          return c.json(logs)
         } catch (err) {
           return handleRsiDomainError(c, err)
         }

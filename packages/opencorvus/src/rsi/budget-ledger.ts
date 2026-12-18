@@ -12,6 +12,9 @@ export interface RsiAccountingContext {
   correlationID: string
   scopeKey: string
   runID?: string
+  maxCost?: number
+  experiment?: { arm: string; cap: number }
+  model?: { modelProviderID: string; modelID: string; apiModelID: string; priceRevision: string }
   operationFence: ControlLeaseFence
 }
 export interface RsiCallQuote {
@@ -109,6 +112,23 @@ export namespace RsiBudgetLedger {
       assertRunning(db, ctx)
       const { scopeKey, operationID, runID } = ctx
       const { policy, daily_micro } = pointer(db, scopeKey)
+      if (ctx.experiment) {
+        const spent = db.get<{
+          micro: number
+        }>(sql`SELECT coalesce(sum(CASE WHEN b.state='settled' THEN l.micro ELSE b.cap_micro END),0) micro FROM rsi_budget_reservation b LEFT JOIN rsi_usage_link l USING(call_id)
+          WHERE b.op_id=${operationID} AND b.state!='released' AND json_extract(b.quote,'$.metaArm')=${ctx.experiment.arm}`)!.micro
+        if (spent + cap > ctx.experiment.cap) throw new RsiDomainError("operation_cost_cap_exceeded")
+      }
+      if (ctx.maxCost !== undefined && totals(db, { operationID }).committed + cap > ctx.maxCost)
+        throw new RsiDomainError("operation_cost_cap_exceeded")
+      if (
+        ctx.model &&
+        (quote.providerID !== ctx.model.modelProviderID ||
+          quote.modelID !== ctx.model.modelID ||
+          quote.apiModelID !== ctx.model.apiModelID ||
+          quote.priceRevision !== ctx.model.priceRevision)
+      )
+        throw new RsiDomainError("model_identity_mismatch")
       if (runID) {
         const plan = db.get<{ id: string; cap_micro: number; frozen: string; deadline_ms: number }>(
           sql`SELECT p.* FROM rsi_capsule_run r JOIN rsi_evaluation_plan p ON p.id=r.plan_id WHERE r.id=${runID} AND r.state='running' AND p.state='running' AND p.op_id=${operationID}`,
@@ -146,7 +166,7 @@ export namespace RsiBudgetLedger {
           day,
           cap_micro: cap,
           run_id: runID,
-          quote: { ...quote },
+          quote: { ...quote, metaArm: ctx.experiment?.arm },
           state: "held",
           created_ms: at,
           updated_ms: at,

@@ -15,6 +15,7 @@ export function developmentEvidence(input: {
     db
       .all<{
         id: string
+        projectID: string
         turns: string
         kind: string
         fingerprint: string
@@ -23,7 +24,7 @@ export function developmentEvidence(input: {
         parts: string
       }>(
         sql`
- SELECT DISTINCT r.id,json_extract(r.spec_ref,'$.turns') turns,e.kind,e.fingerprint,e.session_id sessionID,e.occurrence_id occurrenceID,
+ SELECT DISTINCT r.id,e.project_id projectID,json_extract(r.spec_ref,'$.turns') turns,e.kind,e.fingerprint,e.session_id sessionID,e.occurrence_id occurrenceID,
  (SELECT json_group_array(json_object('tool',json_extract(q.data,'$.tool'),'outcome',json_extract(o.data,'$.outcome'),'exit',json_extract(o.data,'$.metadata.exit')))
   FROM json_each(e.evidence,'$.parts') part JOIN tool_part_request q ON q.id=part.value JOIN tool_part_outcome o ON o.request_part_id=q.id) parts
  FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id

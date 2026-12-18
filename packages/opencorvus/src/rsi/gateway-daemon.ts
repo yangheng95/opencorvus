@@ -10,7 +10,12 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { Project } from "@/project/project"
 import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
-import { RsiAuditLog } from "./audit-log"
+import { QualityDiversity } from "./quality-diversity"
+import { evolutionLimits } from "./operator-policy"
+import { revertEdits } from "./revert"
+import type { ScopeRef } from "./types"
+import { RsiEventFeed } from "./event-feed"
+import { applyRsiRetention, reclaimReplayWorkspaces } from "./retention"
 import { FrictionCollector } from "./friction-collector"
 import { GenomeRepository } from "./genome-repo"
 import { EffectiveGenome } from "./effective-genome"
@@ -18,8 +23,6 @@ import { SkillCrystallizer } from "./skill-crystallizer"
 import {
   RsiGenerationDiffResponseSchema,
   RsiOverviewResponseSchema,
-  type RsiAuditAction,
-  type RsiAuditLogItem,
   type RsiGenerationDiffResponse,
   type RsiOverviewResponse,
   type RsiPointerSummary,
@@ -89,8 +92,9 @@ export namespace GatewayRsiDaemon {
     Store.start()
     startup = GenomeRepository.ensureInitialized({ scope: "global" })
       .then(async () => {
-        await RsiRecovery.replay()
         await RsiRecovery.scan(resume)
+        applyRsiRetention()
+        await reclaimReplayWorkspaces()
       })
       .catch((error) => log.error("RSI startup failed", { error }))
     daemonTimer = setInterval(() => {
@@ -124,11 +128,16 @@ export namespace GatewayRsiDaemon {
     if (tick) return { ran: false, reason: "already_running_in_process" }
     tick = withRsiLease("daemon", "global", async (fence) => {
       await RsiRecovery.scan(resume)
+      applyRsiRetention()
       const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })
       if (ptr.factoryMode || !ptr.autoEvolveEnabled) return { ran: false, reason: "disabled" }
       const clusters = FrictionCollector.listFrictionClusters({ limit: 5 })
       const policy = EffectiveGenome.resolveMetaPolicy({ ignoreAmbientPin: true })
-      if (!clusters.some((c) => c.projectCount >= policy.min_cross_project_count_for_global))
+      if (
+        !clusters.some(
+          (c) => c.projectCount >= Math.max(evolutionLimits.minProjects, policy.min_cross_project_count_for_global),
+        )
+      )
         return { ran: false, reason: "no_cross_project_cluster" }
       Database.immediateTransaction((db) => assertControlLeaseInTransaction(db, fence))
       await submit(
@@ -186,7 +195,15 @@ export namespace GatewayRsiDaemon {
       limit: 20,
     })
 
+    const key = activeViewScope === "project" ? projectPtr!.scopeKey : "global"
     return RsiOverviewResponseSchema.parse({
+      gatewayInstanceID: Database.Identity(),
+      eliteCommits: Database.transaction((db) => QualityDiversity.commits(db, key)),
+      lineage: Database.use((db) =>
+        db.all(
+          querySQL`SELECT a.id,a.prior_id priorID,a.commit_sha commitSha,b.commit_sha priorCommit,o.updated_ms time FROM rsi_activation a JOIN rsi_operation o ON o.id=a.id LEFT JOIN rsi_activation b ON b.id=a.prior_id WHERE a.scope_key=${key} ORDER BY a.rowid DESC`,
+        ),
+      ),
       plans: Database.use((db) =>
         db
           .all<{
@@ -226,36 +243,15 @@ export namespace GatewayRsiDaemon {
       }),
       skills: SkillCrystallizer.listSkills({ projectID }),
       recentGenerations,
-      recentLogs: RsiAuditLog.list({
+      recentLogs: RsiEventFeed.logs({
         scope: activeViewScope,
         projectID: activeViewScope === "project" ? projectID : null,
         limit: 40,
-      }),
+      }).logs,
       assets: EffectiveGenome.listEffectiveAssetFiles({
         scope: activeViewScope,
         projectID: activeViewScope === "project" ? projectID : null,
       }),
-    })
-  }
-
-  export function listLogs(input?: {
-    scope?: RsiScope
-    directory?: string
-    projectID?: string | null
-    before?: number
-    action?: RsiAuditAction
-    limit?: number
-  }): RsiAuditLogItem[] {
-    const projectID =
-      input?.scope === "project"
-        ? (resolveRegisteredProject({ directory: input.directory, projectID: input.projectID })?.id ?? null)
-        : null
-    return RsiAuditLog.list({
-      scope: input?.scope,
-      projectID,
-      action: input?.action,
-      before: input?.before,
-      limit: input?.limit,
     })
   }
 
@@ -303,7 +299,20 @@ export namespace GatewayRsiDaemon {
     if (request.projectID) resolveRegisteredProject({ projectID: request.projectID })
     if (GenomeRepository.isFactoryMode()) throw new RsiDomainError("factory_mode_locked")
     ensureStarted()
-    const { op, created } = Store.enqueue(kind, request)
+    const { op, created } = Store.enqueue(
+      kind,
+      request,
+      undefined,
+      kind === "revert"
+        ? (db) =>
+            revertEdits(
+              db,
+              { scope: request.scope, projectID: request.projectID } as ScopeRef,
+              request.expected,
+              String(request.revertedActivationID),
+            )
+        : undefined,
+    )
     if (created) {
       const running = resume(op)
       if (wait) await running

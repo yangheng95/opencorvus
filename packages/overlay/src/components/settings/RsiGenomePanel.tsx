@@ -30,7 +30,11 @@ import {
   type RsiSkillLifecycle,
   type RsiTier,
 } from "../../services/rsi-genome"
-import { subscribeRsiAuditRecorded } from "../../services/rsi-events"
+import { rsiRevision } from "../../services/rsi-event-inbox"
+import type { RsiViewIdentity } from "../../services/rsi-genome"
+import { createTwoFilesPatch } from "diff"
+import RsiLineageView from "./RsiLineageView"
+import RsiOperationDetails from "./RsiOperationDetails"
 import { matchesSearchTerms } from "../../services/text-search"
 import { localeTag, t } from "../../utils/i18n"
 import { Badge, type BadgeTone } from "../ui/Badge"
@@ -256,7 +260,6 @@ function generationStatusTone(status: RsiGenerationItem["status"]): BadgeTone {
   switch (status) {
     case "active":
       return "ok"
-    case "pareto":
     case "experimental":
       return "accent"
     case "staged_l2":
@@ -277,8 +280,6 @@ function generationStatusLabel(status: RsiGenerationItem["status"]): string {
       return t("rsi.generation.status.staged_l2")
     case "active":
       return t("rsi.generation.status.promoted")
-    case "pareto":
-      return t("rsi.generation.pareto")
     case "rejected":
       return t("rsi.generation.status.rejected")
     case "rolled_back":
@@ -355,7 +356,16 @@ export default function RsiGenomePanel() {
   const [maxTier, setMaxTier] = createSignal<RsiTier>(2)
   const [selectedModules, setSelectedModules] = createSignal<RsiAssetKind[]>([...ALL_MODULES])
   const [logActionFilter, setLogActionFilter] = createSignal<RsiAuditAction | "all">("all")
-  const [filteredLogs, setFilteredLogs] = createSignal<RsiAuditLogItem[] | null>(null)
+  const [filteredLogs, setFilteredLogs] = createSignal<RsiAuditLogItem[]>([])
+  const [beforeSeq, setBeforeSeq] = createSignal<number | null>(null)
+  const [logsBusy, setLogsBusy] = createSignal(false)
+  const [logError, setLogError] = createSignal(false)
+  const [conflict, setConflict] = createSignal<RsiAssetContentResponse>()
+  const [saving, setSaving] = createSignal<string>()
+  let editorView: RsiViewIdentity | undefined
+  let logsSequence = 0,
+    overviewSequence = 0,
+    actionSequence = 0
   const [expandedLogIds, setExpandedLogIds] = createSignal<Record<string, boolean>>({})
   const [refreshToken, setRefreshToken] = createSignal(0)
   const [overviewState, setOverviewState] = createSignal<OverviewLoadState>({ status: "loading" })
@@ -404,48 +414,18 @@ export default function RsiGenomePanel() {
     })
   }
 
-  createEffect(() => {
-    const unsubscribe = subscribeRsiAuditRecorded(() => {
-      refresh()
-    })
-    onCleanup(unsubscribe)
+  onCleanup(() => {
+    ++overviewSequence
+    ++assetRequestSeq
+    ++diffRequestSeq
+    ++logsSequence
+    ++actionSequence
   })
-
-  createEffect(() => {
-    const filter = logActionFilter()
-    const activeScope = effectiveScope()
-    const directory = projectDirectory()
-    refreshToken()
-    if (filter === "all") {
-      setFilteredLogs(null)
-      return
-    }
-    const authority = captureApiAuthority()
-    const controller = new AbortController()
-    onCleanup(() => controller.abort())
-    void fetchRsiLogs({
-      scope: activeScope,
-      directory: activeScope === "project" ? directory || undefined : undefined,
-      action: filter,
-      limit: 80,
-      authority,
-      signal: controller.signal,
-    })
-      .then((res) => {
-        if (!controller.signal.aborted && isApiAuthorityCurrent(authority)) {
-          setFilteredLogs(res.logs)
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted && isApiAuthorityCurrent(authority)) {
-          setFilteredLogs([])
-        }
-      })
-  })
-
   createEffect(() => {
     const activeScope = effectiveScope()
     const directory = projectDirectory()
+    const sequence = ++overviewSequence
+    rsiRevision()
     refreshToken()
     const authority = captureApiAuthority()
     const controller = new AbortController()
@@ -463,7 +443,7 @@ export default function RsiGenomePanel() {
       signal: controller.signal,
     })
       .then((data) => {
-        if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+        if (sequence !== overviewSequence || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
         if (data.operations.some((op) => ["queued", "running", "cancelling", "reconciling"].includes(op.state)))
           poll = setTimeout(refresh, 3000)
         const pointer = activeScope === "project" ? data.project : data.global
@@ -474,7 +454,7 @@ export default function RsiGenomePanel() {
         })
       })
       .catch((error) => {
-        if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+        if (sequence !== overviewSequence || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
         setOverviewState({ status: "error", error })
       })
   })
@@ -482,6 +462,17 @@ export default function RsiGenomePanel() {
   createEffect(() => {
     projectDirectory()
     effectiveScope()
+    captureApiAuthority()
+    ++actionSequence
+    ++diffRequestSeq
+    ++logsSequence
+    budgetEditing = false
+    setBusyAction(null)
+    setActionBanner(null)
+    setDiffState({ status: "idle" })
+    setSaving()
+    setConflict()
+    editorView = undefined
     assetRequestSeq++
     setAssetState({ status: "idle" })
     setOverviewState({ status: "loading" })
@@ -495,6 +486,63 @@ export default function RsiGenomePanel() {
     const data = readyData()
     if (!data) return null
     return effectiveScope() === "project" ? data.project : data.global
+  })
+
+  function view(requestSequence: number): RsiViewIdentity {
+    const pointer = activePointer()!
+    return {
+      gatewayInstanceID: readyData()!.gatewayInstanceID,
+      authorityRevision: captureApiAuthority().revision,
+      projectID: pointer.projectID,
+      scopeKey: pointer.scopeKey,
+      activationID: pointer.deployment.activationID,
+      revision: pointer.deployment.revision,
+      requestSequence,
+    }
+  }
+  function current(expected: RsiViewIdentity, sequence: number) {
+    if (!activePointer()) return false
+    const v = view(sequence)
+    return (
+      v.gatewayInstanceID === expected.gatewayInstanceID &&
+      v.authorityRevision === expected.authorityRevision &&
+      v.scopeKey === expected.scopeKey &&
+      v.projectID === expected.projectID &&
+      v.activationID === expected.activationID &&
+      v.revision === expected.revision &&
+      v.requestSequence === expected.requestSequence
+    )
+  }
+  async function loadLogs(cursor?: number) {
+    const pointer = activePointer()
+    if (!pointer) return
+    const filter = logActionFilter()
+    const request = view(++logsSequence)
+    setLogsBusy(true)
+    setLogError(false)
+    try {
+      const page = await fetchRsiLogs({
+        scope: pointer.scope,
+        projectID: request.projectID,
+        beforeSeq: cursor,
+        action: filter === "all" ? undefined : filter,
+        limit: 50,
+        authority: { revision: request.authorityRevision },
+      })
+      if (!current(request, logsSequence)) return
+      setFilteredLogs((previous) => (cursor ? [...previous, ...page.logs] : page.logs))
+      setBeforeSeq(page.nextBeforeSeq)
+    } catch {
+      if (current(request, logsSequence)) setLogError(true)
+    } finally {
+      if (request.requestSequence === logsSequence) setLogsBusy(false)
+    }
+  }
+  createEffect(() => {
+    if (!activePointer() || subTab() !== "logs") return
+    setFilteredLogs([])
+    setBeforeSeq(null)
+    void loadLogs()
   })
 
   function identity(requested: RsiScope = effectiveScope()) {
@@ -522,10 +570,12 @@ export default function RsiGenomePanel() {
     task: () => Promise<string | { tone: "info" | "warning" | "error"; title: string; detail?: string } | void>,
   ) {
     if (busyAction()) return
+    const action = ++actionSequence
     setBusyAction(label)
     setActionBanner(null)
     try {
       const outcome = await task()
+      if (action !== actionSequence) return
       if (typeof outcome === "string" && outcome) {
         setActionBanner({ tone: "info", title: outcome })
       } else if (outcome && typeof outcome === "object") {
@@ -533,6 +583,7 @@ export default function RsiGenomePanel() {
       }
       refresh()
     } catch (error) {
+      if (action !== actionSequence) return
       if (error instanceof ApiError && error.status === 409) refresh()
       setActionBanner({
         tone: "error",
@@ -540,57 +591,125 @@ export default function RsiGenomePanel() {
         detail: formatErrorDetails(error),
       })
     } finally {
-      setBusyAction(null)
+      if (action === actionSequence) setBusyAction(null)
     }
   }
 
-  function inspectGenerationDiff(commitSha: string) {
+  function inspectGenerationDiff(commitSha: string, baseCommitSha?: string) {
     const activeScope = effectiveScope()
-    const directory = projectDirectory()
     const authority = captureApiAuthority()
-    const seq = ++diffRequestSeq
+    const request = view(++diffRequestSeq)
     setDiffState({ status: "loading", commitSha })
     void fetchRsiGenerationDiff({
       scope: activeScope,
       commitSha,
-      directory: directory || undefined,
+      baseCommitSha,
+      projectID: request.projectID,
       authority,
     })
       .then((diff) => {
-        if (seq !== diffRequestSeq || !isApiAuthorityCurrent(authority)) return
+        if (!current(request, diffRequestSeq)) return
         setDiffState({ status: "ready", diff })
       })
       .catch((error) => {
-        if (seq !== diffRequestSeq || !isApiAuthorityCurrent(authority)) return
+        if (!current(request, diffRequestSeq)) return
         setDiffState({ status: "error", commitSha, error })
       })
   }
 
   function openAssetEditor(path: string) {
     const activeScope = effectiveScope()
-    const directory = projectDirectory()
     const authority = captureApiAuthority()
-    const seq = ++assetRequestSeq
+    const request = view(++assetRequestSeq)
+    setConflict()
+    setSaving()
     setAssetState({ status: "loading", path })
     void fetchRsiAssetContent({
       scope: activeScope,
       path,
-      directory: activeScope === "project" ? directory || undefined : undefined,
+      projectID: request.projectID,
       authority,
     })
       .then((asset) => {
-        if (seq !== assetRequestSeq || !isApiAuthorityCurrent(authority)) return
+        if (!current(request, assetRequestSeq)) return
         batch(() => {
+          editorView = request
           setAssetState({ status: "ready", asset })
           setAssetDraftContent(asset.content)
           setAssetCommitTitle(t("rsi.assets.default_commit_title", { path: asset.path }))
         })
       })
       .catch((error) => {
-        if (seq !== assetRequestSeq || !isApiAuthorityCurrent(authority)) return
+        if (!current(request, assetRequestSeq)) return
         setAssetState({ status: "error", path, error })
       })
   }
+
+  function closeEditor() {
+    assetRequestSeq++
+    editorView = undefined
+    setSaving()
+    setConflict()
+    setAssetState({ status: "idle" })
+  }
+  async function reviewLatest(asset: RsiAssetContentResponse) {
+    const request = view(++assetRequestSeq)
+    const latest = await fetchRsiAssetContent({
+      scope: asset.scope,
+      projectID: asset.projectID,
+      path: asset.path,
+      authority: { revision: request.authorityRevision },
+    })
+    if (request.requestSequence !== assetRequestSeq || !isApiAuthorityCurrent({ revision: request.authorityRevision }))
+      return
+    setConflict(latest)
+    setSaving()
+    refresh()
+  }
+  async function saveAsset(asset: RsiAssetContentResponse, restore: boolean) {
+    const request = editorView
+    if (
+      !request ||
+      request.scopeKey !== activePointer()?.scopeKey ||
+      request.authorityRevision !== captureApiAuthority().revision ||
+      request.gatewayInstanceID !== readyData()?.gatewayInstanceID
+    )
+      throw new Error(t("rsi.draft.invalid"))
+    if (
+      !current(request, assetRequestSeq) ||
+      request.activationID !== asset.deployment.activationID ||
+      request.revision !== asset.deployment.revision
+    )
+      return reviewLatest(asset)
+    try {
+      const op = await editRsiAsset({
+        scope: asset.scope,
+        projectID: request.projectID,
+        expected: asset.deployment,
+        authority: { revision: request.authorityRevision },
+        path: asset.path,
+        content: restore ? null : assetDraftContent(),
+        title: restore ? t("rsi.assets.default_restore_title", { path: asset.path }) : assetCommitTitle().trim(),
+      })
+      if (request.requestSequence === assetRequestSeq) setSaving(op.operationID)
+      return outcomeTitle(op.state)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409 && request.requestSequence === assetRequestSeq)
+        return reviewLatest(asset)
+      throw error
+    }
+  }
+  createEffect(() => {
+    const state = assetState(),
+      id = saving(),
+      op = readyData()?.operations.find((o) => o.operationID === id)
+    if (state.status !== "ready" || !id || !op) return
+    if (op.state === "conflict") {
+      setSaving()
+      void reviewLatest(state.asset).catch(() => setActionBanner({ tone: "error", title: t("rsi.action_failed") }))
+    } else if (["activated", "staged", "promoted"].includes(op.state)) closeEditor()
+    else if (["failed", "cancelled", "rejected", "superseded"].includes(op.state)) setSaving()
+  })
 
   return (
     <SettingsPanel class="rsi-genome-panel" data-ui="rsi-genome-panel">
@@ -839,33 +958,36 @@ export default function RsiGenomePanel() {
                 </For>
                 <For each={data().operations.slice(0, 4)}>
                   {(operation) => (
-                    <div class="rsi-genome-inline-control">
-                      <Badge tone={operation.state === "conflict" ? "warn" : "neutral"}>
-                        {outcomeTitle(operation.state)}
-                      </Badge>
-                      <span>{operationDetail(operation)}</span>
-                      <code>{operation.operationID.slice(0, 8)}</code>
-                      <span>
-                        {new Intl.NumberFormat(localeTag(), {
-                          style: "currency",
-                          currency: "USD",
-                          maximumFractionDigits: 6,
-                        }).format(operation.costMicro / 1e6)}
-                      </span>
-                      <Show when={operation.state === "running" || operation.state === "queued"}>
-                        <Button
-                          tone="neutral"
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            void runAction("cancel", async () => {
-                              await cancelRsiOperation(operation.operationID, identity())
-                            })
-                          }
-                        >
-                          {t("rsi.operation.cancel")}
-                        </Button>
-                      </Show>
+                    <div class="rsi-genome-item-card">
+                      <div class="rsi-genome-inline-control">
+                        <Badge tone={operation.state === "conflict" ? "warn" : "neutral"}>
+                          {outcomeTitle(operation.state)}
+                        </Badge>
+                        <span>{operationDetail(operation)}</span>
+                        <code>{operation.operationID.slice(0, 8)}</code>
+                        <span>
+                          {new Intl.NumberFormat(localeTag(), {
+                            style: "currency",
+                            currency: "USD",
+                            maximumFractionDigits: 6,
+                          }).format(operation.costMicro / 1e6)}
+                        </span>
+                        <Show when={operation.state === "running" || operation.state === "queued"}>
+                          <Button
+                            tone="neutral"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              void runAction("cancel", async () => {
+                                await cancelRsiOperation(operation.operationID, identity())
+                              })
+                            }
+                          >
+                            {t("rsi.operation.cancel")}
+                          </Button>
+                        </Show>
+                      </div>
+                      <RsiOperationDetails id={operation.operationID} />
                     </div>
                   )}
                 </For>
@@ -932,7 +1054,7 @@ export default function RsiGenomePanel() {
                     </div>
                     <span class="rsi-genome-stat-meta">
                       {t("rsi.pointer.last_known_good")}: <code>{shortSha(pointer().lastKnownGoodCommit)}</code> ·{" "}
-                      {t("rsi.pointer.pareto_count", { count: pointer().paretoCommits.length })}
+                      {t("rsi.pointer.elite_count", { count: data().eliteCommits.length.toLocaleString(localeTag()) })}
                     </span>
                   </div>
 
@@ -1255,6 +1377,12 @@ export default function RsiGenomePanel() {
                     </TabPanel>
 
                     <TabPanel value="generations" class="rsi-genome-tabpanel">
+                      <RsiLineageView
+                        pointer={activePointer()!}
+                        lineage={data().lineage}
+                        compare={inspectGenerationDiff}
+                        refresh={refresh}
+                      />
                       <Show
                         when={data().recentGenerations.length > 0}
                         fallback={<SettingsEmpty>{t("rsi.generation.empty")}</SettingsEmpty>}
@@ -1274,8 +1402,8 @@ export default function RsiGenomePanel() {
                                     <Show when={gen.isActive}>
                                       <Badge tone="ok">{t("rsi.generation.active")}</Badge>
                                     </Show>
-                                    <Show when={gen.isPareto}>
-                                      <Badge tone="accent">{t("rsi.generation.pareto")}</Badge>
+                                    <Show when={data().eliteCommits.includes(gen.commitSha)}>
+                                      <Badge tone="accent">{t("rsi.generation.elite")}</Badge>
                                     </Show>
                                     <Show when={gen.evaluationStatus === "unevaluated"}>
                                       <Badge tone="neutral">{t("rsi.generation.unevaluated")}</Badge>
@@ -1414,7 +1542,10 @@ export default function RsiGenomePanel() {
                                       size="sm"
                                       variant="ghost"
                                       tone="neutral"
-                                      onClick={() => setDiffState({ status: "idle" })}
+                                      onClick={() => {
+                                        diffRequestSeq++
+                                        setDiffState({ status: "idle" })
+                                      }}
                                     >
                                       {t("common.close")}
                                     </Button>
@@ -1504,13 +1635,7 @@ export default function RsiGenomePanel() {
                                       {assetSourceLabel(asset().effectiveSource)}
                                     </Badge>
                                   </div>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    tone="neutral"
-                                    onClick={() => setAssetState({ status: "idle" })}
-                                  >
+                                  <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={closeEditor}>
                                     {t("common.close")}
                                   </Button>
                                 </div>
@@ -1525,35 +1650,64 @@ export default function RsiGenomePanel() {
                                 </TextField.Root>
 
                                 <textarea
+                                  disabled={!!saving()}
                                   class="rsi-genome-textarea"
                                   aria-label={asset().path}
                                   value={assetDraftContent()}
                                   onInput={(e) => setAssetDraftContent(e.currentTarget.value)}
                                 />
 
+                                <Show when={conflict()}>
+                                  {(latest) => (
+                                    <div class="rsi-genome-drawer">
+                                      <Feedback tone="warning">{t("rsi.draft.conflict")}</Feedback>
+                                      <strong>
+                                        {t("rsi.draft.current")} · {shortSha(latest().baseCommit)}
+                                      </strong>
+                                      <pre class="rsi-genome-code-block">{latest().content}</pre>
+                                      <pre class="rsi-genome-code-block">
+                                        {createTwoFilesPatch(
+                                          t("rsi.draft.base"),
+                                          t("rsi.draft.current"),
+                                          asset().content,
+                                          latest().content,
+                                        )}
+                                      </pre>
+                                      <pre class="rsi-genome-code-block">
+                                        {createTwoFilesPatch(
+                                          t("rsi.draft.base"),
+                                          t("rsi.draft.mine"),
+                                          asset().content,
+                                          assetDraftContent(),
+                                        )}
+                                      </pre>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        tone="neutral"
+                                        onClick={() => {
+                                          const asset = latest()
+                                          editorView = view(++assetRequestSeq)
+                                          setAssetState({ status: "ready", asset })
+                                          setConflict()
+                                        }}
+                                      >
+                                        {t("rsi.draft.reviewed")}
+                                      </Button>
+                                    </div>
+                                  )}
+                                </Show>
                                 <div class="rsi-genome-item-actions">
                                   <Button
                                     type="button"
                                     size="sm"
                                     variant="solid"
                                     tone="accent"
-                                    disabled={Boolean(busyAction()) || !assetCommitTitle().trim()}
-                                    data-ui="rsi-commit-asset"
-                                    onClick={() =>
-                                      void runAction("commit-asset", async () => {
-                                        const currentAsset = asset()
-                                        const operation = await editRsiAsset({
-                                          scope: currentAsset.scope,
-                                          projectID: currentAsset.projectID,
-                                          expected: currentAsset.deployment,
-                                          path: currentAsset.path,
-                                          content: assetDraftContent(),
-                                          title: assetCommitTitle().trim(),
-                                        })
-                                        setAssetState({ status: "idle" })
-                                        return outcomeTitle(operation.state)
-                                      })
+                                    disabled={
+                                      !!busyAction() || !!conflict() || !!saving() || !assetCommitTitle().trim()
                                     }
+                                    data-ui="rsi-commit-asset"
+                                    onClick={() => void runAction("commit-asset", () => saveAsset(asset(), false))}
                                   >
                                     {t("rsi.assets.commit_override")}
                                   </Button>
@@ -1564,22 +1718,8 @@ export default function RsiGenomePanel() {
                                       size="sm"
                                       variant="outline"
                                       tone="neutral"
-                                      disabled={Boolean(busyAction())}
-                                      onClick={() =>
-                                        void runAction("reset-asset", async () => {
-                                          const currentAsset = asset()
-                                          const operation = await editRsiAsset({
-                                            scope: currentAsset.scope,
-                                            projectID: currentAsset.projectID,
-                                            expected: currentAsset.deployment,
-                                            path: currentAsset.path,
-                                            content: null,
-                                            title: t("rsi.assets.default_restore_title", { path: currentAsset.path }),
-                                          })
-                                          setAssetState({ status: "idle" })
-                                          return outcomeTitle(operation.state)
-                                        })
-                                      }
+                                      disabled={!!busyAction() || !!saving() || !!conflict()}
+                                      onClick={() => void runAction("reset-asset", () => saveAsset(asset(), true))}
                                     >
                                       {t("rsi.assets.restore_lower")}
                                     </Button>
@@ -1663,11 +1803,11 @@ export default function RsiGenomePanel() {
                       </div>
 
                       <Show
-                        when={(filteredLogs() ?? data().recentLogs).length > 0}
+                        when={filteredLogs().length > 0}
                         fallback={<SettingsEmpty>{t("rsi.logs.empty")}</SettingsEmpty>}
                       >
                         <div class="rsi-genome-card-list" data-ui="rsi-logs-list">
-                          <For each={filteredLogs() ?? data().recentLogs}>
+                          <For each={filteredLogs()}>
                             {(entry: RsiAuditLogItem) => {
                               const detailsOpen = () => Boolean(expandedLogIds()[entry.id])
                               return (
@@ -1684,7 +1824,10 @@ export default function RsiGenomePanel() {
                                     <span class="rsi-genome-stat-meta">{formatTimestamp(entry.timeCreated)}</span>
                                   </div>
 
-                                  <p class="rsi-genome-item-summary">{entry.summary}</p>
+                                  <p class="rsi-genome-item-summary">
+                                    #{entry.seq.toLocaleString(localeTag())} · {entry.summary}
+                                  </p>
+                                  <Show when={entry.operationID}>{(id) => <RsiOperationDetails id={id()} />}</Show>
 
                                   <div class="rsi-genome-metrics-row">
                                     <Show when={entry.modules.length > 0}>
@@ -1730,6 +1873,22 @@ export default function RsiGenomePanel() {
                             }}
                           </For>
                         </div>
+                      </Show>
+                      <Show when={logError()}>
+                        <Feedback tone="error">{t("rsi.action_failed")}</Feedback>
+                      </Show>
+                      <Show when={beforeSeq()}>
+                        {(seq) => (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            tone="neutral"
+                            disabled={logsBusy()}
+                            onClick={() => void loadLogs(seq())}
+                          >
+                            {t("rsi.logs.older")}
+                          </Button>
+                        )}
                       </Show>
                     </TabPanel>
                   </Tabs>

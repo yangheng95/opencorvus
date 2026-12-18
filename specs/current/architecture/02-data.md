@@ -143,7 +143,9 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 - `rsi_family` 固定任务家族所属桶，`rsi_capsule_revision` 保存修订及资格。一次 `rsi_evaluation_plan` 的 `rsi_plan_member` 固定双侧共同工作区和判据。每个 `rsi_capsule_run` 以计划、家族、侧别、重复序号和尝试序号去重。`rsi_budget_reservation.run_id` 将模型调用关联到实际运行。判据、上下文和回执以库内序列化内容或确切持久对象身份保存，`rsi_evidence_edge` 关联操作与证据。
 - `rsi_signal` 对项目、非空执行轮次、信号类型和指纹建立唯一约束。`rsi_skill_usage_event` 在完成工具结果事务中按会话和工具请求部件去重，关联实际生效作用域、激活、技能包及事件序号。终态事实和观察范围写入观察操作，时间戳仅用于统计。
 - `rsi_pointer_v16` 封存旧预算、累计健康、审批与搜索历史。运行时通过新 `rsi_genome_pointer.active_id` 关联 `rsi_activation`，作用域内用 `rev` 防止回滚重入和策略变更覆盖。旧部署与出厂版本创建导入操作，旧审批失效。历史恢复点须有独立证据且对象可读。
-- `rsi_operation` 按作用域和幂等键唯一。每次模型调用由 `rsi_budget_reservation` 按准入日记录整数微美元，`rsi_usage_link` 唯一关联 `provider_usage_event`。旧日支出转为期初余额，旧预留转为待确认金额。每个激活与执行轮次的健康结果保存在 `rsi_runtime_health_event`。审计正文仅存在 `rsi_audit_log`，`rsi_event` 提供自增顺序与操作关联。历史审计按时间及编号排序。
+- `rsi_operation` 按作用域和幂等键唯一。每次模型调用由 `rsi_budget_reservation` 按准入日记录整数微美元，`rsi_usage_link` 唯一关联 `provider_usage_event`。旧日支出转为期初余额，旧预留转为待确认金额。每个激活与执行轮次的健康结果保存在 `rsi_runtime_health_event`。审计正文仅存在 `rsi_audit_log`，`rsi_event` 提供自增顺序与操作关联。历史审计在迁移时按时间及编号确定初始序号，读取一律按事件序号翻页。
+- 第三阶段沿用第 18 版。元评测的两个后继代际由同一操作下的 `purpose=meta` 计划及冻结家族区分。行为精英档案根据完整计划、激活和逐调用费用派生。客户端以数据库实例、主体及订阅范围隔离 IndexedDB 收件箱，事务同时保存通知与扫描位置。它不决定部署状态。
+- 长期保留激活、审批、回滚、最低审计信封、费用关联、验收结论和引用中的胶囊及判据。终态运行的非必要轨迹字段保留 30 天，已拒绝候选的调试字段保留 90 天，其余诊断详情保留 180 天。清理不删除事件序号。启动时核对临时回放目录与本库终态运行身份，只回收匹配的已结束工作区。
 
 ### Append-Only `session_event` 事件日志与事件驱动待机唤醒
 

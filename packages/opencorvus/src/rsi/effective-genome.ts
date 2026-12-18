@@ -25,6 +25,7 @@ import {
   RsiAssetInventoryCountsSchema,
   classifyGenomeAssetPath,
   normalizeModelFamily,
+  modelFamilies,
   type GenomeMetaPolicy,
   type GenomeMicroToolSpec,
   type RsiAssetContentResponse,
@@ -69,6 +70,7 @@ export namespace EffectiveGenome {
     modelID?: string | null
     apiModelID?: string | null
     providerID?: string | null
+    catalogFamily?: string | null
     ignoreAmbientPin?: boolean
   }
   export type Compiled = ReturnType<typeof compile>
@@ -98,8 +100,7 @@ export namespace EffectiveGenome {
         classifyGenomeAssetPath(key)
         if (key.startsWith("overrides/")) {
           const match = /^overrides\/models\/([a-z0-9_-]+)\/(prompts\/.+)$/.exec(key)
-          if (!match || !["openai", "claude", "gemini", "qwen", "deepseek", "general"].includes(match[1]!))
-            throw new RsiDomainError("invalid_genome")
+          if (!match || !modelFamilies.some((f) => f === match[1])) throw new RsiDomainError("invalid_genome")
           if (match[1] === pin.modelFamily) slices.set(match[2]!, content)
           continue
         }
@@ -271,7 +272,7 @@ export namespace EffectiveGenome {
         projectCommit: project?.commitSha ?? "factory",
         globalActivationID: global?.activationID,
         projectActivationID: project?.activationID,
-        modelFamily: normalizeModelFamily(options.apiModelID ?? options.modelID, options.providerID),
+        modelFamily: normalizeModelFamily(options.catalogFamily),
         factoryRevision: FactoryGenomeAssets.revision(),
       }
     }

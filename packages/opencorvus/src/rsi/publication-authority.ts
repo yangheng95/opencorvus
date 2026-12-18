@@ -1,3 +1,6 @@
+import { evaluateMeta, metaQualified } from "./meta-evaluation"
+import { evolutionPolicy } from "./operator-policy"
+import { revertEdits } from "./revert"
 import { EvalBank } from "./eval-bank"
 import { EffectiveGenome } from "./effective-genome"
 import { RsiQualificationSchema } from "./types"
@@ -26,7 +29,6 @@ import { RsiEvolutionEngine, deterministicAntiOverfittingCheck } from "./evoluti
 import { RsiEvaluator } from "./evaluator"
 import { GenomeTreeCache } from "./tree-cache"
 import { RsiBudgetLedger as Ledger } from "./budget-ledger"
-import { emitRsiGenomeEvolved } from "./events"
 import {
   RsiActivationTable as Activation,
   RsiOperationTable as Ops,
@@ -100,6 +102,8 @@ function activate(
     })
     return
   }
+  const published = op.kind === "approve" ? Store.row(db, String(op.request.stagedOperationID)) : op
+  const risk = published.basis?.effectiveTier ?? changed.maxRequiredTier
   const modules = [...new Set(changed.changed.map((item) => item.kind))]
   const breaker = op.kind === "circuit_break"
   const rollback = op.kind === "rollback" || breaker
@@ -110,47 +114,30 @@ function activate(
       : op.kind === "approve"
         ? "promoted"
         : "activated"
-  const versionNotes = buildDefaultVersionNotes({
-    title,
-    hypothesis: String(op.request.reason ?? title),
-    changedAssets: changed.changed,
-  })
-  const { auditID } = Store.finish(db, op, "activated", title, {
+  const generation = rollback
+    ? undefined
+    : db
+        .select()
+        .from(Generation)
+        .where(sql`scope_key=${scopeKey} AND commit_sha=${sha}`)
+        .get()
+  const versionNotes =
+    generation?.version_notes ??
+    buildDefaultVersionNotes({
+      title,
+      hypothesis: String(op.request.reason ?? title),
+      changedAssets: changed.changed,
+    })
+  Store.finish(db, op, "activated", title, {
     event: breaker ? "breaker" : rollback ? "rollback" : "activate",
     commit: sha,
-    audit: { modules, title, summary: versionNotes },
+    audit: { modules, title: generation?.title ?? title, summary: versionNotes },
     details: {
       prior: prior.id,
       changedAssets: changed.changed,
-      tier: changed.maxRequiredTier,
+      tier: risk,
       healthOccurrenceIDs: op.request.healthOccurrenceIDs,
     },
-  })
-  const current = deployment(db, scopeKey)!
-  Database.effect(() => {
-    emitRsiGenomeEvolved({
-      eventID: auditID,
-      previousActivationID: prior.id,
-      operationID: op.id,
-      deployment: current,
-      ...scope,
-      scopeKey,
-      action: title,
-      tier: changed.maxRequiredTier,
-      origin: rollback ? "rollback" : "manual",
-      commitSha: sha,
-      previousCommitSha: prior.commit_sha,
-      title,
-      versionNotes,
-      modules,
-      changedAssets: changed.changed,
-      passRate: null,
-      holdoutPassRate: null,
-      tokenDeltaPct: null,
-      canRollback: !rollback,
-      requiresApproval: false,
-      timestamp: Date.now(),
-    })
   })
 }
 
@@ -161,7 +148,7 @@ async function publish(ctx: OperationContext, fn: (db: Database.TxOrDb, request:
       assertControlLeaseInTransaction(db, fence)
       Ledger.assertRunning(db, ctx)
       ctx.signal.throwIfAborted()
-      assertDeployment(db, request.expected)
+      assertDeployment(db, request.expected, ctx.op.kind === "rollback")
       if (Ledger.totals(db, { operationID: ctx.operationID }).open)
         throw new RsiDomainError("budget_ledger_inconsistent")
       if (Ledger.overrun(db, ctx.scopeKey) && Ledger.totals(db, { operationID: ctx.operationID }).cost)
@@ -172,7 +159,12 @@ async function publish(ctx: OperationContext, fn: (db: Database.TxOrDb, request:
   )
 }
 
-async function proposalFor(ctx: OperationContext, scope: ScopeRef, req: Command): Promise<Proposal | null> {
+async function proposalFor(
+  ctx: OperationContext,
+  scope: ScopeRef,
+  req: Command,
+  modelFamily: string,
+): Promise<Proposal | null> {
   const base = req.expected.commitSha
   const manual: Proposal = {
     kind: "propose",
@@ -192,19 +184,12 @@ async function proposalFor(ctx: OperationContext, scope: ScopeRef, req: Command)
       return RsiEvolutionEngine.propose(
         { ...req, sessionID: req.sessionID ?? ctx.op.result?.sessionID } as RsiEvolveRequest,
         ctx.signal,
+        modelFamily,
       )
     case "revert": {
-      const a = Database.use((db) => activation(db, ctx.scopeKey, String(req.revertedActivationID)))
-      if (!a.prior_id) throw new RsiDomainError("generation_never_activated")
-      const prior = Database.use((db) => activation(db, ctx.scopeKey, a.prior_id!))
-      const before = tree(scope, prior.commit_sha),
-        after = tree(scope, a.commit_sha),
-        current = tree(scope, base)
-      const edits = computeChangedAssets(before, after).changed.map(({ key }) => {
-        if (current.get(key) !== after.get(key)) throw new RsiDomainError("genome_conflict")
-        return { path: key, content: before.get(key) ?? null }
-      })
-      return { ...manual, edits, evidenceRefs: [a.id] }
+      const id = String(req.revertedActivationID)
+      const edits = Database.use((db) => revertEdits(db, scope, req.expected, id))
+      return { ...manual, edits, evidenceRefs: [id], exactPolicy: true }
     }
     case "skill": {
       const promote = req.action === "promote_global"
@@ -223,7 +208,14 @@ async function proposalFor(ctx: OperationContext, scope: ScopeRef, req: Command)
         title: req.action + " " + req.skillName,
         targetModules: ["skill"],
         evidenceRefs: [source.activationID, revision(files)],
-        edits: files.map(([path, body]) => ({ path, content: req.action === "archive" ? null : body })),
+        edits: [
+          ...files.map(([path, body]) => ({ path, content: req.action === "archive" ? null : body })),
+          ...(promote
+            ? [...tree(scope, base).keys()]
+                .filter((key) => key.startsWith("skills/" + req.skillName + "/") && !sourceTree.has(key))
+                .map((path) => ({ path, content: null }))
+            : []),
+        ],
       }
     }
     default:
@@ -257,7 +249,7 @@ async function modelContext(scope: ScopeRef) {
     priceRevision: model.cost.available ? Ledger.quote(model).priceRevision : "",
     modelID: model.id,
     apiModelID: model.api.id,
-    modelFamily: normalizeModelFamily(model.api.id, model.providerID),
+    modelFamily: normalizeModelFamily(model.family),
     configRevision,
   }
 }
@@ -287,6 +279,11 @@ function decide(db: Database.TxOrDb, id: string, basis: GenerationBasis) {
     evidence.critic !== "approved"
   )
     return false
+  if (
+    basis.effectiveModules.includes("meta") &&
+    ((op.result?.meta as { state?: string })?.state !== "passed" || !metaQualified(db, basis))
+  )
+    return false
   return typeof op.result?.replayPlanID === "string" && RsiEvaluator.qualified(db, id, op.result.replayPlanID, basis)
 }
 function checkBasis(db: Database.TxOrDb, basis: GenerationBasis) {
@@ -304,6 +301,7 @@ export namespace RsiPublicationAuthority {
     active: ReadonlyMap<string, string>,
     global: ReadonlyMap<string, string>,
     modelFamily: string,
+    limits: ReturnType<typeof evolutionPolicy>,
   ) {
     const { intent, scope, expected } = request
     if (intent.kind !== "propose") throw new RsiDomainError("invalid_request")
@@ -313,6 +311,7 @@ export namespace RsiPublicationAuthority {
       deployment: expected,
       active,
       global,
+      limits,
       search: tree(scope, intent.searchParent),
       modelFamily,
     })
@@ -351,7 +350,10 @@ export namespace RsiPublicationAuthority {
             !approvalModel ||
             basis.configRevision !== approvalModel.configRevision ||
             basis.modelID !== approvalModel.modelID ||
-            basis.apiModelID !== approvalModel.apiModelID
+            basis.apiModelID !== approvalModel.apiModelID ||
+            basis.modelFamily !== approvalModel.modelFamily ||
+            basis.modelProviderID !== approvalModel.modelProviderID ||
+            basis.priceRevision !== approvalModel.priceRevision
           ) {
             Store.finish(db, staged, "superseded", "staged_superseded", { event: "supersede" })
             Store.finish(db, op, "conflict", "staged_superseded")
@@ -388,12 +390,19 @@ export namespace RsiPublicationAuthority {
         activate(db, ctx, scope, dest?.commit_sha ?? "factory", expected, dest?.recovery_id ?? null)
       })
     }
-    const { globalBase, policy, repo_path } = Database.use((db) => {
+    const { globalBase, policy, repo_path, daily_micro } = Database.use((db) => {
       assertDeployment(db, req.expected)
       return { globalBase: deployment(db, "global")!, ...pointer(db, scopeKey) }
     })
     if (req.automatic && !policy.autoEvolveEnabled) throw new RsiDomainError("operator_policy_denied")
     const model = await modelContext(scope)
+    const limits = evolutionPolicy(
+      policy,
+      daily_micro,
+      EffectiveGenome.resolveMetaPolicy({ projectID: scope.projectID, ignoreAmbientPin: true }),
+    )
+    ctx.maxCost = limits.maxCost
+    ctx.model = model
     if (op.kind === "evolve" && (req.mode === "qualify" || req.mode === "ablate")) {
       const base = tree(scope, req.expected.commitSha)
       const global = tree({ scope: "global", projectID: null }, globalBase.commitSha)
@@ -483,7 +492,7 @@ export namespace RsiPublicationAuthority {
       )
         throw new RsiDomainError("model_identity_mismatch")
     }
-    const proposal = resumed ? resumed.proposal : await proposalFor(ctx, scope, req)
+    const proposal = resumed ? resumed.proposal : await proposalFor(ctx, scope, req, model.modelFamily)
     if (!proposal)
       return publish(ctx, (db) => {
         Store.finish(db, op, "noop", "no_proposal")
@@ -495,6 +504,7 @@ export namespace RsiPublicationAuthority {
       active,
       global,
       model.modelFamily,
+      limits,
     )
     if (resumed) {
       const saved = tree(scope, resumed.sha)
@@ -520,6 +530,7 @@ export namespace RsiPublicationAuthority {
       })
     const basis: GenerationBasis = resumed?.basis ?? {
       ...changes,
+      limits,
       scope,
       operationID,
       correlationID,
@@ -577,6 +588,24 @@ export namespace RsiPublicationAuthority {
             abort: ctx.signal,
           })
         : { verdict: "skipped" as const })
+    const meta =
+      critic.verdict === "approved" && basis.effectiveModules.includes("meta")
+        ? await evaluateMeta(
+            ctx,
+            basis,
+            {
+              global,
+              base: active,
+              candidate: candidate.tree,
+              baseTreeOID:
+                req.expected.commitSha === "factory"
+                  ? basis.factoryRevision
+                  : gitTreeOID(repo_path, req.expected.commitSha),
+            },
+            repo_path,
+            limits.allowedModules,
+          )
+        : undefined
     const evaluation: Evidence = {
       operationID,
       candidateTreeOID: basis.candidateTreeOID,
@@ -589,7 +618,7 @@ export namespace RsiPublicationAuthority {
       db.update(Ops)
         .set({
           phase: "deciding",
-          result: { ...ctx.op.result, evaluation, replayPlanID, planState },
+          result: { ...Store.row(db, operationID).result, evaluation, replayPlanID, planState, meta },
           updated_ms: Date.now(),
         })
         .where(eq(Ops.id, operationID))
@@ -599,6 +628,9 @@ export namespace RsiPublicationAuthority {
     if (
       actualModel.configRevision !== basis.configRevision ||
       actualModel.apiModelID !== basis.apiModelID ||
+      actualModel.modelFamily !== basis.modelFamily ||
+      actualModel.modelProviderID !== basis.modelProviderID ||
+      actualModel.priceRevision !== basis.priceRevision ||
       actualModel.modelID !== basis.modelID
     )
       throw new RsiDomainError("genome_conflict")
@@ -608,7 +640,7 @@ export namespace RsiPublicationAuthority {
       Repo.verifyGitCommitReadable(scopeKey, repo_path, sha)
       if (gitTreeOID(repo_path, sha) !== basis.candidateTreeOID) throw new RsiDomainError("genome_corrupt")
       const eligible = decide(db, operationID, basis)
-      const stage = eligible && (basis.effectiveTier >= 3 || !policy.autoEvolveEnabled)
+      const stage = eligible && (scope.scope === "global" || basis.effectiveTier >= 3 || !policy.autoEvolveEnabled)
       db.insert(Generation)
         .values({
           ...scope,
@@ -635,44 +667,22 @@ export namespace RsiPublicationAuthority {
         .run()
       if (eligible && !stage) return activate(db, { ...ctx, op: Store.row(db, operationID) }, scope, sha, req.expected)
       if (stage) Store.supersede(db, scopeKey)
-      const { auditID } = Store.finish(
+      Store.finish(
         db,
         Store.row(db, operationID),
         stage ? "staged" : "rejected",
-        stage ? "approval_required" : (planReason ?? "evaluation_incomplete"),
+        stage
+          ? "approval_required"
+          : meta && meta.state !== "passed"
+            ? "meta_" + meta.state
+            : (planReason ?? (planState === "passed" ? "insufficient_evidence" : "evaluation_incomplete")),
         {
           commit: sha,
           event: stage ? "stage" : "audit",
-          audit: { title: manifest.title, modules: basis.effectiveModules },
-          details: { evaluation, changes: manifest.changed_assets },
+          audit: { title: manifest.title, summary: manifest.version_notes, modules: basis.effectiveModules },
+          details: { evaluation, tier: manifest.tier, changedAssets: manifest.changed_assets },
         },
       )
-      if (stage)
-        Database.effect(() =>
-          emitRsiGenomeEvolved({
-            eventID: auditID,
-            operationID,
-            previousActivationID: req.expected.activationID,
-            deployment: req.expected,
-            ...scope,
-            scopeKey,
-            action: "staged_l2",
-            tier: manifest.tier,
-            origin: manifest.origin,
-            commitSha: sha,
-            previousCommitSha: req.expected.commitSha,
-            title: manifest.title,
-            versionNotes: manifest.version_notes!,
-            modules: [...basis.effectiveModules],
-            changedAssets: manifest.changed_assets,
-            passRate: reports[1].rate,
-            holdoutPassRate: reports[3].rate,
-            tokenDeltaPct: null,
-            canRollback: false,
-            requiresApproval: true,
-            timestamp: Date.now(),
-          }),
-        )
     })
   }
 }

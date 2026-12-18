@@ -5,14 +5,7 @@ import { Timestamps } from "@/storage/schema.sql"
 
 export type RsiScope = "global" | "project"
 export type RsiGenerationOrigin = "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
-export type RsiGenerationStatus =
-  | "experimental"
-  | "staged_l2"
-  | "active"
-  | "pareto"
-  | "rejected"
-  | "rolled_back"
-  | "pruned"
+export type RsiGenerationStatus = import("./types").RsiGenerationStatus
 export type RsiCriticVerdict = "approved" | "rejected" | "inconclusive" | "skipped"
 export type RsiEvaluationStatus = "evaluated" | "unevaluated"
 export type RsiFrictionKind = import("./types").RsiFrictionKind

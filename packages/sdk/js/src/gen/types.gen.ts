@@ -1251,8 +1251,7 @@ export type Event =
   | EventReviewStreamChunk
   | EventReviewStreamProgress
   | EventReviewStreamStarted
-  | EventRsiAuditRecorded
-  | EventRsiGenomeEvolved
+  | EventRsiChanged
   | EventServerConnected
   | EventServerHeartbeat
   | EventServerInstanceDisposed
@@ -1928,79 +1927,12 @@ export type EventReviewStreamStarted = {
   type: "review.stream.started"
 }
 
-export type EventRsiAuditRecorded = {
+export type EventRsiChanged = {
   properties: {
-    action:
-      | "evolution_cycle"
-      | "skill_crystallize"
-      | "ablation_prune"
-      | "generation_commit"
-      | "generation_promote"
-      | "generation_rollback"
-      | "circuit_breaker_rollback"
-      | "policy_update"
-      | "asset_edit"
-      | "skill_action"
-      | "daemon_maintenance"
-    actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
-    commitSha: string | null
-    costUsd: number
-    details: {
-      [key: string]: unknown
-    }
-    id: string
-    modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
-    previousCommitSha: string | null
-    projectID: string | null
-    scope: "global" | "project"
     scopeKey: string
-    status: "ok" | "staged" | "noop" | "rejected" | "error"
-    summary: string
-    timeCreated: number
-    title: string
+    seq: number
   }
-  type: "rsi.audit.recorded"
-}
-
-export type EventRsiGenomeEvolved = {
-  properties: {
-    action:
-      | "activated"
-      | "staged_l2"
-      | "crystallized"
-      | "pruned"
-      | "promoted"
-      | "rolled_back"
-      | "circuit_breaker_rollback"
-      | "manual_commit"
-    canRollback: boolean
-    changedAssets: Array<{
-      action: "added" | "modified" | "deleted"
-      bytesDelta: number
-      key: string
-      kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
-    }>
-    commitSha: string
-    deployment: RsiDeploymentRef
-    eventID: string
-    holdoutPassRate: number | null
-    modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
-    operationID: string
-    origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
-    passRate: number | null
-    previousActivationID: string
-    previousCommitSha: string
-    projectID: string | null
-    requiresApproval: boolean
-    scope: "global" | "project"
-    scopeKey: string
-    tier: 1 | 2 | 3 | 4
-    timestamp: number
-    title: string
-    tokenDeltaPct: number | null
-    versionNotes: string
-  }
-  type: "rsi.genome.evolved"
+  type: "rsi.changed"
 }
 
 export type EventServerConnected = {
@@ -5867,6 +5799,7 @@ export type RsiDeploymentRef = {
 export type RsiDomainError = {
   error: {
     actual?: RsiDeploymentRef
+    affectedAssets?: Array<string>
     code:
       | "invalid_request"
       | "project_identity_required"
@@ -5878,6 +5811,10 @@ export type RsiDomainError = {
       | "genome_conflict"
       | "staged_superseded"
       | "generation_not_head"
+      | "revert_dependency_conflict"
+      | "comparison_cohort_required"
+      | "policy_self_expansion"
+      | "insufficient_evidence"
       | "idempotency_conflict"
       | "lease_busy"
       | "event_cursor_expired"
@@ -5912,12 +5849,49 @@ export type RsiDomainError = {
       | "budget_ledger_inconsistent"
       | "quote_overrun"
     correlationID: string
+    earliestSeq?: number | null
     expected?: RsiDeploymentRef
+    gap?: {
+      from: number
+      to: number
+    }
+    history?: string
     message: string
     operationID?: string
+    retainedFrom?: number
     retryable: boolean
     scopeKey?: string
+    subsequentActivations?: Array<string>
   }
+}
+
+export type RsiDurableEvent = {
+  auditID: string
+  changedAssets: Array<{
+    action: "added" | "modified" | "deleted"
+    bytesDelta: number
+    key: string
+    kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+  }>
+  correlationID: string | null
+  costMicroUsd: number | null
+  createdAt: number
+  deploymentAfter: RsiDeploymentRef | null
+  deploymentBefore: RsiDeploymentRef | null
+  effectiveTier: 1 | 2 | 3 | 4 | null
+  generationCommit: string | null
+  kind: "audit" | "stage" | "activate" | "rollback" | "breaker" | "supersede"
+  modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+  operationID: string | null
+  reasonCode: string
+  scope: {
+    projectID: string | null
+    scope: "global" | "project"
+  }
+  seq: number
+  status: "ok" | "staged" | "noop" | "rejected" | "error"
+  title: string
+  versionNotes: string
 }
 
 export type RsiOperation = {
@@ -5937,6 +5911,80 @@ export type RsiOperation = {
   pendingMicro: number
   phase: string
   reasonCode: string
+  scopeKey: string
+  state:
+    | "queued"
+    | "running"
+    | "cancelling"
+    | "reconciling"
+    | "activated"
+    | "staged"
+    | "promoted"
+    | "superseded"
+    | "rejected"
+    | "cancelled"
+    | "failed"
+    | "conflict"
+    | "noop"
+    | "done"
+}
+
+export type RsiOperationDetails = {
+  activationID: string | null
+  activations: Array<{
+    commitSha: string
+    id: string
+    priorID: string | null
+  }>
+  auditID: string | null
+  audits: Array<{
+    id: string
+    operationID: string
+    seq: number
+  }>
+  candidateCommit: string | null
+  charges: Array<{
+    callID: string
+    micro: number | null
+    runID: string | null
+    state: string
+    usageID: string | null
+  }>
+  correlationID: string
+  costMicro: number
+  edges: Array<{
+    dst: string
+    rel: string
+    src: string
+  }>
+  evaluation: {
+    [key: string]: unknown
+  } | null
+  eventSeq: number | null
+  evidence: {
+    [key: string]: unknown
+  } | null
+  operationID: string
+  pendingMicro: number
+  phase: string
+  plans: Array<{
+    apiModelID: string
+    id: string
+    modelID: string
+    purpose: string
+    state: string
+  }>
+  reasonCode: string
+  runs: Array<{
+    arm: string
+    attempt: number
+    id: string
+    pairID: string
+    planID: string
+    rep: number
+    revisionID: string
+    state: string
+  }>
   scopeKey: string
   state:
     | "queued"
@@ -16166,6 +16214,9 @@ export type GatewayRsiEventsData = {
   path?: never
   query?: {
     after?: number
+    scope?: "global" | "project"
+    projectID?: string
+    recover?: string
     limit?: number
   }
   url: "/gateway/rsi/events"
@@ -16217,41 +16268,16 @@ export type GatewayRsiEventsResponses = {
    * Durable event page
    */
   200: {
-    events: Array<{
-      audit: {
-        action:
-          | "evolution_cycle"
-          | "skill_crystallize"
-          | "ablation_prune"
-          | "generation_commit"
-          | "generation_promote"
-          | "generation_rollback"
-          | "circuit_breaker_rollback"
-          | "policy_update"
-          | "asset_edit"
-          | "skill_action"
-          | "daemon_maintenance"
-        actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
-        commitSha: string | null
-        costUsd: number
-        details: {
-          [key: string]: unknown
-        }
-        id: string
-        modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
-        previousCommitSha: string | null
-        projectID: string | null
-        scope: "global" | "project"
-        scopeKey: string
-        status: "ok" | "staged" | "noop" | "rejected" | "error"
-        summary: string
-        timeCreated: number
-        title: string
-      }
-      kind: string
-      operationID: string | null
-      seq: number
+    events: Array<RsiDurableEvent>
+    gatewayInstanceID: string
+    hasMore: boolean
+    highWatermark: number
+    nextCursor: number
+    recovery?: Array<{
+      deployment: RsiDeploymentRef
+      stagedOperationID: string | null
     }>
+    retainedFrom: number
   }
 }
 
@@ -16268,6 +16294,7 @@ export type GatewayRsiEvolveData = {
     qualification?: {
       authorized: true
       bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+      domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
       familyID: string
       sourceOccurrenceIDs: Array<string>
       verifier:
@@ -16438,7 +16465,6 @@ export type GatewayRsiGenerationDiffResponses = {
       hypothesis: string
       isActive: boolean
       isLastKnownGood: boolean
-      isPareto: boolean
       isStaged: boolean
       modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
@@ -16448,7 +16474,7 @@ export type GatewayRsiGenerationDiffResponses = {
       scope: "global" | "project"
       scopeKey: string
       smokeBootOk: boolean
-      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      status: "experimental" | "staged_l2" | "active" | "rejected" | "rolled_back" | "pruned"
       tier: 1 | 2 | 3 | 4
       timeCreated: number
       title: string
@@ -16537,7 +16563,6 @@ export type GatewayRsiGenerationsResponses = {
       hypothesis: string
       isActive: boolean
       isLastKnownGood: boolean
-      isPareto: boolean
       isStaged: boolean
       modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
@@ -16547,7 +16572,7 @@ export type GatewayRsiGenerationsResponses = {
       scope: "global" | "project"
       scopeKey: string
       smokeBootOk: boolean
-      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      status: "experimental" | "staged_l2" | "active" | "rejected" | "rolled_back" | "pruned"
       tier: 1 | 2 | 3 | 4
       timeCreated: number
       title: string
@@ -16564,9 +16589,10 @@ export type GatewayRsiLogsData = {
   path?: never
   query?: {
     scope?: "global" | "project"
-    directory?: string
     projectID?: string
-    before?: number
+    beforeSeq?: number
+    operationID?: string
+    correlationID?: string
     action?:
       | "evolution_cycle"
       | "skill_crystallize"
@@ -16645,21 +16671,25 @@ export type GatewayRsiLogsResponses = {
         | "daemon_maintenance"
       actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
       commitSha: string | null
+      correlationID: string | null
       costUsd: number
       details: {
         [key: string]: unknown
       }
       id: string
       modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      operationID: string | null
       previousCommitSha: string | null
       projectID: string | null
       scope: "global" | "project"
       scopeKey: string
+      seq: number
       status: "ok" | "staged" | "noop" | "rejected" | "error"
       summary: string
       timeCreated: number
       title: string
     }>
+    nextBeforeSeq: number | null
   }
 }
 
@@ -16717,9 +16747,9 @@ export type GatewayRsiOperationError = GatewayRsiOperationErrors[keyof GatewayRs
 
 export type GatewayRsiOperationResponses = {
   /**
-   * Durable RSI operation
+   * Operation evidence chain
    */
-  200: RsiOperation
+  200: RsiOperationDetails
 }
 
 export type GatewayRsiOperationResponse = GatewayRsiOperationResponses[keyof GatewayRsiOperationResponses]
@@ -16854,6 +16884,7 @@ export type GatewayRsiOverviewResponses = {
       path: string
       tier: 1 | 2 | 3 | 4
     }>
+    eliteCommits: Array<string>
     evalBank: {
       anchorHoldout: number
       hot: number
@@ -16877,6 +16908,7 @@ export type GatewayRsiOverviewResponses = {
       severity: "low" | "medium" | "high"
       summary: string
     }>
+    gatewayInstanceID: string
     global: {
       activeCommit: string
       activeCommitVerifiedRuns: number
@@ -16887,7 +16919,6 @@ export type GatewayRsiOverviewResponses = {
       deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
-      paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
       reservedBudgetUsd: number
@@ -16907,6 +16938,13 @@ export type GatewayRsiOverviewResponses = {
       skills: number
       totalBytes: number
     }
+    lineage: Array<{
+      commitSha: string
+      id: string
+      priorCommit: string | null
+      priorID: string | null
+      time: number
+    }>
     operations: Array<RsiOperation>
     plans: Array<{
       base: number
@@ -16939,7 +16977,6 @@ export type GatewayRsiOverviewResponses = {
       deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
-      paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
       reservedBudgetUsd: number
@@ -16976,7 +17013,6 @@ export type GatewayRsiOverviewResponses = {
       hypothesis: string
       isActive: boolean
       isLastKnownGood: boolean
-      isPareto: boolean
       isStaged: boolean
       modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
@@ -16986,7 +17022,7 @@ export type GatewayRsiOverviewResponses = {
       scope: "global" | "project"
       scopeKey: string
       smokeBootOk: boolean
-      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      status: "experimental" | "staged_l2" | "active" | "rejected" | "rolled_back" | "pruned"
       tier: 1 | 2 | 3 | 4
       timeCreated: number
       title: string
@@ -17008,16 +17044,19 @@ export type GatewayRsiOverviewResponses = {
         | "daemon_maintenance"
       actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
       commitSha: string | null
+      correlationID: string | null
       costUsd: number
       details: {
         [key: string]: unknown
       }
       id: string
       modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      operationID: string | null
       previousCommitSha: string | null
       projectID: string | null
       scope: "global" | "project"
       scopeKey: string
+      seq: number
       status: "ok" | "staged" | "noop" | "rejected" | "error"
       summary: string
       timeCreated: number
@@ -17053,11 +17092,13 @@ export type GatewayRsiOverviewResponse = GatewayRsiOverviewResponses[keyof Gatew
 
 export type GatewayRsiUpdatePolicyData = {
   body: {
+    allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
     autoEvolveEnabled?: boolean
     dailyBudgetUsd?: number
     expected: RsiDeploymentRef
     gatewayDailyLimitUsd?: number | null
     idempotencyKey: string
+    minEvidence?: number
     operationLimitUsd?: number | null
     planLimitUsd?: number | null
     projectID: string | null
@@ -19497,6 +19538,9 @@ export type GlobalRsiEventsData = {
   path?: never
   query?: {
     after?: number
+    scope?: "global" | "project"
+    projectID?: string
+    recover?: string
     limit?: number
   }
   url: "/global/rsi/events"
@@ -19548,41 +19592,16 @@ export type GlobalRsiEventsResponses = {
    * Durable event page
    */
   200: {
-    events: Array<{
-      audit: {
-        action:
-          | "evolution_cycle"
-          | "skill_crystallize"
-          | "ablation_prune"
-          | "generation_commit"
-          | "generation_promote"
-          | "generation_rollback"
-          | "circuit_breaker_rollback"
-          | "policy_update"
-          | "asset_edit"
-          | "skill_action"
-          | "daemon_maintenance"
-        actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
-        commitSha: string | null
-        costUsd: number
-        details: {
-          [key: string]: unknown
-        }
-        id: string
-        modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
-        previousCommitSha: string | null
-        projectID: string | null
-        scope: "global" | "project"
-        scopeKey: string
-        status: "ok" | "staged" | "noop" | "rejected" | "error"
-        summary: string
-        timeCreated: number
-        title: string
-      }
-      kind: string
-      operationID: string | null
-      seq: number
+    events: Array<RsiDurableEvent>
+    gatewayInstanceID: string
+    hasMore: boolean
+    highWatermark: number
+    nextCursor: number
+    recovery?: Array<{
+      deployment: RsiDeploymentRef
+      stagedOperationID: string | null
     }>
+    retainedFrom: number
   }
 }
 
@@ -19599,6 +19618,7 @@ export type GlobalRsiEvolveData = {
     qualification?: {
       authorized: true
       bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+      domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
       familyID: string
       sourceOccurrenceIDs: Array<string>
       verifier:
@@ -19769,7 +19789,6 @@ export type GlobalRsiGenerationDiffResponses = {
       hypothesis: string
       isActive: boolean
       isLastKnownGood: boolean
-      isPareto: boolean
       isStaged: boolean
       modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
@@ -19779,7 +19798,7 @@ export type GlobalRsiGenerationDiffResponses = {
       scope: "global" | "project"
       scopeKey: string
       smokeBootOk: boolean
-      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      status: "experimental" | "staged_l2" | "active" | "rejected" | "rolled_back" | "pruned"
       tier: 1 | 2 | 3 | 4
       timeCreated: number
       title: string
@@ -19867,7 +19886,6 @@ export type GlobalRsiGenerationsResponses = {
       hypothesis: string
       isActive: boolean
       isLastKnownGood: boolean
-      isPareto: boolean
       isStaged: boolean
       modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
@@ -19877,7 +19895,7 @@ export type GlobalRsiGenerationsResponses = {
       scope: "global" | "project"
       scopeKey: string
       smokeBootOk: boolean
-      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      status: "experimental" | "staged_l2" | "active" | "rejected" | "rolled_back" | "pruned"
       tier: 1 | 2 | 3 | 4
       timeCreated: number
       title: string
@@ -19894,9 +19912,10 @@ export type GlobalRsiLogsData = {
   path?: never
   query?: {
     scope?: "global" | "project"
-    directory?: string
     projectID?: string
-    before?: number
+    beforeSeq?: number
+    operationID?: string
+    correlationID?: string
     action?:
       | "evolution_cycle"
       | "skill_crystallize"
@@ -19975,21 +19994,25 @@ export type GlobalRsiLogsResponses = {
         | "daemon_maintenance"
       actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
       commitSha: string | null
+      correlationID: string | null
       costUsd: number
       details: {
         [key: string]: unknown
       }
       id: string
       modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      operationID: string | null
       previousCommitSha: string | null
       projectID: string | null
       scope: "global" | "project"
       scopeKey: string
+      seq: number
       status: "ok" | "staged" | "noop" | "rejected" | "error"
       summary: string
       timeCreated: number
       title: string
     }>
+    nextBeforeSeq: number | null
   }
 }
 
@@ -20047,9 +20070,9 @@ export type GlobalRsiOperationError = GlobalRsiOperationErrors[keyof GlobalRsiOp
 
 export type GlobalRsiOperationResponses = {
   /**
-   * Durable RSI operation
+   * Operation evidence chain
    */
-  200: RsiOperation
+  200: RsiOperationDetails
 }
 
 export type GlobalRsiOperationResponse = GlobalRsiOperationResponses[keyof GlobalRsiOperationResponses]
@@ -20184,6 +20207,7 @@ export type GlobalRsiOverviewResponses = {
       path: string
       tier: 1 | 2 | 3 | 4
     }>
+    eliteCommits: Array<string>
     evalBank: {
       anchorHoldout: number
       hot: number
@@ -20207,6 +20231,7 @@ export type GlobalRsiOverviewResponses = {
       severity: "low" | "medium" | "high"
       summary: string
     }>
+    gatewayInstanceID: string
     global: {
       activeCommit: string
       activeCommitVerifiedRuns: number
@@ -20217,7 +20242,6 @@ export type GlobalRsiOverviewResponses = {
       deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
-      paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
       reservedBudgetUsd: number
@@ -20237,6 +20261,13 @@ export type GlobalRsiOverviewResponses = {
       skills: number
       totalBytes: number
     }
+    lineage: Array<{
+      commitSha: string
+      id: string
+      priorCommit: string | null
+      priorID: string | null
+      time: number
+    }>
     operations: Array<RsiOperation>
     plans: Array<{
       base: number
@@ -20269,7 +20300,6 @@ export type GlobalRsiOverviewResponses = {
       deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
-      paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
       reservedBudgetUsd: number
@@ -20306,7 +20336,6 @@ export type GlobalRsiOverviewResponses = {
       hypothesis: string
       isActive: boolean
       isLastKnownGood: boolean
-      isPareto: boolean
       isStaged: boolean
       modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
@@ -20316,7 +20345,7 @@ export type GlobalRsiOverviewResponses = {
       scope: "global" | "project"
       scopeKey: string
       smokeBootOk: boolean
-      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      status: "experimental" | "staged_l2" | "active" | "rejected" | "rolled_back" | "pruned"
       tier: 1 | 2 | 3 | 4
       timeCreated: number
       title: string
@@ -20338,16 +20367,19 @@ export type GlobalRsiOverviewResponses = {
         | "daemon_maintenance"
       actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
       commitSha: string | null
+      correlationID: string | null
       costUsd: number
       details: {
         [key: string]: unknown
       }
       id: string
       modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      operationID: string | null
       previousCommitSha: string | null
       projectID: string | null
       scope: "global" | "project"
       scopeKey: string
+      seq: number
       status: "ok" | "staged" | "noop" | "rejected" | "error"
       summary: string
       timeCreated: number
@@ -20383,11 +20415,13 @@ export type GlobalRsiOverviewResponse = GlobalRsiOverviewResponses[keyof GlobalR
 
 export type GlobalRsiUpdatePolicyData = {
   body: {
+    allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
     autoEvolveEnabled?: boolean
     dailyBudgetUsd?: number
     expected: RsiDeploymentRef
     gatewayDailyLimitUsd?: number | null
     idempotencyKey: string
+    minEvidence?: number
     operationLimitUsd?: number | null
     planLimitUsd?: number | null
     projectID: string | null

@@ -6465,6 +6465,9 @@ export class Rsi extends HeyApiClient {
   public events<ThrowOnError extends boolean = false>(
     parameters?: {
       after?: number
+      scope?: "global" | "project"
+      projectID?: string
+      recover?: string
       limit?: number
     },
     options?: Options<never, ThrowOnError>,
@@ -6475,6 +6478,9 @@ export class Rsi extends HeyApiClient {
         {
           args: [
             { in: "query", key: "after" },
+            { in: "query", key: "scope" },
+            { in: "query", key: "projectID" },
+            { in: "query", key: "recover" },
             { in: "query", key: "limit" },
           ],
         },
@@ -6501,6 +6507,7 @@ export class Rsi extends HeyApiClient {
       qualification?: {
         authorized: true
         bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+        domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
         familyID: string
         sourceOccurrenceIDs: Array<string>
         verifier:
@@ -6614,7 +6621,7 @@ export class Rsi extends HeyApiClient {
   /**
    * List RSI Genome generations
    *
-   * Lists Git-backed Genome generations and Pareto frontier status for Global or Project scope.
+   * Lists Git-backed Genome generations and quality-diversity elite status for Global or Project scope.
    */
   public generations<ThrowOnError extends boolean = false>(
     parameters?: {
@@ -6657,9 +6664,10 @@ export class Rsi extends HeyApiClient {
   public logs<ThrowOnError extends boolean = false>(
     parameters?: {
       scope?: "global" | "project"
-      directory?: string
       projectID?: string
-      before?: number
+      beforeSeq?: number
+      operationID?: string
+      correlationID?: string
       action?:
         | "evolution_cycle"
         | "skill_crystallize"
@@ -6682,9 +6690,10 @@ export class Rsi extends HeyApiClient {
         {
           args: [
             { in: "query", key: "scope" },
-            { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
-            { in: "query", key: "before" },
+            { in: "query", key: "beforeSeq" },
+            { in: "query", key: "operationID" },
+            { in: "query", key: "correlationID" },
             { in: "query", key: "action" },
             { in: "query", key: "limit" },
           ],
@@ -6795,11 +6804,13 @@ export class Rsi extends HeyApiClient {
    */
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
+      allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       autoEvolveEnabled?: boolean
       dailyBudgetUsd?: number
       expected: RsiDeploymentRef
       gatewayDailyLimitUsd?: number | null
       idempotencyKey: string
+      minEvidence?: number
       operationLimitUsd?: number | null
       planLimitUsd?: number | null
       projectID: string | null
@@ -6812,11 +6823,13 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "body", key: "allowedModules" },
             { in: "body", key: "autoEvolveEnabled" },
             { in: "body", key: "dailyBudgetUsd" },
             { in: "body", key: "expected" },
             { in: "body", key: "gatewayDailyLimitUsd" },
             { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "minEvidence" },
             { in: "body", key: "operationLimitUsd" },
             { in: "body", key: "planLimitUsd" },
             { in: "body", key: "projectID" },
@@ -8336,6 +8349,9 @@ export class Rsi2 extends HeyApiClient {
   public events<ThrowOnError extends boolean = false>(
     parameters?: {
       after?: number
+      scope?: "global" | "project"
+      projectID?: string
+      recover?: string
       limit?: number
     },
     options?: Options<never, ThrowOnError>,
@@ -8346,6 +8362,9 @@ export class Rsi2 extends HeyApiClient {
         {
           args: [
             { in: "query", key: "after" },
+            { in: "query", key: "scope" },
+            { in: "query", key: "projectID" },
+            { in: "query", key: "recover" },
             { in: "query", key: "limit" },
           ],
         },
@@ -8372,6 +8391,7 @@ export class Rsi2 extends HeyApiClient {
       qualification?: {
         authorized: true
         bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+        domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
         familyID: string
         sourceOccurrenceIDs: Array<string>
         verifier:
@@ -8485,7 +8505,7 @@ export class Rsi2 extends HeyApiClient {
   /**
    * List RSI Genome generations
    *
-   * Lists Git-backed Genome generations and Pareto frontier status for Global or Project scope.
+   * Lists Git-backed Genome generations and quality-diversity elite status for Global or Project scope.
    */
   public generations<ThrowOnError extends boolean = false>(
     parameters?: {
@@ -8528,9 +8548,10 @@ export class Rsi2 extends HeyApiClient {
   public logs<ThrowOnError extends boolean = false>(
     parameters?: {
       scope?: "global" | "project"
-      directory?: string
       projectID?: string
-      before?: number
+      beforeSeq?: number
+      operationID?: string
+      correlationID?: string
       action?:
         | "evolution_cycle"
         | "skill_crystallize"
@@ -8553,9 +8574,10 @@ export class Rsi2 extends HeyApiClient {
         {
           args: [
             { in: "query", key: "scope" },
-            { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
-            { in: "query", key: "before" },
+            { in: "query", key: "beforeSeq" },
+            { in: "query", key: "operationID" },
+            { in: "query", key: "correlationID" },
             { in: "query", key: "action" },
             { in: "query", key: "limit" },
           ],
@@ -8666,11 +8688,13 @@ export class Rsi2 extends HeyApiClient {
    */
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
+      allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       autoEvolveEnabled?: boolean
       dailyBudgetUsd?: number
       expected: RsiDeploymentRef
       gatewayDailyLimitUsd?: number | null
       idempotencyKey: string
+      minEvidence?: number
       operationLimitUsd?: number | null
       planLimitUsd?: number | null
       projectID: string | null
@@ -8683,11 +8707,13 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "body", key: "allowedModules" },
             { in: "body", key: "autoEvolveEnabled" },
             { in: "body", key: "dailyBudgetUsd" },
             { in: "body", key: "expected" },
             { in: "body", key: "gatewayDailyLimitUsd" },
             { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "minEvidence" },
             { in: "body", key: "operationLimitUsd" },
             { in: "body", key: "planLimitUsd" },
             { in: "body", key: "projectID" },

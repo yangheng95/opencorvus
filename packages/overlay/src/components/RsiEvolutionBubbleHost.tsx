@@ -1,288 +1,284 @@
-import { ApiError } from "../services/api"
-import { createSignal, For, Show } from "solid-js"
+import { parsePatch } from "diff"
+import { createMemo, createResource, createSignal, For, Show } from "solid-js"
+import { ApiError, captureApiAuthority } from "../services/api"
 import { openConfigDialog } from "../services/config-dialog-control"
-import { formatErrorDetails } from "../services/diagnostics"
-
-import { dismissRsiBubble, rsiBubbleItems, setRsiBubbleHover } from "../services/rsi-events"
 import {
+  acknowledgeGap,
+  dismissRsiEvents,
+  groupedEvents,
+  pinned,
+  rsiInbox,
+  rsiSyncError,
+  wakeInbox,
+} from "../services/rsi-event-inbox"
+import {
+  cancelRsiOperation,
+  fetchRsiGenerationDiff,
+  fetchRsiOverview,
   promoteRsiCommit,
   rollbackRsiGenome,
-  type RsiAssetKind,
-  type RsiGenomeEvolvedEvent,
+  type RsiEvent,
 } from "../services/rsi-genome"
-import { t } from "../utils/i18n"
-import { Badge, type BadgeTone } from "./ui/Badge"
+import { localeTag, t } from "../utils/i18n"
+import RsiLineageView from "./settings/RsiLineageView"
+import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
-import { Icon } from "./ui/Icon"
 
-function shortSha(value: string): string {
-  if (!value || value === "factory") return t("rsi.commit_factory")
-  return value.slice(0, 8)
-}
-
-function actionBadgeTone(action: RsiGenomeEvolvedEvent["action"]): BadgeTone {
-  switch (action) {
-    case "activated":
-    case "crystallized":
-    case "promoted":
-      return "ok"
-    case "staged_l2":
-      return "warn"
-    case "pruned":
-    case "manual_commit":
-      return "accent"
-    case "rolled_back":
-      return "neutral"
-    case "circuit_breaker_rollback":
-      return "bad"
-  }
-}
-
-function actionBadgeLabel(action: RsiGenomeEvolvedEvent["action"]): string {
-  switch (action) {
-    case "activated":
-      return t("rsi.bubble.action.activated")
-    case "staged_l2":
-      return t("rsi.bubble.action.staged_l2")
-    case "crystallized":
-      return t("rsi.bubble.action.crystallized")
-    case "pruned":
-      return t("rsi.bubble.action.pruned")
-    case "promoted":
-      return t("rsi.bubble.action.promoted")
-    case "rolled_back":
-      return t("rsi.bubble.action.rolled_back")
-    case "circuit_breaker_rollback":
-      return t("rsi.bubble.action.circuit_breaker_rollback")
-    case "manual_commit":
-      return t("rsi.bubble.action.manual_commit")
-  }
-}
-
-function moduleLabel(kind: RsiAssetKind): string {
-  switch (kind) {
-    case "prompt":
-      return t("rsi.module.prompt")
-    case "skill":
-      return t("rsi.module.skill")
-    case "micro_tool":
-      return t("rsi.module.micro_tool")
-    case "hook":
-      return t("rsi.module.hook")
-    case "meta":
-      return t("rsi.module.meta")
-  }
-}
-
-function EvolutionBubbleCard(props: { item: RsiGenomeEvolvedEvent }) {
-  const [expanded, setExpanded] = createSignal(false)
-  const [busy, setBusy] = createSignal<"rollback" | "approve" | null>(null)
-  const [statusNote, setStatusNote] = createSignal<{ tone: "info" | "error"; text: string; detail?: string } | null>(
-    null,
+function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
+  const [index, setIndex] = createSignal(props.items.length - 1)
+  const item = () => props.items[index()]!
+  const [busy, setBusy] = createSignal(false)
+  const [notice, setNotice] = createSignal("")
+  const [history, setHistory] = createSignal(false)
+  const [full, setFull] = createSignal(false)
+  const [comparison, setComparison] = createSignal<{ commitSha: string; baseCommitSha: string }>()
+  const [overview, { refetch }] = createResource(
+    () => (history() ? item() : null),
+    (e) => fetchRsiOverview({ ...e.scope, authority: captureApiAuthority() }),
   )
-  const [completed, setCompleted] = createSignal(false)
-
-  const handleRollback = async () => {
-    if (busy() || completed()) return
-    setBusy("rollback")
-    setStatusNote(null)
+  const [diff] = createResource(() => {
+    const e = item(),
+      a = e.deploymentBefore,
+      b = e.deploymentAfter
+    const pair = comparison() ?? (a && b ? { commitSha: b.commitSha, baseCommitSha: a.commitSha } : null)
+    return pair ? { ...e.scope, ...pair, authority: captureApiAuthority() } : null
+  }, fetchRsiGenerationDiff)
+  const preview = createMemo(() => {
+    if (diff.error || diff.loading || !diff()?.diffText.trim()) return []
+    return parsePatch(diff()!.diffText)
+      .map((p) => ({
+        file: p.newFileName?.replace(/^[ab]\//, ""),
+        lines: p.hunks.flatMap((h) => h.lines.filter((l) => l.startsWith("+") || l.startsWith("-"))).slice(0, 8),
+      }))
+      .filter((p) => Boolean(p.file) && p.lines.length > 0)
+      .slice(0, 3)
+  })
+  const label = () =>
+    item().reasonCode === "quote_overrun" ? t("rsi.operation.overrun") : t(`rsi.event.${item().kind}`)
+  async function act(action: "approve" | "rollback" | "reject") {
+    const e = item(),
+      before = e.deploymentBefore
+    if (!before || busy()) return
+    setBusy(true)
+    setNotice("")
     try {
-      const target = props.item.previousCommitSha
-      await rollbackRsiGenome({
-        scope: props.item.scope,
-        projectID: props.item.projectID,
-        targetActivationID: props.item.previousActivationID,
-        expected: props.item.deployment,
-        reason: `Rolled back commit ${shortSha(props.item.commitSha)} from evolution bubble (${props.item.title})`,
-      })
-      setCompleted(true)
-      setStatusNote({
-        tone: "info",
-        text: t("rsi.bubble.rolled_back_ok", { sha: shortSha(target) }),
-      })
-    } catch (err) {
-      setStatusNote({
-        tone: "error",
-        text: err instanceof ApiError && err.status === 409 ? t("rsi.operation.refresh") : t("rsi.action_failed"),
-        detail: formatErrorDetails(err),
-      })
+      const target = { ...e.scope, expected: before, authority: captureApiAuthority() }
+      if (action === "rollback" && e.deploymentAfter)
+        await rollbackRsiGenome({
+          ...target,
+          expected: e.deploymentAfter,
+          targetActivationID: before.activationID,
+          reason: t("rsi.lineage.reason", { id: e.deploymentAfter.activationID }),
+        })
+      if (action === "approve" && e.operationID && e.generationCommit)
+        await promoteRsiCommit({ ...target, stagedOperationID: e.operationID, candidateCommit: e.generationCommit })
+      if (action === "reject" && e.operationID) await cancelRsiOperation(e.operationID, target)
+      wakeInbox()
+      if (action === "rollback") dismissRsiEvents([e])
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setNotice(t("rsi.operation.refresh"))
+        setHistory(true)
+        wakeInbox()
+      } else setNotice(t("rsi.action_failed"))
     } finally {
-      setBusy(null)
+      setBusy(false)
     }
   }
-
-  const handleApprove = async () => {
-    if (busy() || completed()) return
-    setBusy("approve")
-    setStatusNote(null)
-    try {
-      await promoteRsiCommit({
-        scope: props.item.scope,
-        projectID: props.item.projectID,
-        expected: props.item.deployment,
-        stagedOperationID: props.item.operationID,
-        candidateCommit: props.item.commitSha,
-      })
-      setCompleted(true)
-      setStatusNote({
-        tone: "info",
-        text: t("rsi.staged.promoted"),
-      })
-    } catch (err) {
-      setStatusNote({
-        tone: "error",
-        text: err instanceof ApiError && err.status === 409 ? t("rsi.operation.refresh") : t("rsi.action_failed"),
-        detail: formatErrorDetails(err),
-      })
-    } finally {
-      setBusy(null)
-    }
-  }
-
   return (
-    <article
-      class="rsi-evolution-bubble"
-      data-ui="rsi-evolution-bubble"
-      data-action={props.item.action}
-      data-commit={props.item.commitSha}
-      role="status"
-      aria-live="polite"
-      onMouseEnter={() => setRsiBubbleHover(props.item.eventID, true)}
-      onMouseLeave={() => setRsiBubbleHover(props.item.eventID, false)}
-      onFocusIn={() => setRsiBubbleHover(props.item.eventID, true)}
-      onFocusOut={() => setRsiBubbleHover(props.item.eventID, false)}
-    >
+    <article class="rsi-evolution-bubble" data-action={item().kind} role="status">
       <div class="rsi-evolution-bubble-head">
         <div class="rsi-evolution-bubble-badges">
-          <Badge tone={actionBadgeTone(props.item.action)}>{actionBadgeLabel(props.item.action)}</Badge>
-          <Badge tone={props.item.scope === "global" ? "accent" : "neutral"}>
-            {props.item.scope === "global" ? t("rsi.scope.global") : t("rsi.scope.project")}
-          </Badge>
-          <Badge tone="neutral">{`T${props.item.tier}`}</Badge>
-          <code class="rsi-evolution-bubble-sha">{shortSha(props.item.commitSha)}</code>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          tone="neutral"
-          aria-label={t("common.close")}
-          data-ui="rsi-bubble-dismiss"
-          onClick={() => dismissRsiBubble(props.item.eventID)}
-        >
-          <Icon name="close" size="compact" />
-        </Button>
-      </div>
-
-      <strong class="rsi-evolution-bubble-title">{props.item.title}</strong>
-
-      <Show when={props.item.modules.length > 0}>
-        <div class="rsi-evolution-bubble-modules">
-          <For each={props.item.modules}>{(mod) => <Badge tone="neutral">{moduleLabel(mod)}</Badge>}</For>
-          <Show when={props.item.changedAssets.length > 0}>
-            <span class="rsi-genome-stat-meta">
-              {t("rsi.bubble.files_changed", { count: props.item.changedAssets.length })}
-            </span>
+          <Badge tone={pinned(item()) ? "warn" : "ok"}>{label()}</Badge>
+          <Badge tone="neutral">{item().scope.projectID ?? t("rsi.scope.global")}</Badge>
+          <Show when={item().effectiveTier}>
+            <code>T{item().effectiveTier}</code>
           </Show>
         </div>
-      </Show>
-
-      <div class="rsi-evolution-bubble-notes">
-        <span class="rsi-evolution-bubble-notes-label">{t("rsi.version_notes.label")}</span>
-        <p class="rsi-evolution-bubble-notes-body">{props.item.versionNotes}</p>
-      </div>
-
-      <Show when={props.item.changedAssets.length > 0}>
-        <div class="rsi-evolution-bubble-expand">
-          <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => setExpanded((prev) => !prev)}>
-            <Icon name={expanded() ? "chevron-up" : "chevron-down"} size="compact" />
-            <span>{expanded() ? t("rsi.bubble.hide_changes") : t("rsi.bubble.show_changes")}</span>
+        <Show when={item().kind !== "stage"}>
+          <Button size="sm" variant="ghost" tone="neutral" onClick={() => dismissRsiEvents(props.items)}>
+            {pinned(item()) ? t("rsi.event.ack") : t("common.close")}
           </Button>
-          <Show when={expanded()}>
-            <ul class="rsi-evolution-bubble-file-list">
-              <For each={props.item.changedAssets}>
-                {(asset) => (
-                  <li>
-                    <Badge tone="neutral">{moduleLabel(asset.kind)}</Badge>
-                    <code>{asset.key}</code>
-                    <span class="rsi-genome-stat-meta">{asset.action}</span>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
-        </div>
+        </Show>
+      </div>
+      <Show when={props.items.length > 1}>
+        <details>
+          <summary>{t("rsi.event.group", { count: props.items.length.toLocaleString(localeTag()) })}</summary>
+          <For each={props.items}>
+            {(event, i) => (
+              <Button
+                size="sm"
+                variant="ghost"
+                tone="neutral"
+                onClick={() => {
+                  setIndex(i())
+                  setComparison()
+                  setNotice("")
+                  setFull(false)
+                  setHistory(false)
+                }}
+              >
+                #{event.seq} · {event.title}
+              </Button>
+            )}
+          </For>
+        </details>
       </Show>
-
-      <Show when={statusNote()}>
-        {(note) => (
-          <Feedback tone={note().tone} details={note().detail}>
-            {note().text}
-          </Feedback>
+      <strong class="rsi-evolution-bubble-title">
+        {item().kind === "supersede" ||
+        item().kind === "breaker" ||
+        item().kind === "rollback" ||
+        item().reasonCode === "quote_overrun"
+          ? label()
+          : item().title}
+      </strong>
+      <span class="rsi-genome-stat-meta">
+        {new Date(item().createdAt).toLocaleString(localeTag())} ·{" "}
+        {t("rsi.event.assets", {
+          assets: new Set(
+            item().changedAssets.map((a) =>
+              a.kind === "micro_tool"
+                ? a.key.replace(/\.(ts|json)$/, "")
+                : a.kind === "skill"
+                  ? a.key.split("/").slice(0, 2).join("/")
+                  : a.key,
+            ),
+          ).size.toLocaleString(localeTag()),
+          files: item().changedAssets.length.toLocaleString(localeTag()),
+        })}
+      </span>
+      <Show when={item().versionNotes && ["activate", "stage"].includes(item().kind)}>
+        <p class="rsi-evolution-bubble-notes-body">{item().versionNotes}</p>
+      </Show>
+      <Show when={diff.error}>
+        <Feedback tone="error">{t("rsi.action_failed")}</Feedback>
+      </Show>
+      <Show when={!diff.error && !diff.loading && diff()}>
+        {(d) => (
+          <>
+            <code>
+              {d().baseCommitSha.slice(0, 8)} → {d().commitSha.slice(0, 8)}
+            </code>
+            <Show when={d().diffText.trim().length > 0}>
+              <div class="rsi-evolution-bubble-expand">
+                <Show
+                  when={full()}
+                  fallback={
+                    <For each={preview()}>
+                      {(p) => (
+                        <div>
+                          <strong>{p.file}</strong>
+                          <pre class="rsi-genome-code-block">{p.lines.join("\n")}</pre>
+                        </div>
+                      )}
+                    </For>
+                  }
+                >
+                  <pre class="rsi-genome-code-block">{d().diffText}</pre>
+                </Show>
+                <Button size="sm" variant="ghost" tone="neutral" onClick={() => setFull(!full())}>
+                  {full() ? t("rsi.bubble.hide_changes") : t("rsi.generation.view_diff")}
+                </Button>
+              </div>
+            </Show>
+          </>
         )}
       </Show>
-
+      <Show when={notice()}>
+        <Feedback tone="warning">{notice()}</Feedback>
+      </Show>
       <div class="rsi-evolution-bubble-actions">
-        <Show when={props.item.canRollback && !completed()}>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            tone="neutral"
-            disabled={Boolean(busy())}
-            data-ui="rsi-bubble-rollback"
-            onClick={() => void handleRollback()}
-          >
-            <Icon name="rotate-left" size="compact" />
-            <span>
-              {t("rsi.bubble.rollback_prev", { sha: shortSha(props.item.previousCommitSha || "last_known_good") })}
-            </span>
+        <Show when={item().kind === "stage"}>
+          <Button size="sm" variant="solid" tone="accent" disabled={busy()} onClick={() => void act("approve")}>
+            {t("rsi.staged.approve_promote")}
+          </Button>
+          <Button size="sm" variant="outline" tone="neutral" disabled={busy()} onClick={() => void act("reject")}>
+            {t("rsi.event.reject")}
           </Button>
         </Show>
-
-        <Show when={props.item.requiresApproval && !completed()}>
-          <Button
-            type="button"
-            size="sm"
-            variant="solid"
-            tone="accent"
-            disabled={Boolean(busy())}
-            data-ui="rsi-bubble-approve"
-            onClick={() => void handleApprove()}
-          >
-            <Icon name="check" size="compact" />
-            <span>{t("rsi.staged.approve_promote")}</span>
+        <Show when={item().kind === "activate" && item().deploymentBefore}>
+          {(a) => (
+            <Button size="sm" variant="outline" tone="neutral" disabled={busy()} onClick={() => void act("rollback")}>
+              {t("rsi.bubble.rollback_prev", { sha: a().commitSha.slice(0, 8) })}
+            </Button>
+          )}
+        </Show>
+        <Show when={item().deploymentAfter}>
+          <Button size="sm" variant="ghost" tone="neutral" onClick={() => setHistory(!history())}>
+            {t("rsi.lineage.title")}
           </Button>
         </Show>
-
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          tone="accent"
-          data-ui="rsi-bubble-open-settings"
-          onClick={() => {
-            void openConfigDialog("rsi")
-          }}
-        >
-          <Icon name="git-fork" size="compact" />
-          <span>{t("rsi.bubble.open_genome")}</span>
+        <Button size="sm" variant="ghost" tone="neutral" onClick={() => void openConfigDialog("rsi")}>
+          {t("rsi.bubble.open_genome")}
         </Button>
       </div>
+      <Show when={history() && overview.error}>
+        <Feedback tone="error">{t("rsi.action_failed")}</Feedback>
+      </Show>
+      <Show when={history() && !overview.error && !overview.loading && overview()}>
+        {(data) => (
+          <RsiLineageView
+            pointer={item().scope.scope === "global" ? data().global : data().project!}
+            lineage={data().lineage}
+            focus={item().deploymentAfter?.activationID}
+            compare={(commitSha, baseCommitSha) => {
+              setComparison({ commitSha, baseCommitSha })
+              setFull(true)
+            }}
+            refresh={() => void refetch()}
+          />
+        )}
+      </Show>
     </article>
   )
 }
-
 export function RsiEvolutionBubbleHost() {
+  const critical = createMemo(() => rsiInbox().items.filter(pinned))
+  const groups = createMemo(() => groupedEvents(rsiInbox().items).slice(0, 3))
   return (
-    <Show when={rsiBubbleItems().length > 0}>
-      <section
-        class="rsi-evolution-bubble-stack"
-        data-ui="rsi-evolution-bubble-stack"
-        aria-label={t("rsi.bubble.region_label")}
-      >
-        <For each={rsiBubbleItems()}>{(item) => <EvolutionBubbleCard item={item} />}</For>
+    <Show when={rsiInbox().gap || rsiSyncError() || critical().length || groups().length}>
+      <section class="rsi-evolution-bubble-stack" aria-label={t("rsi.bubble.region_label")}>
+        <Show when={rsiSyncError()}>
+          <div class="rsi-evolution-bubble">{t("rsi.event.retry")}</div>
+        </Show>
+        <Show when={rsiInbox().gap}>
+          {(gap) => (
+            <div class="rsi-evolution-bubble">
+              <strong>
+                {t("rsi.event.gap", {
+                  from: gap().from.toLocaleString(localeTag()),
+                  to: gap().to.toLocaleString(localeTag()),
+                })}
+              </strong>
+              <For each={gap().recovery}>
+                {(r) => (
+                  <code>
+                    {r.deployment.scopeKey} · {r.deployment.commitSha.slice(0, 8)}{" "}
+                    {r.stagedOperationID && t("rsi.operation.staged") + " " + r.stagedOperationID}
+                  </code>
+                )}
+              </For>
+              <Button
+                size="sm"
+                variant="solid"
+                tone="accent"
+                onClick={() => {
+                  acknowledgeGap()
+                  void openConfigDialog("rsi")
+                }}
+              >
+                {t("rsi.bubble.open_genome")}
+              </Button>
+            </div>
+          )}
+        </Show>
+        <Show when={critical().length}>
+          <aside class="rsi-pinned" aria-label={t("rsi.event.critical")}>
+            <For each={critical()}>{(e) => <EvolutionBubbleCard items={[e]} />}</For>
+          </aside>
+        </Show>
+        <For each={groups()}>{(items) => <EvolutionBubbleCard items={items} />}</For>
       </section>
     </Show>
   )

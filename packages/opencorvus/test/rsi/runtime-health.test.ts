@@ -3,6 +3,7 @@ import { test, expect, beforeEach, afterAll } from "bun:test"
 import { GenomeRepository as Repo, createGitCommitPlumbing } from "../../src/rsi/genome-repo"
 import { RsiRuntimeHealth as Health } from "../../src/rsi/runtime-health"
 import { GatewayRsiDaemon as Daemon } from "../../src/rsi/gateway-daemon"
+import { RsiEventFeed } from "../../src/rsi/event-feed"
 import { RsiOperationStore as Store } from "../../src/rsi/operation-store"
 import { RsiActivationTable as Activation, RsiOperationTable as Ops } from "../../src/rsi/rsi.sql"
 import { Database, sql } from "../../src/storage/db"
@@ -138,7 +139,7 @@ test("three attributed project failures create one recovery activation and break
           evidenceRef: "boot-" + occurrenceID,
         })
       expect(Repo.getPointerSync(scope, projectID)?.deployment).toMatchObject({ commitSha: "factory", revision: 3 })
-      expect(Store.events(0, 10).map((e) => e.kind)).toEqual(["rollback", "breaker"])
+      expect(RsiEventFeed.page({ after: 0, limit: 10 }).events.map((e) => e.kind)).toEqual(["rollback", "breaker"])
     },
   })
 })

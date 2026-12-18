@@ -1944,6 +1944,7 @@ export namespace SessionLoop {
                   providerID: model.providerID,
                   modelID: model.id,
                   apiModelID: model.api.id,
+                  catalogFamily: model.family,
                   configRevision: canonicalWireSha256("rsi-config", config),
                 })
                 if (genomePin.replayRunID && stepInput.step > Number(session.metadata?.maxSteps)) throw new Error("Replay step limit reached")

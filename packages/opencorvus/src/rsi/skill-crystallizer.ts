@@ -10,13 +10,7 @@ import { sliceUtf16 } from "@/util/utf8"
 import { EffectiveGenome } from "./effective-genome"
 import { SkillAttribution } from "./skill-attribution"
 import { developmentEvidence } from "./trace-projection"
-import {
-  RsiDomainError,
-  GenomeMicroToolSpecSchema,
-  RsiSkillItemSchema,
-  rsiScopeKey,
-  type RsiSkillItem,
-} from "./types"
+import { RsiDomainError, GenomeMicroToolSpecSchema, RsiSkillItemSchema, rsiScopeKey, type RsiSkillItem } from "./types"
 
 const log = Log.create({ service: "rsi.skill-crystallizer" })
 
@@ -126,6 +120,7 @@ function buildStructuredSkillMarkdown(input: {
  */
 export namespace SkillCrystallizer {
   export async function propose(input: {
+    research?: { genome: EffectiveGenome.Compiled; training: ReturnType<typeof developmentEvidence>; global: boolean }
     projectID: string
     sessionID: string
     occurrenceID?: string
@@ -139,20 +134,26 @@ export namespace SkillCrystallizer {
         .get(),
     )
     if (!sessionRow || sessionRow.projectID !== input.projectID) throw new RsiDomainError("invalid_request")
-    const trajectoryDigest = developmentEvidence({ ...input, scope: "project" })
+    const trajectoryDigest = (
+      input.research ? input.research.training : developmentEvidence({ ...input, scope: "project" })
+    )
       .map((x) => JSON.stringify(x))
       .join("\n")
     if (!trajectoryDigest.trim()) return null
-    const existingSkills = EffectiveGenome.resolveSkills({ projectID: input.projectID })
+    const existingSkills = input.research
+      ? [...input.research.genome.skills.values()]
+      : EffectiveGenome.resolveSkills({ projectID: input.projectID })
     const existingSkillByName = new Map(existingSkills.map((s) => [s.name, s]))
     const existingInventory = existingSkills.length
       ? existingSkills.map((s) => `- ${s.name} (${s.source}):\n${sliceUtf16(s.skillMarkdown, 0, 800)}`).join("\n\n")
       : "(none yet)"
 
-    const systemPrompt = EffectiveGenome.resolveText("meta/skill-crystallizer.md", {
-      projectID: input.projectID,
-      ignoreAmbientPin: true,
-    }).content
+    const systemPrompt = input.research
+      ? input.research.genome.files.get("meta/skill-crystallizer.md")!
+      : EffectiveGenome.resolveText("meta/skill-crystallizer.md", {
+          projectID: input.projectID,
+          ignoreAmbientPin: true,
+        }).content
 
     const userPrompt = [
       "Return ONLY a single valid JSON object matching one of these shapes:",
@@ -172,6 +173,7 @@ export namespace SkillCrystallizer {
     const decision = await streamCrystallizeDecision({
       sessionID: input.sessionID,
       usageSessionID,
+      global: input.research?.global,
       systemPrompt,
       userPrompt,
       abort: input.abort,
@@ -217,6 +219,7 @@ export namespace SkillCrystallizer {
   }
 
   async function streamCrystallizeDecision(input: {
+    global?: boolean
     sessionID: string
     usageSessionID: string
     systemPrompt: string
@@ -241,10 +244,14 @@ export namespace SkillCrystallizer {
       import("@/llm/activity"),
     ])
 
-    const config = await EffectiveConfig.effective({ sessionID: input.sessionID })
+    const config = input.global
+      ? await (await import("@/config/config")).Config.getGlobal()
+      : await EffectiveConfig.effective({ sessionID: input.sessionID })
     const helper = await HelperAgentRegistry.get("memory", { config })
     const modelRef = configuredDefaultModelRef(config)
-    const model = await Provider.getModel(modelRef.providerID, modelRef.modelID, { config })
+    const model = input.global
+      ? await Provider.getModelGlobal(modelRef.providerID, modelRef.modelID, config)
+      : await Provider.getModel(modelRef.providerID, modelRef.modelID, { config })
     const external = input.abort ?? new AbortController().signal
     const messages: ModelMessage[] = [{ role: "user", content: input.userPrompt }]
 
@@ -259,6 +266,7 @@ export namespace SkillCrystallizer {
           requestID: `rsi-skill-crystallize:${input.sessionID}:${Date.now()}`,
           system: [input.systemPrompt],
           systemPrecomposed: true,
+          globalScope: input.global,
           small: true,
           tools: {},
           model,

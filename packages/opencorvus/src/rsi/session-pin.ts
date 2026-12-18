@@ -100,11 +100,12 @@ export function ensureSessionGenomePin(input: {
   projectID?: string | null
   providerID?: string | null
   apiModelID?: string | null
+  catalogFamily?: string | null
   configRevision?: string
   modelID?: string | null
 }): SessionGenomePin {
   const projectID = input.projectID !== undefined ? input.projectID : currentProjectID()
-  const modelFamily = normalizeModelFamily(input.apiModelID ?? input.modelID, input.providerID)
+  const modelFamily = normalizeModelFamily(input.catalogFamily)
   const identity = {
     modelID: input.modelID ?? "",
     apiModelID: input.apiModelID ?? input.modelID ?? "",

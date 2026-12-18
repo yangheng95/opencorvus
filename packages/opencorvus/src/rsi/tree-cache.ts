@@ -30,6 +30,7 @@ export interface SessionGenomePinProvider {
     projectID?: string | null
     providerID?: string | null
     apiModelID?: string | null
+    catalogFamily?: string | null
     modelID?: string | null
   }): SessionGenomePin
 }

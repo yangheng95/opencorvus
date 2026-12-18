@@ -86,7 +86,7 @@ export const DEFAULT_META_POLICY: GenomeMetaPolicy = GenomeMetaPolicySchema.pars
   max_changed_assets_per_cycle: 8,
   max_net_byte_growth: 32_768,
   prune_every_n_cycles: 3,
-  min_cross_project_count_for_global: 2,
+  min_cross_project_count_for_global: 5,
   skill_promotion_min_invocations: 3,
   skill_promotion_min_win_rate: 0.75,
   skill_prune_unused_days: 21,

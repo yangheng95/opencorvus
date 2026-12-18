@@ -76,7 +76,6 @@ import {
   WebEmbedProbeInvalidUrlError,
   WebEmbedProbeResultSchema,
 } from "../web-embed-probe"
-import "@/rsi/events"
 import { createRsiRoutes } from "./rsi"
 
 const log = Log.create({ service: "server" })

@@ -5648,11 +5648,33 @@ button.release-notes-row:focus-visible {
   box-shadow: var(--ui-focused-popup-shadow), var(--surface-highlight-bevel);
 }
 
-.rsi-evolution-bubble[data-action="staged_l2"] {
+.rsi-pinned,
+.rsi-lineage-list,
+.rsi-operation-details details {
+  display: grid;
+  gap: var(--ui-gap-sm);
+  max-height: 36vh;
+  overflow: auto;
+  pointer-events: auto;
+}
+.rsi-operation-details,
+.rsi-operation-details code,
+.rsi-evolution-bubble,
+.rsi-evolution-bubble code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rsi-operation-details summary,
+.rsi-evolution-bubble summary {
+  cursor: pointer;
+  color: var(--text-strong);
+  font-size: var(--ui-font-caption);
+}
+.rsi-evolution-bubble[data-action="stage"] {
   border-color: color-mix(in srgb, var(--warn) 48%, var(--border));
 }
 
-.rsi-evolution-bubble[data-action="circuit_breaker_rollback"] {
+.rsi-evolution-bubble[data-action="breaker"] {
   border-color: color-mix(in srgb, var(--bad) 50%, var(--border));
 }
 

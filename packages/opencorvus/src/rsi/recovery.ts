@@ -10,7 +10,6 @@ import { RsiOperationStore as Store, withRsiLease, type Operation } from "./oper
 import { RsiBudgetLedger as Ledger } from "./budget-ledger"
 import { RsiDomainError } from "./types"
 import { pruneOrphanReferences } from "./genome-repo"
-import { RsiAuditLog } from "./audit-log"
 export namespace RsiRecovery {
   export async function scan(resume: (op: Operation) => Promise<void>) {
     const keys = Database.use((db) =>
@@ -115,19 +114,6 @@ export namespace RsiRecovery {
       } catch (error) {
         if (!(error instanceof RsiDomainError && error.code === "lease_busy")) throw error
       }
-    }
-  }
-  export async function replay() {
-    let seq = 0
-    for (;;) {
-      const page = Store.events(seq, 100)
-      for (const event of page) {
-        seq = event.seq
-        if (!event.operationID) continue
-        const op = Database.use((db) => Store.row(db, event.operationID!))
-        if (Number(op.result?.notifiedThrough ?? 0) < seq) await RsiAuditLog.publishAfterCommit(event.audit, op.id, seq)
-      }
-      if (page.length < 100) return
     }
   }
 }
