@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { jsonSchema, type Tool as AITool } from "ai"
 import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
 import { Config } from "@/config/config"
+import { listRecoverableTaskIDs, requireTask } from "@/engine/store"
 import { Identifier } from "@/id/id"
 import { awaitTaskMessageProtocolBridgeIdle, ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
 import { Instance } from "@/project/instance"
@@ -13,6 +14,7 @@ import { SessionStatus } from "@/session/status"
 import { SystemPrompt } from "@/session/system"
 import { Database } from "@/storage/db"
 import { CompactionPolicyCase } from "../../script/compaction-policy-case"
+import { missionOwner, taskOwner } from "../fixture/continuous-goal-owner"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -1071,6 +1073,58 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
       },
     })
   })
+
+  test("Mission and Task diagnostics distinguish a released retry from live and recoverable work", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      ensureTaskMessageProtocolBridge()
+      const mission = await missionOwner()
+      const { owner, root } = await taskOwner({ id: mission.session.id, missionID: mission.missionID })
+      const child = await Session.create({ kind: "assistant", parentID: root.id })
+      const history = await CompactionPolicyCase.history({
+        project: project.path, target: { providerID: "local", modelID: "review" },
+      })
+      const input = await history.user(child.id, "Review the change")
+      const partial = await history.assistant(child.id, input.id, "Checking", false)
+      await Session.updateMessage({ ...partial, finish: undefined })
+      const observe = async () => {
+        await awaitTaskMessageProtocolBridgeIdle()
+        const task = (await SessionContextDiagnostics.inspect(root.id)).composition.subagentDetail
+        const parent = (await SessionContextDiagnostics.inspect(mission.session.id)).composition.subagentDetail
+        return [
+          requireTask(owner.id).activity_status,
+          task.subagents.find(item => item.sessionID === child.id)?.status, task.runningSubagents,
+          parent.subagents.find(item => item.sessionID === `task:${owner.id}`)?.status, parent.runningSubagents,
+        ]
+      }
+      const start = () => {
+        const signal = new AbortController().signal
+        SessionStatus.beginPromptGeneration(child.id, signal)
+        SessionStatus.beginExecutionOccurrence(child.id, input.id, signal)
+        return { inputMessageID: input.id, promptGenerationOwner: signal }
+      }
+      const first = start()
+      await SessionStatus.set(child.id, { type: "retry", attempt: 1, message: "Retry", next: Date.now() + 100 }, first)
+      const active = await observe()
+      SessionStatus.finishPromptGeneration(child.id, first.promptGenerationOwner)
+      const released = await observe()
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      const reopened = await observe()
+      expect(listRecoverableTaskIDs({ projectID: Instance.project.id })).toEqual([owner.id])
+      const second = start()
+      await SessionStatus.set(child.id, { type: "streaming" }, second)
+      const resumed = await observe()
+      await Session.updateMessage({ ...partial, time: { ...partial.time, completed: Date.now() } })
+      await SessionStatus.set(child.id, { type: "terminal", reason: "completed" }, second)
+      SessionStatus.finishPromptGeneration(child.id, second.promptGenerationOwner)
+      const running: typeof active = ["running", "running", 1, "running", 1]
+      const idle: typeof active = ["inactive", "idle", 0, "idle", 0]
+      expect([active, released, reopened, resumed, await observe()]).toEqual([
+        running, idle, idle, running, ["inactive", "completed", 0, "completed", 0],
+      ])
+    } })
+  }, 90_000)
 
   test("child metering reads equal-sized usage records for short and large structured answers", async () => {
     await using project = await memoryProject()

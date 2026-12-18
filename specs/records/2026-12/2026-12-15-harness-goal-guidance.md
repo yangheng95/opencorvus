@@ -2349,3 +2349,12 @@
 
 - 回验。两条真实子会话落库相同用量和 1 字节、256 KiB（千二进制字节）的结构化字段，重开后观测计量解码。旧查询返回 692 和 262835 字节。改为投影计量列、错误与结构化字段类型、步骤用量后，两次解码等长，模型一致，窗口 130、总量 132、提示 100。复审保留原消息和步骤排序、摘要字段出现性、分叉来源及缓存统计，未改写输出。
 - 监督器下 bun test --timeout 180000 ./test/session/context-composition-diagnostics.test.ts 整文件 7 项 92 断言通过，覆盖多步、生命周期、分叉、压缩后重算、未报告用量检查点。两文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百三十八轮 Recall 与方案，释放后的子会话与使命仍显示在跑
+
+- 延续用户要求，专修 OpenCorvus，未委托。重读 02-data 的任务活动与恢复契约、03-control、第 236、237 轮、任务树、会话生命周期、受管委托恢复、上下文及中断恢复测试。全仓查 hasIncompleteAssistant、activity_status、taskActivityInTransaction、taskHasRecoverableWorkInTransaction、latestStatus、SessionStatus.isActive、finishPromptGeneration、SessionInbox.isSessionActive、listManagedRuns、上下文诊断与会话历史投影。现有运行回合、队列和终态本身不改，接口仍是 running、idle、error、completed。
+- 236 轮纠正事件名称后，历史 streaming 或 retry 会被无限期当作活动。持有者释放会清掉本进程观测，保留历史事件。无终态时未完成助手行又能独立把普通会话树、Task 子会话及 Mission 子任务标成运行，重启后同样成立。任务引擎已按未结入口、停止、调度与等待以及实际会话活动投影，另将未完成助手提供给恢复，诊断却越过它自行判定。风险是误报挂起、错误遮蔽、已释放的任务在两个入口数量不一致。
+- 用同一真实 Mission、Task 和子会话对照实时活动、持久事件、可恢复集合与诊断，在重试中、释放、重开和再执行终态检查。普通父子与 Task 共享投影。运行取受管活跃句柄或实际执行，保留跨进程受管观测与确切终态，无终态的中断线索不能认定成功。Mission 尊重 Task 活动，保留原用量。审计并行、跨项目、分叉与重用输入，不改变调度、队列、恢复写入、协议、结构、界面或发布。
+
+- 回验。隔离库中同一任务、同一用户输入，先持有重试，再释放、关闭重开、第二代执行、终态。旧路径在释放与重开时均出现引擎 inactive、Task 子会话和 Mission 两处 running、计数各 1。修复后两处依次 running 1、idle 0、idle 0、running 1、completed 0，恢复候选仍为原任务。共享静止态计算，任务活动只由引擎给出，会话活动取现有受管运行或本地实际执行。保留持久终态、项目范围、原始重试与未完成行。
+- 监督器下 bun test --timeout 180000，session/context-composition-diagnostics 8 项 94 断言，session/execution-occurrence-lifecycle、session/execution-actor-identity、engine-interrupted-session-recovery 筛选 `one reusable Session publishes|one exact generation settlement|an accepted prompt Turn publishes|a failed terminal publication|exact input ownership reports|settles a Provider request orphaned|classifies a first descriptor` 7 项 17 断言通过。收窄期望数组类型后新用例独立复跑 1 项 2 断言、两文件类型通过。路由、文档、架构、租约与范围差异通过。

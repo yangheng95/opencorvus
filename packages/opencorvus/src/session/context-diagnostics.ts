@@ -17,7 +17,7 @@ import {
 } from "@/orchestrator/task-event"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Provider } from "@/provider/provider"
-import { SubagentRuntime } from "@/runtime/subagent-runtime"
+import { SubagentRuntime, type ManagedSubagentRunStatus } from "@/runtime/subagent-runtime"
 import {
   isPostCompactionAssistantStep,
   lastFinishedRequest,
@@ -37,6 +37,7 @@ import { RequestBudget } from "./request-budget"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { SessionRuntimeContext } from "./runtime-context"
 import { localAssistantSql, MessageTable, PartTable } from "./session.sql"
+import { SessionStatus } from "./status"
 import { SystemPrompt } from "./system"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { toolFailureModelText } from "./tool-failure-cause"
@@ -1691,22 +1692,28 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
   return summaries
 }
 
+// An unfinished assistant is recovery evidence. It proves neither liveness nor completion.
+function inactiveUsageStatus(
+  usage: Pick<ChildSessionUsageSummary, "steps" | "hasAssistantError" | "hasIncompleteAssistant"> | undefined,
+): SubagentContextStatus {
+  if (usage?.hasAssistantError) return "error"
+  return usage && usage.steps > 0 && !usage.hasIncompleteAssistant ? "completed" : "idle"
+}
+
 function mapLedgerStatusToSubagentStatus(
   row: ConversationAgentSessionLedgerRow,
   usage: ChildSessionUsageSummary | undefined,
-  managedStatus?: string,
+  managedStatus?: ManagedSubagentRunStatus,
 ): SubagentContextStatus {
-  if (managedStatus === "running" || managedStatus === "error") return managedStatus
+  if (managedStatus === "running" || SessionStatus.isActive(row.sessionID)) return "running"
+  if (managedStatus === "error") return "error"
+  // Historical streaming and retry events survive the release of their owner.
   const status = row.latestStatus
-  if (status?.type === "streaming" || status?.type === "retry") return "running"
   if (status?.type === "terminal") {
     if (status.reason === "error" || status.reason === "aborted") return "error"
     if (status.reason === "completed" || status.reason === "coordinated") return "completed"
   }
-  if (usage?.hasIncompleteAssistant) return "running"
-  if (usage?.hasAssistantError) return "error"
-  if (managedStatus === "completed") return "completed"
-  return (usage?.steps ?? 0) > 0 ? "completed" : "idle"
+  return managedStatus === "completed" ? "completed" : inactiveUsageStatus(usage)
 }
 
 function resolveSubagentsForSession(session: Session.Info): {
@@ -1804,14 +1811,9 @@ function resolveSubagentsForSession(session: Session.Info): {
           if (u.hasIncompleteAssistant) hasIncompleteAssistant = true
           if (u.hasAssistantError) hasAssistantError = true
         }
-        const status: SubagentContextStatus =
-          task.activity_status === "running" || hasIncompleteAssistant
-            ? "running"
-            : hasAssistantError
-              ? "error"
-              : steps > 0
-                ? "completed"
-                : "idle"
+        const status = task.activity_status === "running"
+          ? "running"
+          : inactiveUsageStatus({ steps, hasAssistantError, hasIncompleteAssistant })
         const key = `task:${task.id}`
         seeds.push({
           sessionID: key,
