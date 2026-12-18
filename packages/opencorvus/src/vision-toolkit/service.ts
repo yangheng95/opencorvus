@@ -183,7 +183,10 @@ async function locateRaster(ctx: Tool.Context, rawPath: string) {
   }
 
   const projectID = Tool.requireExecutionAuthority(ctx).projectID
-  return { files, filepath, rawPath, displayName, declaredMime, projectID, original, sourceProjectID: location?.projectID }
+  return {
+    files, filepath, rawPath, displayName, declaredMime, projectID, original,
+    sourceProjectID: location?.projectID, occurrence: location?.occurrence,
+  }
 }
 
 type RasterLocation = Awaited<ReturnType<typeof locateRaster>>
@@ -206,9 +209,12 @@ async function publishRaster(input: RasterInput) {
   const source = original && sourceProjectID === projectID
     ? { ...original, filename }
     : await AttachmentStore.write(projectID, input.bytes, declaredMime, filename, input.signal)
+  // A script can consume this receipt before the enclosing tool has committed.
+  const occurrence = input.location.occurrence
+  const locator = occurrence?.url === source.url && occurrence.locator ? occurrence.locator : source.url
   return {
     displayName,
-    snapshot: { filePath: rawPath, source, read: inspectedImageRead(source.url, source.mime) },
+    snapshot: { filePath: rawPath, source, read: inspectedImageRead(locator, source.mime) },
     sourcePayload: fileSource({
       path: filepath,
       title: displayName,

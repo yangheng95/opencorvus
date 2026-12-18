@@ -12,6 +12,7 @@ import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { inspectedImageRead } from "@/util/image-region"
 import z from "zod"
 import type { Message } from "./message"
+import { rawToolResultOutput, SESSION_TOOL_RAW_OUTPUT_CHARS } from "./tool-result-normalization"
 
 export const attachmentLocatorPattern = new RegExp(
   "^attachment:(" + Identifier.canonicalPattern("part").source.slice(1, -1) + ")/(file|result|before|after|original|region)/(?:0|[1-9][0-9]*)$",
@@ -189,6 +190,51 @@ export function toolImageLocators(partID: string, tool: string, state: Message.T
     if (locator) refs[attachmentIndex] = { locator, originalLocator }
   }
   return refs
+}
+
+/** The saved report names the input at execution time. Bind the executable
+ * read to the inspection that owns it here, including after a copy or import. */
+export function projectInspection(partID: string, state: Message.ToolStateCompleted): Message.ToolStateCompleted {
+  const { metadata, output } = state
+  const saved = metadata.snapshots
+  const link = metadata.action === "grid" ? "gridImageUrl" : metadata.action === "diff" ? "diffHeatmapUrl" : undefined
+  if (!link && metadata.action !== "inspect") return state
+  if (metadata.truncated || !Array.isArray(saved) || saved.length !== (metadata.action === "diff" ? 2 : 1)) return state
+  const raw = rawToolResultOutput(output, metadata)
+  let report
+  try {
+    report = JSON.parse(raw)
+  } catch {
+    return state
+  }
+  if (!Array.isArray(report?.snapshots) || report.action !== metadata.action || report.snapshots.length !== saved.length) return state
+  const snapshots: Record<string, unknown>[] = []
+  for (const [index, snapshot] of saved.entries()) {
+    const row = report.snapshots[index]
+    const evidence = recordedReadEvidence("vision_inspect", snapshot)
+    const prior = recordedAttachmentEndpoint(row?.source)
+    if (!evidence?.inspectedMime || !prior || snapshot.index !== index || row.index !== index ||
+        row.filePath !== snapshot.filePath || prior.filename !== evidence.source.filename ||
+        prior.bytes !== evidence.source.bytes || row.source.sha !== snapshot.source.sha ||
+        row.source.mime !== evidence.inspectedMime || typeof row.read?.filePath !== "string") return state
+    const locator = attachmentLocator(partID, evidence.source.url, "original", index)
+    if (!locator) return state
+    row.read = inspectedImageRead(locator, evidence.inspectedMime)
+    row.source.url = evidence.source.url
+    snapshots.push({ ...snapshot, read: row.read })
+  }
+  const projected: Message.ToolStateCompleted["metadata"] = { ...metadata, snapshots }
+  // A grid or heatmap is the returned file, independent of both input slots.
+  if (link && typeof report[link] === "string" && report[link] === metadata[link]) {
+    const file = state.attachments?.[0]
+    const original = attachmentNameFromUrl(report[link])
+    if (file && original && attachmentNameFromUrl(file.url)?.name === original.name) {
+      projected[link] = report[link] = file.url
+    }
+  }
+  const text = JSON.stringify(report, null, 2)
+  if (raw.length !== output.length) projected[SESSION_TOOL_RAW_OUTPUT_CHARS] = text.length
+  return { ...state, output: text + output.slice(raw.length), metadata: projected }
 }
 
 /** Ordinary image locators are already sufficient. An inspected generic

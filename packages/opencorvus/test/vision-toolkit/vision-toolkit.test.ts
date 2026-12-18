@@ -322,6 +322,44 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     } })
   }, 60_000)
 
+  test("inspection reads keep the selected upload names when two inputs share their bytes", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const ctx = await createSessionToolContext()
+      const vision = await VisionInspectTool.init()
+      const reader = await ReadTool.init()
+      const bytes = await createSyntheticPng({ width: 80, height: 60, background: [146, 84, 72, 255], rects: [] })
+      const original = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "source.png")
+      const message = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID: ctx.sessionID, role: "user", author: "user", agent: "coding",
+        model: { providerID: "local", modelID: "vision" }, time: { created: Date.now() },
+      })
+      const upload = async (filename: string) => {
+        const file = await Session.updatePart({
+          id: Identifier.ascending("part"), sessionID: ctx.sessionID, messageID: message.id, type: "file",
+          url: original.url, mime: original.mime, filename, presentation: "attachment-index",
+        })
+        return `attachment:${file.id}/file/0`
+      }
+      const filePath = await upload("draft.png")
+      const comparePath = await upload("final.png")
+      const inspect = await vision.execute({ action: "inspect", filePath }, ctx)
+      const grid = await vision.execute({ action: "grid", filePath: comparePath }, ctx)
+      const diff = await vision.execute({ action: "diff", filePath, comparePath }, ctx)
+      const reads = JSON.parse(diff.output).snapshots.map((row: { read: { filePath: string } }) => row.read)
+      expect(reads).toEqual([{ filePath }, { filePath: comparePath }])
+      expect(JSON.parse(inspect.output).snapshots[0].read).toEqual(reads[0])
+      expect(JSON.parse(grid.output).snapshots[0].read).toEqual(reads[1])
+      const imageRegion = { x1: 250, y1: 200, x2: 750, y2: 800 }
+      const result = await reader.execute(reader.parameters.parse({
+        files: [{ ...reads[0], imageRegion }, { ...reads[1], imageRegion }],
+      }), ctx)
+      expect(result.attachments?.map(item => item.filename)).toEqual([
+        "draft.region-20-12-40x36.png", "final.region-20-12-40x36.png",
+      ])
+    } })
+  }, 60_000)
+
   test("inspection, grid and comparison supply executable original reads across a workspace replacement", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

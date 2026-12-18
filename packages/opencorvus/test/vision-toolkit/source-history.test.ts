@@ -5,13 +5,71 @@ import { Config } from "@/config/config"
 import { ConversationHistory } from "@/memory/conversation-history"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { projectInspection } from "@/session/attachment-index"
 import { SessionCompaction } from "@/session/compaction"
+import { SessionEventLog } from "@/session/event-log"
 import { SessionHarnessDriver } from "@/session/harness-driver"
+import { rawToolResultOutput, SESSION_TOOL_NOTICE, visibleToolResult } from "@/session/tool-result-normalization"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test("imported inspections bind original reads and derived links to the restored project", async () => {
+  await using owner = await memoryProject("inspection-source")
+  await using target = await memoryProject("inspection-destination")
+  const model = { providerID: "local-vision-history", modelID: "session-prompt-owner-model" }
+  const filePath = "baseline.png", comparePath = "revision.png"
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: [
+    { id: "find", name: "capability_search", arguments: { queries: ["vision_inspect"] } },
+    { id: "grid", name: "vision_inspect", arguments: { action: "grid", filePath } },
+    { id: "diff", name: "vision_inspect", arguments: { action: "diff", filePath, comparePath } },
+  ] })
+  try {
+    await configurePermissionProject(owner.path, model, provider.apiURL)
+    const archive = await Instance.provide({ directory: owner.path, fn: async () => {
+      const icons = path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons")
+      await fs.copyFile(path.join(icons, "128x128.png"), path.join(owner.path, filePath))
+      await fs.copyFile(path.join(icons, "64x64.png"), path.join(owner.path, comparePath))
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const session = await Session.create({ kind: "assistant", title: "Review two icons" })
+      await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text: "Compare both icons", agent: "coding", model, wait: true })
+      return SessionEventLog.exportJsonl(session.id)
+    } })
+    await Instance.provide({ directory: target.path, fn: async () => {
+      const projectID = Instance.project.id
+      const session = await Session.create({ kind: "assistant", title: "Recover both sources" })
+      await SessionEventLog.importJsonl(session.id, archive)
+      const messages = await Session.messages({ sessionID: session.id })
+      const tools = messages.flatMap(message => message.parts).filter(part => part.type === "tool" && part.tool === "vision_inspect")
+      expect(tools.map(part => part.type === "tool" && part.callID)).toEqual(["grid", "diff"])
+      for (const part of tools) {
+        if (part.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed inspection")
+        const notice = "Follow up on the original design."
+        const visible = visibleToolResult(part.state.output, { ...part.state.metadata, [SESSION_TOOL_NOTICE]: notice })
+        const projected = projectInspection(part.id, { ...part.state, ...visible })
+        const raw = rawToolResultOutput(projected.output, projected.metadata)
+        expect(projected.output).toBe(raw + "\n\n" + notice)
+        const report = JSON.parse(raw)
+        const link = part.callID === "grid" ? "gridImageUrl" : "diffHeatmapUrl"
+        const derived = part.state.attachments![0]!
+        expect(report[link]).toBe(derived.url)
+        expect(projected.metadata[link]).toBe(derived.url)
+        expect(AttachmentStore.nameFromUrl(derived.url)?.projectID).toBe(projectID)
+        const filenames = part.callID === "grid" ? [filePath] : [filePath, comparePath]
+        expect(report.snapshots).toHaveLength(filenames.length)
+        for (const [i, filename] of filenames.entries()) {
+          const locator = `attachment:${part.id}/original/${i}`
+          const source = ConversationHistory.resolveAttachmentLocator(locator, projectID)
+          expect(report.snapshots[i]).toMatchObject({ read: { filePath: locator }, source: { filename, url: source.url } })
+        }
+      }
+    } })
+  } finally {
+    provider.server.stop(true)
+  }
+}, 120_000)
 
 test("a second coding session can reuse the inspected original after a same-path revision and project reopen", async () => {
   await using project = await memoryProject()
@@ -104,7 +162,7 @@ test("a second coding session can reuse the inspected original after a same-path
       expect(ref.read).toEqual({ filePath: ref.locator! })
       expect((await AttachmentStore.readVerifiedReference({ projectID: projectId, url: ref.url })).bytes).toEqual(original)
       expect(measured).toMatchObject({
-        width: 128, height: 128, snapshots: [{ index: 0, filePath, source: { url: ref.url, size: original.length } }],
+        width: 128, height: 128, snapshots: [{ index: 0, filePath, source: { url: ref.url, size: original.length }, read: ref.read }],
       })
       const scriptPage = ConversationHistory.readContext({ projectId, messageID: scriptID, before: 0, after: 0 })
       const snapshots = scriptPage?.messages[0]?.attachmentRefs
@@ -120,7 +178,7 @@ test("a second coding session can reuse the inspected original after a same-path
       expect(readOriginal).toEqual(snapshots![1]!.read)
       const next = provider.promptRequests().length
       calls[next] = {
-        id: "read_originals", name: "read", arguments: { files: [readOriginal, "notes.txt", ref.read] },
+        id: "read_originals", name: "read", arguments: { files: [readOriginal, "notes.txt", measured.snapshots[0].read] },
       }
       calls[next + 1] = {
         id: "reuse", name: "write", arguments: { filePath: "deliverable/icon.png", attachmentUrl: ref.locator },

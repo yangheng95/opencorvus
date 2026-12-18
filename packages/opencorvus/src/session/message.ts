@@ -38,7 +38,7 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
-import { attachmentIndexText, indexedUserParts, isTextAttachment, projectCheckpointLocators, toolImageLocators, typedFileNote } from "./attachment-index"
+import { attachmentIndexText, indexedUserParts, isTextAttachment, projectCheckpointLocators, projectInspection, toolImageLocators, typedFileNote } from "./attachment-index"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -1573,7 +1573,7 @@ export namespace Message {
               toolSources.set(key, queue)
             }
             if (part.state.status === "completed") {
-              const outputText = part.state.output
+              const outputText = part.tool === "vision_inspect" ? projectInspection(part.id, part.state).output : part.state.output
               const attachments = options.stripMedia ? [] : (part.state.attachments ?? [])
               const mcpResult = mcpToolResultMetadata(part.state.metadata)
 

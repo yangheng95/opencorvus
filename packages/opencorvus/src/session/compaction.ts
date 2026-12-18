@@ -7,7 +7,7 @@ import { Provider } from "../provider/provider"
 import { Message } from "./message"
 import {
   attachmentIndexText, explicitSnapshotRead, indexedUserParts, recordedFileChanges, recordedReadEvidence, recordedReadSnapshots,
-  toolImageLocators, typedFileLocator,
+  projectInspection, toolImageLocators, typedFileLocator,
 } from "./attachment-index"
 import { MessageStore } from "./message-store"
 import z from "zod"
@@ -482,6 +482,9 @@ export namespace SessionCompaction {
       case "patch":
         return [`<patch>${escapeTranscriptText(Snapshot.formatPatchEvidence(part))}</patch>`]
       case "tool": {
+        if (part.tool === "vision_inspect" && part.state.status === "completed") {
+          part = { ...part, state: projectInspection(part.id, part.state) }
+        }
         const input = Message.ToolInput.parse(part.state.input)
         const outputPath = part.state.status === "completed"
           ? materializedToolOutputPath({ id: part.id, state: part.state })
