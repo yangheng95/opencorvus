@@ -58,18 +58,7 @@ function createCells({ width, height }: ImageSize) {
     }
     return false
   }
-  function runEnd(x: number, y: number, right: number) {
-    let cell = Math.floor(y / DIFF_CLUSTER_CELL_PX) * cols + Math.floor(x / DIFF_CLUSTER_CELL_PX)
-    while (x < right) {
-      const bit = x % DIFF_CLUSTER_CELL_PX
-      const count = runLength(masks[cell * DIFF_CLUSTER_CELL_PX + y % DIFF_CLUSTER_CELL_PX]!, bit)
-      x += count
-      if (bit + count < DIFF_CLUSTER_CELL_PX) break
-      cell++
-    }
-    return Math.min(x, right)
-  }
-  return { addRow, connected, runEnd, cols, rows, masks, cellCounts, cellFirst, cellMinX, cellMinY, cellMaxX, cellMaxY }
+  return { addRow, connected, cols, rows, masks, cellCounts, cellFirst, cellMinX, cellMinY, cellMaxX, cellMaxY }
 }
 
 type Cells = ReturnType<typeof createCells>
@@ -145,31 +134,50 @@ function rgba(pixels: Uint32Array, index: number) {
 
 type ColorBox = PixelBox & { first: number }
 
-// The first hit is on the top row, but need not be on the left edge.
-// At each height the shortest matching prefix is the widest valid box.
-// Each prefix touches the first hit through earlier rows, so checking the
-// class mask also proves cluster membership even in a nested bounding box.
-function sampleRectangle(region: Cluster, cells: Cells, stride: number, samples: Samples<Uint32Array>) {
-  const { first, pixels, changedPixels } = region
-  const { original, rendered } = samples
-  const x = first % stride, y = pixels.y
-  const a = original[first], b = rendered[first]
-  const solid = changedPixels === pixels.width * pixels.height
-  let right = pixels.x + pixels.width
-  let width = 1, height = 1
-  for (let row = y; row < y + pixels.height; row++) {
-    const offset = row * stride
-    let end = offset + x
-    const stop = offset + right
-    while (end < stop && original[end] === a && rendered[end] === b) end++
-    right = solid ? end - offset : cells.runEnd(x, row, end - offset)
-    if ((right - x) * (row - y + 1) > width * height) {
-      width = right - x
-      height = row - y + 1
+// Track vertical streaks of the same color pair. Only columns that also
+// belonged to this cluster on the preceding row can extend a streak.
+function sampleTracker(region: Cluster, stride: number, equal: (i: number, j: number) => boolean) {
+  const { pixels } = region
+  const last = new Uint32Array(pixels.width)
+  const heights = new Uint32Array(pixels.width)
+  const lefts = new Uint32Array(pixels.width)
+  const levels = new Uint32Array(pixels.width)
+  const best = { first: region.first, width: 1, height: 1 }
+
+  // Within one horizontal color run, each drop in the monotone height
+  // stack closes a maximal rectangle. The final zero closes the rest.
+  function measure(y: number, start: number, end: number, depth: number) {
+    const offset = y * stride
+    let size = 0
+    for (let x = start; x <= end; x++) {
+      let height = 0
+      if (x < end) {
+        const col = x - pixels.x
+        const joins = y > pixels.y && last[col] === y && equal(offset + x, offset + x - stride)
+        height = joins ? heights[col]! + depth : depth
+        last[col] = y + depth
+        heights[col] = height
+      }
+      let left = x
+      while (size && levels[size - 1]! > height) {
+        size--
+        left = lefts[size]!
+        const h = levels[size]!, w = x - left
+        const first = (y + depth - h) * stride + left
+        const area = w * h, prior = best.width * best.height
+        if (area > prior || (area === prior && (first < best.first || (first === best.first && w > best.width)))) {
+          best.first = first
+          best.width = w
+          best.height = h
+        }
+      }
+      if (height && (!size || levels[size - 1]! < height)) {
+        lefts[size] = left
+        levels[size++] = height
+      }
     }
-    if ((right - x) * pixels.height <= width * height) break
   }
-  return { x, y, width, height, referenceRGBA: rgba(original, first), candidateRGBA: rgba(rendered, first) }
+  return { best, measure }
 }
 
 // A long vertical stroke with attached ticks can split into many row runs.
@@ -211,18 +219,20 @@ function columnCover(rows: ColorBox[], equal: (a: number, b: number) => boolean,
 
 // Coalesce identical horizontal runs across rows. A bounding box can contain
 // gaps and even another component. Only visit hits belonging to this cluster.
-function exactRectangles(
+function measureRegion(
   region: Cluster, cells: Cells, owner: Uint32Array, width: number, samples: Samples<Uint32Array>, limit: number,
 ) {
   const { pixels, id } = region
   const { original, rendered } = samples
   const boxes: ColorBox[] = []
   const equal = (i: number, j: number) => original[i] === original[j] && rendered[i] === rendered[j]
-  function add(x: number, y: number, length: number) {
+  const { best, measure } = sampleTracker(region, width, equal)
+  let complete = limit >= 2
+  function add(x: number, y: number, length: number, depth: number) {
     const first = y * width + x
     for (const box of boxes) {
       if (box.x === x && box.width === length && box.y + box.height === y && equal(box.first, first)) {
-        box.height++
+        box.height += depth
         return true
       }
     }
@@ -230,32 +240,68 @@ function exactRectangles(
     // a rectangle's top edge or borders an ended rectangle on its left or
     // right. Each rectangle can therefore start at most three such runs.
     if (boxes.length === 3 * limit) return false
-    boxes.push({ x, y, width: length, height: 1, first })
+    boxes.push({ x, y, width: length, height: depth, first })
     return true
   }
   // Check each contiguous span in memory order. Dense fills should not pay
   // for searching the mask again at every individual pixel.
-  function addSpan(y: number, start: number, end: number) {
+  function addSpan(y: number, start: number, end: number, depth: number) {
     const offset = y * width
     while (start < end) {
+      // Once a full cover is out of reach, skip isolated color pairs.
+      // They cannot improve the initial single-pixel sample or extend a
+      // vertical streak above or below this row.
+      if (!complete && depth === 1) {
+        while (start < end) {
+          const i = offset + start
+          const a = original[i], b = rendered[i]
+          if ((start + 1 < end && original[i + 1] === a && rendered[i + 1] === b) ||
+              (y > pixels.y && original[i - width] === a && rendered[i - width] === b) ||
+              (y + 1 < bottom && original[i + width] === a && rendered[i + width] === b)) break
+          start++
+        }
+        if (start === end) break
+      }
       const a = original[offset + start]!
       const b = rendered[offset + start]!
       let x = start + 1
       while (x < end && original[offset + x] === a && rendered[offset + x] === b) x++
-      if (!add(start, y, x - start)) return false
+      measure(y, start, x, depth)
+      if (complete) complete = add(start, y, x - start, depth)
       start = x
     }
-    return true
   }
   const left = Math.floor(pixels.x / DIFF_CLUSTER_CELL_PX)
   const right = Math.ceil((pixels.x + pixels.width) / DIFF_CLUSTER_CELL_PX)
-  for (let y = pixels.y; y < pixels.y + pixels.height; y++) {
-    const row = Math.floor(y / DIFF_CLUSTER_CELL_PX) * cells.cols
+  const bottom = pixels.y + pixels.height
+
+  function hits(y: number, col: number) {
+    const cell = Math.floor(y / DIFF_CLUSTER_CELL_PX) * cells.cols + col
+    return owner[cell] === id ? cells.masks[cell * DIFF_CLUSTER_CELL_PX + y % DIFF_CLUSTER_CELL_PX]! : 0
+  }
+
+  // Equal adjacent rows can be processed as one band. Only compare occupied
+  // cells, since other clusters may lie inside the bounding box.
+  function repeats(y: number) {
+    for (let col = left; col < right; col++) {
+      const mask = hits(y, col)
+      if (mask !== hits(y - 1, col)) return false
+      if (!mask) continue
+      const base = y * width + col * DIFF_CLUSTER_CELL_PX
+      const end = base + DIFF_CLUSTER_CELL_PX - Math.clz32(mask)
+      for (let i = base + fromLeft(mask); i < end; i++) {
+        if (original[i] !== original[i - width] || rendered[i] !== rendered[i - width]) return false
+      }
+    }
+    return true
+  }
+
+  for (let y = pixels.y; y < bottom;) {
+    let depth = 1
+    while (y + depth < bottom && repeats(y + depth)) depth++
     let start = -1, end = -1
     for (let col = left; col < right; col++) {
-      const cell = row + col
-      if (owner[cell] !== id) continue
-      let mask = cells.masks[cell * DIFF_CLUSTER_CELL_PX + y % DIFF_CLUSTER_CELL_PX]!
+      let mask = hits(y, col)
       while (mask) {
         // The next zero after the first hit ends this run. A shift by 32
         // wraps to zero in JavaScript, so stop explicitly at the cell edge.
@@ -263,7 +309,7 @@ function exactRectangles(
         const next = bit + runLength(mask, bit)
         const x = col * DIFF_CLUSTER_CELL_PX + bit
         if (x !== end) {
-          if (start >= 0 && !addSpan(y, start, end)) return
+          if (start >= 0) addSpan(y, start, end, depth)
           start = x
         }
         end = col * DIFF_CLUSTER_CELL_PX + next
@@ -271,36 +317,41 @@ function exactRectangles(
         mask &= -1 << next
       }
     }
-    if (start >= 0 && !addSpan(y, start, end)) return
+    if (start >= 0) addSpan(y, start, end, depth)
+    y += depth
   }
+  const { first } = best
+  const sample = {
+    x: first % width, y: Math.floor(first / width), width: best.width, height: best.height,
+    referenceRGBA: rgba(original, first), candidateRGBA: rgba(rendered, first),
+  }
+  if (!complete || boxes.length === 1) return { sample }
   // Equal counts retain the row decomposition and its reading order.
   const columns = boxes.length > 2 ? columnCover(boxes, equal, Math.min(limit, boxes.length - 1)) : undefined
   const cover = columns ?? boxes
-  if (cover.length > limit) return
-  return cover.map(({ first, ...box }) => ({
+  if (cover.length > limit) return { sample }
+  const rectangles = cover.map(({ first, ...box }) => ({
     ...box, referenceRGBA: rgba(original, first), candidateRGBA: rgba(rendered, first),
   }))
+  return { sample, rectangles }
 }
 
-// One slot per listed cluster is already reserved, including its first sample.
-// Among whole covers, spend the spare slots on the most additional pixels.
+// The sample is included with each listed cluster. Spend spare slots
+// on whole covers that explain the most additional pixels.
 function addDetails(
   listed: DiffRegionEntry[], regions: Cluster[], cells: Cells, owner: Uint32Array, width: number, samples: Samples<Uint32Array>,
 ) {
   const limit = MAX_REPORTED_DIFF_REGIONS - listed.length
-  // A single rectangle is already fully described by the sample.
-  if (limit < 2 || !listed.length) return
   type Detail = { entry: DiffRegionEntry; rectangles: NonNullable<DiffRegionEntry["rectangles"]> }
   const best = Array.from({ length: limit + 1 }, () => ({ gain: 0, details: [] as Detail[] }))
   // Visit in reverse so an equal score favors the earlier cluster. Descending
   // capacity keeps each cluster eligible only once in a given plan.
   for (let i = listed.length - 1; i >= 0; i--) {
     const entry = listed[i]!
-    const sample = entry.sample!
-    const extra = entry.changedPixels - sample.width * sample.height
-    if (!extra) continue
-    const rectangles = exactRectangles(regions[i]!, cells, owner, width, samples, limit)
+    const { sample, rectangles } = measureRegion(regions[i]!, cells, owner, width, samples, limit)
+    entry.sample = sample
     if (!rectangles) continue
+    const extra = entry.changedPixels - sample.width * sample.height
     for (let slots = limit; slots >= rectangles.length; slots--) {
       const rest = best[slots - rectangles.length]!
       const gain = rest.gain + extra
@@ -312,13 +363,10 @@ function addDetails(
 
 function summarize(image: ImageSize, candidate: ImageSize, cells: Cells, samples?: Samples<Uint32Array>) {
   const { regions, owner } = clusterDiffRegions(image, cells)
-  const listed = regions.slice(0, MAX_REPORTED_DIFF_REGIONS).map(region => {
-    const { pixels, changedPixels } = region
-    const entry: DiffRegionEntry = { ...imageBounds(pixels, image, candidate), changedPixels }
-    if (samples) entry.sample = sampleRectangle(region, cells, image.width, samples)
-    return entry
-  })
-  if (samples) addDetails(listed, regions, cells, owner, image.width, samples)
+  const listed: DiffRegionEntry[] = regions.slice(0, MAX_REPORTED_DIFF_REGIONS).map(({ pixels, changedPixels }) => ({
+    ...imageBounds(pixels, image, candidate), changedPixels,
+  }))
+  if (samples && listed.length) addDetails(listed, regions, cells, owner, image.width, samples)
   const count = regions.length - listed.length
   if (!count) return { listed, remaining: null }
 

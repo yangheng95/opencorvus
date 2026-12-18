@@ -628,7 +628,28 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     }
   })
 
-  test("samples stop at gaps and changes in either image, and keep the largest anchored area", async () => {
+  test("a color sample finds the shared interior of sloping rows past a blended edge", async () => {
+    const width = 120, height = 63
+    const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
+    const renderedImage = { ...originalImage, data: Buffer.from(originalImage.data) }
+    const spans = [[31, 68], [29, 66], [30, 69], [28, 70], [32, 67]] as const
+    for (const [i, [left, right]] of spans.entries()) {
+      const row = (i + 30) * width
+      const start = 4 * (row + left)
+      originalImage.data.set([216, 235, 228, 255], start - 4)
+      renderedImage.data.set([217, 235, 229, 255], start - 4)
+      originalImage.data.fill(Buffer.from([30, 139, 98, 255]), start, 4 * (row + right))
+      renderedImage.data.fill(Buffer.from([36, 142, 106, 255]), start, 4 * (row + right))
+    }
+    const { regions } = await withVisualComparison(undefined, compare =>
+      compare({ originalImage, renderedImage, threshold: 1, includeRegions: true }))
+    expect(regions?.exactChanges?.unmarkedRegions[0]).toMatchObject({
+      pixels: { x: 27, y: 30, width: 43, height: 5 },
+      sample: { x: 32, y: 30, width: 34, height: 5, referenceRGBA: "#1E8B62FF", candidateRGBA: "#248E6AFF" },
+    })
+  })
+
+  test("samples stop at gaps and changes in either image, and keep the largest uniform area", async () => {
     const width = 208, height = 16
     const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
     const renderedImage = { ...originalImage, data: Buffer.from(originalImage.data) }
@@ -644,7 +665,7 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     const { regions } = await withVisualComparison(undefined, compare =>
       compare({ originalImage, renderedImage, threshold: 1, includeRegions: true }))
     const samples = regions!.exactChanges!.unmarkedRegions.map(row => row.sample)
-    expect(samples).toEqual([[30, 5, 9], [176, 3, 5], [107, 12, 2]].map(([x, width, height]) => ({
+    expect(samples).toEqual([[36, 6, 9], [180, 6, 5], [107, 12, 2]].map(([x, width, height]) => ({
       x, y: 2, width, height, referenceRGBA: "#267459FF", candidateRGBA: "#FFFFFFFF",
     })))
   })
@@ -668,7 +689,7 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
   })
 
   test("a tight report covers the most changed pixels and breaks ties in reading order", async () => {
-    const width = 512, height = 18
+    const width = 768, height = 18
     const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
     const renderedImage = { width, height, data: Buffer.from(originalImage.data) }
     const fill = (x: number, w: number) => {
@@ -679,21 +700,21 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     }
     // Four slots can add 90 pixels to the first sample, or 80 + 70 to
     // two smaller clusters. The later 70-pixel extension ties the third.
-    fill(0, 13)
-    for (const x of [15, 20, 25]) fill(x, 3)
+    fill(0, 28)
+    for (const x of [30, 35, 40]) fill(x, 3)
     for (const [index, w] of [8, 7, 7, 5, 5, 4, 3].entries()) {
-      const x = 64 * (index + 1)
-      fill(x, 1)
-      fill(x + 3, w)
+      const x = 96 * (index + 1)
+      fill(x, 9)
+      fill(x + 11, w)
     }
     for (const threshold of [0, 1]) {
       const { regions } = await withVisualComparison(undefined, compare =>
         compare({ originalImage, renderedImage, threshold, includeRegions: true }))
       const list = threshold ? regions!.exactChanges!.unmarkedRegions : regions!.diffRegions
-      expect(list.map(r => r.changedPixels)).toEqual([220, 90, 80, 80, 60, 60, 50, 40])
-      expect(list.map(r => r.sample!.x)).toEqual([0, 64, 128, 192, 256, 320, 384, 448])
-      expect(list[0]!.sample).toMatchObject({ width: 13, height: 10 })
-      expect(list.flatMap(r => r.rectangles ?? [])).toEqual([[64, 1], [67, 8], [128, 1], [131, 7]].map(([x, width]) => ({
+      expect(list.map(r => r.changedPixels)).toEqual([370, 170, 160, 160, 140, 140, 130, 120])
+      expect(list.map(r => r.sample!.x)).toEqual([0, 96, 192, 288, 384, 480, 576, 672])
+      expect(list[0]!.sample).toMatchObject({ width: 28, height: 10 })
+      expect(list.flatMap(r => r.rectangles ?? [])).toEqual([[96, 9], [107, 8], [192, 9], [203, 7]].map(([x, width]) => ({
         x, y: 3, width, height: 10, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#162559FF",
       })))
     }

@@ -937,9 +937,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   （RGBA）通道。双方均完全透明时忽略隐藏色。`alphaChangedPixels` 单独计透明度变化。
   未标红的实际变化计入 `unmarkedPixels`，与 `mismatchedPixels` 之和即实际变化总数。
   `unmarkedRegions` 及 `remainingUnmarkedRegions` 沿用相同的聚类、排序和列举上限。
-  两类已列出的簇均以 `sample` 给出从上至下、从左至右首个命中点的零基坐标和两图
-  `#RRGGBBAA` 颜色。`width` 和 `height` 给出从该点向右下延伸、每个位置均属于本簇且
-  两端颜色分别一致的最大面积矩形，面积相同时取较宽者。单点为 1 × 1。采样面积等于
+  两类已列出的簇均以 `sample` 给出簇内每个位置均命中且两图颜色对一致的最大面积矩形。
+  记录左上角零基坐标、`width`、`height` 和两图 `#RRGGBBAA` 颜色。面积相同时优先取
+  左上角行序较早者，起点相同时取较宽者。簇排序仍取首个实际变化点，与取样位置独立。
+  测量只描述栅格，不能仅凭局部颜色推断全部渐变端点或抗锯齿前的填色。单点为 1 × 1。采样面积等于
   `changedPixels` 时已完整描述本簇。外接矩形 `pixels` 可能包含间隙和其他变化簇。
   同尺寸时，每类先列出变化簇，再用该类 12 个名额中的余量提供可选的
   `rectangles`。它只用于采样未覆盖全簇的情况，完整覆盖本簇的变化点（包括已采样部分），矩形之间互不重叠。
