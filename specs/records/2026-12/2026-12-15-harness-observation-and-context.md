@@ -3062,3 +3062,15 @@
 - QaUxPQ 同父三个真实子会话重开后按失败、成功、取消顺序等待。原错误类型、交接分片顺序与空白、取消原因都正确；PartTable.message_id 解码却得到四行，含两段各 128 KiB 的失败和取消文本。把终态归属检查移入原结果判定，先按同一顺序归类；仅对需要成功交接的回复在批量查询后组装正文，不加独立的错误规则。
 
 - runtime/subagent-runtime 筛 a reopened mixed wait、a streamed child ending、a tool-step correction preserves、recovered run summaries stay、a committed child input retains 为 13 项 133 断言。实测只读取成功回复的两段，两份原始失败保留，流式纠正、不同终态与重开一致。tool/delegate-agent-isolation-and-lifecycle 筛 cancelling concurrent batch waits、a delayed handoff preserves、older live and settled children、a batch wait observes 为 4 项 45 断言，覆盖取消、工作树丢弃、并发和历史窗口外的精确交接。共 17 项 178 断言。两文件类型、文档、架构、路由、租约及差异通过。初查正文排序与 MessageStore 一致，本地数据库带零字符的十字符读回也完整。下查等待超时或取消后尚未结算子会话保留的观察者。
+
+## P241　等待超时后解除对仍在执行的子代理的订阅
+
+### Recall
+
+- 接续 P240、委派等待与交接收尾记录。读 03-control 的会话委派、执行轮次和领取、task-control-plane、runtime/subagent-runtime、util/abort、await-with-timeout、wake-hub、工具、工作树取消及会话协议。全仓查 registerManagedRun、waitManagedRuns、cancelManagedRun、cancelManagedRunsForParent、settleManagedRun、activeWaiters、entry.settled、awaitWithAbort 和已交付回调。核对会话本地委派、父级清理和项目释放、外部进程等待、重开和较大历史测试。任务与使命派发有自己的物理生命周期，未接入这个本地句柄表。无委托。
+- 运行子会话保有同一个完成承诺。每次等待的 Promise.all 都注册回调，外层超时、取消只会中止 awaitWithAbort 并减少计数，可能留下所有历史回调直至该执行终止。等待者的通知占用须保留到领取回调完成。远端通过独立的唤醒订阅重读持久状态；零时长轮询、主动取消和实际执行的终态不能相互替代。
+- 在受控流式子会话的实际工具与运行时等待中，连续短超时、一次活跃等待后放行，观测同一次执行最终唤醒的回调和原交接。若成立，用可撤回登记代替独立人数和共享完成承诺，保留本地并行批次、远端及本地混合等待、原取消原因、取消清理期限、结果领取和恢复依据。回验超时后续等、取消、陈旧执行、工作树检查失败、重开及多项目。无新队列、授权、存储、界面或外部模型变化。
+
+- 真实旧历史场景用一个仍在流式执行的子会话，先通过临时观测获取第一轮已超时的本地等待对象，再做 8 轮 5 毫秒等待和 1 轮实际领取。在第一轮对象的 then 上转发执行，放行后记录 9 次回调，含已经退回上层的 8 轮。子会话身份、各轮 running 以及原交接均准确。换为每批次一个完成通知，在原等待与取消两处注册、收尾释放，并保留等待期间通知认领。
+
+- 同测原等待对象的后续触发为 9→0，最终有效等待照常领取。已移除临时观测，保留 8 次短超时的 running 与最终准确结果。tool/delegate-agent-isolation-and-lifecycle 筛 older live and settled children、cancelling concurrent batch waits、a failed worktree inspection、a cold batch validates、a delegate wait that expired、a batch wait observes、a delayed handoff preserves 为 7 项 66 断言。tool/delegate-agent 筛 parallel delegated calls retain、publishes the exact 为 8 项 56 断言，scheduler-reply-boundary 1 项 33 断言。runtime/subagent-runtime 筛 a reopened mixed wait、a tool-step correction preserves、cancellation during 为 5 项 53 断言。共 21 项 208 断言。两文件类型、文档、架构、路由、租约及差异通过。下查外部提交监听连续提前关闭后的恢复。

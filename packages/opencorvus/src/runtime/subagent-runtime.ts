@@ -180,10 +180,9 @@ interface ManagedSubagentEntry {
   handoff?: string
   error?: string
   readonly handle: SubagentRunHandle
-  activeWaiters: number
+  readonly waiters: Set<Pick<PromiseWithResolvers<void>, "resolve" | "reject">>
   consumedByParent: boolean
   onSettled?: (snapshot: ManagedSubagentRunSnapshot, isConsumed: () => boolean) => void | Promise<void>
-  readonly settled: ReturnType<typeof Promise.withResolvers<void>>
 }
 
 const MAX_MANAGED_RUNS_PER_PARENT = 32
@@ -606,7 +605,7 @@ export namespace SubagentRuntime {
 
   function pruneSettledManagedRuns(store: ManagedSubagentStore, parentSessionID: string): void {
     const inUse = (entry: ManagedSubagentEntry | undefined) =>
-      entry && (entry.status === "running" || entry.activeWaiters > 0 || entry.onSettled !== undefined)
+      entry && (entry.status === "running" || entry.waiters.size > 0 || entry.onSettled !== undefined)
     const ids = store.byParentID.get(parentSessionID)
     if (ids && ids.size > MAX_MANAGED_RUNS_PER_PARENT) {
       const idle = [...ids]
@@ -677,17 +676,39 @@ export namespace SubagentRuntime {
     "runtime-managed-subagents",
   )
 
+  // The batch owns its notification through collection. Unlike callbacks on a
+  // shared promise, its registration can be removed when the caller leaves.
+  function observeSettlements(store: ManagedSubagentStore, active: ManagedSubagentEntry[]) {
+    const done = Promise.withResolvers<void>()
+    let remaining = active.length
+    const waiter = {
+      resolve() { if (--remaining === 0) done.resolve() },
+      reject: done.reject,
+    }
+    for (const entry of active) entry.waiters.add(waiter)
+    if (!remaining) done.resolve()
+    return {
+      promise: done.promise,
+      [Symbol.dispose]() {
+        for (const entry of active) {
+          entry.waiters.delete(waiter)
+          publishUnclaimedSettlement(store, entry)
+        }
+      },
+    }
+  }
+
   // Waiters observe the first terminal state, even when physical cleanup is late.
   function settleManagedRun(store: ManagedSubagentStore, entry: ManagedSubagentEntry, status: Exclude<ManagedSubagentRunStatus, "running">) {
     entry.status = status
-    entry.settled.resolve()
+    for (const waiter of entry.waiters) waiter.resolve()
     publishUnclaimedSettlement(store, entry)
   }
 
   // Keep the original receipt reachable until the last waiter and asynchronous
   // worktree inspection agree on whether this occurrence has been collected.
   function publishUnclaimedSettlement(store: ManagedSubagentStore, entry: ManagedSubagentEntry) {
-    if (entry.activeWaiters || entry.status === "running") return
+    if (entry.waiters.size || entry.status === "running") return
     const notify = entry.onSettled
     const release = () => {
       entry.onSettled = undefined
@@ -728,10 +749,9 @@ export namespace SubagentRuntime {
       status: "running",
       get startedAt() { return this.handle.time.created },
       handle,
-      activeWaiters: 0,
+      waiters: new Set(),
       consumedByParent: false,
       onSettled,
-      settled: Promise.withResolvers<void>(),
     }
     void handle.completion.then(
       (outcome) => {
@@ -749,7 +769,10 @@ export namespace SubagentRuntime {
         entry.error = cancellationReason ?? (error instanceof Error ? error.message : String(error))
         settleManagedRun(store, entry, cancellationReason === undefined ? "error" : "aborted")
       },
-    ).catch(entry.settled.reject)
+    ).catch(error => {
+      for (const waiter of entry.waiters) waiter.reject(error)
+      log.error("subagent settlement failed", { sessionID, error })
+    })
     store.bySessionID.set(sessionID, entry)
     const children = store.byParentID.get(parentSessionID) ?? new Set<string>()
     // Refresh parent recency for bounded LRU eviction of idle parent sessions.
@@ -1135,17 +1158,7 @@ export namespace SubagentRuntime {
     })
     const active = resolved.flatMap(item => item.kind === "live" && item.entry.status === "running" ? [item.entry] : [])
     const remote = resolved.flatMap(item => item.kind === "persisted" && item.snapshot.status === "running" ? [item] : [])
-    // A waiter owns its notification until the caller has actually collected
-    // the result. A failed inspection must release the original wake.
-    for (const entry of active) entry.activeWaiters++
-    using waiters = {
-      [Symbol.dispose]() {
-        for (const entry of active) {
-          entry.activeWaiters--
-          publishUnclaimedSettlement(store, entry)
-        }
-      },
-    }
+    using local = observeSettlements(store, active)
     const waitMs = Math.max(0, Math.min(input.waitMs ?? DEFAULT_SUBAGENT_WAIT_MS, MAX_SUBAGENT_WAIT_MS))
     if (waitMs && (active.length || remote.length)) {
       const deadline = abortAfterAny(waitMs, ...(input.signal ? [input.signal] : []))
@@ -1173,7 +1186,7 @@ export namespace SubagentRuntime {
         while (!deadline.signal.aborted && !refresh()) await observer.waitNext()
       }
       try {
-        await awaitWithAbort(Promise.all([followPeer(), ...active.map(entry => entry.settled.promise)]), deadline.signal)
+        await awaitWithAbort(Promise.all([followPeer(), local.promise]), deadline.signal)
       } catch (error) {
         if (!deadline.signal.aborted || error !== deadline.signal.reason) throw error
         input.signal?.throwIfAborted()
@@ -1222,7 +1235,10 @@ export namespace SubagentRuntime {
       const reason = input.reason ?? `Cancelled by parent session ${input.parentSessionID}`
       await entry.handle.cancel({ reason })
       try {
-        await withTimeout(entry.settled.promise, 2_000, "subagent cancellation")
+        if (entry.status === "running") {
+          using local = observeSettlements(store, [entry])
+          await withTimeout(local.promise, 2_000, "subagent cancellation")
+        }
       } catch (error) {
         if (!(error instanceof AwaitTimeoutError)) throw error
         if (entry.status === "running") {

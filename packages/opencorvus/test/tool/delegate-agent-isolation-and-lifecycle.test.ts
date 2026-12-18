@@ -1350,6 +1350,10 @@ test("older live and settled children keep their exact status beyond the recent 
     const latest = (await Session.messages({ sessionID: parentID })).findLast((m) => m.info.role === "user")!
     const notice = latest.parts.find((p) => p.type === "text" && SessionRuntimeContext.readEphemeralHandlesSnapshot(p.metadata))
     if (notice?.type !== "text") throw new Error("Expected the interrupted review receipt")
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const pending = await SubagentRuntime.waitManagedRuns({ parentSessionID: parentID, sessionIDs: [running], waitMs: 5 })
+      expect(pending).toMatchObject({ timedOut: true, snapshots: [{ sessionID: running, status: "running" }] })
+    }
     const waiting = SubagentRuntime.waitManagedRuns({ parentSessionID: parentID, sessionIDs: [running], waitMs: 30_000 })
     await Session.setTitle({ sessionID: running, title: "Final rail review" })
     activeRequest.release()
