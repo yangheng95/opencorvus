@@ -11,6 +11,7 @@ import { MessageStore } from "@/session/message-store"
 import { PartTable } from "@/session/session.sql"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
+import * as PromptParts from "@/session/prompt/parts"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
@@ -197,9 +198,9 @@ describe("SubagentRuntime unified seam", () => {
           await release.promise
           return run()
         }
-        const persist = Session.persistMessageWithCommit
+        const persist = PromptParts.persistMaterializedUserMessage
         using write = phase === "input commit"
-          ? spyOn(Session, "persistMessageWithCommit").mockImplementationOnce((...args) => delay(() => persist(...args)))
+          ? spyOn(PromptParts, "persistMaterializedUserMessage").mockImplementationOnce((...args) => delay(() => persist(...args)))
           : undefined
         const original = await SubagentRuntime.spawn({
           ...turn, directory, parentID: parentSessionID, title: "Review",

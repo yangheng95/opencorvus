@@ -72,43 +72,6 @@ type PromptRuntime = PromptRuntimeHooks & {
   loop: (input: { sessionID: string; reply_to_message_id: string; peer_wait_signal?: AbortSignal }) => Promise<Message.WithParts>
 }
 
-async function continueUserMessage(
-  input: PromptInput,
-  message: Message.WithParts,
-  runtime: PromptRuntime,
-) {
-  const prepared = consumePreparedUserMessage(input, runtime.prepared ?? (await prepareUserMessage(input)))
-  // A message-write claim protects only the atomic user-message commit.  A
-  // persisted input must be able to attach to the existing Session owner while
-  // that owner is streaming an earlier input; retaining this claim across the
-  // physical model turn would turn the runtime-contract guard into a hidden
-  // per-Session admission gate.
-  if (runtime.runtimeClaim) {
-    using _runtimeWrite = consumePreparedUserMessageRuntimeClaim(prepared, runtime.runtimeClaim)
-  }
-  const session = await Session.get(input.sessionID)
-  return await SessionContext.provide(session, async () => {
-    // Per-message `input.tools` switches are persisted on `Message.User.tools`
-    // and composed orthogonally with session-level `session.permission` via
-    // `visibleExecutionToolIDs` / `LLM.resolveTools`; never overwrite durable
-    // session capability rules with a single turn's switches.
-    if (input.noReply === true) {
-      return message
-    }
-
-    runtime.signal?.throwIfAborted()
-    return provideInitializedProjectExecution({
-      directory: session.directory,
-      signal: runtime.signal,
-      fn: () => runtime.loop({
-        sessionID: input.sessionID,
-        reply_to_message_id: message.info.id,
-        peer_wait_signal: runtime.signal,
-      }),
-    })
-  })
-}
-
 export async function continuePersistedUserMessage(
   input: PromptInput,
   receipt: PersistedUserMessageReceipt,
@@ -122,7 +85,25 @@ export async function continuePersistedUserMessage(
   ) {
     throw new Error(`Persisted user message does not match prompt input for session ${input.sessionID}`)
   }
-  return continueUserMessage(input, message, runtime)
+
+  const prepared = consumePreparedUserMessage(input, runtime.prepared ?? (await prepareUserMessage(input)))
+  // Release the write claim before attaching to an already streaming owner.
+  if (runtime.runtimeClaim) {
+    using _runtimeWrite = consumePreparedUserMessageRuntimeClaim(prepared, runtime.runtimeClaim)
+  }
+  if (input.noReply === true) return message
+
+  const session = await Session.get(input.sessionID)
+  runtime.signal?.throwIfAborted()
+  return SessionContext.provide(session, () => provideInitializedProjectExecution({
+    directory: session.directory,
+    signal: runtime.signal,
+    fn: () => runtime.loop({
+      sessionID: input.sessionID,
+      reply_to_message_id: message.info.id,
+      peer_wait_signal: runtime.signal,
+    }),
+  }))
 }
 
 export async function runSessionPrompt(

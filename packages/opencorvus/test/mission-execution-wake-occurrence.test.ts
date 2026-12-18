@@ -1,4 +1,5 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, spyOn, test } from "bun:test"
+import { fn } from "@/util/fn"
 import { Auth } from "@/auth"
 import { Config } from "@/config/config"
 import {
@@ -69,7 +70,16 @@ describe("Mission operator wake occurrence", () => {
         using _beforeBundle = MissionExecutionClosureTestHooks.installBeforeOperatorWakeBundleCommit(async () => {
           overlayBeforeBundle = (await Session.get(mission.id)).metadata?.configOverlay
         })
-        using _loop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
+        let committed = false
+        let activated: string | undefined
+        const get = Session.get
+        using observation = spyOn(Session, "get").mockImplementation(fn(get.schema, async id => {
+          if (committed && !activated && id === mission.id) throw new Error("Session read interrupted before wake")
+          return get.force(id)
+        }))
+        using _loop = SessionWake.TestHooks.installWakeLoopExecutor(async ({ messageID }) => {
+          activated = messageID
+        })
         const model = `${providerID}/accepted-model`
         const receipt = await openMissionExecutionWithWake({
           missionID: mission.missionID,
@@ -94,12 +104,17 @@ describe("Mission operator wake occurrence", () => {
               agent: "mission",
               model: Provider.parseModel(model),
               reason: missionOperatorWakeReason(admission, mission.missionID),
-              commitBundle: admission.commitBundle,
+              commitBundle: (info, parts) => {
+                admission.commitBundle(info, parts)
+                committed = true
+              },
               preflightBundle: admission.preflightBundle,
               ownerPreflight: admission.ownerPreflight,
               ownerLifecycle: admission.ownerLifecycle,
             }),
         })
+        expect(await receipt.completion).toMatchObject({ ok: true })
+        expect(activated).toBe(receipt.messageID)
         const persisted = (await Session.messages({ sessionID: mission.id })).find(
           (entry) => entry.info.id === receipt.messageID,
         )

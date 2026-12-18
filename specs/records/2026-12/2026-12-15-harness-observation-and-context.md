@@ -2555,3 +2555,19 @@
 - 复审类型检查显示使命测试的交接编号要在回调时核实，改为以实际执行编号检查可选交接结果。session-deletion-cleanup 原有 4 个诊断涉及仅用于计数的空数组及不区分 tombstoned 的 cleanupOperationID。已查 SessionDeleteResult、EngineService.deleteSession、task-control-plane 与删除回放测试。去掉多余的子会话对象收集，按真实残留状态访问清理编号，并比较并发成功结果的完整同一份处置。只改这些测试的证据读取，复测对应路径，不变更删除实现。
 
 - 复跑官方隔离运行器 mission-process-recovery 筛 recovery tool step、preserves an exact live 为 2 项 8 断言，修正可选值后单独复跑前者 1 项 6 断言。mission-process-recovery-driver 筛 write-ahead takeover preserves 通过独立进程持有者死亡、重接与同轮第二次接管，1 项 2 断言。session-deletion-cleanup 筛 fences Prompt admission、releases the physical deletion owner 为 5 项 13 断言，另筛 spans fixed recovery query pages、authorizes pending cleanup、one committed disposition to concurrent callers 为 3 项 8 断言。session/message-causal-frontier 中 interrupted participant sequence 为 1 项 2 断言，session/inbox-activity 中 retries the original input、committed inbox message reaches 为 4 项 20 断言，orchestrator-initial-task-render 中 fresh typed Task ingress 为 2 项 20 断言，compaction-user-chronology 中 before reply、first batch、stop after transfer、compacted queue 为 9 项 53 断言，conversation/capability-and-live-skills 筛 mentions follow the accepted batch 为 2 项 15 断言。不重复计共 29 项 141 断言。九文件类型、文档、架构、路由、租约和差异通过。生产净减 8 行。
+
+## 第 203 轮　单条输入取得回执后的会话读取
+
+### Recall
+
+- 承接总 Recall、28f21e0fa 与 064b42bf5。全仓检索 continueUserMessage、continuePersistedPrompt、consumePreparedUserMessage、consumePersistedUserMessageReceipt、SessionPrompt.prompt 及 force、SessionWake.wakeWithReceipt、SessionContext.provide、noReply、会话执行持有权与激活。读 02-data、03-control、12 月 15 日目标记录取消准入、使命开启和终态重开、直接输入、工作者交接和测试控制点。两文件起始干净，无委托。
+- 普通 Harness 直接提交、连续目标、全局会话、使命、面板消息、编排器控制都可先仅写入，再由各自的持有者启动执行。第 198 轮后所有活动写入在提交前完成，但 prompt/run 取得真实正文回执并校验输入、释放消息写入权后，仍在 noReply 返回前重查 Session 并进入空执行上下文。此处异常可能发生在确定接纳后却阻断激活。真实模型回合、子代理和工作者仍需当前配置和目录，不能拿旧快照运行。
+- 在实际使命配置和持久消息提交后、执行器交接前限定一次会话重读异常，验证原消息与新配置同时可见、激活身份与结果。若复现，在回执与持有权检查完成后直接返回仅写入输入，合并只有一个消费者的继续函数。执行分支保留最新会话、项目上下文、停止检查、同一回复父级和已提交重播。复核普通直接输入、重放、工作者交接、停止、队列与目标回归。无权限、持久化、界面、凭据和发布改变。
+
+- wQpW4m 实际 openMissionExecutionWithWake 走到 continueUserMessage 第 89 行，写回调已完成，测试执行器尚未接管，Session.get 故障直接终止原唤醒。原回执已有确定消息，不需借会话上下文返回。合并继续流程，先完成输入与运行合同校验、归还写持有权，只有启动模型时才读当前会话。
+
+- jfrnQE 精筛早停、撤回、事务中断、等待取消和仅保存，4 项通过，事务中断意外成功。全仓追溯第 198 轮直接消息共用事务写入后，旧测试仍截获另一路 Session.persistMessageWithCommit，取消根本没有触发。另两处为全局聊天并发和子代理被替换，等待不再调用的异步旧入口可能失去交错或挂起。读 global-chat-start、subagent-runtime、harness-round2 和当前事务调用，另一个使命接受已用实际事务。修正同步取消到 persistMessageWithCommitInTransaction；异步交接对齐物化完成、持久化调用前的 persistMaterializedUserMessage。三文件起始干净，保留原传入参数和真实写入，复跑三处。
+
+- 回到正式路径，直接输入 5 项、子代理交接 2 项、并发全局聊天 1 项通过。扩大类型检查发现旧 round2 测试的 3 处提交明细中 messageID 是 unknown，另有 1 处扩展种类使用旧名称。对照公共提交明细、Identifier.schema("message")、ExtensionKind 及同目录扩展注册，按现有契约在比较持久父级前解析回执，使用 js-plugin 注册系统变换并复测对应行为。
+
+- 官方隔离运行器 mission-execution-wake-occurrence 筛 commits an explicit model overlay、persists one opened boundary 为 2 项 14 断言，真实配置与持久消息接纳，测试执行器取得同编号。harness-round2-kv-cache-budget-and-lifecycle 筛撤回、停止、事务取消、等待取消、仅保存为 5 项 33 断言，更新类型后重跑 R2-4、事务取消、仅保存、两种附加等待为 5 项 39 断言。agent-runner-fresh-session-authority 3 项 59 断言，continuous-goal 筛并发交付、冲突、沿用会话、预算终态 5 项 30 断言，session/inbox-activity 筛早停和接纳 2 项 13 断言，runtime/subagent-runtime 筛 preserves the successor 为 2 项 10 断言，server/global-chat-start 筛 accepts one visible streamed Chat turn 为 1 项 7 断言。共 25 次通过 205 断言，含两项复跑。七文件类型、文档、架构、路由、租约及差异通过。生产净减 19 行。子代理测试同时出现并行的运行快照观察变化，仅纳入本轮导入与交接注入两处。

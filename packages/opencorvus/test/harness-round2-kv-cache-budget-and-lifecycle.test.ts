@@ -234,7 +234,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
         const sentinelTag = "[PLUGIN_TRANSFORMED_PREFIX_SENTINEL_R2]"
         await host.register({
           id: "test:prefix-transformer",
-          kind: "plugin",
+          kind: "js-plugin",
           register(ctx) {
             ctx.registerHook("experimental.chat.system.transform", (_event, _in, output) => {
               const out = output as { system: string[] }
@@ -613,8 +613,8 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
         const session = await Session.create({ kind: "assistant", title: "Submit review" })
         const controller = new AbortController()
         const reason = new Error("Withdraw while preparing")
-        const persist = Session.persistMessageWithCommit
-        using write = spyOn(Session, "persistMessageWithCommit").mockImplementationOnce((...args) => {
+        const persist = Session.persistMessageWithCommitInTransaction
+        using write = spyOn(Session, "persistMessageWithCommitInTransaction").mockImplementationOnce((...args) => {
           controller.abort(reason)
           return persist(...args)
         })
@@ -630,7 +630,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
           type: "user_turn", model, messageID, text: "Review the final draft.", wait: true,
         })
         const history = await Session.messages({ sessionID: session.id })
-        expect(history.map(message => message.info.id)).toEqual([messageID, receipt.detail?.messageID])
+        expect(history.map(message => message.info.id)).toEqual([messageID, Identifier.schema("message").parse(receipt.detail?.messageID)])
         expect(history.at(-1)?.info).toMatchObject({ parentID: messageID, finish: "stop" })
       } })
     } finally {
@@ -714,7 +714,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
         expect(replay.detail).toMatchObject({ itemID: parked.detail?.itemID, deduplicated: true, revision: 1 })
         const saved = await port.submit({ type: "user_turn", model, text: "Record the note.", noReply: true })
         const history = await Session.messages({ sessionID: id })
-        expect(history.map(m => [m.info.role, m.info.id])).toEqual([["user", saved.detail?.messageID]])
+        expect(history.map(m => [m.info.role, m.info.id])).toEqual([["user", Identifier.schema("message").parse(saved.detail?.messageID)]])
       } })
     } finally {
       await provider.server.stop(true)
@@ -767,7 +767,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
                 await gate.waitForIdle(["session_wake_loop"], 30_000)
                 const replies = (await Session.messages({ sessionID: session.id }))
                   .flatMap(({ info }) => info.role === "assistant" ? [[info.parentID, info.finish]] : [])
-                expect(replies).toEqual([[receipt.detail?.messageID, "stop"], [secondID, "stop"]])
+                expect(replies).toEqual([[Identifier.schema("message").parse(receipt.detail?.messageID), "stop"], [secondID, "stop"]])
               } finally {
                 clearInterval(release)
               }

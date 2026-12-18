@@ -6,6 +6,7 @@ import { Instance } from "@/project/instance"
 import { Provider, type Provider as ProviderType } from "@/provider/provider"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
+import * as PromptParts from "@/session/prompt/parts"
 import { SessionEventLog } from "@/session/event-log"
 import { Identifier } from "@/id/id"
 import { SessionPrompt } from "@/session/prompt"
@@ -123,13 +124,13 @@ describe("global Chat start API", () => {
       releaseAssistant = resolve
     })
     const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
-    const persist = Session.persistMessageWithCommit
+    const persist = PromptParts.persistMaterializedUserMessage
     const bothWakeRequests = Promise.withResolvers<void>()
     const firstAssistantStarted = Promise.withResolvers<void>()
     let wakeRequests = 0
-    using beforeCommit = spyOn(Session, "persistMessageWithCommit").mockImplementation(async (...args) => {
+    using beforeCommit = spyOn(PromptParts, "persistMaterializedUserMessage").mockImplementation(async (...args) => {
       const { info } = args[0]
-      if (info.role !== "user" || info.extra?.wake_reason?.source !== "api.chat") return persist(...args)
+      if (info.extra?.wake_reason?.source !== "api.chat") return persist(...args)
       const firstWake = ++wakeRequests === 1
       if (!firstWake) bothWakeRequests.resolve()
       await bothWakeRequests.promise
