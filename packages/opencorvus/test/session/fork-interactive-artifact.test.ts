@@ -4,6 +4,7 @@ import { Identifier } from "../../src/id/id"
 import { File } from "../../src/file"
 import { fileSource } from "../../src/tool/source"
 import { findInteractiveArtifact, publishInteractiveArtifact, updateMcpAppToolLifecycle } from "../../src/interactive-artifact/persist"
+import type { InteractiveArtifactPayload } from "../../src/interactive-artifact/schema"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { SessionEventLog } from "../../src/session/event-log"
@@ -25,7 +26,7 @@ const table = {
   schemaVersion: "1", renderer: "table@1", title: "Original value types",
   columns: [{ id: "passed", label: "Passed", dataType: "boolean" }],
   rows: [{ passed: "false" }, { passed: false }, { passed: null }],
-}
+} satisfies InteractiveArtifactPayload
 
 async function delivery(
   payload: unknown,
@@ -44,6 +45,7 @@ async function delivery(
     cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     path: { cwd: Instance.directory, root: Instance.worktree }, time: { created: 2 },
   })
+  if (assistant.role !== "assistant") throw new Error("Expected an artifact delivery assistant")
   const artifact = await publishInteractiveArtifact({ sessionID: session.id, messageID: assistant.id, payload })
   const tool: Message.ToolPart = {
     id: Identifier.ascending("part"), sessionID: session.id, messageID: assistant.id,
@@ -191,7 +193,7 @@ test("rollout retains one owned snapshot for both display rows across upgrade, r
     const lines = jsonl.split("\n")
     const first = JSON.parse(lines[0]!)
     const bundle = first.payload._rollout_hydration
-    expect(bundle.version).toBe(3)
+    expect(bundle.version).toBe(4)
     expect(bundle.resources.artifacts).toHaveLength(1)
     first.payload._rollout_hydration = { version: 1, messages: bundle.messages }
     const legacy = [JSON.stringify(first), ...lines.slice(1)].join("\n")

@@ -8,6 +8,7 @@ import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
+import { SessionEventLog } from "@/session/event-log"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
@@ -15,7 +16,7 @@ import { SessionRuntimeContext } from "@/session/runtime-context"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
-import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
@@ -149,6 +150,65 @@ function handleNotices(messages: Message.WithParts[]) {
     return snapshot ? [{ text: part.text, snapshot: JSON.parse(snapshot) }] : []
   }))
 }
+
+test("a portable image read restores both the returned crop and its original across projects", async () => {
+  await using source = await memoryProject("crop-source")
+  await using target = await memoryProject("crop-target")
+  const icon = await fs.readFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"))
+  const model = { providerID: "portable-crop", modelID: "session-prompt-owner-model" }
+  const provider = startControlledStreamingProvider({
+    autoRelease: true,
+    promptToolCalls: [{
+      id: "crop", name: "read", arguments: {
+        filePath: "draft.png", imageRegion: { x1: 250, y1: 0, x2: 750, y2: 500 },
+      },
+    }],
+  })
+  try {
+    await configurePermissionProject(source.path, model, provider.apiURL)
+    const archive = await Instance.provide({ directory: source.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      await fs.writeFile(path.join(source.path, "draft.png"), icon)
+      const session = await Session.create({ kind: "assistant", title: "Portable crop" })
+      await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text: "Inspect the crop", agent: "coding", model, wait: true })
+      return SessionEventLog.exportJsonl(session.id)
+    } })
+    await Instance.provide({ directory: target.path, fn: async () => {
+      const projectID = Instance.project.id
+      const targetSession = await Session.create({ kind: "assistant", title: "Restore crop" })
+      const lines = archive.split("\n")
+      const first = JSON.parse(lines[0]!)
+      const bundle = first.payload._rollout_hydration
+      expect(bundle.resources.files).toHaveLength(2)
+      bundle.resources.files = bundle.resources.files.filter((file: { filename: string }) => file.filename !== "draft.png")
+      const reduced = () => [JSON.stringify(first), ...lines.slice(1)].join("\n")
+      await expect(SessionEventLog.importJsonl(targetSession.id, reduced())).rejects.toMatchObject({
+        name: "SessionRolloutImportError", data: { code: "invalid_bundle" },
+      })
+      await SessionEventLog.importJsonl(targetSession.id, archive)
+      const history = await Session.messages({ sessionID: targetSession.id })
+      const tool = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "crop")!
+      const refs = ConversationHistory.readContext({ projectId: projectID, messageID: tool.messageID, before: 0, after: 0 })!
+        .messages[0]!.attachmentRefs!
+      expect(refs).toMatchObject([
+        { role: "region", fileIndex: 0, imageRegion: { left: 32, top: 0, width: 64, height: 64 } },
+        { role: "original", fileIndex: 0, filename: "draft.png" },
+      ])
+      const original = ConversationHistory.resolveAttachmentLocator(refs[1]!.locator!, projectID)
+      expect((await AttachmentStore.readVerifiedReference({ projectID, url: original.url })).bytes).toEqual(icon)
+      const exported = await SessionEventLog.exportJsonl(targetSession.id)
+      expect(JSON.parse(exported.split("\n")[0]!).payload._rollout_hydration.resources.files).toHaveLength(2)
+      bundle.version = 3
+      const older = await Session.create({ kind: "assistant", title: "Restore earlier crop" })
+      await SessionEventLog.importJsonl(older.id, reduced())
+      const oldRead = (await Session.messages({ sessionID: older.id })).flatMap(m => m.parts)
+        .find(p => p.type === "tool" && p.callID === "crop")
+      expect(oldRead).toMatchObject({ state: { status: "completed", attachments: [{ url: refs[0]!.url }] } })
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 180_000)
 
 test("a twice-copied checkpoint projects crop and source locators onto its local read", async () => {
   await using project = await memoryDirectory()
