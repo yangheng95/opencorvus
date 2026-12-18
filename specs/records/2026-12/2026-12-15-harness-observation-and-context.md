@@ -2706,3 +2706,15 @@
 - 3bAJ7C 的 spawn 和 fork 均在调用后立即中止，Session.children 分别多出 ses_-zULsLGdAzzfQrZIBO5f、ses_-zULsLEHezzZLDxDG48s。0rRcQp 的控制流中止后，关闭并重开数据库仍读出 ses_-zULsL69azzCMoNS4VW8 和有效重试两个会话。三条最终都调用 persistPreparedNextInTransaction，分别经过异步解析、父链与快照准备。检查所有调用、公开创建和分叉路由、命令行、HarnessDriver、panel 的 create_session / fork_session、重绕与子代理调用。已有信号的入口把原信号传到同一事务校验，控制流在解析前和获得会话前也检查。没有调用方信号的命令行、重绕、任务写入接口不新造取消源。子代理恢复权限是同步写入，另查实际边界。分叉在开始复制前复核，已创建的工作树沿用既有失败清理；该清理会吞掉删除错误，继续单独审阅。公开 Session.create 的校验结构不引入运行期对象，分叉路由只读取已有公开字段。
 
 - 修后正式运行器 runtime/subagent-runtime 筛 withdrawal during、spawn, resume, and fork 共 4 项 37 断言，含直接 Harness 分叉撤回、子代理新建与分叉撤回及已有真实子代理流式接纳。channel-ingress-recovery 筛 a withdrawn Control opening、a second Control stream、a streamed Control query 共 4 项 19 断言，重开数据库只有重试创建的一份会话、一对消息和一次模型请求。mission-public-session-authority 3 项 44 断言，session/fork-atomic-transcript 4 项 19 断言，session/sota-session-fork 筛 a full fork retains、throughMessageID, messageID、worktree provisions 4 项 20 断言，harness-intuitiveness-subtraction 筛 a fork requested from a sibling、file reads follow the exact message boundary 2 项 12 断言。合计 21 项 151 断言。七文件类型、文档、架构、路由、租约及范围差异通过。没有对已提交的会话做事后删除。下一轮查工作树准备失败时丢失清理错误。
+
+## 第 213 轮　分叉和委派准备失败时的清理诊断
+
+### Recall
+
+- 承接总 Recall、17b5fd2b5、03-control 第 696 至 699 行和第 190 轮。读 c691343f7、7afe6be9a、c885144e1、工作树创建回滚、占用证明、分叉事务、委派生命周期、删除监听与项目删除。全仓检索 Worktree.create、remove、removeManagedProjectWorktreeDirectory、WorktreeOwnershipCriticalSection、createSubagentWorktree、removeSubagentWorktree、cleanupDeletedSessionWorktree、throwAfterBrowserPreviewPublicationCleanup、AggregateError、rollback 以及各自调用与测试。无委托。
+- 当前普通分叉和委派启动在创建工作树后出错时尝试清理，捕获后丢弃清理错误，只给调用者原始错误。子代理工作树自身初始化失败又可能由清理异常替换原始错误。管理员已知目录与磁盘存续、项目归属、可重试性需实测。已提交会话的删除由另一套删除账本和后台监听负责，不把它混入未提交准备的回滚；任务与使命通过其子会话调用面走同一准备，核对正常、中止、重试和独立项目。禁止放松物理所有权和清理范围。
+- 在隔离临时 Git 项目内用真实 Worktree.create 完成后引入同一目录的真实占用，撤回分叉，核验原会话、项目沙箱记录、目录与收到的错误；释放占用并以原移除接口验证重试。若复现，三处失败共用一次错误转交，成功清理时原样抛出原因，清理也失败则保留两项原因与具体资源路径；不引入循环重试、替代删除、数据结构、界面或发布。测试只影响自身创建的临时资源。
+
+- 4kGpMm 的托管分叉已真实创建目录。用现有占用凭据持有该路径，数据库中的 Project.sandboxes 保留目录，stat 返回真实目录，但调用者只收到原 Withdraw during worktree preparation。释放占用后正常移除成功。对照组原错误按引用返回且重试分叉编号 1。采取一个无全局状态的工作树回滚函数，清理动作与所有权判断仍归原调用点。未提交的分叉、委派启动和子代理基线准备共用错误合同，区别于后台会话删除。
+
+- 修后正式运行器 session/fork-atomic-transcript 全部 6 项 29 断言。空闲目录保留原始错误引用；持有者占用时得到 AggregateError 和原始 cause，errors 内依次是撤回与 WorktreeRemoveFailedError，路径对应项目仍保有的实际工作树。释放占用后经原 Worktree.remove 返回 true，重新分叉取得首个默认编号。首次类型检查提示测试拦截缺少 fn 的 schema 和 force，改回同样校验后重跑原文件通过。tool/delegate-agent-isolation-and-lifecycle 筛 P0-1: fork_context、a fork interrupted before its first delegated input、competing resumes commit 4 项 35 断言，runtime/subagent-runtime 筛 withdrawal during 3 项 6 断言。合计 13 项 70 断言，五文件类型、文档、架构、路由、租约及范围差异通过。仅托管分叉注入了真实双重失败，委派启动复用相同的转交函数且执行正常集成路径。e94367f1d 已确认在上游 c821e167f 内。下轮复核分叉标题计算。

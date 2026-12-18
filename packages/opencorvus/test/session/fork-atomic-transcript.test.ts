@@ -1,4 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { stat } from "node:fs/promises"
+import { Project } from "../../src/project/project"
+import { fn } from "../../src/util/fn"
+import { Worktree } from "../../src/worktree"
+import { WorktreeOwnershipCriticalSection } from "../../src/worktree/ownership-critical-section"
 import { sql } from "drizzle-orm"
 import { BusPublicationOutboxTable } from "../../src/bus/bus.sql"
 import { CapabilityRules } from "../../src/capability/rules"
@@ -74,6 +79,47 @@ function assistantReply(
 }
 
 describe("Session fork commits the target and its transcript in one transaction", () => {
+  test.each(["held", "available"])("a withdrawn fork reports the outcome of cleanup when the worktree is %s", async state => {
+    await using project = await memoryProject("fork-rollback-" + state)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const parent = await Session.create({ kind: "assistant", title: "Source" })
+      const reason = new Error("Withdraw during worktree preparation")
+      const caller = new AbortController()
+      const create = Worktree.create
+      let created!: Awaited<ReturnType<typeof create>>
+      let holder: Disposable | undefined
+      const creation = spyOn(Worktree, "create").mockImplementation(fn(create.schema, async options => {
+        created = await create.force(options)
+        if (state === "held") holder = WorktreeOwnershipCriticalSection.acquire(created.directory)
+        caller.abort(reason)
+        return created
+      }))
+      try {
+        const failure = await Session.fork({
+          sessionID: parent.id, isolation: "worktree", signal: caller.signal,
+        }).catch(error => error)
+        if (state === "available") {
+          expect(failure).toBe(reason)
+        } else {
+          expect((await stat(created.directory)).isDirectory()).toBe(true)
+          expect(Project.get(parent.projectID)?.sandboxes).toContain(created.directory)
+          expect(failure).toBeInstanceOf(AggregateError)
+          expect(failure.cause).toBe(reason)
+          expect(failure.errors).toMatchObject([reason, { name: "WorktreeRemoveFailedError" }])
+          expect(failure.message).toContain(created.directory)
+        }
+      } finally {
+        creation.mockRestore()
+        holder?.[Symbol.dispose]()
+        if (created && Project.get(parent.projectID)?.sandboxes.includes(created.directory)) {
+          expect(await Worktree.remove({ directory: created.directory })).toBe(true)
+        }
+      }
+      const retry = await Session.fork({ sessionID: parent.id })
+      expect(retry).toMatchObject({ title: "Source (fork #1)", directory: parent.directory })
+    } })
+  }, 60_000)
+
   test("fork and side chat publish the permissions in effect when the copy commits", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

@@ -110,6 +110,7 @@ import { ToolContextPruning } from "./tool-context-pruning"
 import { toolResultControl, toolResultDisposition, type ToolResultDisposition } from "./tool-result-control"
 import { SessionPromptOwner } from "./prompt/owner"
 import { settleAbandonedProviderActivity } from "./provider-activity-facts"
+import { rollbackCreatedWorktree } from "@/worktree/rollback"
 import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
 import { sessionDeletedInTransaction, sessionNotDeletedSql } from "./retention-read"
 import { sessionAncestorIDsSql, sessionChildrenPageSql, TREE_QUERY_PAGE_SIZE } from "./tree-sql"
@@ -1052,14 +1053,12 @@ export namespace Session {
         }
         return forkedSession
       } catch (error) {
-        if (createdWorktree) {
+        if (!createdWorktree) throw error
+        const { directory } = createdWorktree
+        return rollbackCreatedWorktree(directory, error, async () => {
           const { Worktree } = await import("@/worktree")
-          await Instance.provide({
-            directory: original.directory,
-            fn: () => Worktree.remove({ directory: createdWorktree!.directory }),
-          }).catch(() => undefined)
-        }
-        throw error
+          await Instance.provide({ directory: original.directory, fn: () => Worktree.remove({ directory }) })
+        })
       }
     },
   )

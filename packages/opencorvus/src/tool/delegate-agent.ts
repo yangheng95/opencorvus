@@ -22,6 +22,7 @@ import { BackgroundWakeup } from "@/session/background-wakeup"
 import { SessionEventLog } from "@/session/event-log"
 import { SessionPromptState } from "@/session/prompt/state"
 import { waitManagedSubagents } from "@/session/subagent-wait"
+import { rollbackCreatedWorktree } from "@/worktree/rollback"
 import {
   applyManagedSubagent,
   assertOwnedChildSession,
@@ -608,10 +609,9 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         })
       }
     } catch (spawnError) {
-      if (createdWorktree) {
-        await removeSubagentWorktree(createdWorktree.baseWorktree, createdWorktree.worktreeDir).catch(() => undefined)
-      }
-      throw spawnError
+      if (!createdWorktree) throw spawnError
+      const { baseWorktree, worktreeDir } = createdWorktree
+      return rollbackCreatedWorktree(worktreeDir, spawnError, () => removeSubagentWorktree(baseWorktree, worktreeDir))
     }
 
     return settleManagedSubagentRun({

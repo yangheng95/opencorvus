@@ -27,6 +27,7 @@ import { gitPathBatches, hostGit } from "@/util/git"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Log } from "@/util/log"
 import { joinAll, mapBounded } from "@/util/queue"
+import { rollbackCreatedWorktree } from "@/worktree/rollback"
 import { decodeUtf8Prefix, sliceUtf16 } from "@/util/utf8"
 
 const log = Log.create({ service: "session.subagent-worktree" })
@@ -452,8 +453,7 @@ export async function createSubagentWorktree(baseWorktree: string): Promise<{
     ensureWorktreeDeletionCleanupListener()
     return { worktreeDir, baseWorktree: resolvedBase, baseHead, baselineDigests, parentBaselineDigests }
   } catch (error) {
-    await removeSubagentWorktree(resolvedBase, worktreeDir)
-    throw error
+    return rollbackCreatedWorktree(worktreeDir, error, () => removeSubagentWorktree(resolvedBase, worktreeDir))
   }
 }
 
