@@ -2902,9 +2902,68 @@
 }
 
 .browser-preview-web-live {
+  --browser-viewport-width: 100%;
+
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
+  flex-direction: column;
+}
+
+.browser-preview-viewport-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: var(--surface-satin);
+}
+
+.browser-preview-viewport-bar__badge {
+  flex: 0 0 auto;
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+  border-radius: var(--oc-radius-pill);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.browser-preview-web-frame-canvas {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+  overflow: auto;
+  background: var(--surface-inset);
+}
+
+.browser-preview-web-frame-canvas[data-constrained="true"] {
+  padding: var(--ui-gap-sm);
+}
+
+.browser-preview-web-frame-shell {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+}
+
+.browser-preview-web-frame-shell[data-constrained="true"] {
+  box-sizing: content-box;
+  flex: 0 0 auto;
+  width: min(calc(100% - 2 * var(--oc-border-width)), var(--browser-viewport-width));
+  border-radius: var(--oc-radius-medium);
+  border: var(--oc-border-width) solid var(--border);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  background: var(--surface);
 }
 
 .browser-preview-web-iframe {
@@ -3100,6 +3159,19 @@
   .terminal-panel__cwd {
     display: none;
   }
+
+  .terminal-panel__toolbar {
+    padding: var(--ui-gap-xs) var(--ui-gap-sm);
+    gap: var(--ui-gap-xs);
+  }
+
+  .terminal-panel__profile-select {
+    min-width: calc(76px * var(--ui-scale, 1));
+  }
+
+  .terminal-panel__actions {
+    gap: 0;
+  }
 }
 
 .terminal-panel__cwd {
@@ -3139,6 +3211,14 @@
 .terminal-panel__search-bar > :first-child {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.terminal-panel__search-flag {
+  flex: 0 0 auto;
+  min-width: calc(28px * var(--ui-scale));
+  padding-inline: var(--ui-gap-xs);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
 }
 
 .terminal-panel__search-status {
@@ -3609,6 +3689,11 @@
   background: var(--surface-hover);
   border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
   color: var(--text-strong);
+}
+
+.browser-preview-quick-url-chip[data-recent="true"] {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  color: var(--text);
 }
 
 .browser-preview-quick-urls {

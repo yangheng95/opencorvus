@@ -63,7 +63,12 @@ import { extToLang } from "../utils/markdown"
 import { StaticTextPart, type MarkdownNavigation, type MarkdownRenderedHandler } from "./TextPart"
 import { MarkdownOutline } from "./MarkdownOutline"
 import type { CodeEditorNavigation, CodeEditorSelectionInfo } from "./ui/CodeEditor"
-import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import {
+  formatFileContextForChat,
+  formatFileLineReference,
+  sendContextToChat,
+} from "../services/right-dock-chat-bridge"
+import { copyText } from "../services/clipboard"
 import { extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
 import { SearchField } from "./ui/SearchField"
 import { Icon } from "./ui/Icon"
@@ -237,6 +242,7 @@ type FileComparison = {
 
 export type FileEditorTextShortcuts = {
   find: () => void
+  replace: () => void
   goToLine: (event: KeyboardEvent) => boolean
 }
 
@@ -724,13 +730,13 @@ export function FileEditorPane(props: {
     if (!file || !navigation || !textContent() || isBusy() || fileEditorReserved()) return
     return { file, navigation }
   }
-  const runTextNavigation = (action: "find" | "goToLine") => {
+  const runTextNavigation = (action: "find" | "replace" | "goToLine") => {
     const current = textNavigationTarget()
     if (!current) return
     const { file, navigation } = current
     const generation = loadGeneration
     const authority = captureApiAuthority()
-    switchTextView("source")
+    if (textView() === "preview") switchTextView("source")
     // Solid reveals the retained editor before its native panel claims focus.
     queueMicrotask(() => {
       if (
@@ -740,9 +746,10 @@ export function FileEditorPane(props: {
     })
   }
   const findInFile = () => runTextNavigation("find")
+  const replaceInFile = () => runTextNavigation("replace")
   const handleGoToLineShortcut = (event: KeyboardEvent) =>
     !event.getModifierState("AltGraph") && (textNavigationTarget()?.navigation.handleGoToLineShortcut(event) ?? false)
-  const textShortcuts = { find: findInFile, goToLine: handleGoToLineShortcut }
+  const textShortcuts = { find: findInFile, replace: replaceInFile, goToLine: handleGoToLineShortcut }
   createEffect(() => props.onTextShortcutsChange(textNavigationTarget() ? textShortcuts : undefined))
   onCleanup(() => props.onTextShortcutsChange(undefined))
   const currentErrorMessage = () => {
@@ -1355,6 +1362,66 @@ export function FileEditorPane(props: {
   }
 
   const hasTextSelection = createMemo(() => textContent() && (selectionInfo()?.selectedChars ?? 0) > 0)
+  const [refCopied, setRefCopied] = createSignal(false)
+  let refCopiedTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => {
+    if (refCopiedTimer !== undefined) clearTimeout(refCopiedTimer)
+  })
+  const currentLineRefBadge = createMemo(() => {
+    const info = selectionInfo()
+    if (!info) return "L1"
+    if (info.selectedChars > 0 && info.endLine > info.startLine) return `L${info.startLine}-L${info.endLine}`
+    return `L${info.line}`
+  })
+  const currentLineReference = createMemo(() => {
+    const filePath = fileLocation() || path()
+    if (!filePath) return ""
+    const info = selectionInfo()
+    return formatFileLineReference({
+      path: filePath,
+      line: info?.line,
+      startLine: info && info.selectedChars > 0 ? info.startLine : undefined,
+      endLine: info && info.selectedChars > 0 ? info.endLine : undefined,
+    })
+  })
+  async function copyLineReference(): Promise<void> {
+    const refText = currentLineReference()
+    if (!refText) return
+    try {
+      await copyText(refText)
+      setRefCopied(true)
+      if (refCopiedTimer !== undefined) clearTimeout(refCopiedTimer)
+      refCopiedTimer = setTimeout(() => {
+        setRefCopied(false)
+        refCopiedTimer = undefined
+      }, 1800)
+    } catch {
+      /* clipboard rejected */
+    }
+  }
+  async function revertDraft(opener: HTMLButtonElement): Promise<void> {
+    const base = savedBaseline()
+    const file = target()
+    if (!base || !file || !dirty() || isBusy() || fileEditorReserved()) return
+    const generation = loadGeneration
+    const authority = captureApiAuthority()
+    const owns = () => generation === loadGeneration && ownsFileTarget(file) && isApiAuthorityCurrent(authority)
+    await showAppDialog({
+      title: t("file_editor.revert_title"),
+      message: t("file_editor.revert_message", { path: fileIdentityLabel() }),
+      cancel: true,
+      okLabel: t("file_editor.revert"),
+      openingGuard: owns,
+      returnFocusTarget: () => (owns() ? opener : null),
+      onConfirm: async () => {
+        if (!owns()) return
+        const currentBase = savedBaseline()
+        if (!currentBase) return
+        updateDraft(currentBase.content)
+        setError(null)
+      },
+    })
+  }
 
   const breadcrumbSegments = createMemo(() => {
     const loc = fileLocation()
@@ -1433,6 +1500,10 @@ export function FileEditorPane(props: {
           event.preventDefault()
           event.stopPropagation()
           findInFile()
+        } else if (key === "h" && textContent()) {
+          event.preventDefault()
+          event.stopPropagation()
+          replaceInFile()
         }
       }}
     >
@@ -1466,27 +1537,64 @@ export function FileEditorPane(props: {
                 <Icon name={pathClipboard.copied() ? "check" : "copy"} size="compact" />
               </Button>
             </Show>
+            <Show when={textContent() && currentLineReference()}>
+              <button
+                type="button"
+                class="file-editor-copy-ref"
+                data-ui="file-editor-copy-ref"
+                data-copied={refCopied() ? "true" : undefined}
+                title={t(refCopied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
+                  ref: currentLineReference(),
+                })}
+                aria-label={t(refCopied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
+                  ref: currentLineReference(),
+                })}
+                onClick={() => void copyLineReference()}
+              >
+                <Icon name={refCopied() ? "check" : "copy"} size="compact" />
+                <span>{currentLineRefBadge()}</span>
+              </button>
+            </Show>
           </div>
           <div class="file-editor-actions">
             <Show
               when={!loading() && content() && !writable() || target()?.sourceAbsolutePath}
               fallback={
-                <Button
-                  type="button"
-                  variant={dirty() ? "solid" : "outline"}
-                  size="sm"
-                  tone={dirty() ? "accent" : "neutral"}
-                  data-ui="file-editor-save"
-                  data-dirty={dirty() ? "true" : "false"}
-                  title={`${t("common.save")} (Ctrl/Cmd+S)`}
-                  aria-keyshortcuts="Control+s Meta+s"
-                  disabled={!resourceReady() || fileEditorReserved()}
-                  aria-disabled={!dirty() || isBusy() || fileEditorReserved() || undefined}
-                  aria-busy={saving() || undefined}
-                  onClick={() => void save()}
-                >
-                  {t("common.save")}
-                </Button>
+                <>
+                  <Show when={writable() && dirty() && Boolean(savedBaseline())}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      class="file-editor-revert"
+                      data-ui="file-editor-revert"
+                      disabled={isBusy() || fileEditorReserved()}
+                      title={t("file_editor.revert_hint")}
+                      aria-label={t("file_editor.revert")}
+                      onClick={(event) => void revertDraft(event.currentTarget)}
+                    >
+                      <Icon name="rewind" size="compact" />
+                      <span>{t("file_editor.revert")}</span>
+                    </Button>
+                  </Show>
+                  <Button
+                    type="button"
+                    variant={dirty() ? "solid" : "outline"}
+                    size="sm"
+                    tone={dirty() ? "accent" : "neutral"}
+                    data-ui="file-editor-save"
+                    data-dirty={dirty() ? "true" : "false"}
+                    title={`${t("common.save")} (Ctrl/Cmd+S)`}
+                    aria-keyshortcuts="Control+s Meta+s"
+                    disabled={!resourceReady() || fileEditorReserved()}
+                    aria-disabled={!dirty() || isBusy() || fileEditorReserved() || undefined}
+                    aria-busy={saving() || undefined}
+                    onClick={() => void save()}
+                  >
+                    {t("common.save")}
+                  </Button>
+                </>
               }
             >
               <Badge tone="neutral" size="sm">{t("file_editor.read_only")}</Badge>

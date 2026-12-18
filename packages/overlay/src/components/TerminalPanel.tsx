@@ -25,7 +25,11 @@ import {
   type PtySessionInfo,
   type TerminalProfileInfo,
 } from "../services/pty"
-import { formatTerminalContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import {
+  cleanTerminalOutputForCopy,
+  formatTerminalContextForChat,
+  sendContextToChat,
+} from "../services/right-dock-chat-bridge"
 import type { StreamHandle } from "../services/host-transport"
 import { observeAppliedTheme } from "../services/theme"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
@@ -48,6 +52,12 @@ const TERMINAL_FONT_SIZE_STORAGE_KEY = "opencorvus.terminal.fontSize"
 const DEFAULT_TERMINAL_FONT_SIZE = 12.5
 const MIN_TERMINAL_FONT_SIZE = 10
 const MAX_TERMINAL_FONT_SIZE = 20
+
+const TERMINAL_QUICK_COMMANDS: readonly { id: string; labelKey: string; command: string }[] = [
+  { id: "git-status", labelKey: "terminal.quick.git_status", command: "git status -sb" },
+  { id: "git-diff-stat", labelKey: "terminal.quick.git_diff_stat", command: "git diff --stat" },
+  { id: "git-log", labelKey: "terminal.quick.git_log", command: "git log -n 10 --oneline" },
+]
 
 function clampTerminalFontSize(size: number): number {
   if (!Number.isFinite(size)) return DEFAULT_TERMINAL_FONT_SIZE
@@ -247,6 +257,8 @@ export function TerminalPanel(props: TerminalPanelProps) {
   const [errorSummary, setErrorSummary] = createSignal<string>("")
   const [searchOpen, setSearchOpen] = createSignal(false)
   const [searchQuery, setSearchQuery] = createSignal("")
+  const [searchCaseSensitive, setSearchCaseSensitive] = createSignal(false)
+  const [searchRegex, setSearchRegex] = createSignal(false)
   const [searchResults, setSearchResults] = createSignal<ISearchResultChangeEvent>({
     resultIndex: -1,
     resultCount: 0,
@@ -264,16 +276,20 @@ export function TerminalPanel(props: TerminalPanelProps) {
     setSharedTerminalFontSize(DEFAULT_TERMINAL_FONT_SIZE)
   }
 
-  function runProjectScript(scriptName: string) {
-    const cmd = `${packageRunner()} run ${scriptName}\r`
+  function runCommandInTerminal(command: string) {
+    const line = `${command}\r`
     if (status() !== "running") {
       void startSession(selectedProfileID() || undefined).then(() => {
-        if (!disposed && status() === "running") enqueueInput(cmd)
+        if (!disposed && status() === "running") enqueueInput(line)
       })
       return
     }
-    enqueueInput(cmd)
+    enqueueInput(line)
     terminal?.focus()
+  }
+
+  function runProjectScript(scriptName: string) {
+    runCommandInTerminal(`${packageRunner()} run ${scriptName}`)
   }
 
   createEffect(() => {
@@ -538,15 +554,17 @@ export function TerminalPanel(props: TerminalPanelProps) {
   }
 
   function copyTerminalSelection() {
-    const selection = terminal?.getSelection()
-    if (!selection) return
-    void copyText(selection)
+    const selection = terminal?.hasSelection() ? terminal.getSelection() : ""
+    const fromSelection = Boolean(selection)
+    const text = fromSelection ? selection : cleanTerminalOutputForCopy(readRecentTerminalBufferText(terminal), 80)
+    if (!text) return
+    void copyText(text)
       .then(() => {
         if (disposed) return
         setCopiedSelection(true)
         if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer)
         copyFeedbackTimer = setTimeout(() => setCopiedSelection(false), 1600)
-        terminal?.clearSelection()
+        if (fromSelection) terminal?.clearSelection()
         terminal?.focus()
       })
       .catch(() => undefined)
@@ -708,13 +726,18 @@ export function TerminalPanel(props: TerminalPanelProps) {
   }
 
   function searchOptions(incremental = false) {
-    if (!viewportHost) return { incremental }
+    const base = {
+      incremental,
+      caseSensitive: searchCaseSensitive(),
+      regex: searchRegex(),
+    }
+    if (!viewportHost) return base
     const style = getComputedStyle(viewportHost)
     const accent = opaqueHexColor(viewportHost, style.getPropertyValue("--accent").trim(), "#18181b")
     const textMuted = opaqueHexColor(viewportHost, style.getPropertyValue("--text-muted").trim(), "#71717a")
     const matchBackground = opaqueHexColor(viewportHost, style.getPropertyValue("--warn-dim").trim(), "#fef3c7")
     return {
-      incremental,
+      ...base,
       decorations: {
         matchOverviewRuler: textMuted,
         activeMatchColorOverviewRuler: accent,
@@ -728,8 +751,13 @@ export function TerminalPanel(props: TerminalPanelProps) {
     const query = searchQuery()
     if (!query || !searchAddon) return
     const opts = searchOptions(incremental)
-    if (direction === "next") searchAddon.findNext(query, opts)
-    else searchAddon.findPrevious(query, opts)
+    try {
+      if (direction === "next") searchAddon.findNext(query, opts)
+      else searchAddon.findPrevious(query, opts)
+    } catch {
+      searchAddon.clearDecorations()
+      setSearchResults({ resultIndex: -1, resultCount: 0 })
+    }
   }
 
   function toggleSearch() {
@@ -891,7 +919,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
       // Let workspace, Quick Open, Command Palette & Right Dock shortcuts bubble cleanly.
       if (
         (mod && !event.altKey && !event.shiftKey && (key === "k" || key === "p")) ||
-        (mod && event.altKey && !event.shiftKey && (key === "b" || key === "w" || key === "m" || key === "t" || key === "s" || event.code === "Backslash")) ||
+        (mod && event.altKey && (key === "b" || key === "w" || key === "m" || key === "t" || key === "s" || event.code === "Backslash")) ||
         (mod && event.shiftKey && !event.altKey && (key === "f" || key === "e")) ||
         (event.altKey && !mod && !event.shiftKey && (event.key === "[" || event.key === "]" || /^[1-9]$/.test(event.key))) ||
         (event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.key === "`")
@@ -1090,36 +1118,47 @@ export function TerminalPanel(props: TerminalPanelProps) {
             </Show>
           </div>
           <div class="terminal-panel__actions">
-            <Show when={hasSelection() || copiedSelection()}>
-              <Button
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone={copiedSelection() ? "accent" : "neutral"}
+              data-ui="terminal-copy"
+              data-mode={hasSelection() ? "selection" : "output"}
+              title={t(
+                copiedSelection()
+                  ? "common.copied"
+                  : hasSelection()
+                    ? "common.copy"
+                    : "terminal.copy_recent_output",
+              )}
+              aria-label={t(
+                copiedSelection()
+                  ? "common.copied"
+                  : hasSelection()
+                    ? "common.copy"
+                    : "terminal.copy_recent_output",
+              )}
+              onClick={copyTerminalSelection}
+            >
+              <Icon name={copiedSelection() ? "check" : "copy"} size="compact" />
+            </Button>
+            <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
+              <DropdownMenu.Trigger
+                as={Button}
                 type="button"
                 variant="ghost"
                 size="icon"
                 tone="neutral"
-                data-ui="terminal-copy"
-                title={t(copiedSelection() ? "common.copied" : "common.copy")}
-                aria-label={t(copiedSelection() ? "common.copied" : "common.copy")}
-                onClick={copyTerminalSelection}
+                data-ui="terminal-scripts-menu"
+                title={t("terminal.run_script")}
+                aria-label={t("terminal.run_script")}
               >
-                <Icon name={copiedSelection() ? "check" : "copy"} size="compact" />
-              </Button>
-            </Show>
-            <Show when={packageScripts().length > 0}>
-              <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
-                <DropdownMenu.Trigger
-                  as={Button}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  tone="neutral"
-                  data-ui="terminal-scripts-menu"
-                  title={t("terminal.run_script")}
-                  aria-label={t("terminal.run_script")}
-                >
-                  <Icon name="run" size="compact" />
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content class="right-dock-menu terminal-panel__scripts-menu" data-ui="terminal-scripts-list">
+                <Icon name="run" size="compact" />
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content class="right-dock-menu terminal-panel__scripts-menu" data-ui="terminal-scripts-list">
+                  <Show when={packageScripts().length > 0}>
                     <div class="right-dock-menu-heading">{t("terminal.package_scripts")}</div>
                     <For each={packageScripts()}>
                       {(item) => (
@@ -1137,10 +1176,29 @@ export function TerminalPanel(props: TerminalPanelProps) {
                         </DropdownMenu.Item>
                       )}
                     </For>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
-            </Show>
+                    <DropdownMenu.Separator />
+                  </Show>
+                  <div class="right-dock-menu-heading">{t("terminal.quick_commands")}</div>
+                  <For each={TERMINAL_QUICK_COMMANDS}>
+                    {(item) => (
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        class="right-dock-menu-item terminal-panel__script-item"
+                        data-ui="terminal-quick-command"
+                        data-command-id={item.id}
+                        title={item.command}
+                        onSelect={() => runCommandInTerminal(item.command)}
+                      >
+                        <Icon name="terminal" size="compact" />
+                        <span class="terminal-panel__script-name">{t(item.labelKey)}</span>
+                        <span class="terminal-panel__script-cmd">{item.command}</span>
+                      </DropdownMenu.Item>
+                    )}
+                  </For>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
             <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
               <DropdownMenu.Trigger
                 as={Button}
@@ -1292,7 +1350,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
               onValueChange={(value) => {
                 setSearchQuery(value)
                 if (!value) searchAddon?.clearDecorations()
-                else searchAddon?.findNext(value, searchOptions(true))
+                else runSearch("next", true)
               }}
               onSubmit={() => runSearch("next")}
               onKeyDown={(event) => {
@@ -1307,6 +1365,40 @@ export function TerminalPanel(props: TerminalPanelProps) {
                 }
               }}
             />
+            <Button
+              type="button"
+              variant={searchCaseSensitive() ? "outline" : "ghost"}
+              size="sm"
+              tone={searchCaseSensitive() ? "accent" : "neutral"}
+              class="terminal-panel__search-flag"
+              data-ui="terminal-search-case"
+              aria-pressed={searchCaseSensitive()}
+              title={t("workspace_search.case_sensitive")}
+              aria-label={t("workspace_search.case_sensitive")}
+              onClick={() => {
+                setSearchCaseSensitive((value) => !value)
+                if (searchQuery()) runSearch("next", false)
+              }}
+            >
+              Aa
+            </Button>
+            <Button
+              type="button"
+              variant={searchRegex() ? "outline" : "ghost"}
+              size="sm"
+              tone={searchRegex() ? "accent" : "neutral"}
+              class="terminal-panel__search-flag"
+              data-ui="terminal-search-regex"
+              aria-pressed={searchRegex()}
+              title={t("workspace_search.use_regex")}
+              aria-label={t("workspace_search.use_regex")}
+              onClick={() => {
+                setSearchRegex((value) => !value)
+                if (searchQuery()) runSearch("next", false)
+              }}
+            >
+              .*
+            </Button>
             <Button
               type="button"
               variant="ghost"

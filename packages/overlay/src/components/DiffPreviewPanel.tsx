@@ -4,7 +4,8 @@
 // (which lazy-loads from the acceptance API when necessary) and renders it
 // through the shared DiffView component.
 
-import { createResource, createMemo, createEffect, createSignal, on, Show } from "solid-js"
+import { createTwoFilesPatch } from "diff"
+import { createResource, createMemo, createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { ChangeLineStats, DiffView, changeStatusLabel, type FileChange } from "./DiffView"
 import {
   changeGroupsRevisionKey,
@@ -29,6 +30,7 @@ import { fileIconName } from "../utils/file-icon"
 import { Feedback } from "./ui/Feedback"
 import { t } from "../utils/i18n"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
+import { copyText } from "../services/clipboard"
 import { shortRelativePath } from "../utils/tool"
 import { formatErrorDetails } from "../utils/error-details"
 import { RecordedToolComparisons } from "./RecordedToolComparisons"
@@ -45,6 +47,10 @@ export interface DiffPreviewPanelProps {
   directory: string
   /** Canonical destination of the selected comparison, independent of its display label. */
   currentFilePath: string | undefined
+  /** Whether the currently displayed file is marked as reviewed. */
+  viewed?: boolean
+  /** Toggle viewed state for the currently displayed file. */
+  onToggleViewed?: () => void
 }
 
 type DiffPreviewRequest = { scopeKey: string; target: DiffTarget; groups?: readonly ChangeGroup[] }
@@ -95,15 +101,56 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
   const loading = () => change.loading
   const [opening, setOpening] = createSignal(false)
   const [openFailure, setOpenFailure] = createSignal<{ error: unknown } | null>(null)
+  const [patchCopied, setPatchCopied] = createSignal(false)
+  let patchCopiedTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => {
+    if (patchCopiedTimer !== undefined) clearTimeout(patchCopiedTimer)
+  })
   createEffect(
     on(
       () => [request()?.key, props.directory, props.currentFilePath, boardStore.selectEpoch],
       () => {
         setOpening(false)
         setOpenFailure(null)
+        setPatchCopied(false)
+        if (patchCopiedTimer !== undefined) {
+          clearTimeout(patchCopiedTimer)
+          patchCopiedTimer = undefined
+        }
       },
     ),
   )
+
+  const canCopyPatch = createMemo(() => {
+    const current = item()
+    return Boolean(current && hasDiffBody(current) && isKnownTextDiff(current))
+  })
+
+  async function handleCopyPatch(): Promise<void> {
+    const current = item()
+    if (!current || !hasDiffBody(current) || !isKnownTextDiff(current)) return
+    const beforeName = current.previousPath || current.file
+    const afterName = current.file
+    const patch = createTwoFilesPatch(
+      `a/${beforeName}`,
+      `b/${afterName}`,
+      current.before ?? "",
+      current.after ?? "",
+      "",
+      "",
+    )
+    try {
+      await copyText(patch)
+      setPatchCopied(true)
+      if (patchCopiedTimer !== undefined) clearTimeout(patchCopiedTimer)
+      patchCopiedTimer = setTimeout(() => {
+        setPatchCopied(false)
+        patchCopiedTimer = undefined
+      }, 1800)
+    } catch {
+      /* clipboard rejected */
+    }
+  }
 
   const openCurrentFile = async (line?: number) => {
     const path = props.currentFilePath
@@ -174,6 +221,40 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
           )}
         </Show>
         <div class="diff-preview-header-actions">
+          <Show when={props.onToggleViewed}>
+            {(toggleViewed) => (
+              <Button
+                class="diff-preview-viewed-btn"
+                type="button"
+                variant="outline"
+                size="sm"
+                tone={props.viewed ? "accent" : "neutral"}
+                data-ui="diff-preview-viewed-toggle"
+                data-viewed={props.viewed ? "true" : undefined}
+                aria-pressed={Boolean(props.viewed)}
+                title={t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed_hint")}
+                onClick={() => toggleViewed()()}
+              >
+                <Icon name="check" size="compact" />
+                {t(props.viewed ? "diff.viewed" : "diff.mark_viewed")}
+              </Button>
+            )}
+          </Show>
+          <Button
+            class="diff-preview-copy-patch"
+            type="button"
+            variant="outline"
+            size="sm"
+            tone={patchCopied() ? "accent" : "neutral"}
+            data-ui="diff-preview-copy-patch"
+            data-copied={patchCopied() ? "true" : undefined}
+            disabled={!canCopyPatch()}
+            title={t("diff.copy_patch_hint")}
+            onClick={() => void handleCopyPatch()}
+          >
+            <Icon name={patchCopied() ? "check" : "copy"} size="compact" />
+            {t(patchCopied() ? "diff.patch_copied" : "diff.copy_patch")}
+          </Button>
           <Button
             class="diff-preview-open-file"
             type="button"

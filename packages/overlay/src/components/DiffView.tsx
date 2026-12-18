@@ -740,13 +740,30 @@ export function TextDiffView(props: {
     setVersion("after")
     setReaderOpen(true)
   }
-  const handleFind = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
-      !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return
-    event.preventDefault()
-    event.stopPropagation()
-    if (readerOpen()) navigation()?.find()
-    else openReader()
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing) return
+    if (!event.altKey && !event.shiftKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+      event.preventDefault()
+      event.stopPropagation()
+      if (readerOpen()) navigation()?.find()
+      else openReader()
+      return
+    }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && hasChanges() && !endings() && !readerOpen()) {
+      const target = event.target
+      const isEditable =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      if (isEditable) return
+      if (event.key === "]") {
+        event.preventDefault()
+        jumpToHunk(1)
+      } else if (event.key === "[") {
+        event.preventDefault()
+        jumpToHunk(-1)
+      }
+    }
   }
   createEffect(on([readerOpen, navigation], ([open, current]) => {
     if (open && current) current.find()
@@ -795,8 +812,8 @@ export function TextDiffView(props: {
       role="region"
       tabIndex={0}
       aria-label={comparisonLabel()}
-      aria-keyshortcuts="Control+f Meta+f"
-      onKeyDown={handleFind}
+      aria-keyshortcuts="Control+f Meta+f [ ]"
+      onKeyDown={handleKeyDown}
     >
       <div class="diff-text-comparison__toolbar">
         <Show when={hasChanges() && !endings()}>
@@ -817,7 +834,7 @@ export function TextDiffView(props: {
               size="icon"
               tone="neutral"
               data-ui="diff-hunk-prev"
-              title={t("diff.prev_change")}
+              title={`${t("diff.prev_change")} ([)`}
               aria-label={t("diff.prev_change")}
               onClick={() => jumpToHunk(-1)}
             >
@@ -834,7 +851,7 @@ export function TextDiffView(props: {
               size="icon"
               tone="neutral"
               data-ui="diff-hunk-next"
-              title={t("diff.next_change")}
+              title={`${t("diff.next_change")} (])`}
               aria-label={t("diff.next_change")}
               onClick={() => jumpToHunk(1)}
             >
@@ -981,7 +998,7 @@ export function TextDiffView(props: {
         footer={<Button type="button" variant="outline" size="md" tone="neutral" onClick={() => setReaderOpen(false)}>
           {t("common.close")}
         </Button>}>
-        <div class="diff-version-reader" onKeyDown={handleFind}>
+        <div class="diff-version-reader" onKeyDown={handleKeyDown}>
           <div class="diff-version-reader__context">
             <Show when={versionPath()}>{(path) => <p class="diff-version-reader__path">{filePathLabel(path())}</p>}</Show>
             <p class="diff-version-reader__hint">{t("diff.find_version_hint")}</p>

@@ -861,8 +861,10 @@ function handleRightDockTextShortcut(
   if (!activeTab || !(target instanceof Element) || !event.currentTarget.contains(target)) return
   const fromTab = target.matches('[role="tab"][aria-selected="true"]') && target.getAttribute("data-tab") === activeTab
   const isFind = !event.altKey && event.key.toLowerCase() === "f"
+  const isReplace = !event.altKey && event.key.toLowerCase() === "h"
   if (activeTabObj?.panel === "file" && fromTab && fileShortcuts) {
     if (isFind) fileShortcuts.find()
+    else if (isReplace) fileShortcuts.replace()
     else if (!event.altKey || !fileShortcuts.goToLine(event)) return
   } else if (activeTab === "explorer" && isFind) {
     const view = rightDockViewElement("explorer")
@@ -924,6 +926,43 @@ function handleToggleRightDockSplit(): void {
   openRightDockTab({ id: fallbackPanel, panel: fallbackPanel }, { reveal: false })
   selectRightDockTab(primaryID)
   openRightDockSplitTab(fallbackPanel)
+}
+
+function handleSwapRightDockSplit(): void {
+  if (!swapRightDockSplitPanes()) return
+  const nextActive = rightDockActiveTabID()
+  if (nextActive?.startsWith("file:")) selectFileTab(nextActive)
+}
+
+function openRightDockPanelInSplit(panel: RightDockPanel): void {
+  const primaryID = rightDockActiveTabID()
+  if (!primaryID) {
+    openRightDockPanel(panel)
+    return
+  }
+  if (panel === "terminal") {
+    const termID = `terminal:${randomUUID()}`
+    openNewTerminalTab(termID, undefined, { reveal: false })
+    selectRightDockTab(primaryID)
+    openRightDockSplitTab(termID)
+    return
+  }
+  if (panel === "browser") {
+    const browserID = `browser:${randomUUID()}`
+    openRightDockTab({ id: browserID, panel: "browser" }, { reveal: false })
+    selectRightDockTab(primaryID)
+    openRightDockSplitTab(browserID)
+    return
+  }
+  const existing = untrack(rightDockTabs).find((tab) => tab.panel === panel)
+  if (existing) {
+    if (existing.id === primaryID) return
+    openRightDockSplitTab(existing.id)
+    return
+  }
+  openRightDockTab({ id: panel, panel }, { reveal: false })
+  selectRightDockTab(primaryID)
+  openRightDockSplitTab(panel)
 }
 
 function openNewTerminalTab(
@@ -4062,13 +4101,10 @@ function OverlayRoot() {
           onSplitTab={(tabID) => {
             openRightDockSplitTab(tabID)
           }}
+          onOpenInSplit={openRightDockPanelInSplit}
           onToggleSplit={handleToggleRightDockSplit}
           onCloseSplit={closeRightDockSplit}
-          onSwapSplit={() => {
-            swapRightDockSplitPanes()
-            const nextActive = rightDockActiveTabID()
-            if (nextActive?.startsWith("file:")) selectFileTab(nextActive)
-          }}
+          onSwapSplit={handleSwapRightDockSplit}
           onSplitRatioChange={setRightDockSplitRatio}
           dirtyFileCount={dirtyFileTabCount}
           onSaveAllDirty={() => void saveAllDirtyFileTabs()}
@@ -4814,6 +4850,18 @@ window.addEventListener(
     if (!hasModal && mod && e.altKey && !e.shiftKey && (e.code === "Backslash" || e.key === "\\")) {
       e.preventDefault()
       handleToggleRightDockSplit()
+      return
+    }
+    if (
+      !hasModal &&
+      mod &&
+      e.altKey &&
+      e.shiftKey &&
+      (e.code === "Backslash" || e.key === "\\" || e.key === "|") &&
+      rightDockSplitTabID()
+    ) {
+      e.preventDefault()
+      handleSwapRightDockSplit()
       return
     }
     if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "t" && rightDockClosedHistory().length > 0) {

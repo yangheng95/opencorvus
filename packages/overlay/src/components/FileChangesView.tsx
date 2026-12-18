@@ -33,6 +33,15 @@ import {
   resolveReviewFocusTarget,
   reviewFocusFailure,
 } from "../services/review-focus"
+import {
+  countReviewedItems,
+  findNextUnviewedRowKey,
+  isReviewItemViewed,
+  loadReviewedMap,
+  reviewItemFingerprint,
+  saveReviewedMap,
+  toggleReviewItemViewed,
+} from "../utils/review-viewed"
 
 export interface FileChangesViewProps {
   groups: ChangeGroup[]
@@ -143,6 +152,8 @@ function ChangeRow(props: {
   node: ChangeRowCollectionNode
   row: ChangeRowModel
   showScope: boolean
+  viewed: boolean
+  onToggleViewed: () => void
   onSelect: (row: ChangeRowModel) => void
 }) {
   const open = () => {
@@ -154,6 +165,7 @@ function ChangeRow(props: {
       item={props.node}
       class="oc-file-row change-row"
       data-clickable="true"
+      data-viewed={props.viewed ? "true" : undefined}
       data-change-index={props.row.index}
       title={props.row.pathLabel}
       id={`change-row-${props.row.index}`}
@@ -165,6 +177,22 @@ function ChangeRow(props: {
         open()
       }}
     >
+      <button
+        type="button"
+        class="change-row__viewed"
+        data-ui="change-row-viewed"
+        data-viewed={props.viewed ? "true" : undefined}
+        aria-pressed={props.viewed}
+        title={t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed")}
+        aria-label={`${t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed")}: ${props.row.fileName}`}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation()
+          props.onToggleViewed()
+        }}
+      >
+        <Icon name="check" size="compact" />
+      </button>
       <ChangeRowContent row={props.row} showScope={props.showScope} />
     </ListboxItem>
   )
@@ -224,6 +252,8 @@ export function FileChangesView(props: FileChangesViewProps) {
   const [filterQuery, setFilterQuery] = createSignal("")
   const [statusFilter, setStatusFilter] = createSignal<ChangeStatusFilter>("all")
   const [hideNonTextFiles, setHideNonTextFiles] = createSignal(false)
+  const [hideReviewed, setHideReviewed] = createSignal(false)
+  const [reviewedMap, setReviewedMap] = createSignal<Record<string, string>>(loadReviewedMap(props.scopeKey || ""))
   const [fileListVisible, setFileListVisible] = createSignal(true)
   const fileControlsID = createUniqueId()
   const fileListID = createUniqueId()
@@ -233,6 +263,7 @@ export function FileChangesView(props: FileChangesViewProps) {
     setFilterQuery("")
     setStatusFilter("all")
     setHideNonTextFiles(false)
+    setHideReviewed(false)
   }
   const clearFilters = () => {
     resetFilters()
@@ -245,8 +276,9 @@ export function FileChangesView(props: FileChangesViewProps) {
   createEffect(
     on(
       () => props.scopeKey,
-      () => {
+      (scopeKey) => {
         resetFilters()
+        setReviewedMap(loadReviewedMap(scopeKey || ""))
         setSelectedRowKey("")
         setFileListVisible(true)
       },
@@ -312,16 +344,49 @@ export function FileChangesView(props: FileChangesViewProps) {
       })
     })
   })
+  const rowFingerprint = (row: ChangeRowModel) => reviewItemFingerprint(row.item)
+  const isRowViewed = (row: ChangeRowModel) => isReviewItemViewed(reviewedMap(), row.item.file, rowFingerprint(row))
+  const reviewedCount = createMemo(() =>
+    countReviewedItems(
+      allRows().map((row) => ({ key: row.item.file, fingerprint: rowFingerprint(row) })),
+      reviewedMap(),
+    ),
+  )
+
   const filteredRows = createMemo<ChangeRowModel[]>(() => {
     const query = fileSearchText(filterQuery().trim())
     const status = statusFilter()
+    const hideDone = hideReviewed()
+    const reviewed = reviewedMap()
     return allRows().filter((row) => {
       if (status !== "all" && (row.item.status ?? "changed") !== status) return false
       if (hideNonTextFiles() && row.item.isText === false) return false
+      if (hideDone && isReviewItemViewed(reviewed, row.item.file, rowFingerprint(row))) return false
       if (query && !matchesSearchTerms(query, [row.searchText])) return false
       return true
     })
   })
+
+  const toggleRowViewed = (row: ChangeRowModel, advanceOnMark = false) => {
+    const fp = rowFingerprint(row)
+    const currentMap = reviewedMap()
+    const wasViewed = isReviewItemViewed(currentMap, row.item.file, fp)
+    const nextMap = toggleReviewItemViewed(currentMap, row.item.file, fp)
+    setReviewedMap(nextMap)
+    saveReviewedMap(props.scopeKey || "", nextMap)
+    if (!wasViewed && advanceOnMark) {
+      const nextKey = findNextUnviewedRowKey(
+        filteredRows().map((candidate) => ({
+          rowKey: candidate.key,
+          fileKey: candidate.item.file,
+          fingerprint: rowFingerprint(candidate),
+        })),
+        row.key,
+        nextMap,
+      )
+      if (nextKey) setSelectedRowKey(nextKey)
+    }
+  }
   const visibleGroups = createMemo<VisibleGroup[]>(() => {
     const byGroup = new Map<string, ChangeRowModel[]>()
     for (const row of filteredRows()) {
@@ -606,6 +671,30 @@ export function FileChangesView(props: FileChangesViewProps) {
               {t(fileListVisible() ? "files.hide_record_list" : "files.show_record_list")}
             </Button>
           </Show>
+          <span
+            class="changes-reviewed-pill"
+            data-ui="changes-reviewed-progress"
+            data-complete={allRows().length > 0 && reviewedCount() === allRows().length ? "true" : undefined}
+            role="status"
+          >
+            <Icon name="check" size="compact" />
+            <span>
+              {t("files.reviewed_progress", {
+                reviewed: reviewedCount().toLocaleString(localeTag()),
+                total: allRows().length.toLocaleString(localeTag()),
+              })}
+            </span>
+          </span>
+          <Show when={allRows().length > 1}>
+            <Checkbox
+              class="changes-hide-reviewed-filter"
+              data-ui="changes-hide-reviewed"
+              checked={hideReviewed()}
+              onChange={setHideReviewed}
+            >
+              {t("files.hide_reviewed")}
+            </Checkbox>
+          </Show>
           <Show when={fileListVisible() && sharedVirtualGroup()} keyed>
             {(group) => (
               <span class="changes-shared-group" id={sharedVirtualGroupID} title={group.label}>
@@ -725,6 +814,8 @@ export function FileChangesView(props: FileChangesViewProps) {
                   scopeKey={props.scopeKey || ""}
                   groups={groups()}
                   directory={props.directory}
+                  viewed={selectedRow() ? isRowViewed(selectedRow()!) : false}
+                  onToggleViewed={selectedRow() ? () => toggleRowViewed(selectedRow()!, true) : undefined}
                 />
               </Show>
             </section>
@@ -801,6 +892,8 @@ export function FileChangesView(props: FileChangesViewProps) {
                                                   node={nodeForRow(row())}
                                                   row={row()}
                                                   showScope={false}
+                                                  viewed={isRowViewed(row())}
+                                                  onToggleViewed={() => toggleRowViewed(row(), false)}
                                                   onSelect={selectRow}
                                                 />
                                               )}
@@ -833,6 +926,8 @@ export function FileChangesView(props: FileChangesViewProps) {
                                     node={nodeForRow(row())}
                                     row={row()}
                                     showScope={hasGroupLabels() && !sharedVirtualGroup()}
+                                    viewed={isRowViewed(row())}
+                                    onToggleViewed={() => toggleRowViewed(row(), false)}
                                     onSelect={selectRow}
                                   />
                                 )}

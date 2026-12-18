@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import {
   appendToDraftText,
+  cleanTerminalOutputForCopy,
   formatBrowserUrlForChat,
   formatDiffContextForChat,
   formatDiffLineCommentForChat,
   formatFileContextForChat,
+  formatFileLineReference,
+  formatScreenshotContextForChat,
   formatTerminalContextForChat,
   formatWorkspaceSearchResultsForChat,
   registerRightDockChatComposerBridge,
@@ -110,5 +113,17 @@ describe("right dock chat bridge", () => {
       "[OpenCorvus](http://localhost:5173/ui)",
     )
     expect(formatBrowserUrlForChat({ url: "http://localhost:5173/ui" })).toBe("http://localhost:5173/ui")
+  })
+
+  test("formats exact file line references, screenshot references, and cleaned terminal output", () => {
+    expect(formatFileLineReference({ path: "src\\main.tsx", line: 42 })).toBe("src/main.tsx:L42")
+    expect(formatFileLineReference({ path: "src/main.tsx", startLine: 10, endLine: 18 })).toBe("src/main.tsx:L10-L18")
+    expect(formatFileLineReference({ path: "README.md" })).toBe("README.md")
+
+    expect(
+      formatScreenshotContextForChat({ title: "checkout.png", ownerLabel: "qa-agent", sourceLabel: "browser" }),
+    ).toBe("Screenshot `checkout.png` (qa-agent · browser)")
+
+    expect(cleanTerminalOutputForCopy("\n\u001b[32mPASS\u001b[0m line1  \r\nline2\nline3\n\n", 2)).toBe("line2\nline3")
   })
 })

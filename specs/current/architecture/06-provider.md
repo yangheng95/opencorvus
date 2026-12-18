@@ -117,7 +117,9 @@ OpenAI Responses 的普通重放项只对既有六种类型（message、reasonin
 local_shell_call、custom_tool_call、web_search_call）归一化可选上游 ID；Azure 的
 store=true 保留行为不变。compaction 的原始 ID 与 encrypted_content、item_reference
 的必需 ID，以及其他协议项的身份字段必须原样传递，不能被“删除所有 input.id”的
-通用处理破坏。模型配置和流式 SDK 仍通过同一个 Provider fetch 边界。
+通用处理破坏。发送前按输入项类型检查标识。仅在实际移除标识时重新序列化，
+其他请求原样传递 SDK 已编码的正文，避免每步重新生成历史中的图片编码。
+模型配置和流式 SDK 仍通过同一个 Provider fetch 边界。
 
 原生压缩的专用输出尚未进入产品 Session checkpoint 契约。实验 checker 可以通过
 LLM.stream 请求 compaction_trigger，将真实返回的 native context 写入隔离产物并重读后
