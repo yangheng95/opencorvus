@@ -128,15 +128,18 @@ test("strict workspace reads retain ordered media paths, an image region and a p
   const prepared = asSchema(ProviderSchema.input(model, parameters))
   const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
   const imageRegion = { x1: 100, y1: 250, x2: 900, y2: 800, zoom: 2 }
+  const pixels = { x: 12011, y: 17, width: 1, height: 65 }
   const batch = {
     files: [
       "汇总.xlsx", "封面.png",
       { filePath: "明细.jpg", imageRegion, offset: null, column: null, limit: null },
+      { filePath: "标尺.png", imageRegion: { ...pixels, zoom: null }, offset: null, column: null, limit: null },
       { filePath: "账本.csv", imageRegion: null, offset: 2, column: null, limit: 4 },
     ],
   }
   const result = {
-    files: ["汇总.xlsx", "封面.png", { filePath: "明细.jpg", imageRegion }, { filePath: "账本.csv", offset: 2, limit: 4 }],
+    files: ["汇总.xlsx", "封面.png", { filePath: "明细.jpg", imageRegion },
+      { filePath: "标尺.png", imageRegion: pixels }, { filePath: "账本.csv", offset: 2, limit: 4 }],
   }
   const single = { filePath: "清单.txt", imageRegion: null, offset: 3, column: null, limit: 140, asAttachment: null }
   for (const [operation, value] of [[batch, result], [single, { filePath: "清单.txt", offset: 3, limit: 140 }]] as const) {
@@ -155,7 +158,11 @@ test("flat workspace reads accept both shapes and report the batch window correc
   const { parameters } = await ReadTool.init()
   const prepared = asSchema(ProviderSchema.input(model, parameters))
   const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
-  for (const value of [{ filePath: "notes.md", limit: 140 }, { files: ["a.jpg", { filePath: "b.csv", limit: 4 }] }]) {
+  for (const value of [
+    { filePath: "notes.md", limit: 140 },
+    { filePath: "ruler.png", imageRegion: { x: 12011, y: 17, width: 1, height: 65, zoom: 8 } },
+    { files: ["a.jpg", { filePath: "b.csv", limit: 4 }] },
+  ]) {
     expect(validate(value), JSON.stringify(validate.errors)).toBe(true)
     expect(await prepared.validate!(value)).toEqual({ success: true, value })
   }

@@ -208,10 +208,13 @@ export async function taskFileStatOrMissing<T>(read: () => Promise<T>): Promise<
 
 const READ_TOOL_DESCRIPTION = DESCRIPTION
 const imageEdge = z.number().int().min(0).max(IMAGE_REGION_SCALE)
-const imageRegion = z.object({
-  x1: imageEdge, y1: imageEdge, x2: imageEdge, y2: imageEdge,
-  zoom: z.number().int().positive().max(MAX_MODEL_IMAGE_INPUT_DIMENSION).optional(),
-}).describe("Detail of oriented original image, 0..1000 per axis, top-left to bottom-right. Optional integer zoom.").optional()
+const imageZoom = z.number().int().positive().max(MAX_MODEL_IMAGE_INPUT_DIMENSION).optional()
+const pixelOrigin = z.number().int().nonnegative()
+const pixelSize = z.number().int().positive()
+const imageRegion = z.union([
+  z.strictObject({ x1: imageEdge, y1: imageEdge, x2: imageEdge, y2: imageEdge, zoom: imageZoom }),
+  z.strictObject({ x: pixelOrigin, y: pixelOrigin, width: pixelSize, height: pixelSize, zoom: imageZoom }),
+]).describe("Oriented original, top left. Use x1,y1,x2,y2 on 0..1000 axes or x,y,width,height in exact zero-based pixels. Optional integer zoom.").optional()
 const ReadFileEntry = z.strictObject({
   filePath: z.string().describe("File or dir path"),
   imageRegion,
@@ -365,7 +368,7 @@ function checkImageRegion(input: {
   if (!region) return
   if (input.asAttachment || input.offset !== undefined || input.column !== undefined || input.limit !== undefined)
     throw new Error("imageRegion requires an image read without asAttachment or text pagination.")
-  if (region.x2 <= region.x1 || region.y2 <= region.y1)
+  if ("x1" in region && (region.x2 <= region.x1 || region.y2 <= region.y1))
     throw new Error("imageRegion requires x1 < x2 and y1 < y2 on the oriented image.")
 }
 
@@ -386,14 +389,29 @@ function regionFilename(source: AttachmentStore.Reference, box: { left: number; 
   return `${stem}.region-${box.left}-${box.top}-${box.width}x${box.height}.png`
 }
 
-async function renderImageRegion(ctx: Tool.Context, bytes: Buffer, region: ImageRegion) {
-  const { image, width: sourceWidth, height: sourceHeight } = await openRegionImage(bytes)
-  ctx.abort.throwIfAborted()
+function regionPixels(region: ImageRegion, sourceWidth: number, sourceHeight: number) {
+  if ("x" in region) {
+    const { x: left, y: top, width, height } = region
+    if (width > sourceWidth - left || height > sourceHeight - top) {
+      throw new Error(`imageRegion pixel rectangle (${left},${top}) ${width}x${height} exceeds the ${sourceWidth}x${sourceHeight} oriented image.`)
+    }
+    return { sourceWidth, sourceHeight, left, top, width, height }
+  }
   const left = regionStartPixel(sourceWidth, region.x1)
   const top = regionStartPixel(sourceHeight, region.y1)
   const width = regionEndPixel(sourceWidth, region.x2) - left
   const height = regionEndPixel(sourceHeight, region.y2) - top
-  const zoom = region.zoom ?? 1
+  return { sourceWidth, sourceHeight, left, top, width, height }
+}
+
+async function renderImageRegion(
+  ctx: Tool.Context,
+  image: Awaited<ReturnType<typeof openRegionImage>>["image"],
+  pixels: ReturnType<typeof regionPixels>,
+  zoom: number,
+) {
+  ctx.abort.throwIfAborted()
+  const { left, top, width, height } = pixels
   const target = modelImageInputTargetDimensions({ width: width * zoom, height: height * zoom })
   const view = image.autoOrient().extract({ left, top, width, height })
   if (target.width !== width || target.height !== height) {
@@ -404,7 +422,7 @@ async function renderImageRegion(ctx: Tool.Context, bytes: Buffer, region: Image
   }
   const { data, info } = await view.png().toBuffer({ resolveWithObject: true })
   ctx.abort.throwIfAborted()
-  return { data, box: { sourceWidth, sourceHeight, left, top, width, height, outputWidth: info.width, outputHeight: info.height } }
+  return { data, box: { ...pixels, outputWidth: info.width, outputHeight: info.height } }
 }
 
 type PublishedRegion = {
@@ -412,18 +430,26 @@ type PublishedRegion = {
   detail: AttachmentStore.Reference
 }
 
+type RegionBatch = Map<string, { width: number; height: number; views: Map<string, PublishedRegion> }>
+
 async function readImageRegion(
   ctx: Tool.Context,
   snapshot: () => Promise<AttachmentStore.Reference>,
   bytes: Buffer,
   region: ImageRegion,
-  batch?: { regions: Map<string, PublishedRegion>; sha: string },
+  batch?: { regions: RegionBatch; sha: string },
 ) {
-  // The original has already been verified for this occurrence. Only reuse
-  // the derived image within the same read, never a filename or input slot.
-  const key = batch && JSON.stringify([batch.sha, region.x1, region.y1, region.x2, region.y2, region.zoom ?? 1])
-  const cached = key ? batch?.regions.get(key) : undefined
-  const view = cached ?? await renderImageRegion(ctx, bytes, region)
+  // Both coordinate systems identify the same crop after orientation. Keep
+  // only dimensions and published references, never a decoder or source bytes.
+  const group = batch?.regions.get(batch.sha)
+  const input = group ?? await openRegionImage(bytes)
+  const pixels = regionPixels(region, input.width, input.height)
+  const zoom = region.zoom ?? 1
+  const key = JSON.stringify([pixels.left, pixels.top, pixels.width, pixels.height, zoom])
+  const cached = group?.views.get(key)
+  const view = cached ?? await renderImageRegion(
+    ctx, "image" in input ? input.image : (await openRegionImage(bytes)).image, pixels, zoom,
+  )
   const source = await snapshot()
   const { box } = view
   const filename = regionFilename(source, box)
@@ -431,7 +457,11 @@ async function readImageRegion(
     ? { ...view.detail, filename }
     : await AttachmentStore.write(Tool.requireExecutionAuthority(ctx).projectID, view.data, "image/png", filename, ctx.abort)
   ctx.abort.throwIfAborted()
-  if (batch && key && !cached) batch.regions.set(key, { box, detail })
+  if (batch && !cached) {
+    const views = group?.views ?? new Map<string, PublishedRegion>()
+    views.set(key, { box, detail })
+    if (!group) batch.regions.set(batch.sha, { width: input.width, height: input.height, views })
+  }
   const { left, top, width, height, sourceWidth, sourceHeight, outputWidth, outputHeight } = box
   const preview = `Image region (${left},${top}) ${width}x${height} of ${sourceWidth}x${sourceHeight} oriented pixels, returned ${outputWidth}x${outputHeight}.`
   return {
@@ -448,7 +478,7 @@ async function readSnapshot(ctx: Tool.Context, input: {
   filepath: string
   size: number
   original?: AttachmentStore.Reference
-  regions?: Map<string, PublishedRegion>
+  regions?: RegionBatch
   imageRegion?: ImageRegion
   column?: number
   asAttachment?: boolean
@@ -527,7 +557,7 @@ export const ReadTool = Tool.define("read", {
       )[] = []
       const observations: { key: string; revision: string }[] = []
       const missing: { index: number; path: string }[] = []
-      const regions = new Map<string, PublishedRegion>()
+      const regions: RegionBatch = new Map()
       const snapshots: Array<{ index: number; attachmentIndex?: number; source: AttachmentStore.Reference; profile?: string }> = []
       const attachments: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[] = []
       let firstTitle = ""

@@ -272,6 +272,39 @@ test("inspection coordinates recover a single oriented sample and a strip reachi
   } })
 }, 30_000)
 
+test("exact inspected regions isolate a fine mark on the oriented source and validate its edges", async () => {
+  await using project = await memoryProject("inspect-read-pixels")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const inspector = await VisionInspectTool.init()
+    const reader = await ReadTool.init()
+    const ctx = { ...await context(), executionSurface: Tool.executionSurface(["read", "vision_inspect"], []) }
+    const bytes = await sharp({ create: { width: 1, height: 65, channels: 3, background: "#dc3754" } })
+      .extend({ left: 12011, right: 3988, top: 17, bottom: 43, background: "#f3f6fb" })
+      .withMetadata({ orientation: 6 }).png().toBuffer()
+    const file = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "rule.png")
+    const inspected = await inspector.execute({ action: "inspect", filePath: file.url }, ctx)
+    const { contentBounds, snapshots } = JSON.parse(inspected.output)
+    expect(contentBounds.pixels).toEqual({ x: 43, y: 12011, width: 65, height: 1 })
+    const read = snapshots[0].read
+    const detail = await reader.execute(reader.parameters.parse({ files: [
+      { ...read, imageRegion: contentBounds.normalized1000 },
+      { ...read, imageRegion: { ...contentBounds.pixels, zoom: 8 } },
+      { ...read, imageRegion: { x: 124, y: 15999, width: 1, height: 1 } },
+    ] }), ctx)
+    expect(detail.metadata).toMatchObject({ snapshots: [
+      { index: 0, imageRegion: { top: 12000, width: 65, height: 16 } },
+      { index: 1, imageRegion: { left: 43, top: 12011, width: 65, height: 1, outputWidth: 520, outputHeight: 8 } },
+      { index: 2, imageRegion: { left: 124, top: 15999, width: 1, height: 1 } },
+    ] })
+    const mark = await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: detail.attachments![1]!.url })
+    const report = await inspector.execute({ action: "inspect", filePath: mark.reference.url }, ctx)
+    expect(JSON.parse(report.output)).toMatchObject({ width: 520, height: 8, palette: [{ hex: "#DC3754", share: 1 }] })
+    await expect(reader.execute({ filePath: file.url, imageRegion: { x: 124, y: 15999, width: 1, height: 2 } }, ctx))
+      .rejects.toThrow("imageRegion pixel rectangle (124,15999) 1x2 exceeds the 125x16000 oriented image.")
+  } })
+}, 60_000)
+
 test("explicit regions follow inspected binary sources through same-path changes and mixed reads", async () => {
   await using project = await memoryProject("binary-image-regions")
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -555,7 +588,7 @@ test("a batch publishes each verified crop once and preserves every source, name
       { filePath: b.url, imageRegion: { ...left, zoom: 2 } },
       { filePath: a.url, imageRegion: { ...left, x1: 500, x2: 1000 } },
       { filePath: c.url, imageRegion: left },
-      { filePath: a.url, imageRegion: left },
+      { filePath: a.url, imageRegion: { x: 0, y: 0, width: 64, height: 128 } },
     ]
     const publish = spyOn(AttachmentStore, "write")
     try {

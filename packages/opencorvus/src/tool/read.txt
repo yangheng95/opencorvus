@@ -4,4 +4,4 @@ Read files, directories and attachments. Prefer workspace-relative paths. Pass a
 - Missing items (`<type>missing</type>`, zero-based `metadata.missingIndexes`) skip attachment numbering. If all are missing, the call fails.
 - `offset` and UTF-16 `column` start at 1. Column window 2000 units. Default `limit` 2000 lines/50 KB. Strict UTF-8 or BOM UTF-16. NUL outside UTF-16 raises a binary error.
 - Images/PDFs return attachments. `asAttachment:true` snapshots any file with `url` and `downloadUrl`. PPTX/DOCX/XLSX include source and profile for `work_artifact_inspect`.
-- Add `imageRegion:{x1:100,y1:200,x2:600,y2:350,zoom:4}` per raster image. Use 0–1000 from top left of full oriented image. Zoom defaults to 1 within image limits. Omit pagination and asAttachment.
+- For a raster crop, set `imageRegion` to `{x,y,width,height}` in exact pixels (e.g. `contentBounds.pixels`) or `{x1,y1,x2,y2}` on 0–1000 axes. Both start at the top left of the full oriented image. Optional integer `zoom` defaults to 1 within image limits. Omit pagination and asAttachment.
