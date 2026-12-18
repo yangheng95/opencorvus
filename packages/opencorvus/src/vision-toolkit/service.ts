@@ -1,7 +1,7 @@
 import * as nativeFs from "node:fs/promises"
 import path from "node:path"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
-import { encodeVisualDiff, reserveVisualComparison, withVisualInspection } from "@/browser-preview/visual/evaluate"
+import { encodeVisualDiff, reserveVisualComparison } from "@/browser-preview/visual/evaluate"
 import { File } from "@/file"
 import type { Message } from "@/session/message"
 import { Instance } from "@/project/instance"
@@ -107,9 +107,22 @@ function renderGrid(bytes: Buffer, divisions: number, signal: AbortSignal) {
   })
 }
 
-function isMissingFileError(error: unknown): boolean {
+function unsupportedRasterEntry(filepath: string) {
+  return new VisionToolkitError(
+    "VISION_UNSUPPORTED_MEDIA",
+    `vision_inspect requires a regular raster image file, got directory or special entry: ${filepath}`,
+  )
+}
+
+// The workspace entry can change between the initial stat and the admitted read.
+function rasterFileFailure(filepath: string, signal: AbortSignal, error: unknown): never {
+  signal.throwIfAborted()
   const code = error instanceof Error && "code" in error ? (error as NodeJS.ErrnoException).code : undefined
-  return code === "ENOENT" || code === "ENOTDIR"
+  if (code === "ENOENT" || code === "ENOTDIR") {
+    throw new File.EntryNotFoundError({ path: filepath, message: `File not found: ${filepath}` })
+  }
+  if (code === "EISDIR") throw unsupportedRasterEntry(filepath)
+  throw error
 }
 
 interface RasterInput {
@@ -147,24 +160,14 @@ function retainVerifiedContent(input: RasterInput) {
   }
 }
 
-function measureImage(source: Buffer, signal: AbortSignal) {
-  return withVisualInspection(signal, async inspect => {
-    const { width, height, format, hasAlpha, bytes } = await decodeRasterImage(source, signal)
-    const analysis = await inspect({ width, height, data: bytes }, MAX_VISION_COLORS)
-    return { width, height, format, hasAlpha, analysis }
-  })
+async function measureImage(slot: ComparisonSlot, source: Buffer, signal: AbortSignal) {
+  const { width, height, format, hasAlpha, bytes } = await decodeRasterImage(source, signal)
+  const analysis = await slot.inspect({ width, height, data: bytes }, MAX_VISION_COLORS, signal)
+  return { width, height, format, hasAlpha, analysis }
 }
 
 type Inspection = Awaited<ReturnType<typeof measureImage>>
 const inspections = new AsyncLruCache<string, Inspection>(MAX_PREPARED_IMAGES.tool)
-
-async function prepareInspection(input: RasterInput) {
-  input.signal.throwIfAborted()
-  using content = retainVerifiedContent(input)
-  const report = await inspections.load(content.key, owner => measureImage(input.content.bytes, owner), input.signal)
-  input.signal.throwIfAborted()
-  return structuredClone(report)
-}
 
 async function locateRaster(ctx: Tool.Context, rawPath: string) {
   ctx.abort.throwIfAborted()
@@ -174,19 +177,8 @@ async function locateRaster(ctx: Tool.Context, rawPath: string) {
   await assertExternalDirectory(ctx, filepath)
   const adapter = executionFiles(ctx)
   const files = owned ? (nativeFs as unknown as ReturnType<typeof executionFiles>) : adapter
-  const stat = await files.stat(filepath).catch((error) => {
-    if (isMissingFileError(error)) return undefined
-    throw error
-  })
-  if (!stat) {
-    throw new File.EntryNotFoundError({ path: filepath, message: `File not found: ${filepath}` })
-  }
-  if (!stat.isFile()) {
-    throw new VisionToolkitError(
-      "VISION_UNSUPPORTED_MEDIA",
-      `vision_inspect requires a regular raster image file, got directory or special entry: ${filepath}`,
-    )
-  }
+  const stat = await files.stat(filepath).catch(error => rasterFileFailure(filepath, ctx.abort, error))
+  if (!stat.isFile()) throw unsupportedRasterEntry(filepath)
   const original = location
     ? await AttachmentStore.readReference(location.projectID, location.name, ctx.abort)
     : undefined
@@ -214,7 +206,7 @@ type RasterLocation = Awaited<ReturnType<typeof locateRaster>>
 async function readRaster(location: RasterLocation, signal: AbortSignal): Promise<RasterInput> {
   signal.throwIfAborted()
   const { files, filepath, original } = location
-  const bytes = await files.readFile(filepath)
+  const bytes = await files.readFile(filepath).catch(error => rasterFileFailure(filepath, signal, error))
   signal.throwIfAborted()
   return { content: await AttachmentStore.prepareContent(bytes, original, signal), location, signal }
 }
@@ -262,37 +254,49 @@ async function compareRasters(
 type Diagnostic = Awaited<ReturnType<typeof compareRasters | typeof renderGrid>>
 const diagnostics = createPreparedImageEntries<Diagnostic>("tool", value => value.buffer.byteLength)
 
-async function prepareDiagnostic(
-  baseline: RasterLocation, request: { divisions: number } | { revision: RasterLocation; threshold: number }, signal: AbortSignal,
-) {
+async function prepareDiagnostic(ctx: Tool.Context, params: VisionInspectParams) {
+  const signal = ctx.abort
+  // Locate before admission so an attachment lock cannot occupy a slot.
+  // Read after admission so queued callers never hold full input buffers.
+  const baseline = await locateRaster(ctx, params.filePath)
+  const revision = params.action === "diff" ? await locateRaster(ctx, params.comparePath!) : undefined
   const slot = await reserveVisualComparison(signal)
   let reading = true
+  async function load<T>(cache: AsyncLruCache<string, T>, key: string, compute: (owner: AbortSignal) => Promise<T>) {
+    const shared = cache.get(key, signal)
+    if (shared !== undefined) {
+      // Joiners need no decoding capacity while waiting for the owner.
+      reading = false
+      const [value] = await Promise.all([shared, slot.release()])
+      return value
+    }
+    return cache.load(key, async owner => {
+      // A surviving reader may still need this slot after the first withdraws.
+      reading = false
+      try {
+        return await compute(owner)
+      } finally {
+        await slot.release()
+      }
+    }, signal)
+  }
   try {
     const first = await readRaster(baseline, signal)
     using reference = retainVerifiedContent(first)
-    const second = "revision" in request ? await readRaster(request.revision, signal) : undefined
+    const second = revision ? await readRaster(revision, signal) : undefined
     using candidate = second && retainVerifiedContent(second)
-    const key = JSON.stringify("divisions" in request
-      ? ["grid", baseline.projectID, reference.sha, request.divisions]
-      : ["diff", baseline.projectID, reference.sha, candidate!.sha, request.threshold])
-    const result = await namedRaster([first, second], async () => {
-      const shared = diagnostics.get(key, signal)
-      if (shared !== undefined) {
-        // Waiting for another reader's result needs no decoding capacity.
-        reading = false
-        const [value] = await Promise.all([shared, slot.release()])
-        return value
+    const result = await namedRaster<Inspection | Diagnostic>([first, second], () => {
+      if (params.action === "inspect") {
+        return load(inspections, reference.key, owner => measureImage(slot, first.content.bytes, owner))
       }
-      return diagnostics.load(key, async owner => {
-        // The first reader can withdraw while a peer still needs the render.
-        reading = false
-        try {
-          if ("divisions" in request) return await renderGrid(first.content.bytes, request.divisions, owner)
-          return await compareRasters(slot, first.content.bytes, second!.content.bytes, request.threshold, owner)
-        } finally {
-          await slot.release()
-        }
-      }, signal)
+      if (params.action === "grid") {
+        const divisions = params.gridDivisions ?? 10
+        const key = JSON.stringify(["grid", baseline.projectID, reference.sha, divisions])
+        return load(diagnostics, key, owner => renderGrid(first.content.bytes, divisions, owner))
+      }
+      const threshold = params.threshold ?? 0.1
+      const key = JSON.stringify(["diff", baseline.projectID, reference.sha, candidate!.sha, threshold])
+      return load(diagnostics, key, owner => compareRasters(slot, first.content.bytes, second!.content.bytes, threshold, owner))
     })
     return { first, second, result }
   } finally {
@@ -380,23 +384,20 @@ export class VisionToolkitService {
       )
     }
 
-    // Attachment metadata and publication can wait on a file lock. Keep
-    // those waits outside the shared visual slots.
-    const baseline = await locateRaster(ctx, params.filePath)
-    if (params.action === "inspect") {
-      const input = await readRaster(baseline, ctx.abort)
-      const image = await namedRaster([input], () => prepareInspection(input))
-      const primary = { ...image, ...await publishRaster(input) }
-      const { analysis } = primary
+    const { first, second, result } = await prepareDiagnostic(ctx, params)
+    const { projectID } = first.location
+    const primary = await publishRaster(first)
+    if ("analysis" in result) {
+      const { width, height, format, hasAlpha, analysis } = structuredClone(result)
       const payload = {
         action: "inspect" as const,
         file: primary.displayName,
         snapshots: [{ index: 0, ...primary.snapshot }],
-        width: primary.width,
-        height: primary.height,
-        aspectRatio: Number((primary.width / primary.height).toFixed(4)),
-        format: primary.format,
-        hasAlpha: primary.hasAlpha,
+        width,
+        height,
+        aspectRatio: Number((width / height).toFixed(4)),
+        format,
+        hasAlpha,
         visibleRatio: analysis.visibleRatio,
         opaqueRatio: analysis.opaqueRatio,
         contentPixelRatio: analysis.contentPixelRatio,
@@ -406,19 +407,13 @@ export class VisionToolkitService {
         palette: analysis.palette.slice(0, params.maxColors ?? 8),
       }
       return {
-        title: `Inspect image ${primary.displayName} (${primary.width}x${primary.height})`,
+        title: `Inspect image ${primary.displayName} (${width}x${height})`,
         output: JSON.stringify(payload, null, 2),
         metadata: payload,
         sources: [primary.sourcePayload],
       }
     }
 
-    const request = params.action === "grid"
-      ? { divisions: params.gridDivisions ?? 10 }
-      : { revision: await locateRaster(ctx, params.comparePath!), threshold: params.threshold ?? 0.1 }
-    const { first, second, result } = await prepareDiagnostic(baseline, request, ctx.abort)
-    const { projectID } = baseline
-    const primary = await publishRaster(first)
     if ("divisions" in result) {
       const { width, height, divisions } = result
       const stem = path.parse(primary.displayName).name || "image"

@@ -144,13 +144,15 @@ export function withVisualComparison<T>(signal: AbortSignal | undefined, run: (c
 }
 
 export function withVisualInspection<T>(signal: AbortSignal | undefined, run: (inspect: VisualInspection) => Promise<T>) {
-  return withVisualSlot(signal, () => run(async (image, maxColors) => {
-    signal?.throwIfAborted()
-    checkRaster(image)
-    return computeVisual({
-      width: image.width, height: image.height, pixels: new Uint8Array(image.data), maxColors,
-    }, signal)
-  }))
+  return withVisualSlot(signal, () => run((image, maxColors) => inspectVisual(image, maxColors, signal)))
+}
+
+async function inspectVisual(image: DecodedPNG, maxColors: number, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  checkRaster(image)
+  return computeVisual({
+    width: image.width, height: image.height, pixels: new Uint8Array(image.data), maxColors,
+  }, signal)
 }
 
 async function withVisualSlot<T>(signal: AbortSignal | undefined, run: () => Promise<T>) {
@@ -163,11 +165,11 @@ async function withVisualSlot<T>(signal: AbortSignal | undefined, run: () => Pro
   }
 }
 
-/** A verified pair can join an active comparison or start its own. Transfer
+/** A verified input can join an active measurement or start its own. Transfer
  * the reservation to new work only, through its actual physical settlement. */
 export async function reserveVisualComparison(signal: AbortSignal) {
   const release = await acquireVisualSlot(signal)
-  return { release, compare: evaluateVisual }
+  return { release, inspect: inspectVisual, compare: evaluateVisual }
 }
 
 async function acquireVisualSlot(signal?: AbortSignal) {

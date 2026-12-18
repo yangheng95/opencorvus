@@ -29,6 +29,7 @@ import { SkillTool } from "../../src/tool/skill"
 import { Tool } from "../../src/tool/tool"
 import { acquireProcessLock } from "../../src/util/process-lock"
 import { withTimeout } from "../../src/util/await-with-timeout"
+import { FifoPermitPool } from "../../src/util/queue"
 import { VISION_TOOLKIT_EXTENSION_ID, VisionToolkitExtension } from "../../src/vision-toolkit/extension"
 import { type DiffRegionEntry, VISION_TOOLKIT_TOOL_IDS, VisionToolkitError } from "../../src/vision-toolkit/protocol"
 import { VisionInspectTool } from "../../src/vision-toolkit/tools"
@@ -454,7 +455,7 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     } })
   }, 60_000)
 
-  test.each(["diff", "grid"] as const)("withdrawing the first %s leaves its peer able to finish and reuse the result", async action => {
+  test.each(["diff", "grid", "inspect"] as const)("withdrawing the first %s leaves its peer able to finish and reuse the result", async action => {
     await using project = await memoryProject("comparison-owners")
     await Instance.provide({ directory: project.path, fn: async () => {
       const tool = await VisionInspectTool.init()
@@ -465,7 +466,7 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       await fs.writeFile(path.join(project.path, "ink.png"), ink)
       const input = action === "diff"
         ? { action, filePath: "blank.png", comparePath: "ink.png" }
-        : { action, filePath: "ink.png", gridDivisions: 7 }
+        : action === "grid" ? { action, filePath: "ink.png", gridDivisions: 7 } : { action, filePath: "ink.png" }
       const stop = new AbortController(), reason = new Error("First reader withdrawn")
       const reading = Promise.withResolvers<void>(), joined = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
       const codec: { metadata(): Promise<Metadata> } = getSharp().prototype
@@ -509,6 +510,9 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         if (action === "diff") {
           expect(result.metadata.exactChanges).toMatchObject({ changedPixels: 722 })
           expect(posts.mock.calls.filter(([input]) => input?.regionTarget)).toHaveLength(1)
+        } else if (action === "inspect") {
+          expect(result.metadata.palette).toMatchObject([{ hex: "#154D78", share: 1 }])
+          expect(posts.mock.calls.filter(([input]) => input?.pixels)).toHaveLength(1)
         } else {
           expect(result.metadata.gridTicks).toMatchObject({ xPixels: [0, 5, 11, 16, 22, 27, 33, 38] })
           expect(overlays).toHaveBeenCalledTimes(1)
@@ -1216,11 +1220,67 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     } })
   }, 60_000)
 
-  test("independent inspections share one queued measurement when the first reader cancels", async () => {
+  test.each(["replace", "move", "directory"] as const)("a queued inspection reports the file at admission (%s)", async change => {
+    await using project = await memoryProject("queued-revision")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const tool = await VisionInspectTool.init()
+      const ctx = await createSessionToolContext()
+      const filePath = "swatch.png"
+      const draw = async (red: number) => {
+        const bytes = await createSyntheticPng({ width: 11, height: 9, background: [red, 81, 150, 255], rects: [] })
+        await fs.writeFile(path.join(project.path, filePath), bytes)
+        return bytes
+      }
+      await draw(51)
+      const release = Promise.withResolvers<void>()
+      const queued = Promise.withResolvers<void>()
+      const holding = new AbortController()
+      const acquire = FifoPermitPool.prototype.acquire
+      let visual: FifoPermitPool | undefined
+      using observed = spyOn(FifoPermitPool.prototype, "acquire").mockImplementation(function (this: FifoPermitPool, signal) {
+        if (signal === holding.signal) visual = this
+        const pending = acquire.call(this, signal)
+        if (this === visual && this.snapshot.pending) queued.resolve()
+        return pending
+      })
+      const holders = Array.from({ length: VISUAL_COMPARISON_CONCURRENCY },
+        () => withVisualComparison(holding.signal, () => release.promise))
+      const inspect = () => tool.execute({ action: "inspect", filePath }, ctx)
+      const inspection = inspect()
+      try {
+        await withTimeout(queued.promise, 10_000, "queued inspection")
+        if (change !== "replace") {
+          const location = path.join(project.path, filePath)
+          await fs.rename(location, location + ".old")
+          if (change === "directory") await fs.mkdir(location)
+          const error = change === "directory"
+            ? { name: "VisionToolkitError", code: "VISION_UNSUPPORTED_MEDIA" }
+            : { name: "FileNotFoundError", data: { path: location, message: `File not found: ${location}` } }
+          release.resolve()
+          await expect(inspection).rejects.toMatchObject(error)
+          await expect(inspect()).rejects.toMatchObject(error)
+          if (change === "directory") await fs.rename(location, location + ".folder")
+        }
+        const current = await draw(101)
+        release.resolve()
+        const result = await (change === "replace" ? inspection : inspect())
+        expect(result.title).toBe("Inspect image swatch.png (11x9)")
+        expect(result.metadata.palette).toMatchObject([{ hex: "#655196", share: 1 }])
+        const source = (result.metadata.snapshots as { source: { url: string } }[])[0]!.source
+        const saved = await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: source.url })
+        expect(saved.bytes).toEqual(current)
+      } finally {
+        release.resolve()
+        await Promise.allSettled([...holders, inspection])
+      }
+    } })
+  }, 60_000)
+
+  test("independent inspections share one measurement with separate names and palettes", async () => {
     await using project = await memoryProject("shared-vision")
     await Instance.provide({ directory: project.path, fn: async () => {
       const tool = await VisionInspectTool.init()
-      const names = ["first.png", "light.png", "brand.png"]
+      const names = ["light.png", "brand.png"]
       const image = await createSyntheticPng({
         width: 42, height: 17, background: [255, 255, 255, 255],
         rects: [1, 2, 3].map(n => ({ x: n * 3, y: 1, width: n, height: 4, rgba: [250, 251, 250 + n, 255] })),
@@ -1229,57 +1289,46 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         await fs.writeFile(path.join(project.path, name), image)
         return createSessionToolContext()
       }))
-      const admitted = Promise.withResolvers<void>()
       const release = Promise.withResolvers<void>()
-      let occupied = 0
-      const holders = Array.from({ length: VISUAL_COMPARISON_CONCURRENCY }, () => withVisualComparison(undefined, () => {
-        if (++occupied === VISUAL_COMPARISON_CONCURRENCY) admitted.resolve()
-        return release.promise
-      }))
-      await admitted.promise
-      const controller = new AbortController()
-      const stopped = new Error("Stop just the first inspection")
-      const firstRead = Promise.withResolvers<void>(), allRead = Promise.withResolvers<void>()
+      const allRead = Promise.withResolvers<void>()
+      const codec: { metadata(): Promise<Metadata> } = getSharp().prototype
+      const metadata = codec.metadata
+      using decode = spyOn(codec, "metadata").mockImplementation(async function (this: typeof codec) {
+        const result = await metadata.call(this)
+        await release.promise
+        return result
+      })
       const prepare = AttachmentStore.prepareContent
       let reads = 0
       using observed = spyOn(AttachmentStore, "prepareContent").mockImplementation(async (...args) => {
         const result = await prepare(...args)
-        if (result.bytes.length === image.length) {
-          if (++reads === 1) firstRead.resolve()
-          if (reads === names.length) allRead.resolve()
-        }
+        if (result.bytes.equals(image) && ++reads === names.length) allRead.resolve()
         return result
       })
       using posts = spyOn(Worker.prototype, "postMessage")
       using published = spyOn(AttachmentStore, "write")
       const inspect = (i: number, maxColors: number) => tool.execute({
         action: "inspect", filePath: names[i]!, maxColors,
-      }, i === 0 ? { ...contexts[i]!, abort: controller.signal } : contexts[i]!)
-      const first = inspect(0, 4)
-      const pending = [first]
+      }, contexts[i]!)
+      const pending = [inspect(0, 3), inspect(1, 4)] as const
       try {
-        await withTimeout(firstRead.promise, 10_000, "initial inspection")
-        const light = inspect(1, 3), brand = inspect(2, 4)
-        pending.push(light, brand)
-        await withTimeout(allRead.promise, 10_000, "all inspection owners")
-        controller.abort(stopped)
-        await expect(withTimeout(first, 10_000, "withdraw first owner")).rejects.toBe(stopped)
+        if (VISUAL_COMPARISON_CONCURRENCY > 1) await withTimeout(allRead.promise, 10_000, "both verified readers")
         release.resolve()
-        const [left, right] = await Promise.all([light, brand])
-        expect(left.metadata).toMatchObject({ file: names[1], snapshots: [{ source: { filename: names[1] } }] })
-        expect(right.metadata).toMatchObject({ file: names[2], snapshots: [{ source: { filename: names[2] } }] })
+        const [left, right] = await Promise.all(pending)
+        expect(left.metadata).toMatchObject({ file: names[0], snapshots: [{ source: { filename: names[0] } }] })
+        expect(right.metadata).toMatchObject({ file: names[1], snapshots: [{ source: { filename: names[1] } }] })
         expect(left.metadata.palette).toHaveLength(3)
         expect(right.metadata.palette).toHaveLength(4)
         const inputs = published.mock.calls.filter(([, data]) => !Buffer.isBuffer(data) && data.bytes.equals(image))
         expect(inputs).toHaveLength(2)
-        expect(inputs[0]![1]).toBe(inputs[1]![1])
+        if (VISUAL_COMPARISON_CONCURRENCY > 1) expect(inputs[0]![1]).toBe(inputs[1]![1])
         Object.assign(left.metadata.background as object, { hex: "#123456" })
         expect(right.metadata.background).toMatchObject({ hex: "#FFFFFF" })
         // The worker takes ownership of the pixel buffer at dispatch.
         expect(posts.mock.calls.filter(([input]) => input?.width === 42 && input.height === 17 && "pixels" in input)).toHaveLength(1)
       } finally {
         release.resolve()
-        await Promise.allSettled([...holders, ...pending])
+        await Promise.allSettled(pending)
       }
     } })
   }, 60_000)
