@@ -301,17 +301,33 @@ export namespace Memory {
     return Database.use(db => fromFile(insertFile(db, input.projectId, metadata)))
   }
 
+  function replaceChunks(
+    db: Database.TxOrDb,
+    file: Pick<MemoryFile, "id" | "projectId" | "title" | "timeUpdated">,
+    texts: string[],
+  ): MemoryChunk[] {
+    const { id: fileId, projectId, timeUpdated: now } = file
+    deleteFileChunks(db, fileId, projectId)
+    const chunks = texts.map(content => {
+      const id = Identifier.ascending("memchunk")
+      const tokenCount = Token.estimate(content)
+      db.insert(MemoryChunkTable).values({
+        id, file_id: fileId, project_id: projectId, content, token_count: tokenCount,
+        time_created: now, time_updated: now,
+      }).run()
+      ftsInsert(db, id, projectId, content, file.title)
+      return { id, fileId, projectId, content, tokenCount, timeCreated: now, timeUpdated: now }
+    })
+    log.info("wrote memory chunks", { fileId, count: chunks.length })
+    return chunks
+  }
+
   export function writeChunks(fileId: string, projectId: string, markdown: string) {
     const texts = splitChunks(markdown)
-    const chunks: MemoryChunk[] = []
-    const now = Date.now()
-
-    Database.immediateTransaction((db) => {
-      const file = db
-        .select({ kind: MemoryFileTable.kind, title: MemoryFileTable.title })
-        .from(MemoryFileTable)
-        .where(and(eq(MemoryFileTable.id, fileId), eq(MemoryFileTable.project_id, projectId)))
-        .get()
+    return Database.immediateTransaction((db) => {
+      const target = and(eq(MemoryFileTable.id, fileId), eq(MemoryFileTable.project_id, projectId))
+      const file = db.select({ kind: MemoryFileTable.kind, title: MemoryFileTable.title })
+        .from(MemoryFileTable).where(target).get()
       if (!file) {
         throw new NotFoundError({ message: `Memory file ${fileId} not found for project ${projectId}` })
       }
@@ -322,43 +338,16 @@ export namespace Memory {
           fileID: fileId,
         })
       }
-      deleteFileChunks(db, fileId, projectId)
-      for (const text of texts) {
-        const id = Identifier.ascending("memchunk")
-        const tokenCount = Token.estimate(text)
-        db.insert(MemoryChunkTable)
-          .values({
-            id,
-            file_id: fileId,
-            project_id: projectId,
-            content: text,
-            token_count: tokenCount,
-          })
-          .run()
-        chunks.push({
-          id,
-          fileId,
-          projectId,
-          content: text,
-          tokenCount,
-          timeCreated: now,
-          timeUpdated: now,
-        })
-        ftsInsert(db, id, projectId, text, file.title)
-      }
-      db.update(MemoryFileTable)
-        .set({ time_updated: now })
-        .where(and(eq(MemoryFileTable.id, fileId), eq(MemoryFileTable.project_id, projectId)))
-        .run()
+      const timeUpdated = Date.now()
+      db.update(MemoryFileTable).set({ time_updated: timeUpdated }).where(target).run()
+      return replaceChunks(db, { id: fileId, projectId, title: file.title, timeUpdated }, texts)
     })
-
-    log.info("wrote memory chunks", { fileId, count: chunks.length })
-    return chunks
   }
 
   export function writeFile(input: FileInput & { content: string }) {
     const metadata = fileMetadata(input)
     const { projectId } = input
+    const texts = splitChunks(input.content)
     return Database.immediateTransaction((db) => {
       const existing = metadata.key === null ? undefined : db.select({ id: MemoryFileTable.id })
         .from(MemoryFileTable)
@@ -368,14 +357,14 @@ export namespace Memory {
           eq(MemoryFileTable.key, metadata.key),
         ))
         .get()
-      const file = existing ?? insertFile(db, projectId, metadata)
-      if (existing) {
-        db.update(MemoryFileTable).set(metadata)
+      const row = existing
+        ? db.update(MemoryFileTable).set(metadata)
           .where(and(eq(MemoryFileTable.id, existing.id), eq(MemoryFileTable.project_id, projectId)))
-          .run()
-      }
-      writeChunks(file.id, projectId, input.content)
-      return getFileInProject({ fileId: file.id, projectId })!
+          .returning().get()
+        : insertFile(db, projectId, metadata)
+      const file = fromFile(row)
+      replaceChunks(db, file, texts)
+      return file
     })
   }
 

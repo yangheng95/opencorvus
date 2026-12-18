@@ -2585,3 +2585,12 @@
 
 - 回验。实库重开后，119 个字母后接分隔符、接补充平面汉字、ℂ-Report 三项旧实现重试均换了文件编号和创建时间，118 个字母接完整汉字为对照。修改后原输入与保存的键重试均精确复用 4 份记录，查询命中最终内容。兼容分解后补齐小写，整字切片后清尾，查询、插入、更新共用同一份元数据。删去单独的查询全行、重复处理键与重复回读。生产文件净减 89 行。
 - 临时 Bun 对照程序对已分配非代理码点分别构造前后缀、119 字母边界和开头三种组合，892002 例与原 writeFile 的两次处理输出一致，再次处理保持稳定。该有限样本不代表穷举字符串，也未迁移或合并历史重复记录。监督器下 bun test --timeout 180000 ./test/memory/stable-key-contract.test.ts ./test/memory/chunk-project-ownership.test.ts ./test/memory/search-title.test.ts ./test/memory/cross-process-writer.test.ts 共 20 项 97 断言通过，含两个项目四个独立进程共 64 次写入。两文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百六十四轮 Recall 与方案，一次记忆写入的分片时间与回执分离
+
+- 延续用户要求，未委托。复读 project-memory、262–263 轮、跨进程写入、分片所有权、全文排序及记忆工具回归。全仓查 Memory.writeFile、writeChunks、createFile、Timestamps、MemoryFileTable、MemoryChunkTable、fromFile、timeCreated、timeUpdated、chunkCreatedAt、updatedAt、变更检测及即时事务的保存点。仅核对普通记忆写入，整理器的受保护文档和历史消息另有时间来源。
+- 分片回执和文件使用一个时间，分片表却由每行两个默认函数分别取当前时间。长笔记后段在重开、检索时会比回执更新，且同分的正文排序受写入耗时影响。整文件写入已拥有父记录，又嵌套一次即时事务、重新查询父级、二次更新时间并重读结果。旧稳定键修复保证身份与同事务内容，未覆盖每段的时间一致性。
+- 以实际多段完整写入和直接替换后重开验证父记录、回执、每段与搜索结果。按一次替换一次记录时间，从当前写入行获取元数据，复用同一个事务内的分片写入，保留直接入口的父级验证、宿主文档保护、替换前清理、顺序、错误、外层回滚、多进程及多项目隔离。时间仅表示本次更新，不承诺跨进程单调时钟。无历史重写、迁移、界面或工具协议变化。
+
+- 回验。64 段笔记重开，旧整文件写入有 19 个不同的分片时间，直接替换有 11 个而回执只有一个，检索首屏取到最后写入的两种时间。写入父级后直接复用其更新时间和标题，整文件路径移除嵌套保存点、父级再查询、第二次更新时间及结果再读。直接写按原约束验证后在事务内取时。修后回执与重开的每段逐项相等，检索前八个同分片段保持原序。
+- 监督器下 bun test --timeout 180000 ./test/memory/stable-key-contract.test.ts ./test/memory/chunk-project-ownership.test.ts ./test/memory/search-title.test.ts ./test/memory/cross-process-writer.test.ts ./test/memory/search-ranking.test.ts ./test/memory/search-filter-order.test.ts 六文件 31 项 137 断言通过，含四进程竞争、跨项目、回滚、标题、同分和衰减。两文件类型、路由、文档、架构、租约与范围差异通过。

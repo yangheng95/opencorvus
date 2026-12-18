@@ -7,6 +7,39 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
+test("one replacement preserves the same file, receipt and indexed passage times after reopen", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectId = Instance.project.id
+    const query = "annualmanifest"
+    const content = Array.from({ length: 64 }, (_, i) => `## Section ${i}\n${query}`).join("\n\n")
+    const note = { projectId, title: "Report", source: "user", key: "report", content } as const
+    const first = Memory.writeFile({ ...note, content: "Draft" })
+    const file = Memory.writeFile(note)
+    const target = { projectId, fileId: file.id }
+    const direct = Memory.createFile({ projectId, title: "Supplement", source: "agent" })
+    const receipt = Memory.writeChunks(direct.id, projectId, content)
+    await Database.awaitEffectIdle(30_000)
+    Database.close()
+
+    const updated = Memory.readFileInProject(target)!
+    const replaced = Memory.readFileInProject({ projectId, fileId: direct.id })!
+    const times = (rows: Memory.MemoryChunk[]) => [...new Set(rows.flatMap(row => [row.timeCreated, row.timeUpdated]))]
+    const hits = Memory.search({ projectId, query, limit: 8, sources: ["user"] })
+    expect(file.id).toBe(first.id)
+    expect(updated.file).toEqual(file)
+    expect({
+      file: times(updated.chunks), indexed: [...new Set(hits.map(hit => hit.timeCreated))],
+      direct: times(replaced.chunks), receipt: times(receipt),
+    }).toEqual({
+      file: [file.timeUpdated], indexed: [file.timeUpdated],
+      direct: [replaced.file.timeUpdated], receipt: [replaced.file.timeUpdated],
+    })
+    expect(replaced.chunks).toEqual(receipt)
+    expect(hits.map(hit => hit.chunkId)).toEqual(updated.chunks.slice(0, 8).map(chunk => chunk.id))
+  } })
+}, 60_000)
+
 function writeError(fileID: string, projectID: string): unknown {
   try {
     Memory.writeChunks(fileID, projectID, "replacementtoken replacement content")
