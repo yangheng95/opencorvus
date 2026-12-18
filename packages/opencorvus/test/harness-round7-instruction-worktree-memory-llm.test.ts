@@ -524,6 +524,46 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
     } })
   }, 30_000)
 
+  test("withdrawing a read during a rule import leaves the same message free to deliver the rules", async () => {
+    await using project = await memoryDirectory()
+    const dir = path.join(project.path, "invoices")
+    const filePath = path.join(dir, "order.txt")
+    const guide = path.join(dir, "AGENTS.md")
+    const rates = path.join(dir, "rates.md")
+    await fs.mkdir(dir)
+    await fs.writeFile(filePath, "Invoice 34")
+    await fs.writeFile(guide, "Use the original currency.\n@./rates.md")
+    await fs.writeFile(rates, "Use 132 basis points.")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant" })
+      const executionAuthority = await conversationAuthority(sessionID)
+      const tool = await ReadTool.init()
+      const messageID = Identifier.ascending("message")
+      const read = (abort: AbortSignal) => tool.execute({ filePath }, {
+        sessionID, messageID, abort, agent: "coding", messages: [], executionAuthority,
+        executionSurface: Tool.executionSurface(["read"], []), metadata() {},
+      })
+      const controller = new AbortController()
+      const reason = new Error("Withdraw the invoice read")
+      const readText = Filesystem.readText
+      using observation = spyOn(Filesystem, "readText").mockImplementation(async (...args) => {
+        const text = await readText(...args)
+        if (args[0] === rates) controller.abort(reason)
+        return text
+      })
+      const first = await read(controller.signal).catch(error => error)
+      const retry = await read(new AbortController().signal)
+      const following = await read(new AbortController().signal)
+      expect([retry.metadata, following.metadata]).toEqual([
+        expect.objectContaining({ loaded: [guide, rates] }),
+        expect.objectContaining({ loaded: [] }),
+      ])
+      expect(retry.output).toContain("1: Invoice 34")
+      expect(retry.output).toContain("Use 132 basis points.")
+      expect(first).toBe(reason)
+    } })
+  }, 60_000)
+
   test("a late rule read belongs to the cleared attempt when its message retries", async () => {
     await using project = await memoryDirectory()
     const folder = path.join(project.path, "regional")

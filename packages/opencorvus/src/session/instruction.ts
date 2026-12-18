@@ -97,7 +97,7 @@ export namespace InstructionPrompt {
 
   type Instruction = { filepath: string; content: string }
   type Snapshot = { sections: string[]; files: ReadonlySet<string> }
-  type ReadContext = { sessionID: string; messageID: string; messages: Message.WithParts[] }
+  type ReadContext = { sessionID: string; messageID: string; messages: Message.WithParts[]; abort?: AbortSignal }
 
   function readAttempt(claimed = new Set<string>()) {
     // Zero retention shares overlapping I/O and lets later reads see new files and edits.
@@ -452,8 +452,9 @@ export namespace InstructionPrompt {
       await renderInstructionFile(found, visited, results, attempt)
     }
 
-    // A competing read may have finished during rendering. Claim only after
-    // the entire batch succeeds, so failed reads can be retried.
+    // The batch must still belong to a live reader before it claims any rules.
+    // A competing reader may have completed while the imports were loading.
+    ctx.abort?.throwIfAborted()
     if (results.length === 0) return []
     return results.filter(({ filepath }) => {
       const key = Filesystem.normalizeForCompare(filepath)

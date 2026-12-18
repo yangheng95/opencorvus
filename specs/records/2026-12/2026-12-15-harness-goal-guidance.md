@@ -2441,3 +2441,12 @@
 
 - 回验。首个会话执行在真实服务接收指令请求后停止，随后同一会话新输入指向更新规则。修前旧请求等到 response，服务读取一次，下一次实际模型请求拿不到新规则。修后 disconnect、读取两次、请求中出现新版指令。并发时第一位撤回者按对象身份得到自己的原因，同批另一位仍收到第二版，清除后新一轮取得第三版。先前 loop.ts 并行差异已由原任务提交，复审核对仅新增一个调用参数。
 - 监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm 筛选 `interrupting a cold instruction|a failed instruction batch|parallel session prefixes|R7-1b|parallel observations share physical|read delivers each scoped rule` 6 项 43 断言通过，包括 257 个冷会话及 300 个兄弟会话、批次清理、检查点刷新与共享读取。三文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百四十八轮 Recall 与方案，目录规则在被撤回的读者手里被领取
+
+- 延续 217、227、228、247 轮和用户要求，未委托。重读 03-control、04-extensions、真实文件观察、脚本结果、命令输入物化、流式工具提交与消息级规则领取。全仓查 InstructionPrompt.deliver、resolve、renderInstructionFile、captureDelivery、clear、ToolResultDelivery、observedFiles、readAttempt 与读工具信号。系统前缀快照和目录领取分属会话与本次消息。Task、Mission、独立会话和子代理共享读取。脚本内层把观察交给外层，最终读取才领取。
+- 真实读工具在读取正文前后多次检查撤回。随后加载目录规则和它们的引用时有异步间隔，领取前只判断竞争读者是否已领取，未查看自己是否已撤回。若旧读取抢走领取，重试看到的正文缺少所在目录的规则。处理器重试可清整个消息，但同一消息内其他读者或工具重试不能清掉已交付规则。
+- 以真实读工具读取磁盘，读完引用后、领取前撤回，用相同消息身份重新读取，核对异常身份、正文、实际加载路径及后续去重。成立后在异步读取和实际领取之间使用原始调用信号，保留同批其他读者、已提交工具及脚本执行事实。复核循环引用、并发竞争、重试、已清理的旧读取和跨项目，不改变权限、消息或持久化格式。
+
+- 回验。实际执行 read，读完 rates.md 原始字节后立即撤回。修前同一消息重读错误得到空领取列表。现在提交领取前检查本次信号，撤回返回同一错误对象，同号第二次读到 Invoice 34、AGENTS.md 与 rates.md 和 132 基点规则，第三次按原规则去重。其余已领取规则及并行读者不变。
+- 监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm、run-script-result-integrity、declarative-hooks 筛选 `withdrawing a read during a rule import|parallel reads share scoped claims|parallel observations share physical|a late rule read|read delivers each scoped rule|script completion delivers scoped rules|a failed script leaves scoped instructions|a failed output hook releases` 8 项 41 断言通过。内层读工具的特定元数据类型不声明外层补上的 loaded，调整为断言实际返回的元数据对象后独立重跑新增测试 1 项 4 断言、两文件类型通过。路由、文档、架构、租约及范围差异通过。
