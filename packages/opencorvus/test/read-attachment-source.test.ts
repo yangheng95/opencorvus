@@ -647,6 +647,55 @@ test("a batch publishes each verified crop once and preserves every source, name
   } })
 }, 60_000)
 
+test("batch crops share capped output across aliases and read fresh bytes after a workspace edit", async () => {
+  await using project = await memoryProject("workspace-region-versions")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const reader = await ReadTool.init()
+    const projectID = Instance.project.id
+    const swatch = (background: string) => sharp({ create: { width: 4, height: 2, channels: 4, background } }).png().toBuffer()
+    const first = await swatch("#2b539680"), next = await swatch("#6789ab40")
+    const ref = await AttachmentStore.write(projectID, first, "image/png", "original.png")
+    const draft = path.join(project.path, "draft.png")
+    await fs.writeFile(draft, first)
+    await fs.writeFile(path.join(project.path, "copy.png"), first)
+    const write = AttachmentStore.write
+    const publish = spyOn(AttachmentStore, "write").mockImplementation(async (id, data, mime, filename, signal) => {
+      const source = await write(id, data, mime, filename, signal)
+      if (source.filename === "draft.png" && source.url === ref.url) await fs.writeFile(draft, next)
+      return source
+    })
+    try {
+      const crop = { x: 1, y: 0, width: 2, height: 2 }
+      const result = await reader.execute({ files: [
+        { filePath: "draft.png", imageRegion: { ...crop, zoom: 512 } },
+        { filePath: "draft.png", imageRegion: { ...crop, zoom: 512 } },
+        { filePath: ref.url, imageRegion: { ...crop, zoom: 8000 } },
+        { filePath: "copy.png", imageRegion: { ...crop, zoom: 1024 } },
+        { filePath: ref.url, imageRegion: crop },
+      ] }, await context())
+      expect(publish.mock.calls.map(call => call[3])).toEqual([
+        "draft.png", "draft.region-1-0-2x2.png", "draft.png", "draft.region-1-0-2x2.png",
+        "copy.png", "original.region-1-0-2x2.png",
+      ])
+      const files = result.attachments!
+      expect(files.slice(2, 4)).toMatchObject([
+        { url: files[0]!.url, filename: "original.region-1-0-2x2.png" },
+        { url: files[0]!.url, filename: "copy.region-1-0-2x2.png" },
+      ])
+      const samples = await Promise.all([files[0]!, files[1]!, files[4]!].map(async ({ url }) => {
+        const { bytes } = await AttachmentStore.readVerifiedReference({ projectID, url })
+        const image = sharp(bytes)
+        const pixel = await image.extract({ left: 0, top: 0, width: 1, height: 1 }).raw().toBuffer()
+        return [(await image.metadata()).width, pixel.toString("hex")]
+      }))
+      expect(samples).toEqual([[1024, "2b539680"], [1024, "6789ab40"], [2, "2b539680"]])
+    } finally {
+      publish.mockRestore()
+    }
+  } })
+}, 60_000)
+
 test("batch metadata can finish out of order while images and source labels follow the request", async () => {
   await using project = await memoryProject("ordered-attachment-preparation")
   await Instance.provide({ directory: project.path, fn: async () => {

@@ -367,12 +367,18 @@ function checkImageRegion(input: {
     throw new Error("imageRegion requires x1 < x2 and y1 < y2 on the oriented image.")
 }
 
-async function openRegionImage(bytes: Buffer) {
+type RegionInfo = { width: number; height: number; hasAlpha: boolean; density?: number }
+
+async function openRegionImage(bytes: Buffer, known?: RegionInfo) {
   const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
   try {
     const image = sharp(bytes, { failOn: "error", pages: 1 })
+    if (known) return { sharp, image, info: known }
     const meta = await image.metadata()
-    if (isRasterFormat(meta.format)) return { sharp, image, ...meta.autoOrient, hasAlpha: meta.hasAlpha, density: meta.density }
+    if (isRasterFormat(meta.format)) {
+      const info = { ...meta.autoOrient, hasAlpha: meta.hasAlpha, density: meta.density }
+      return { sharp, image, info }
+    }
   } catch (cause) {
     throw new Error("imageRegion requires a raster image file.", { cause })
   }
@@ -423,21 +429,21 @@ async function renderImageRegion(
   ctx: Tool.Context,
   input: Awaited<ReturnType<typeof openRegionImage>>,
   pixels: ReturnType<typeof regionPixels>,
-  zoom: number,
+  target: ReturnType<typeof modelImageInputTargetDimensions>,
 ) {
   ctx.abort.throwIfAborted()
   const { left, top, width, height } = pixels
-  const target = modelImageInputTargetDimensions({ width: width * zoom, height: height * zoom })
   let view = input.image.autoOrient().extract({ left, top, width, height })
   if (target.width !== width || target.height !== height) {
     const enlarging = target.width >= width && target.height >= height
-    if (enlarging && input.hasAlpha) {
+    if (enlarging && input.info.hasAlpha) {
       const data = await view.toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" }).toBuffer()
       ctx.abort.throwIfAborted()
       view = input.sharp(magnifyRgba(data, width, height, target), {
         raw: { width: target.width, height: target.height, channels: 4 },
       })
-      if (input.density !== undefined && input.density >= 1 && input.density <= 100_000) view.withDensity(input.density)
+      const { density } = input.info
+      if (density !== undefined && density >= 1 && density <= 100_000) view.withDensity(density)
     } else {
       view.resize(target.width, target.height, { fit: "fill", kernel: enlarging ? "nearest" : "lanczos3" })
     }
@@ -452,7 +458,7 @@ type PublishedRegion = {
   detail: AttachmentStore.Reference
 }
 
-type RegionBatch = Map<string, { width: number; height: number; views: Map<string, PublishedRegion> }>
+type RegionBatch = Map<string, { info: RegionInfo; views: Map<string, PublishedRegion> }>
 
 async function readImageRegion(
   ctx: Tool.Context,
@@ -461,16 +467,17 @@ async function readImageRegion(
   region: ImageRegion,
   batch?: { regions: RegionBatch; sha: string },
 ) {
-  // Both coordinate systems identify the same crop after orientation. Keep
-  // only dimensions and published references, never a decoder or source bytes.
+  // Different coordinate systems and zoom requests can produce the same
+  // bounded crop. Only keep metadata and published references in the batch.
   const group = batch?.regions.get(batch.sha)
   const input = group ?? await openRegionImage(bytes)
-  const pixels = regionPixels(region, input.width, input.height)
+  const pixels = regionPixels(region, input.info.width, input.info.height)
   const zoom = region.zoom ?? 1
-  const key = JSON.stringify([pixels.left, pixels.top, pixels.width, pixels.height, zoom])
+  const target = modelImageInputTargetDimensions({ width: pixels.width * zoom, height: pixels.height * zoom })
+  const key = JSON.stringify([pixels.left, pixels.top, pixels.width, pixels.height, target.width, target.height])
   const cached = group?.views.get(key)
   const view = cached ?? await renderImageRegion(
-    ctx, "image" in input ? input : await openRegionImage(bytes), pixels, zoom,
+    ctx, "image" in input ? input : await openRegionImage(bytes, input.info), pixels, target,
   )
   const source = await snapshot()
   const { box } = view
@@ -482,7 +489,7 @@ async function readImageRegion(
   if (batch && !cached) {
     const views = group?.views ?? new Map<string, PublishedRegion>()
     views.set(key, { box, detail })
-    if (!group) batch.regions.set(batch.sha, { width: input.width, height: input.height, views })
+    if (!group) batch.regions.set(batch.sha, { info: input.info, views })
   }
   const { left, top, width, height, sourceWidth, sourceHeight, outputWidth, outputHeight } = box
   const preview = `Image region (${left},${top}) ${width}x${height} of ${sourceWidth}x${sourceHeight} oriented pixels, returned ${outputWidth}x${outputHeight}.`
@@ -530,7 +537,9 @@ async function readSnapshot(ctx: Tool.Context, input: {
     ? { ...original, filename }
     : AttachmentStore.write(projectID, bytes, mime, filename, ctx.abort)
   if (input.imageRegion) {
-    const batch = original && input.regions ? { regions: input.regions, sha: original.sha } : undefined
+    const batch = input.regions
+      ? { regions: input.regions, sha: original?.sha ?? AttachmentStore.describe(projectID, bytes, mime, filename).reference.sha }
+      : undefined
     return readImageRegion(ctx, snapshot, bytes, input.imageRegion, batch)
   }
   const source = await snapshot()
@@ -579,7 +588,7 @@ export const ReadTool = Tool.define("read", {
       )[] = []
       const observations: { key: string; revision: string }[] = []
       const missing: { index: number; path: string }[] = []
-      const regions: RegionBatch = new Map()
+      const regions: RegionBatch | undefined = entries.filter(entry => entry.imageRegion).length > 1 ? new Map() : undefined
       const snapshots: Array<{ index: number; attachmentIndex?: number; source: AttachmentStore.Reference; profile?: string }> = []
       const attachments: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[] = []
       let firstTitle = ""
