@@ -36,7 +36,7 @@ import { rawToolResultOutput } from "./tool-result-normalization"
 import { RequestBudget } from "./request-budget"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { SessionRuntimeContext } from "./runtime-context"
-import { MessageTable, PartTable } from "./session.sql"
+import { localAssistantSql, MessageTable, PartTable } from "./session.sql"
 import { SystemPrompt } from "./system"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { toolFailureModelText } from "./tool-failure-cause"
@@ -1575,13 +1575,12 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
           data: MessageTable.data,
         })
         .from(MessageTable)
-        .where(inArray(MessageTable.session_id, chunk))
+        .where(and(inArray(MessageTable.session_id, chunk), localAssistantSql()))
         .orderBy(asc(MessageTable.time_created), asc(MessageTable.id))
         .all()
 
       for (const row of rows) {
         const data = row.data as Record<string, unknown>
-        if (data.role !== "assistant") continue
 
         let acc = summaries.get(row.sessionID)
         if (!acc) {

@@ -194,10 +194,13 @@ export const MessageTable = sqliteTable(
 )
 
 /** Copied history is evidence from its source, including an empty copySources list. */
-export function unfinishedLocalAssistantSql(data = sql`${MessageTable.data}`) {
+export function localAssistantSql(data = sql`${MessageTable.data}`) {
   return sql`(json_extract(${data}, '$.role') = 'assistant'
-    AND json_extract(${data}, '$.time.completed') IS NULL
     AND json_type(${data}, '$.copySources') IS NULL)`
+}
+
+export function unfinishedLocalAssistantSql(data = sql`${MessageTable.data}`) {
+  return sql`(${localAssistantSql(data)} AND json_extract(${data}, '$.time.completed') IS NULL)`
 }
 
 export const PartTable = sqliteTable(

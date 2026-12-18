@@ -131,10 +131,10 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
           agent: "coding",
           modelID: "gpt-6.2",
           providerID: "openai",
-          mode: "coding",
           path: { cwd: "/repo", root: "/repo" },
           cost: 0.02,
           tokens: {
+            total: 9_200,
             input: 2_000,
             output: 900,
             reasoning: 300,
@@ -235,6 +235,7 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
             reason: "tool-calls",
             cost: 0.02,
             tokens: {
+              total: 9_200,
               input: 2_000,
               output: 900,
               reasoning: 300,
@@ -307,10 +308,10 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
           agent: "coding",
           modelID: "gpt-6.2",
           providerID: "openai",
-          mode: "coding",
           path: { cwd: "/repo", root: "/repo" },
           cost: 0.03,
           tokens: {
+            total: 13_540,
             input: 3_200,
             output: 420,
             reasoning: 120,
@@ -341,6 +342,7 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
             reason: "stop",
             cost: 0.03,
             tokens: {
+              total: 13_540,
               input: 3_200,
               output: 420,
               reasoning: 120,
@@ -503,10 +505,10 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
           agent: "coding",
           modelID: "gpt-6.2",
           providerID: "openai",
-          mode: "coding",
           path: { cwd: "/repo", root: "/repo" },
           cost: 0.05,
           tokens: {
+            total: 37_200,
             input: 6_000,
             output: 1_200,
             reasoning: 0,
@@ -540,7 +542,7 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
             type: "step-finish",
             reason: "tool-calls",
             cost: 0.015,
-            tokens: { input: 2_000, output: 300, reasoning: 0, cache: { read: 8_000, write: 0 } },
+            tokens: { total: 10_300, input: 2_000, output: 300, reasoning: 0, cache: { read: 8_000, write: 0 } },
           },
           { id: "p_s2", sessionID: "ses_multi", messageID: "msg_a_multi", type: "step-start" },
           {
@@ -550,7 +552,7 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
             type: "step-finish",
             reason: "tool-calls",
             cost: 0.015,
-            tokens: { input: 2_000, output: 400, reasoning: 0, cache: { read: 10_000, write: 0 } },
+            tokens: { total: 12_400, input: 2_000, output: 400, reasoning: 0, cache: { read: 10_000, write: 0 } },
           },
           { id: "p_s3", sessionID: "ses_multi", messageID: "msg_a_multi", type: "step-start" },
           {
@@ -567,7 +569,7 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
             type: "step-finish",
             reason: "stop",
             cost: 0.02,
-            tokens: { input: 2_000, output: 500, reasoning: 0, cache: { read: 12_000, write: 0 } },
+            tokens: { total: 14_500, input: 2_000, output: 500, reasoning: 0, cache: { read: 12_000, write: 0 } },
           },
         ],
       },
@@ -600,11 +602,11 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
           agent: "compaction",
           modelID: "gpt-6.2",
           providerID: "openai",
-          mode: "compaction",
           summary: true,
           path: { cwd: "/repo", root: "/repo" },
           cost: 0.08,
           tokens: {
+            total: 180_800,
             input: 30_000,
             output: 800,
             reasoning: 0,
@@ -999,6 +1001,34 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
         expect(forkReport.composition.skillDetail.mountedSkills).toBe(2)
         expect(forkReport.composition.toolDetail.schemaTokens).toBeGreaterThan(0)
         expect(forkReport.composition.categories.find((c) => c.key === "system")!.tokens).toBeGreaterThan(0)
+
+        const delegated = await Session.fork({ sessionID: parent.id, purpose: "subagent", title: "Delegated (fork): Review" })
+        const inherited = await Session.messages({ sessionID: delegated.id })
+        expect(inherited.find(row => row.info.role === "assistant")?.info).toMatchObject({
+          copySources: expect.any(Array), tokens: { total: 9_800 },
+        })
+        const childReport = async () => {
+          const detail = (await SessionContextDiagnostics.inspect(parent.id)).composition.subagentDetail
+          return { total: detail.ownTotalTokens, child: detail.subagents.find(item => item.sessionID === delegated.id) }
+        }
+        const initial = await childReport()
+        await persistChildTurn(delegated.id, 6_000, 4_000, 500)
+        await Database.awaitEffectIdle(10_000)
+        Database.close()
+        const local = await childReport()
+        expect({ initial, local }).toMatchObject({
+          initial: {
+            total: 42_500,
+            child: { status: "idle", steps: 0, totalTokens: 0, totalPromptTokens: 0, cacheHitRatePct: null },
+          },
+          local: {
+            total: 53_000,
+            child: {
+              status: "completed", steps: 1, ownContextTokens: 10_500, totalPromptTokens: 10_000,
+              totalTokens: 10_500, outputTokens: 500, cacheReadTokens: 6_000, cacheHitRatePct: 60,
+            },
+          },
+        })
       },
     })
   })
