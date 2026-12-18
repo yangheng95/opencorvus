@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import fs from "node:fs"
 import path from "node:path"
 import z from "zod"
@@ -44,6 +45,7 @@ import {
 import { assertOrdinaryPartStorable, assertToolFactsStorable } from "./part-storage"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { Log } from "@/util/log"
+import { runOutsideInstanceContext } from "@/project/instance"
 
 const log = Log.create({ service: "session.event-log" })
 
@@ -229,13 +231,39 @@ function notifyWake(sessionID: string, batch: readonly SessionEventRecord[]): vo
   }
 }
 
-function readDataVersion(): number | undefined {
+const externalWatches = new Map<string, { watcher: fs.FSWatcher; listeners: Set<() => void> }>()
+
+function readDataVersion(filename: string) {
   try {
-    const rows = Database.allFinalized<{ data_version: number }>("PRAGMA data_version")
-    return rows[0]?.data_version
+    // A late file event must not open a connection or compare versions across handles.
+    if (!Database.hasOpenConnection() || Database.Client().$client.filename !== filename) return
+    const [row] = Database.allFinalized<{ data_version: number }>("PRAGMA data_version")
+    if (row) return { epoch: Database.physicalConnectionEpoch(), version: row.data_version }
   } catch {
     return undefined
   }
+}
+
+function watchDatabase(filename: string) {
+  const listeners = new Set<() => void>()
+  const base = path.basename(filename)
+  let last = readDataVersion(filename)
+  const watcher = fs.watch(path.dirname(filename), { persistent: false }, (_, file) => {
+    if (!listeners.size || (file && !String(file).startsWith(base))) return
+    const next = readDataVersion(filename)
+    if (!next || (next.epoch === last?.epoch && next.version === last.version)) return
+    last = next
+    for (const wake of [...listeners]) {
+      if (!listeners.has(wake)) continue
+      try {
+        wake()
+      } catch (error) {
+        log.warn("external database wake listener failed", { error })
+      }
+    }
+  })
+  watcher.on("error", error => log.warn("external database watch failed", { error }))
+  return { watcher, listeners }
 }
 
 function mapRow(row: typeof SessionEventTable.$inferSelect): SessionEventRecord {
@@ -1363,36 +1391,24 @@ export namespace SessionEventLog {
    * repeating timer-based SQLite polling while a session sits in standby.
    */
   export function subscribeExternalDatabaseWake(listener: () => void): () => void {
-    const dbPath = Database.Path()
-    if (!dbPath || dbPath === ":memory:") return () => {}
-    const directory = path.dirname(dbPath)
-    const baseName = path.basename(dbPath)
-    let lastVersion = readDataVersion()
-    let closed = false
-    let watcher: fs.FSWatcher | undefined
-    try {
-      watcher = fs.watch(directory, { persistent: false }, (_eventType, filename) => {
-        if (closed) return
-        if (filename && !String(filename).startsWith(baseName)) return
-        const nextVersion = readDataVersion()
-        if (nextVersion !== undefined && nextVersion !== lastVersion) {
-          lastVersion = nextVersion
-          listener()
-        }
-      })
-      watcher.on("error", () => {
-        // Ignore transient OS watch errors; same-process event subscriptions remain authoritative.
-      })
-    } catch {
-      return () => {}
-    }
-    return () => {
-      closed = true
+    const filename = Database.Client().$client.filename
+    if (!filename || filename === ":memory:") return () => {}
+    let watch = externalWatches.get(filename)
+    if (!watch) {
       try {
-        watcher?.close()
-      } catch {
-        // Best-effort watcher cleanup.
+        watch = Database.runOutsideContext(() => runOutsideInstanceContext(() => watchDatabase(filename)))
+      } catch (error) {
+        log.warn("external database watch unavailable", { error })
+        return () => {}
       }
+      externalWatches.set(filename, watch)
+    }
+    const wake = Database.runOutsideContext(() => AsyncLocalStorage.bind(listener))
+    watch.listeners.add(wake)
+    return () => {
+      if (!watch.listeners.delete(wake) || watch.listeners.size) return
+      externalWatches.delete(filename)
+      watch.watcher.close()
     }
   }
 }

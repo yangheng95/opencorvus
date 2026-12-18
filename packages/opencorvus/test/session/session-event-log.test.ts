@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import yargs from "yargs"
+import { Database as SQLite } from "bun:sqlite"
+import fs from "node:fs"
+import path from "node:path"
 import { SessionCommand } from "@/cli/cmd/session"
+import { Global } from "@/global"
 import { FormatError } from "@/cli/error"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -11,7 +15,7 @@ import { startControlledStreamingProvider } from "../fixture/controlled-streamin
 import { streamingModelMetadata } from "../fixture/streaming-language"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionControl } from "@/session/control"
-import { SessionControlEventTable, ToolPartOutcomeTable } from "@/session/session.sql"
+import { SessionControlEventTable, SessionTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { toolOutcomePartIdentity } from "@/session/tool-outcome-facts"
 import { SessionCompaction } from "@/session/compaction"
 import { Database, eq } from "@/storage/db"
@@ -143,6 +147,91 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
       }
     }
   })
+
+  test("multiple project observers share a database watch and receive peer commits in their own context", async () => {
+    await using first = await memoryProject()
+    await using second = await memoryProject()
+    const create = (directory: string) => Instance.provide({
+      directory, fn: () => Session.create({ kind: "assistant", title: "Before peer write" }),
+    })
+    const a = await create(first.path)
+    const b = await create(second.path)
+    await Database.awaitEffectIdle(10_000)
+    using watches = spyOn(fs, "watch")
+    using statements = spyOn(Database, "allFinalized")
+    using active = new DisposableStack()
+    const observe = (session: typeof a) => {
+      const received = Promise.withResolvers<{ projectID: string; title: string }>()
+      const stop = SessionWakeHub.subscribeExternalDatabase(() => {
+        try {
+          const row = Database.use(db => db.select({ title: SessionTable.title }).from(SessionTable)
+            .where(eq(SessionTable.id, session.id)).get())
+          received.resolve({ projectID: Instance.project.id, title: row!.title })
+        } catch (error) {
+          received.reject(error)
+        }
+      })
+      active.defer(stop)
+      return { stop, result: received.promise }
+    }
+    await Instance.provide({ directory: a.directory, fn: async () => {
+      const left = observe(a)
+      await Instance.provide({ directory: b.directory, fn: async () => {
+        const right = observe(b)
+        const withdrawn = observe(b)
+        withdrawn.stop()
+        withdrawn.stop()
+        const countWatches = () => watches.mock.calls.filter(([file]) => file === path.dirname(Database.Path())).length
+        const reads = statements.mock.calls.filter(([query]) => query === "PRAGMA data_version").length
+        const peer = new SQLite(Database.Path(), { readwrite: true })
+        try {
+          peer.run("UPDATE session SET title = CASE id WHEN ? THEN 'Left' ELSE 'Right' END WHERE id IN (?, ?)", [a.id, a.id, b.id])
+          expect(await withTimeout(Promise.all([left.result, right.result]), 10_000, "peer commit")).toEqual([
+            { projectID: a.projectID, title: "Left" }, { projectID: b.projectID, title: "Right" },
+          ])
+          expect({ watches: countWatches(), reads }).toEqual({ watches: 1, reads: 1 })
+          left.stop()
+          right.stop()
+          const reconnected = observe(b)
+          peer.run("UPDATE session SET title = 'Reconnected' WHERE id = ?", [b.id])
+          expect(await withTimeout(reconnected.result, 10_000, "reconnected peer commit")).toEqual({
+            projectID: b.projectID, title: "Reconnected",
+          })
+          expect(countWatches()).toBe(2)
+        } finally {
+          peer.close()
+        }
+      } })
+    } })
+  }, 60_000)
+
+  test("a watch opened from another runtime root follows the physical database through reopen", async () => {
+    await using project = await memoryProject()
+    const session = await Instance.provide({ directory: project.path, fn: () =>
+      Session.create({ kind: "assistant", title: "Initial" }) })
+    await Database.awaitEffectIdle(10_000)
+    const filename = Database.Client().$client.filename
+    const changed = Promise.withResolvers<{ title: string; epoch: number }>()
+    const stop = Global.provideRoot(path.join(project.path, "callback-root"), () =>
+      SessionEventLog.subscribeExternalDatabaseWake(() => {
+        const row = Database.use(db => db.select({ title: SessionTable.title }).from(SessionTable)
+          .where(eq(SessionTable.id, session.id)).get())
+        if (row?.title === "Reopened") changed.resolve({ title: row.title, epoch: Database.physicalConnectionEpoch() })
+      }))
+    try {
+      Database.close()
+      const epoch = Database.physicalConnectionEpoch()
+      const peer = new SQLite(filename, { readwrite: true })
+      try {
+        peer.run("UPDATE session SET title = 'Reopened' WHERE id = ?", [session.id])
+        expect(await withTimeout(changed.promise, 10_000, "reopened database wake")).toEqual({ title: "Reopened", epoch })
+      } finally {
+        peer.close()
+      }
+    } finally {
+      stop()
+    }
+  }, 60_000)
 
   test("both following ports and standby settle on shared cancellation and resume from the last durable event", async () => {
     await using project = await memoryProject()

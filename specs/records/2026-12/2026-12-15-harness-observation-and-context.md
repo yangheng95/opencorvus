@@ -2835,3 +2835,15 @@
 - hQHsdJ 真实端口先读到同一条 before，随后同时等待新事件与待机唤醒；较早监听器停止分发后，合并等待 3 秒超时。独立的暂停交付用例在取到第一段 a 后撤回，预期释放 external、live、wake，实际为空数组。持久与实时跟随共用一处订阅，待机由 waitUntil 自行订阅，二者都使用独立原生信号。仅回放时保留原有状态检查，避免额外监听。
 
 - 修后正式运行器 session/session-event-log 筛 both following ports、both ports page、aborting during live delivery、standby observes the committed input 为 4 项 42 断言。两个迭代器都返回结束，待机完成，暂停期间释放三类监听，继续读取只得到紧随 before 的 after 序号及本会话身份。harness-round5-search-glob-write-sandbox-pruning-delegate-wake 筛 SessionWakeHub clamps 为 1 项 3 断言，session/inbox-activity 筛 a competing drain、a closing generation、following a waking steer 为 3 项 29 断言，runtime/subagent-runtime 筛 spawn, resume, and fork、verifyPromptGenerationOwner 为 2 项 34 断言，execution-cancellation-lifecycle 命中使命和待机 2 项 4 断言。合计 12 项 112 断言，三文件类型、文档、架构、路由、租约和范围差异通过。下一轮查外部提交监听是否重复建立。
+
+## 第 223 轮　外部数据库变更通知与项目上下文
+
+### Recall
+
+- 承接总 Recall 和 04f934358。读 02-data 中物理连接、回写及统一事件唤醒，03-control 待机与对端答复、12 月 13 日唤醒中心、15 日 read-delivery 的跨进程与权限记录，查 event-log、wake-hub、loop、permission/authority、harness-driver、work-ledger、数据库生命周期、运行根与同连接数据版本。全仓搜索 subscribeExternalDatabaseWake、subscribeExternalDatabase、readDataVersion、PRAGMA data_version、physicalConnectionEpoch、hasOpenConnection、sqlite.filename、fs.watch、AsyncLocalStorage 及独立写入用例。并行任务对同文件本地提交批次的差异已读，保留该任务的改动。无委托。
+- 每个外部唤醒订阅单独创建目录监听并读取同一个物理连接的版本。文件名来自当前运行根，实际连接可以先于该根创建。文件事件回调里的 allFinalized 还会主动打开连接。检查多项目并行时注册和唤醒各需多少次读取、最后离开后是否可重新注册、数据库关闭和重新打开后是否串轮。不能从文件系统事件推断具体项目或已完成工作。
+- 任务与使命、会话待机、对端观察、委派、控制、权限、进度和工作台账仍需各自读取持久事实。本地提交唤醒的批量边界独立。以两个隔离项目、真实会话、另一个数据库连接的提交、项目上下文、订阅与移除次序、重连和重开验证。若重复，共用物理连接的版本检查与文件监听，按各回调注册时的上下文逐个投递，独立撤销和隔离异常，最后一个订阅离开即关闭。避免因迟到回调重新打开数据库，不能在不同物理连接之间比较版本值。保留已有端口和唤醒来源，不引入第二种监听机制或定时轮询，不改数据库结构、产品界面和用户进程。
+
+- 9zJOSW 初版在通知前结束两个项目租约，读取项目身份触发已有保护，修正为两项目同时保持活动。hiFda3 由独立连接一次提交两条不同标题，左右观察者按各自项目读到 Left 与 Right，第三个观察者已重复撤销；实测注册 3 个目录监听与 3 次版本基线读取。按已打开物理文件名共享一处监听，用连接代次和 data_version 识别变化。不在第一个项目或事务中保留共享监听；每个订阅独立绑定上下文和撤销。复用原有 SQLite（嵌入式数据库）提交事实，文件事件只触发既有的权威重查。本地批次通知已由 8a1364994 交付，不改。
+
+- session/session-event-log 筛 multiple project observers、a watch opened、both following ports、both ports page、aborting during live delivery、standby observes the committed input 去重共 6 项 47 断言。实际注册监听、初始版本读取均 3→1，全部离开后重新订阅累计 2 个监听；在不同运行根注册后关闭并重开连接，观察到新连接的 Reopened。server/session-diff-stream 筛 a peer memory notice、active Task replay directs、a peer.s inbox edits、an open Session stream follows、two .* observers receive 为 7 项 59 断言。session/permission-message-process-recovery 筛 Mission recovery retains 为 1 项 8 断言，session/permission-message-recovery 筛 an independent process can settle pending approvals 为 1 项 7 断言。session/inbox-activity 筛 a peer queue replacement、queue events, wakeups、following a waking steer 为 3 项 27 断言。合计 18 项 148 断言，两文件类型零诊断，文档、架构、路由、租约与范围差异通过。时间线修改已独立提交于 288081a15。默认模块检查只检查提交，将按新提交再核查。下一轮复核共享监听异常退场后能否再次接收外部提交。
