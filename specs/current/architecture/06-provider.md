@@ -927,7 +927,13 @@ includes the project-scoped content address, media type, preparation mode
 Filenames and decode diagnostics are bound to each caller after
 shared preparation. At most 64 entries can be
 resident, sharing a 32 MiB budget for prepared image bytes. Oldest unused
-results are evicted first when the budget is exceeded. Concurrent callers
+results are evicted first when the budget is exceeded. While retaining
+a newly prepared result, a projection skips resident results whose
+project-scoped originals it still has to verify. Queued reads count until
+verification finishes. If the remaining entries cannot free enough room
+for both limits, the new result is delivered without evicting any of them.
+This preference is local to the inserting projection and changes neither
+cache identity nor verification. Concurrent callers
 share preparation while a key is resident. A failed preparation or a single
 result larger than the entire budget is discarded from the cache.
 Original files, model capabilities, ordering and inline inputs retain their

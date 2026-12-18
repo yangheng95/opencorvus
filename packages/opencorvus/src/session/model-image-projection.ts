@@ -45,18 +45,37 @@ export function projectInputs<T, R>(
 // Register the actual file occurrences before starting any reads. Only repeated
 // originals need request-local retention, never their occurrence-specific names.
 export function createImageProjection(signal?: AbortSignal) {
-  const repeated = new Map<string, boolean>()
+  const batch = cancellableBatch(signal)
+  const images = new Map<string, { total: number; remaining: number }>()
   const load = createPreparedImageCache<VerifiedOriginal>("tool", original => original.bytes.length)
   const encoded = new WeakMap<Buffer, string>()
   return {
-    batch: cancellableBatch(signal),
+    batch,
     observe({ url, mime }: FileReference) {
       if (mediaInputModality(mime) === "image" && attachmentNameFromUrl(url)) {
-        repeated.set(url, repeated.has(url))
+        const image = images.get(url)
+        if (image) {
+          image.total++
+          image.remaining++
+        } else images.set(url, { total: 1, remaining: 1 })
       }
     },
-    forAttachment({ url, mime }: FileReference) {
-      return repeated.get(url) && mediaInputModality(mime) === "image" ? load : undefined
+    async readOriginal(
+      file: FileReference,
+      admit?: AdmitInput,
+      groupLoad?: AsyncLruCache<string, VerifiedOriginal>["load"],
+    ) {
+      const image = mediaInputModality(file.mime) === "image" ? images.get(file.url) : undefined
+      const reader = image && image.total > 1 ? load : groupLoad
+      const original = await verifiedOriginal(file, reader, batch.signal, admit)
+      // A wide batch can start every read before the first one is admitted.
+      // Queued images still need their prepared results.
+      if (image) image.remaining--
+      return original
+    },
+    // A retention hint only. Every input still goes through verification.
+    needsImage(url: string) {
+      return (images.get(url)?.remaining ?? 0) > 0
     },
     encode(bytes: Buffer) {
       const present = encoded.get(bytes)

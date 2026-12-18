@@ -1044,11 +1044,11 @@ export namespace Message {
 
   const resolveToolResultAttachment = async (
     attachment: ToolResultAttachment,
-    load?: AsyncLruCache<string, VerifiedOriginal>["load"],
-    signal?: AbortSignal,
+    readOriginal: (file: ToolResultAttachment, admit?: AdmitInput) => Promise<VerifiedOriginal>,
+    signal: AbortSignal,
     admit?: AdmitInput,
   ): Promise<ResolvedToolResultAttachment> => {
-    signal?.throwIfAborted()
+    signal.throwIfAborted()
     if (!attachment.mime.trim()) {
       throw new Error(`Tool-result attachment ${attachment.filename ?? "unnamed"} has an empty MIME type`)
     }
@@ -1084,7 +1084,7 @@ export namespace Message {
     }
 
     try {
-      const { reference, bytes } = await verifiedOriginal(attachment, load, signal, admit)
+      const { reference, bytes } = await readOriginal(attachment, admit)
       return {
         mime: reference.mime,
         bytes,
@@ -1094,7 +1094,7 @@ export namespace Message {
         ...((attachment.filename ?? reference.filename) ? { filename: attachment.filename ?? reference.filename } : {}),
       }
     } catch (error) {
-      if (signal?.aborted && Object.is(error, signal.reason)) throw error
+      if (signal.aborted && Object.is(error, signal.reason)) throw error
       throw new Error(
         `Failed to validate tool-result attachment ${attachment.url}: ${
           error instanceof Error ? error.message : String(error)
@@ -1106,11 +1106,17 @@ export namespace Message {
 
   type PreparedImages = Awaited<ReturnType<typeof prepareModelToolImage>>
 
-  async function prepareToolImage(attachment: ResolvedToolResultAttachment, preserveFrame: boolean, signal: AbortSignal): Promise<PreparedImages> {
+  async function prepareToolImage(
+    attachment: ResolvedToolResultAttachment,
+    preserveFrame: boolean,
+    signal: AbortSignal,
+    needsImage?: (url: string) => boolean,
+  ): Promise<PreparedImages> {
     // resolveToolResultAttachment verifies the original on every replay before
     // reaching this point. The canonical URL includes both project and digest.
     return prepareModelToolImage({
       preserveFrame,
+      needsImage,
       mime: attachment.mime,
       bytes: attachment.bytes,
       source: attachment.filename ?? attachment.safeReference,
@@ -1166,6 +1172,9 @@ export namespace Message {
     const originals = rawAttachments.length > 1 ? new AsyncLruCache<string, VerifiedOriginal>(0) : undefined
     const batchLoad = originals?.load.bind(originals)
     const batch = replay?.batch ?? cancellableBatch()
+    const readOriginal = (file: ToolResultAttachment, admit?: AdmitInput) => replay
+      ? replay.readOriginal(file, admit, batchLoad)
+      : verifiedOriginal(file, batchLoad, batch.signal, admit)
     const { ProviderTransform } = await import("@/provider/transform")
     const bindings = tool && rawAttachments.length ? toolImageBindings(tool, rawAttachments, outputObject.metadata, partID) : undefined
     const frameURLs = new Set<string>()
@@ -1193,7 +1202,7 @@ export namespace Message {
     const images = new Map<string, { frame: boolean; output: Promise<EncodedImage> }>()
     async function encodeImage(attachment: ResolvedToolResultAttachment, frame: boolean): Promise<EncodedImage> {
       try {
-        const prepared = await prepareToolImage(attachment, frame, batch.signal)
+        const prepared = await prepareToolImage(attachment, frame, batch.signal, replay?.needsImage)
         batch.signal.throwIfAborted()
         return {
           parts: prepared.map(image => ({
@@ -1212,7 +1221,7 @@ export namespace Message {
     // Finish each input while it owns the byte budget. Keep only the final
     // payload and its position, never the batch of verified original buffers.
     const verified = await projectInputs(batch, rawAttachments, async (value, index, admit) => {
-      const attachment = await resolveToolResultAttachment(value, replay?.forAttachment(value) ?? batchLoad, batch.signal, admit)
+      const attachment = await resolveToolResultAttachment(value, readOriginal, batch.signal, admit)
       batch.signal.throwIfAborted()
       const { mime, filename, safeReference, sha256, byteLength, bytes } = attachment
       const indexText = attachmentIndexText({ ...value, type: "file" })
@@ -1371,13 +1380,14 @@ export namespace Message {
           `Persisted file part ${part.filename ?? part.mime} must use a canonical AttachmentStore URL; received ${part.url}`,
         )
       }
-      const { reference, bytes } = await verifiedOriginal(part, replay.forAttachment(part), replay.batch.signal)
+      const { reference, bytes } = await replay.readOriginal(part)
       replay.batch.signal.throwIfAborted()
       const prepared = await prepareModelImageInput({
         mime: part.mime,
         bytes,
         source: part.filename ?? part.url,
         verifiedURL: reference.url,
+        needsImage: replay.needsImage,
       }, replay.batch.signal)
       replay.batch.signal.throwIfAborted()
       const mime = baseMediaType(prepared.mime)

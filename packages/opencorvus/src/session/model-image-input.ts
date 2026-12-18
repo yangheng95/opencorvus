@@ -126,6 +126,8 @@ interface ModelImageInput {
   source: string
   /** Canonical project URL from verification of these exact bytes in this request. */
   verifiedURL?: string
+  /** Existing prepared images still needed later in this projection. */
+  needsImage?: (url: string) => boolean
   maxDimension?: number
   maxPixels?: number
 }
@@ -205,8 +207,12 @@ async function prepareImageParts(input: ModelImageInput, mode: PreparationMode, 
   const allowPanels = mode !== "single"
   const encode = (owner?: AbortSignal) => withImageSlot(signal, owner, () =>
     encodeImageParts(input, mode, { maxDimension, maxPixels }, owner))
-  const work = input.verifiedURL
-    ? preparedImages(JSON.stringify([input.verifiedURL, input.mime, mode, maxDimension, maxPixels]), encode, signal)
+  const { verifiedURL, needsImage } = input
+  const work = verifiedURL
+    ? preparedImages(
+        JSON.stringify([verifiedURL, input.mime, mode, maxDimension, maxPixels]), encode, signal,
+        needsImage ? cached => !!cached.verifiedURL && needsImage(cached.verifiedURL) : undefined,
+      )
     : encode(signal)
   const { parts, dimensions, converted, views } = await work.catch((error: unknown) => {
     signal?.throwIfAborted()
@@ -291,7 +297,7 @@ async function encodeImageParts(
       ...(resize ? { resize } : {}),
     })
   }
-  return { parts, dimensions, views, converted: normalized.converted }
+  return { parts, dimensions, views, converted: normalized.converted, verifiedURL: input.verifiedURL }
 }
 
 export class ModelImagePreparationError extends Error {
