@@ -207,15 +207,21 @@ async function run(
     })
 
     if (onEvent) {
+      // Assistant input ownership is immutable. Reuse it only inside this request.
+      let verifiedMessageID: string | undefined
       unsubs.push(
         Bus.subscribe(Message.Event.PartUpdated, (event) => {
           if (signal?.aborted) return
           const part = event.properties.part
           if (part.type !== "tool" || part.sessionID !== controlSession.info.id) return
-          const owned = Database.use(db => db.select({ id: MessageTable.id }).from(MessageTable).where(and(
-            eq(MessageTable.id, part.messageID), eq(MessageTable.session_id, part.sessionID), acceptsInput(inputID),
-          )).get())
-          if (owned) onEvent(PanelMessageStreamEvent.parse({ type: "tool", tool: part.tool }))
+          if (part.messageID !== verifiedMessageID) {
+            const owned = Database.use(db => db.select({ id: MessageTable.id }).from(MessageTable).where(and(
+              eq(MessageTable.id, part.messageID), eq(MessageTable.session_id, part.sessionID), acceptsInput(inputID),
+            )).get())
+            if (!owned) return
+            verifiedMessageID = owned.id
+          }
+          onEvent(PanelMessageStreamEvent.parse({ type: "tool", tool: part.tool }))
         }),
       )
       onEvent(PanelMessageStreamEvent.parse({ type: "start" }))

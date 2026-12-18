@@ -29,7 +29,7 @@ import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
 import { withTimeout } from "@/util/await-with-timeout"
 import { ControlMessage } from "@/control/message"
-import type { Message } from "@/session/message"
+import { Message } from "@/session/message"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { insertEngineInteractionRequest } from "@/engine/interaction-request"
@@ -728,6 +728,50 @@ describe("Channel original effect recovery", () => {
           controller.abort()
           for (const request of provider.requests) request.release()
           await SessionPrompt.release(sessionID, session.directory)
+        }
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
+  test("Control retains the complete progress of repeated task queries with one ownership read per assistant", async () => {
+    await using project = await memoryProject()
+    const model = { providerID: "control-progress", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: [
+        { id: "list-1", name: "panel_query_task", arguments: {} },
+        { id: "list-2", name: "panel_query_task", arguments: { include: ["board"] } },
+      ],
+    })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: "Control progress" })
+        const received: string[] = []
+        const updates: Array<{ tool: string; messageID: string }> = []
+        const unsubscribe = Bus.subscribe(Message.Event.PartUpdated, event => {
+          const part = event.properties.part
+          if (part.sessionID === sessionID && part.type === "tool") updates.push({ tool: part.tool, messageID: part.messageID })
+        })
+        try {
+          using statements = spyOn(Database.Client().$client, "prepare")
+          const result = await ControlMessage.handleStream({
+            surface: "panel", sessionID, text: "List tasks then inspect their boards.", model: model.providerID + "/" + model.modelID,
+          }, event => {
+            if (event.type === "tool") received.push(event.tool)
+          }, { signal: new AbortController().signal })
+          const reads = statements.mock.calls.filter(([query]) =>
+            query.includes("$.acceptedInputMessageIDs") && query.includes('("message"."id" = ?)') && query.includes('("message"."session_id" = ?)'),
+          )
+          expect(result?.tool_result_refs.map(ref => ref.call_id)).toEqual(["list-1", "list-2"])
+          expect(received).toEqual(updates.map(update => update.tool))
+          expect([...new Set(updates.map(update => update.messageID))]).toEqual(result!.tool_result_refs.map(ref => ref.message_id))
+          expect(reads).toHaveLength(2)
+        } finally {
+          unsubscribe()
+          await SessionPrompt.release(sessionID, directory)
         }
       } })
     } finally {

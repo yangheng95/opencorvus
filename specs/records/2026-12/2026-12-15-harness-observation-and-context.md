@@ -2766,3 +2766,15 @@
 - ZwD2yV 第一份回复成功且已待机。第二项目按自己的目录执行释放后，SessionPromptOwner.current 的代次与原先相同，SubagentRuntime.verifyPromptGenerationOwner 却从真实信号变为 undefined。旧登记还会让第二次绑定抛出缺少消息表的错误。把消息编号集合与末次编号直接放在该代次上，不为每个消息保存同一信号，实际结束自然回收。hasGeneration 直接使用已有的跨目录在场判断。任务执行者当前逐字重复了子代理的代次核验与错误，改为传入相同的状态读取权威，保留现有异步加载边界。
 
 - 正式运行器 session/prompt-owner-capture 8 项 47 断言，第一份和后继回复归属同一真实持有者，末次消息准确更新。execution-cancellation-lifecycle 筛 standby、mission disposition 及 standalone user 为 3 项 7 断言；runtime/subagent-runtime 筛 spawn, resume, and fork、verifyPromptGenerationOwner 为 2 项 34 断言。agent-runner-fresh-session-authority 正常、修复与替换 3 项 59 断言。harness-round17-turn-budget-invocation-stream-attachment-state-authority 筛 R17-6 为 1 项 9 断言。session/inbox-activity 筛 a competing drain、a closing generation、following a waking steer 共 3 项 29 断言。合计 20 项 185 断言，四文件类型、文档、架构、路由、租约与范围差异通过。生产代码净减 10 行。下一轮复核控制流同一工具多次更新的语义与重复读取。
+
+## 第 218 轮　工具执行进度与本轮接纳查询
+
+### Recall
+
+- 承接总 Recall 和 904c7fcbb、第 210、215 轮。读 03-control、02-data、893056506、control/message、Message 与 Tool 请求表、Session.updateMessage、处理器、routes/panel、server/sse、transport-protocol 与服务调用方的活动计时。全仓搜索 Message.Event.PartUpdated、PanelMessageStreamEvent、tool_progress、markActivity、assistantAcceptsInputSql、controlReplies、tool_part_request_call_idx、mapFromDriverValue 和真实查询观察用例。无委托。
+- 上轮一条 panel_query_task 发出三次名称。协议公开工具名，消费端按每个活动事件刷新不活跃计时，另有详细进度协议带执行阶段。不能据同名断言执行重复，也不能直接删事件。当前每次进度都到数据库核验同一个助手是否接纳本次输入，实际次数待查。助手的接纳集合由现有持久更新约束保持不变，消息编号按会话核验。不同调用即使供应方标识相同，也由各自真实请求部件标识。
+- 从同一助手多次进度、同名多次查询、并发其他输入、终态及重开观察真实请求、部件、接纳查询和输出。如果重复，仅在当前控制请求内复用已核实的同一助手归属，不跨会话、不跨请求、不把查不到的消息记为通过。完整保留活动事件、原始结果与其他订阅者的真实状态。限定后端，未操作界面、传输协议、存储格式或用户进程。
+
+- G7ZGFB 原始投影 8 次，剔除不按消息和会话主键核验的两次其他读取，XmITr0 正式回归精确复现 6 次归属读取。两个独立结果 list-1 和 list-2 的请求归属与进度逐一吻合。订阅闭包只保留最后一次核验成功的助手编号，切换助手重新核验。任务、使命和会话按各自执行轮次写消息，现有目录、会话与接纳约束保持；并发交错退回逐次核验，不碰归属判断。终态、失败断开与重启后独立重建订阅，恢复走持久化查询。
+
+- 修后正式运行器 channel-ingress-recovery 筛 Control retains the complete progress、a streamed Control query、Control recovery reads、a second Control stream、a withdrawn Control opening 共 6 项 25 断言，精确归属查询 6→2，收到的进度逐一吻合。session-loop-tool-authority-integration 筛 directly executes the consolidated Task query、renews Session activity after the real Tool wrapper、restores a persisted turn decision 为 3 项 7 断言。mission-public-session-authority 筛 serializes Mission authority from reusable 为 1 项 7 断言。server/session-inbox-routes 筛 preserves the same input 为 2 项 14 断言。合计 12 项 53 断言，两个文件类型、文档、架构、路由、租约、范围差异均通过。下一轮继续复核流传输层断开与失败。
