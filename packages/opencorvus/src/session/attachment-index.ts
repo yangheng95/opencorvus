@@ -2,11 +2,13 @@ import {
   ATTACHMENT_WRITE_URL_PATTERN,
   attachmentNameFromUrl,
   DIRECTORY_REFERENCE_MIME,
+  LOCAL_DIRECTORY_REFERENCE_MIME,
   recordedAttachmentEndpoint,
   type ConversationToolFileChange,
 } from "@opencorvus-ai/transport-protocol"
 import { Identifier } from "@/id/id"
 import { mediaInputModality } from "@opencorvus-ai/util/mime"
+import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { inspectedImageRead } from "@/util/image-region"
 import z from "zod"
 import type { Message } from "./message"
@@ -96,17 +98,21 @@ export function attachmentLocator(partID: string, url: string, role: string, pos
   if (ATTACHMENT_WRITE_URL_PATTERN.test(url) && attachmentLocatorPattern.test(locator)) return locator
 }
 
-/** A typed image keeps its pixels and its own occurrence, even when the
- * provider strips filenames or two inputs share the same original bytes. */
-export function typedImageLocator(part: Message.Part) {
-  if (part.type !== "file" || part.presentation || mediaInputModality(part.mime) !== "image") return
+export function isTextAttachment(part: Pick<Message.FilePart, "mime" | "filename">) {
+  return mediaInputModality(part.mime) !== "image" && isDecodableText(part.mime, part.filename)
+}
+
+/** The original occurrence stays addressable across changes in model capabilities. */
+export function typedFileLocator(part: Message.Part) {
+  if (part.type !== "file" || part.presentation || part.mime === LOCAL_DIRECTORY_REFERENCE_MIME || isTextAttachment(part)) return
   return attachmentLocator(part.id, part.url, "file", 0)
 }
 
-export function typedImageNote(part: Message.FilePart, note?: string) {
-  const locator = typedImageLocator(part)
+export function typedFileNote(part: Message.FilePart, note?: string) {
+  const locator = typedFileLocator(part)
   if (!locator) return note
-  const label = note ?? (part.filename ? `[model-image-input] Image ${JSON.stringify(part.filename)}` : "[model-image-input] Image")
+  const kind = mediaInputModality(part.mime) === "image" ? "[model-image-input] Image" : `[Attached ${part.mime}]`
+  const label = note ?? (part.filename ? `${kind} ${JSON.stringify(part.filename)}` : kind)
   return `${label}; read/write: ${locator}`
 }
 

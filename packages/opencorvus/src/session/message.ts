@@ -1,4 +1,3 @@
-import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { BusEvent } from "@/bus/bus-event"
 import { createHash } from "node:crypto"
@@ -38,7 +37,7 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
-import { attachmentIndexText, indexedUserParts, projectCheckpointLocators, toolImageLocators, typedImageNote } from "./attachment-index"
+import { attachmentIndexText, indexedUserParts, isTextAttachment, projectCheckpointLocators, toolImageLocators, typedFileNote } from "./attachment-index"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -1205,12 +1204,8 @@ export namespace Message {
     })))
     batch.signal.throwIfAborted()
     const resolvedAttachments = verified.filter((attachment) => !attachment.indexText)
-    const textAttachments = resolvedAttachments.filter((attachment) =>
-      mediaInputModality(attachment.mime) !== "image" && isDecodableText(attachment.mime, attachment.filename),
-    )
-    const binaryAttachments = resolvedAttachments.filter(
-      (attachment) => mediaInputModality(attachment.mime) === "image" || !isDecodableText(attachment.mime, attachment.filename),
-    )
+    const textAttachments = resolvedAttachments.filter(isTextAttachment)
+    const binaryAttachments = resolvedAttachments.filter((attachment) => !isTextAttachment(attachment))
     const decodedAttachmentText = textAttachments
       .map((attachment) =>
         [
@@ -1447,7 +1442,7 @@ export namespace Message {
           }
           // Canonical text attachments remain concise refs for the historical
           // API path. Noncanonical text inputs are handled by SessionPrompt.
-          if (part.type === "file" && mediaInputModality(part.mime) !== "image" && isDecodableText(part.mime, part.filename)) {
+          if (part.type === "file" && isTextAttachment(part)) {
             if (attachmentNameFromUrl(part.url)) {
               userMessage.parts.push({
                 type: "text",
@@ -1456,38 +1451,33 @@ export namespace Message {
             }
             continue
           }
-          // Binary file parts are only forwarded when the target model declares
-          // the capability to handle them â€” otherwise the AI SDK / provider
-          // conversion layer throws UnsupportedFunctionalityError at runtime.
-          if (part.type === "file" && part.mime !== LOCAL_DIRECTORY_REFERENCE_MIME) {
-            if (options.stripMedia) {
-              userMessage.parts.push({
-                type: "text",
-                text: `[Attached ${part.mime}: ${part.filename ?? "file"} omitted from compaction context]`,
-              })
-              continue
-            }
-            const modality = mediaInputModality(part.mime)
-            const isImage = modality === "image"
-            const isPdf = modality === "pdf"
-            const capable = (isImage && model.capabilities.input.image) || (isPdf && model.capabilities.input.pdf)
-            if (capable) {
-              const file = await modelBoundFilePart(part).catch((error: unknown) => {
-                if (!(error instanceof ModelImagePreparationError)) throw error
-                return error
-              })
-              if (!(file instanceof ModelImagePreparationError)) {
-                userMessage.parts.push({
-                  type: "file",
-                  url: file.url,
-                  mediaType: file.mime,
-                  filename: part.filename,
-                })
-              }
-              const note = typedImageNote(part, file instanceof ModelImagePreparationError ? file.message : file.note)
-              if (note) userMessage.parts.push({ type: "text", text: note })
-            }
+          if (part.type !== "file" || part.mime === LOCAL_DIRECTORY_REFERENCE_MIME) continue
+          // Preserve file-only turns even when this request cannot carry bytes.
+          // A declared modality alone does not enable an unimplemented transport.
+          const modality = mediaInputModality(part.mime)
+          const supported = modality && model.capabilities.input[modality]
+          if (options.stripMedia || !supported || (modality !== "image" && modality !== "pdf")) {
+            const reason = options.stripMedia ? "omitted from compaction context"
+              : modality && !supported ? `this model does not support ${modality} input`
+              : `no native user file transport for ${part.mime}`
+            const note = typedFileNote(part) ?? `[Attached ${part.mime}: ${part.filename ?? "file"}]`
+            userMessage.parts.push({ type: "text", text: `${note} (original reference only; ${reason})` })
+            continue
           }
+          const file = await modelBoundFilePart(part).catch((error: unknown) => {
+            if (!(error instanceof ModelImagePreparationError)) throw error
+            return error
+          })
+          if (!(file instanceof ModelImagePreparationError)) {
+            userMessage.parts.push({
+              type: "file",
+              url: file.url,
+              mediaType: file.mime,
+              filename: part.filename,
+            })
+          }
+          const note = typedFileNote(part, file instanceof ModelImagePreparationError ? file.message : file.note)
+          if (note) userMessage.parts.push({ type: "text", text: note })
         }
         if (userMessage.parts.length) {
           lastUserID = msg.info.id

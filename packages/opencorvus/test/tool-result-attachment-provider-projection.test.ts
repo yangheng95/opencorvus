@@ -47,6 +47,57 @@ const openAIModel = {
 } satisfies Provider.Model
 
 describe("tool-result attachment provider projection", () => {
+  test("model switches preserve ordered file occurrences and a file-only last turn", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const sessionID = Identifier.ascending("session")
+      const user = (): Message.User => ({
+        id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "coding",
+        time: { created: Date.now() }, model: { providerID: openAIModel.providerID, modelID: openAIModel.id },
+      })
+      const first = user(), last = user()
+      const png = await sharp({ create: { width: 64, height: 32, channels: 3, background: "#162740" } }).png().toBuffer()
+      const image = await AttachmentStore.write(Instance.project.id, png, "image/png", "design.png")
+      const pdf = await AttachmentStore.write(Instance.project.id, Buffer.from("%PDF-1.7\n%%EOF"), "application/pdf", "spec.pdf")
+      const file = (messageID: string, ref: typeof image, filename: string): Message.FilePart => ({
+        id: Identifier.ascending("part"), messageID, sessionID, type: "file", mime: ref.mime, url: ref.url, filename,
+      })
+      const draft = file(first.id, image, "draft.png")
+      const spec = file(first.id, pdf, "spec.pdf")
+      const revision = file(last.id, image, "final.png")
+      const rows: Message.WithParts[] = [
+        { info: first, parts: [
+          draft,
+          { type: "text", id: Identifier.ascending("part"), sessionID, messageID: first.id, text: "Check with" },
+          spec,
+        ] },
+        { info: last, parts: [revision] },
+      ]
+      const capabilities = { ...openAIModel.capabilities, input: { ...openAIModel.capabilities.input, image: false, pdf: false } }
+      const projection = await Message.toModelProjection(rows, { ...openAIModel, capabilities })
+      expect(projection.lastUserID).toBe(last.id)
+      const content = (messages: typeof projection.messages) =>
+        messages.flatMap(m => m.role === "user" && Array.isArray(m.content) ? m.content : [])
+      expect(content(projection.messages)).toEqual([
+        { type: "text", text: `[model-image-input] Image "draft.png"; read/write: attachment:${draft.id}/file/0 (original reference only; this model does not support image input)` },
+        { type: "text", text: "Check with" },
+        { type: "text", text: `[Attached application/pdf] "spec.pdf"; read/write: attachment:${spec.id}/file/0 (original reference only; this model does not support pdf input)` },
+        { type: "text", text: `[model-image-input] Image "final.png"; read/write: attachment:${revision.id}/file/0 (original reference only; this model does not support image input)` },
+      ])
+      const restored = await Message.toModelProjection(rows, openAIModel)
+      expect(restored.lastUserID).toBe(last.id)
+      expect(content(restored.messages)).toMatchObject([
+        { type: "file", filename: "draft.png", mediaType: "image/png" },
+        { type: "text", text: expect.stringContaining(`attachment:${draft.id}/file/0`) },
+        { type: "text", text: "Check with" },
+        { type: "file", filename: "spec.pdf", mediaType: "application/pdf" },
+        { type: "text", text: expect.stringContaining(`attachment:${spec.id}/file/0`) },
+        { type: "file", filename: "final.png", mediaType: "image/png" },
+        { type: "text", text: expect.stringContaining(`attachment:${revision.id}/file/0`) },
+      ])
+    } })
+  })
+
   test("user replay, tool results and direct model input verify the same project, media and original bytes", async () => {
     await using owner = await memoryProject("file-owner")
     await using other = await memoryProject("file-neighbor")

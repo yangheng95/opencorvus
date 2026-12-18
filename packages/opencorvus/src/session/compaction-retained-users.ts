@@ -1,5 +1,5 @@
 import type { Message } from "./message"
-import { indexedUserParts, typedImageNote } from "./attachment-index"
+import { indexedUserParts, typedFileNote } from "./attachment-index"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
 import { sliceUtf16 } from "@/util/utf8"
@@ -51,7 +51,7 @@ export namespace CompactionRetainedUsers {
         continue
       }
       if (part.type !== "file") continue
-      const note = typedImageNote(part)
+      const note = typedFileNote(part)
       if (!note) continue
       const text = `${note} (original reference only)`
       const { id, sessionID, messageID, orderKey } = part

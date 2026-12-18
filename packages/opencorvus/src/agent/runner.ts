@@ -62,7 +62,6 @@
  * ───────────────────────────────────────────────────────────────────────────
  */
 import type { LanguageModel } from "ai"
-import { mediaInputModality } from "@opencorvus-ai/util/mime"
 import { isDeepStrictEqual } from "node:util"
 import type { TextHooks } from "@/llm/api"
 import { resolveProjectedWorkerModel } from "@/agent/model"
@@ -1039,49 +1038,8 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
     const obligation = renderDispatchContinuationTurn({ turn: dispatchTurn, guidance: "" })
     parts.push({ type: "text", text: obligation ?? renderDispatchOriginEvidence(dispatchTurn) })
   }
-  // Capability gate for low-level provider-bound callers that still pass
-  // explicit file parts. Task-worker agent context should normally use
-  // link/index refs, but the runner must still refuse media parts that the
-  // resolved model cannot accept when direct SessionPrompt callers or
-  // continuation prompts supply them.
-  const fileParts = parts.filter((p): p is typeof p & { type: "file" } => p.type === "file")
-  if (fileParts.length > 0) {
-    const before = fileParts.length
-    parts = parts.filter((p) => {
-      if (p.type !== "file") return true
-      const mime = p.mime || ""
-      const modality = mediaInputModality(mime)
-      if (!modality) return true
-      const accepted = model.capabilities.input[modality]
-      if (!accepted) {
-        log.warn("dropping multimodal part — model lacks input capability", {
-          agent: agentID,
-          kind,
-          mime,
-          filename: p.filename,
-          modality,
-          providerID: model.providerID,
-          modelID: model.id,
-        })
-      }
-      return accepted
-    })
-    const dropped = before - parts.filter((p) => p.type === "file").length
-    if (dropped > 0) {
-      // Append an explicit text marker so the model is aware it was sent
-      // attachments it can't see. Prevents silent confabulation: the
-      // prompt's textual inventory may still list filenames, and without
-      // this marker the model would not know those files weren't actually
-      // delivered as bytes.
-      parts.push({
-        type: "text",
-        text:
-          `\n\n[runner] ${dropped} multimodal attachment(s) were filtered out because this model ` +
-          `(${model.providerID}/${model.id}) does not accept the corresponding input modality. ` +
-          `You can see filenames in the textual inventory above but NOT the file contents — do not pretend you have.`,
-      })
-    }
-  }
+  // Keep every input in its original position. The model receiving this turn
+  // can change on replay, so only Message projection selects the transport.
   parts = parts.map((p) => ({ ...p, id: Identifier.ascending("part") }))
   const userMessageID = Identifier.ascending("message")
   let descriptorDispatchTurn = dispatchTurn

@@ -336,6 +336,27 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     expect(select(2000).map(p => p.id)).toEqual(second.parts.map(p => p.id))
   })
 
+  test("document and media references keep their positions across transcript and retained-user budgets", () => {
+    const info: Message.User = { id: "msg_files", sessionID: "ses_files", role: "user", author: "user",
+      agent: "coding", model: target, time: { created: 1 } }
+    const parts = ["application/pdf", "audio/wav", "video/mp4", "application/zip"].map((mime, i): Message.FilePart => ({
+      id: `prt_file_${i}`, messageID: info.id, sessionID: info.sessionID, type: "file", mime,
+      url: `/attachment/prj_files/${String(i).repeat(64)}.${mime.split("/")[1]}`, filename: `input-${i}`,
+    }))
+    const chronological = [{ info, parts }]
+    const body = SessionCompaction.TestHooks.createCompactionTranscript(chronological)
+      .render({ system: [], promptText: "Continue", maxTokens: 10_000 }).messages[0]!.content
+    const text = (body[0] as { text: string }).text
+    const records = Array.from(text.matchAll(/<file [^>]+>([^<]+)<\/file>/g), match => JSON.parse(match[1]!))
+    expect(records).toEqual(parts.map(p => ({ source: "attachment", url: p.url, locator: `attachment:${p.id}/file/0` })))
+    const notes = parts.map(p => `[Attached ${p.mime}] "${p.filename}"; read/write: attachment:${p.id}/file/0 (original reference only)`)
+    const select = (budget: number) => CompactionRetainedUsers.select({
+      chronological, cutoffMessageID: info.id, alreadyIncludedIDs: new Set(), maxTotalChars: budget,
+    })[0]!.parts
+    expect(select(notes.join("").length)).toMatchObject(notes.map((text, i) => ({ id: parts[i]!.id, type: "text", text })))
+    expect(select(notes[0]!.length + notes[1]!.length - 1)).toMatchObject([{ id: parts[0]!.id, type: "text", text: notes[0] }])
+  })
+
   test("transcript keeps quoted JSON in text and references only exact file versions", () => {
     const info: Message.Assistant = {
       id: "msg_reply", sessionID: "ses_text", role: "assistant", author: "chat", agent: "chat",
@@ -655,7 +676,13 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             [projected[1]!, { info: latest.info, parts: media }],
             { ...model, capabilities: { ...model.capabilities, input: { ...model.capabilities.input, image: false } } },
           )
-          expect(textOnly).toMatchObject({ lastUserID: correction.info.id, messages: [replayed] })
+          expect(textOnly).toMatchObject({
+            lastUserID: latest.info.id,
+            messages: [replayed, { role: "user", content: [{
+              type: "text",
+              text: `[model-image-input] Image "evidence.png"; read/write: attachment:${evidence.id}/file/0 (original reference only; this model does not support image input)`,
+            }] }],
+          })
         },
       })
     } finally {
