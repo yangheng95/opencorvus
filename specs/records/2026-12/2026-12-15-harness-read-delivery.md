@@ -1866,3 +1866,12 @@
 
 - q3Z84a 同一会话内两条 400 字符、同一调用编号的真实结果，构造两条均绑定第一条助手的历史记录。重开后两条均被裁成 196 字符，诊断总数 392，事件查两次。修后第一条 196，第二条 400 字符完整原文，诊断 596，查一次。使用已有 Session.messages 完成历史投影，再取有效压缩窗口，生产净减 8 行。未推断现有用户数据库有错绑。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/session/tool-context-pruning.test.ts test/session/context-composition-diagnostics.test.ts test/session/sota-session-fork.test.ts test/harness-intuitiveness-subtraction.test.ts test/harness-convergence-intuitiveness-overhaul.test.ts test/harness-round12-message-store-file-index-micro-compaction-event-log-code-intel-schema.test.ts -t "historical pruning follows|append-only projection|inspect\(\) aggregates|calibrates active context|KV cache continuity preserves|historical latched micro|retains full instruction segments|R12-3" 通过 8 项 63 断言，覆盖模型消息转换、指令尾段、有效窗口、事件导入查询、分叉重绑和子会话诊断。三文件类型、文档、架构、路由、租约和差异通过。复查发现历史裁剪按码点统计，当前诊断其他正文按字符串长度统计，另查真实差异。
+
+## 第一百八十二轮 Recall 与计划，2026-12-18 缓存诊断跨模型和空用量比较
+
+- 续用户目标及 c15be3d9b。复核 06-provider、12 月 13 日历史压缩、12 月 14 日第 6 轮与当前回执。历史计数按首次实际表示的码点记录，当前自带的 charsAfter 有明确用途，保留其事实。接着核对同一诊断的多轮计算。已读 ce765a844、4c7037545、6cbff553c、04-extensions、turn-budget、事件计分、诊断和第 4、6 轮及会话测试。全仓查 previousStepTotalPrompt、previousStepCacheRead、multiTurnSteps、stalledCacheSteps、cacheHealth、lastRequestTokenUsage 和诊断消费者，无委托。
+- 用户在命令行或上下文报告检查连续命中情况时，换提供方、模型或助手后的首次预热可能被当成前一轮增长却无缓存进展。相邻回合计分已要求身份和正用量，诊断仍只保留两个数，摘要清空，但零用量会跨过空记录沿用更早的数。历史回归仅同模型和摘要边界，单请求原始计量与整段账单总量不同。
+- 在真实会话按顺序持久化相同与不同助手、模型、提供方及零用量，重开后手动核对诊断与当前唯一有效连续对。若复现，使用同一上一请求记录统一比较和失效，保留同身份跨普通输入的计量、现有阈值、总额、最后请求、摘要边界和外部字段。核对旧的同模型命中及压缩预热。仅读取诊断，不改调度、权限、持久化、界面或发布。
+
+- 8SnBIp 原报告把模型、提供方、角色三次切换和空计量后的预热全部判为缓存停滞，状态 cold。修后 1500 个未缓存输入单位仅有预热，报告 insufficient_data。增加同身份的 600 后正确计算唯一连续比较与停滞，总计 2100，状态 cold。复用上一条已报告的模型和请求用量，只保留参与比较的角色，生产净减 9 行。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/session/p2-harness-telemetry.test.ts test/session/context-composition-diagnostics.test.ts test/harness-round4-parity.test.ts test/harness-round6-runscript-edit-lsp-truncate-budget-diag-lru.test.ts test/harness-round2-capabilities.test.ts -t "cache stalls require|completion without a finish|cache attribution follows|partitions system|single-request last step|calibrates active context|KV prefix cache structure|R6-6|SessionContextDiagnostics" 通过 10 项 120 断言。覆盖同模型高命中、重开、跨角色、压缩、最近请求和事件分组。两文件类型、文档、架构、路由、租约与差异通过。复审发现任务根一条助手消息可以保留多份分步用量，下一轮核对实际连续比较数。

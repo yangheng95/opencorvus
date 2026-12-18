@@ -1368,8 +1368,7 @@ export function analyzeMessages(
   let latestStep: SessionContextDiagnosticsReport["latestStep"]
   let multiTurnSteps = 0
   let stalledCacheSteps = 0
-  let previousStepCacheRead: number | undefined
-  let previousStepTotalPrompt: number | undefined
+  let previousAgent: string | undefined
   const byTool = new Map<string, { calls: number; errors: number; outputChars: number }>()
 
   for (const msg of messages) {
@@ -1382,13 +1381,7 @@ export function analyzeMessages(
     }
 
     assistantMessages += 1
-    if (msg.info.summary === true) {
-      compactionCount += 1
-      // Reset cache-continuity baseline across compaction boundaries so the first
-      // post-compaction cache warm-up step is not miscounted as a cache stall.
-      previousStepTotalPrompt = undefined
-      previousStepCacheRead = undefined
-    }
+    if (msg.info.summary === true) compactionCount += 1
 
     const t = msg.info.tokens
     inputTokens += t.input
@@ -1399,22 +1392,20 @@ export function analyzeMessages(
 
     const singleReq = lastRequestTokenUsage(msg) ?? t
     const stepCache = computeCacheHitRatePct(singleReq.input, singleReq.cache.read, singleReq.cache.write)
-    if (msg.info.summary !== true) {
-      if (previousStepTotalPrompt !== undefined && stepCache.totalPromptTokens > 0) {
-        multiTurnSteps += 1
-        if (
-          stepCache.totalPromptTokens > previousStepTotalPrompt &&
-          singleReq.cache.read <= (previousStepCacheRead ?? 0) &&
-          stepCache.cacheHitRatePct < 50
-        ) {
-          stalledCacheSteps += 1
-        }
-      }
-      if (stepCache.totalPromptTokens > 0) {
-        previousStepTotalPrompt = stepCache.totalPromptTokens
-        previousStepCacheRead = singleReq.cache.read
-      }
+    // Summaries and missing usage break continuity even when the route stays the same.
+    const measured = !msg.info.summary && stepCache.totalPromptTokens > 0
+    if (
+      measured && latestStep && previousAgent && previousAgent === msg.info.agent &&
+      latestStep.providerID === msg.info.providerID && latestStep.modelID === msg.info.modelID
+    ) {
+      multiTurnSteps++
+      if (
+        stepCache.totalPromptTokens > latestStep.totalPromptTokens &&
+        singleReq.cache.read <= latestStep.cacheRead &&
+        stepCache.cacheHitRatePct < 50
+      ) stalledCacheSteps++
     }
+    previousAgent = measured ? msg.info.agent : undefined
     latestStep = {
       messageID: msg.info.id,
       providerID: msg.info.providerID,

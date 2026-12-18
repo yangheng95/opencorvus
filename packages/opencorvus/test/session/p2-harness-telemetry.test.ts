@@ -8,6 +8,7 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
+import { SessionContextDiagnostics } from "@/session/context-diagnostics"
 import { REPEAT_CALL_GUARD_METADATA_KEY, SessionEventLog, type SessionEventRecord } from "@/session/event-log"
 import { Message } from "@/session/message"
 import { SessionProcessor } from "@/session/processor"
@@ -406,6 +407,46 @@ describe("P2 harness observability: repeat-call guard & capability_search cache 
       expect(SessionEventLog.formatHarnessScorecard(miss)).toContain("overall=10% | follow_up=0%")
     } })
   }, 30_000)
+
+  test("cache stalls require adjacent measured steps of the same agent, provider and model", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Cache transitions" })
+      let now = Date.now()
+      async function turn(agent: string, providerID: string, modelID: string, input: number) {
+        const user = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent,
+          model: { providerID, modelID }, time: { created: now++ },
+        })
+        const reply = await Session.beginAssistantReply({
+          id: Identifier.ascending("message"), sessionID, parentID: user.id, acceptedInputMessageIDs: [user.id],
+          role: "assistant", agent, author: agent, providerID, modelID, time: { created: now++ },
+          path: { cwd: project.path, root: project.path }, cost: 0,
+          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        })
+        await Session.updateMessage({
+          ...Message.Assistant.parse(reply), time: { ...reply.time, completed: now++ }, finish: "stop",
+          tokens: { total: input, input, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        })
+      }
+      await turn("chat", "local", "first", 100)
+      await turn("chat", "local", "second", 200)
+      await turn("chat", "other", "second", 300)
+      await turn("coding", "other", "second", 400)
+      await turn("coding", "other", "second", 0)
+      await turn("coding", "other", "second", 500)
+      Database.close()
+      const warmup = await SessionContextDiagnostics.inspect(sessionID)
+      await turn("coding", "other", "second", 600)
+      const measured = await SessionContextDiagnostics.inspect(sessionID)
+      expect(warmup.cacheHealth).toEqual({
+        status: "insufficient_data", multiTurnSteps: 0, stalledCacheSteps: 0, uncachedInputTokens: 1500,
+      })
+      expect(measured.cacheHealth).toEqual({
+        status: "cold", multiTurnSteps: 1, stalledCacheSteps: 1, uncachedInputTokens: 2100,
+      })
+    } })
+  })
 
   test("cache attribution follows the actual input and tool owner across handoffs and model changes", () => {
     const events: SessionEventRecord[] = []
