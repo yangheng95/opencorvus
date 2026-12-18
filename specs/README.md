@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [OpenCorvus 0.2.4 正式版发布](records/2026-12/2026-12-18-release-0.2.4.md)
+
 - [下一句预测盲评数据与换位判分](artifacts/2026-12-18-composer-blind-evaluation.json)
 
 - [Codex 的 Tab 下一句预测与 OpenCorvus 补全方案](records/2026-12/2026-12-18-codex-composer-predictions.md)

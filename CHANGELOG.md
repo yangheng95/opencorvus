@@ -4,6 +4,56 @@
 
 ## 未发布
 
+## 0.2.4 - 2026-12-18
+
+### zh-CN
+
+#### 升级前请读
+
+- **从上一正式版 0.1.63、0.2.0beta 或更早版本升级时，历史会话不会自动导入。** 请先单独备份数据目录并保留旧版。首次打开旧库时，应用会在数据库旁的 `legacy-backups/` 保存快照，再创建空库。需要查阅旧会话时，请用旧版打开备份副本。
+- 已在使用第二代数据库（OCV2）的用户，包括 0.2.2beta 和 0.2.3beta 用户，升级时应用会自动备份并迁移现有数据库，保留会话。
+
+#### 新增
+
+- 聊天和工作模式支持预测下一条消息。在「设置 → 常规」中开启后，回复结束时空输入框可显示建议。按 Tab 填入可编辑草稿，按 Esc 忽略，发送由你确认。此功能默认关闭，开启后会使用当前模型处理本次对话，可能产生额外费用。
+- 可从已有会话分叉，引用项目中的历史消息，在新会话里接续项目记忆。全局记忆可跨项目保存语言和工作偏好。可发现外部技能，并选择导入模型上下文协议（MCP）服务。
+- 可以从历史消息查看当时读取的图片，按原图像素范围裁剪。对比不同分辨率的图片时，可以定位两张原图中的对应区域，检查具体颜色和透明度变化。
+
+#### 调整
+
+- 输入区可查看上下文占用、剩余空间和子智能体用量。后续消息可排队，也可以在执行中补充指示。持续目标按实际回复顺序判断何时继续。
+- 长会话按需读取历史和附件。项目记忆搜索先按相关性排序再限制条数，图片检查可复用已经核实的图像和网格，减少重复处理。
+
+#### 修复
+
+- 修复重启后部分已完成的等待仍显示为待处理，以及取消、重试或重新打开任务时，迟到的结果可能归入错误轮次的问题。
+- 修复回退会话后子会话仍显示旧内容、压缩后上下文用量不准确，以及恢复历史后附件可能指向其他版本的问题。
+- 修正透明图片的颜色和对比度测量，以及高倍放大时选区边缘的像素偏差。
+
+### en-US
+
+#### Before upgrading
+
+- **Upgrades from the previous stable release 0.1.63, from 0.2.0beta or from earlier versions do not automatically import session history.** Back up your data directory separately and keep the older app. On first opening a legacy database, the app saves a snapshot in `legacy-backups/` beside the database, then creates an empty database. To read older sessions, use the older app with a copy of the backup.
+- If you already use the second-generation database (OCV2), including on 0.2.2beta and 0.2.3beta, the app automatically backs up and migrates your database, preserving your sessions.
+
+#### Added
+
+- Chat and Work can suggest your next message. Enable predictions under Settings → General to see suggestions in the empty composer after a reply. Press Tab to insert an editable draft or Esc to dismiss it. You decide when to send. Predictions are off by default and may incur extra charges because they use the current model to process the conversation.
+- Fork a conversation, reference earlier project messages and pick up project memory in a new session. Global memory can carry language and working preferences across projects. Discover external skills and choose which Model Context Protocol (MCP) servers to import.
+- Inspect the image version read in a past message and crop by original pixel bounds. When comparing images at different resolutions, locate corresponding regions in both originals and inspect exact color and opacity changes.
+
+#### Changed
+
+- The composer shows context usage, remaining space and per-agent usage. Queue follow-up messages or add instructions while work is running. Continuous goals use the order of completed replies to decide when to resume.
+- Long conversations load history and attachments on demand. Project memory search ranks matches by relevance before limiting results. Image inspections reuse verified images and grids to reduce repeat work.
+
+#### Fixed
+
+- Resolved waits could still appear pending after a restart. Late results could be attributed to the wrong run after cancellation, retry or reopening a task.
+- Fixed stale child conversations after rewind, inaccurate context usage after compaction and incorrect attachment versions when restoring history.
+- Corrected color and contrast measurements for transparent images and pixel boundaries at high zoom levels.
+
 ## 0.2.3beta - 2026-12-17
 
 ### zh-CN
