@@ -425,7 +425,8 @@ describe("Persisted append-only runtime context", () => {
         expect(await projected()).toBe(folded ? 0 : 1)
         const recovered = Database.transaction(db =>
           SessionRuntimeContext.latestActiveCalendarInTransaction(db, sessionID, session.time.created))
-        const tool = SessionRuntimeContext.pendingCalendarUpdate(sessionID, day)
+        const visible = SessionRuntimeContext.visibleCalendar(await Message.filterCompacted(MessageStore.stream(sessionID)), original)
+        const tool = SessionRuntimeContext.calendarChange(visible, day)
         const next = await persistUserTurn({ sessionID, text: "Next step", created: created + 5 })
         expect({
           recovered, tool: tool?.text, parts: next.parts.map(part => part.type === "text" ? part.text : part.type),
@@ -569,7 +570,8 @@ describe("Persisted append-only runtime context", () => {
               time: { created: Date.now() },
             })
             if (assistant.role !== "assistant") throw new Error("Expected assistant")
-            const messages = await Message.toModelMessages(await Session.messages({ sessionID: session.id }), model)
+            const history = await Session.messages({ sessionID: session.id })
+            const messages = await Message.toModelMessages(history, model)
             const processor = SessionProcessor.create({
               assistantMessage: assistant,
               toolLoop,
@@ -587,6 +589,9 @@ describe("Persisted append-only runtime context", () => {
               messages,
               tools: { check_job: checkJob },
               abort: AbortSignal.timeout(30_000),
+            }, {
+              beforeRequest: async () => true,
+              visibleCalendar: SessionRuntimeContext.visibleCalendar(history, SessionRuntimeContext.formatCalendar(new Date(yesterday))),
             })
           }
 

@@ -1172,6 +1172,7 @@ export namespace SessionProcessor {
           beforeRequest: (request: LLM.PreparedRequest) => Promise<boolean>
           beforeCompaction?: CompactionCheck
           admit?: () => Promise<void>
+          visibleCalendar?: string
         },
       ) {
         log.info("process")
@@ -2383,7 +2384,7 @@ export namespace SessionProcessor {
 
               const batchMonitor = beginToolBatch(activity.session_tool_idle_ms)
               const guardDecisions = new Map<CollectedToolCall, RepeatedToolCallDecision>()
-              let calendarRecordedThisStep = false
+              let visibleCalendar = options?.visibleCalendar
               let checkCatalog = input.resolvePendingSkillCatalogUpdate
               const contextCommit = new FifoPermitPool(1)
               try {
@@ -2455,8 +2456,8 @@ export namespace SessionProcessor {
                     // available to the next completion until the write commits.
                     const commit = async () => {
                       const skill = !selfCommitted && await checkCatalog?.()
-                      const calendar = !selfCommitted && !calendarRecordedThisStep &&
-                        SessionRuntimeContext.pendingCalendarUpdate(input.sessionID)
+                      const calendar = !selfCommitted && visibleCalendar !== undefined &&
+                        SessionRuntimeContext.calendarChange(visibleCalendar)
                       for (const update of [calendar, skill]) {
                         if (!update) continue
                         notices.push(update.text)
@@ -2472,7 +2473,7 @@ export namespace SessionProcessor {
                         (partID) => trackCreatedPart(lastAttemptNumber, partID),
                         toolDef,
                       )
-                      if (calendar) calendarRecordedThisStep = true
+                      if (calendar) visibleCalendar = undefined
                       if (skill) checkCatalog = undefined
                       return control
                     }

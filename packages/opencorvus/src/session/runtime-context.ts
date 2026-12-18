@@ -484,7 +484,7 @@ export namespace SessionRuntimeContext {
     return calendarBaseline(sessionID, sessionCreatedAt).text
   }
 
-  function calendarChange(known: string, now: Date) {
+  export function calendarChange(known: string, now = new Date()) {
     const snapshot = formatCalendar(now)
     if (snapshot === known) return undefined
     return {
@@ -497,10 +497,6 @@ export namespace SessionRuntimeContext {
     const session = db.select({ timeCreated: SessionTable.time_created }).from(SessionTable)
       .where(eq(SessionTable.id, sessionID)).get()
     if (session) return calendarChange(latestActiveCalendarInTransaction(db, sessionID, session.timeCreated), now)
-  }
-
-  export function pendingCalendarUpdate(sessionID: string, now = new Date()) {
-    return Database.transaction(db => calendarChangeInTransaction(db, sessionID, now))
   }
 
   // The caller has already partitioned pending inputs and applied compaction.
@@ -520,11 +516,11 @@ export namespace SessionRuntimeContext {
     }
   }
 
-  export function promptCalendarUpdate(messages: readonly Message.WithParts[], baseline: string, now = new Date()) {
+  export function visibleCalendar(messages: readonly Message.WithParts[], baseline: string) {
     for (const meta of visibleUpdates(messages)) {
-      if (meta.kind === "calendar") return calendarChange(meta.snapshot, now)
+      if (meta.kind === "calendar") return meta.snapshot
     }
-    return calendarChange(baseline, now)
+    return baseline
   }
 
   /**

@@ -652,12 +652,15 @@ describe("Phase 2: independent capability configuration & live replacement skill
               (part.state.status === "completed" || part.state.status === "error")) first.resolve()
           })
           const rollback = timing === "after rollback"
-          const calendar = SessionRuntimeContext.pendingCalendarUpdate
-          using dateAtSettlement = spyOn(SessionRuntimeContext, "pendingCalendarUpdate")
+          const previousZone = process.env.TZ
+          using restoreZone = { [Symbol.dispose]() {
+            if (previousZone === undefined) delete process.env.TZ
+            else process.env.TZ = previousZone
+          } }
+          const changeZone = rollback || timing === "after first commit"
+          if (changeZone) process.env.TZ = "Asia/Shanghai"
+          let changedCalendar: string | undefined
           if (rollback) {
-            const tomorrow = new Date()
-            tomorrow.setDate(tomorrow.getDate() + 1)
-            dateAtSettlement.mockImplementation(id => calendar(id, tomorrow))
             Database.use(db => db.run(sql`
               CREATE TEMP TRIGGER reject_first_notice BEFORE INSERT ON tool_part_outcome
               WHEN json_extract(NEW.data, '$.metadata.runtime_context.kind') = 'calendar'
@@ -667,6 +670,10 @@ describe("Phase 2: independent capability configuration & live replacement skill
           }
           using clock = expires ? spyOn(Date, "now") : undefined
           const changeCatalog = async () => {
+            if (changeZone) {
+              process.env.TZ = "Europe/Paris"
+              changedCalendar = SessionRuntimeContext.formatCalendar()
+            }
             if (expires) clock!.mockReturnValue(expires)
             else if (uninstall) {
               await fs.rename(skillFile, path.join(path.dirname(skillFile), "retired.md"))
@@ -735,8 +742,11 @@ describe("Phase 2: independent capability configuration & live replacement skill
             if (mention) expect(notices[0]).toContain("next note")
             const wire = JSON.stringify(providerServer.requests[1]!.messages)
             expect(wire.match(/<available_skills_update>/g)).toHaveLength(1)
-            if (rollback) {
-              expect(notices[0]).toContain("<current_time_reminder>")
+            if (changeZone) {
+              expect(results[1]?.state).toMatchObject({
+                status: "completed", metadata: { runtime_context: { kind: "calendar", snapshot: changedCalendar } },
+              })
+              expect(notices[0]).toContain(SessionRuntimeContext.formatCalendarUpdateText(changedCalendar!))
               expect(wire.match(/<current_time_reminder>/g)).toHaveLength(1)
             }
             expect(checks.mock.calls.map(([input]) => [

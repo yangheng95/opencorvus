@@ -2105,3 +2105,15 @@
 
 - oJybVQ 检查计划，非工具事件走 session_event_kind_idx 覆盖索引，工具调用按会话与种类命中同一索引，工具名分组与组首序号排序用临时树。七条事件只送回五组，正文映射次数和字节均降为 0。临时计划输出写入命令行标准输出致解析失败，移除探针后重跑。正式回归逐项核对最新检查点 6、四条工具请求（read 两次、constructor 一次、无工具名一次）、另一会话隔离、关闭重开与真实子进程输出。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/cli/import.test.ts test/session/p2-harness-telemetry.test.ts test/session/session-event-log.test.ts test/harness-p0-p1-modernization.test.ts -t "rollout summary keeps|Wave 4: coding surface|rollout timeline distinguishes|rollout summary distinguishes|a recorded completion without|compaction replay returns|an already consumed wake|pending, list and get|canonical Session writes"，9 项 86 断言通过。三文件类型、文档、架构索引、路由、租约与差异通过。审查只提取 event-log 中摘要两处差异。下轮核对工具结算日历是否能直接使用实际可见历史。
+
+## 第二百零四轮 Recall 与计划，2026-12-18 工具交付的日历来自当步已见历史
+
+- 延续用户目标，未委托。读 02-data、03-control、06-provider 日历排序和投影，运行时上下文历史记录、主循环、处理器、压缩和权限继续、事务、技能热更新与跨午夜回归。全仓查 pendingCalendarUpdate、calendarChangeInTransaction、promptCalendarUpdate、visibleUpdates、latestActiveCalendarInTransaction、calendarRecordedThisStep、SessionProcessor.create、process、admit、beforeRequest、日期提醒及技能领取。并行修改 loop 的控制筛选及停止钩子已审查，保留。
+- 主循环对压缩、当前步可见历史和待接受的上下文已经计算了可见日期。普通工具结算却逐个重开事务查询会话、检查点、用户与工具日期；同日不发提醒时反复走全程，并可能把请求之后写入的内容当成已见。此项首先验证重复工作，未证实线上日期丢失。直接写用户消息仍需真实库恢复，不改变该入口。权限恢复经 completeRecoveredToolPart，压缩请求不走普通工具执行，均不新增提醒。
+- 先经受控流式请求、两次真实读文件和数据库量结算读取，若复现，为每份普通请求沿原参数交付活跃日期文本。唯一的日期变化比较仍在实际结算取当下时间，允许后完成工具跨午夜；仅成功持久化后记入该步，失败回滚继续由下一工具领取。日期基于当次预备请求重算，首轮、后继步骤、预算重新预备、重试、会话与项目互不共用。原有提交队列、取消与自提交规则不变，不修改执行轮次、任务和使命归属或恢复调度。验证压缩保留边界、重开、并行、串行、回滚、下一步真实请求和原始结果。无额外缓存、存储、界面、外部凭据或发布。
+
+- 修前受控流式调用中，ses_-zULrtCq5zzkQeWhiVCH 两次同日文件读取分别开启 6.59 和 1.99 毫秒日历事务，均判无变化。ses_-zULrt8U6zzZhrLkSVkj 首条工具回执写入失败后另一次交付也有两次事务，2.88 和 2.21 毫秒。2 项 15 断言，耗时只记录样本。增强结算验证，在执行中切换隔离测试进程时区，核对首次提交后变化与失败重试的实际日期元数据，不替换待测函数。
+
+- 以实际组装历史从后往前找可见日期，若本次准备还附加了提醒则使用同一份文本。预算重建重算；普通处理器仅接收这份当步字符串，结算按当前时区比较，完成写入后才释放。移除 pendingCalendarUpdate 和每次结算事务，直接接纳用户仍走原有压缩窗口查询。分别验证同批、首次提交后、首次写入被触发器拒绝后，后两者在实际工具执行期间由上海切换巴黎，核对下一请求和持久化结果中唯一的日期及目录更新。保留并行的回执筛选和停止钩子编辑。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/conversation/capability-and-live-skills.test.ts test/session/runtime-context-persistence.test.ts -t "reads settle together|reads settle after rollback|reads settle after first commit|mid-turn midnight crossing|a queued prompt leaves|calendar after checkpoint|reply acceptance retries|calendar replay keeps|persists calendar updates|calendar recovery follows|only visible system context|preserves raw JSON"，20 项 107 断言，含八种检查点边界、两个残缺检查点、跨日工具、排队、权限、分支及回放。五文件类型、文档、架构、路由、租约通过。
+- 同监督器 test/harness-convergence-intuitiveness-overhaul.test.ts test/conversation/capability-and-live-skills.test.ts -t "Pillar 6A: SessionProcessor supports generic selfCommittedCompletion|reads settle after uninstall|reads settle after expiry|reads settle after explicit disable"，4 项 28 断言，包含自提交和不同技能变化，合计 24 项 135 断言。复审核对仅普通工具读取本次请求的日期，保留三处主循环差异。下轮核对分叉后的历史裁剪统计。

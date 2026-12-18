@@ -947,6 +947,7 @@ export namespace SessionLoop {
           }
           const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
           const calendar = SessionRuntimeContext.calendarBaseline(stepInput.sessionID, input.session.time.created)
+          let visibleCalendar = calendar.text
           let pendingSkillBaselineCommit: ((db: Database.TxOrDb) => void) | undefined
           let pendingMemoryBaselineCommit: ((db: Database.TxOrDb) => void) | undefined
           let projectMemorySource: SystemPrompt.ProjectMemorySource | undefined
@@ -1028,9 +1029,13 @@ export namespace SessionLoop {
                   kind, snapshot, text,
                 }))
               }
+              visibleCalendar = SessionRuntimeContext.visibleCalendar(messages, calendar.text)
               if (lastUserWithParts && !Session.isTaskRootCausalMessage(stepInput.lastUser.id, "appendContext")) {
-                const pendingCalendar = SessionRuntimeContext.promptCalendarUpdate(messages, calendar.text)
-                if (pendingCalendar) prepareContext("calendar", pendingCalendar.metadata.snapshot, pendingCalendar.text)
+                const pendingCalendar = SessionRuntimeContext.calendarChange(visibleCalendar)
+                if (pendingCalendar) {
+                  visibleCalendar = pendingCalendar.metadata.snapshot
+                  prepareContext("calendar", visibleCalendar, pendingCalendar.text)
+                }
                 if (memoryToolAvailable && config.experimental?.memory?.enabled !== false) {
                   const update = SessionRuntimeContext.projectMemoryUpdate(
                     stepInput.sessionID,
@@ -1214,7 +1219,7 @@ export namespace SessionLoop {
                   stream: runtimeContract?.stream,
                   runtimeSystemMode,
                 },
-                { beforeRequest, beforeCompaction, admit: ensureTurnAdmitted },
+                { beforeRequest, beforeCompaction, admit: ensureTurnAdmitted, visibleCalendar },
               )
               // A successful step can deliver its reply and enter standby without
               // ending the loop. Count only this freshly persisted reply, never a replay.
