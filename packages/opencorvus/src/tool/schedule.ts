@@ -1,5 +1,7 @@
 import z from "zod"
 import { Tool } from "./tool"
+import { LIVE_OUTPUT_PREVIEW_BYTES } from "./live-metadata-sink"
+import { Truncate } from "./truncation"
 import { Recurrence } from "@/scheduler/recurrence"
 import { AutomationService, type AutomationDefinitionReceipt } from "@/scheduler/automation-service"
 import { EventService } from "@/scheduler/event-service"
@@ -66,6 +68,7 @@ Time actions use RFC 5545 recurrence rules:
 - **history**: List factual outcomes and visible Sessions for previous runs.
 - **delete**: Permanently delete a Scheduled Automation.
 
+For truncated lists and history, read full_output_path when available to inspect complete records.
 For update, pause, resume and delete, send the exact observed revisionId as expectedRevisionId. If the definition changed, read it again before deciding a new change; never silently overwrite a conflict.
 
 Interpret relative dates such as "today" in the user's local time zone, then send one anchored RFC 5545 recurrence with an explicit TZID or UTC DTSTART. For actions that require an automationId, call **list** first when the exact ID is not already present in visible tool results; never guess an ID. Do not implement a scheduling request with shell cron, background sleeps, or task records.
@@ -200,13 +203,11 @@ export async function executeScheduleToolInput(
     }
     case "list": {
       const automations = AutomationService.list()
-      return result(`${automations.length} scheduled automations`, {
-        automations: automations.map(({ targetSession: _targetSession, ...automation }) => ({
-          ...automation,
-          lastRun: automation.lastRun ? new Date(automation.lastRun).toISOString() : null,
-          nextRun: automation.nextRun === null ? null : new Date(automation.nextRun).toISOString(),
-        })),
-      })
+      return collectionResult("scheduled automations", "automations", automations.map(({ targetSession: _targetSession, ...automation }) => ({
+        ...automation,
+        lastRun: automation.lastRun ? new Date(automation.lastRun).toISOString() : null,
+        nextRun: automation.nextRun === null ? null : new Date(automation.nextRun).toISOString(),
+      })))
     }
     case "update": {
       const target =
@@ -247,7 +248,7 @@ export async function executeScheduleToolInput(
       }
       case "history": {
         const fires = AutomationService.listFireHistory(params.automationId)
-        return result(`${fires.length} automation fires`, { fires })
+        return collectionResult("automation fires", "fires", fires)
       }
       case "delete": {
         const deleted = AutomationService.removeFromTool(params.automationId, params.expectedRevisionId, causation)
@@ -268,12 +269,10 @@ export async function executeScheduleToolInput(
       }
       case "list_event": {
         const jobs = EventService.list(projectID)
-        return result(`${jobs.length} event tasks`, {
-          jobs: jobs.map((job) => ({
-            ...job,
-            lastRun: job.lastRun ? new Date(job.lastRun).toISOString() : null,
-          })),
-        })
+        return collectionResult("event tasks", "jobs", jobs.map((job) => ({
+          ...job,
+          lastRun: job.lastRun ? new Date(job.lastRun).toISOString() : null,
+        })))
       }
       case "cancel_event": {
         const deleted = EventService.removeFromTool(params.jobId, projectID, causation)
@@ -294,6 +293,18 @@ export const ScheduleTool = Tool.define("schedule", {
     })
   },
 })
+
+function collectionResult(label: string, collection: "automations" | "jobs" | "fires", rows: readonly unknown[]) {
+  return {
+    title: `${rows.length} ${label}`,
+    metadata: {},
+    ...Truncate.structuredOutput({ [collection]: rows }, (recoverable, output) => ({
+      collection,
+      count: rows.length,
+      preview: Truncate.headTailPreview(output, { maxBytes: LIVE_OUTPUT_PREVIEW_BYTES, recoverable }),
+    })),
+  }
+}
 
 function result(title: string, value: unknown) {
   return { title, output: JSON.stringify(value), metadata: {} }

@@ -3,6 +3,7 @@ import { lstat, readFile } from "node:fs/promises"
 import path from "node:path"
 import { isUtf8 } from "node:buffer"
 import z from "zod"
+import { isScheduleCollectionPreview } from "@opencorvus-ai/transport-protocol"
 import { CONTINUOUS_GOAL_TOOL_IDS } from "@/continuous-goal/schema"
 import { Identifier } from "@/id/id"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
@@ -130,10 +131,12 @@ export async function prepareRolloutOutputs(
   return { paths, publish }
 }
 
-function readGoalPreview(tool: string, output: string) {
-  if (!CONTINUOUS_GOAL_TOOL_IDS.some(id => id === tool)) return
+function readStructuredPreview(tool: string, output: string) {
+  if (tool === "delegate_agent") return readSubagentReport(output)
+  if (tool !== "schedule" && !CONTINUOUS_GOAL_TOOL_IDS.some(id => id === tool)) return
   try {
     const receipt = JSON.parse(output)
+    if (tool === "schedule") return isScheduleCollectionPreview(receipt) ? receipt : undefined
     if (typeof receipt?.id === "string" && typeof receipt.revision === "string" && typeof receipt.objective_preview === "string") {
       return receipt as { truncated?: unknown; full_output_path?: unknown }
     }
@@ -165,10 +168,10 @@ export function rebindRolloutOutput(
     output: nextRawOutput + noticeSuffix,
   })
   let output = rawOutput
-  const receipt = tool === "delegate_agent" ? readSubagentReport(output) : readGoalPreview(tool, output)
+  const receipt = readStructuredPreview(tool, output)
   if (receipt?.truncated === true) {
     if (typeof receipt.full_output_path !== "string" || same(receipt.full_output_path) !== same(previous)) {
-      const source = tool === "delegate_agent" ? "Subagent" : "Goal"
+      const source = tool === "delegate_agent" ? "Subagent" : tool === "schedule" ? "Schedule" : "Goal"
       invalidRollout(`${source} result path does not match the tool output binding`)
     }
     return withOutputPath(JSON.stringify({ ...receipt, full_output_path: outputPath }))

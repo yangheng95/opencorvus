@@ -2054,3 +2054,14 @@
 
 - 回验。两个项目的真实权限调用先在时间定义中捕获丢失的范围约束和半个字符，超长指令也只返回 200 个码元。仅移除第一处切片后，时间定义可恢复、事件仍丢尾。第二处删除后两类完整保留，2099 年会话定义在允许 read 的执行面能从 result.metadata.outputPath 取回含结尾的完整结果，修订标识与实际定义一致。第 201、202 轮正常推送成功，再取远端已包含第 203、204 轮。
 - 监督器下 bun test --timeout 180000，permission-schedule-actions、scheduler-tool-recovery 和 automation-fire-times 筛选 `Ask me reads real|oversized scheduled instruction|Schedule changes retain|Schedule-named external|retargeted Tool receipts|replays Event creation|replays exact immutable|the outer Session recovery writer|future Fire`，9 项 32 断言。测试改用运行时字段收窄后复跑两个真实清单用例 6 断言。两文件类型零诊断，路由、文档、架构、租约与范围差异通过。超限后统一文本预览保留了路径，但结构化集合的模型解析和数量投影尚待实测，纳入下一轮。
+
+## 第二百零六轮 Recall 与方案，超限排程集合的可读回执和导入定位
+
+- 延续用户及第 205 轮 330c50216。独立重读 security-permission、03-control、历史时间与事件工具摘要、连续目标与子代理超限回执、工具输出归属和导入绑定。全仓查 executeScheduleToolInput、listFireHistory、scheduledToolOccurrenceFromContext、recoverScheduledToolPart、Truncate.structuredOutput、modelResult、LIVE_OUTPUT_PREVIEW_BYTES、conversationToolIdentity、scheduleResultCollections、rebindRolloutOutput、full_output_path、rawToolResultOutput、导出导入和流式模拟服务。三个读取动作共享列表语义，变更和手动触发按已有领域事实回放，不进入该集合路径。
+- 超限集合已落盘，但通用文本截取把路径提示、尾部字符与集合拼接。模型和传输投影都消费真实工具回执，残缺对象不能推导列表数量。若改用结构化路径，导入时必须与原件绑定核验并重写，不能把新会话指向来源路径。先在隔离项目通过原生 schedule、真实流式主循环确认交付和持久值。合并时间、事件、历史的集合输出，复用既有结构化交付和预览预算，保留真实数量、有限首尾、显式截断及可读路径。可读能力受限时标出空路径。正常集合不改变。传输与导入只接受本类集合的已识别预览，历史文本仍按既有通用导入规则处理。复核目标与子代理的共享回归、重开、导入及错误绑定。
+- 不变更权限、事件或定时作业触发、排程修订、Task、Mission、Session 执行轮次、重试和终态，未改数据结构、外部应用或界面。输入均来自本机隔离项目和未来的测试定义，未委托。
+
+- 首次真实请求直接调 schedule 得到 AI_NoSuchToolError。进一步核对 agent/role-contract、tool-pool-data、capability/routine-tools 和 capability-search-runtime 第 64 行，明确排程声明为按需专业能力。按当前正式协议先用 capability_search 声明精确查询，再在实际下一步调用，保留现有常驻工具面与角色边界。首次错误不能证明列表交付故障，须以成功调用的下一次真实模型请求为准。
+
+- 回验。正式查询和调用后的工具消息 51,534 个码元，以 10,880 字节被截断的提示起头，按 JSON（JavaScript Object Notation，结构化数据交换格式）解析报 Unexpected token '.'。改后列表、历史与事件复用 structuredOutput，按需消费已编码正文生成首尾投影、集合名、总数与路径。传输与导入按同一结构识别。真实首尾指令、模型与落库数量、重开及导入后当前路径和原件完整值、错绑时 invalid_bundle、受限执行面空路径均通过。独立真实未来定义经 160 次修订产生的 161 条历史与超大事件列表，计数、传输和原件长度一致。首次新增测试发现当前 Bun 的 expect.any(String) 在 toMatchObject 后将已匹配对象字段从 string 改成 object，独立检查证实。测试改用元数据中的真实路径读取并同时核对回执路径。
+- 监督器下 bun test --timeout 180000，permission-schedule-actions、conversation-schedule-identity、continuous-goal-independent、tool/delegate-agent-isolation-and-lifecycle 筛选 `Ask me reads real|oversized scheduled instruction|Schedule changes retain|Schedule-named external|projects (list|history|list_event) count|a long goal receipt keeps|an oversized child list keeps|an oversized handoff keeps`，25 项 415 断言；permission-schedule-actions 筛 `large event lists and revision histories`，1 项 6 断言。四个后端文件类型零诊断，transport-protocol 类型、路由、文档、架构、租约与范围差异通过。

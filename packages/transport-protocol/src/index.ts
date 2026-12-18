@@ -828,6 +828,14 @@ const scheduleResultCollections: Partial<Record<ConversationScheduleAction, stri
   list_event: "jobs",
 }
 
+export function isScheduleCollectionPreview(value: unknown): value is {
+  collection: string; count: number; preview: string; truncated: true; full_output_path?: unknown
+} {
+  return toolIdentityRecord(value) && value.truncated === true && typeof value.preview === "string" &&
+    typeof value.collection === "string" && Object.values(scheduleResultCollections).includes(value.collection) &&
+    typeof value.count === "number" && Number.isSafeInteger(value.count) && value.count >= 0
+}
+
 function scheduleToolAction(value: unknown): value is ConversationScheduleAction {
   return typeof value === "string" && (scheduleToolActions as readonly string[]).includes(value)
 }
@@ -1012,6 +1020,9 @@ export function conversationToolIdentity(
     }
     const collectionKey = scheduleResultCollections[action]
     const collection = collectionKey ? result?.[collectionKey] : undefined
+    const count = isScheduleCollectionPreview(result) && result.collection === collectionKey
+      ? result.count
+      : Array.isArray(collection) ? collection.length : undefined
     const name = result ? result.name : input.name
     const id = action === "create" ? result?.automationId
       : action === "create_event" ? result?.jobId
@@ -1020,7 +1031,7 @@ export function conversationToolIdentity(
     return {
       kind: "schedule",
       action,
-      ...(Array.isArray(collection) ? { count: collection.length } : {}),
+      ...(count !== undefined ? { count } : {}),
       ...(boundedIdentityText(name) ? { name } : {}),
       ...(boundedIdentityText(id) ? { id } : {}),
     }

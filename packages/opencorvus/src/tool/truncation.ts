@@ -266,10 +266,11 @@ export namespace Truncate {
     return best ? [best, ...lines.slice(end)] : lines
   }
 
-  export function structuredOutput(result: object, preview: (recoverable: boolean) => object) {
+  export function structuredOutput(result: object, preview: (recoverable: boolean, output: string) => object) {
+    const output = JSON.stringify(result)
     return {
-      output: JSON.stringify(result),
-      summarize: (file?: string) => JSON.stringify({ ...preview(!!file), truncated: true, full_output_path: file ?? null }),
+      output,
+      summarize: (file?: string) => JSON.stringify({ ...preview(!!file, output), truncated: true, full_output_path: file ?? null }),
     }
   }
 

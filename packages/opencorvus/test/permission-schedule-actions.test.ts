@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { readFile } from "node:fs/promises"
+import { conversationToolIdentity } from "@opencorvus-ai/transport-protocol"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
@@ -9,9 +10,12 @@ import { Instance } from "@/project/instance"
 import { AutomationService } from "@/scheduler/automation-service"
 import { EventService } from "@/scheduler/event-service"
 import { Session } from "@/session"
+import { SessionEventLog } from "@/session/event-log"
+import { SessionPrompt } from "@/session/prompt"
 import { ScheduleTool } from "@/tool/schedule"
 import { withTaskToolInvocation } from "@/tool/task-tool-invocation"
 import { Tool } from "@/tool/tool"
+import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { conversationAuthority } from "./fixture/conversation-authority"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -85,30 +89,107 @@ test("Ask me reads real Automation definitions, Fire history and current Project
   } })
 })
 
-test("an oversized scheduled instruction remains complete in the session's recoverable result", async () => {
+test("an oversized scheduled instruction survives model delivery, reopening and import", async () => {
   await using project = await memoryProject("schedule-large")
+  const directory = project.path
+  const model = { providerID: "local-automation", modelID: "session-prompt-owner-model" }
+  const prompt = "Review the weekly changes.\n".repeat(2200) + "Final instruction: keep the report private."
+  const provider = startControlledStreamingProvider({
+    autoRelease: true, promptToolCalls: [
+      { id: "discover", name: "capability_search", arguments: { queries: ["schedule"] } },
+      { id: "review", name: "schedule", arguments: { action: "list" } },
+    ],
+  })
+  try {
+    await configurePermissionProject(directory, model, provider.apiURL)
+    const { sessionID, definition } = await Instance.provide({ directory, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Read the full review plan" })
+      const definition = await AutomationService.create({
+        name: "Weekly review", target: { scope: "session", sessionId: session.id },
+        recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=WEEKLY", prompt,
+      })
+      await SessionPrompt.prompt({
+        sessionID: session.id, agent: "coding", author: "user", model,
+        parts: [{ type: "text", text: "Show the weekly review schedule." }],
+      })
+      return { sessionID: session.id, definition }
+    } })
+    const body = provider.promptRequests()[2]!.body as { messages: { role: string; content: string }[] }
+    const received = body.messages.findLast(message => message.role === "tool")!.content
+    const summary = { collection: "automations", count: 1, truncated: true,
+      preview: expect.stringMatching(/Weekly review.*keep the report private\./s) }
+    expect(JSON.parse(received)).toMatchObject({ ...summary, full_output_path: expect.any(String) })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      const imported = await Session.create({ kind: "assistant", title: "Imported review" })
+      const archive = await SessionEventLog.exportJsonl(sessionID)
+      const wrong = JSON.stringify({ ...JSON.parse(received), full_output_path: "another-review.txt" })
+      await expect(SessionEventLog.importJsonl(imported.id, archive.replace(JSON.stringify(received), JSON.stringify(wrong))))
+        .rejects.toMatchObject({ name: "SessionRolloutImportError",
+          data: { code: "invalid_bundle", message: "Schedule result path does not match the tool output binding" } })
+      await SessionEventLog.importJsonl(imported.id, archive)
+      for (const id of [sessionID, imported.id]) {
+        const part = (await Session.messages({ sessionID: id })).flatMap(row => row.parts)
+          .find(part => part.type === "tool" && part.tool === "schedule")
+        if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected the automation list")
+        const { input, metadata, output } = part.state
+        const file = metadata.outputPath
+        if (typeof file !== "string") throw new Error("Expected a recoverable automation list")
+        expect(conversationToolIdentity(part.tool, input, metadata, output)).toEqual({ kind: "schedule", action: "list", count: 1 })
+        expect(JSON.parse(output)).toMatchObject({ ...summary, full_output_path: file })
+        expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({
+          automations: [{ id: definition.id, revisionId: definition.revisionId, prompt }],
+        })
+      }
+      const restricted = await (await ScheduleTool.init()).execute({ action: "list" }, {
+        sessionID, messageID: Identifier.ascending("message"), callID: "read-long-review",
+        agent: "work", messages: [], abort: new AbortController().signal, metadata() {},
+        executionAuthority: await conversationAuthority(sessionID),
+        executionSurface: Tool.executionSurface(["schedule"], []),
+        extra: { toolPartID: Identifier.ascending("part") },
+      })
+      expect(JSON.parse(restricted.output)).toMatchObject({ ...summary, full_output_path: null })
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 120_000)
+
+test("large event lists and revision histories report their exact collection counts", async () => {
+  await using project = await memoryProject("schedule-collections")
   await Instance.provide({ directory: project.path, fn: async () => {
-    const session = await Session.create({ kind: "assistant", title: "Read the full review plan" })
-    const prompt = "Review the weekly changes.\n".repeat(2200) + "Final instruction: keep the report private."
-    const definition = await AutomationService.create({
-      name: "Weekly review", target: { scope: "session", sessionId: session.id },
-      recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=WEEKLY", prompt,
+    const { id: sessionID } = await Session.create({ kind: "assistant", title: "Observe schedule history" })
+    await EventService.create({
+      projectId: Instance.project.id, name: "Review received", eventType: "test.schedule.receipt",
+      prompt: "Include the supporting observations.\n".repeat(1800),
     })
-    const result = await (await ScheduleTool.init()).execute({ action: "list" }, {
-      sessionID: session.id, messageID: Identifier.ascending("message"), callID: "read-long-review",
-      agent: "work", messages: [], abort: new AbortController().signal, metadata() {},
-      executionAuthority: await conversationAuthority(session.id),
-      executionSurface: Tool.executionSurface(["schedule", "read"], []),
-      extra: { toolPartID: Identifier.ascending("part") },
+    let current = await AutomationService.create({
+      name: "Review", target: { scope: "session", sessionId: sessionID },
+      recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=WEEKLY", prompt: "Review first draft.",
     })
-    const file = "outputPath" in result.metadata ? result.metadata.outputPath : undefined
-    if (typeof file !== "string") throw new Error("Expected a recoverable automation list")
-    expect(result.output).toContain(file)
-    expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({
-      automations: [{ id: definition.id, revisionId: definition.revisionId, prompt }],
-    })
+    for (let i = 1; i <= 160; i++) {
+      current = await AutomationService.update({
+        id: current.id, expectedRevisionId: current.revisionId, prompt: `Review draft ${i}.`,
+      })
+    }
+    const tool = await ScheduleTool.init()
+    for (const [args, collection, count] of [
+      [{ action: "list_event" }, "jobs", 1],
+      [{ action: "history", automationId: current.id }, "fires", 161],
+    ] as const) {
+      const { output, metadata } = await tool.execute(args, {
+        sessionID, messageID: Identifier.ascending("message"), callID: args.action, agent: "work", messages: [],
+        abort: new AbortController().signal, metadata() {}, executionAuthority: await conversationAuthority(sessionID),
+        executionSurface: Tool.executionSurface(["schedule", "read"], []), extra: { toolPartID: Identifier.ascending("part") },
+      })
+      const file = "outputPath" in metadata ? metadata.outputPath : undefined
+      if (typeof file !== "string") throw new Error(`Expected a recoverable ${collection} list`)
+      expect(JSON.parse(output)).toMatchObject({ collection, count, truncated: true, full_output_path: file })
+      expect(conversationToolIdentity("schedule", args, metadata, output)).toMatchObject({ action: args.action, count })
+      expect(JSON.parse(await readFile(file, "utf8"))[collection]).toHaveLength(count)
+    }
   } })
-})
+}, 90_000)
 
 test("Schedule changes retain their concrete effect and resource descriptors", async () => {
   for (const action of ["create", "update", "pause", "resume", "delete", "run", "create_event", "cancel_event"]) {
