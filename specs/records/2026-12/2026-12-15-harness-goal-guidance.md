@@ -2248,3 +2248,12 @@
 
 - 回验。数据库重开后的旧持有者在重查及执行边界都得到 owner_unavailable，活动目标观察显示对应暂停，正确持有者读取仍为原活动目标。ownerSession 限定所需列，只对任务组会话提取已校验的任务组编号。没有改写原目标、任务组、会话或权限事实。
 - 监督器下 bun test --timeout 180000，continuous-goal、continuous-goal-independent、mission-session-identity-atomicity 筛选 `reopened Mission goal|enforces complete immutable launch identity|goal writes and retries|Task goal resolution and archive|goal admission decodes|Task owner identity and cancellation|Mission includes its exact|different Projects retain|execution candidates preserve accepted recovery|replacing a queued goal|archived Mission retains|archived child Task|nested sessions charge|descendant inherits exact|archive and restore retain` 19 项 162 断言通过。两个文件类型、路由、文档、架构、租约及范围差异通过。
+
+## 第二百二十七轮 Recall 与方案，历史插件只改尾部反馈却重复交付目录规则
+
+- 继续用户要求，未委托。重读 03-control、04-extensions、06-provider、7f9b5b99f 及读取、回放、指令领取、消息变换、输出反馈、历史微压缩与检查点测试。全仓查 InstructionPrompt.deliver、captureDelivery、reconcileHistory、loaded、instructionStart、tool.execute.after、PostToolUse、experimental.chat.messages.transform 和投影。构建真实请求前，工具持有变换后的消息；原件与当前视图要分离。
+- 输出钩子可在工具结果后追加独立反馈，后续历史钩子可编辑这段尾文。原指令起点有效，但 captureDelivery 从起点一直比较到工具输出末尾，将后续反馈算成指令的一部分。只改变反馈也可能令去重失效。同时 loaded 只检查位置是数字，未与交付核验共用合法范围。主循环和脚本读取共享该路径。
+- 在现有隔离项目和受控流式模型中，第一次替换规则，第二次实际交付并由输出钩子追加独立文字，历史投影加前缀且只变更尾部附言，第三次读取同一目录。重开后检查三份原件及模型请求。若复现，以生产者定义的完整外层段落、持久化起点和原文核对规则，使用最末完整闭合边界，保留正文中出现的嵌套示例。原始偏移和文件身份仍是必要条件，正文提及规则不能代替回执。不增加持久字段、影子状态或插件私有协议。历史微压缩保持已有回执，不产生新裁剪，不改并行领取和重试。
+
+- 回验。历史变换分别原地改写直接读取与替换脚本消息列表，仅在第二次读取的规则段外改变附言，两者原先第三次落库又登记同一份 AGENTS.md。统一生产者段落边界和交付检查后，重开读取的真实记录仅前两次携带规则。模型侧第一次改写规则、第二次保留完整规则并修改前后文、第三次为原始页。增强替换列表用例，改变内嵌结束标签之后的正文，正确重新交付。边界取原件最末闭合位置，未引入新持久格式。对于额外反馈本身还包含相同闭合行的歧义，按较长完整段保守比较。
+- 监督器下 bun test --timeout 180000，declarative-hooks、harness-round7-instruction-worktree-memory-llm、harness-logic-coherence-and-subtraction、harness-convergence-intuitiveness-overhaul、run-script-result-integrity 筛选 `claims only scoped instructions delivered|a failed output hook releases|read delivers scoped rules once|read delivers each scoped rule|parallel observations share physical|concurrent scoped reads|parallel reads share scoped claims|disabled project discovery|a failed instruction batch|script completion delivers scoped|a failed script leaves scoped|instruction imports keep` 16 项 91 断言。增强后 new list 单例 1 项 7 断言通过。两文件类型、路由、文档、架构、租约与范围差异通过。

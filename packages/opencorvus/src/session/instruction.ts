@@ -313,30 +313,42 @@ export namespace InstructionPrompt {
     return tool === "read" || tool === "run_script"
   }
 
+  const reminderOpen = "\n\n<system-reminder>\n"
+  const reminderClose = "\n</system-reminder>"
+
   export async function deliver(ctx: ReadContext, files: readonly string[], page: string) {
     const instructions = await resolve(ctx, files)
     if (!instructions.length) return { output: page, metadata: { loaded: [] as string[] } }
     const rules = redactInlinePayloads(instructions.map((item) => item.content).join("\n\n"))
     return {
-      output: page + "\n\n<system-reminder>\n" + rules + "\n</system-reminder>",
+      output: page + reminderOpen + rules + reminderClose,
       metadata: { loaded: instructions.map((item) => item.filepath), instructionStart: page.length },
     }
   }
 
+  function deliveredRules(tool: string, result: Record<string, unknown>) {
+    const output = result.output
+    if (!carriesFileInstructions(tool) || typeof output !== "string") return
+    const { loaded, instructionStart: start } = (result.metadata ?? {}) as Record<string, unknown>
+    if (!Array.isArray(loaded) || !loaded.length || typeof start !== "number") return
+    if (!Number.isSafeInteger(start) || start < 0 || !output.startsWith(reminderOpen, start)) return
+    // A rule may quote the closing tag. Independent feedback can follow the block.
+    const close = output.lastIndexOf(reminderClose)
+    if (close <= start + reminderOpen.length) return
+    const files = loaded.filter((file): file is string => typeof file === "string")
+    return { output, files, start, end: close + reminderClose.length }
+  }
+
   /** Keep ownership tied to the exact instruction block that survives output hooks. */
   export function captureDelivery(tool: string, messageID: string | undefined, result: Record<string, unknown>) {
-    if (!carriesFileInstructions(tool) || typeof result.output !== "string") return
-    const { loaded, instructionStart } = (result.metadata ?? {}) as Record<string, unknown>
-    if (!Array.isArray(loaded) || !loaded.length || typeof instructionStart !== "number") return
-    const original = result.output
-    if (!Number.isSafeInteger(instructionStart) || instructionStart < 0 || instructionStart >= original.length) return
-    const files = loaded.filter((file): file is string => typeof file === "string")
-    const { active, claims } = state()
+    const receipt = deliveredRules(tool, result)
+    if (!receipt) return
+    const { output: original, files, start: instructionStart, end } = receipt
     // A late plugin completion can only release claims from its own attempt.
-    const claimed = messageID === undefined ? undefined : active.get(messageID)?.claimed ?? claims.peek(messageID)
+    const claimed = messageID === undefined ? undefined : state().active.get(messageID)?.claimed ?? state().claims.peek(messageID)
     return (final?: Record<string, unknown>) => {
       const start = final?.output === original ? instructionStart
-        : typeof final?.output === "string" ? final.output.lastIndexOf(original.slice(instructionStart)) : -1
+        : typeof final?.output === "string" ? final.output.lastIndexOf(original.slice(instructionStart, end)) : -1
       if (start < 0 && claimed) {
         for (const file of files) claimed.delete(Filesystem.normalizeForCompare(file))
       }
@@ -374,13 +386,10 @@ export namespace InstructionPrompt {
     const paths = new Set<string>()
     for (const msg of messages) {
       for (const part of msg.parts) {
-        if (part.type === "tool" && carriesFileInstructions(part.tool) && part.state.status === "completed") {
-          const loaded = part.state.metadata?.loaded
-          if (!Array.isArray(loaded) || typeof part.state.metadata?.instructionStart !== "number") continue
-          for (const p of loaded) {
-            if (typeof p === "string") paths.add(Filesystem.normalizeForCompare(p))
-          }
-        }
+        if (part.type !== "tool" || part.state.status !== "completed") continue
+        const receipt = deliveredRules(part.tool, part.state)
+        if (!receipt) continue
+        for (const file of receipt.files) paths.add(Filesystem.normalizeForCompare(file))
       }
     }
     return paths
