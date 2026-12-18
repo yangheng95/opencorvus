@@ -2630,3 +2630,11 @@
 
 - 回验。仅有一条用户输入，指定已移除的 retired-checkpoint 模型，修前实际控制抛出 ProviderModelNotFoundError。修后在模型解析之前明确首个可替换位置及重复检查点，空材料写入 SessionCompactionMaterialUnavailableError 并可重开。补入同会话真实助手正文后，模型不存在仍准确给出 Provider.ModelNotFoundError。尾部计价使用同一锚点索引，溢出和排队输入保留。
 - 监督器下 bun test --timeout 180000 ./test/compaction-integrity.test.ts ./test/compaction-recovery-boundary.test.ts ./test/compaction-user-chronology.test.ts ./test/server/session-prompt-cross-process-owner.test.ts -t "first compaction settles empty material|compaction preserves withdrawal|a port, its lazy streams|selects its entire first|replays the priced tail|first summarize with no compactable material|a recovered .*checkpoint preserves later accepted input|maintenance observes a new queued input|repeated compaction" 共 22 项 109 断言通过，含跨进程首条控制及完整首次、重复、溢出与交还。另跑 ./test/compaction-user-chronology.test.ts -t "checkpoint separates covered input|a full checkpoint retains pending originals|reopened multi-input turn keeps every receipt across a checkpoint .*compacted queue" 六项 35 断言通过。两文件类型、路由、文档、架构、租约与范围通过。
+
+## 第二百六十九轮 Recall 与方案，只提交压缩控制也读取了整段历史
+
+- 延续用户真实主循环和轻量化目标，未委托。读 03-control、06-provider、267–268 轮、Harness 驱动、服务入口、任务/使命检查点、消息存储、控制创建与重开测试。全仓查 compact、SessionCompaction.create、summary_source_message_id、Session.messages、MessageStore.stream、latestPosition、info、readSnapshot 和同义定位。
+- 驱动处理手动或自动压缩提交时，为源消息执行 Session.messages 后反向查找。每页 50 条、完整加载工具、附件和微压缩事实；不等待执行的控制也付出全量解码，真正压缩又需读历史。循环内已有来源的自动控制及使命验收显式提供因果输入，无此定位。保留驱动的最后一个 user 角色语义，包含复制和排队记录，不改按时间与编号的次序、项目验证、清除回退点和无输入错误。
+- 对隔离库实际写入多条问答和较大工具记录，重开后由真实驱动提交不等待的控制，核对解码行数、控制绑定及重开结果。用同一个读取快照复用既有位置查询和精确元数据查询，保留完整用户消息合同和等候结算的原编号。回验跨项目、回滚、重复、手动和自动入口。无协议、持久结构、界面或权限变化。
+
+- 暂停点。监督器下 bun test --timeout 180000 ./test/compaction-integrity.test.ts -t 'submitting compaction reads one user record' 在两组已落库问答、首组长工具输出、重开后提交 wait=false 的场景复现，首个手动请求解码了两条助手和两条用户记录，预期只取最后一条用户元数据。用户暂停时仅完成复现，生产改动和自动请求验收尚未实施。失败用例单独保存为本机补丁，未作为通过的回归并入主分支。
