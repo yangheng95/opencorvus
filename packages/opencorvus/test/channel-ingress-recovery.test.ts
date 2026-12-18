@@ -21,6 +21,8 @@ import { deleteProject } from "@/project/delete"
 import { Question } from "@/question"
 import { Session } from "@/session"
 import { SessionPrompt } from "@/session/prompt"
+import { SessionLoop } from "@/session/loop"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
@@ -85,6 +87,23 @@ async function waitForPending(requestID: string) {
     if (Date.now() > deadline) throw new Error("Original Asked projection timed out")
     await Bun.sleep(10)
   }
+}
+
+async function waitForControlFollowUp(
+  provider: ReturnType<typeof startControlledStreamingProvider>, run: Promise<unknown>, signal: AbortSignal,
+) {
+  const followup = async () => {
+    while (provider.promptRequests().length < 2) {
+      signal.throwIfAborted()
+      provider.promptRequests()[0]?.release()
+      await Bun.sleep(20)
+    }
+    return provider.promptRequests()[1]!
+  }
+  return withTimeout(Promise.race([
+    followup(),
+    run.then(() => { throw new Error("Control finished before the follow-up request") }),
+  ]), 30_000, "Control follow-up")
 }
 
 describe("Channel original effect recovery", () => {
@@ -626,6 +645,60 @@ describe("Channel original effect recovery", () => {
     })
   })
 
+  test.each(["reply", "disconnect"])("a second Control stream reuses standby through %s", async action => {
+    await using project = await memoryProject()
+    const model = { providerID: "control-reuse", modelID: "session-prompt-owner-model" }
+    const controls = { autoRelease: true }
+    const provider = startControlledStreamingProvider(controls)
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Control follow-up" })
+        const sessionID = session.id
+        const parked = Promise.withResolvers<string>()
+        using standby = SessionLoop.TestHooks.installStandbyObserver(id => parked.resolve(id))
+        const submit = (text: string, caller: AbortController, onStart?: () => void) => ControlMessage.handleStream({
+          surface: "panel", sessionID, text, request_id: text, model: model.providerID + "/" + model.modelID,
+        }, event => { if (event.type === "start") onStart?.() }, { signal: caller.signal })
+        const controller = new AbortController()
+        try {
+          const withdrawn = new AbortController()
+          await submit("Withdraw before execution", withdrawn, () => withdrawn.abort())
+          const first = await submit("First input", new AbortController())
+          expect(await withTimeout(parked.promise, 10_000, "first Control standby")).toBe(sessionID)
+          const generation = SessionPromptOwner.current(sessionID)!.generation
+          controls.autoRelease = false
+          controller.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true })
+          const next = submit("Next input", controller)
+          const second = await waitForControlFollowUp(provider, next, controller.signal)
+          expect(SessionPromptOwner.current(sessionID)).toMatchObject({ generation })
+          await expect(submit("Concurrent input", new AbortController())).rejects.toMatchObject({ name: "BusyError" })
+          if (action === "disconnect") controller.abort()
+          else second.release()
+          const result = await withTimeout(next, 10_000, "second Control settlement")
+          const messages = await Session.messages({ sessionID })
+          expect(messages.filter(row => row.info.role === "user").map(row =>
+            row.parts.find(part => part.type === "text")?.text)).toEqual(["First input", "Next input"])
+          const rows = messages.map(message => message.info)
+          expect(rows).toMatchObject([
+            { role: "user" }, { role: "assistant", id: first!.message_id, finish: "stop", parentID: rows[0]!.id },
+            { role: "user" }, action === "reply"
+              ? { role: "assistant", id: result!.message_id, finish: "stop", parentID: rows[2]!.id }
+              : { role: "assistant", finish: "error", parentID: rows[2]!.id, error: { name: "MessageAbortedError",
+                  data: { cancellation: { source: "control.message_stream_disconnect", requestID: "Next input" } } } },
+          ])
+          expect(provider.promptRequests()).toHaveLength(2)
+        } finally {
+          controller.abort()
+          for (const request of provider.requests) request.release()
+          await SessionPrompt.release(sessionID, session.directory)
+        }
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
   test("a streamed Control query and its recovered receipt follow the exact input across late writes", async () => {
     await using project = await memoryProject()
     const model = { providerID: "local-control", modelID: "session-prompt-owner-model" }
@@ -647,17 +720,7 @@ describe("Channel original effect recovery", () => {
           if (event.type === "tool") events.push(event.tool)
         }, { signal: controller.signal }))
         try {
-          const followup = async () => {
-            while (provider.promptRequests().length < 2) {
-              controller.signal.throwIfAborted()
-              provider.promptRequests()[0]?.release()
-              await Bun.sleep(20)
-            }
-          }
-          await withTimeout(Promise.race([
-            followup(),
-            run.then(() => { throw new Error("Control finished before the tool follow-up") }),
-          ]), 45_000, "control tool follow-up")
+          const second = await waitForControlFollowUp(provider, run, controller.signal)
           const query = (await Session.messages({ sessionID })).find(message =>
             message.parts.some(part => part.type === "tool" && part.callID === callID))
           if (query?.info.role !== "assistant") throw new Error("Expected the actual query owner")
@@ -680,7 +743,7 @@ describe("Channel original effect recovery", () => {
           })
           if (prior.role !== "assistant") throw new Error("Expected the concurrent assistant")
           await Session.updateMessage({ ...prior, finish: "stop", time: { ...prior.time, completed: Date.now() } })
-          provider.promptRequests()[1]!.release()
+          second.release()
           const result = await withTimeout(run, 30_000, "control reply")
           expect(result?.tool_result_refs).toEqual([{
             session_id: sessionID, message_id: query.info.id, part_id: tool.id, call_id: callID, tool_name: tool.tool,

@@ -2681,3 +2681,16 @@
 - 主循环修正后 nonWtT 已经拿到实际最终回复 msg_g0Ve7ZYUR00aBw3DHJRB。恢复只有 current-query，在线响应同时包含 late-query，kind 从 panel_response 变成 progress，task_id 错指 other-task，流式工具也多报了 panel_query_task_artifacts。现象与设计猜想一致。本次让控制请求调用现有消息编号分配器，把明确编号传给真实输入写入。用共享接纳条件约束在线与恢复的助手集合，流式事件按会话与消息主键同条件核验，删除两次全历史读取与按时序推算。保留精确来源核验与多个已完成回复的冲突契约。类型检查另暴露同文件交互结果字面量泛化、归档前记录以 unknown 暂存；按 ChannelDirectResult 和真实查询返回值收窄，复跑原题答复和项目重建。
 
 - 修后 channel-ingress-recovery 筛 a streamed Control query、Control recovery reads、a real Question reply、Project deletion retains 共 4 项 18 断言。新用例关闭项目实例、等待持久效果并关闭数据库，重开后恢复结果与直接返回完全相同，只有 current-query 的真实引用，流式工具集合仅 panel_query_task，模型请求数为 2。session-pending-delivery 18 项 38 断言，session/execution-occurrence-lifecycle 7 项 14 断言。session/inbox-activity 筛 closing generation、competing drain、following a waking steer、interrupt clears the in-flight batch 4 项 33 断言。mission-public-session-authority 3 项 44 断言，session-loop-tool-authority-integration 筛 directly executes the consolidated Task query、restores a persisted turn decision 2 项 6 断言。harness-round2-kv-cache-budget-and-lifecycle 筛 waiting submission、attached caller/waiter、active handoff 4 项 18 断言；server/session-inbox-routes 筛 preserves the same input、a Mission stopped before ownership 4 项 33 断言。合计 46 项 204 断言。四文件类型、文档、架构、路由、租约及差异通过。临时待机探针已删。88be61ecd、48c4baabf 已通过完整钩子且确认上游包含。下轮核对 ControlMessage 的待机复用与断开归属。
+
+## 第 211 轮　流式控制请求在待机后的复用和断开
+
+### Recall
+
+- 承接总 Recall、e94367f1d、第 207、208 轮与 03-control。读 65d0bfc98、fc5a55054、control/message 与 prompt、server/routes/panel、公开消息删除、委派接纳、会话生命周期与排空、任务使命取消。全仓检索 ControlMessage.handleStream、control.message_stream_disconnect、settleOwnedPrompt、withControlPromptContext、assertNoOwnedPrompt、claimPromptStartReservation、SessionStatus.isActive、activeExecution、beginExecutionOccurrence、enterStandby、cancelOwned 与 terminateOwnedSessionPromptInScope。无委托。
+- 用户在复用的控制会话收到第一份完成回执后可以提交下一条指令。流式入口以任意物理持有者当成忙，普通入口没有同一限制。原检查也用于删除消息，不能直接缩小其所有调用的约束。断开处理只记持有信号，待机复用后一个持有信号可跨多次输入。上一轮结果显示控制请求会进入待机，普通连续请求与断开实际行为待查。
+- 用正式后端处理函数、真实会话和受控流式请求验证连续两轮、并发活动与中止，读实际持有者、请求、回执、持久输入、工具上下文与恢复。按已执行的输入和生命周期区分可复用与忙碌，保持首次接纳、已持有新输入、停机、关闭、后台与跨项目的正确边界。排除队列、子代理、任务、使命和跨进程重试共享路径。只调整已证实的生产问题，不改界面、删除权限、数据库格式、版本或发布。
+
+- IwF8sw 第一轮均收到待机通知，下一轮 reply 和 disconnect 都在 state.ts 212 的 assertNoOwnedPrompt 抛出 BusyError。保留删除入口的物理所有权检查。抽出已用于委派恢复的本地可接纳检查，保留该入口专有的跨进程占用与实际预留。控制请求断开需在异步导入结束后复核原执行信号与输入，主动传递调用者的等待与准备信号并统一注销监听，避免旧信号中断新轮次。既有取消路径负责真实结算，不改队列和协议。
+
+- 正式运行器 channel-ingress-recovery 筛 a second Control stream、a streamed Control query、Control recovery reads、Project deletion retains 共 5 项 22 断言。准备开始即撤回、先注册的监听阻止事件继续传播均已覆盖。两份实际用户原文按顺序落库，第一份 stop，第二份正常 stop 或对应 Next input 的 MessageAbortedError。相同物理代次在第二份执行中拒绝并发第三次提交。提取已有两处受控请求等待，保留真实请求。
+- tool/delegate-agent-isolation-and-lifecycle 筛 competing resumes commit、background resume retains 4 项 16 断言。server/session-diff-stream 筛 two .* observers receive the committed peer text 3 项 27 断言。mission-public-session-authority 筛 serializes Mission authority from reusable Panel 1 项 7 断言。共 13 项 72 断言，三处任务文件及并行修订的 session/message 类型、文档、架构、路由、租约和范围差异通过。第 210 轮上次推送钩子因并行工作中 session/message.ts 在异步闭包里读取联合类型未收窄的 metadata 被拦，现已见原作者收窄并重查，按合并后范围重推中。发现创建新会话前的信号检查时点另查。

@@ -1,8 +1,8 @@
 import z from "zod"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { Provider } from "@/provider/provider"
-import { Session } from "@/session"
-import { Message } from "@/session"
+import { Message, Session, SessionStatus } from "@/session"
+import { SessionPromptState } from "@/session/prompt/state"
 import { SessionPrompt } from "@/session/prompt"
 import { Identifier } from "@/id/id"
 import { MessageStore } from "@/session/message-store"
@@ -166,21 +166,25 @@ async function run(
   let control: ControlSession | undefined
   let promptOwner: AbortSignal | undefined
   let abortSettle: Promise<boolean> | undefined
-  let abortListener: (() => void) | undefined
+  const signal = streamOptions && AbortSignal.any([streamOptions.signal])
 
   const unsubs: (() => void)[] = []
 
   try {
     control = await resolveSession(input, reusableControl)
     const controlSession = control
-    if (streamOptions?.signal.aborted) return { type: "aborted" } satisfies RunResult
-    if (streamOptions) SessionPrompt.assertNoOwnedPrompt(controlSession.info.id)
+    if (signal?.aborted) return { type: "aborted" } satisfies RunResult
+    if (signal) SessionPromptState.assertLocalPromptIdle(controlSession.info.id)
+    const inputID = Identifier.ascending("message")
     const settleOwnedPrompt = () => {
-      if (!promptOwner || !streamOptions) return
-      abortSettle ??= import("@/engine/cancellation-scope").then(({ terminateOwnedSessionPromptInScope }) =>
-        terminateOwnedSessionPromptInScope({
+      const owner = promptOwner
+      if (!owner) return
+      abortSettle ??= import("@/engine/cancellation-scope").then(({ terminateOwnedSessionPromptInScope }) => {
+        const current = SessionStatus.executionOccurrence(controlSession.info.id)
+        if (current?.owner === owner && current.inputMessageID !== inputID) return false
+        return terminateOwnedSessionPromptInScope({
           session: controlSession.info,
-          owner: promptOwner!,
+          owner,
           origin: createExecutionCancellationOrigin({
             actor: "control_agent",
             source: "control.message_stream_disconnect",
@@ -191,12 +195,12 @@ async function run(
             ...(input.taskID ? { taskID: input.taskID } : {}),
           }),
           handle: "ControlMessage.handleStream.abort",
-        }),
-      )
+        })
+      })
     }
-    if (streamOptions) {
-      abortListener = settleOwnedPrompt
-      streamOptions.signal.addEventListener("abort", abortListener, { once: true })
+    if (signal) {
+      signal.addEventListener("abort", settleOwnedPrompt, { once: true })
+      unsubs.push(() => signal.removeEventListener("abort", settleOwnedPrompt))
     }
     log.info(control.created ? "panel control session created" : "panel control session reused", {
       input: payload,
@@ -204,11 +208,10 @@ async function run(
       stream: !!onEvent,
     })
 
-    const inputID = Identifier.ascending("message")
     if (onEvent) {
       unsubs.push(
         Bus.subscribe(Message.Event.PartUpdated, (event) => {
-          if (streamOptions?.signal.aborted) return
+          if (signal?.aborted) return
           const part = event.properties.part
           if (part.type !== "tool" || part.sessionID !== controlSession.info.id) return
           const owned = Database.use(db => db.select({ id: MessageTable.id }).from(MessageTable).where(and(
@@ -235,15 +238,15 @@ async function run(
           byteMaterializationProjectID: controlSession.info.projectID,
           extra: ProjectMemory.userInputExtra({ surface: "control.message", literalText: input.text }),
           parts: parts as any,
-        }),
+        }, { signal }),
       )
-    const result = await (streamOptions
+    const result = await (signal
       ? SessionPrompt.withPromptOwnerCapture(
           controlSession.info.id,
           (owner) => {
             if (promptOwner) return
             promptOwner = owner
-            if (streamOptions.signal.aborted) settleOwnedPrompt()
+            if (signal.aborted) settleOwnedPrompt()
           },
           executePrompt,
         )
@@ -262,7 +265,7 @@ async function run(
     })
     return { type: "completed", result: output } satisfies RunResult
   } catch (error) {
-    if (streamOptions?.signal.aborted) return { type: "aborted" } satisfies RunResult
+    if (signal?.aborted) return { type: "aborted" } satisfies RunResult
     log.error("panel request failed", {
       input: payload,
       panel_session_id: control?.info.id,
@@ -270,9 +273,8 @@ async function run(
     })
     throw error
   } finally {
-    if (streamOptions && abortListener) streamOptions.signal.removeEventListener("abort", abortListener)
-    if (abortSettle) await abortSettle
     for (const unsub of unsubs) unsub()
+    if (abortSettle) await abortSettle
   }
 }
 

@@ -327,7 +327,7 @@ export namespace SessionPromptState {
   }
 
   /** A completed turn may still own an idle loop that will accept its next input. */
-  export function claimPromptStartReservation(sessionID: string): Disposable {
+  export function assertLocalPromptIdle(sessionID: string) {
     if (processSettlementGate) throw new Error("Cannot reserve a Session prompt start during runtime settlement")
     const existing = existingStateEntryBySessionID(sessionID)?.promptState[sessionID]
     if (
@@ -335,11 +335,15 @@ export namespace SessionPromptState {
       existing?.abort.signal.aborted ||
       SessionStatus.isActive(sessionID) ||
       promptStartReservations.has(sessionID) ||
-      promptSettlementReservations.has(sessionID) ||
-      SessionPromptOwner.livePeer(sessionID)
+      promptSettlementReservations.has(sessionID)
     ) {
       throw new BusyError(sessionID)
     }
+  }
+
+  export function claimPromptStartReservation(sessionID: string): Disposable {
+    assertLocalPromptIdle(sessionID)
+    if (SessionPromptOwner.livePeer(sessionID)) throw new BusyError(sessionID)
     const token = Symbol("prompt-start-reservation")
     promptStartReservations.set(sessionID, token)
     return {
