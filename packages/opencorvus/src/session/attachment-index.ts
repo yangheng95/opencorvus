@@ -353,6 +353,9 @@ export function recordedReadSnapshots(
   maxBytes: number,
 ) {
   const snapshots = state.metadata.snapshots
+  // recentFiles visits newest first and stops at the first row that cannot
+  // fit. Every shared path therefore points directly to a retained literal.
+  const paths = new Map<string, { filePathFromFileIndex: number }>()
   return recentFiles(part.messageID, snapshots.length, maxBytes, i => {
     const snapshot = snapshots[i]
     const evidence = recordedReadEvidence(part.tool, snapshot)
@@ -361,7 +364,14 @@ export function recordedReadSnapshots(
     const { index, filePath, attachmentIndex, tool, profile } = snapshot
     const delivered = Number.isSafeInteger(attachmentIndex) && attachmentIndex >= 0 &&
       state.attachments?.[attachmentIndex]?.url === (detail ?? source).url
-    const item: Record<string, unknown> = { fileIndex: index, filePath, profile }
+    const path = paths.get(filePath)
+    if (!path && typeof filePath === "string") {
+      const reference = { filePathFromFileIndex: index }
+      if (Buffer.byteLength(JSON.stringify(reference)) < Buffer.byteLength(JSON.stringify({ filePath }))) {
+        paths.set(filePath, reference)
+      }
+    }
+    const item: Record<string, unknown> = { fileIndex: index, ...(path ?? { filePath }), profile }
     if (tool === "vision_inspect") item.tool = tool
     if (delivered) item.attachmentIndex = attachmentIndex
     if (detail || !delivered) {

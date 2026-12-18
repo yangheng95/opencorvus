@@ -9,6 +9,7 @@ import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { Session } from "@/session"
+import { recordedReadSnapshots } from "@/session/attachment-index"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionEventLog } from "@/session/event-log"
 import { SessionHarnessDriver } from "@/session/harness-driver"
@@ -234,15 +235,22 @@ test.each([false, true])("imported read receipts follow their originals while qu
   }
 }, 180_000)
 
-test("a compact full batch keeps every measured point bound to its own original and returned image", async () => {
+test.each(["read", "run_script"] as const)("a compact full batch keeps every measured point bound to its own original and returned image (%s)", async tool => {
   await using project = await memoryProject("compact-pixels")
   const model = { providerID: "compact-pixels", modelID: "session-prompt-owner-model" }
+  const first = "design/reference/branding/插画原稿/collection/summer-2026/artboard.png"
+  const second = "build/proposed/branding/插画原稿/collection/summer-2026/artboard.png"
   const files = Array.from({ length: 16 }, (_, i) => ({
-    filePath: i % 2 ? "second.png" : "first.png",
+    filePath: i % 2 ? second : first,
     imageRegion: { x: 100 + i, y: 101, width: 1, height: 1 },
   }))
   const provider = startControlledStreamingProvider({
-    autoRelease: true, promptToolCalls: [{ id: "points", name: "read", arguments: { files } }],
+    autoRelease: true, promptToolCalls: [{
+      id: "points", name: tool,
+      arguments: tool === "read" ? { files } : { code: `await tools.read({filePath:"notes.txt"})
+        await tools.read(${JSON.stringify({ files })})
+        return 16` },
+    }],
   })
   try {
     await configurePermissionProject(project.path, model, provider.apiURL)
@@ -250,11 +258,13 @@ test("a compact full batch keeps every measured point bound to its own original 
       await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
       const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
       const inputs = new Map<string, Buffer>()
-      for (const [name, background] of [["first.png", "#134D79"], ["second.png", "#72ABC1"]] as const) {
+      for (const [name, background] of [[first, "#134D79"], [second, "#72ABC1"]] as const) {
         const bytes = await sharp({ create: { width: 256, height: 128, channels: 3, background } }).png().toBuffer()
         inputs.set(name, bytes)
+        await fs.mkdir(path.dirname(path.join(project.path, name)), { recursive: true })
         await fs.writeFile(path.join(project.path, name), bytes)
       }
+      await fs.writeFile(path.join(project.path, "notes.txt"), "Use the two artboards")
       const session = await Session.create({ kind: "assistant", title: "Sample repeated colors" })
       await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text: "Sample the colors", agent: "coding", model, wait: true })
       const history = await Session.messages({ sessionID: session.id })
@@ -270,15 +280,29 @@ test("a compact full batch keeps every measured point bound to its own original 
       expect(reads).toMatchObject({ messageID: part.messageID, total: 16, omittedEarlier: 0 })
       expect(reads.files).toHaveLength(16)
       const projectID = Instance.project.id
+      const offset = tool === "run_script" ? 1 : 0
       for (const [index, { filePath, imageRegion }] of files.entries()) {
         const row = reads.files[index]
-        expect(row).toMatchObject({ fileIndex: index, attachmentIndex: index, imageRegion: {
+        expect(row).toMatchObject({ fileIndex: offset + index, attachmentIndex: index, imageRegion: {
           left: imageRegion.x, top: imageRegion.y, pixelRGBA: index % 2 ? "#72ABC1FF" : "#134D79FF",
         } })
+        if (tool === "run_script") {
+          const owner = reads.files.find((item: { fileIndex: number }) => item.fileIndex === (row.filePathFromFileIndex ?? row.fileIndex))
+          expect(owner).toMatchObject({ fileIndex: offset + 14 + index % 2, filePath })
+        }
         const { locator, originalLocator } = media[row.attachmentIndex]
         expect(ConversationHistory.resolveAttachmentLocator(locator, projectID).url).toBe(part.state.attachments![index]!.url)
         const { url } = ConversationHistory.resolveAttachmentLocator(originalLocator, projectID)
         expect((await AttachmentStore.readVerifiedReference({ projectID, url })).bytes).toEqual(inputs.get(filePath)!)
+      }
+      if (tool === "run_script") {
+        const tail = recordedReadSnapshots(part, part.state, media, 1200)
+        expect(tail).toMatchObject({ total: 16, omittedEarlier: 12, files: [
+          { fileIndex: 13, filePathFromFileIndex: 15 },
+          { fileIndex: 14, filePathFromFileIndex: 16 },
+          { fileIndex: 15, filePath: first },
+          { fileIndex: 16, filePath: second },
+        ] })
       }
     } })
   } finally {
