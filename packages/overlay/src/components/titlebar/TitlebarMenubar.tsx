@@ -1,6 +1,7 @@
 import { For, Show, batch, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { Portal } from "solid-js/web"
 import { settingsStore, setSettingsStore, saveSettings } from "../../store/settings"
+import { setRightDockExpanded } from "../../store/right-dock"
 import { applyLocalePreference } from "../../services/locale-preference"
 import { applyThemePreference } from "../../services/theme-preference"
 import { openDocumentationEntry } from "../../services/documentation"
@@ -333,6 +334,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   }
 
   async function resetLayout() {
+    setRightDockExpanded(false)
     setSettingsStore({
       sidebarWidth: null,
       sidebarCollapsed: false,

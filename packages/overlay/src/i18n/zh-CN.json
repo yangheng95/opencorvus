@@ -4458,7 +4458,6 @@
   "diff.vcs.not_git": "当前工作区尚未初始化为 Git 仓库。",
   "diff.vcs.unborn_head": "当前 Git 仓库尚无任何提交记录。",
   "diff.vcs.no_branch_base": "未找到可用于对比的默认分支基线。",
-  "file_editor.recent_files": "最近打开的文件",
   "right_dock.expand": "全宽展开面板",
   "right_dock.restore": "还原面板宽度",
   "right_dock.more_count": "还有 {{count}} 个隐藏标签页",

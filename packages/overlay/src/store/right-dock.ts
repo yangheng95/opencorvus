@@ -221,7 +221,7 @@ export function toggleRightDockTabPinned(tabID: string): boolean {
   const withoutTarget = current.filter((tab) => tab.id !== tabID)
   const pinned = withoutTarget.filter((tab) => tab.pinned)
   const regular = withoutTarget.filter((tab) => !tab.pinned)
-  const nextTabs = nextPinned ? [...pinned, updated, ...regular] : [...pinned, updated, ...regular]
+  const nextTabs = [...pinned, updated, ...regular]
   setRightDockTabs(nextTabs)
   return nextPinned
 }

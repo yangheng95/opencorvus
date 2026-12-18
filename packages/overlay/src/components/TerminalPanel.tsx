@@ -4,7 +4,9 @@ import { Terminal, type IDisposable } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type Accessor } from "solid-js"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { copyText } from "../services/clipboard"
 import { formatErrorDetails } from "../services/diagnostics"
+import { getHostTransport } from "../services/host-transport-runtime"
 import {
   clearTerminalTabState,
   createPtySession,
@@ -42,7 +44,7 @@ function opaqueHexColor(host: HTMLElement, value: string, fallback: string): str
   canvas.height = 1
   const context = canvas.getContext("2d", { willReadFrequently: true })
   if (!context) return fallback
-  const surface = getComputedStyle(host).getPropertyValue("--chat-canvas").trim() || "#ffffff"
+  const surface = getComputedStyle(host).getPropertyValue("--surface-inset").trim() || "#ffffff"
   context.fillStyle = surface
   context.fillRect(0, 0, 1, 1)
   context.fillStyle = value || fallback
@@ -54,7 +56,7 @@ function opaqueHexColor(host: HTMLElement, value: string, fallback: string): str
 function resolveTerminalTheme(host: HTMLElement) {
   const style = getComputedStyle(host)
   const isDark = document.documentElement.dataset.theme === "dark"
-  const background = opaqueHexColor(host, style.getPropertyValue("--chat-canvas").trim(), isDark ? "#131315" : "#ffffff")
+  const background = opaqueHexColor(host, style.getPropertyValue("--surface-inset").trim(), isDark ? "#131315" : "#ffffff")
   const foreground = opaqueHexColor(host, style.getPropertyValue("--text").trim(), isDark ? "#ececef" : "#18181b")
   const cursor = opaqueHexColor(host, style.getPropertyValue("--accent").trim(), isDark ? "#ffffff" : "#18181b")
   const selectionBackground = isDark ? "rgba(255, 255, 255, 0.22)" : "rgba(24, 24, 27, 0.16)"
@@ -184,23 +186,34 @@ export function TerminalPanel(props: TerminalPanelProps) {
     terminal.options.theme = resolveTerminalTheme(viewportHost)
   }
 
-  function scheduleRemoteResize() {
+  function sendRemoteResize(target: { ptyID: string; directory: string; authority: ApiAuthority }, cols: number, rows: number) {
+    if (disposed || activeSessionRef !== target || !isApiAuthorityCurrent(target.authority)) return
+    void resizePtySession({
+      directory: target.directory,
+      ptyID: target.ptyID,
+      cols,
+      rows,
+      authority: target.authority,
+    }).catch(() => undefined)
+  }
+
+  function scheduleRemoteResize(immediate = false) {
     const target = activeSessionRef
     if (!target || !terminal || status() !== "running") return
     const cols = terminal.cols
     const rows = terminal.rows
     if (cols < 2 || rows < 1) return
-    if (resizeTimer) clearTimeout(resizeTimer)
+    if (resizeTimer) {
+      clearTimeout(resizeTimer)
+      resizeTimer = undefined
+    }
+    if (immediate) {
+      sendRemoteResize(target, cols, rows)
+      return
+    }
     resizeTimer = setTimeout(() => {
       resizeTimer = undefined
-      if (disposed || activeSessionRef !== target || !isApiAuthorityCurrent(target.authority)) return
-      void resizePtySession({
-        directory: target.directory,
-        ptyID: target.ptyID,
-        cols,
-        rows,
-        authority: target.authority,
-      }).catch(() => undefined)
+      sendRemoteResize(target, cols, rows)
     }, 100)
   }
 
@@ -237,7 +250,19 @@ export function TerminalPanel(props: TerminalPanelProps) {
           authority: target.authority,
         })
       })
-      .catch(() => undefined)
+      .catch((error) => {
+        if (
+          disposed ||
+          activeSessionRef !== target ||
+          !isApiAuthorityCurrent(target.authority) ||
+          status() !== "running" ||
+          error instanceof ApiAuthorityChangedError
+        ) {
+          return
+        }
+        setErrorSummary(t("terminal.stream_error"))
+        setErrorDetails(formatErrorDetails(error))
+      })
   }
 
   function enqueueInput(data: string) {
@@ -342,8 +367,18 @@ export function TerminalPanel(props: TerminalPanelProps) {
         authority,
         onOpen: () => {
           if (!owns()) return
+          if (fitAddon && viewportHost) {
+            const rect = viewportHost.getBoundingClientRect()
+            if (rect.width >= 24 && rect.height >= 24) {
+              try {
+                fitAddon.fit()
+              } catch {
+                // ignore transient layout errors
+              }
+            }
+          }
+          scheduleRemoteResize(true)
           fitScheduler.schedule()
-          scheduleRemoteResize()
         },
         onEvent: (event) => {
           if (!owns()) return
@@ -434,6 +469,59 @@ export function TerminalPanel(props: TerminalPanelProps) {
     terminal.loadAddon(searchAddon)
     searchResultsSub = searchAddon.onDidChangeResults((event) => setSearchResults(event))
     dataInputSub = terminal.onData((data) => enqueueInput(data))
+    terminal.attachCustomKeyEventHandler((event) => {
+      if (event.type !== "keydown") return true
+      const mod = event.ctrlKey || event.metaKey
+      const key = event.key.toLowerCase()
+
+      // Copy selection with Ctrl/Cmd+Shift+C, or Ctrl/Cmd+C when text is highlighted.
+      if (mod && !event.altKey && key === "c" && (event.shiftKey || terminal?.hasSelection())) {
+        const selection = terminal?.getSelection()
+        if (selection) {
+          event.preventDefault()
+          void copyText(selection).catch(() => undefined)
+          terminal?.clearSelection()
+        }
+        return false
+      }
+
+      // Paste clipboard text with Ctrl/Cmd+Shift+V (or Cmd+V on macOS) without leaking \x16.
+      if (mod && !event.altKey && key === "v" && event.shiftKey) {
+        event.preventDefault()
+        const transport = getHostTransport()
+        const readPromise = transport.capabilities.nativeCommands["clipboard.readText"]
+          ? (transport.native({ kind: "clipboard.readText" }) as Promise<string>)
+          : navigator.clipboard?.readText?.()
+        void readPromise?.then((text) => {
+          if (!disposed && text) terminal?.paste(text)
+        }).catch(() => undefined)
+        return false
+      }
+      if (event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && key === "v") {
+        return false
+      }
+
+      // Open/focus terminal search without leaking \x06 into the running shell.
+      if (mod && !event.altKey && !event.shiftKey && key === "f") {
+        event.preventDefault()
+        if (!searchOpen()) toggleSearch()
+        else searchInputRef?.focus({ preventScroll: true })
+        return false
+      }
+
+      // Let workspace & Right Dock shortcuts bubble to window without writing control bytes to PTY.
+      if (
+        (mod && !event.altKey && !event.shiftKey && key === "k") ||
+        (mod && event.altKey && !event.shiftKey && (key === "b" || key === "w" || key === "m" || key === "t" || key === "s")) ||
+        (mod && event.shiftKey && !event.altKey && (key === "f" || key === "e")) ||
+        (event.altKey && !mod && !event.shiftKey && (event.key === "[" || event.key === "]")) ||
+        (event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.key === "`")
+      ) {
+        return false
+      }
+
+      return true
+    })
     terminal.open(viewportHost)
     applyTerminalTheme()
     stopThemeObserver = observeAppliedTheme(applyTerminalTheme)

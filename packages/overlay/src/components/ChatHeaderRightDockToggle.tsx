@@ -17,7 +17,7 @@ export function ChatHeaderRightDockToggle() {
     return undefined
   })
   const baseLabel = () => t(open() ? "chat.right_dock_close" : "chat.right_dock_open")
-  const titleLabel = () => `${baseLabel()} (Ctrl+Shift+B)`
+  const titleLabel = () => `${baseLabel()} (Ctrl+Alt+B)`
 
   return (
     <Button
@@ -29,7 +29,7 @@ export function ChatHeaderRightDockToggle() {
       data-ui="chat-header-right-dock-toggle"
       data-chrome="chat-header-toolbar-toggle"
       aria-pressed={open()}
-      aria-keyshortcuts="Control+Shift+B Meta+Shift+B"
+      aria-keyshortcuts="Control+Alt+B Meta+Alt+B"
       title={titleLabel()}
       aria-label={baseLabel()}
       onClick={toggleRightDockVisible}

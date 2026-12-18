@@ -2,6 +2,8 @@
 
 - [OpenCorvus 右侧栏（Right Dock）对标 SOTA 深度分析与完整重构方案](records/2026-12/2026-12-18-right-dock-sota-refactor.md)
 
+- [Right Dock Gap Closure, File Explorer Git Status Badges, and Audit Hardening](records/2026-12/2026-12-18-right-dock-gap-closure-and-explorer-git-status.md)
+
 - [本地发现入口收敛为顶栏图标弹层与消息面板隐藏 Goal Controller 卡片方案](records/2026-12/2026-12-18-compact-discovery-trigger-and-hide-goal-controller-section.md)
 
 - [OpenCorvus Harness 全量常见 UX Checklist 与 `openai/gpt-6.1-sol` 逐项实测排查记录](records/2026-12/2026-12-18-harness-ux-checklist-and-sol61-audit.md)

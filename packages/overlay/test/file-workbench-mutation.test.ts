@@ -16,6 +16,7 @@ import {
   fileWorkbenchRevision,
   moveFileItem,
   openFileEditor,
+  openFileReference,
   openSourceFileEditor,
   registerFileEditorBeforeNavigate,
   selectedFileTarget,
@@ -484,13 +485,14 @@ test("file opens consume the caller's exact current authority while retaining re
 
 test("the supplied open authority remains the decision owner across its actual wait", async () => {
   await openFileEditor("draft.md", { directory: "/a" })
+  const source = selectedFileTarget()!
   const authority = captureApiAuthority()
   let approve!: (revision: number) => void
   unregister = registerFileEditorBeforeNavigate({
     confirmLeave: () => new Promise<number>((resolve) => { approve = resolve }),
     getRevision: () => 12, isDirty: () => true, isBusy: () => false,
   })
-  const opened = openFileEditor("next.md", { directory: "/a", authority })
+  const opened = openFileReference("next.md", { directory: "/a", authority }, undefined, { target: source })
   renewApiAuthority()
   approve(12)
   await expect(opened).rejects.toMatchObject({

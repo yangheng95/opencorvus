@@ -6,6 +6,7 @@ import type {
   SourceFileRange,
 } from "@opencorvus-ai/sdk"
 import { uint8ToBase64 } from "@opencorvus-ai/transport-protocol"
+import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import {
   apiJson,
   assertApiAuthorityCurrent,
@@ -17,7 +18,14 @@ import { activeProjectDirectory, projectScopedPath } from "./project-directory"
 import type { StoredAttachmentReference } from "./attachment-reference"
 import type { FileDocumentPosition, FileRevealLocation } from "../utils/file-reference"
 import { projectDirectoryKey } from "../utils/project-directory"
-import { isAbsoluteServerPath, isWindowsPath, normalizeProjectFilePath } from "../utils/server-path"
+import { randomUUID } from "../utils/random-id"
+import {
+  isAbsoluteServerPath,
+  isWindowsPath,
+  normalizeProjectFilePath,
+  pathWithForwardSeparators,
+  shortestDistinctPathSuffixLengths,
+} from "../utils/server-path"
 import { relativePathFrom } from "../utils/tool"
 
 export type FileNode = SdkFileNode
@@ -152,23 +160,9 @@ export interface FileDocumentOrigin {
   position?: FileDocumentPosition
 }
 
-const MAX_RECENT_FILE_TARGETS = 12
-const [selectedFileTarget, setSelectedFileTarget] = createSignal<FileEditorTarget | null>(null)
-const [recentFileTargets, setRecentFileTargets] = createSignal<FileEditorTarget[]>([])
-const [fileWorkbenchOpen, setFileWorkbenchOpen] = createSignal(false)
-const [fileWorkbenchRevision, setFileWorkbenchRevision] = createSignal(0)
-const [fileEditorRevealRevision, setFileEditorRevealRevision] = createSignal(0)
-const [fileEditorDiskChangeRevision, setFileEditorDiskChangeRevision] = createSignal(0)
-const [blockedFileNavigation, setBlockedFileNavigation] = createSignal<{
-  target: FileEditorTarget
-  authority: ApiAuthority
-  revealRevision: number
-}>()
-
-export function fileEditorNavigationBlocked(): boolean {
-  const blocked = blockedFileNavigation()
-  return !!blocked && blocked.target === selectedFileTarget() &&
-    blocked.revealRevision === fileEditorRevealRevision() && isApiAuthorityCurrent(blocked.authority)
+export interface OpenFileTab {
+  readonly id: string
+  readonly target: FileEditorTarget
 }
 
 export interface FileEditorNavigationOwner {
@@ -180,21 +174,18 @@ export interface FileEditorNavigationOwner {
   previewPaths?: () => Iterable<string>
   requestDiskCheck?: (previewPaths?: readonly string[]) => void
 }
+
 export interface FileEditorCommitBoundary {
   isCurrent: () => boolean
   commit: () => void
 }
-const [fileEditorOwner, setFileEditorOwner] = createSignal<FileEditorNavigationOwner>()
-let fileEditorNavigationGeneration = 0
-const [fileEditorAdmission, setFileEditorAdmission] = createSignal<{ phase: "preparing" | "reserved" }>()
-export const fileEditorAdmissionPhase = () => fileEditorAdmission()?.phase ?? "idle"
-export const fileEditorReserved = () => fileEditorAdmissionPhase() === "reserved"
 
 export interface FileEditorCloseHandle {
   isCurrent: () => boolean
   commit: () => void
   release: () => void
 }
+
 export type FileEditorClosePreparation =
   | { status: "ready"; handle: FileEditorCloseHandle }
   | { status: "cancelled" | "superseded" | "busy" }
@@ -205,28 +196,148 @@ export class FileEditorAdmissionError extends DOMException {
   }
 }
 
+const UNBOUND_OWNER_KEY = "__unbound__"
+
+const [openFileTabs, setOpenFileTabs] = createSignal<OpenFileTab[]>([])
+const [activeFileTabID, setActiveFileTabID] = createSignal<string | null>(null)
+const [fileEditorOwners, setFileEditorOwners] = createSignal<ReadonlyMap<string, FileEditorNavigationOwner>>(new Map())
+const [fileWorkbenchRevision, setFileWorkbenchRevision] = createSignal(0)
+const [fileEditorRevealRevision, setFileEditorRevealRevision] = createSignal(0)
+const [fileEditorDiskChangeRevision, setFileEditorDiskChangeRevision] = createSignal(0)
+const [blockedFileNavigation, setBlockedFileNavigation] = createSignal<{
+  tabID: string
+  target: FileEditorTarget
+  authority: ApiAuthority
+  revealRevision: number
+}>()
+
+let fileEditorNavigationGeneration = 0
+const [fileEditorAdmission, setFileEditorAdmission] = createSignal<{ phase: "preparing" | "reserved" }>()
+export const fileEditorAdmissionPhase = () => fileEditorAdmission()?.phase ?? "idle"
+export const fileEditorReserved = () => fileEditorAdmissionPhase() === "reserved"
+
 function assertFileEditorAvailable(): void {
   if (fileEditorReserved()) throw new FileEditorAdmissionError("busy")
 }
 
-export function hasUnsavedFileChanges(): boolean {
-  return fileEditorOwner()?.isDirty() ?? false
+export function fileTabByID(tabID: string): OpenFileTab | undefined {
+  return openFileTabs().find((tab) => tab.id === tabID)
 }
 
-const selectedFilePath = () => selectedFileTarget()?.path ?? ""
+export function fileTargetForTab(tabID: string): FileEditorTarget | null {
+  return fileTabByID(tabID)?.target ?? null
+}
+
+export function activeFileTab(): OpenFileTab | null {
+  const id = activeFileTabID()
+  if (!id) return null
+  return fileTabByID(id) ?? null
+}
+
+export function selectedFileTarget(): FileEditorTarget | null {
+  return activeFileTab()?.target ?? null
+}
+
+export function selectedFilePath(): string {
+  return selectedFileTarget()?.path ?? ""
+}
+
+export function fileWorkbenchOpen(): boolean {
+  return openFileTabs().length > 0
+}
+
+export function isFileTabDirty(tabID: string): boolean {
+  return fileEditorOwners().get(tabID)?.isDirty() ?? false
+}
+
+export function hasUnsavedFileChanges(): boolean {
+  for (const owner of fileEditorOwners().values()) {
+    if (owner.isDirty()) return true
+  }
+  return false
+}
+
+export function fileEditorNavigationBlockedTabID(): string | null {
+  const blocked = blockedFileNavigation()
+  if (!blocked) return null
+  const current = fileTargetForTab(blocked.tabID)
+  if (
+    current &&
+    current === blocked.target &&
+    blocked.revealRevision === fileEditorRevealRevision() &&
+    isApiAuthorityCurrent(blocked.authority)
+  ) {
+    return blocked.tabID
+  }
+  return null
+}
+
+export function fileEditorNavigationBlocked(): boolean {
+  return fileEditorNavigationBlockedTabID() !== null
+}
+
+let cachedTitleTabs: OpenFileTab[] | undefined
+let cachedTabDisplayTitles: ReadonlyMap<string, string> = new Map()
+
+export function fileTabDisplayTitles(): ReadonlyMap<string, string> {
+  const tabs = openFileTabs()
+  if (tabs === cachedTitleTabs) return cachedTabDisplayTitles
+  const titles = new Map<string, string>()
+  const pathGroups = new Map<string, Array<{ id: string; basename: string; parents: string[] }>>()
+
+  for (const tab of tabs) {
+    const target = tab.target
+    if (target.displayName || target.attachment?.filename) {
+      titles.set(tab.id, filePathLabel(target.displayName || target.attachment!.filename))
+      continue
+    }
+    const normalized = pathWithForwardSeparators(target.path, target.sourceAbsolutePath || target.directory)
+    const parts = normalized.split("/").filter(Boolean)
+    const basename = parts.at(-1) || normalized
+    const parents = parts.slice(0, -1)
+    const groupKey = basename.toLowerCase()
+    const peers = pathGroups.get(groupKey)
+    if (peers) peers.push({ id: tab.id, basename, parents })
+    else pathGroups.set(groupKey, [{ id: tab.id, basename, parents }])
+  }
+
+  for (const peers of pathGroups.values()) {
+    if (peers.length === 1) {
+      const only = peers[0]!
+      titles.set(only.id, filePathLabel(only.basename))
+      continue
+    }
+    const lengths = shortestDistinctPathSuffixLengths(peers.map((peer) => peer.parents))
+    peers.forEach((peer, index) => {
+      const suffixLength = lengths[index] ?? 0
+      const baseLabel = filePathLabel(peer.basename)
+      if (suffixLength === 0 || peer.parents.length === 0) {
+        titles.set(peer.id, baseLabel)
+        return
+      }
+      const suffix = peer.parents.slice(-suffixLength).join("/")
+      const prefix = suffixLength < peer.parents.length ? `…/${suffix}` : suffix
+      titles.set(peer.id, `${filePathLabel(prefix)}/${baseLabel}`)
+    })
+  }
+
+  cachedTitleTabs = tabs
+  cachedTabDisplayTitles = titles
+  return titles
+}
 
 export {
-  selectedFilePath,
-  selectedFileTarget,
-  recentFileTargets,
-  fileWorkbenchOpen,
+  openFileTabs,
+  activeFileTabID,
   fileWorkbenchRevision,
   fileEditorRevealRevision,
   fileEditorDiskChangeRevision,
 }
 
-export function clearRecentFileTargets(): void {
-  setRecentFileTargets([])
+export function selectFileTab(tabID: string): boolean {
+  if (!openFileTabs().some((tab) => tab.id === tabID)) return false
+  setActiveFileTabID(tabID)
+  return true
 }
 
 export function bumpFileWorkbenchRevision(): void {
@@ -242,35 +353,42 @@ export function observeFileWorkbenchCheckout(directory: string): void {
 }
 
 export function observeFileEditorDiskChange(directory: string): void {
-  const target = selectedFileTarget()
-  if (target && !target.attachment && !target.sourceAbsolutePath && projectDirectoryKey(directory) === projectDirectoryKey(target.directory)) {
+  const dirKey = projectDirectoryKey(directory)
+  const hasMatchingOpenTab = openFileTabs().some(
+    ({ target }) =>
+      !target.attachment && !target.sourceAbsolutePath && projectDirectoryKey(target.directory) === dirKey,
+  )
+  if (hasMatchingOpenTab) {
     setFileEditorDiskChangeRevision((current) => current + 1)
   }
 }
 
 export function requestOpenFileDiskCheck(change?: { directory: string; path: string; resourceID?: string }): void {
-  const target = selectedFileTarget()
-  const editor = fileEditorOwner()
-  if (!editor?.requestDiskCheck || !target || target.sourceAbsolutePath || target.attachment) return
-  if (change) {
-    if (projectDirectoryKey(change.directory) !== projectDirectoryKey(target.directory)) return
-    const windows = isWindowsPath(target.directory)
-    const key = (path: string) => {
-      const relative = normalizeProjectFilePath(path, target.directory)
-      return windows ? relative.toLowerCase() : relative
+  const owners = fileEditorOwners()
+  for (const tab of openFileTabs()) {
+    const target = tab.target
+    const editor = owners.get(tab.id)
+    if (!editor?.requestDiskCheck || target.sourceAbsolutePath || target.attachment) continue
+    if (change) {
+      if (projectDirectoryKey(change.directory) !== projectDirectoryKey(target.directory)) continue
+      const windows = isWindowsPath(target.directory)
+      const key = (path: string) => {
+        const relative = normalizeProjectFilePath(path, target.directory)
+        return windows ? relative.toLowerCase() : relative
+      }
+      const changed = key(change.path)
+      const matchesPath = (path: string) => {
+        const open = key(path)
+        return changed === open || (changed !== "" && open.startsWith(`${changed}/`))
+      }
+      if (!matchesPath(target.path) && (!change.resourceID || change.resourceID !== editor.resourceID?.())) {
+        const affected = Array.from(editor.previewPaths?.() ?? []).filter(matchesPath)
+        if (affected.length) editor.requestDiskCheck(affected)
+        continue
+      }
     }
-    const changed = key(change.path)
-    const matchesPath = (path: string) => {
-      const open = key(path)
-      return changed === open || (changed !== "" && open.startsWith(`${changed}/`))
-    }
-    if (!matchesPath(target.path) && (!change.resourceID || change.resourceID !== editor.resourceID?.())) {
-      const affected = Array.from(editor.previewPaths?.() ?? []).filter(matchesPath)
-      if (affected.length) editor.requestDiskCheck(affected)
-      return
-    }
+    editor.requestDiskCheck()
   }
-  editor.requestDiskCheck()
 }
 
 function joinWorkbenchPath(parent: string, child: string, directory: string): string {
@@ -316,7 +434,11 @@ function fileEditorLocation(location?: FileRevealLocation): Pick<FileEditorTarge
   return { range: normalizeFileEditorRange(location) }
 }
 
-function normalizeFileEditorTarget(path: string, scope: FileOperationScope, location?: FileRevealLocation): FileEditorTarget {
+function normalizeFileEditorTarget(
+  path: string,
+  scope: FileOperationScope,
+  location?: FileRevealLocation,
+): FileEditorTarget {
   const next = String(path || "")
   const directory = scope.directory.trim()
   if (!next || !directory) throw new Error("openFileEditor: path and directory are required")
@@ -372,56 +494,106 @@ function sameFileEditorTarget(left: FileEditorTarget | null, right: FileEditorTa
   )
 }
 
-function recordRecentFileTarget(target: FileEditorTarget | null): void {
-  if (!target || target.attachment) return
-  const snapshot: FileEditorTarget = {
-    directory: target.directory,
-    path: target.path,
-    ...(target.sourceAbsolutePath ? { sourceAbsolutePath: target.sourceAbsolutePath } : {}),
-    ...(target.displayName ? { displayName: target.displayName } : {}),
-  }
-  setRecentFileTargets((current) => {
-    const filtered = current.filter((item) => !sameFileEditorResource(item, snapshot))
-    return [snapshot, ...filtered].slice(0, MAX_RECENT_FILE_TARGETS)
-  })
+function nextActiveFileTabAfterRemoval(
+  current: readonly OpenFileTab[],
+  removedIDs: ReadonlySet<string>,
+  currentActiveID: string | null,
+): string | null {
+  const remaining = current.filter((tab) => !removedIDs.has(tab.id))
+  if (remaining.length === 0) return null
+  if (currentActiveID && remaining.some((tab) => tab.id === currentActiveID)) return currentActiveID
+  const remainingIDs = new Set(remaining.map((tab) => tab.id))
+  const activeIndex = current.findIndex((tab) => tab.id === currentActiveID)
+  const previousTab =
+    activeIndex < 0
+      ? undefined
+      : current
+          .slice(0, activeIndex)
+          .reverse()
+          .find((tab) => remainingIDs.has(tab.id))
+  const nextTab = current.slice(Math.max(0, activeIndex + 1)).find((tab) => remainingIDs.has(tab.id))
+  return previousTab?.id ?? nextTab?.id ?? remaining[0]!.id
 }
 
-function commitFileEditorTarget(target: FileEditorTarget | null): void {
-  setBlockedFileNavigation(undefined)
-  setSelectedFileTarget(target)
-  setFileWorkbenchOpen(!!target)
-  recordRecentFileTarget(target)
+function isProjectFileForDirectory(target: FileEditorTarget, directory: string): boolean {
+  const trimmed = directory.trim()
+  return Boolean(
+    trimmed &&
+      !target.attachment &&
+      !target.sourceAbsolutePath &&
+      projectDirectoryKey(target.directory) === projectDirectoryKey(trimmed),
+  )
 }
 
-async function prepareFileEditorTarget(
-  target: () => FileEditorTarget | null,
-  needsDecision: boolean,
-  authority: ApiAuthority,
-  boundary?: FileEditorCommitBoundary,
-): Promise<FileEditorClosePreparation> {
+interface TabAdmissionSnapshot {
+  readonly tabID: string
+  readonly target: FileEditorTarget
+  readonly owner: FileEditorNavigationOwner | undefined
+  approvedRevision: number
+}
+
+async function prepareFileTabsAdmission(input: {
+  affectedTabIDs: readonly string[]
+  needsDecision: boolean
+  apply: () => void
+  authority: ApiAuthority
+  boundary?: FileEditorCommitBoundary
+}): Promise<FileEditorClosePreparation> {
+  const { affectedTabIDs, needsDecision, apply, authority, boundary } = input
   assertApiAuthorityCurrent(authority)
   if (fileEditorReserved()) return { status: "busy" }
-  const current = selectedFileTarget()
+
   const generation = ++fileEditorNavigationGeneration
-  const owner = fileEditorOwner()
-  if (owner?.isBusy()) return { status: "busy" }
+  const tabs = openFileTabs()
+  const owners = fileEditorOwners()
+  const snapshots: TabAdmissionSnapshot[] = []
+  for (const tabID of affectedTabIDs) {
+    const tab = tabs.find((item) => item.id === tabID)
+    if (!tab) continue
+    const owner = owners.get(tabID)
+    if (owner?.isBusy()) return { status: "busy" }
+    snapshots.push({ tabID, target: tab.target, owner, approvedRevision: owner?.getRevision() ?? 0 })
+  }
+
   const preparation = { phase: "preparing" } as const
   setFileEditorAdmission(preparation)
-  try {
-    const revision = needsDecision && owner ? await owner.confirmLeave() : (owner?.getRevision() ?? 0)
-    assertApiAuthorityCurrent(authority)
-    if (revision === null) return { status: "cancelled" }
-    if (
-      generation !== fileEditorNavigationGeneration ||
-      fileEditorAdmission() !== preparation ||
-      fileEditorOwner() !== owner ||
-      !sameFileEditorResource(current, selectedFileTarget()) ||
-      (owner && revision !== owner.getRevision()) ||
-      (boundary && !boundary.isCurrent())
-    ) {
-      return { status: "superseded" }
+
+  const snapshotsCurrent = (): boolean => {
+    const latestOwners = fileEditorOwners()
+    for (const snap of snapshots) {
+      const currentTarget = fileTargetForTab(snap.tabID)
+      const currentOwner = latestOwners.get(snap.tabID)
+      if (!sameFileEditorResource(snap.target, currentTarget)) return false
+      if (currentOwner !== snap.owner) return false
+      if (snap.owner && snap.owner.getRevision() !== snap.approvedRevision) return false
     }
-    if (owner?.isBusy()) return { status: "busy" }
+    return true
+  }
+
+  try {
+    for (const snap of snapshots) {
+      if (needsDecision && snap.owner) {
+        const revision = await snap.owner.confirmLeave()
+        assertApiAuthorityCurrent(authority)
+        if (revision === null) return { status: "cancelled" }
+        snap.approvedRevision = revision
+      } else if (snap.owner) {
+        snap.approvedRevision = snap.owner.getRevision()
+      }
+      if (
+        generation !== fileEditorNavigationGeneration ||
+        fileEditorAdmission() !== preparation ||
+        (boundary && !boundary.isCurrent()) ||
+        !snapshotsCurrent()
+      ) {
+        return { status: "superseded" }
+      }
+    }
+
+    for (const snap of snapshots) {
+      if (snap.owner?.isBusy()) return { status: "busy" }
+    }
+
     const reservation = { phase: "reserved" } as const
     setFileEditorAdmission(reservation)
     const release = () => {
@@ -433,16 +605,14 @@ async function prepareFileEditorTarget(
         isCurrent: () =>
           fileEditorAdmission() === reservation &&
           generation === fileEditorNavigationGeneration &&
-          sameFileEditorResource(current, selectedFileTarget()) &&
-          fileEditorOwner() === owner &&
-          (!owner || owner.getRevision() === revision) &&
+          snapshotsCurrent() &&
           isApiAuthorityCurrent(authority) &&
           (!boundary || boundary.isCurrent()),
         commit: () => {
           if (fileEditorAdmission() !== reservation) return
           batch(() => {
-            const next = target()
-            if (!sameFileEditorTarget(current, next)) commitFileEditorTarget(next)
+            setBlockedFileNavigation(undefined)
+            apply()
             try {
               boundary?.commit()
             } finally {
@@ -458,37 +628,43 @@ async function prepareFileEditorTarget(
   }
 }
 
-export function prepareFileEditorClose(boundary?: FileEditorCommitBoundary): Promise<FileEditorClosePreparation> {
-  return prepareFileEditorTarget(() => null, selectedFileTarget() !== null, captureApiAuthority(), boundary)
-}
-
-async function requestFileEditorTarget(
-  target: FileEditorTarget | null,
-  authority: ApiAuthority,
-  boundary?: FileEditorCommitBoundary,
-  reveal = true,
-): Promise<boolean> {
-  const current = selectedFileTarget()
+async function runTabAdmission(input: {
+  affectedTabIDs: readonly string[]
+  needsDecision: boolean
+  apply: () => void
+  authority: ApiAuthority
+  boundary?: FileEditorCommitBoundary
+  reveal?: boolean
+  blockedTabID?: string
+}): Promise<boolean> {
+  const blockedID = input.blockedTabID
+  const blockedTarget = blockedID ? fileTargetForTab(blockedID) : null
   const revealRevision = fileEditorRevealRevision()
-  const result = await prepareFileEditorTarget(
-    () => target,
-    !sameFileEditorResource(selectedFileTarget(), target),
-    authority,
-    boundary,
-  )
+  const result = await prepareFileTabsAdmission(input)
   if (result.status !== "ready") {
-    if (result.status === "busy" && current && selectedFileTarget() === current &&
-      fileEditorRevealRevision() === revealRevision && isApiAuthorityCurrent(authority)) {
-      setBlockedFileNavigation({ target: current, authority, revealRevision })
+    if (
+      result.status === "busy" &&
+      blockedID &&
+      blockedTarget &&
+      fileTargetForTab(blockedID) === blockedTarget &&
+      fileEditorRevealRevision() === revealRevision &&
+      isApiAuthorityCurrent(input.authority)
+    ) {
+      setBlockedFileNavigation({
+        tabID: blockedID,
+        target: blockedTarget,
+        authority: input.authority,
+        revealRevision,
+      })
     }
     return false
   }
   try {
-    assertApiAuthorityCurrent(authority)
+    assertApiAuthorityCurrent(input.authority)
     if (!result.handle.isCurrent()) return false
     batch(() => {
       result.handle.commit()
-      if (target && reveal) setFileEditorRevealRevision((value) => value + 1)
+      if (input.reveal) setFileEditorRevealRevision((value) => value + 1)
     })
     return true
   } finally {
@@ -496,28 +672,141 @@ async function requestFileEditorTarget(
   }
 }
 
-export function registerFileEditorBeforeNavigate(owner: FileEditorNavigationOwner): () => void {
-  if (fileEditorOwner() && fileEditorOwner() !== owner) {
+export function prepareFileEditorClose(boundary?: FileEditorCommitBoundary): Promise<FileEditorClosePreparation> {
+  const tabIDs = openFileTabs().map((tab) => tab.id)
+  return prepareFileTabsAdmission({
+    affectedTabIDs: tabIDs,
+    needsDecision: tabIDs.length > 0,
+    apply: () => {
+      setOpenFileTabs([])
+      setActiveFileTabID(null)
+    },
+    authority: captureApiAuthority(),
+    boundary,
+  })
+}
+
+export function registerFileEditorBeforeNavigate(owner: FileEditorNavigationOwner, tabID?: string): () => void {
+  const key = tabID ?? activeFileTabID() ?? UNBOUND_OWNER_KEY
+  const existing = fileEditorOwners().get(key)
+  if (existing && existing !== owner) {
     throw new Error("File editor already has a navigation decision owner")
   }
-  setFileEditorOwner(owner)
+  setFileEditorOwners((current) => {
+    const next = new Map(current)
+    next.set(key, owner)
+    return next
+  })
   return () => {
-    if (fileEditorOwner() === owner) setFileEditorOwner(undefined)
+    setFileEditorOwners((current) => {
+      if (current.get(key) !== owner) return current
+      const next = new Map(current)
+      next.delete(key)
+      return next
+    })
   }
 }
 
-export function openFileEditor(path: string, scope: FileOperationScope, location?: FileRevealLocation): Promise<boolean> {
-  const authority = scope.authority ?? captureApiAuthority()
-  return requestFileEditorTarget(normalizeFileEditorTarget(path, scope, location), authority)
+async function openOrFocusFileTarget(
+  target: FileEditorTarget,
+  authority: ApiAuthority,
+  boundary?: FileEditorCommitBoundary,
+  reveal = true,
+): Promise<boolean> {
+  const existing = openFileTabs().find((tab) => sameFileEditorResource(tab.target, target))
+  if (existing) {
+    return runTabAdmission({
+      affectedTabIDs: [existing.id],
+      needsDecision: false,
+      apply: () => {
+        if (!sameFileEditorTarget(existing.target, target)) {
+          setOpenFileTabs((current) => current.map((tab) => (tab.id === existing.id ? { ...tab, target } : tab)))
+        }
+        setActiveFileTabID(existing.id)
+      },
+      authority,
+      boundary,
+      reveal,
+      blockedTabID: existing.id,
+    })
+  }
+
+  return runTabAdmission({
+    affectedTabIDs: [],
+    needsDecision: false,
+    apply: () => {
+      const id = `file:${randomUUID()}`
+      setOpenFileTabs((current) => [...current, { id, target }])
+      setActiveFileTabID(id)
+    },
+    authority,
+    boundary,
+    reveal,
+  })
 }
 
-export function openStoredDocument(attachment: StoredAttachmentReference, authority: ApiAuthority, boundary: FileEditorCommitBoundary) {
-  return requestFileEditorTarget({
-    path: attachment.url,
-    displayName: attachment.filename,
-    directory: activeProjectDirectory(),
-    attachment,
-  }, authority, boundary)
+async function replaceFileTabTarget(
+  tabID: string,
+  target: FileEditorTarget,
+  authority: ApiAuthority,
+  boundary?: FileEditorCommitBoundary,
+  reveal = true,
+): Promise<boolean> {
+  const existing = fileTabByID(tabID)
+  if (!existing) return openOrFocusFileTarget(target, authority, boundary, reveal)
+  const sameResource = sameFileEditorResource(existing.target, target)
+  return runTabAdmission({
+    affectedTabIDs: [tabID],
+    needsDecision: !sameResource,
+    apply: () => {
+      // If navigating in-place lands on a resource already open in another tab, focus that tab
+      // and close the replaced source tab so each physical file has at most one live tab owner.
+      const duplicate = openFileTabs().find((tab) => tab.id !== tabID && sameFileEditorResource(tab.target, target))
+      if (duplicate) {
+        setOpenFileTabs((current) =>
+          current
+            .filter((tab) => tab.id !== tabID)
+            .map((tab) => (tab.id === duplicate.id ? { ...tab, target } : tab)),
+        )
+        setActiveFileTabID(duplicate.id)
+        return
+      }
+      if (!sameFileEditorTarget(existing.target, target)) {
+        setOpenFileTabs((current) => current.map((tab) => (tab.id === tabID ? { ...tab, target } : tab)))
+      }
+      setActiveFileTabID(tabID)
+    },
+    authority,
+    boundary,
+    reveal,
+    blockedTabID: tabID,
+  })
+}
+
+export function openFileEditor(
+  path: string,
+  scope: FileOperationScope,
+  location?: FileRevealLocation,
+): Promise<boolean> {
+  const authority = scope.authority ?? captureApiAuthority()
+  return openOrFocusFileTarget(normalizeFileEditorTarget(path, scope, location), authority)
+}
+
+export function openStoredDocument(
+  attachment: StoredAttachmentReference,
+  authority: ApiAuthority,
+  boundary: FileEditorCommitBoundary,
+) {
+  return openOrFocusFileTarget(
+    {
+      path: attachment.url,
+      displayName: attachment.filename,
+      directory: activeProjectDirectory(),
+      attachment,
+    },
+    authority,
+    boundary,
+  )
 }
 
 /** Citations share the same resource identity as direct opens. */
@@ -530,12 +819,14 @@ export function openFileReference(
   const authority = scope.authority ?? captureApiAuthority()
   const absolute = isAbsoluteServerPath(path)
   const relative = absolute ? relativePathFrom(scope.directory.trim(), path) : path
-  const target = absolute && !relative
-    ? normalizeSourceFileEditorTarget(path, scope, location)
-    : normalizeFileEditorTarget(relative, scope, location)
+  const target =
+    absolute && !relative
+      ? normalizeSourceFileEditorTarget(path, scope, location)
+      : normalizeFileEditorTarget(relative, scope, location)
   if (document) {
     const source = document.target
-    if (selectedFileTarget() !== source) return Promise.resolve(false)
+    const sourceTab = openFileTabs().find((tab) => tab.target === source)
+    if (!sourceTab) return Promise.resolve(false)
     if (sameFileEditorResource(source, target)) target.previousDocument = source.previousDocument
     else {
       const { path, directory, sourceAbsolutePath, displayName, previousDocument } = source
@@ -548,25 +839,35 @@ export function openFileReference(
         documentPosition: document.position,
       }
     }
+    return replaceFileTabTarget(sourceTab.id, target, authority)
   }
-  return requestFileEditorTarget(target, authority)
+  return openOrFocusFileTarget(target, authority)
 }
 
-export function returnToFileDocument(): Promise<boolean> {
-  const previous = selectedFileTarget()?.previousDocument
-  return previous ? requestFileEditorTarget(previous, captureApiAuthority()) : Promise.resolve(false)
+export function returnToFileDocument(tabID?: string): Promise<boolean> {
+  const resolvedID = tabID ?? activeFileTabID()
+  if (!resolvedID) return Promise.resolve(false)
+  const previous = fileTargetForTab(resolvedID)?.previousDocument
+  return previous ? replaceFileTabTarget(resolvedID, previous, captureApiAuthority()) : Promise.resolve(false)
 }
 
 /** Following a link projects the source into a new entry with the same
  * predecessor. A path alone cannot distinguish repeated visits to a page. */
-export function currentFileDocumentEntry(source: FileEditorTarget): FileEditorTarget | undefined {
-  const current = selectedFileTarget()
-  if (!current || current.directory !== source.directory) return
-  if (current === source) return current
-  for (let entry = current.previousDocument; entry; entry = entry.previousDocument) {
-    if (entry.directory !== source.directory) return
-    if (entry.previousDocument === source.previousDocument && sameFileEditorResource(entry, source)) return entry
+export function currentFileDocumentEntry(source: FileEditorTarget, tabID?: string): FileEditorTarget | undefined {
+  const candidates = tabID
+    ? [fileTargetForTab(tabID)].filter((item): item is FileEditorTarget => !!item)
+    : [selectedFileTarget(), ...openFileTabs().map((tab) => tab.target)].filter(
+        (item): item is FileEditorTarget => !!item,
+      )
+  for (const current of candidates) {
+    if (current.directory !== source.directory) continue
+    if (current === source) return current
+    for (let entry = current.previousDocument; entry; entry = entry.previousDocument) {
+      if (entry.directory !== source.directory) break
+      if (entry.previousDocument === source.previousDocument && sameFileEditorResource(entry, source)) return entry
+    }
   }
+  return undefined
 }
 
 export function openSourceFileEditor(
@@ -576,30 +877,119 @@ export function openSourceFileEditor(
   displayName?: string,
 ): Promise<boolean> {
   const authority = scope.authority ?? captureApiAuthority()
-  return requestFileEditorTarget(normalizeSourceFileEditorTarget(absolutePath, scope, location, displayName), authority)
+  return openOrFocusFileTarget(normalizeSourceFileEditorTarget(absolutePath, scope, location, displayName), authority)
+}
+
+export function closeFileTab(tabID: string, boundary?: FileEditorCommitBoundary): Promise<boolean> {
+  const existing = fileTabByID(tabID)
+  if (!existing) {
+    return runTabAdmission({
+      affectedTabIDs: [],
+      needsDecision: false,
+      apply: () => {},
+      authority: captureApiAuthority(),
+      boundary,
+      reveal: false,
+    })
+  }
+  return runTabAdmission({
+    affectedTabIDs: [tabID],
+    needsDecision: true,
+    apply: () => {
+      const removed = new Set([tabID])
+      const nextActive = nextActiveFileTabAfterRemoval(openFileTabs(), removed, activeFileTabID())
+      setOpenFileTabs((current) => current.filter((tab) => tab.id !== tabID))
+      setActiveFileTabID(nextActive)
+    },
+    authority: captureApiAuthority(),
+    boundary,
+    reveal: false,
+    blockedTabID: tabID,
+  })
 }
 
 export function closeFileEditor(boundary?: FileEditorCommitBoundary): Promise<boolean> {
-  return requestFileEditorTarget(null, captureApiAuthority(), boundary)
+  const tabIDs = openFileTabs().map((tab) => tab.id)
+  return runTabAdmission({
+    affectedTabIDs: tabIDs,
+    needsDecision: tabIDs.length > 0,
+    apply: () => {
+      setOpenFileTabs([])
+      setActiveFileTabID(null)
+    },
+    authority: captureApiAuthority(),
+    boundary,
+    reveal: false,
+    blockedTabID: activeFileTabID() ?? tabIDs[0],
+  })
 }
 
-/** Keep the same editor owner across a project launch without stealing focus. */
-export function retainFileEditor(boundary: FileEditorCommitBoundary): Promise<boolean> {
-  return requestFileEditorTarget(selectedFileTarget(), captureApiAuthority(), boundary, false)
+/**
+ * Reconcile open file tabs for a workspace transition into `targetDirectory`:
+ * writable project files belonging to `targetDirectory` remain open untouched,
+ * while session attachments, read-only source files, and files from other
+ * projects go through leave confirmation and close atomically.
+ */
+export function reconcileFileTabsForProject(
+  targetDirectory: string,
+  boundary?: FileEditorCommitBoundary,
+): Promise<boolean> {
+  const tabs = openFileTabs()
+  const closingIDs = tabs
+    .filter((tab) => !isProjectFileForDirectory(tab.target, targetDirectory))
+    .map((tab) => tab.id)
+  if (closingIDs.length === 0) {
+    return retainFileEditor(boundary)
+  }
+  const closingSet = new Set(closingIDs)
+  return runTabAdmission({
+    affectedTabIDs: closingIDs,
+    needsDecision: true,
+    apply: () => {
+      const nextActive = nextActiveFileTabAfterRemoval(openFileTabs(), closingSet, activeFileTabID())
+      setOpenFileTabs((current) => current.filter((tab) => !closingSet.has(tab.id)))
+      setActiveFileTabID(nextActive)
+    },
+    authority: captureApiAuthority(),
+    boundary,
+    reveal: false,
+    blockedTabID: closingIDs.includes(activeFileTabID() ?? "") ? (activeFileTabID() ?? undefined) : closingIDs[0],
+  })
+}
+
+/** Keep open project file owners across a same-project transition without stealing focus. */
+export function retainFileEditor(boundary?: FileEditorCommitBoundary): Promise<boolean> {
+  const tabIDs = openFileTabs().map((tab) => tab.id)
+  return runTabAdmission({
+    affectedTabIDs: tabIDs,
+    needsDecision: false,
+    apply: () => {},
+    authority: captureApiAuthority(),
+    boundary,
+    reveal: false,
+    blockedTabID: activeFileTabID() ?? tabIDs[0],
+  })
 }
 
 async function admitFileMutation(
   path: string,
   scope: FileOperationScope,
-  destination: () => FileEditorTarget | null,
+  applyMutation: (affected: readonly OpenFileTab[]) => void,
   authority: ApiAuthority,
 ): Promise<FileEditorCloseHandle | undefined> {
   assertApiAuthorityCurrent(authority)
   assertFileEditorAvailable()
-  const target = selectedFileTarget()
-  if (!target || target.sourceAbsolutePath || target.attachment || target.directory !== scope.directory.trim()) return
-  if (descendantSuffix(target.path, path, scope.directory) === null) return
-  const prepared = await prepareFileEditorTarget(destination, true, authority)
+  const affected = openFileTabs().filter(({ target }) => {
+    if (target.sourceAbsolutePath || target.attachment || target.directory !== scope.directory.trim()) return false
+    return descendantSuffix(target.path, path, scope.directory) !== null
+  })
+  if (affected.length === 0) return
+  const prepared = await prepareFileTabsAdmission({
+    affectedTabIDs: affected.map((tab) => tab.id),
+    needsDecision: true,
+    apply: () => applyMutation(affected),
+    authority,
+  })
   if (prepared.status !== "ready") throw new FileEditorAdmissionError(prepared.status)
   return prepared.handle
 }
@@ -661,19 +1051,28 @@ export async function createFileItem(input: FileCreateRequest, scope: FileOperat
 export async function moveFileItem(path: string, newPath: string, scope: FileOperationScope): Promise<FileMoveResult> {
   const authority = scope.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  const target = selectedFileTarget()
   let result: FileMoveResult
   const admission = await admitFileMutation(
     path,
     scope,
-    () => {
-      const suffix = descendantSuffix(target!.path, result.previousPath, scope.directory)
-      return {
-        ...target!,
-        path: suffix
-          ? joinWorkbenchPath(result.path, suffix, scope.directory)
-          : normalizeProjectFilePath(result.path, scope.directory),
-      }
+    (affected) => {
+      const affectedIDs = new Set(affected.map((tab) => tab.id))
+      setOpenFileTabs((current) =>
+        current.map((tab) => {
+          if (!affectedIDs.has(tab.id)) return tab
+          const suffix = descendantSuffix(tab.target.path, result.previousPath, scope.directory)
+          if (suffix === null) return tab
+          return {
+            ...tab,
+            target: {
+              ...tab.target,
+              path: suffix
+                ? joinWorkbenchPath(result.path, suffix, scope.directory)
+                : normalizeProjectFilePath(result.path, scope.directory),
+            },
+          }
+        }),
+      )
     },
     authority,
   )
@@ -686,19 +1085,6 @@ export async function moveFileItem(path: string, newPath: string, scope: FileOpe
       body: JSON.stringify({ path, newPath }),
     })) as FileMoveResult
     admission?.commit()
-    setRecentFileTargets((current) =>
-      current.map((item) => {
-        if (item.sourceAbsolutePath || item.attachment || item.directory !== scope.directory.trim()) return item
-        const suffix = descendantSuffix(item.path, result.previousPath, scope.directory)
-        if (suffix === null) return item
-        return {
-          ...item,
-          path: suffix
-            ? joinWorkbenchPath(result.path, suffix, scope.directory)
-            : normalizeProjectFilePath(result.path, scope.directory),
-        }
-      }),
-    )
     bumpFileWorkbenchRevision()
     return result
   } finally {
@@ -723,7 +1109,17 @@ export async function copyFileItem(path: string, newPath: string, scope: FileOpe
 export async function deleteFileItem(path: string, scope: FileOperationScope): Promise<FileDeleteResult> {
   const authority = scope.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  const admission = await admitFileMutation(path, scope, () => null, authority)
+  const admission = await admitFileMutation(
+    path,
+    scope,
+    (affected) => {
+      const removed = new Set(affected.map((tab) => tab.id))
+      const nextActive = nextActiveFileTabAfterRemoval(openFileTabs(), removed, activeFileTabID())
+      setOpenFileTabs((current) => current.filter((tab) => !removed.has(tab.id)))
+      setActiveFileTabID(nextActive)
+    },
+    authority,
+  )
   try {
     if (!admission) assertFileEditorAvailable()
     const result = (await apiJson(fileQueryPath("file/item", { path }, scope), {
@@ -731,15 +1127,6 @@ export async function deleteFileItem(path: string, scope: FileOperationScope): P
       method: "DELETE",
     })) as FileDeleteResult
     admission?.commit()
-    setRecentFileTargets((current) =>
-      current.filter(
-        (item) =>
-          item.sourceAbsolutePath ||
-          item.attachment ||
-          item.directory !== scope.directory.trim() ||
-          descendantSuffix(item.path, path, scope.directory) === null,
-      ),
-    )
     bumpFileWorkbenchRevision()
     return result
   } finally {

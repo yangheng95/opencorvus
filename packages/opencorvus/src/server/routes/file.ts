@@ -24,6 +24,31 @@ const fileMutationErrors = {
   500: fileErrorResponse("File operation failed", NamedError.Unknown.Schema),
 }
 
+function splitGlobQuery(raw: string | undefined): string[] | undefined {
+  if (!raw) return undefined
+  const parts: string[] = []
+  let current = ""
+  let braceDepth = 0
+  for (const ch of raw) {
+    if (ch === "{") {
+      braceDepth += 1
+      current += ch
+    } else if (ch === "}") {
+      braceDepth = Math.max(0, braceDepth - 1)
+      current += ch
+    } else if (ch === "," && braceDepth === 0) {
+      const trimmed = current.trim()
+      if (trimmed) parts.push(trimmed)
+      current = ""
+    } else {
+      current += ch
+    }
+  }
+  const tail = current.trim()
+  if (tail) parts.push(tail)
+  return parts.length > 0 ? parts : undefined
+}
+
 const initializeFileMutationPlugins = createMiddleware(async (_c, next) => {
   await Plugin.init()
   await next()
@@ -62,17 +87,14 @@ export const FileRoutes = lazy(() =>
       ),
       async (c) => {
         const query = c.req.valid("query")
-        const globs = query.glob
-          ?.split(",")
-          .map((item) => item.trim())
-          .filter(Boolean)
+        const globs = splitGlobQuery(query.glob)
         const result = await Ripgrep.searchHost({
           cwd: Instance.directory,
           pattern: query.pattern,
           limit: query.limit ?? 10,
           caseSensitive: query.caseSensitive === undefined ? undefined : query.caseSensitive === "true",
           fixedStrings: query.fixedStrings === "true",
-          ...(globs && globs.length > 0 ? { glob: globs } : {}),
+          ...(globs ? { glob: globs } : {}),
           signal: c.req.raw.signal,
         })
         return c.json(result)

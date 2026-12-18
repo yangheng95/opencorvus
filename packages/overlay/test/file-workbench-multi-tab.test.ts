@@ -1,0 +1,257 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { captureApiAuthority } from "../src/services/api"
+import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
+import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
+import {
+  activeFileTabID,
+  closeFileEditor,
+  closeFileTab,
+  deleteFileItem,
+  fileTabDisplayTitles,
+  fileTargetForTab,
+  fileWorkbenchOpen,
+  hasUnsavedFileChanges,
+  isFileTabDirty,
+  moveFileItem,
+  openFileEditor,
+  openFileTabs,
+  openSourceFileEditor,
+  openStoredDocument,
+  reconcileFileTabsForProject,
+  registerFileEditorBeforeNavigate,
+  selectFileTab,
+  selectedFileTarget,
+} from "../src/services/file-workbench"
+
+const unregisters: Array<() => void> = []
+
+function registerTabOwner(
+  tabID: string,
+  options: { dirty?: () => boolean; confirmLeave?: () => Promise<number | null>; revision?: () => number } = {},
+) {
+  const dispose = registerFileEditorBeforeNavigate(
+    {
+      confirmLeave: options.confirmLeave ?? (async () => (options.revision?.() ?? 0)),
+      getRevision: options.revision ?? (() => 0),
+      isBusy: () => false,
+      isDirty: options.dirty ?? (() => false),
+    },
+    tabID,
+  )
+  unregisters.push(dispose)
+  return dispose
+}
+
+function mockTransport(reply: (request: TransportRequest) => { status?: number; body: unknown }) {
+  __setHostTransportForTest({
+    kind: "browser",
+    async request<T>(request: TransportRequest): Promise<TransportResponse<T>> {
+      const result = reply(request)
+      const status = result.status ?? 200
+      return { status, ok: status < 400, headers: {}, body: result.body as T }
+    },
+  } as HostTransport)
+}
+
+afterEach(async () => {
+  while (unregisters.length > 0) unregisters.pop()?.()
+  await closeFileEditor()
+  __setHostTransportForTest(undefined)
+})
+
+describe("file-workbench multi-file tabs", () => {
+  test("opens simultaneous independent file tabs without prompting dirty siblings and deduplicates re-opens", async () => {
+    let promptsOnA = 0
+    await openFileEditor("src/alpha.ts", { directory: "/repo" })
+    const tabA = activeFileTabID()!
+    registerTabOwner(tabA, {
+      dirty: () => true,
+      confirmLeave: async () => {
+        promptsOnA += 1
+        return 0
+      },
+    })
+
+    await openFileEditor("src/beta.ts", { directory: "/repo" })
+    const tabB = activeFileTabID()!
+    registerTabOwner(tabB, { dirty: () => false })
+
+    expect(promptsOnA).toBe(0)
+    expect(tabA).not.toBe(tabB)
+    expect(openFileTabs().map((tab) => tab.target.path)).toEqual(["src/alpha.ts", "src/beta.ts"])
+    expect(selectedFileTarget()).toEqual({ directory: "/repo", path: "src/beta.ts" })
+    expect(isFileTabDirty(tabA)).toBe(true)
+    expect(isFileTabDirty(tabB)).toBe(false)
+    expect(hasUnsavedFileChanges()).toBe(true)
+
+    // Re-opening alpha.ts with a line range focuses tabA in place instead of creating a duplicate tab.
+    await openFileEditor("src/alpha.ts", { directory: "/repo" }, { startLine: 10, endLine: 10, startColumn: 3 })
+    expect(openFileTabs()).toHaveLength(2)
+    expect(activeFileTabID()).toBe(tabA)
+    expect(fileTargetForTab(tabA)?.range).toEqual({ startLine: 10, endLine: 10, startColumn: 3 })
+
+    // Switching tabs directly updates activeFileTabID and selectedFileTarget.
+    expect(selectFileTab(tabB)).toBe(true)
+    expect(selectedFileTarget()?.path).toBe("src/beta.ts")
+  })
+
+  test("disambiguates duplicate basenames across directories using shortest distinct parent suffixes", async () => {
+    await openFileEditor("README.md", { directory: "/repo" })
+    const readmeID = activeFileTabID()!
+    await openFileEditor("packages/a/src/index.ts", { directory: "/repo" })
+    const aIndexID = activeFileTabID()!
+    await openFileEditor("packages/b/src/index.ts", { directory: "/repo" })
+    const bIndexID = activeFileTabID()!
+    await openFileEditor("index.ts", { directory: "/repo" })
+    const rootIndexID = activeFileTabID()!
+
+    const titles = fileTabDisplayTitles()
+    expect(titles.get(readmeID)).toBe("README.md")
+    expect(titles.get(rootIndexID)).toBe("index.ts")
+    expect(titles.get(aIndexID)).toBe("…/a/src/index.ts")
+    expect(titles.get(bIndexID)).toBe("…/b/src/index.ts")
+  })
+
+  test("closing a single tab prompts only that tab and selects its neighbor when approved", async () => {
+    await openFileEditor("one.ts", { directory: "/repo" })
+    const tab1 = activeFileTabID()!
+    await openFileEditor("two.ts", { directory: "/repo" })
+    const tab2 = activeFileTabID()!
+    await openFileEditor("three.ts", { directory: "/repo" })
+    const tab3 = activeFileTabID()!
+
+    let prompted1 = 0
+    let allowClose2 = false
+    registerTabOwner(tab1, {
+      dirty: () => true,
+      confirmLeave: async () => {
+        prompted1 += 1
+        return 0
+      },
+    })
+    registerTabOwner(tab2, {
+      dirty: () => true,
+      confirmLeave: async () => (allowClose2 ? 0 : null),
+    })
+
+    // Cancelling close on tab2 retains all three tabs and never prompts tab1.
+    expect(await closeFileTab(tab2)).toBe(false)
+    expect(prompted1).toBe(0)
+    expect(openFileTabs().map((t) => t.id)).toEqual([tab1, tab2, tab3])
+
+    // Selecting tab2 and approving close removes only tab2 and activates previous neighbor tab1.
+    selectFileTab(tab2)
+    allowClose2 = true
+    expect(await closeFileTab(tab2)).toBe(true)
+    expect(prompted1).toBe(0)
+    expect(openFileTabs().map((t) => t.id)).toEqual([tab1, tab3])
+    expect(activeFileTabID()).toBe(tab1)
+    expect(fileWorkbenchOpen()).toBe(true)
+  })
+
+  test("moving or deleting a directory reconciles every affected open tab while retaining unrelated tabs", async () => {
+    await openFileEditor("src/a.ts", { directory: "/repo" })
+    const tabA = activeFileTabID()!
+    await openFileEditor("src/nested/b.ts", { directory: "/repo" })
+    const tabB = activeFileTabID()!
+    await openFileEditor("docs/guide.md", { directory: "/repo" })
+    const tabDoc = activeFileTabID()!
+
+    const admittedMoves: string[] = []
+    registerTabOwner(tabA, {
+      dirty: () => true,
+      confirmLeave: async () => {
+        admittedMoves.push("a")
+        return 0
+      },
+    })
+    registerTabOwner(tabB, {
+      dirty: () => true,
+      confirmLeave: async () => {
+        admittedMoves.push("b")
+        return 0
+      },
+    })
+    registerTabOwner(tabDoc, {
+      dirty: () => true,
+      confirmLeave: async () => {
+        admittedMoves.push("doc")
+        return 0
+      },
+    })
+
+    mockTransport(() => ({
+      body: {
+        previousPath: "src",
+        path: "lib",
+        node: { name: "lib", path: "lib", absolute: "/repo/lib", type: "directory", ignored: false },
+      },
+    }))
+    await moveFileItem("src", "lib", { directory: "/repo" })
+    expect(admittedMoves).toEqual(["a", "b"])
+    expect(openFileTabs().map((tab) => tab.target.path)).toEqual(["lib/a.ts", "lib/nested/b.ts", "docs/guide.md"])
+
+    const admittedDeletes: string[] = []
+    while (unregisters.length > 0) unregisters.pop()?.()
+    registerTabOwner(tabA, {
+      confirmLeave: async () => {
+        admittedDeletes.push("a")
+        return 0
+      },
+    })
+    registerTabOwner(tabB, {
+      confirmLeave: async () => {
+        admittedDeletes.push("b")
+        return 0
+      },
+    })
+    registerTabOwner(tabDoc, {
+      confirmLeave: async () => {
+        admittedDeletes.push("doc")
+        return 0
+      },
+    })
+
+    mockTransport(() => ({ body: { path: "lib" } }))
+    await deleteFileItem("lib", { directory: "/repo" })
+    expect(admittedDeletes).toEqual(["a", "b"])
+    expect(openFileTabs().map((tab) => tab.target.path)).toEqual(["docs/guide.md"])
+    expect(activeFileTabID()).toBe(tabDoc)
+  })
+
+  test("reconcileFileTabsForProject retains same-project files and closes attachments, source files, and foreign tabs", async () => {
+    await openFileEditor("app.ts", { directory: "/repo" })
+    const projectTab = activeFileTabID()!
+    await openSourceFileEditor("/external/spec.md", { directory: "/repo" })
+    const sourceTab = activeFileTabID()!
+    await openStoredDocument(
+      { url: "attachment://1", filename: "report.pdf", mime: "application/pdf", size: 128 },
+      captureApiAuthority(),
+      { isCurrent: () => true, commit: () => {} },
+    )
+    const attachmentTab = activeFileTabID()!
+    await openFileEditor("other.ts", { directory: "/other-repo" })
+    const foreignTab = activeFileTabID()!
+
+    const prompted: string[] = []
+    registerTabOwner(projectTab, { dirty: () => true, confirmLeave: async () => (prompted.push("project"), 0) })
+    registerTabOwner(sourceTab, { confirmLeave: async () => (prompted.push("source"), 0) })
+    registerTabOwner(attachmentTab, { confirmLeave: async () => (prompted.push("attachment"), 0) })
+    registerTabOwner(foreignTab, { dirty: () => true, confirmLeave: async () => (prompted.push("foreign"), 0) })
+
+    let committed = 0
+    expect(
+      await reconcileFileTabsForProject("/repo", {
+        isCurrent: () => true,
+        commit: () => {
+          committed += 1
+        },
+      }),
+    ).toBe(true)
+
+    expect(committed).toBe(1)
+    expect(prompted).toEqual(["source", "attachment", "foreign"])
+    expect(openFileTabs().map((tab) => tab.id)).toEqual([projectTab])
+    expect(activeFileTabID()).toBe(projectTab)
+  })
+})

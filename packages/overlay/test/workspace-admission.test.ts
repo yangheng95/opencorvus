@@ -15,7 +15,8 @@ import {
 } from "../src/services/file-workbench"
 
 const sourceA: BoardSource = { kind: "session", id: "session-a", directory: "/repo", sessionKind: "mission" }
-const sourceB: BoardSource = { kind: "session", id: "session-b", directory: "/repo", sessionKind: "mission" }
+const sourceSameProject: BoardSource = { kind: "session", id: "session-a2", directory: "/repo", sessionKind: "mission" }
+const sourceB: BoardSource = { kind: "session", id: "session-b", directory: "/repo-other", sessionKind: "mission" }
 const file = { directory: "/repo", path: "draft.md" }
 let unregister: (() => void) | undefined
 
@@ -194,6 +195,24 @@ test("ready Task, Chat and Mission identities include their directory and matchi
     taskSelectionError: { taskID: task.id, directory: "/repo", title: "Retry", details: "Read failed" },
   })
   expect(isWorkspaceSelectionReady(task)).toBe(false)
+})
+
+test("switching conversations within the same project retains open dirty project files without prompting", async () => {
+  let prompted = 0
+  const epoch = await prepare(async () => {
+    prompted += 1
+    return false
+  })
+  expect(await requestWorkspaceSelection(sourceSameProject)).toEqual({
+    kind: "admitted",
+    epoch: epoch + 1,
+    retainedProjectFiles: true,
+  })
+  expect({ prompted, file: selectedFileTarget(), epoch: boardStore.selectEpoch }).toEqual({
+    prompted: 0,
+    file,
+    epoch: epoch + 1,
+  })
 })
 
 test("a prior Task error leaves the ready current Chat and Mission selectable as unchanged", async () => {

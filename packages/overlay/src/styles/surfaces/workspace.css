@@ -799,18 +799,18 @@ code .file-link:focus-visible {
   white-space: pre-wrap;
 }
 
-#fileEditorUnsavedDialog .dialog-form {
+.file-editor-unsaved-dialog .dialog-form {
   max-width: calc(480px * var(--ui-scale));
 }
 
-#fileEditorUnsavedDialog .file-editor-dialog-path {
+.file-editor-unsaved-dialog .file-editor-dialog-path {
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
   border: var(--oc-border-width) solid var(--border);
 }
 
-#fileEditorUnsavedDialog .oc-button[data-ui="file-editor-leave-cancel"] {
+.file-editor-unsaved-dialog .oc-button[data-ui="file-editor-leave-cancel"] {
   margin-inline-end: auto;
 }
 
@@ -1417,8 +1417,7 @@ body[data-resizing="true"] .pane-resizer::after {
 }
 
 .right-dock-add-item__label,
-.right-dock-overflow-item__label,
-.file-editor-recent-item__label {
+.right-dock-overflow-item__label {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -1477,11 +1476,6 @@ body[data-resizing="true"] .pane-resizer::after {
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-tight);
-}
-
-.file-editor-recent-item__check {
-  flex: 0 0 auto;
-  color: var(--accent-fg);
 }
 
 /* Body: holds the mounted tool views and the canonical empty tool launcher. */

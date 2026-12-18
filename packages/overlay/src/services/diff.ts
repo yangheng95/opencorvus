@@ -508,7 +508,7 @@ export function vcsDiffToChangeGroups(
   const observationKind = mode === "branch" ? "vcs_branch" : "vcs_working_tree"
   const changes: FileChange[] = entries.map((entry, index) => {
     const receipts: readonly FileChangeReceipt[] = [{ sessionID: `vcs:${mode}:${directory}`, fileIndex: index }]
-    const status = entry.status ?? (entry.additions > 0 && entry.deletions === 0 ? "modified" : "modified")
+    const resolvedStatus = entry.status ?? "modified"
     if (entry.patchTruncated) {
       return {
         file: entry.file,
@@ -525,12 +525,26 @@ export function vcsDiffToChangeGroups(
       return {
         file: entry.file,
         openPath: entry.file,
-        status: entry.status ?? status,
+        status: resolvedStatus,
         isText: true,
         before: sides.before,
         after: sides.after,
         additions: entry.additions,
         deletions: entry.deletions,
+        evidence: { kind: "complete", receipts },
+      }
+    }
+    // 0-byte empty added/deleted text files emit a non-binary diff header with no @@ hunk.
+    if (entry.patch !== undefined && entry.additions === 0 && entry.deletions === 0) {
+      return {
+        file: entry.file,
+        openPath: entry.file,
+        status: resolvedStatus,
+        isText: true,
+        before: "",
+        after: "",
+        additions: 0,
+        deletions: 0,
         evidence: { kind: "complete", receipts },
       }
     }

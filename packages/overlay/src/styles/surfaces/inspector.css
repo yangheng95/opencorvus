@@ -2802,33 +2802,6 @@
   padding-top: var(--ui-gap-xs);
 }
 
-/* File Editor Recent Files Switcher */
-.file-editor-recent-menu {
-  min-width: calc(220px * var(--ui-scale, 1));
-  max-width: calc(340px * var(--ui-scale, 1));
-  max-height: calc(320px * var(--ui-scale, 1));
-  overflow-y: auto;
-}
-
-.file-editor-recent-item {
-  justify-content: flex-start;
-  gap: var(--ui-gap-sm);
-}
-
-.file-editor-recent-item__label {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
-}
-
-.file-editor-recent-item__check {
-  flex: 0 0 auto;
-  color: var(--accent);
-}
-
 /* Integrated PTY Terminal Panel */
 .terminal-dock-activity {
   display: flex;

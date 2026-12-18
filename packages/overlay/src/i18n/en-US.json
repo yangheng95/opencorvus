@@ -4458,7 +4458,6 @@
   "diff.vcs.not_git": "This workspace is not initialized as a Git repository.",
   "diff.vcs.unborn_head": "This Git repository has no commits yet.",
   "diff.vcs.no_branch_base": "No default branch base is available for comparison.",
-  "file_editor.recent_files": "Recent files",
   "right_dock.expand": "Expand panel",
   "right_dock.restore": "Restore panel width",
   "right_dock.more_count": "{{count}} hidden tabs",

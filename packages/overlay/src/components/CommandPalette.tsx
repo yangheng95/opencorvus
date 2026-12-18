@@ -226,7 +226,7 @@ export function CommandPalette(props: {
       cmds.push({
         id: "right-dock:toggle",
         label: t(rightDockOpen() ? "chat.right_dock_close" : "chat.right_dock_open"),
-        shortcut: "Ctrl+Shift+B",
+        shortcut: "Ctrl+Alt+B",
         group: t("cmdk.group.commands"),
         keywords: "right dock panel sidebar toggle show hide 右侧栏 面板 切换",
         icon: "panel-right",
@@ -235,6 +235,7 @@ export function CommandPalette(props: {
       cmds.push({
         id: "right-dock:expand",
         label: t(rightDockExpanded() ? "right_dock.restore" : "right_dock.expand"),
+        shortcut: "Ctrl+Alt+M",
         group: t("cmdk.group.commands"),
         keywords: "right dock expand maximize restore fullscreen focus 右侧栏 展开 最大化 还原",
         icon: rightDockExpanded() ? "restore" : "maximize",
@@ -288,6 +289,7 @@ export function CommandPalette(props: {
         cmds.push({
           id: "right-dock:reopen-closed",
           label: t("right_dock.tab.reopen_closed"),
+          shortcut: "Ctrl+Alt+T",
           group: t("cmdk.group.commands"),
           keywords: "reopen undo closed tab right dock 重新打开 恢复 标签",
           icon: "rewind",

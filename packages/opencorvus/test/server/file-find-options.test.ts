@@ -68,4 +68,11 @@ test("GET /find supports explicit limit, caseSensitive, fixedStrings, and glob f
   })
   expect(excludedGlob.status).toBe(200)
   expect(excludedGlob.body.map((item: any) => item.path.text)).toEqual(["alpha.ts"])
+
+  const braceGlob = await find(project.path, {
+    pattern: "needleValue",
+    glob: "*.{ts,md},!beta.md",
+  })
+  expect(braceGlob.status).toBe(200)
+  expect(braceGlob.body.map((item: any) => item.path.text)).toEqual(["alpha.ts"])
 }, 30_000)

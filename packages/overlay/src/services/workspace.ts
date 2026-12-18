@@ -22,8 +22,8 @@ import {
 } from "../store/board"
 import {
   closeFileEditor,
-  retainFileEditor,
-  selectedFileTarget,
+  openFileTabs,
+  reconcileFileTabsForProject,
   prepareFileEditorClose,
   fileEditorReserved,
   FileEditorAdmissionError,
@@ -1069,22 +1069,31 @@ async function admitWorkspaceSelection(
   observer?.requested?.(sequence)
   if (target && target !== "project-launch" && isWorkspaceSelectionReady(target)) return { kind: "unchanged" }
   const launcher = target === "project-launch" && !boardStore.selectedSource && !boardStore.taskSwitching
-  const directory = launcher ? activeDirectory().trim() : ""
-  const file = selectedFileTarget()
-  const retain = Boolean(directory) && (!file || (!file.sourceAbsolutePath && !file.attachment &&
-    projectDirectoryKey(file.directory) === projectDirectoryKey(directory)))
+  const targetDirectory = launcher
+    ? activeDirectory().trim()
+    : target && target !== "project-launch"
+      ? (target.directory || "").trim()
+      : ""
   const previousEpoch = boardStore.selectEpoch
   let epoch = previousEpoch
-  const selectEditor = retain ? retainFileEditor : closeFileEditor
-  const accepted = await selectEditor({
-    isCurrent: () => sequence === workspaceAdmissionSequence && ownsWorkspaceSelection(previousEpoch),
-    commit: () => {
-      epoch = beginWorkspaceSelection()
-      observer?.committed?.(epoch)
-    },
-  })
+  const accepted = targetDirectory
+    ? await reconcileFileTabsForProject(targetDirectory, {
+        isCurrent: () => sequence === workspaceAdmissionSequence && ownsWorkspaceSelection(previousEpoch),
+        commit: () => {
+          epoch = beginWorkspaceSelection()
+          observer?.committed?.(epoch)
+        },
+      })
+    : await closeFileEditor({
+        isCurrent: () => sequence === workspaceAdmissionSequence && ownsWorkspaceSelection(previousEpoch),
+        commit: () => {
+          epoch = beginWorkspaceSelection()
+          observer?.committed?.(epoch)
+        },
+      })
   if (!accepted) throw new DOMException("Workspace selection cancelled or superseded", "AbortError")
-  return retain ? { kind: "admitted", epoch, retainedProjectFiles: true } : { kind: "admitted", epoch }
+  const retainedProjectFiles = Boolean(targetDirectory) && (launcher || openFileTabs().length > 0)
+  return retainedProjectFiles ? { kind: "admitted", epoch, retainedProjectFiles: true } : { kind: "admitted", epoch }
 }
 
 export async function applyDirectory(next: string, options: ApplyDirectoryOptions): Promise<boolean> {

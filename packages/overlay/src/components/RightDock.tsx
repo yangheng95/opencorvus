@@ -207,6 +207,8 @@ export interface RightDockProps {
   tooltipForTab?: (tab: RightDockTab) => string | undefined
   iconForTab?: (tab: RightDockTab) => IconName | undefined
   badgeForTab?: (tab: RightDockTab) => RightDockTabBadge | undefined
+  canCopyTabPath?: (tab: RightDockTab) => boolean
+  onCopyTabPath?: (tab: RightDockTab) => void
   /** Panel bodies. Open browser/terminal/file owners survive tool selection changes. */
   children: JSX.Element
 }
@@ -247,33 +249,48 @@ export function RightDock(props: RightDockProps): JSX.Element {
     const stripStyle = getComputedStyle(strip)
     const gap = Number.parseFloat(stripStyle.columnGap) || 0
     const firstRegular = tabEls.find((el) => el.dataset.pinned !== "true") ?? tabEls[0]!
-    const minimumTabWidth = Number.parseFloat(getComputedStyle(firstRegular).minWidth) || 110
+    const regularMinWidth = Number.parseFloat(getComputedStyle(firstRegular).minWidth) || 110
+    const firstPinned = tabEls.find((el) => el.dataset.pinned === "true")
+    const pinnedMinWidth = firstPinned ? Number.parseFloat(getComputedStyle(firstPinned).minWidth) || regularMinWidth : regularMinWidth
+    const widthForTab = (pinned: boolean) => (pinned ? pinnedMinWidth : regularMinWidth)
     const dockGap = Number.parseFloat(getComputedStyle(strip.parentElement!).columnGap) || 0
     const overflowControlWidth = (Number.parseFloat(getComputedStyle(moreBtn).width) || 36) + dockGap
     const overflowVisible = hidden().size > 0
     const fullStripWidth = avail + (overflowVisible ? overflowControlWidth : 0)
-    const allTabsMinimumWidth = tabEls.length * minimumTabWidth + Math.max(0, tabEls.length - 1) * gap
+    const allTabsMinimumWidth =
+      tabEls.reduce((sum, el) => sum + widthForTab(el.dataset.pinned === "true"), 0) +
+      Math.max(0, tabEls.length - 1) * gap
     if (allTabsMinimumWidth <= fullStripWidth) {
       commitHidden(new Set<string>())
       return
     }
 
     const budget = avail - (overflowVisible ? 0 : overflowControlWidth)
-    const visibleCapacity = Math.max(1, Math.floor((budget + gap) / (minimumTabWidth + gap)))
     const order = props.tabs()
     const activeKey = props.active()
     const lastKey = order[order.length - 1]?.id ?? null
     const visible = new Set<string>()
-    const requiredKey = activeKey ?? lastKey
-    if (requiredKey) visible.add(requiredKey)
-
-    // Pinned tabs get priority to stay visible before unpinned tabs.
-    for (let i = 0; i < order.length && visible.size < visibleCapacity; i++) {
-      if (order[i]?.pinned) visible.add(order[i]!.id)
+    let usedWidth = 0
+    const tryAdd = (tab: RightDockTab | undefined, force = false): boolean => {
+      if (!tab || visible.has(tab.id)) return false
+      const tabWidth = widthForTab(Boolean(tab.pinned))
+      const addedWidth = visible.size === 0 ? tabWidth : gap + tabWidth
+      if (!force && usedWidth + addedWidth > budget) return false
+      visible.add(tab.id)
+      usedWidth += addedWidth
+      return true
     }
 
-    for (let j = order.length - 1; j >= 0 && visible.size < visibleCapacity; j--) {
-      visible.add(order[j]!.id)
+    const requiredKey = activeKey ?? lastKey
+    if (requiredKey) tryAdd(order.find((tab) => tab.id === requiredKey), true)
+
+    // Pinned tabs get priority to stay visible before unpinned tabs.
+    for (let i = 0; i < order.length; i++) {
+      if (order[i]?.pinned) tryAdd(order[i])
+    }
+
+    for (let j = order.length - 1; j >= 0; j--) {
+      tryAdd(order[j])
     }
 
     const nextHidden = new Set<string>()
@@ -731,6 +748,18 @@ export function RightDock(props: RightDockProps): JSX.Element {
                       <Icon name={props.expanded() ? "restore" : "maximize"} size="compact" />
                       <span>{t(props.expanded() ? "right_dock.restore" : "right_dock.expand")}</span>
                     </DropdownMenu.Item>
+                    <Show when={props.onCopyTabPath && props.canCopyTabPath?.(targetTab())}>
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        class="right-dock-menu-item"
+                        data-ui="right-dock-ctx-copy-path"
+                        onSelect={() => props.onCopyTabPath?.(targetTab())}
+                      >
+                        <Icon name="copy" size="compact" />
+                        <span>{t("explorer.copy_full_path")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
                     <DropdownMenu.Separator />
                     <DropdownMenu.Item
                       as="button"
@@ -955,7 +984,8 @@ export function RightDock(props: RightDockProps): JSX.Element {
                     onSelect={() => props.onReopenClosedTab()}
                   >
                     <Icon name="rewind" size="compact" />
-                    <span>{t("right_dock.tab.reopen_closed")}</span>
+                    <span class="right-dock-add-item__label">{t("right_dock.tab.reopen_closed")}</span>
+                    <kbd class="right-dock-menu-shortcut">Ctrl+Alt+T</kbd>
                   </DropdownMenu.Item>
                 </Show>
               </DropdownMenu.Content>

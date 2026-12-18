@@ -46,6 +46,13 @@ describe("vcs diff conversion", () => {
           deletions: 20,
           patchTruncated: true,
         },
+        {
+          file: "notes/empty.txt",
+          status: "added",
+          additions: 0,
+          deletions: 0,
+          patch: "diff --git a/notes/empty.txt b/notes/empty.txt\nnew file mode 100644\nindex 0000000..e69de29\n",
+        },
       ],
       "git",
       "/repo",
@@ -53,7 +60,7 @@ describe("vcs diff conversion", () => {
 
     expect(groups).toHaveLength(1)
     expect(groups[0]?.observationKind).toBe("vcs_working_tree")
-    expect(groups[0]?.changes).toHaveLength(3)
+    expect(groups[0]?.changes).toHaveLength(4)
     expect(groups[0]?.changes[0]).toMatchObject({
       file: "src/calc.ts",
       isText: true,
@@ -69,6 +76,16 @@ describe("vcs diff conversion", () => {
     expect(groups[0]?.changes[2]).toMatchObject({
       file: "data/huge.txt",
       evidence: { kind: "incomplete", reason: "excerpt" },
+    })
+    expect(groups[0]?.changes[3]).toMatchObject({
+      file: "notes/empty.txt",
+      status: "added",
+      isText: true,
+      before: "",
+      after: "",
+      additions: 0,
+      deletions: 0,
+      evidence: { kind: "complete" },
     })
   })
 })

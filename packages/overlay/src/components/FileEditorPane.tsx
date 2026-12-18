@@ -1,4 +1,4 @@
-import { batch, createEffect, createMemo, createResource, createSignal, createUniqueId, For, lazy, Match, on, onCleanup, Show, Suspense, Switch, untrack } from "solid-js"
+import { batch, createEffect, createMemo, createResource, createSignal, createUniqueId, lazy, Match, on, onCleanup, Show, Suspense, Switch, untrack } from "solid-js"
 import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
@@ -13,7 +13,7 @@ import { nativeOpen } from "../utils/native"
 import { createDocumentReads, shareResourceRead, type SharedResourceRead } from "../services/shared-resource-read"
 import { showAppDialog } from "../services/app-dialog"
 import {
-  closeFileEditor,
+  closeFileTab,
   createFileItem,
   currentFileDocumentEntry,
   fileEditorDiskChangeRevision,
@@ -21,15 +21,12 @@ import {
   fileEditorAdmissionPhase,
   fileEditorNavigationBlocked,
   fileEditorReserved,
+  fileTargetForTab,
   observeFileEditorDiskChange,
-  openFileEditor,
-  openSourceFileEditor,
-  recentFileTargets,
   registerFileEditorBeforeNavigate,
   requestFileExplorerFolder,
   requestOpenFileDiskCheck,
   returnToFileDocument,
-  selectedFileTarget,
   type FileContent,
   type FileEditorTarget,
 } from "../services/file-workbench"
@@ -79,7 +76,6 @@ import { Button } from "./ui/Button"
 import { Badge } from "./ui/Badge"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { Dialog, dialogOpeningFocusTarget } from "./ui/Dialog"
-import { DropdownMenu } from "./ui/DropdownMenu"
 import { Feedback } from "./ui/Feedback"
 import { PreviewableImage } from "./ImagePreview"
 import { TextDiffView } from "./DiffView"
@@ -208,15 +204,6 @@ function isUnconfirmedSave(key: string | undefined): boolean {
   return key === "file_editor.save_unconfirmed" || key === "file_editor.save_unconfirmed_resource_changed"
 }
 
-function ownsFileTarget(target: FileEditorTarget): boolean {
-  const current = selectedFileTarget()
-  return (
-    current?.directory === target.directory &&
-    current.path === target.path &&
-    current.sourceAbsolutePath === target.sourceAbsolutePath
-  )
-}
-
 function sameFileResourceTarget(left: FileEditorTarget | null, right: FileEditorTarget | null): boolean {
   return (
     left?.directory === right?.directory &&
@@ -251,9 +238,19 @@ export type FileEditorTextShortcuts = {
 }
 
 export function FileEditorPane(props: {
+  tabID: string
   active: () => boolean
   onTextShortcutsChange: (shortcuts: FileEditorTextShortcuts | undefined) => void
 }) {
+  const tabTarget = () => fileTargetForTab(props.tabID)
+  function ownsFileTarget(candidate: FileEditorTarget): boolean {
+    const current = tabTarget()
+    return (
+      current?.directory === candidate.directory &&
+      current.path === candidate.path &&
+      current.sourceAbsolutePath === candidate.sourceAbsolutePath
+    )
+  }
   const [draft, setDraft] = createSignal("")
   const htmlDependencies = createDocumentReads<FileContent>()
   const [previewRevision, setPreviewRevision] = createSignal(0)
@@ -295,6 +292,8 @@ export function FileEditorPane(props: {
   const [markdownNavigation, setMarkdownNavigation] = createSignal<MarkdownNavigation>()
   const [markdownOutlineOpen, setMarkdownOutlineOpen] = createSignal(false)
   const markdownOutlineID = createUniqueId()
+  const unsavedDialogID = createUniqueId()
+  const comparisonDialogID = createUniqueId()
   let markdownOutlineTrigger: HTMLButtonElement | undefined
   const [linkedSectionMiss, setLinkedSectionMiss] = createSignal<{ revision: number; text: string }>()
   const [imagePreviewTrigger, setImagePreviewTrigger] = createSignal<HTMLButtonElement>()
@@ -308,7 +307,7 @@ export function FileEditorPane(props: {
 
   const contentTarget = createMemo(
     () => {
-      const current = selectedFileTarget()
+      const current = tabTarget()
       return current
         ? {
             directory: current.directory,
@@ -347,7 +346,7 @@ export function FileEditorPane(props: {
     return diskChangeRevision || identities.length ? JSON.stringify([diskChangeRevision, [...new Set(identities)].sort()]) : null
   })
   const [loading, setLoading] = createSignal(false)
-  const target = createMemo(() => selectedFileTarget())
+  const target = createMemo(() => tabTarget())
   const [pendingDiskCheck, setPendingDiskCheck] = createSignal<{
     file: FileEditorTarget
     authority: ReturnType<typeof captureApiAuthority>
@@ -413,7 +412,7 @@ export function FileEditorPane(props: {
     }
     if (!previous || previous.target.sourceAbsolutePath || previous.target.attachment ||
         !isApiAuthorityCurrent(previous.authority)) return
-    const entry = currentFileDocumentEntry(previous.target)
+    const entry = currentFileDocumentEntry(previous.target, props.tabID)
     if (entry) return { ...previous, target: entry, active: false }
   })
   const previewImages = createMemo<(MarkdownImageReader & { reads: Map<string, SharedResourceRead | undefined> }) | undefined>(() => {
@@ -1166,13 +1165,20 @@ export function FileEditorPane(props: {
         return { file, authority, previewPaths: [...new Set([...pending.previewPaths, ...previewPaths])] }
       })
     },
-  })
+  }, props.tabID)
   createEffect(on(props.active, (active) => {
     const loaded = acceptedContent()
     if (
       active && loaded &&
+      !loaded.target.sourceAbsolutePath && !loaded.target.attachment &&
       ownsFileTarget(loaded.target) && isApiAuthorityCurrent(loaded.readerAuthority)
-    ) requestOpenFileDiskCheck()
+    ) {
+      requestOpenFileDiskCheck({
+        directory: loaded.target.directory,
+        path: loaded.target.path,
+        resourceID: loaded.value.resourceID,
+      })
+    }
   }, { defer: true }))
   createEffect(() => {
     const request = pendingDiskCheck()
@@ -1262,12 +1268,6 @@ export function FileEditorPane(props: {
     }
   }
 
-  const projectRecentFiles = createMemo(() => {
-    const dir = target()?.directory || activeDirectory().trim()
-    if (!dir) return []
-    return recentFileTargets().filter((item) => item.directory === dir)
-  })
-
   const closeCurrentFile = async (): Promise<void> => {
     if (isBusy() || fileEditorReserved()) return
     const file = target()
@@ -1276,7 +1276,7 @@ export function FileEditorPane(props: {
     const origin = document.activeElement
     const dock = origin?.closest<HTMLElement>("#rightDock")
     try {
-      const closed = await closeFileEditor()
+      const closed = await closeFileTab(props.tabID)
       if (closed && origin && dock) {
         requestAnimationFrame(() => {
           if (isApiAuthorityCurrent(authority)) restoreRightDockFocus(dock, origin)
@@ -1294,7 +1294,7 @@ export function FileEditorPane(props: {
     const file = target()
     const authority = captureApiAuthority()
     try {
-      await returnToFileDocument()
+      await returnToFileDocument(props.tabID)
     } catch (cause) {
       if (file === target() && isApiAuthorityCurrent(authority)) {
         setError({ messageKey: "file_editor.return_to_document_failed", cause })
@@ -1382,56 +1382,6 @@ export function FileEditorPane(props: {
             <div class="file-editor-title" title={[displayName(), filePathLabel(fullFileLocation())].filter(Boolean).join("\n")}>
               <span class="file-editor-title-name">{fileTitleLabel()}</span>
             </div>
-            <Show when={projectRecentFiles().length > 1}>
-              <DropdownMenu.Root placement="bottom-start" gutter={6} fitViewport>
-                <DropdownMenu.Trigger
-                  as={Button}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  tone="neutral"
-                  data-ui="file-editor-recent-switcher"
-                  disabled={isBusy() || fileEditorReserved()}
-                  title={t("file_editor.recent_files")}
-                  aria-label={t("file_editor.recent_files")}
-                >
-                  <Icon name="chevron-down" size="compact" />
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content class="right-dock-menu file-editor-recent-menu" data-ui="file-editor-recent-menu">
-                    <div class="right-dock-menu-heading">{t("file_editor.recent_files")}</div>
-                    <For each={projectRecentFiles()}>
-                      {(item) => {
-                        const isCurrent = () => sameFileResourceTarget(item, target())
-                        const label = () => filePathLabel(item.displayName || item.path)
-                        return (
-                          <DropdownMenu.Item
-                            as="button"
-                            type="button"
-                            class="right-dock-menu-item file-editor-recent-item"
-                            data-checked={isCurrent() ? "" : undefined}
-                            onSelect={() => {
-                              if (isCurrent()) return
-                              if (item.sourceAbsolutePath) {
-                                void openSourceFileEditor(item.sourceAbsolutePath, { directory: item.directory }, undefined, item.displayName)
-                              } else {
-                                void openFileEditor(item.path, { directory: item.directory })
-                              }
-                            }}
-                          >
-                            <Icon name={fileIconName(item.displayName || item.path)} size="compact" />
-                            <span class="file-editor-recent-item__label" title={item.path}>{label()}</span>
-                            <Show when={isCurrent()}>
-                              <Icon name="check" size="compact" class="file-editor-recent-item__check" />
-                            </Show>
-                          </DropdownMenu.Item>
-                        )
-                      }}
-                    </For>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
-            </Show>
             <Show when={!target()?.attachment}>
               <Button type="button" variant="ghost" size="icon" tone="neutral"
                 title={pathClipboard.label()} aria-label={pathClipboard.label()}
@@ -1868,7 +1818,8 @@ export function FileEditorPane(props: {
         </Show>
       </Show>
       <Dialog
-        id="fileEditorUnsavedDialog"
+        id={unsavedDialogID}
+        class="file-editor-unsaved-dialog"
         open={leaveDialogOpen()}
         title={t("file_editor.unsaved")}
         backdropClose={false}
@@ -1948,7 +1899,7 @@ export function FileEditorPane(props: {
         </Show>
       </Dialog>
       <Dialog
-        id="fileEditorComparisonDialog"
+        id={comparisonDialogID}
         open={comparison() !== null}
         title={t("file_editor.compare_title", { path: fileTitleLabel() })}
         wide
@@ -1958,11 +1909,9 @@ export function FileEditorPane(props: {
           const generation = adoptedComparisonGeneration
           adoptedComparisonGeneration = undefined
           if (generation !== loadGeneration || error()) return
-          const action = document.querySelector<HTMLButtonElement>(
-            leaveDialogOpen()
-              ? '#fileEditorUnsavedDialog [data-ui="file-editor-leave-cancel"]'
-              : '#centerWorkbenchFile [data-ui="file-editor-compare"]',
-          )
+          const action = leaveDialogOpen()
+            ? document.getElementById(unsavedDialogID)?.querySelector<HTMLButtonElement>('[data-ui="file-editor-leave-cancel"]')
+            : readerFrame?.querySelector<HTMLButtonElement>('[data-ui="file-editor-compare"]')
           if (
             !action?.isConnected || action.disabled || action.getAttribute("aria-disabled") === "true" ||
             !action.getClientRects().length

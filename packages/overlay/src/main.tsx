@@ -111,20 +111,25 @@ import { Button } from "./components/ui/Button"
 import { TabPanel } from "./components/ui/Tabs"
 import { observeTooltipPointer } from "./components/ui/createTooltipInputPriority"
 import {
+  activeFileTabID,
   cancelFileExplorerFolderReveal,
-  closeFileEditor,
+  closeFileTab,
+  fileTabDisplayTitles,
+  fileTargetForTab,
   hasUnsavedFileChanges,
+  isFileTabDirty,
   fileEditorRevealRevision,
-  fileEditorNavigationBlocked,
+  fileEditorNavigationBlockedTabID,
   fileExplorerFolderRequest,
   completeFileExplorerFolderRequest,
-  fileWorkbenchOpen,
   fileEditorReserved,
   observeFileWorkbenchCheckout,
   openFileEditor,
   openFileReference,
+  openFileTabs,
   openSourceFileEditor,
   requestOpenFileDiskCheck,
+  selectFileTab,
   selectedFileTarget,
 } from "./services/file-workbench"
 import { initApp } from "./services/init"
@@ -198,7 +203,7 @@ import {
   FILE_REFERENCE_PATH_ATTRIBUTE,
   PROJECT_FILE_REFERENCE_PATH_ATTRIBUTE,
 } from "./utils/file-reference"
-import { resolveDocumentFilePath } from "./utils/server-path"
+import { isWindowsPath, projectFileLocation, resolveDocumentFilePath } from "./utils/server-path"
 import { applyTheme, applyZoom, handleZoomHotkey, installSystemThemeListener, toggleDevtools } from "./services/theme"
 import { bumpWorkspaceEpoch, loadSettings, settingsStore, setSettingsStore, saveSettings } from "./store/settings"
 import type { StartupLifecycle } from "./services/startup-copy"
@@ -674,9 +679,9 @@ function resetCenterWorkbenchToPrimaryPanel(
   setPrimaryCenterPanel(panel)
   clearRightDockArtifacts()
   const currentDir = activeDirectory().trim()
-  const nextDir = targetDirectory?.trim() ?? ""
+  const nextDir = targetDirectory !== undefined ? targetDirectory.trim() : currentDir
   const scope =
-    nextDir && currentDir && projectDirectoryKey(nextDir) !== projectDirectoryKey(currentDir)
+    !nextDir || (currentDir && projectDirectoryKey(nextDir) !== projectDirectoryKey(currentDir))
       ? "project-changed"
       : "same-project"
   const removed = reconcileRightDockForContextChange({ scope, retainProjectFiles })
@@ -814,11 +819,12 @@ function handleRightDockTextShortcut(
     !(event.ctrlKey || event.metaKey) || !rightDockOpen()
   ) return
   const target = event.target
-  const activeTab = rightDockActiveTab()?.id
+  const activeTabObj = rightDockActiveTab()
+  const activeTab = activeTabObj?.id
   if (!activeTab || !(target instanceof Element) || !event.currentTarget.contains(target)) return
   const fromTab = target.matches('[role="tab"][aria-selected="true"]') && target.getAttribute("data-tab") === activeTab
   const isFind = !event.altKey && event.key.toLowerCase() === "f"
-  if (activeTab === "file" && fromTab && fileShortcuts) {
+  if (activeTabObj?.panel === "file" && fromTab && fileShortcuts) {
     if (isFind) fileShortcuts.find()
     else if (!event.altKey || !fileShortcuts.goToLine(event)) return
   } else if (activeTab === "explorer" && isFind) {
@@ -2091,12 +2097,12 @@ function openBlankBrowserTab(tabID = `browser:${randomUUID()}`): void {
 
 function captureTabReopenRecord(tab: RightDockTab): Parameters<typeof recordClosedRightDockTab>[0] | undefined {
   if (tab.panel === "file") {
-    const target = selectedFileTarget()
+    const target = fileTargetForTab(tab.id)
     if (!target || target.attachment) return undefined
     return {
       id: tab.id,
       panel: "file",
-      title: filePathLabel(target.displayName || target.path),
+      title: fileTabDisplayTitles().get(tab.id) || filePathLabel(target.displayName || target.path),
       payload: { kind: "file", target: { ...target } },
     }
   }
@@ -2142,7 +2148,7 @@ async function closeRightDockTab(tabID: string): Promise<boolean> {
   if (tab.panel === "file") {
     let closed = false
     await runUserNavigation("workspace.close-file", async () => {
-      closed = await closeFileEditor()
+      closed = await closeFileTab(tabID)
     })
     if (closed && reopenRecord) recordClosedRightDockTab(reopenRecord)
     return closed
@@ -2238,12 +2244,14 @@ function rightDockViewElement(tabID: string): HTMLElement | null {
   if (fixedID) return document.getElementById(fixedID)
   if (tabID.startsWith("browser:")) return document.getElementById(`centerWorkbenchBrowser-${tabID}`)
   if (tabID.startsWith("terminal:")) return document.getElementById(`centerWorkbenchTerminal-${tabID}`)
+  if (tabID.startsWith("file:")) return document.getElementById(`centerWorkbenchFile-${tabID}`)
   if (tabID.startsWith("artifact:")) return document.getElementById(`centerWorkbenchArtifact-${tabID}`)
   return null
 }
 
 function activateRightDockTab(tabID: string): void {
   if (!selectRightDockTab(tabID)) return
+  if (tabID.startsWith("file:")) selectFileTab(tabID)
   scheduleRightDockReveal(tabID)
 }
 
@@ -2706,7 +2714,11 @@ const paneCallbacks = {
 }
 
 function OverlayRoot() {
-  const [fileTextShortcuts, setFileTextShortcuts] = createSignal<FileEditorTextShortcuts>()
+  const [fileTextShortcutsByTabID, setFileTextShortcutsByTabID] = createSignal<Record<string, FileEditorTextShortcuts>>({})
+  const activeFileTextShortcuts = () => {
+    const active = rightDockActiveTab()
+    return active?.panel === "file" ? fileTextShortcutsByTabID()[active.id] : undefined
+  }
   const taskBrowserPreview = createTaskBrowserPreviewRead(() => {
     const taskID = activeBrowserPreviewTaskID()
     const directory = activeDirectory().trim()
@@ -3197,18 +3209,47 @@ function OverlayRoot() {
     }
   })
 
-  createEffect(
-    on([fileWorkbenchOpen, fileEditorRevealRevision], ([open]) => {
-      if (open) {
-        openRightDockPanel("file")
-      } else {
-        removeRightDockTabs((tab) => tab.panel === "file")
+  createEffect(() => {
+    const fileTabs = openFileTabs()
+    const fileTabIDs = new Set(fileTabs.map((tab) => tab.id))
+    removeRightDockTabs((tab) => tab.panel === "file" && !fileTabIDs.has(tab.id))
+    const existingIDs = new Set(untrack(rightDockTabs).map((tab) => tab.id))
+    const activeID = activeFileTabID()
+    for (const fileTab of fileTabs) {
+      if (!existingIDs.has(fileTab.id)) {
+        showRightDockForExplicitAction()
+        openRightDockTab({ id: fileTab.id, panel: "file" })
+        if (fileTab.id === activeID) scheduleRightDockReveal(fileTab.id)
       }
-    }),
+    }
+  })
+
+  createEffect(
+    on(
+      fileEditorRevealRevision,
+      () => {
+        const activeID = activeFileTabID()
+        if (!activeID) return
+        showRightDockForExplicitAction()
+        openRightDockTab({ id: activeID, panel: "file" })
+        scheduleRightDockReveal(activeID)
+      },
+      { defer: true },
+    ),
   )
 
-  createEffect(on(fileEditorNavigationBlocked, (blocked) => {
-    if (blocked) openRightDockPanel("file")
+  createEffect(() => {
+    const active = rightDockActiveTab()
+    if (active?.panel === "file" && activeFileTabID() !== active.id) {
+      selectFileTab(active.id)
+    }
+  })
+
+  createEffect(on(fileEditorNavigationBlockedTabID, (blockedID) => {
+    if (!blockedID) return
+    showRightDockForExplicitAction()
+    openRightDockTab({ id: blockedID, panel: "file" })
+    scheduleRightDockReveal(blockedID)
   }))
 
   createEffect(on(fileExplorerFolderRequest, (request) => {
@@ -3764,8 +3805,8 @@ function OverlayRoot() {
           onReopenClosedTab={reopenLastClosedRightDockTab}
           onToggleExpanded={toggleRightDockExpanded}
           onCloseDock={() => setRightDockVisible(false)}
-          canNavigateTextFile={() => !!fileTextShortcuts()}
-          onKeyDown={(event) => handleRightDockTextShortcut(event, fileTextShortcuts())}
+          canNavigateTextFile={() => !!activeFileTextShortcuts()}
+          onKeyDown={(event) => handleRightDockTextShortcut(event, activeFileTextShortcuts())}
           onAddMenuOpenChange={setRightDockAddMenuOpen}
           overflowMenuOpen={rightDockOverflowMenuOpen}
           onOverflowMenuOpenChange={setRightDockOverflowMenuOpen}
@@ -3773,7 +3814,9 @@ function OverlayRoot() {
             if (tab.panel === "browser") return browserPreviewPageTitles()[tab.id]
             if (tab.panel === "terminal") return terminalTabState(tab.id)?.title
             if (tab.panel === "file") {
-              const target = selectedFileTarget()
+              const disambiguated = fileTabDisplayTitles().get(tab.id)
+              if (disambiguated) return disambiguated
+              const target = fileTargetForTab(tab.id)
               if (!target) return undefined
               const name = target.displayName || target.attachment?.filename || target.path
               return filePathLabel(name)
@@ -3783,7 +3826,7 @@ function OverlayRoot() {
           }}
           tooltipForTab={(tab) => {
             if (tab.panel === "file") {
-              const target = selectedFileTarget()
+              const target = fileTargetForTab(tab.id)
               if (!target) return undefined
               return filePathLabel(target.sourceAbsolutePath || target.path)
             }
@@ -3800,7 +3843,7 @@ function OverlayRoot() {
           }}
           iconForTab={(tab) => {
             if (tab.panel === "file") {
-              const target = selectedFileTarget()
+              const target = fileTargetForTab(tab.id)
               if (!target) return undefined
               const name = target.displayName || target.attachment?.filename || target.path
               return fileIconName(name, target.attachment?.mime)
@@ -3811,7 +3854,7 @@ function OverlayRoot() {
           }}
           badgeForTab={(tab): RightDockTabBadge | undefined => {
             if (tab.panel === "file") {
-              return hasUnsavedFileChanges() ? { dot: "warn", title: t("file_editor.unsaved") } : undefined
+              return isFileTabDirty(tab.id) ? { dot: "warn", title: t("file_editor.unsaved") } : undefined
             }
             if (tab.panel === "terminal") {
               const state = terminalTabState(tab.id)
@@ -3856,6 +3899,18 @@ function OverlayRoot() {
               return { text: `${passed}/${reqs.length}` }
             }
             return undefined
+          }}
+          canCopyTabPath={(tab) => {
+            if (tab.panel !== "file") return false
+            const target = fileTargetForTab(tab.id)
+            return Boolean(target && !target.attachment)
+          }}
+          onCopyTabPath={(tab) => {
+            const target = fileTargetForTab(tab.id)
+            if (!target || target.attachment) return
+            const rawPath = target.sourceAbsolutePath || projectFileLocation(target)
+            const nativePath = isWindowsPath(rawPath) ? rawPath.replaceAll("/", "\\") : rawPath
+            void copyText(nativePath).catch(() => undefined)
           }}
         >
           <TabPanel
@@ -4085,25 +4140,38 @@ function OverlayRoot() {
               <ProjectDeliveriesPanel />
             </div>
           </TabPanel>
-          <TabPanel
-            value="file"
-            forceMount={fileWorkbenchOpen()}
-            class="center-workbench-view"
-            id="centerWorkbenchFile"
-            data-workbench-view="file"
-            data-open={String(isRightDockPanelOpen("file"))}
-            data-active={String(rightDockActiveTabID() === "file")}
-          >
-            <div
-              id="solidFileEditorMount"
-              class="center-workbench-activity chat-file-editor-activity file-editor-mount"
-            >
-              <FileEditorPane
-                active={() => rightDockOpen() && rightDockActiveTab()?.panel === "file"}
-                onTextShortcutsChange={setFileTextShortcuts}
-              />
-            </div>
-          </TabPanel>
+          <For each={rightDockTabs().filter((tab) => tab.panel === "file")}>
+            {(tab) => (
+              <TabPanel
+                value={tab.id}
+                forceMount
+                class="center-workbench-view"
+                id={`centerWorkbenchFile-${tab.id}`}
+                data-workbench-view="file"
+                data-open="true"
+                data-active={String(rightDockActiveTabID() === tab.id)}
+              >
+                <div class="center-workbench-activity chat-file-editor-activity file-editor-mount">
+                  <FileEditorPane
+                    tabID={tab.id}
+                    active={() => rightDockOpen() && rightDockActiveTabID() === tab.id}
+                    onTextShortcutsChange={(shortcuts) => {
+                      setFileTextShortcutsByTabID((current) => {
+                        if (shortcuts) {
+                          if (current[tab.id] === shortcuts) return current
+                          return { ...current, [tab.id]: shortcuts }
+                        }
+                        if (!Object.hasOwn(current, tab.id)) return current
+                        const next = { ...current }
+                        delete next[tab.id]
+                        return next
+                      })
+                    }}
+                  />
+                </div>
+              </TabPanel>
+            )}
+          </For>
           <For each={rightDockTabs().filter((tab) => tab.panel === "artifact")}>
             {(tab) => {
               const entry = () => rightDockArtifactByTabID(tab.id)
@@ -4327,9 +4395,19 @@ window.addEventListener(
       requestSideChat()
       return
     }
-    if (!hasModal && mod && e.shiftKey && !e.altKey && lowerKey === "b") {
+    if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "b") {
       e.preventDefault()
       toggleRightDockVisible()
+      return
+    }
+    if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "m") {
+      e.preventDefault()
+      toggleRightDockExpanded()
+      return
+    }
+    if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "t" && rightDockClosedHistory().length > 0) {
+      e.preventDefault()
+      reopenLastClosedRightDockTab()
       return
     }
     if (!hasModal && e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.key === "`" && activeDirectory().trim()) {
@@ -4347,7 +4425,7 @@ window.addEventListener(
       openProjectFiles()
       return
     }
-    if (!hasModal && mod && e.shiftKey && !e.altKey && lowerKey === "w" && rightDockOpen()) {
+    if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "w" && rightDockOpen()) {
       const activeID = rightDockActiveTabID()
       if (activeID) {
         e.preventDefault()
