@@ -180,7 +180,11 @@ function idleGoalFrontier(scope: GoalScope, goal: ContinuousGoalView | undefined
   const user = latestGoalInput(owner.sessionID)
   if (!user) return "start"
   const assistant = Database.use(db => db.select({
-    id: MessageTable.id, data: MessageTable.data, settledSeq: settlementSequence(owner.sessionID), retryable,
+    id: MessageTable.id,
+    // Keep the assistant validation fields without decoding the answer on every scheduler tick.
+    data: sql`json_remove(${MessageTable.data}, '$.structured')`.mapWith(MessageTable.data),
+    settledSeq: settlementSequence(owner.sessionID),
+    retryable,
   }).from(MessageTable)
     .where(and(
       eq(MessageTable.session_id, owner.sessionID),

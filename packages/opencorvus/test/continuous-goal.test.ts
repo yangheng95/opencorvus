@@ -1506,6 +1506,42 @@ describe("durable continuous goal contracts", () => {
     })
   })
 
+  test("goal scans decode a stable reply size across structured answer sizes after reopen", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant" })
+      const owner = resolveGoalOwner({ kind: "chat", id: sessionID })
+      const goal = createContinuousGoal(owner, { requestID: "scan", objective: "Review the last result" }, "user")
+      const model = { providerID: "contract-provider", modelID: "contract-model" }
+      const sizes: number[] = []
+      let now = Date.now()
+      for (const length of [1, 256 * 1024]) {
+        const parentID = Identifier.ascending("message")
+        const messageID = Identifier.ascending("message")
+        await Session.updateMessage({
+          id: parentID, sessionID, role: "user", author: "user", agent: "chat", model, time: { created: now++ },
+        })
+        const structured = { result: "x".repeat(length) }
+        await Session.updateMessage({
+          id: messageID, sessionID, role: "assistant", author: "chat", agent: "chat", parentID,
+          ...model, structured, path: { cwd: project.path, root: project.path }, cost: 0,
+          tokens: { total: 5, input: 3, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created: now++, completed: now++ }, finish: "stop",
+        })
+        await Database.awaitEffectIdle(10_000)
+        Database.close()
+        {
+          using reads = spyOn(MessageTable.data, "mapFromDriverValue")
+          expect(goalContinuationFrontier(owner, goal)).toBe(messageID)
+          expect(reads.mock.calls).toHaveLength(1)
+          sizes.push(Buffer.byteLength(String(reads.mock.calls[0]![0])))
+        }
+        expect(MessageStore.info({ sessionID, messageID })).toMatchObject({ id: messageID, structured })
+      }
+      expect(sizes[1]).toBe(sizes[0]!)
+    } })
+  })
+
   test("a settled assistant batch advances the exact latest input frontier", async () => {
     await using project = await memoryProject()
     await Instance.provide({

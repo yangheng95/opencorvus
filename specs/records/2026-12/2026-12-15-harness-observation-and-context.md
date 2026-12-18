@@ -3026,3 +3026,15 @@
 - bvUzoA 在真实 getModel 返回后由测试触发 AbortController，重开。聊天和使命保留活动状态、原取消原因与首次预算并完成流式续行，任务却变为 budget_limited、reason 为 turn_budget，turnsAccepted 已是 1。入口缺少取消信号，需要在首次检查已有接纳和写事务重查的同一函数验证；提交完成后仍按原机制交付。调度器内层对同一撤回不再记执行失败。新测试和已有模型撤下用例的正常续行核验相同，收拢该段。
 
 - continuous-goal-model-block 筛 retains its turn when the scheduler withdraws、blocks a withdrawn session model 为 6 项 40 断言。撤回后重开时三类目标均保留 active、原取消错误和 0 次接纳。正常调度后任务真实消息与入口一致，聊天和使命各有一次完整流式回复。筛 a user pause wins、a Mission close and reopen、concurrent missing-model admissions 为 3 项 8 断言。continuous-goal 筛 execution candidates preserve accepted recovery、different Projects retain exact independent owners、replacing a queued goal keeps 为 5 项 66 断言。总计 14 项 114 断言。三文件类型、文档、架构、租约及差异通过，路由仍有并行工具声明变更待复核。下查周期性调度读取大回复的实际数据量。
+
+## P238　周期性目标扫描跳过助手的结构化答案
+
+### Recall
+
+- 接续总 Recall 与 P237。读 continuous-goal、02-data、03-control、目标指导记录第 162 至 163 轮以及 6379c85c7 的历史正文投影。检索 goalContinuationFrontier、idleGoalFrontier、inspectGoalFrontier、completedAssistantForInput、completedControllerFrontier、settlementSequence、structured、Message.Assistant、json_remove、MessageTable.data 及目标重试、批量用户消息、重开和候选测试。无委托。
+- 聊天与使命每秒扫描、接纳时会重新查询最后的助手回复。上轮已精简连续失败历史，但当前回复仍完整解码。structured 是无约束可选结果字段，身份、已接纳输入、失败事件、结束原因和时间的校验都不消费它。任务走根输入状态，独立于此查询。重试依赖严格布尔值及原错误事实，不宜删掉整个助手校验。
+- 比较同一会话中一字节及 256 KiB（kibibyte，二进制千字节）的结构化结果。重开后观测真实列解码大小、返回的回复和完整原件。若成立，仅在扫描读取中排除该字段，保留消息解析、同毫秒先后、重试、后台监督、承诺的工具结果与跨项目选择。无消息写入变更、历史格式、模型请求、权限或界面改动。
+
+- rx7Few 首次在提交后事件仍活动时关闭数据库，按 db.ts 既有生命周期等 awaitEffectIdle 后再重开。ND81w0 两次均准确找到原回复，结构化答案也能完整重读，但交给助手列解码器的内容分别为 694 和 262837 字节。仅从本次读取的副本移除 structured，沿用同一个数据列解码器和消息完整性约束。
+
+- continuous-goal 筛 goal scans decode a stable reply size、a settled assistant batch、goalContinuationFrontier、reopening preserves cancellation、different Projects retain exact independent、execution candidates preserve accepted recovery、replacing a queued goal keeps 为 11 项 101 断言。两次各解码一行且字节数相同，两份完整结构化答案、回复标识、重试上限与监督时刻准确。只证明进入进程的数据量，未推断磁盘扫描减少。continuous-goal-model-block 筛 retains its turn when the scheduler withdraws 3 项 18 断言，共 14 项 119 断言。两文件类型、文档、架构、路由、租约和差异通过。并行工具预处理已调整默认值的声明顺序，原 api:routes-check 恢复通过。下一轮追踪接受后等待回复的重复读取。
