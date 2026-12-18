@@ -291,6 +291,7 @@ export const RunCommand = cmd({
         alias: ["f"],
         type: "string",
         array: true,
+        requiresArg: true,
         describe: "file(s) to attach to message",
       })
       .option("title", {
@@ -313,6 +314,17 @@ export const RunCommand = cmd({
         type: "boolean",
         describe: "show thinking blocks",
         default: false,
+      })
+      .check((args) => {
+        for (const name of ["attach", "dir", "model", "agent", "variant", "command"] as const) {
+          const value = args[name]
+          if (value !== undefined && (typeof value !== "string" || !value.trim())) {
+            throw new Error(`--${name} requires one non-empty value`)
+          }
+        }
+        if (args.file?.some(path => !path.trim())) throw new Error("--file requires a path")
+        if (Array.isArray(args.title)) throw new Error("--title accepts one value")
+        return true
       })
   },
   handler: async (args) => {
@@ -343,24 +355,17 @@ export const RunCommand = cmd({
       })()
 
       const files: { type: "file"; url: string; filename: string; mime: string }[] = []
-      if (args.file) {
-        const list = Array.isArray(args.file) ? args.file : [args.file]
-
-        for (const filePath of list) {
-          const resolvedPath = path.resolve(process.cwd(), filePath)
-          if (!(await Filesystem.exists(resolvedPath))) {
-            throw new Error(`File not found: ${filePath}`)
-          }
-
-          const mime = await runFileMime(resolvedPath)
-
-          files.push({
-            type: "file",
-            url: pathToFileURL(resolvedPath).href,
-            filename: path.basename(resolvedPath),
-            mime,
-          })
+      for (const filePath of args.file ?? []) {
+        const resolvedPath = path.resolve(process.cwd(), filePath)
+        if (!(await Filesystem.exists(resolvedPath))) {
+          throw new Error(`File not found: ${filePath}`)
         }
+        files.push({
+          type: "file",
+          url: pathToFileURL(resolvedPath).href,
+          filename: path.basename(resolvedPath),
+          mime: await runFileMime(resolvedPath),
+        })
       }
 
       const piped = process.stdin.isTTY ? "" : await Bun.stdin.text()

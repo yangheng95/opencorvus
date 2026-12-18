@@ -608,6 +608,14 @@ test("run streams only text as reply deltas and delivers requested reasoning wit
   }, undefined, { promptDeltas: [{ reasoning_content: "Read notes." }, { content: "Report" }, { content: " ready." }] })
 }, 60_000)
 
+test("run diagnoses an empty attachment path before resolving the project", async () => {
+  await scope(async ({ session, directory }) => {
+    const { exit, stdout, stderr } = await runAttached(directory, ["Review.", "--session", session.id, "--file="])
+    expect(exit, stderr || stdout).toBe(1)
+    expect(JSON.parse(stdout)).toMatchObject({ type: "error", error: { data: { message: "--file requires a path" } } })
+  })
+}, 60_000)
+
 test("run rejects ambiguous or unavailable session targets before submitting input", async () => {
   await using empty = await memoryProject("empty-continuation")
   await scope(async ({ session, directory }) => {

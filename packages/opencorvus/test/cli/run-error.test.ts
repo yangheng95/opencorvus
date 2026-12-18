@@ -1,7 +1,33 @@
 import { expect, test } from "bun:test"
+import yargs from "yargs"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { isJsonRun, runErrorObject } from "../../src/cli/run-error"
-import { resolveRunAgent } from "../../src/cli/cmd/run"
+import { resolveRunAgent, RunCommand } from "../../src/cli/cmd/run"
+
+function parseRun(...args: string[]) {
+  return yargs().exitProcess(false).strict()
+    .command({ ...RunCommand, handler() {} })
+    .fail((message, error) => { throw error ?? new Error(message) })
+    .parseSync(["run", "Review.", ...args])
+}
+
+test("run validates explicit execution options before selecting a project or a command", () => {
+  for (const name of ["attach", "dir", "model", "agent", "variant", "command"]) {
+    const flag = `--${name}`
+    for (const args of [[flag], [flag + "="], [flag, "  "], [flag, "first", flag, "second"]]) {
+      expect(() => parseRun(...args)).toThrow(`${flag} requires one non-empty value`)
+    }
+  }
+  expect(() => parseRun("--file", "public.txt", "--file")).toThrow("Not enough arguments following: file")
+  expect(() => parseRun("-f", "public.txt", "")).toThrow("--file requires a path")
+  expect(() => parseRun("--title", "West", "--title", "East")).toThrow("--title accepts one value")
+})
+
+test("run retains literal paths, multiple files and automatic title selection", () => {
+  expect(parseRun("--dir", "Case files", "-f", "a b", "c", "--file", " d ", "--title")).toMatchObject({
+    dir: "Case files", file: ["a b", "c", " d "], title: "",
+  })
+})
 
 test("run JSON mode recognizes both supported option spellings before startup", () => {
   expect(isJsonRun(["run", "--format", "json", "hello"])).toBe(true)

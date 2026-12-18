@@ -1722,3 +1722,12 @@
 
 - lJc09b 同一挂接会话分别带 --share 和 --port 9191，均以 step_finish 退出 0，在库用户与助手消息由一对增加到两对。仅删除 run 上 8 行声明，同命令分别以退出码 1 返回 Unknown argument: share 和 Unknown argument: port，项目内原会话消息列表仍为空。临时参数检查已移除。
 - packages/opencorvus 监督器下 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts test/cli/run-error.test.ts -t "run streams only text|JSON|run agent" 及 test/cli/network-options.test.ts，共 7 项 9 断言通过。真实模型链路限本机受控流，监听参数测试验证网络配置解析。单文件类型、文档、架构、路由、租约和差异通过。下一轮沿参数解析核对空值意外选中目录或默认渠道。
+
+## 第一百六十七轮 Recall 与计划，2026-12-18 显式空路径与运行目标
+
+- 续用户原要求与 a66d5f5bf，未委托。查 02-data、server-runtime-readiness、operations、149、151、164、166 轮及消息与命令入口、run-file、resolveRunAgent、run-client、主进程错误契约。全仓搜 --file=、--attach=、args.attach、requiresArg、args.file、RunCommand.builder、parseSync、session events 与监听参数用例。仓库当前 yargs 解析 --file 得空数组、--file= 得单个空串、重复标量得数组、空标量得空串。单独 requiresArg 能发现重复选项末尾漏值，却保留等号空串。
+- 空路径进入 path.resolve 后成为工作目录并取得目录类型，裸文件参数易直接漏掉。相似真值判断还会将空附加地址、目录、命令、模型、角色或变体改成未指定，重复参数破坏标量假设。已有 --title 裸值表示按输入生成标题，真实空命令位置参数、文件路径中的合法空格和多附件必须保留。明确编号已有规范校验。
+- 通过现有本地挂接进程、持久化会话和真实参数解析检查空路径及漏值。若复现，按已声明标量与列表一次校验，保留原字符串，去除多文件已声明为数组后的标量转换，避免无意进入默认执行渠道。验证正常文件、分支、标题、命令与标准输入。仅影响命令行输入，后端事件、任务使命会话轮次、并发隔离与恢复、权限、持久化格式、界面及发布未变，无外部模型或凭据。
+
+- U7Ljdc 实际挂接返回 0，事件依次为 file、step_start、text_delta、text、step_finish。用户消息多出 application/x-directory 类型的 memory-ZhoDLd 工作目录和上下文。QqtSiM 直接用真实参数定义时 --attach 被解析为空串。修后空路径以退出码 1 返回 --file requires a path，多值与空值按选项标明原因，--title 可留空但只能出现一次。已移除临时记录。
+- packages/opencorvus 监督器下执行 bun test --timeout 90000 test/cli/run-error.test.ts，5 项 36 断言，含隔离 handler 的真实参数解析；另跑 test/server/session-prompt-attachments.test.ts -t "run (diagnoses an empty|file only|fork title|command arguments|mixed|--command)"，真实命令和服务 6 项 65 断言。共 11 项 101 断言。三个文件类型、文档、架构、路由、租约与差异通过。第 164 轮已确认推至 0df7bc135。下一轮回到主循环中压缩历史的投影成本。
