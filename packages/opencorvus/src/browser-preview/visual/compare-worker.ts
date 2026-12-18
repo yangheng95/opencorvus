@@ -74,7 +74,7 @@ function compare(input: ComparisonInput): ComparisonResult {
   const defaults = getOptions()
   const stride = Math.max(1, Math.round(Math.min(width, height) / defaults.maxSize!))
   const reference = luminanceImage({ width, height, data: original }, stride)
-  const candidate = luminanceImage({ width, height, data: rendered }, stride)
+  const candidate = rendered === original ? reference : luminanceImage({ width, height, data: rendered }, stride)
   const windowSize = Math.min(defaults.windowSize, reference.width, reference.height)
   const ssimScore = ssim(reference, candidate, { windowSize, downsample: false }).mssim
   const regions = regionTarget && summarizeDiffRegions(input, regionTarget, diff)

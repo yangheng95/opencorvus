@@ -120,10 +120,8 @@ async function computeVisual(input: ComparisonInput | InspectionInput, signal?: 
     signal?.addEventListener("abort", stop, { once: true })
     try {
       const buffers = "pixels" in input ? [input.pixels.buffer] : [input.original.buffer, input.rendered.buffer]
-      if ("regionTarget" in input && input.regionTarget && input.regionTarget.pixels !== input.rendered) {
-        buffers.push(input.regionTarget.pixels.buffer)
-      }
-      worker.postMessage(input, buffers)
+      if ("regionTarget" in input && input.regionTarget) buffers.push(input.regionTarget.pixels.buffer)
+      worker.postMessage(input, [...new Set(buffers)])
     } catch (error) {
       fail(error)
     }
@@ -207,14 +205,15 @@ async function evaluateVisual(input: EvaluateInput, signal?: AbortSignal): Promi
 
   const totalPixels = compWidth * compHeight
   // Decoder buffers can be non-transferable or views into caller-owned storage.
-  const aligned = new Uint8Array(rendered.data)
+  const reference = new Uint8Array(original.data)
+  const aligned = rendered.data === original.data ? reference : new Uint8Array(rendered.data)
   const { mismatchedPixels, ssimScore, diff, regions } = await computeVisual({
     width: compWidth, height: compHeight, threshold,
     regionTarget: input.includeRegions ? {
       width: input.renderedImage.width, height: input.renderedImage.height,
       pixels: dimensionsMatch ? aligned : new Uint8Array(input.renderedImage.data),
     } : undefined,
-    original: new Uint8Array(original.data), rendered: aligned,
+    original: reference, rendered: aligned,
   }, signal)
   if (input.includeRegions && !regions) throw new EvaluateError({ reason: "Visual worker returned an incomplete region report." })
   const diffImage = { width: compWidth, height: compHeight, data: Buffer.from(diff.buffer) }

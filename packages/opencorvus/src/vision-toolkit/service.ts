@@ -129,9 +129,24 @@ async function namedRaster<T>(inputs: [RasterInput, RasterInput?], prepare: () =
   }
 }
 
-function verifiedContent(input: RasterInput) {
+// Readers must each authorize, read and verify the actual bytes. While waiting
+// for a measurement they can publish from the same immutable content, keeping
+// independent locations, filenames and cancellation signals.
+const activeRasters = new Map<string, { bytes: Buffer; readers: number }>()
+
+function retainVerifiedContent(input: RasterInput) {
   const { projectID, original, declaredMime } = input.location
-  return original?.sha ?? AttachmentStore.describe(projectID, input.bytes, declaredMime).reference.sha
+  const sha = original?.sha ?? AttachmentStore.describe(projectID, input.bytes, declaredMime).reference.sha
+  const key = JSON.stringify([projectID, sha])
+  const entry = activeRasters.get(key) ?? { bytes: input.bytes, readers: 0 }
+  if (entry.readers++ === 0) activeRasters.set(key, entry)
+  input.bytes = entry.bytes
+  return {
+    key, sha,
+    [Symbol.dispose]() {
+      if (--entry.readers === 0) activeRasters.delete(key)
+    },
+  }
 }
 
 function measureImage(source: Buffer, signal: AbortSignal) {
@@ -147,8 +162,8 @@ const inspections = new AsyncLruCache<string, Inspection>(MAX_PREPARED_IMAGES.to
 
 async function prepareInspection(input: RasterInput) {
   input.signal.throwIfAborted()
-  const key = JSON.stringify([input.location.projectID, verifiedContent(input)])
-  const report = await inspections.load(key, owner => measureImage(input.bytes, owner), input.signal)
+  using content = retainVerifiedContent(input)
+  const report = await inspections.load(content.key, owner => measureImage(input.bytes, owner), input.signal)
   input.signal.throwIfAborted()
   return structuredClone(report)
 }
@@ -248,7 +263,7 @@ async function compareRasters(
     return { data, width, height }
   }
   const originalImage = await image(baseline, 0)
-  const renderedImage = await image(revision, 1)
+  const renderedImage = revision === baseline ? originalImage : await image(revision, 1)
   const { diffImage, ...report } = await slot.compare({ originalImage, renderedImage, threshold, includeRegions: true }, owner)
   const diffBuffer = await encodeVisualDiff(diffImage, owner)
   return { report, diffBuffer, width: renderedImage.width, height: renderedImage.height }
@@ -261,8 +276,10 @@ async function compareSources(baseline: RasterLocation, revision: RasterLocation
   let reading = true
   try {
     const first = await readRaster(baseline, signal)
+    using reference = retainVerifiedContent(first)
     const second = await readRaster(revision, signal)
-    const key = JSON.stringify([baseline.projectID, verifiedContent(first), verifiedContent(second), threshold])
+    using candidate = retainVerifiedContent(second)
+    const key = JSON.stringify([baseline.projectID, reference.sha, candidate.sha, threshold])
     const result = await namedRaster([first, second], async () => {
       const shared = comparisons.get(key, signal)
       if (shared !== undefined) {

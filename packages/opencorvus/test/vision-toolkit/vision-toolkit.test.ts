@@ -256,6 +256,35 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     await expect(encodeVisualDiff(report.diffImage, AbortSignal.abort(reason))).rejects.toBe(reason)
   })
 
+  test("identical verified inputs share one decode and transfer while retaining both output labels", async () => {
+    await using project = await memoryProject("comparison-inputs")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const image = await createSyntheticPng({
+        width: 73, height: 49, background: [255, 255, 255, 255],
+        rects: [{ x: 7, y: 18, width: 11, height: 9, rgba: [83, 11, 128, 245] }],
+      })
+      const paths = ["layout.png", "revised.png"]
+      await Promise.all(paths.map(file => fs.writeFile(path.join(project.path, file), image)))
+      const ctx = await createSessionToolContext(), tool = await VisionInspectTool.init()
+      using decoded = spyOn(getSharp().prototype, "metadata")
+      using published = spyOn(AttachmentStore, "write")
+      using posts = spyOn(Worker.prototype, "postMessage")
+      const result = await tool.execute({ action: "diff", filePath: paths[0]!, comparePath: paths[1]! }, ctx)
+      expect(result.metadata).toMatchObject({
+        snapshots: paths.map(filename => ({ filePath: filename, source: { filename } })),
+        mismatchedPixels: 0, ssimScore: 1, exactChanges: { changedPixels: 0 },
+      })
+      expect(result.attachments![0]!.filename).toBe("layout-vs-revised.diff.png")
+      const inputs = published.mock.calls.filter(([, data]) => data.equals(image))
+      expect(inputs.map(call => call[3])).toEqual(paths)
+      expect(inputs[0]![1]).toBe(inputs[1]![1])
+      expect(decoded).toHaveBeenCalledTimes(1)
+      const transfers = posts.mock.calls.filter(([message]) => message?.regionTarget)
+      expect(transfers).toHaveLength(1)
+      expect(transfers[0]![1]).toHaveLength(1)
+    } })
+  }, 30_000)
+
   test("comparison reuse follows verified bytes, direction and tolerance while callers own their receipts", async () => {
     await using project = await memoryProject("comparison-reuse")
     await Instance.provide({ directory: project.path, fn: async () => {
@@ -828,6 +857,7 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         return result
       })
       using posts = spyOn(Worker.prototype, "postMessage")
+      using published = spyOn(AttachmentStore, "write")
       const inspect = (i: number, maxColors: number) => tool.execute({
         action: "inspect", filePath: names[i]!, maxColors,
       }, i === 0 ? { ...contexts[i]!, abort: controller.signal } : contexts[i]!)
@@ -846,6 +876,9 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         expect(right.metadata).toMatchObject({ file: names[2], snapshots: [{ source: { filename: names[2] } }] })
         expect(left.metadata.palette).toHaveLength(3)
         expect(right.metadata.palette).toHaveLength(4)
+        const inputs = published.mock.calls.filter(([, data]) => data.equals(image))
+        expect(inputs).toHaveLength(2)
+        expect(inputs[0]![1]).toBe(inputs[1]![1])
         Object.assign(left.metadata.background as object, { hex: "#123456" })
         expect(right.metadata.background).toMatchObject({ hex: "#FFFFFF" })
         // The worker takes ownership of the pixel buffer at dispatch.
