@@ -468,6 +468,7 @@ export function searchCapabilityCatalog(
 }
 
 export type CapabilityCatalogSearchProjection = {
+  visibleExpertSquadCount: number
   results: CapabilitySearchResultValue[]
   filterDiagnostic: CapabilitySearchFilterDiagnosticValue | null
   resultWindow: {
@@ -497,6 +498,7 @@ export function projectCapabilityCatalogSearch(
     ? new Set(input.exact_refs.map(CapabilityRefCodec.encode))
     : undefined
   const compatible = nextOwnerKinds ? new Set<string>() : undefined
+  let visibleExpertSquadCount = 0
   let candidateCount = 0
   const ranked: Array<{
     descriptor: CapabilityDescriptorValue
@@ -507,11 +509,15 @@ export function projectCapabilityCatalogSearch(
   for (const view of snapshot.views) {
     if (!view.discoverable_by.includes(caller)) continue
     const ref = view.descriptor_ref
-    if (kinds && !kinds.has(ref.kind)) continue
-    if (owners && !owners.has(ref.owner_ref)) continue
+    const inScope = (!kinds || kinds.has(ref.kind)) && (!owners || owners.has(ref.owner_ref))
+    if (!inScope && ref.kind !== "expert_squad") continue
     const key = CapabilityRefCodec.encode(ref)
     const descriptor = descriptorByRef.get(key)!
-    if (input.product_pillar && ref.kind === "expert_squad" && !descriptor.product_pillars?.includes(input.product_pillar)) continue
+    if (ref.kind === "expert_squad") {
+      if (input.product_pillar && !descriptor.product_pillars?.includes(input.product_pillar)) continue
+      visibleExpertSquadCount++
+      if (!inScope) continue
+    }
     compatible?.add(view.next_owner.kind)
     if (nextOwnerKinds && !nextOwnerKinds.has(view.next_owner.kind)) continue
     candidateCount++
@@ -550,6 +556,7 @@ export function projectCapabilityCatalogSearch(
   )
   const selected = ranked.slice(0, input.limit)
   return {
+    visibleExpertSquadCount,
     resultWindow: {
       candidate_count: candidateCount,
       matched_count: ranked.length,

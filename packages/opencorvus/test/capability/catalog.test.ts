@@ -217,6 +217,7 @@ describe("capability catalog executable discovery", () => {
           product_pillar: "code",
         })
         expect(conflict).toEqual({
+          visibleExpertSquadCount: 1,
           results: [],
           resultWindow: { candidate_count: 0, matched_count: 0, returned_count: 0, complete: true },
           filterDiagnostic: {
@@ -235,6 +236,7 @@ describe("capability catalog executable discovery", () => {
             next_owner_kinds: ["call_tool"],
           }),
         ).toEqual({
+          visibleExpertSquadCount: 1,
           results: [],
           filterDiagnostic: null,
           resultWindow: { candidate_count: 0, matched_count: 0, returned_count: 0, complete: true },

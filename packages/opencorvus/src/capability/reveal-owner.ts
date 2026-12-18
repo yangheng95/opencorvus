@@ -376,10 +376,6 @@ export function createCapabilityRevealOwner(input: {
       const effectiveParams = missionAuthority ? { ...params, product_pillar: missionAuthority.productPillar } : params
       const search = projectCapabilityCatalogSearch(snapshot, snapshot.context.caller, effectiveParams)
       const results = search.results
-      const visibleExpertSquadCount = snapshot.views.filter(
-        (entry) =>
-          entry.descriptor_ref.kind === "expert_squad" && entry.discoverable_by.includes(snapshot.context.caller),
-      ).length
       const productPillar = missionAuthority?.productPillar ?? params.product_pillar
       const requestedProductPillar = params.product_pillar
       const recovery = capabilityRecoveryGuidance(baseDefinition.providerNames)
@@ -476,20 +472,23 @@ export function createCapabilityRevealOwner(input: {
         active_payload_chars: candidate.payloadChars,
         active_payload_tokens: candidate.payloadTokens,
       })
-      const visible = {
+      const summary = {
         catalog_revision: snapshot.catalog_revision,
         caller: snapshot.context.caller,
         reveal_revision: receipt.revision,
-        active_refs: receipt.active_refs,
         active_payload_chars: receipt.active_payload_chars,
         active_payload_tokens: receipt.active_payload_tokens,
         tool_budget: candidate.budget,
-        visible_expert_squad_count: visibleExpertSquadCount,
+        visible_expert_squad_count: search.visibleExpertSquadCount,
         ...(missionAuthority ? { held_expert_squad_count: missionAuthority.heldExpertSquadCount } : {}),
         ...(productPillar ? { product_pillar: productPillar } : {}),
         ...(requestedProductPillar && requestedProductPillar !== productPillar
           ? { requested_product_pillar: requestedProductPillar }
           : {}),
+      }
+      const visible = {
+        ...summary,
+        active_refs: receipt.active_refs,
         filter_diagnostic: search.filterDiagnostic,
         search_window: search.resultWindow,
         ...(results.length === 0 && params.exact_refs.length === 0 && !search.filterDiagnostic
@@ -499,20 +498,9 @@ export function createCapabilityRevealOwner(input: {
       }
       const output = JSON.stringify(visible, null, 2)
       const metadata = {
-        catalog_revision: snapshot.catalog_revision,
-        caller: snapshot.context.caller,
+        ...summary,
         result_count: results.length,
-        reveal_revision: receipt.revision,
         active_ref_count: receipt.active_refs.length,
-        active_payload_chars: receipt.active_payload_chars,
-        active_payload_tokens: receipt.active_payload_tokens,
-        tool_budget: candidate.budget,
-        visible_expert_squad_count: visibleExpertSquadCount,
-        ...(missionAuthority ? { held_expert_squad_count: missionAuthority.heldExpertSquadCount } : {}),
-        ...(productPillar ? { product_pillar: productPillar } : {}),
-        ...(requestedProductPillar && requestedProductPillar !== productPillar
-          ? { requested_product_pillar: requestedProductPillar }
-          : {}),
         ...(search.filterDiagnostic ? { filter_diagnostic_code: search.filterDiagnostic.code } : {}),
         [TOOL_SELF_COMMITTED_METADATA_KEY]: true,
         [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: receipt,

@@ -1815,3 +1815,12 @@
 
 - 监督器下 packages/opencorvus 的 bun test --timeout 90000 test/capability/catalog.test.ts test/capability/reveal-owner.test.ts test/capability/recovery-guidance.test.ts test/session/p2-harness-telemetry.test.ts -t "empty structural filters|projects exactly the immutable Mission|persists bounded search|persists an exact diagnostic|auto-reveals matched|projects capability_search|guidance|recovery|grant" 共 15 项 162 断言通过。四种冲突都拿到正确的可选操作及回放原文，普通无匹配查询保留原权限说明。覆盖使命目录、真实激活与本地流式会话，五文件类型、文档、架构、路由、租约和差异通过。
 - 复审发现交互会话的可见专家团数量独立遍历视图，未应用本次产品范围。下一轮与使命投影对照。前两轮推送中分别遇到远端并发推进和并行修改的 vision-toolkit/service.ts 类型尚未同步，保留其工作区并随本轮重新核对、合并和验收。
+
+## 第一百七十七轮 Recall 与计划，2026-12-18 可见专家团数量偏离产品范围
+
+- 续用户目标和 3e484bdd6。读 04404da4e、2026-09-01-scheduling-razor-remediation-cut-8、capability-search-runtime、17-code-work-agent-platform、runtime-catalog、prompt-profile-resolver、surface-resolver、reveal-owner、catalog 及三处聚焦测试。全仓查 visible_expert_squad_count、heldExpertSquadCount、resolveMissionSearchAuthority、projectCapabilityCatalogSearch、CapabilityCatalogSearchProjection、product_pillars、推荐目录和发布入口，无委托。
+- 交互会话获准 panel_create_task 时投影所有已安装专家团，仓库预置清单有 3 个仅 code、93 个仅 work、24 个两者均支持。模型指定产品范围后，结果使用描述的产品范围，数量却在另一处独立遍历视图，输出和元数据重复拼装。使命在发布时已按持有范围及持久产品过滤，现有百团测试和同时支持两者的单团用例不能暴露交互会话偏差。任务调度和任务代理使用同一投影器，不额外开放专家团。
+- 以真实项目和会话下正式运行目录对照独立推荐索引，分别查 code、work 和不限范围，核实一条结果窗口与完整数量、落库及重放。若复现，由唯一搜索投影在可发现性和产品范围判定后、类别拥有者及查询和窗口前计数，移除额外遍历并合并输出与元数据的共有字段。回归使命持有数量和矛盾产品请求、互斥过滤、跨调用者、流式激活。保持授权、历史回放、调度、存储格式、界面与交付方式。架构 17 的查询限制与移除能力字段另查。
+
+- s3iNJn 首次运行发现隔离环境只装 5 个跨产品内置包，且传入未定义值不属于可持久化输入。改为省略该键，使用正式安装器导入仓库测试项目的单产品包。kKWWup 搜索正确给出 5 个候选，实际作用域内的可见数误报为 6。修后范围内、全目录、单条窗口、落库与重放和独立推荐目录一致。输出和元数据共享统计，生产净减 5 行。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/capability/reveal-owner.test.ts test/capability/catalog.test.ts test/expert-squad/catalog-index.test.ts test/session/p2-harness-telemetry.test.ts -t "counts visible squads|persists an exact diagnostic|projects exactly the immutable Mission|empty structural filters|runtime search reuses|returns one bounded Mission|projects capability_search" 通过 10 项 140 断言，包含持有百团的使命、相反的产品请求、跨调用者、工具冲突与本地流式会话。四文件类型、文档、架构、路由、租约与差异通过。后续查八个精确名称同时激活时的重复计算。

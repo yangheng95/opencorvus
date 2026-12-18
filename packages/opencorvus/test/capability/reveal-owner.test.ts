@@ -10,6 +10,11 @@ import { Message, Session } from "../../src/session"
 import { SessionEventLog } from "../../src/session/event-log"
 import { Database } from "../../src/storage/db"
 import { MessageStore } from "../../src/session/message-store"
+import { Config } from "../../src/config/config"
+import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
+import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
+import { materializeMirrorPrismPackage } from "../fixture/expert-squad"
+import { RuntimeCapabilityCatalog } from "../../src/tool/capability-runtime-catalog"
 import type { LiveCapabilityCatalog, McpToolParentBindingV2 } from "../../src/capability/catalog-binding"
 import { createCapabilityCatalogSnapshot } from "../../src/capability/catalog"
 import {
@@ -309,6 +314,51 @@ describe("occurrence capability reveal owner", () => {
         readRef,
       ),
     ).toThrow("Live catalog publishes 2 descriptors")
+  })
+
+  test("counts visible squads in the effective product pillar across bounded searches and replay", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        await ExpertSquadPackageManager.importDirectory({
+          projectDirectory: project.path,
+          sourceDirectory: await materializeMirrorPrismPackage(path.join(project.path, "source-prism")),
+          installationScope: "project",
+        })
+        const { session, userMessageID, first } = await boundOccurrence()
+        const { snapshot } = await RuntimeCapabilityCatalog.snapshot({
+          config: await Config.get(), sessionID: session.id, agentID: "work",
+          executionToolIDs: ["capability_search", "panel_create_task"], permission: [],
+        })
+        const owner = revealOwner({ occurrenceID: userMessageID, snapshot, extraGrants: [createTaskRef] })
+        for (const pillar of ["code", "work", undefined] as const) {
+          const catalog = pillar
+            ? await PromptProfileResolver.recommendationCatalogSnapshot({ projectDirectory: project.path, productPillar: pillar })
+            : await PromptProfileResolver.catalogIndexSnapshot(project.path)
+          const count = catalog.entries.length
+          expect(count).toBeGreaterThan(1)
+          const params = CapabilitySearchInput.parse({
+            ...(pillar ? { product_pillar: pillar } : {}), kinds: ["expert_squad"], limit: 1,
+          })
+          const callID = `call_pillar_${pillar ?? "all"}`
+          const context = { sessionID: session.id, messageID: first.id, callID }
+          const part = await runningSearchPart({ ...context, params })
+          const execution = { ...context, toolPartID: part.id }
+          const result = await owner.execute(params, execution)
+          const visible = JSON.parse(result.output)
+          expect(visible.search_window).toEqual({
+            candidate_count: count, matched_count: count, returned_count: 1, complete: false,
+          })
+          expect(visible.visible_expert_squad_count).toBe(count)
+          const persisted = (await MessageStore.parts(first.id)).find(candidate => candidate.id === part.id)
+          expect(persisted).toMatchObject({
+            state: { status: "completed", output: result.output, metadata: { visible_expert_squad_count: count } },
+          })
+          expect(await owner.execute(params, execution)).toEqual(result)
+        }
+      },
+    })
   })
 
   test("persists bounded search coverage and replays the exact completed result", async () => {

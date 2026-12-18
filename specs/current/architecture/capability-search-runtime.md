@@ -257,8 +257,9 @@ leaves needed for the same current decision in one reveal. Unknown refs still
 require discovery. Instructions are locators, not grants: every exact ref passes
 the same live Catalog/Harness and materializer checks.
 
-Mission search additionally reports the held Expert Squad count, the
-pillar-filtered visible Expert Squad count, and the canonical persisted Mission
+Search reports the caller's visible Expert Squad count within the effective
+product pillar, before query, kind, owner, and window constraints. Mission
+search additionally reports the held count and the canonical persisted Mission
 product pillar. A contradictory model-supplied pillar is reported separately
 but cannot narrow the Catalog away from that canonical pillar. These diagnostics
 never enumerate held identifiers, select a Squad, broaden the view, or retry the
