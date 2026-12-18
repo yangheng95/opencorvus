@@ -31,7 +31,7 @@ type CommandInactivityInput = {
   onStderr?: (chunk: Buffer) => void
 }
 export function runHostCommandWithInactivity(input: CommandInactivityInput): Promise<CommandInactivityResult> {
-  return runCommand(input, supervisedHostProcessFacade("inactivity-command", false))
+  return runCommand(input, supervisedHostProcessFacade("inactivity-command", true))
 }
 export function runTaskCommandWithInactivity(
   identity: ProcessSupervisor.TaskProcessIdentity,

@@ -2273,3 +2273,17 @@
 
 - 监督器下 bun test --timeout 180000 test/background-command-receipt.test.ts，筛 unclaimed shell commands、a waiting reader、an expired .* lease wakes、exit notification identifies、retiring a、persistent input keeps、cancelling a queued shell、a running persistent command、a reopened mission、two Projects own parallel、a queued persistent command、reopened process lists、real task background。ZxJRTi 先打印 28 项 235 断言通过，但 220000 毫秒无输出后监督器判失败，物理及输出回收确认。原命令重新执行 28 项 235 断言通过，退出 0；同文件单筛 unclaimed shell commands 另 7 项 70 断言通过。两入口均交付本次尾部及退出码 7，保留第一次通知，主动停止后已等待读者收到 stopped，同名重开通知独立。两文件类型、文档、架构索引、路由、控制租约与范围检查通过。
 - 下一轮追查运行器。原始隔离运行的 dev.log 中持久终端状态清理各 21 次开始和完成，结束后外层 38104 的监督器 53464 仍存在，直接测试子进程 29576 已退出，监督器目录只有 helper、ready 和 request，尚未写出结算标记。超时后正常释放，未人工操作任何用户进程。具体延迟后代身份未知，原命令成功不能排除整树等待问题。
+
+## 第二百一十八轮 Recall 与计划，2026-12-18 前台验收根命令的退出与后代回收
+
+- 续总 Recall 与 574787b2b，按仓库规则追查回归运行器故障。读 04-extensions、server-runtime-readiness、2f63b697f、1c1343c7c、shell/command-inactivity、util/process-facade、进程监督器、Windows 作业对象与非 Windows 进程组、测试运行脚本、压缩崩溃检查脚本、前台门面与失败证据测试。全仓查 runHostCommandWithInactivity、runTaskCommandWithInactivity、run-with-inactivity、terminateChildrenOnRootExit、wait_for_job_active_process_zero 及调用者。无委托。
+- 上轮原果 ZxJRTi 有直接子进程退出、原有监督器仍存活、未见物理完成标记、最终无输出超时和清理完成的事实。测试进程究竟遗留了哪一条后代未知。全仓主机侧该入口的正式调用只有检查命令、后端与独立包运行器以及压缩崩溃检查。各方都取根命令退出码，任务指标另走 Task 入口。2f63b697f 对该入口沿用旧 false，根退出时监督器等整个作业清空。若前台根退出时遗留安静的后代，已知退出码会被后续无输出错误覆盖。只延长等待无法解决。现有前台执行契约已能清理本次调用后代并保留根退出码和输出。
+- 横查生产入口、总线交付和收敛。限定主机的有界前台检查调用，每次使用独立作业或进程组及已有原生身份确认和清理期限。平行检查、失败重试、不同项目互不继承，失败保留各自的原始证据。Shell 后台、持久终端、Task 指标、插件与长期服务独立策略保持原状。Mission 和 Session 均无直接调用，崩溃恢复脚本取真实根退出码后按持久记录启动下一次；无模型、任务调度、数据库结构、界面和发布改动。
+- 先令受控根命令写出输出、启动自限时的安静子进程后退出，按退出码、字节和物理结算验证。若重现，仅复用已实现的前台所有权选项，保持仍在运行的根命令和主动超时的错误契约，不忽略失败或销毁诊断。复测命令适配、失败现场、并发和此前 28 项原命令。
+
+- 原始探测根命令刚取到子进程号就退出，1243 毫秒内得到退出码 7，不能证实此时后代仍在运行。改成后代已自行写出准备信号，根命令收到后再退出；仅限定在协调器持有的临时进程树内。先查清实际结算，若不能复现则不据此更改策略。
+
+- 受控复现。普通子进程即使先主动发出就绪信号，两种运行时也都在约 1 秒内随根结束。改为 Windows 下独立进程组、由外层作业持有且自身最长 30 秒的受控后代，保留标准错误流。e71pkw 收到 ready:46332，根命令请求退出 7，实际结果 exitCode=undefined、failure.kind=inactivity、settlementConfirmed=true。由此确认后代延长前台检查等待的独立缺陷；未将最初匿名后代认定为同一可执行文件。只调整检查适配层的既有布尔选项，沿用 Windows 作业和非 Windows 自有进程组原语。
+
+- 改用现有前台选项，原新用例实际收回后代、保留 ready 与根退出 7。监督器下 bun test --timeout 180000 重跑上轮所列 28 项，234 断言及进程退出 0，包含实际交接时序决定的分支。两文件类型、文档、架构索引、路由、租约、范围检查通过。
+- 同时用通用入口跑 command-inactivity-settlement、foreground-process-facade、test-runner-failure 和 test-runner-selected-files，AXZ406 先有 9 项通过、4 项失败。观测 44976 → 40456 → 24028 → 54844 → 24904 → rustup 52956，后者运行 25 秒，隔离的 rustup-home 已有 downloads 和 toolchains。标准 bun run test test/test-runner-failure.test.ts test/test-runner-selected-files.test.ts 经锁定构建 0.15 秒，5 项 30 断言都通过。只在原通用命令的启动环境用 rustup which 导出 CARGO 和 RUSTC 再跑四文件，13 项 48 断言通过，含超时与真实失败退出、合成效果原始数据、并行、字节与选定文件。下一轮按 50896a653 及 11 月 22 日记录在通用入口修复投影，保留隔离与锁定增量构建。

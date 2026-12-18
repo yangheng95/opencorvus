@@ -136,9 +136,10 @@ destination drainage and Task Capsule preparation resources have their own
 ownership boundaries; this projection does not manufacture their completion.
 
 The supervised Host facade requires an explicit root-exit policy. Foreground
-owners pass `terminateChildrenOnRootExit=true` to reclaim their owned descendants
-when the root command exits; other existing Host callers explicitly retain
-their current `false` policy. Task admission retains its current policy. The
+owners, including Host checks run through `runHostCommandWithInactivity`, pass
+`terminateChildrenOnRootExit=true` to reclaim their owned descendants when the
+root command exits. Checks preserve the root exit code and drain final output
+before returning. Background services and Task admission retain their existing policies. The
 single adapter forwards that decision to ProcessSupervisor. Request deadlines
 belong to ProcessFacade controls across admission and execution, followed by
 the shared settlement budget; a low-level supervisor cleanup deadline alone

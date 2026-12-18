@@ -85,6 +85,27 @@ test("returns a typed exit failure when supervisor settlement fails", async () =
   }
 })
 
+test("a foreground check returns its root exit and final bytes while settling a quiet descendant", async () => {
+  const result = await runHostCommandWithInactivity({
+    executable: Bun.which("node")!,
+    args: ["-e", `
+      const { spawn } = require("node:child_process")
+      const child = spawn(process.execPath, ["-e", "process.stdout.write('ready'); setTimeout(() => {}, 30000)"], {
+        detached: process.platform === "win32", windowsHide: true, stdio: ["ignore", "pipe", "inherit"],
+      })
+      child.stdout.once("data", bytes => {
+        child.unref()
+        process.stdout.write(bytes.toString() + ":" + child.pid + "\\n", () => process.exit(7))
+      })
+    `],
+    cwd: process.cwd(),
+    inactivityTimeoutMs: 3_000,
+    deadlineAt: Date.now() + 15_000,
+  })
+  expect(result.stdout).toMatch(/^ready:[1-9][0-9]*\n$/)
+  expect(result).toMatchObject({ settlementConfirmed: true, exitCode: 7 })
+}, 30_000)
+
 test("deadline closes a real output-active native child tree while its parallel peer succeeds", async () => {
   const [deadline, peer] = await Promise.all([
     runHostCommandWithInactivity({
