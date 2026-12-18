@@ -1,6 +1,7 @@
 import { normalizeSearchText } from "./text-search"
 import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import { assistantMessageFailure, assistantStructuredResponseText } from "../utils/message-part"
+import { isGoalControllerMessage } from "../utils/message"
 import type { ConversationSearchSnapshot } from "./conversation-snapshot"
 import { conversationSourceLocation, isConversationSourcePart } from "../utils/conversation-source"
 import { markdownPreviewText } from "@opencorvus-ai/util/markdown-preview"
@@ -32,7 +33,9 @@ export function normalizeConversationSearchQuery(query: string): string {
 export function createConversationSearch(
   snapshot: ConversationSearchSnapshot,
 ): (query: string) => ConversationSearchHit[] {
-  const documents = snapshot.messages.map((message) => {
+  const documents = snapshot.messages
+    .filter((message) => !isGoalControllerMessage(message))
+    .map((message) => {
     const failure = assistantMessageFailure(message.info)
     const segments = message.parts.flatMap((part): Array<{ text: string; sourceId?: string; structuredResponse?: true }> => {
       if (part.type === "text") {

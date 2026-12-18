@@ -11,7 +11,7 @@ import {
   countPendingUserInputs,
   isCardBodyMessagePart,
 } from "../utils/message-part"
-import { orderedMessageParts, roleLabel } from "../utils/message"
+import { isGoalControllerMessage, orderedMessageParts, roleLabel } from "../utils/message"
 import { compareTimelineOrderKeys, requireTimelineOrderKeyDomain } from "../utils/timeline-order"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
 
@@ -569,7 +569,9 @@ export function projectSubagentConversationCard(
   conversation: SubagentConversationTranscript,
   status: CardNode["status"],
 ): Omit<CardNode, "time" | "timeCompleted"> | null {
-  const messages = conversation.messages.filter(conversationMessageHasDisplayContent)
+  const messages = conversation.messages.filter(
+    (message) => conversationMessageHasDisplayContent(message) && !isGoalControllerMessage(message.info),
+  )
   const first = messages[0]
   if (!first) return null
   const last = messages.at(-1) ?? first

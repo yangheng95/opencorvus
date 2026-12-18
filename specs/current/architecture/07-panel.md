@@ -5585,11 +5585,13 @@ outcome through an icon badge with its complete accessible name and title,
 preserving title space while retaining the result identity.
 
 Goal controller messages retain their real `goal-controller` author and complete
-original body. ChatBubble renders their existing localized participant heading
-as a disclosure, collapsed by default even in the main conversation. Expanding
-uses the same CardParts body and canonical card-expansion store; the operator's
-choice survives ordinary conversation navigation. Human messages and model
-results retain their existing presentation and expansion rules.
+original body in backend storage and conversation exports. Message-panel views
+(Main Conversation, Side Chat, Subagent Transcript, and in-conversation search)
+omit `goal-controller` cards via the shared `isGoalControllerMessage` predicate
+so automatic continuation turns do not clutter the transcript, while the
+Composer's Continuous Goal control pill remains the operator's goal surface.
+Human messages and model results retain their existing presentation and
+expansion rules.
 
 Conversation segments retain execution metadata from every real assistant
 Message in the same Session, participant and exact parent-input occurrence.
@@ -10239,16 +10241,15 @@ original cancellation reason remains available in the diagnostic details.
 
 ### Local Provider and credential auto-discovery presentation
 
-`ProviderDiscoveryBanner` renders inline within the active conversation column
-(`#solidChatComposer`, above `ProjectMemoryBanner` and `.chat-composer-stack`) or
-at the top of `.mission-board-activity`, never as a viewport-centered fixed
-modal, with at most one mounted banner instance at a time. After healthy
+`ProviderDiscoveryBanner` renders as a single compact icon-and-count trigger
+in the trailing `#titlebar` utility cluster (hidden while Settings is open),
+keeping zero vertical footprint on Home, active Conversations, and Mission
+Board. Clicking the trigger opens a non-modal Kobalte `Popover` listing all
+actionable undismissed local Provider discovery entries, newly connected model
+receipts, and external MCP discovery summaries with one-click connect, model
+selection, authentication, Settings jump, and dismissal controls. After healthy
 connection establishment and on Provider mutations or scope transitions, Overlay
 reads the scoped `/provider/discovery` or `/global/providers/discovery` report
-under `ApiAuthority` and directory ownership. The banner surfaces undismissed
-`activatable` and `auth_required` items, `process_env` `ready` items whose
-Provider is not already selected in the Composer, `saved_auth` `ready` items only
-when the Composer currently lacks a runnable model selection, and newly
-connected receipts offering one-click model selection. Dismissals persist by
+under `ApiAuthority` and directory ownership. Dismissals persist by
 server-owned fingerprint; Providers Settings separately lists the complete
 discovered local inventory with an explicit rescan control.

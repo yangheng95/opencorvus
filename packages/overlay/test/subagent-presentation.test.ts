@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test"
 import { loadLocale } from "../src/utils/i18n"
-import { subagentProgressEvents, subagentTaskHeadline } from "../src/utils/subagent-presentation"
+import {
+  buildSubagentConversationItems,
+  subagentProgressEvents,
+  subagentTaskHeadline,
+} from "../src/utils/subagent-presentation"
+import type { CardNode } from "../src/store/card-tree"
 import type { AgentActivityRecord } from "../src/utils/agent-activity"
 
 function makeActivityRecord(overrides: Partial<AgentActivityRecord>): AgentActivityRecord {
@@ -108,4 +113,82 @@ test("subagentTaskHeadline prefers Current Implementation Guidance and skips Tas
   expect(subagentTaskHeadline(requestOnly)).toBe(
     "In beta-inventory, compute total quantity across all SKUs and write docs/STOCK_SUMMARY.md.",
   )
+})
+
+test("buildSubagentConversationItems projects human, assistant, and subagent timeline items cleanly around goal-controller continuations", () => {
+  const cards: Record<string, CardNode> = {
+    "card-user-1": {
+      id: "card-user-1",
+      kind: "message",
+      sessionID: "ses_main",
+      author: "user",
+      role: "user",
+      stage: "user",
+      parts: [{ type: "text", text: "Build the report" }],
+      childIDs: [],
+      status: "completed",
+      orderKey: "v1:0000000001000:000000:000000:message:msg_user_1",
+      time: 1000,
+    },
+    "card-assistant-1": {
+      id: "card-assistant-1",
+      kind: "agent",
+      sessionID: "ses_main",
+      agentID: "build",
+      author: "build",
+      role: "assistant",
+      stage: "build",
+      parts: [{ type: "text", text: "Completed step 1" }],
+      childIDs: [],
+      status: "completed",
+      orderKey: "v1:0000000002000:000000:000000:message:msg_asst_1",
+      time: 2000,
+    },
+    "card-goal-controller-1": {
+      id: "card-goal-controller-1",
+      kind: "message",
+      sessionID: "ses_main",
+      author: "goal-controller",
+      role: "user",
+      stage: "user",
+      parts: [{ type: "text", text: "The goal controller requested automatic turn 1" }],
+      childIDs: [],
+      status: "completed",
+      orderKey: "v1:0000000003000:000000:000000:message:msg_goal_1",
+      time: 3000,
+    },
+    "card-assistant-2": {
+      id: "card-assistant-2",
+      kind: "agent",
+      sessionID: "ses_main",
+      agentID: "build",
+      author: "build",
+      role: "assistant",
+      stage: "build",
+      parts: [{ type: "text", text: "Completed step 2" }],
+      childIDs: [],
+      status: "completed",
+      orderKey: "v1:0000000004000:000000:000000:message:msg_asst_2",
+      time: 4000,
+    },
+  }
+
+  const items = buildSubagentConversationItems({
+    order: ["card-user-1", "card-assistant-1", "card-goal-controller-1", "card-assistant-2"],
+    cards,
+    records: [
+      makeActivityRecord({
+        sessionID: "ses_worker_after_goal",
+        parentSessionID: "ses_main",
+        orderKey: "v1:0000000003500:000000:000000:session:ses_worker_after_goal",
+      }),
+    ],
+  })
+
+  expect(items).toEqual([
+    { id: "card-user-1", kind: "card", cardID: "card-user-1" },
+    { id: "card-assistant-1", kind: "card", cardID: "card-assistant-1" },
+    { id: "subagent-grid:ses_worker_after_goal", kind: "subagent-grid", sessionIDs: ["ses_worker_after_goal"] },
+    { id: "card-assistant-2", kind: "card", cardID: "card-assistant-2" },
+  ])
 })

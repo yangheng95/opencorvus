@@ -106,8 +106,7 @@
   pointer-events: auto;
 }
 
-#solidChatComposer > .memory-banner-host,
-#solidChatComposer > .discovery-banner-host {
+#solidChatComposer > .memory-banner-host {
   grid-column: 2;
   position: relative;
   z-index: 1;
@@ -361,8 +360,7 @@
 }
 
 .chat:has(#solidChatHomePromptMount:not(:empty)) #solidChatComposer > .chat-composer-stack,
-.chat:has(#solidChatHomePromptMount:not(:empty)) #solidChatComposer > .memory-banner-host,
-.chat:has(#solidChatHomePromptMount:not(:empty)) #solidChatComposer > .discovery-banner-host {
+.chat:has(#solidChatHomePromptMount:not(:empty)) #solidChatComposer > .memory-banner-host {
   grid-column: auto;
   grid-row: auto;
   width: 100%;

@@ -180,6 +180,14 @@ export function userMessageAuthorLabel(author: string | undefined): string {
   return author
 }
 
+export function isGoalControllerMessage(
+  input: { role?: unknown; stage?: unknown; author?: unknown } | null | undefined,
+): boolean {
+  if (!input) return false
+  if (String(input.author || "").trim() !== "goal-controller") return false
+  return normalizeAgentRole(String(input.role || input.stage || "")) === "user"
+}
+
 /** Preserve the exact runtime identity in visible non-user message headers. */
 export function agentIdentityLabel(agentID: string | undefined, role: AgentRole): string {
   if (role === "user" || role === "system") return roleLabel(role)

@@ -39,6 +39,7 @@ import { captureTranscriptActionFollow, pauseAutoScrollForReading, setupAutoScro
 import { suppressMessageNativeTooltips } from "../utils/message-native-tooltip"
 import { captureConversationReadingAnchor, resolveConversationReadingTop } from "../utils/conversation-reading-anchor"
 import { assistantMessageFailure, conversationMessageHasDisplayContent, countPendingUserInputs, isCardBodyMessagePart, isMessageAbortedError } from "../utils/message-part"
+import { isGoalControllerMessage } from "../utils/message"
 import { t } from "../utils/i18n"
 import { ConversationCard } from "./ConversationCard"
 import { QuotationSelection } from "./QuotationSelection"
@@ -144,7 +145,12 @@ export function SideChatPanel(props: {
   const key = () => composerDraftKey("side-chat", getServerUrl(), props.source?.directory ?? "", selected())
   const goalCommand = createMemo(() => parseComposerCommand(composerDraftText(key())).kind === "goal")
   const inherited = createMemo(() => new Set(session()?.metadata.sideChat.inheritedMessageIDs ?? []))
-  const displayedMessages = createMemo(() => transcript()?.messages.filter(conversationMessageHasDisplayContent) ?? [])
+  const displayedMessages = createMemo(
+    () =>
+      transcript()?.messages.filter(
+        (message) => conversationMessageHasDisplayContent(message) && !isGoalControllerMessage(message.info),
+      ) ?? [],
+  )
   const history = createMemo(() => displayedMessages().filter((item) => inherited().has(item.messageID)))
   const messages = createMemo(() => displayedMessages().filter((item) => !inherited().has(item.messageID)))
   const messageIDs = createMemo(() => messages().map((message) => message.messageID))

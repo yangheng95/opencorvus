@@ -40,7 +40,7 @@ import {
 import { boardStore, setBoardProjectionHandler, setBoardStore } from "../store/board"
 import { retireResolvedQuestionDrafts } from "../store/question-draft"
 import { acknowledgeChatRequestMessage, type AcceptedSessionInput } from "../store/messages"
-import { agentStageLabel, normalizeAgentRole, roleLabel } from "../utils/message"
+import { agentStageLabel, isGoalControllerMessage, normalizeAgentRole, roleLabel } from "../utils/message"
 import { assistantMessageFailure, assistantStructuredResponseText, messageFailurePresentation, conversationMessageHasDisplayContent, countPendingUserInputs, isBoundaryMessagePart, isCardBodyMessagePart, messagePartHasDisplayContent } from "../utils/message-part"
 import {
   conversationMessageDisplayStage,
@@ -2948,7 +2948,7 @@ function renderedCardTargetFromProjectedCardID(
   },
 ): RenderedConversationCardTarget | null {
   const card = cardTreeStore.cards[cardID]
-  if (!card) return null
+  if (!card || isGoalControllerMessage(card)) return null
   const orderKey = requireTimelineOrderKey(source.orderKey, `rendered conversation card ${cardID}`)
   const time = requirePositiveNumber(source.time, `rendered conversation card ${cardID} time`)
   return {
@@ -2992,7 +2992,7 @@ export function renderedConversationCardTargetForMessage(
   const cardID = session?.messageCardIDs.get(messageID)
   if (!cardID) return null
   const card = cardTreeStore.cards[cardID]
-  if (!card) return null
+  if (!card || isGoalControllerMessage(card)) return null
   if (!cardIsRenderedReachable(cardID)) return null
   return renderedCardTargetFromProjectedCardID(cardID, {
     orderKey: message.orderKey,

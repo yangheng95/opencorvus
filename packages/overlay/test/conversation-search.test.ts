@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { readConversationSnapshot } from "../src/services/conversation-snapshot"
+import { createConversationSearch } from "../src/services/conversation-search"
 import { ConversationHistoryPageReader } from "../src/services/conversation-history-page-reader"
 import { conversationSourceIdentity, conversationSourceLocation, conversationSourceExcerptKey } from "../src/utils/conversation-source"
 
@@ -64,4 +65,23 @@ test("a failed page retains its original error and the same scope can read a new
   try { await reader.read("session:a:authority:1", async () => { throw failure }) } catch (error) { caught = error }
   expect(caught).toBe(failure)
   expect(await reader.read("session:a:authority:1", async () => true)).toBe(true)
+})
+
+test("createConversationSearch returns exact visible human and assistant hits when goal-controller turns exist", () => {
+  const snapshot = readConversationSnapshot(
+    {
+      session,
+      messages: [
+        message("m_human", "Continue milestone delivery", "user", "user"),
+        message("m_goal", "The goal controller requested automatic milestone continuation", "goal-controller", "user"),
+        message("m_asst", "Delivered milestone summary", "build", "assistant"),
+      ],
+    },
+    session.id,
+  )
+  const search = createConversationSearch(snapshot)
+  expect(search("milestone").map((hit) => ({ id: hit.id, role: hit.role, author: hit.author }))).toEqual([
+    { id: "m_human", role: "user", author: "user" },
+    { id: "m_asst", role: "assistant", author: "build" },
+  ])
 })

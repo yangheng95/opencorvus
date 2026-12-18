@@ -17,7 +17,7 @@ import { setCardExpanded, setConversationDisclosureExpanded, setToolPayloadDispl
 import { assistantStructuredResponseText, structuredResponseDisplayKey } from "../utils/message-part"
 import { parentIDChainForCard } from "../utils/card-tree"
 import { getLocale, t } from "../utils/i18n"
-import { userMessageAuthorLabel } from "../utils/message"
+import { isGoalControllerMessage, userMessageAuthorLabel } from "../utils/message"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { conversationSourceExcerptKey, conversationSourceIdentity, isConversationSourcePart } from "../utils/conversation-source"
 
@@ -66,7 +66,8 @@ export function ConversationSearchDialog(props: {
       const count = hits().length
       return t(count === 1 ? "chat.search_result" : "chat.search_results", { count: count.toLocaleString(getLocale()) })
     }
-    return t("chat.search_ready", { count: current.snapshot.messages.length.toLocaleString(getLocale()) })
+    const visibleCount = current.snapshot.messages.filter((message) => !isGoalControllerMessage(message)).length
+    return t("chat.search_ready", { count: visibleCount.toLocaleString(getLocale()) })
   }
   const date = createMemo(() => new Intl.DateTimeFormat(getLocale(), { dateStyle: "medium", timeStyle: "short" }))
   const hitSource = (hit: ConversationSearchHit) => {

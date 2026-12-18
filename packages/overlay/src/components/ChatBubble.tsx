@@ -11,7 +11,7 @@ import {
   visibleChildIDsForCard,
 } from "../utils/card-tree"
 import { bubbleAlign } from "../utils/chat-bubble"
-import { agentIdentityLabel, normalizeAgentRole, userMessageAuthorLabel, workerSteerTargetSessionID } from "../utils/message"
+import { agentIdentityLabel, isGoalControllerMessage, normalizeAgentRole, userMessageAuthorLabel, workerSteerTargetSessionID } from "../utils/message"
 import { cardDurationMs } from "../utils/card-timing"
 import { formatDuration } from "../utils/time"
 import { sendOperatorSteer, type OperatorSteerResult } from "../services/task"
@@ -212,14 +212,13 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
   const align = () => bubbleAlign(props.node)
   const normalizedRole = () => normalizeAgentRole(props.node.role || props.node.stage || "")
   const isUser = () => normalizedRole() === "user"
-  const isGoalController = () => messageParticipant(props.node) === "goal-controller"
-  const collapsible = () => isGoalController() || (!isUser() && props.collapsible !== false)
-  const defaultExpanded = () => (isGoalController() ? false : defaultExpandedForNode(props.node))
-  const expanded = () =>
-    (isUser() && !isGoalController()) || !collapsible() || cardExpanded(props.node.id, defaultExpanded())
+  const hiddenGoalController = () => isGoalControllerMessage(props.node)
+  const collapsible = () => !isUser() && props.collapsible !== false
+  const defaultExpanded = () => defaultExpandedForNode(props.node)
+  const expanded = () => isUser() || !collapsible() || cardExpanded(props.node.id, defaultExpanded())
   const errorReason = () => (props.node.status === "error" ? String(props.node.errorReason || "").trim() : "")
   const collapsedPreview = createMemo(() => {
-    if (expanded() || isGoalController()) return ""
+    if (expanded()) return ""
     const text = collectLatestActivityText(props.node)
     return collapsedActivityPreviewText(text, props.node.title)
   })
@@ -230,10 +229,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     if (isUser()) return true
     return props.node.status !== "pending" && props.node.status !== "running"
   })
-  const turnForkBoundary = createMemo(() => {
-    if (isGoalController()) return undefined
-    return resolveTurnForkBoundary(props.node, isUser(), answerText())
-  })
+  const turnForkBoundary = createMemo(() => resolveTurnForkBoundary(props.node, isUser(), answerText()))
 
   const setExpanded = (value: boolean) => {
     if (!collapsible()) return
@@ -300,8 +296,9 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     Boolean(props.node.steered)
 
   return (
-    <article
-      class="chat-bubble-row"
+    <Show when={!hiddenGoalController()}>
+      <article
+        class="chat-bubble-row"
       data-card-id={props.node.id}
       data-kind={props.node.kind}
       data-role={normalizedRole()}
@@ -407,6 +404,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
           />
         </Show>
       </div>
-    </article>
+      </article>
+    </Show>
   )
 }

@@ -17,7 +17,7 @@ import type {
 import { toolNameKey, toolHitText, isAgentDispatchTool, TODO_TOOLS } from "./tool"
 import { extractTodos, summarizeTodos, type TodoSummary } from "./todos"
 import { isBoundaryMessagePart, isCardBodyMessagePart } from "./message-part"
-import { normalizeAgentRole } from "./message"
+import { isGoalControllerMessage, normalizeAgentRole } from "./message"
 import { timelineOrderKeyTime } from "./timeline-order"
 import { partitionCardMessageRuns } from "./card-message-run"
 
@@ -223,6 +223,7 @@ export function visibleChildIDsForCard(
     if (!child) {
       throw new Error(`card-tree: card ${node.id} references missing child ${childID}`)
     }
+    if (isGoalControllerMessage(child)) continue
     visible.push(childID)
   }
   return visible

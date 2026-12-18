@@ -4352,6 +4352,8 @@
   "fork.cmdk.fork_worktree_hint": "Create an isolated Git worktree and branched conversation",
   "fork.error.turn_failed": "Could not fork conversation from this turn",
   "fork.error.chat_required": "Only standalone conversations can be forked",
+  "discovery.trigger.aria_label": "{{count}} local models, auth tools, or MCP servers detected · Click to view",
+  "discovery.trigger.ready_aria_label": "{{provider}} connected · {{model}} ready to use",
   "discovery.banner.aria_label": "Local credentials and available models detected",
   "discovery.banner.title": "Local environment detected",
   "discovery.banner.view_all": "View all ({{count}})",

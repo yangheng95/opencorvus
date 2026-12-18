@@ -693,7 +693,12 @@ export function App(props: AppProps) {
             </div>
           </div>
           <div class="titlebar-spacer" data-tauri-drag-region />
-          <WindowControls />
+          <div class="titlebar-right" data-no-drag="true">
+            <Show when={!dialogStore.config.open}>
+              <ProviderDiscoveryBanner />
+            </Show>
+            <WindowControls />
+          </div>
         </div>
       </header>
 
@@ -1031,7 +1036,6 @@ export function App(props: AppProps) {
                                       <div id="solidChatHomePromptMount" />
                                       <div id="solidChatComposer">
                                         <Show when={props.primarySurface() === "conversation"}>
-                                          <ProviderDiscoveryBanner />
                                           <ProjectMemoryBanner />
                                         </Show>
                                         {props.composer(openGoalForm, renderGoalHud)}
@@ -1056,7 +1060,6 @@ export function App(props: AppProps) {
                         <div class="center-workbench-activity mission-board-activity">
                           <Show when={props.primarySurface() === "mission-board"}>
                             <div class="memory-banner-board-slot">
-                              <ProviderDiscoveryBanner />
                               <ProjectMemoryBanner />
                             </div>
                           </Show>

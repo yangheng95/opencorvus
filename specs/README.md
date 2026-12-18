@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [本地发现入口收敛为顶栏图标弹层与消息面板隐藏 Goal Controller 卡片方案](records/2026-12/2026-12-18-compact-discovery-trigger-and-hide-goal-controller-section.md)
+
 - [OpenCorvus Harness 全量常见 UX Checklist 与 `openai/gpt-6.1-sol` 逐项实测排查记录](records/2026-12/2026-12-18-harness-ux-checklist-and-sol61-audit.md)
 
 - [对话文档、网页、附件与 Artifact 统一右侧栏（Right Dock）完整打开方案](records/2026-12/2026-12-18-unified-right-dock-opener.md)

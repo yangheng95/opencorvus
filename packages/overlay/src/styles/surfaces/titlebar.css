@@ -56,7 +56,7 @@ html[data-native-titlebar="macos"] .titlebar-top-row {
   --oc-titlebar-menu-gap: 3px;
   --oc-titlebar-menu-padding-x: 6px;
 
-  grid-template-columns: minmax(0, auto) minmax(calc(16px * var(--ui-scale)), 1fr);
+  grid-template-columns: minmax(0, auto) minmax(calc(16px * var(--ui-scale)), 1fr) auto;
   gap: 2px;
   padding-left: var(--oc-titlebar-macos-controls-inset);
   padding-right: 8px;
@@ -201,7 +201,7 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
   -webkit-app-region: drag;
 }
 
-.titlebar-utility {
+.titlebar-right {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -209,6 +209,15 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
   min-width: 0;
   grid-column: 3;
   justify-self: end;
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-utility {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--oc-titlebar-gap);
+  min-width: 0;
   -webkit-app-region: no-drag;
 }
 

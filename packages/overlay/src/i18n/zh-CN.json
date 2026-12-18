@@ -4352,6 +4352,8 @@
   "fork.cmdk.fork_worktree_hint": "创建独立 Git 工作树与对话分支，互不干扰代码修改",
   "fork.error.turn_failed": "无法从该轮次创建分支会话",
   "fork.error.chat_required": "仅独立对话会话支持创建分支",
+  "discovery.trigger.aria_label": "本机检测到 {{count}} 项可用模型、认证工具或 MCP 服务 · 点击查看",
+  "discovery.trigger.ready_aria_label": "{{provider}} 已接入 · 可直接选用 {{model}}",
   "discovery.banner.aria_label": "本机已检测到的认证工具、API 密钥与可用模型",
   "discovery.banner.title": "检测到本地可用模型与认证工具",
   "discovery.banner.view_all": "查看全部（{{count}}）",
