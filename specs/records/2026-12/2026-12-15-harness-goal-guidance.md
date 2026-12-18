@@ -2192,3 +2192,12 @@
 
 - 回验。原脚本 JSON.parse(error.message) 真实报 SyntaxError: unexpected token: 'object'，未能进入二次调用。宿主回复和工作线程出错时的中止说明复用 toolFailureText。修后普通对象与无原型对象均保有 nextPage 2、cursor 7n、self [Circular]，工作线程各发两次调用并按诊断页码读到 row 42。未改成功载荷、错误类型、调用顺序和上限。
 - 监督器下 bun test --timeout 180000 ./test/run-script-result-integrity.test.ts 整文件 41 项 128 断言通过。两个文件类型、路由、文档、架构、租约与范围差异通过。复审发现工作线程失败后仍等待在途调用，宿主必须收到失败才能通知它们取消，下一轮查该结算顺序。
+
+## 第二百二十一轮 Recall 与方案，失败脚本与在途调用互等
+
+- 延续用户和第 220 轮复审，未委托。复读 03-control、04-extensions、55 轮、工作线程错误分类、失败进度和进程等待。全仓查 run_script、RunScriptTool、workerURL、executeSandbox、pendingResponses、pendingHostRpcs、invokeHost、sendRpcSettlement、RpcResponse、abortScriptRpcs、统一执行期限、并行读写与停止测试。注册表执行面和扩展均进同一宿主，开发和编译入口选用同一脚本工作线程。任务 Task、任务组 Mission、会话 Session 与子代理经各自当轮授权上下文调用，执行编号、端口、定时器和取消信号按调用创建。重试或重启只重建新调用，不复活旧线程，已提交写入通过工具进度与结果恢复。
+- 脚本已抛错或返回不可序列化值时，工作线程 finally 仍等所有远程过程调用（Remote Procedure Call，RPC）返回才发送失败，宿主只有看到该失败才会中止未完成的调用。并行悬挂的只读操作或串行写入都可能拖到共同期限，让超时取代执行失败。已有宿主在物理退出后等待实际调用结算，线程内却另建回复表和一组 Promise，还重复删除三次。正常成功特别是空结果仍要等已发出的读取，保留文件证据和修改回执。
+- 先以真实工作线程和等待中止的已绑定扩展复现，校验诊断和清理结果，另测成功脚本未显式等待的真实磁盘读取。若成立，将工作线程回复跟踪减为单一编号集合，成功待回复齐全再交付，失败直接回报给宿主并由现有宿主负责中止和等待。复验调用预算、读写顺序、超时、主动停止、并行多项目、失败进度及重开复制。保留绝对截止、消息协议与持久化格式，不改任务调度、模型或权限。
+
+- 回验。旧工作线程在已发出一次扩展调用时，脚本直接抛出 page unavailable 和返回函数都被报成 PTC run_script timed out after 5000ms。修后分别交付原始脚本错误与 worker_result 诊断，等待中的扩展读到真实文件并记录对应的中止原因，随后宿主才返回。正常有值和空返回都带回先发起的 record.txt 读取。删除额外回复映射和逐调用的 Promise 链，端口按唯一编号直接交付。虚拟机先清理，只有成功结果等待剩余回执。宿主仍负责物理结算，未将异步调用移出当前轮次。
+- 监督器下 bun test --timeout 180000，run-script-result-integrity 与 run-script-thread 共 55 项 167 断言通过，含多项目、并发、读写、错误、主动停止和预算。tool-failure-progress、background-command-receipt、harness-round6-runscript-edit-lsp-truncate-budget-diag-lru 筛选 `a failed script keeps committed originals|process script waits through a quiet interval|R6-1: RunScriptTool` 4 项 40 断言通过，含会话重新打开、分叉与导入、实际后台进程及慢调用超时。两文件类型、路由、文档、架构、租约、差异通过。

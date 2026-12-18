@@ -22,20 +22,6 @@ const MAX_SANDBOX_STACK_BYTES = 1024 * 1024
 
 const port = parentPort!
 const send = (message: WorkerMessage) => port.postMessage(message)
-const pendingResponses = new Map<number, { resolve: (payload: string) => void; reject: (error: Error) => void }>()
-port.on("message", (response: RpcResponse) => {
-  const pending = pendingResponses.get(response.id)
-  if (!pending) return
-  pendingResponses.delete(response.id)
-  if (response.ok) pending.resolve(response.payload)
-  else pending.reject(new Error(response.payload))
-})
-function invokeHost(id: number, tool: string, argsJson: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    pendingResponses.set(id, { resolve, reject })
-    send({ kind: "rpc", id, tool, argsJson })
-  })
-}
 
 function instantiateQuickJS(wasmModule: WebAssembly.Module) {
   // Fixed, private memory enforces the cumulative ceiling and prevents
@@ -1007,11 +993,11 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
   const QuickJS = await instantiateQuickJS(input.wasmModule)
 
   let timedOut = false
-  let disposed = false
-  let settled = false
+  let settled: SandboxOutcome | undefined
+  let drain: (() => void) | undefined
   const deadlineAt = input.deadlineAt
 
-  const pendingHostRpcs = new Set<Promise<void>>()
+  const pendingHostRpcs = new Set<number>()
   const activeTimers = new Map<number, ReturnType<typeof setTimeout>>()
 
   const runtime = QuickJS.newRuntime()
@@ -1031,14 +1017,10 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
   let runUserFnHandle: QuickJSHandle | undefined
   let userPromiseHandle: QuickJSHandle | undefined
 
-  let resolveOutcome!: (outcome: SandboxOutcome) => void
-  const outcomePromise = new Promise<SandboxOutcome>((resolve) => {
-    resolveOutcome = resolve
-  })
-
+  const { promise: outcomePromise, resolve: resolveOutcome } = Promise.withResolvers<SandboxOutcome>()
   const finish = (outcome: SandboxOutcome) => {
     if (settled) return
-    settled = true
+    settled = outcome
     resolveOutcome(outcome)
   }
 
@@ -1056,7 +1038,7 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
   }
 
   const checkIdleDeadlock = () => {
-    if (settled || disposed) return
+    if (settled) return
     if (pendingHostRpcs.size === 0 && activeTimers.size === 0 && !runtime.hasPendingJob()) {
       if (userPromiseHandle) {
         runtime.setMemoryLimit(-1)
@@ -1101,7 +1083,7 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
   }
 
   const drainJobs = () => {
-    while (!disposed && !settled) {
+    while (!settled) {
       const jobResult = runtime.executePendingJobs(1)
       if (jobResult.error) {
         handleVmError(jobResult.error)
@@ -1112,8 +1094,13 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
     checkIdleDeadlock()
   }
 
-  const sendRpcSettlement = (id: number, ok: boolean, payload: string) => {
-    if (disposed || settled || !settleRpcHandle) return
+  const onResponse = ({ id, ok, payload }: RpcResponse) => {
+    if (!pendingHostRpcs.delete(id)) return
+    if (settled) {
+      if (pendingHostRpcs.size === 0) drain?.()
+      return
+    }
+    if (!settleRpcHandle) return
     const idHandle = vm.newNumber(id)
     const okHandle = ok ? vm.true : vm.false
     const payloadHandle = vm.newString(payload)
@@ -1128,6 +1115,7 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
     drainJobs()
   }
 
+  port.on("message", onResponse)
   const masterTimer = setTimeout(
     () => {
       timedOut = true
@@ -1172,7 +1160,7 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
         const clampedDelay = Number.isFinite(rawDelay) ? Math.max(0, Math.min(rawDelay, 2_147_483_647)) : 0
         const timer = setTimeout(() => {
           activeTimers.delete(id)
-          if (disposed || settled || !fireTimerHandle) return
+          if (settled || !fireTimerHandle) return
           const numHandle = vm.newNumber(id)
           const fireRes = vm.callFunction(fireTimerHandle, vm.undefined, numHandle)
           numHandle.dispose()
@@ -1197,19 +1185,8 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
         const id = vm.getNumber(idHandle)
         const toolName = vm.getString(toolHandle)
         const argsJson = vm.getString(argsJsonHandle)
-        const rpcPromise = invokeHost(id, toolName, argsJson)
-          .then((result) => {
-            pendingHostRpcs.delete(rpcPromise)
-            sendRpcSettlement(id, true, result)
-          })
-          .catch((error) => {
-            pendingHostRpcs.delete(rpcPromise)
-            sendRpcSettlement(id, false, error instanceof Error ? error.message : String(error))
-          })
-          .finally(() => {
-            pendingHostRpcs.delete(rpcPromise)
-          })
-        pendingHostRpcs.add(rpcPromise)
+        send({ kind: "rpc", id, tool: toolName, argsJson })
+        pendingHostRpcs.add(id)
       })
 
       const bootstrapEval = vm.evalCode(buildSandboxBootstrapJs(input.availableTools), "sandbox-bootstrap.js")
@@ -1259,7 +1236,6 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
 
     return await outcomePromise
   } finally {
-    disposed = true
     clearTimeout(masterTimer)
     for (const timer of activeTimers.values()) clearTimeout(timer)
     activeTimers.clear()
@@ -1272,9 +1248,12 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
     runUserFnHandle?.dispose()
     vm.dispose()
     runtime.dispose()
-    if (pendingHostRpcs.size > 0) {
-      await Promise.allSettled([...pendingHostRpcs])
+    // Only success waits for outstanding receipts. On failure the host needs
+    // the outcome first so it can abort those calls and await their cleanup.
+    if (pendingHostRpcs.size && (settled?.kind === "json" || settled?.kind === "empty")) {
+      await new Promise<void>(resolve => { drain = resolve })
     }
+    port.off("message", onResponse)
   }
 }
 

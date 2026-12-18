@@ -644,6 +644,40 @@ test("maps an unserializable function result to the explicit worker_result contr
   })
 })
 
+test.each([
+  { kind: "script_error", body: 'throw new Error("page unavailable")', message: "PTC run_script failed: Error: page unavailable" },
+  { kind: "unserializable", body: "return () => 1", message: "PTC sandbox exited without a valid JSON-serializable result" },
+])("a script reports $kind and settles its outstanding call before returning", async ({ kind, body, message }) => {
+  await inProject(async (tool, ctx) => {
+    const executionSurface = Tool.executionSurface(["run_script", "wait_for_page"], [])
+    const source = path.join(Instance.directory, "page.txt")
+    await fs.writeFile(source, "page")
+    const receipts: string[] = []
+    bindSurfaceTools(executionSurface, [{
+      name: "wait_for_page", source: "extension", readonly: true,
+      async invoke(_, _callID, abort) {
+        if (!abort.aborted) await new Promise<void>(resolve => abort.addEventListener("abort", () => resolve(), { once: true }))
+        receipts.push(`${await fs.readFile(source, "utf8")}: ${abort.reason.message}`)
+        throw abort.reason
+      },
+    }])
+    await expect(tool.execute({
+      code: `void tools.wait_for_page({}); ${body}`, timeout_ms: 5000,
+    }, { ...ctx, executionSurface })).rejects.toThrow(message)
+    expect(receipts).toEqual([`page: PTC script failed (${kind})`])
+  })
+})
+
+test("successful scripts retain outstanding read receipts with and without a return value", async () => {
+  await inProject(async (tool, ctx) => {
+    await fs.writeFile(path.join(Instance.directory, "record.txt"), "record")
+    for (const body of ["return 42", "return"]) {
+      const result = await tool.execute({ code: `void tools.read({filePath: "record.txt"}); ${body}` }, ctx)
+      expect(result.metadata).toMatchObject({ rpcCalls: 1, readPages: [{ index: 0, filePath: "record.txt" }] })
+    }
+  })
+})
+
 test("preserves a script-authored failure as a tool execution error", async () => {
   await inProject(async (tool, ctx) => {
     await expect(tool.execute({ code: 'throw new Error("source-contract-failure");' }, ctx))
