@@ -38,7 +38,7 @@ import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
 import { attachmentIndexText, indexedUserParts, isTextAttachment, projectCheckpointLocators, toolImageBindings, typedFileNote } from "./attachment-index"
-import { projectAttachmentReceipt } from "./read-receipt"
+import { projectAttachmentReceipt, regionReceipt } from "./read-receipt"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -1168,7 +1168,7 @@ export namespace Message {
     const { ProviderTransform } = await import("@/provider/transform")
     const bindings = tool && rawAttachments.length ? toolImageBindings(tool, rawAttachments, outputObject.metadata, partID) : undefined
     const frameURLs = new Set<string>()
-    for (const index of bindings?.fullFrames ?? []) frameURLs.add(rawAttachments[index]!.url)
+    for (const index of bindings?.fullFrames.keys() ?? []) frameURLs.add(rawAttachments[index]!.url)
 
     type EncodedImage = {
       parts: ToolResultAttachmentContentPart[]
@@ -1270,10 +1270,16 @@ export namespace Message {
       if (rawAttachments.length > 1 || ref || image.geometry) {
         const name = attachment.filename ? ` ${JSON.stringify(attachment.filename)}` : ""
         const geometry = image.geometry ? `; ${image.geometry}` : ""
-        const location = bindings?.locations[attachment.ordinal - 1]
+        const index = attachment.ordinal - 1
+        const location = bindings?.locations[index]
         const occurrence = location ? `; read/write: ${location.locator}` : ""
-        const original = location?.originalLocator ? `; original: ${location.originalLocator}` : ""
-        imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${range}${ref}${geometry}${occurrence}${original}`)
+        // A direct read supplies its region receipt in the output. A script
+        // can return arbitrary text while still delivering the selected pixels.
+        const selection = tool === "run_script" ? bindings?.fullFrames.get(index) : undefined
+        const receipt = selection ? `; ${regionReceipt(selection.region, selection.source).preview}` : ""
+        const source = partID ? location?.originalLocator : selection?.source
+        const original = source ? `; original: ${source}` : ""
+        imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${range}${ref}${geometry}${occurrence}${original}${receipt}`)
       }
       if (image.failure) {
         const source = attachment.filename ?? attachment.safeReference

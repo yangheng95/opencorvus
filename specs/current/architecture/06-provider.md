@@ -961,6 +961,15 @@ inputs delivered no media or multiple crops share one transmitted image.
 Unmatched outputs use their recorded result position. Inline images and
 live results without a committed Part retain their existing references.
 
+For each image region returned by `run_script`, the image label includes
+the same measured selection as a direct read, even when the script returns
+only a count. The receipt identifies the upright original dimensions, pixel
+origin and extent, returned size and, for a sampled point, exact red, green,
+blue and alpha (RGBA) values. The binding uses the recorded attachment slot
+and source, with the canonical original for live output and the original's
+history locator for replay. Occurrences keep separate receipts when they
+share transmitted pixels. Direct reads retain their own receipt.
+
 Binary batch headers, inspection reports and script snapshot paths in
 compaction bind historical attachment inputs to each recorded original.
 A canonical resource path can change projects only when its complete stored

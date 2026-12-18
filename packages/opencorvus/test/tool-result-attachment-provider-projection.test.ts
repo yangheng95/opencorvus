@@ -547,6 +547,50 @@ describe("tool-result attachment provider projection", () => {
     } })
   }, 30_000)
 
+  test("script crops bind original coordinates and measured color to each alias in live and replayed output", async () => {
+    await using project = await memoryProject("script-crop-mapping")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const store = async (width: number, height: number) => {
+        const bytes = await sharp({ create: {
+          width, height, channels: 4, background: { r: 33, g: 82, b: 163, alpha: 173 / 255 },
+        } }).png().toBuffer()
+        return AttachmentStore.write(Instance.project.id, bytes, "image/png", "guide.png")
+      }
+      const detail = await store(3, 3)
+      const sources = [await store(80, 410), await store(160, 720)]
+      const history = imageHistory([{ filename: "guide.png", ref: detail }])
+      const part = history[0]!.parts[0]!
+      if (part.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed read")
+      part.tool = "run_script"
+      part.state.output = "Measured two markers"
+      const attachments = part.state.attachments!
+      attachments.push({ ...attachments[0]!, id: Identifier.ascending("part") })
+      part.state.metadata.snapshots = sources.map((source, i) => ({
+        tool: "read", index: i + 1, attachmentIndex: i, source,
+        imageRegion: {
+          sourceWidth: i ? 160 : 80, sourceHeight: i ? 720 : 410, left: 13, top: 305,
+          width: 1, height: 1, outputWidth: 3, outputHeight: 3, pixelRGBA: "#2152A3AD", detail,
+        },
+      }))
+      const live = await Message.toolResultToModelOutput(part.state, openAIModel, part.tool)
+      const replay = (await Message.toModelProjection(history, openAIModel)).toolResults.get(part.id)!.result.output
+      for (const [output, original] of [[live, sources.map(source => source.url)],
+        [replay, sources.map((_, i) => `attachment:${part.id}/original/${i + 1}`)]] as const) {
+        if (output.type !== "content") throw new Error("Expected projected script images")
+        const note = output.value[0]
+        if (note?.type !== "text") throw new Error("Expected the script result and image positions")
+        expect(output.value.map(item => item.type)).toEqual(["text", "image-data"])
+        expect(note.text.split("\n")[0]).toBe("Measured two markers")
+        for (const [i, size] of ["80x410", "160x720"].entries()) {
+          const line = note.text.split("\n").find(row => row.includes(`Tool attachment ${i + 1} `))
+          expect(line).toContain('"guide.png" -> image 1')
+          expect(line).toContain(`Image region (13,305) 1x1 of ${size} oriented pixels, returned 3x3. RGBA #2152A3AD.`)
+          expect(line).toContain(`original: ${original[i]}`)
+        }
+      }
+    } })
+  }, 30_000)
+
   test("one projection verifies shared user and tool images together, preserving each occurrence", async () => {
     await using project = await memoryProject("image-occurrences")
     await Instance.provide({ directory: project.path, fn: async () => {
