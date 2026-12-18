@@ -2165,3 +2165,12 @@
 
 - 回验。第一次读取真实 AGENTS.md 已得到 FIRST_RULE 时写入 NEXT_RULE，然后以 256 个其他会话形成冷加载压力，同会话再次加入仍取得首版，其余 256 个会话全部取得新正文，实际读盘 257 次。独立远程验收继续经过真实本地网络，验证并发首请求一次、飞行中清除后新版本、300 个兄弟会话的热项保留、失败后关闭与重试。未修改生产时限。
 - 监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm 筛选 `parallel session prefixes|R7-1b|a failed instruction batch|instruction imports keep|parallel observations share physical`，6 项 40 断言通过。类型、路由、文档、架构、租约和差异通过。推送 050f8a62b 时上游前进到 72884271c，已再次获取合并核验，包含第 213 轮；本轮继续精确提交推送。
+
+## 第二百一十八轮 Recall 与方案，命令引用按实际绝对路径去重
+
+- 继续用户及第 216、217 轮 5ab4fc685。未委托。重读 04-extensions 命令模板与引用、11 月命令模板权限边界、harness-read-delivery 的代码块、实参、主目录与会话重放，查 ConfigMarkdown.files、renderStaticTemplate、resolvePromptParts、SessionPrompt 导出、SessionCommand、preflight、插件、文件读取与物化、回放身份和真实命令请求。唯一生产调用从模板文件声明传入，运行时实参保留原样，远程模板和用户外加附件是独立来源。
+- 模板相同文字的引用已按文件名去重，但相对当前目录的等价拼写，以及实参带空格的同目录路径，仍可生成同一文件地址的多个部件。后续读取和物化可能重复保存引用说明与正文，浪费输入并向模型重复交付。模板文字中的每次提及均须保留，不能在正文、用户显式附件、目录操作或通用读取处按内容合并。
+- 用真实命令路由及流式端点，在含点号、空格、转义和占位符的同一命令声明两次等价路径，核对插件收到的文本、持久部件与文件名、实际模型输入、同编号重放。按既有工作树和运行时主目录规则先解析绝对目标，再按首次声明处理每个相同文件路径，保留第一次原始拼写，文件错误仍指向原名。保留不同文件、不同内容和不同路径的独立性，不解析符号链接，不改授权、消息身份、会话准入或持久格式。
+
+- 回验。真实模型调用、消息钩子与同编号重试都完成，但修前会话输入在两处相同文件地址上各增加一组说明、正文、文件，第二个附件名仅多 ./。现在模板和两次钩子看到的用户文字仍有两处引用，持久输入只含一份文件上下文与首次拼写，真实模型请求一次且正文一次，同编号回放返回同一助手消息。按解析出的绝对路径在第一次出现处合并，仅限模板自动扩展，保留用户直接提供的附件和不同路径。
+- 监督器下 bun test --timeout 180000，server/session-command-idempotency 和 harness-logic-coherence-and-subtraction 筛选 `public Session command identity|Markdown file declarations|dotted declarations retain|disabled project discovery keeps`，15 项 65 断言通过。两文件类型、路由、文档、架构、租约与范围差异通过。

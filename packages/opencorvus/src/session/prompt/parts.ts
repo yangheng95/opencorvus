@@ -90,10 +90,14 @@ export async function resolvePromptParts(
   template: string,
   filenames: readonly string[],
 ): Promise<PromptInput["parts"]> {
+  // Preserve the first declared spelling while attaching each resolved path once.
+  const targets = new Map<string, string>()
+  for (const name of filenames) {
+    const filepath = path.resolve(Instance.worktree, Filesystem.expandHomePrefix(name, Global.Path.home))
+    if (!targets.has(filepath)) targets.set(filepath, name)
+  }
   const files = await Promise.all(
-    [...new Set(filenames)].map(async (name): Promise<Extract<PromptInput["parts"][number], { type: "file" }>> => {
-      const filepath = path.resolve(Instance.worktree, Filesystem.expandHomePrefix(name, Global.Path.home))
-
+    [...targets].map(async ([filepath, name]): Promise<Extract<PromptInput["parts"][number], { type: "file" }>> => {
       const stats = await fs.stat(filepath).catch((error) => {
         throw new Error(`Prompt file reference ${JSON.stringify(name)} does not exist at ${filepath}`, { cause: error })
       })
