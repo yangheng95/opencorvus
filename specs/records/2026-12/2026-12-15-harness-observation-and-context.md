@@ -2822,3 +2822,16 @@
 - server/sse-compression 筛 serialized output delivers、consumer cancellation、public Session gzip streams、a producer failure、concurrent compressed streams 为 5 项 22 断言，失败收到 start 与实际编号错误，重试收齐 start、progress、exit。channel-ingress-recovery 筛 a disconnected panel request、Control retains the complete progress、a streamed Control query、a second Control stream 为 6 项 29 断言，失败关联原请求与取消回执。round10-lock-globalbus-sse-acp 筛 invokes stream.onAbort 为 1 项 1 断言，server-project-event-sse-acceptance 2 项 5 断言。合计 14 项 57 断言，增强路由验收和类型更正后其中 5 项 24 断言复跑通过。五文件类型零诊断，文档、架构、路由、租约与范围差异通过。生产净减 18 行。实际伪终端进程未启动，覆盖其共享队列的失败和正常排空，未将故障注入当作物理断线。下一轮复核直接调用端口和待机等待。
 
 - 提交遇 13:08:30 创建的零字节索引锁。持续 211 秒创建与修改时间不变，四次独占读取均成功，系统资源查询反复核实无持有者，早于该锁的 Git 进程只有普通推送与其传输。再次检查暂存为空、分支顶端仍 e741dadb7 且无持有者后，原目录改名保留为 index.lock.orphan-20261218-130830，未替换索引或操作其他进程。
+
+## 第 222 轮　端口直接跟随与主循环待机的共同撤销
+
+### Recall
+
+- 承接总 Recall、第 219 至 221 轮。读 02-data 的回放边界、03-control 的执行状态、12 月 14 日实时流方案、602377f86，查 harness-protocol、harness-driver、SessionEventLog、SessionWakeHub、主循环 standby、subagent-runtime、命令行与会话路由、util/abort 以及轮次 5、回放和待机验收。全仓查 createHarnessEventStream、createHarnessLiveEventStream、streamFrames、port.events、port.stream、subscribeExternalDatabaseWake、SessionWakeHub 的全部等待和订阅入口、waitForUserMessage 和 awaitWithAbort。无委托。
+- 路由已有独立信号，直接调用端口仍可共享原始执行信号。streamFrames 用它唤醒等待和释放暂停在 yield 处的监听，waitUntil 也直接添加监听器。若其他调用方先停止事件分发，空闲等待没有新数据时可能挂住，已交付一次的消费者也可能残留订阅。旧路径在循环顶部检查状态只覆盖再进入的情况。要观察真实订阅、执行轮次、数据库序号与下一次读取，不从信号状态推断已经收尾。
+- 横向复核普通与终态、任务和使命执行会话、同一会话的多消费者、独立项目、重试及重启。持久事件与实时跟随均由同一个生成器管理，待机另由 waitUntil 等待，远程持有者和子代理通过 createSignalWaiter、awaitWithAbort 与独立期限处置。事件与收件箱来源按会话订阅，外部数据库变化仅作重查。流的撤销只能结束当前观察，不能取消执行或吞掉后继持久事件。
+- 通过正式会话端口、待机等待器与真实事件表复现停在下一帧、停在交付处、同信号并行撤销和重读。如复现，只在真正订阅处沿用原生组合信号，复用已有释放逻辑，不引入超时轮询、额外持久化、协议或界面变更。同步核对异常注册、重入与恢复边界，独立问题留在后续轮次。
+
+- hQHsdJ 真实端口先读到同一条 before，随后同时等待新事件与待机唤醒；较早监听器停止分发后，合并等待 3 秒超时。独立的暂停交付用例在取到第一段 a 后撤回，预期释放 external、live、wake，实际为空数组。持久与实时跟随共用一处订阅，待机由 waitUntil 自行订阅，二者都使用独立原生信号。仅回放时保留原有状态检查，避免额外监听。
+
+- 修后正式运行器 session/session-event-log 筛 both following ports、both ports page、aborting during live delivery、standby observes the committed input 为 4 项 42 断言。两个迭代器都返回结束，待机完成，暂停期间释放三类监听，继续读取只得到紧随 before 的 after 序号及本会话身份。harness-round5-search-glob-write-sandbox-pruning-delegate-wake 筛 SessionWakeHub clamps 为 1 项 3 断言，session/inbox-activity 筛 a competing drain、a closing generation、following a waking steer 为 3 项 29 断言，runtime/subagent-runtime 筛 spawn, resume, and fork、verifyPromptGenerationOwner 为 2 项 34 断言，execution-cancellation-lifecycle 命中使命和待机 2 项 4 断言。合计 12 项 112 断言，三文件类型、文档、架构、路由、租约和范围差异通过。下一轮查外部提交监听是否重复建立。

@@ -277,7 +277,8 @@ export namespace SessionWakeHub {
     isReady: (notification?: SessionWakeNotification) => boolean
   }): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      if (input.abort?.aborted) {
+      const signal = input.abort && AbortSignal.any([input.abort])
+      if (signal?.aborted) {
         resolve()
         return
       }
@@ -295,7 +296,7 @@ export namespace SessionWakeHub {
           clearTimeout(wakeTimer)
           wakeTimer = undefined
         }
-        input.abort?.removeEventListener("abort", onAbort)
+        signal?.removeEventListener("abort", onAbort)
         if (error === undefined) resolve()
         else reject(error)
       }
@@ -312,7 +313,7 @@ export namespace SessionWakeHub {
       }
 
       unsubscribe = subscribe({ ...input, onWake: check })
-      input.abort?.addEventListener("abort", onAbort, { once: true })
+      signal?.addEventListener("abort", onAbort, { once: true })
 
       const scheduleWakeDeadline = () => {
         if (settled || input.wakeAt === undefined) return

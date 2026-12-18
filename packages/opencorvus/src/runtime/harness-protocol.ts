@@ -450,7 +450,8 @@ async function* streamFrames<T>(
   project: ((row: RawDurableSessionEvent) => T) | undefined,
   subscribeLive?: (push: (frame: T) => void) => () => void,
 ): AsyncGenerator<T, void, void> {
-  const { signal, follow, kinds, afterSeq = 0, maxEvents = Number.MAX_SAFE_INTEGER } = options
+  const { follow, kinds, afterSeq = 0, maxEvents = Number.MAX_SAFE_INTEGER } = options
+  const signal = follow && options.signal ? AbortSignal.any([options.signal]) : options.signal
   let cursor = harnessStreamBound("afterSeq", afterSeq)
   let remaining = harnessStreamBound("maxEvents", maxEvents)
   if (remaining === 0 || signal?.aborted) return

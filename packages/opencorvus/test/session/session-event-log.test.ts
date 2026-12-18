@@ -16,6 +16,8 @@ import { toolOutcomePartIdentity } from "@/session/tool-outcome-facts"
 import { SessionCompaction } from "@/session/compaction"
 import { Database, eq } from "@/storage/db"
 import { SessionEventLog } from "@/session/event-log"
+import { SessionWakeHub } from "@/session/wake-hub"
+import { withTimeout } from "@/util/await-with-timeout"
 import { SessionLoop } from "@/session/loop"
 import { MessageStore } from "@/session/message-store"
 import { SessionRuntimeContext } from "@/session/runtime-context"
@@ -142,8 +144,46 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
     }
   })
 
+  test("both following ports and standby settle on shared cancellation and resume from the last durable event", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Follow cancellation" })
+      const append = (refID: string) => SessionEventLog.append({
+        sessionID, kind: "session_control", refID, payload: { control_kind: refID },
+      })
+      const afterSeq = SessionEventLog.latestSeq(sessionID)
+      const initial = append("before")
+      await Database.awaitEffectIdle(10_000)
+      const port = SessionHarnessDriver.open(sessionID)
+      const owner = new AbortController()
+      owner.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true })
+      const options = { afterSeq, follow: true, signal: owner.signal }
+      const durable = port.events(options)[Symbol.asyncIterator]()
+      const live = port.stream(options)[Symbol.asyncIterator]()
+      expect((await durable.next()).value).toMatchObject({ seq: initial.seq, refID: "before" })
+      expect((await live.next()).value).toMatchObject({ type: "event", event: { seq: initial.seq, refID: "before" } })
+      const standby = SessionWakeHub.waitUntil({
+        sessionID, sources: ["event_log", "inbox", "status", "external_db"], abort: owner.signal,
+        isReady: () => SessionEventLog.latestSeq(sessionID) > initial.seq,
+      })
+      const waiting = Promise.all([durable.next(), live.next(), standby])
+      try {
+        owner.abort()
+        expect(await withTimeout(waiting, 3_000, "shared port and standby cancellation")).toEqual([
+          { done: true, value: undefined }, { done: true, value: undefined }, undefined,
+        ])
+      } finally {
+        append("after")
+        await Database.awaitEffectIdle(10_000)
+      }
+      const resumed = await Array.fromAsync(port.events({ afterSeq: initial.seq }))
+      expect(resumed).toMatchObject([{ seq: initial.seq + 1, sessionID, refID: "after" }])
+    } })
+  })
+
   test("aborting during live delivery releases every subscription before the consumer resumes", async () => {
     const abort = new AbortController()
+    abort.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true })
     const closed: string[] = []
     let publish!: (frame: HarnessTransientLiveEvent) => void
     const stream = createHarnessLiveEventStream({
