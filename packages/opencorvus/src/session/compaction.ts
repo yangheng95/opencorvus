@@ -7,7 +7,7 @@ import { Provider } from "../provider/provider"
 import { Message } from "./message"
 import {
   attachmentIndexText, explicitSnapshotRead, indexedUserParts, recordedFileChanges, recordedReadEvidence, recordedReadSnapshots,
-  toolImageBindings, typedFileLocator,
+  projectedReadPath, reusableReadPaths, toolImageBindings, typedFileLocator,
 } from "./attachment-index"
 import { projectAttachmentReceipt } from "./read-receipt"
 import { MessageStore } from "./message-store"
@@ -376,7 +376,7 @@ export namespace SessionCompaction {
     const budget = Math.floor(Math.min(TOOL_INPUT_JSON_MAX_CHARS / 2, remaining / lists))
     return {
       metadata: other,
-      ...(reads ? { recordedReadSnapshots: recordedReadSnapshots(part, state, budget) } : {}),
+      ...(reads ? { recordedReadSnapshots: recordedReadSnapshots(part, { ...state, metadata: metadata.state }, budget) } : {}),
       ...(changes ? { recordedFileChanges: recordedFileChanges(part, state, changes, budget) } : {}),
     }
   }
@@ -409,8 +409,13 @@ export namespace SessionCompaction {
     if (part.state.status === "completed" && (part.tool === "read" || part.tool === "run_script")) {
       if (Array.isArray(state.snapshots)) {
         result.snapshots = state.snapshots.map(snapshot => {
-          const read = explicitSnapshotRead(part.id, snapshot?.index, recordedReadEvidence(part.tool, snapshot))
-          return read ? { ...snapshot, read } : snapshot
+          const evidence = recordedReadEvidence(part.tool, snapshot)
+          if (!evidence) return snapshot
+          const read = explicitSnapshotRead(part.id, snapshot.index, evidence)
+          const filePath = typeof snapshot.filePath === "string"
+            ? projectedReadPath(snapshot.filePath, part.id, snapshot.index, evidence.source.url) : snapshot.filePath
+          if (!read && filePath === snapshot.filePath) return snapshot
+          return { ...snapshot, filePath, ...(read && { read }) }
         })
       } else if (part.tool === "read" && state.imageRegion) {
         const read = explicitSnapshotRead(part.id, 0, recordedReadEvidence(part.tool, state))
@@ -1023,7 +1028,7 @@ export namespace SessionCompaction {
     selectedHead: readonly Message.WithParts[]
   }): DeterministicExecutionLedger {
     const fileLimit = 40
-    const readCounts = new Map<string, number>()
+    const readCounts = new Map<string, { path: string; reads: number }>()
     const writes = new LruCache<string, true>(fileLimit)
     const commands: Array<DeterministicExecutionLedger["recentCommands"][number]> = []
     const unresolvedByKey = new Map<string, DeterministicExecutionLedger["unresolvedErrors"][number]>()
@@ -1064,12 +1069,13 @@ export namespace SessionCompaction {
           const paths = part.tool === "run_script" ? scriptReadPaths(state.metadata)
             : part.tool === "vision_inspect" ? inspectedImagePaths(state.metadata)
             : returnedReadPaths(readInputPaths(toolInput, state.metadata.redirectedReadPaths), state.metadata.missingIndexes)
+          const bound = reusableReadPaths(part, state, paths)
           for (const file of paths) {
             if (typeof file !== "string" || !file) continue
-            // A path may return to the window after many other reads. Keep its full count.
-            const reads = readCounts.get(file) ?? 0
-            if (reads) readCounts.delete(file)
-            readCounts.set(file, reads + 1)
+            // Count by the executed path, but expose the latest reusable receipt.
+            const prior = readCounts.get(file)
+            if (prior) readCounts.delete(file)
+            readCounts.set(file, { path: bound?.get(file) ?? prior?.path ?? file, reads: (prior?.reads ?? 0) + 1 })
           }
         } else if (part.tool === "bash") {
           // A before-hook may have rewritten the command. Pair each result with its own receipt.
@@ -1121,9 +1127,9 @@ export namespace SessionCompaction {
 
     const filesRead: Array<DeterministicExecutionLedger["filesRead"][number]> = []
     let skip = readCounts.size - fileLimit
-    for (const path of readCounts.keys()) {
+    for (const row of readCounts.values()) {
       if (skip-- > 0) continue
-      filesRead.push({ path, reads: readCounts.get(path)! })
+      filesRead.push(row)
     }
     return {
       filesRead,

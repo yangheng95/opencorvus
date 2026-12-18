@@ -99,6 +99,21 @@ export function attachmentLocator(partID: string, url: string, role: string, pos
   if (ATTACHMENT_WRITE_URL_PATTERN.test(url) && attachmentLocatorPattern.test(locator)) return locator
 }
 
+export function sameAttachmentFile(url: unknown, local: string) {
+  const prior = typeof url === "string" ? attachmentNameFromUrl(url) : undefined
+  return !!prior && prior.name === attachmentNameFromUrl(local)?.name
+}
+
+/** A copy can outlive the upload or tool that supplied its input. Use the
+ * original recorded by this read, keeping ordinary filesystem labels intact. */
+export function projectedReadPath(
+  path: string, partID: string, index: number, url: string, role: "original" | "result" = "original",
+) {
+  if (!Number.isSafeInteger(index) || index < 0) return path
+  if (attachmentLocatorPattern.test(path)) return attachmentLocator(partID, url, role, index) ?? path
+  return sameAttachmentFile(path, url) ? url : path
+}
+
 export function isTextAttachment(part: Pick<Message.FilePart, "mime" | "filename">) {
   return mediaInputModality(part.mime) !== "image" && isDecodableText(part.mime, part.filename)
 }
@@ -174,6 +189,27 @@ export function* recordedReadBindings(
   }
 }
 
+/** Only attachment inputs need a binding for the execution ledger. Avoid
+ * matching snapshots and returned media for ordinary workspace reads. */
+export function reusableReadPaths(
+  part: Pick<Message.ToolPart, "id" | "tool">,
+  state: Message.ToolStateCompleted,
+  paths: readonly (string | undefined)[],
+) {
+  if (!paths.some(path => path && (attachmentLocatorPattern.test(path) || ATTACHMENT_WRITE_URL_PATTERN.test(path)))) return
+  const bound = new Map<string, string>()
+  const snapshots = state.metadata.snapshots ?? state.metadata
+  for (const binding of recordedReadBindings(part.tool, snapshots, state.attachments ?? [])) {
+    const { fileIndex, evidence, role, attachmentIndex } = binding
+    const path = part.tool === "read" ? paths[fileIndex] : binding.filePath
+    if (typeof path !== "string") continue
+    const endpoint = role === "result" && attachmentIndex !== undefined ? "result" : "original"
+    const local = projectedReadPath(path, part.id, fileIndex, evidence.source.url, endpoint)
+    if (local !== path) bound.set(path, local)
+  }
+  return bound
+}
+
 /** Selections and diagnostic images carry coordinates even in a live result.
  * Only committed tool parts can additionally supply read/write occurrences. */
 export function toolImageBindings(
@@ -232,16 +268,16 @@ export function projectInspection(partID: string, state: Message.ToolStateComple
         row.source.mime !== evidence.inspectedMime || typeof row.read?.filePath !== "string") return
     const locator = attachmentLocator(partID, evidence.source.url, "original", index)
     if (!locator) return
+    if (typeof row.filePath === "string") row.filePath = projectedReadPath(row.filePath, partID, index, evidence.source.url)
     row.read = inspectedImageRead(locator, evidence.inspectedMime)
     row.source.url = evidence.source.url
-    snapshots.push({ ...snapshot, read: row.read })
+    snapshots.push({ ...snapshot, filePath: row.filePath, read: row.read })
   }
   const projected: Message.ToolStateCompleted["metadata"] = { ...metadata, snapshots }
   // A grid or heatmap is the returned file, independent of both input slots.
   if (link && typeof report[link] === "string" && report[link] === metadata[link]) {
     const file = state.attachments?.[0]
-    const original = attachmentNameFromUrl(report[link])
-    if (file && original && attachmentNameFromUrl(file.url)?.name === original.name) {
+    if (file && sameAttachmentFile(report[link], file.url)) {
       projected[link] = report[link] = file.url
     }
   }

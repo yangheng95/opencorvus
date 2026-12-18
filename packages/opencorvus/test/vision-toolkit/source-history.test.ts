@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { decodeReadOutput } from "@opencorvus-ai/transport-protocol"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Config } from "@/config/config"
@@ -16,6 +17,98 @@ import { configurePermissionProject, startControlledStreamingProvider } from "..
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test("a copied visual workflow can reuse uploaded paths from a read, comparison and script", async () => {
+  await using source = await memoryProject("uploaded-reference")
+  await using target = await memoryProject("recovered-reference")
+  const model = { providerID: "local-vision-history", modelID: "session-prompt-owner-model" }
+  const calls: ({ id: string; name: string; arguments: Record<string, unknown> } | undefined)[] = [undefined]
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
+  const icons = path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons")
+  const images = await Promise.all(["128x128.png", "64x64.png"].map(name => fs.readFile(path.join(icons, name))))
+  try {
+    await configurePermissionProject(source.path, model, provider.apiURL)
+    const archive = await Instance.provide({ directory: source.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      await fs.writeFile(path.join(source.path, "notes.txt"), "Compare both versions")
+      const session = await Session.create({ kind: "assistant", title: "Compare revisions" })
+      const port = SessionHarnessDriver.open(session.id)
+      const refs = await Promise.all(images.map(bytes => AttachmentStore.write(Instance.project.id, bytes, "image/png", "icon.png")))
+      await port.submit({
+        type: "user_turn", agent: "coding", model, wait: true, byteMaterializationProjectID: Instance.project.id,
+        parts: [
+          { type: "text", text: "Keep both versions." },
+          ...refs.map(({ url, mime, filename }) => ({ type: "file" as const, presentation: "attachment-index" as const, url, mime, filename })),
+        ],
+      })
+      const uploaded = await Session.messages({ sessionID: session.id })
+      const paths = uploaded.flatMap(m => m.parts).filter(p => p.type === "file").map(p => `attachment:${p.id}/file/0`)
+      expect(paths).toHaveLength(2)
+      const [filePath, comparePath] = paths
+      calls.push(
+        { id: "find", name: "capability_search", arguments: { queries: ["vision_inspect"] } },
+        { id: "compare", name: "vision_inspect", arguments: { action: "diff", filePath, comparePath } },
+        { id: "batch", name: "read", arguments: { files: [
+          "notes.txt", { filePath, imageRegion: { x: 8, y: 4, width: 24, height: 18 } }, comparePath,
+        ] } },
+        { id: "script", name: "run_script", arguments: {
+          code: `await tools.read({ files: ["notes.txt", ${JSON.stringify(filePath)}] }); return (await tools.vision_inspect({ action: "inspect", filePath: ${JSON.stringify(comparePath)} })).metadata.width`,
+        } },
+        { id: "single", name: "read", arguments: { filePath } },
+        { id: "saved", name: "read", arguments: { filePath: comparePath, asAttachment: true } },
+      )
+      await port.submit({ type: "user_turn", agent: "coding", model, text: "Compare the uploaded icons", wait: true })
+      return SessionEventLog.exportJsonl(session.id)
+    } })
+    await Instance.provide({ directory: target.path, fn: async () => {
+      const imported = await Session.create({ kind: "assistant", title: "Import revisions" })
+      await SessionEventLog.importJsonl(imported.id, archive)
+      const fork = await Session.fork({ sessionID: imported.id })
+      const history = await Session.messages({ sessionID: fork.id })
+      const parts = history.flatMap(m => m.parts).filter(p => p.type === "tool")
+      const transcript = SessionCompaction.TestHooks.createCompactionTranscript(history)
+      const result = transcript.render({ system: [], promptText: "Continue", maxTokens: 50000 })
+      const text = result.messages.flatMap(m => typeof m.content === "string" ? [m.content] :
+        m.content.flatMap(p => p.type === "text" ? [p.text] : [])).join("\n")
+      const projectID = Instance.project.id
+      for (const call of ["compare", "batch", "script"]) {
+        const part = parts.find(p => p.callID === call)!
+        expect(part.state.status).toBe("completed")
+        const section = text.split(`call_id="${call}"`)[1]!.split("</tool>")[0]!
+        const { state } = JSON.parse(section.split("<metadata>")[1]!.split("</metadata>")[0]!)
+        const output = section.split("<output>")[1]!.split("</output>")[0]!
+          .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&")
+        const paths: string[] = call === "batch"
+          ? decodeReadOutput(output, state)!.sections.slice(1).map(s => s.path)
+          : state.snapshots.map((row: { filePath: string }) => row.filePath)
+        expect(paths).toEqual((call === "compare" ? [0, 1] : [1, 2]).map(i => `attachment:${part.id}/original/${i}`))
+        for (const [i, locator] of paths.entries()) {
+          const ref = ConversationHistory.resolveAttachmentLocator(locator, projectID)
+          expect(ref.filename).toBe("icon.png")
+          expect((await AttachmentStore.readVerifiedReference({ projectID, url: ref.url })).bytes).toEqual(images[i]!)
+        }
+      }
+      const script = parts.find(p => p.callID === "script")!
+      const throughScript = history.slice(0, history.findIndex(message => message.info.id === script.messageID) + 1)
+      expect(SessionCompaction.extractDeterministicExecutionLedger({ sessionID: fork.id, selectedHead: throughScript }).filesRead)
+        .toEqual([{ path: "notes.txt", reads: 2 }, ...[1, 2].map(i => ({ path: `attachment:${script.id}/original/${i}`, reads: 3 }))])
+      const single = parts.find(p => p.callID === "single")!
+      const saved = parts.find(p => p.callID === "saved")!
+      const ledger = SessionCompaction.extractDeterministicExecutionLedger({ sessionID: fork.id, selectedHead: history })
+      expect(ledger.filesRead).toEqual([
+        { path: "notes.txt", reads: 2 },
+        { path: `attachment:${single.id}/result/0`, reads: 4 },
+        { path: `attachment:${saved.id}/original/0`, reads: 4 },
+      ])
+      for (const [i, row] of ledger.filesRead.slice(1).entries()) {
+        const ref = ConversationHistory.resolveAttachmentLocator(row.path, projectID)
+        expect((await AttachmentStore.readVerifiedReference({ projectID, url: ref.url })).bytes).toEqual(images[i]!)
+      }
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 180_000)
 
 test("a compact visual handoff retains both sets of sample coordinates and rereadable originals under deep paths", async () => {
   await using project = await memoryProject("inspection-transcript")

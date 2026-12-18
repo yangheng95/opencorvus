@@ -935,6 +935,15 @@ inputs delivered no media or multiple crops share one transmitted image.
 Unmatched outputs use their recorded result position. Inline images and
 live results without a committed Part retain their existing references.
 
+Binary batch headers, inspection reports and script snapshot paths in
+compaction bind historical attachment inputs to each recorded original.
+A canonical resource path can change projects only when its complete stored
+filename matches the recorded source. The execution ledger counts reads by
+the executed path and shows the latest reusable address. A single whole
+image delivered as media uses its result position. A saved original without
+media uses its input position. Workspace paths, original call arguments,
+script text and stored receipts retain their execution-time values.
+
 When continuing from a copied compaction checkpoint, complete attachment
 locators in its continuation text use the unique local Part identified by
 the preceding copied history. Uploads bind to user file Parts and tool
