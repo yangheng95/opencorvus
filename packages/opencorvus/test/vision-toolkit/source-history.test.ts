@@ -4,6 +4,7 @@ import path from "node:path"
 import { Config } from "@/config/config"
 import { ConversationHistory } from "@/memory/conversation-history"
 import { Instance } from "@/project/instance"
+import { requireRuntimePackage } from "@/runtime/package-require"
 import { Session } from "@/session"
 import { projectInspection } from "@/session/attachment-index"
 import { SessionCompaction } from "@/session/compaction"
@@ -15,6 +16,74 @@ import { configurePermissionProject, startControlledStreamingProvider } from "..
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test("a compact visual handoff retains both sets of sample coordinates and rereadable originals under deep paths", async () => {
+  await using project = await memoryProject("inspection-transcript")
+  const directory = project.path
+  const model = { providerID: "local-vision-history", modelID: "session-prompt-owner-model" }
+  const folder = Array.from({ length: 10 }, (_, i) => `workspace-${i}/resources/design/collections/localized/brand-assets`).join("/")
+  const filePath = folder + "/reference/chart.png", comparePath = folder + "/implementation/chart.png"
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: [
+    { id: "find", name: "capability_search", arguments: { queries: ["vision_inspect"] } },
+    { id: "compare", name: "vision_inspect", arguments: { action: "diff", filePath, comparePath } },
+  ] })
+  try {
+    await configurePermissionProject(directory, model, provider.apiURL)
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const width = 480, height = 680
+    const encode = (data: Buffer) => sharp(data, { raw: { width, height, channels: 4 } }).png().toBuffer()
+    const data = Buffer.alloc(width * height * 4, 255)
+    const original = await encode(data)
+    for (let y = 15; y < 640; y += 40) {
+      data.set([30, 27, 101, 255], 4 * (width * y + 100))
+      data.set([254, 255, 255, 255], 4 * (width * y + 340))
+    }
+    const implementation = await encode(data)
+    for (const [name, bytes] of [[filePath, original], [comparePath, implementation]] as const) {
+      await fs.mkdir(path.dirname(path.join(directory, name)), { recursive: true })
+      await fs.writeFile(path.join(directory, name), bytes)
+    }
+    await Instance.provide({ directory, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const session = await Session.create({ kind: "assistant", title: "Preserve the palette corrections" })
+      await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text: "Compare the two charts", agent: "coding", model, wait: true })
+      await fs.writeFile(path.join(directory, filePath), implementation)
+      const history = await Session.messages({ sessionID: session.id })
+      const transcript = SessionCompaction.TestHooks.createCompactionTranscript(history)
+      const render = (expandFields: boolean) => {
+        const request = transcript.render({ system: [], promptText: "Continue", maxTokens: 40000, expandFields })
+        const text = request.messages.map(m => typeof m.content === "string" ? m.content :
+          m.content.map(p => p.type === "text" ? p.text : "").join("")).join("")
+        const section = text.split('call_id="compare"')[1]!.split("</tool>")[0]!
+        return {
+          report: JSON.parse(section.split("<metadata>")[1]!.split("</metadata>")[0]!).state,
+          output: JSON.parse(section.split("<output>")[1]!.split("</output>")[0]!),
+        }
+      }
+      const compact = render(false), full = render(true)
+      expect(compact.report).toMatchObject({
+        mismatchedPixels: 16, diffRegionCount: 16, remainingDiffRegions: { count: 4 },
+        exactChanges: { changedPixels: 32, unmarkedPixels: 16, remainingUnmarkedRegions: { count: 4 } },
+      })
+      expect(compact.report.diffRegions).toHaveLength(12)
+      expect(compact.report.exactChanges.unmarkedRegions).toHaveLength(12)
+      expect(compact.report.diffRegions).toEqual(full.report.diffRegions)
+      expect(compact.report.exactChanges).toEqual(full.report.exactChanges)
+      expect(compact.output.kind).toBe("compaction_large_text")
+      expect(full.output).toMatchObject({ kind: "compaction_repeated_tool_field", location: "metadata.state" })
+      expect(full.report.snapshots.map((row: { filePath: string }) => row.filePath)).toEqual([filePath, comparePath])
+      for (const [index, bytes] of [original, implementation].entries()) {
+        const snapshot = compact.report.snapshots[index]
+        expect(snapshot).toMatchObject({ index, read: full.report.snapshots[index].read })
+        const projectID = Instance.project.id
+        const { url } = ConversationHistory.resolveAttachmentLocator(snapshot.read.filePath, projectID)
+        expect((await AttachmentStore.readVerifiedReference({ projectID, url })).bytes).toEqual(bytes)
+      }
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 180_000)
 
 test("imported inspections bind original reads and derived links to the restored project", async () => {
   await using owner = await memoryProject("inspection-source")
@@ -49,6 +118,7 @@ test("imported inspections bind original reads and derived links to the restored
         const notice = "Follow up on the original design."
         const visible = visibleToolResult(part.state.output, { ...part.state.metadata, [SESSION_TOOL_NOTICE]: notice })
         const projected = projectInspection(part.id, { ...part.state, ...visible })
+        if (!projected) throw new Error("Expected a bound inspection")
         const raw = rawToolResultOutput(projected.output, projected.metadata)
         expect(projected.output).toBe(raw + "\n\n" + notice)
         const report = JSON.parse(raw)

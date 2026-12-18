@@ -207,20 +207,20 @@ export function toolImageBindings(
 
 /** The saved report names the input at execution time. Bind the executable
  * read to the inspection that owns it here, including after a copy or import. */
-export function projectInspection(partID: string, state: Message.ToolStateCompleted): Message.ToolStateCompleted {
+export function projectInspection(partID: string, state: Message.ToolStateCompleted): Message.ToolStateCompleted | undefined {
   const { metadata, output } = state
   const saved = metadata.snapshots
   const link = metadata.action === "grid" ? "gridImageUrl" : metadata.action === "diff" ? "diffHeatmapUrl" : undefined
-  if (!link && metadata.action !== "inspect") return state
-  if (metadata.truncated || !Array.isArray(saved) || saved.length !== (metadata.action === "diff" ? 2 : 1)) return state
+  if (!link && metadata.action !== "inspect") return
+  if (metadata.truncated || !Array.isArray(saved) || saved.length !== (metadata.action === "diff" ? 2 : 1)) return
   const raw = rawToolResultOutput(output, metadata)
   let report
   try {
     report = JSON.parse(raw)
   } catch {
-    return state
+    return
   }
-  if (!Array.isArray(report?.snapshots) || report.action !== metadata.action || report.snapshots.length !== saved.length) return state
+  if (!Array.isArray(report?.snapshots) || report.action !== metadata.action || report.snapshots.length !== saved.length) return
   const snapshots: Record<string, unknown>[] = []
   for (const [index, snapshot] of saved.entries()) {
     const row = report.snapshots[index]
@@ -229,9 +229,9 @@ export function projectInspection(partID: string, state: Message.ToolStateComple
     if (!evidence?.inspectedMime || !prior || snapshot.index !== index || row.index !== index ||
         row.filePath !== snapshot.filePath || prior.filename !== evidence.source.filename ||
         prior.bytes !== evidence.source.bytes || row.source.sha !== snapshot.source.sha ||
-        row.source.mime !== evidence.inspectedMime || typeof row.read?.filePath !== "string") return state
+        row.source.mime !== evidence.inspectedMime || typeof row.read?.filePath !== "string") return
     const locator = attachmentLocator(partID, evidence.source.url, "original", index)
-    if (!locator) return state
+    if (!locator) return
     row.read = inspectedImageRead(locator, evidence.inspectedMime)
     row.source.url = evidence.source.url
     snapshots.push({ ...snapshot, read: row.read })

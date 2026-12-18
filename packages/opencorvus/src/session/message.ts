@@ -1540,7 +1540,8 @@ export namespace Message {
               toolSources.set(key, queue)
             }
             if (part.state.status === "completed") {
-              const outputText = part.tool === "vision_inspect" ? projectInspection(part.id, part.state).output : part.state.output
+              const inspection = part.tool === "vision_inspect" ? projectInspection(part.id, part.state) : undefined
+              const outputText = inspection?.output ?? part.state.output
               const attachments = options.stripMedia ? [] : (part.state.attachments ?? [])
               const { metadata } = part.state
 

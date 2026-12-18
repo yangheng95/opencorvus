@@ -325,7 +325,11 @@ export namespace SessionCompaction {
     return compactJsonProjection(value)
   }
 
-  function compactToolMetadata(part: Message.ToolPart, metadata: { part: unknown; state: Record<string, unknown> }) {
+  function compactToolMetadata(
+    part: Message.ToolPart,
+    metadata: { part: unknown; state: Record<string, unknown> },
+    inspection: Message.ToolStateCompleted | undefined,
+  ) {
     const { state } = part
     const { files, snapshots } = metadata.state
     if (state.status !== "completed" && state.status !== "error") return compactJsonProjection(metadata)
@@ -340,6 +344,25 @@ export namespace SessionCompaction {
       (!changes || changes.length <= TOOL_INPUT_COLLECTION_MAX_ITEMS)) {
       const projected = projectToolInputValue(metadata, 0, new WeakSet())
       if (JSON.stringify(projected).length <= TOOL_INPUT_JSON_MAX_CHARS) return projected
+    }
+    // Deep paths can consume the entire measurement budget. Only a report
+    // bound to its recorded originals can replace the repeated display paths.
+    if (inspection && reads && inspection.input && typeof inspection.input === "object") {
+      const input = inspection.input as Record<string, unknown>
+      const report: Record<string, unknown> = { ...metadata.state }
+      delete report.file
+      for (const key of ["baseline", "candidate"]) {
+        const dimensions = report[key]
+        if (!dimensions || typeof dimensions !== "object" || Array.isArray(dimensions)) continue
+        const { file, ...size } = dimensions as Record<string, unknown>
+        report[key] = size
+      }
+      report.snapshots = snapshots.map(({ index, read, source, filePath }) => ({
+        index, read, filename: source.filename,
+        ...(filePath === input[index === 0 ? "filePath" : "comparePath"] ? {} : { filePath }),
+      }))
+      const compact = projectToolInputValue({ part: metadata.part, state: report }, 0, new WeakSet())
+      if (JSON.stringify(compact).length <= TOOL_INPUT_JSON_MAX_CHARS) return compact
     }
     const rest = { ...metadata.state }
     if (reads) delete rest.snapshots
@@ -367,7 +390,10 @@ export namespace SessionCompaction {
   type TranscriptSegment = string | TranscriptField
 
   function field(full: string, compactPayload: unknown, priority = 2): TranscriptSegment {
-    const compact = jsonForTranscript(compactPayload)
+    return encodedField(full, jsonForTranscript(compactPayload), priority)
+  }
+
+  function encodedField(full: string, compact: string, priority: number): TranscriptSegment {
     if (compact === full) return full
     const small = Token.countScripts(JSON.stringify(compact))
     const large = Token.countScripts(JSON.stringify(full))
@@ -482,9 +508,9 @@ export namespace SessionCompaction {
       case "patch":
         return [`<patch>${escapeTranscriptText(Snapshot.formatPatchEvidence(part))}</patch>`]
       case "tool": {
-        if (part.tool === "vision_inspect" && part.state.status === "completed") {
-          part = { ...part, state: projectInspection(part.id, part.state) }
-        }
+        const inspection = part.tool === "vision_inspect" && part.state.status === "completed"
+          ? projectInspection(part.id, part.state) : undefined
+        if (inspection) part = { ...part, state: inspection }
         const input = Message.ToolInput.parse(part.state.input)
         const outputPath = part.state.status === "completed"
           ? materializedToolOutputPath({ id: part.id, state: part.state })
@@ -494,7 +520,7 @@ export namespace SessionCompaction {
           field(jsonForTranscript(input), projectToolInputForCompaction(input), 3),
           "</input>\n",
         ]
-        let reportReference: string | undefined
+        let includedOutput = false
         if (part.metadata || ("metadata" in part.state && part.state.metadata)) {
           const visibleOutput = part.state.status === "completed" && !outputPath && prunedToolText === undefined
             ? part.state.output : undefined
@@ -502,12 +528,22 @@ export namespace SessionCompaction {
             part: part.metadata ?? {},
             state: transcriptMetadata(part, input, visibleOutput),
           }
-          const segment = field(jsonForTranscript(metadata), compactToolMetadata(part, metadata), 3)
-          // Only a fixed segment keeps the entire target at every transcript budget.
-          if (typeof segment === "string" && visibleOutput !== undefined) {
-            reportReference = repeatedReport(metadata.state, visibleOutput)
+          const segment = field(jsonForTranscript(metadata), compactToolMetadata(part, metadata, inspection), 3)
+          const reference = visibleOutput === undefined ? undefined : repeatedReport(metadata.state, visibleOutput)
+          if (reference && visibleOutput !== undefined) {
+            // Price both fields together. A reference is valid only alongside
+            // the complete target, never alongside a partial measurement.
+            const pair = (state: string, output: string) => state + "</metadata>\n<output>" + output
+            const report = typeof segment === "string" ? pair(segment, reference) : encodedField(
+              pair(segment.full, reference),
+              pair(segment.compact, jsonForTranscript(largeTextProjection(visibleOutput))),
+              2,
+            )
+            lines.push("<metadata>", report, "</output>\n")
+            includedOutput = true
+          } else {
+            lines.push("<metadata>", segment, "</metadata>\n")
           }
-          lines.push("<metadata>", segment, "</metadata>\n")
         }
         const pruned = prunedToolText === undefined
           ? undefined
@@ -515,9 +551,9 @@ export namespace SessionCompaction {
         if (part.state.status === "completed") {
           // A page with more results may be the only copy of the returned text.
           const output = part.state.output
-          lines.push(
+          if (!includedOutput) lines.push(
             "<output>",
-            pruned ?? reportReference ?? (outputPath
+            pruned ?? (outputPath
               ? jsonForTranscript({ ...largeTextProjection(output), kind: "truncated_tool_output", outputPath })
               : field(escapeTranscriptText(output), largeTextProjection(output))),
             "</output>\n",
