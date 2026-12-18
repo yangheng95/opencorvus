@@ -477,6 +477,19 @@ export function FileChangesView(props: FileChangesViewProps) {
   })
 
   const selectRow = (row: ChangeRowModel) => setSelectedRowKey(row.key)
+  const selectedRowPosition = createMemo(() => {
+    const key = selectedRowKey()
+    if (!key) return -1
+    return filteredRows().findIndex((row) => row.key === key)
+  })
+  const selectAdjacentRow = (delta: -1 | 1) => {
+    const rows = filteredRows()
+    if (rows.length <= 1) return
+    const current = selectedRowPosition()
+    const nextIndex = current < 0 ? 0 : (current + delta + rows.length) % rows.length
+    const next = rows[nextIndex]
+    if (next) setSelectedRowKey(next.key)
+  }
 
   const renderedRow = (row: ChangeRowModel) => listEl?.querySelector<HTMLElement>(`#change-row-${row.index}`)
   const scrollRenderedRowIntoView = (row: ChangeRowModel) => {
@@ -793,6 +806,16 @@ export function FileChangesView(props: FileChangesViewProps) {
               aria-label={t("workspace.diff")}
               onFocusIn={pinCurrentSelection}
               onPointerDown={pinCurrentSelection}
+              onKeyDown={(event) => {
+                if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+                if (event.key === "ArrowUp") {
+                  event.preventDefault()
+                  selectAdjacentRow(-1)
+                } else if (event.key === "ArrowDown") {
+                  event.preventDefault()
+                  selectAdjacentRow(1)
+                }
+              }}
             >
               <Show
                 when={filteredRows().length > 0}
@@ -816,6 +839,13 @@ export function FileChangesView(props: FileChangesViewProps) {
                   directory={props.directory}
                   viewed={selectedRow() ? isRowViewed(selectedRow()!) : false}
                   onToggleViewed={selectedRow() ? () => toggleRowViewed(selectedRow()!, true) : undefined}
+                  filePosition={
+                    selectedRowPosition() >= 0 && filteredRows().length > 1
+                      ? { index: selectedRowPosition(), total: filteredRows().length }
+                      : undefined
+                  }
+                  onPrevFile={filteredRows().length > 1 ? () => selectAdjacentRow(-1) : undefined}
+                  onNextFile={filteredRows().length > 1 ? () => selectAdjacentRow(1) : undefined}
                 />
               </Show>
             </section>

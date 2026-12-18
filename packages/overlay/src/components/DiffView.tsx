@@ -94,6 +94,7 @@ export interface FileChange {
 
 const LONG_DIFF_RUN = 80
 const DIFF_VIEW_MODE_STORAGE_KEY = "opencorvus.diff.viewMode"
+const DIFF_IGNORE_WHITESPACE_STORAGE_KEY = "opencorvus.diff.ignoreWhitespace"
 
 function readStoredDiffViewMode(): "unified" | "split" {
   try {
@@ -104,13 +105,35 @@ function readStoredDiffViewMode(): "unified" | "split" {
   }
 }
 
+function readStoredDiffIgnoreWhitespace(): boolean {
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem(DIFF_IGNORE_WHITESPACE_STORAGE_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
 const [sharedDiffViewMode, setSharedDiffViewModeSignal] = createSignal<"unified" | "split">(readStoredDiffViewMode())
+const [sharedDiffIgnoreWhitespace, setSharedDiffIgnoreWhitespaceSignal] = createSignal<boolean>(
+  readStoredDiffIgnoreWhitespace(),
+)
 
 function setSharedDiffViewMode(mode: "unified" | "split"): void {
   setSharedDiffViewModeSignal(mode)
   try {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(DIFF_VIEW_MODE_STORAGE_KEY, mode)
+    }
+  } catch {
+    // Ignore storage quota or private browsing errors.
+  }
+}
+
+function setSharedDiffIgnoreWhitespace(ignore: boolean): void {
+  setSharedDiffIgnoreWhitespaceSignal(ignore)
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(DIFF_IGNORE_WHITESPACE_STORAGE_KEY, ignore ? "1" : "0")
     }
   } catch {
     // Ignore storage quota or private browsing errors.
@@ -726,6 +749,9 @@ export function TextDiffView(props: {
   const [readerOpen, setReaderOpen] = createSignal(false)
   const viewMode = sharedDiffViewMode
   const setViewMode = setSharedDiffViewMode
+  const ignoreWhitespace = sharedDiffIgnoreWhitespace
+  const setIgnoreWhitespace = setSharedDiffIgnoreWhitespace
+  const [expandAllContext, setExpandAllContext] = createSignal(false)
   const [activeHunkIndex, setActiveHunkIndex] = createSignal(-1)
   const [activeCommentTarget, setActiveCommentTarget] = createSignal<ActiveLineCommentTarget | null>(null)
   const [version, setVersion] = createSignal<"before" | "after">("after")
@@ -770,24 +796,42 @@ export function TextDiffView(props: {
   }))
   createEffect(on(() => [props.before, props.after, props.path, props.beforePath], () => {
     setReaderOpen(false)
+    setExpandAllContext(false)
     setActiveHunkIndex(-1)
     setActiveCommentTarget(null)
   }, { defer: true }))
   const endings = createMemo(() => compareLineEndings(props.before, props.after))
   const richDiff = createMemo(() => {
     if (endings()) return { lines: [] as RichDiffLine[], hunkCount: 0 }
-    return buildRichDiffLines(props.before, props.after)
+    return buildRichDiffLines(props.before, props.after, { ignoreWhitespace: ignoreWhitespace() })
   })
-  const ops = createMemo(() => {
+  const collapsedOps = createMemo(() => {
     const built = richDiff()
     return built ? collapseRichDiffLines(built.lines) : undefined
   })
-  const splitOps = createMemo(() => {
+  const ops = createMemo(() => {
     const built = richDiff()
-    return built ? collapseSplitDiffRows(buildSplitDiffRows(built.lines)) : undefined
+    return built ? collapseRichDiffLines(built.lines, { expandAll: expandAllContext() }) : undefined
+  })
+  const splitRows = createMemo(() => {
+    const built = richDiff()
+    return built ? buildSplitDiffRows(built.lines) : undefined
+  })
+  const collapsedSplitOps = createMemo(() => {
+    const rows = splitRows()
+    return rows ? collapseSplitDiffRows(rows) : undefined
+  })
+  const splitOps = createMemo(() => {
+    const rows = splitRows()
+    return rows ? collapseSplitDiffRows(rows, { expandAll: expandAllContext() }) : undefined
+  })
+  const hasSkippedContext = createMemo(() => {
+    if (viewMode() === "split") return Boolean(collapsedSplitOps()?.some((row) => row.kind === "skip"))
+    return Boolean(collapsedOps()?.some((line) => line.kind === "skip"))
   })
   const hunkCount = createMemo(() => richDiff()?.hunkCount ?? 0)
   const hasChanges = createMemo(() => hunkCount() > 0)
+  const hiddenByWhitespaceOnly = createMemo(() => ignoreWhitespace() && !hasChanges() && props.before !== props.after)
   const number = (line: number) => line.toLocaleString(localeTag())
 
   const jumpToHunk = (delta: -1 | 1) => {
@@ -859,6 +903,38 @@ export function TextDiffView(props: {
             </Button>
           </div>
         </Show>
+        <Show when={!endings() && (hasChanges() || ignoreWhitespace())}>
+          <Button
+            type="button"
+            variant={ignoreWhitespace() ? "outline" : "ghost"}
+            size="sm"
+            tone={ignoreWhitespace() ? "accent" : "neutral"}
+            data-ui="diff-ignore-whitespace"
+            aria-pressed={ignoreWhitespace()}
+            title={t("diff.ignore_whitespace_hint")}
+            onClick={() => {
+              setIgnoreWhitespace(!ignoreWhitespace())
+              setActiveHunkIndex(-1)
+            }}
+          >
+            {t("diff.ignore_whitespace")}
+          </Button>
+        </Show>
+        <Show when={!endings() && hasChanges() && hasSkippedContext()}>
+          <Button
+            type="button"
+            variant={expandAllContext() ? "outline" : "ghost"}
+            size="sm"
+            tone={expandAllContext() ? "accent" : "neutral"}
+            data-ui="diff-expand-all-context"
+            aria-pressed={expandAllContext()}
+            title={t(expandAllContext() ? "diff.collapse_context" : "diff.expand_all_context")}
+            onClick={() => setExpandAllContext((current) => !current)}
+          >
+            <Icon name={expandAllContext() ? "minimize" : "maximize"} size="compact" decorative />
+            {t(expandAllContext() ? "diff.collapse_context" : "diff.expand_all_context")}
+          </Button>
+        </Show>
         <Button type="button" variant="outline" size="sm" tone="neutral" onClick={openReader}
           aria-label={`${t("diff.find_version_text")} (Ctrl/Cmd+F)`}>
           <Icon name="search" size="compact" decorative />
@@ -869,7 +945,15 @@ export function TextDiffView(props: {
         <>
           <Show when={hasChanges()} fallback={
             <div class="diff-empty">
-              <p class="empty-hint">{t(ops() ? "diff.empty_unchanged" : "diff.alignment_limit")}</p>
+              <p class="empty-hint">
+                {t(
+                  hiddenByWhitespaceOnly()
+                    ? "diff.whitespace_only_hidden"
+                    : ops()
+                      ? "diff.empty_unchanged"
+                      : "diff.alignment_limit",
+                )}
+              </p>
             </div>
           }>
             <Show

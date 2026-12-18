@@ -28,7 +28,7 @@ import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
 import { Feedback } from "./ui/Feedback"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { copyText } from "../services/clipboard"
 import { shortRelativePath } from "../utils/tool"
@@ -51,6 +51,12 @@ export interface DiffPreviewPanelProps {
   viewed?: boolean
   /** Toggle viewed state for the currently displayed file. */
   onToggleViewed?: () => void
+  /** Current file position inside the filtered review list when multiple files exist. */
+  filePosition?: { index: number; total: number }
+  /** Navigate to previous changed file. */
+  onPrevFile?: () => void
+  /** Navigate to next changed file. */
+  onNextFile?: () => void
 }
 
 type DiffPreviewRequest = { scopeKey: string; target: DiffTarget; groups?: readonly ChangeGroup[] }
@@ -221,6 +227,37 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
           )}
         </Show>
         <div class="diff-preview-header-actions">
+          <Show when={props.filePosition && props.filePosition.total > 1 && props.onPrevFile && props.onNextFile}>
+            <div class="diff-preview-file-nav" data-ui="diff-preview-file-nav">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                data-ui="diff-preview-prev-file"
+                title={`${t("diff.prev_file")} (Alt+↑)`}
+                aria-label={t("diff.prev_file")}
+                onClick={() => props.onPrevFile?.()}
+              >
+                <Icon name="chevron-up" size="compact" />
+              </Button>
+              <span class="diff-preview-file-nav__count" data-ui="diff-preview-file-position" role="status">
+                {`${(props.filePosition!.index + 1).toLocaleString(localeTag())} / ${props.filePosition!.total.toLocaleString(localeTag())}`}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                data-ui="diff-preview-next-file"
+                title={`${t("diff.next_file")} (Alt+↓)`}
+                aria-label={t("diff.next_file")}
+                onClick={() => props.onNextFile?.()}
+              >
+                <Icon name="chevron-down" size="compact" />
+              </Button>
+            </div>
+          </Show>
           <Show when={props.onToggleViewed}>
             {(toggleViewed) => (
               <Button

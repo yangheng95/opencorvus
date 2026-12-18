@@ -5,15 +5,19 @@
  * acceptance, and independent activity/review facts. Step-by-step executor detail belongs in
  * the conversation timeline, not duplicated here as a second Executor pane.
  */
-import { Show } from "solid-js"
+import { createMemo, createSignal, Show } from "solid-js"
 import { t } from "../utils/i18n"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
+import { formatGoalContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { countAcceptanceStates, filterByAcceptance, type TaskAcceptanceFilter } from "../utils/task-scope-filter"
 import { goalCompactLabelForBoardGoal } from "../utils/goal-label"
 import { goalState, goalStateIconName } from "../utils/goal-state"
 import { StaticTextPart } from "./TextPart"
+import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { Disclosure } from "./ui/Disclosure"
 import { ProgressiveList } from "./ui/ProgressiveList"
+import { SegmentedControl } from "./ui/SegmentedControl"
 
 // ── Types ──
 
@@ -150,6 +154,30 @@ export function GoalGroup(props: GoalGroupProps) {
               </div>
             </div>
           </Show>
+          <div class="gwg-actions">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              class="task-scope-quote-btn"
+              data-ui="goal-quote-chat"
+              title={t("explorer.reference_in_chat")}
+              onClick={() => {
+                const formatted = formatGoalContextForChat({
+                  label: sliceLabel() || undefined,
+                  title: props.goal.goalTitle,
+                  objective: props.goal.goalObjective,
+                  acceptanceSummary: previewAcceptance(props.goal.acceptanceSpecs) || undefined,
+                  accepted: props.goal.acceptance.accepted,
+                })
+                if (formatted) sendContextToChat(formatted)
+              }}
+            >
+              <Icon name="quotation" size="compact" />
+              <span>{t("task_scope.quote_in_chat")}</span>
+            </Button>
+          </div>
         </div>
       </Disclosure.Content>
     </Disclosure.Root>
@@ -158,9 +186,35 @@ export function GoalGroup(props: GoalGroupProps) {
 
 /** Render a list of goal projections. */
 export function GoalList(props: { goals: GoalProjection[] }) {
+  const [statusFilter, setStatusFilter] = createSignal<TaskAcceptanceFilter>("all")
+  const counts = createMemo(() => countAcceptanceStates(props.goals))
+  const visibleGoals = createMemo(() => filterByAcceptance(props.goals, statusFilter()))
+
   return (
-    <ProgressiveList items={props.goals} class="task-scope-disclosure-list gwg-list" dataUi="goals-progressive-list">
-      {(goal) => <GoalGroup goal={goal} />}
-    </ProgressiveList>
+    <div class="gwg-list-shell">
+      <Show when={props.goals.length > 0}>
+        <div class="task-scope-filter-bar" data-ui="goals-status-filter">
+          <SegmentedControl<TaskAcceptanceFilter>
+            size="sm"
+            value={statusFilter()}
+            ariaLabel={t("task_scope.filter_status_label")}
+            options={[
+              { value: "all", label: `${t("task_scope.filter.all")} ${counts().all}` },
+              { value: "pending", label: `${t("task_scope.filter.pending")} ${counts().pending}` },
+              { value: "accepted", label: `${t("task_scope.filter.accepted")} ${counts().accepted}` },
+            ]}
+            onChange={setStatusFilter}
+          />
+        </div>
+      </Show>
+      <Show
+        when={visibleGoals().length > 0}
+        fallback={<p class="empty-hint">{t("task_scope.filter.no_matches")}</p>}
+      >
+        <ProgressiveList items={visibleGoals()} class="task-scope-disclosure-list gwg-list" dataUi="goals-progressive-list">
+          {(goal) => <GoalGroup goal={goal} />}
+        </ProgressiveList>
+      </Show>
+    </div>
   )
 }

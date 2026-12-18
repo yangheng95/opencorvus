@@ -47,6 +47,12 @@ export function codeEditorLineEndingEffects(value: string) {
   return [restoreEndings.of(endings.entries), preferredEnding.of(endings.preferred)]
 }
 
+export function convertCodeEditorLineEndingEffects(state: EditorState, target: LineSeparator) {
+  const current = state.field(codeEditorLineEndings)
+  const overrides = current.entries.map((entry) => ({ pos: entry.pos, separator: target }))
+  return [restoreEndings.of(overrides), preferredEnding.of(target)]
+}
+
 export function codeEditorValue(state: EditorState): string {
   return writeTextLineEndings(state.doc, state.field(codeEditorLineEndings))
 }

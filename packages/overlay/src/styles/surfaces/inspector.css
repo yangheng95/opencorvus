@@ -3584,7 +3584,8 @@
   outline-offset: -2px;
 }
 
-.workspace-search-match__quote.oc-button {
+.workspace-search-match__quote.oc-button,
+.workspace-search-match__action.oc-button {
   --oc-button-height: calc(22px * var(--ui-scale));
 
   flex: 0 0 auto;
@@ -3594,8 +3595,37 @@
   transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-.workspace-search-match-row:is(:hover, :focus-within) .workspace-search-match__quote.oc-button {
+.workspace-search-match-row:is(:hover, :focus-within) .workspace-search-match__quote.oc-button,
+.workspace-search-match-row:is(:hover, :focus-within) .workspace-search-match__action.oc-button {
   opacity: var(--ui-opacity-full);
+}
+
+.workspace-search-panel__open-editors-btn {
+  align-self: flex-start;
+}
+
+.task-scope-filter-bar {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--ui-gap-sm);
+}
+
+.task-scope-quote-btn {
+  margin-inline-start: auto;
+}
+
+.gwg-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: var(--ui-gap-xs);
+  border-top: var(--oc-border-width) solid var(--border);
+}
+
+.gwg-list-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
 }
 
 .workspace-search-match__line {

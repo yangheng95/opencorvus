@@ -202,6 +202,8 @@ export interface RightDockProps {
   onCloseOtherTabs: (tabID: string) => Promise<void>
   onCloseTabsToRight: (tabID: string) => Promise<void>
   onCloseAllTabs: () => Promise<void>
+  savedClosableCount?: Accessor<number>
+  onCloseSavedTabs?: () => Promise<void>
   onTogglePin: (tabID: string) => void
   onReorderTab: (sourceID: string, targetID: string, position: "before" | "after") => void
   canReopenClosedTab: Accessor<boolean>
@@ -249,6 +251,8 @@ export function RightDock(props: RightDockProps): JSX.Element {
   const [dropIndicator, setDropIndicator] = createSignal<{ tabID: string; position: "before" | "after" } | null>(null)
   const [contextMenuTarget, setContextMenuTarget] = createSignal<{ tabID: string; x: number; y: number } | null>(null)
   const [splitDragging, setSplitDragging] = createSignal(false)
+  const [tabSwitcherQuery, setTabSwitcherQuery] = createSignal("")
+  let tabSwitcherInputEl: HTMLInputElement | undefined
 
   const splitTab = createMemo(() => {
     const splitID = props.splitTabID?.()
@@ -329,8 +333,8 @@ export function RightDock(props: RightDockProps): JSX.Element {
     const widthForTab = (pinned: boolean) => (pinned ? pinnedMinWidth : regularMinWidth)
     const dockGap = Number.parseFloat(getComputedStyle(strip.parentElement!).columnGap) || 0
     const overflowControlWidth = (Number.parseFloat(getComputedStyle(moreBtn).width) || 36) + dockGap
-    const overflowVisible = hidden().size > 0
-    const fullStripWidth = avail + (overflowVisible ? overflowControlWidth : 0)
+    const moreShown = hidden().size > 0 || props.tabs().length >= 2
+    const fullStripWidth = moreShown && props.tabs().length >= 2 ? avail : avail + (moreShown ? overflowControlWidth : 0)
     const allTabsMinimumWidth =
       tabEls.reduce((sum, el) => sum + widthForTab(el.dataset.pinned === "true"), 0) +
       Math.max(0, tabEls.length - 1) * gap
@@ -339,7 +343,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
       return
     }
 
-    const budget = avail - (overflowVisible ? 0 : overflowControlWidth)
+    const budget = avail - (moreShown ? 0 : overflowControlWidth)
     const order = props.tabs()
     const activeKey = props.active()
     const lastKey = order[order.length - 1]?.id ?? null
@@ -469,9 +473,26 @@ export function RightDock(props: RightDockProps): JSX.Element {
   }
 
   const hiddenTabs = () => props.tabs().filter((tab) => hidden().has(tab.id))
+  const showTabSwitcherButton = () => hiddenTabs().length > 0 || props.tabs().length >= 2
+  const filteredSwitcherTabs = createMemo(() => {
+    const query = tabSwitcherQuery().trim().toLowerCase()
+    const all = props.tabs()
+    const ordered =
+      hidden().size > 0
+        ? [...all.filter((tab) => hidden().has(tab.id)), ...all.filter((tab) => !hidden().has(tab.id))]
+        : all
+    if (!query) return ordered
+    return ordered.filter((tab) => {
+      const text = [tabLabel(tab), props.tooltipForTab?.(tab) ?? ""].join(" ").toLowerCase()
+      return text.includes(query)
+    })
+  })
   createEffect(() => {
-    if (hiddenTabs().length === 0 && props.overflowMenuOpen()) {
+    if (!showTabSwitcherButton() && props.overflowMenuOpen()) {
       props.onOverflowMenuOpenChange(false)
+    }
+    if (!props.overflowMenuOpen() && tabSwitcherQuery()) {
+      setTabSwitcherQuery("")
     }
   })
 
@@ -991,6 +1012,21 @@ export function RightDock(props: RightDockProps): JSX.Element {
                       <Icon name="nav-forward" size="compact" />
                       <span>{t("right_dock.tab.close_right")}</span>
                     </DropdownMenu.Item>
+                    <Show when={props.onCloseSavedTabs}>
+                      {(closeSaved) => (
+                        <DropdownMenu.Item
+                          as="button"
+                          type="button"
+                          class="right-dock-menu-item"
+                          data-ui="right-dock-ctx-close-saved"
+                          disabled={(props.savedClosableCount?.() ?? 0) === 0}
+                          onSelect={() => void closeSaved()()}
+                        >
+                          <Icon name="check" size="compact" />
+                          <span>{t("right_dock.tab.close_saved")}</span>
+                        </DropdownMenu.Item>
+                      )}
+                    </Show>
                     <DropdownMenu.Item
                       as="button"
                       type="button"
@@ -1022,13 +1058,15 @@ export function RightDock(props: RightDockProps): JSX.Element {
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
 
-        <div class="right-dock-more-wrap" data-show={String(hiddenTabs().length > 0)}>
+        <div class="right-dock-more-wrap" data-show={String(showTabSwitcherButton())}>
           <DropdownMenu.Root
             open={props.overflowMenuOpen()}
             onOpenChange={(open) => {
               if (open) {
                 overflowActivation = undefined
                 props.onAddMenuOpenChange(false)
+                setTabSwitcherQuery("")
+                queueMicrotask(() => tabSwitcherInputEl?.focus({ preventScroll: true }))
               }
               props.onOverflowMenuOpenChange(open)
             }}
@@ -1043,10 +1081,19 @@ export function RightDock(props: RightDockProps): JSX.Element {
               size="icon"
               tone="neutral"
               data-chrome="icon-action"
+              data-ui="right-dock-tab-switcher-trigger"
               class="right-dock-more"
               ref={moreBtnEl}
-              title={t("right_dock.more_count", { count: hiddenTabs().length })}
-              aria-label={t("right_dock.more_count", { count: hiddenTabs().length })}
+              title={
+                hiddenTabs().length > 0
+                  ? t("right_dock.more_count", { count: hiddenTabs().length })
+                  : t("right_dock.tab_switcher.title", { count: props.tabs().length })
+              }
+              aria-label={
+                hiddenTabs().length > 0
+                  ? t("right_dock.more_count", { count: hiddenTabs().length })
+                  : t("right_dock.tab_switcher.title", { count: props.tabs().length })
+              }
             >
               <Icon name="more-horizontal" size="medium" />
               <Show when={hiddenTabs().length > 0}>
@@ -1061,48 +1108,128 @@ export function RightDock(props: RightDockProps): JSX.Element {
                 data-ui="right-dock-overflow-menu"
                 onCloseAutoFocus={onOverflowMenuCloseAutoFocus}
               >
-                <div class="right-dock-menu-heading">
-                  {t("right_dock.more_count", { count: hiddenTabs().length })}
+                <div class="right-dock-overflow-search">
+                  <Icon name="search" size="compact" />
+                  <input
+                    ref={tabSwitcherInputEl}
+                    type="search"
+                    class="right-dock-overflow-search__input"
+                    data-ui="right-dock-tab-filter"
+                    value={tabSwitcherQuery()}
+                    placeholder={t("right_dock.tab_switcher.placeholder")}
+                    aria-label={t("right_dock.tab_switcher.placeholder")}
+                    onInput={(event) => setTabSwitcherQuery(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        if (tabSwitcherQuery()) {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          setTabSwitcherQuery("")
+                        }
+                        return
+                      }
+                      if (event.key === "Enter") {
+                        const first = filteredSwitcherTabs()[0]
+                        if (first) {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          activateOverflowTab(first.id)
+                        }
+                        return
+                      }
+                      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+                        event.stopPropagation()
+                      }
+                    }}
+                  />
                 </div>
-                <For each={hiddenTabs()}>
-                  {(tab) => {
-                    const label = () => tabLabel(tab)
-                    const badge = () => props.badgeForTab?.(tab)
-                    return (
-                      <div class="right-dock-overflow-row">
-                        <DropdownMenu.Item
-                          as="button"
-                          type="button"
-                          class="right-dock-menu-item right-dock-overflow-item"
-                          closeOnSelect={false}
-                          data-checked={props.active() === tab.id ? "" : undefined}
-                          onSelect={() => activateOverflowTab(tab.id)}
-                        >
-                          <Icon name={tabIcon(tab)} size="compact" />
-                          <span class="right-dock-overflow-item__label">{label()}</span>
-                          <Show when={badge()?.text}>
-                            {(text) => <span class="right-dock-menu-item__badge">{text()}</span>}
-                          </Show>
-                        </DropdownMenu.Item>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          tone="neutral"
-                          class="right-dock-overflow-close"
-                          title={t("right_dock.close_tab", { tab: label() })}
-                          aria-label={t("right_dock.close_tab", { tab: label() })}
-                          onClick={(event: MouseEvent) => {
-                            event.stopPropagation()
-                            void closeTab(tab.id)
-                          }}
-                        >
-                          <Icon name="close" size="compact" />
-                        </Button>
-                      </div>
-                    )
-                  }}
-                </For>
+                <div class="right-dock-menu-heading">
+                  {t("right_dock.tab_switcher.title", { count: filteredSwitcherTabs().length })}
+                </div>
+                <div class="right-dock-overflow-list">
+                  <Show
+                    when={filteredSwitcherTabs().length > 0}
+                    fallback={<div class="right-dock-overflow-empty">{t("right_dock.tab_switcher.empty")}</div>}
+                  >
+                    <For each={filteredSwitcherTabs()}>
+                      {(tab) => {
+                        const label = () => tabLabel(tab)
+                        const badge = () => props.badgeForTab?.(tab)
+                        const isSecondary = () => splitTab()?.id === tab.id
+                        return (
+                          <div class="right-dock-overflow-row">
+                            <DropdownMenu.Item
+                              as="button"
+                              type="button"
+                              class="right-dock-menu-item right-dock-overflow-item"
+                              data-ui="right-dock-overflow-tab"
+                              data-tab={tab.id}
+                              closeOnSelect={false}
+                              data-checked={props.active() === tab.id ? "" : undefined}
+                              onSelect={() => activateOverflowTab(tab.id)}
+                            >
+                              <Icon name={tabIcon(tab)} size="compact" />
+                              <span class="right-dock-overflow-item__label">{label()}</span>
+                              <Show when={badge()?.dot}>
+                                {(dotTone) => (
+                                  <span
+                                    class="right-dock-tab__dot"
+                                    data-tone={dotTone()}
+                                    title={badge()?.title}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </Show>
+                              <Show when={isSecondary()}>
+                                <span class="right-dock-menu-item__badge">{t("right_dock.split.secondary_badge")}</span>
+                              </Show>
+                              <Show when={badge()?.text}>
+                                {(text) => <span class="right-dock-menu-item__badge">{text()}</span>}
+                              </Show>
+                            </DropdownMenu.Item>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              tone="neutral"
+                              class="right-dock-overflow-close"
+                              title={t("right_dock.close_tab", { tab: label() })}
+                              aria-label={t("right_dock.close_tab", { tab: label() })}
+                              onClick={(event: MouseEvent) => {
+                                event.stopPropagation()
+                                void closeTab(tab.id)
+                              }}
+                            >
+                              <Icon name="close" size="compact" />
+                            </Button>
+                          </div>
+                        )
+                      }}
+                    </For>
+                  </Show>
+                </div>
+                <Show when={(props.savedClosableCount?.() ?? 0) > 0 && props.onCloseSavedTabs}>
+                  {(closeSaved) => (
+                    <>
+                      <DropdownMenu.Separator />
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        class="right-dock-menu-item"
+                        data-ui="right-dock-overflow-close-saved"
+                        onSelect={() => {
+                          props.onOverflowMenuOpenChange(false)
+                          void closeSaved()()
+                        }}
+                      >
+                        <Icon name="check" size="compact" />
+                        <span class="right-dock-overflow-item__label">
+                          {t("right_dock.tab.close_saved_count", { count: props.savedClosableCount?.() ?? 0 })}
+                        </span>
+                      </DropdownMenu.Item>
+                    </>
+                  )}
+                </Show>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>

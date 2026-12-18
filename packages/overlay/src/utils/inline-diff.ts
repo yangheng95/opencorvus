@@ -77,8 +77,12 @@ export function computeInlineHighlightPair(
   return { before, after }
 }
 
-export function buildRichDiffLines(before: string, after: string): { lines: RichDiffLine[]; hunkCount: number } | undefined {
-  const parts = comparisonParts(before, after)
+export function buildRichDiffLines(
+  before: string,
+  after: string,
+  options?: { ignoreWhitespace?: boolean },
+): { lines: RichDiffLine[]; hunkCount: number } | undefined {
+  const parts = comparisonParts(before, after, options)
   if (!parts) return undefined
   const ops: RichDiffLine[] = []
   let leftLine = 1
@@ -153,7 +157,11 @@ export function buildRichDiffLines(before: string, after: string): { lines: Rich
   return { lines: ops, hunkCount }
 }
 
-export function collapseRichDiffLines(ops: readonly RichDiffLine[]): RichDiffOp[] {
+export function collapseRichDiffLines(
+  ops: readonly RichDiffLine[],
+  options?: { expandAll?: boolean },
+): RichDiffOp[] {
+  if (options?.expandAll) return [...ops]
   const next: RichDiffOp[] = []
   let index = 0
   while (index < ops.length) {
@@ -210,7 +218,11 @@ export function buildSplitDiffRows(lines: readonly RichDiffLine[]): SplitDiffRow
   return rows
 }
 
-export function collapseSplitDiffRows(rows: readonly SplitDiffRow[]): SplitDiffOp[] {
+export function collapseSplitDiffRows(
+  rows: readonly SplitDiffRow[],
+  options?: { expandAll?: boolean },
+): SplitDiffOp[] {
+  if (options?.expandAll) return [...rows]
   const next: SplitDiffOp[] = []
   let index = 0
   while (index < rows.length) {

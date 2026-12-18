@@ -62,6 +62,21 @@ export interface ScreenshotChatContextInput {
   sourceLabel?: string
 }
 
+export interface RequirementChatContextInput {
+  index: number
+  id?: string
+  description: string
+  accepted: boolean
+}
+
+export interface GoalChatContextInput {
+  label?: string
+  title: string
+  objective?: string
+  acceptanceSummary?: string
+  accepted: boolean
+}
+
 export type RightDockChatComposerHandler = (formattedContext: string) => void
 
 let composerHandler: RightDockChatComposerHandler | undefined
@@ -234,6 +249,25 @@ export function formatScreenshotContextForChat(input: ScreenshotChatContextInput
   if (!title) return ""
   const meta = [input.ownerLabel?.trim(), input.sourceLabel?.trim()].filter(Boolean)
   return meta.length > 0 ? `Screenshot \`${title}\` (${meta.join(" · ")})` : `Screenshot \`${title}\``
+}
+
+export function formatRequirementContextForChat(input: RequirementChatContextInput): string {
+  const desc = input.description.trim()
+  if (!desc) return ""
+  const code = `REQ ${String(Math.max(1, input.index)).padStart(2, "0")}`
+  const state = input.accepted ? "accepted" : "pending"
+  return `Requirement [${code}] (${state}): ${desc}`
+}
+
+export function formatGoalContextForChat(input: GoalChatContextInput): string {
+  const title = input.title.trim()
+  if (!title) return ""
+  const prefix = input.label?.trim() ? `[${input.label.trim()}] ` : ""
+  const state = input.accepted ? "accepted" : "pending"
+  const lines = [`Goal ${prefix}${title} (${state})`]
+  if (input.objective?.trim()) lines.push(`Objective: ${input.objective.trim()}`)
+  if (input.acceptanceSummary?.trim()) lines.push(`Acceptance: ${input.acceptanceSummary.trim()}`)
+  return lines.join("\n")
 }
 
 export function appendToDraftText(existing: string, addition: string): string {

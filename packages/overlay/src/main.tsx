@@ -132,6 +132,7 @@ import {
   hasUnsavedFileChanges,
   isFileTabDirty,
   fileEditorRevealRevision,
+  fileEditorSplitOpenRequest,
   fileEditorNavigationBlockedTabID,
   dirtyFileTabCount,
   fileExplorerFolderRequest,
@@ -3516,15 +3517,45 @@ function OverlayRoot() {
     removeRightDockTabs((tab) => tab.panel === "file" && !fileTabIDs.has(tab.id))
     const existingIDs = new Set(untrack(rightDockTabs).map((tab) => tab.id))
     const activeID = activeFileTabID()
+    const splitReq = untrack(fileEditorSplitOpenRequest)
     for (const fileTab of fileTabs) {
       if (!existingIDs.has(fileTab.id)) {
         const silentRestore = Boolean(restoringRightDockKey)
+        const isSplitOpen = !silentRestore && splitReq?.tabID === fileTab.id
         if (!silentRestore) showRightDockForExplicitAction()
-        openRightDockTab({ id: fileTab.id, panel: "file" }, { reveal: !silentRestore })
-        if (!silentRestore && fileTab.id === activeID) scheduleRightDockReveal(fileTab.id)
+        if (isSplitOpen) {
+          const prevPrimary = untrack(rightDockActiveTabID)
+          openRightDockTab({ id: fileTab.id, panel: "file" }, { reveal: false })
+          if (prevPrimary && prevPrimary !== fileTab.id) {
+            selectRightDockTab(prevPrimary)
+            openRightDockSplitTab(fileTab.id)
+          }
+        } else {
+          openRightDockTab({ id: fileTab.id, panel: "file" }, { reveal: !silentRestore })
+          if (!silentRestore && fileTab.id === activeID) scheduleRightDockReveal(fileTab.id)
+        }
       }
     }
   })
+
+  createEffect(
+    on(
+      fileEditorSplitOpenRequest,
+      (req) => {
+        if (!req) return
+        showRightDockForExplicitAction()
+        const tabs = untrack(rightDockTabs)
+        if (!tabs.some((tab) => tab.id === req.tabID)) return
+        const primaryID = untrack(rightDockActiveTabID)
+        if (primaryID && primaryID !== req.tabID) {
+          openRightDockSplitTab(req.tabID)
+        } else {
+          selectRightDockTab(req.tabID)
+        }
+      },
+      { defer: true },
+    ),
+  )
 
   createEffect(
     on(
@@ -4116,6 +4147,16 @@ function OverlayRoot() {
           onCloseOtherTabs={(tabID) => closeRightDockTabBatch(rightDockOtherClosableTabIDs(tabID))}
           onCloseTabsToRight={(tabID) => closeRightDockTabBatch(rightDockRightClosableTabIDs(tabID))}
           onCloseAllTabs={() => closeRightDockTabBatch(rightDockAllClosableTabIDs())}
+          savedClosableCount={() =>
+            rightDockTabs().filter((tab) => tab.panel === "file" && !tab.pinned && !isFileTabDirty(tab.id)).length
+          }
+          onCloseSavedTabs={() =>
+            closeRightDockTabBatch(
+              rightDockTabs()
+                .filter((tab) => tab.panel === "file" && !tab.pinned && !isFileTabDirty(tab.id))
+                .map((tab) => tab.id),
+            )
+          }
           onTogglePin={toggleRightDockTabPinned}
           onReorderTab={reorderRightDockTab}
           canReopenClosedTab={() => rightDockClosedHistory().length > 0}

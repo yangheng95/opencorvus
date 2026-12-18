@@ -1,7 +1,7 @@
 import { Compartment, EditorSelection } from "@codemirror/state"
 import { diff } from "@codemirror/merge"
 import { gotoLine, openSearchPanel, searchKeymap, SearchQuery, setSearchQuery } from "@codemirror/search"
-import { keymap, runScopeHandlers } from "@codemirror/view"
+import { highlightTrailingWhitespace, highlightWhitespace, keymap, runScopeHandlers } from "@codemirror/view"
 import type { SourceFileRange } from "@opencorvus-ai/sdk"
 import { basicSetup, EditorView } from "codemirror"
 import { createEffect, createSignal, onCleanup, onMount, Show, splitProps, type JSX } from "solid-js"
@@ -19,6 +19,7 @@ import {
   codeEditorLineEndingEffects,
   codeEditorLineEndingExtensions,
   codeEditorValue,
+  convertCodeEditorLineEndingEffects,
 } from "./code-editor-line-endings"
 import { createAnimationFrameScheduler, hasRunningLayoutAnimation } from "../../utils/animation-frame"
 import {
@@ -30,6 +31,64 @@ import {
 
 const goToLineBindings = searchKeymap.filter((binding) => binding.run === gotoLine)
 const filePaneLineScope = "file-pane-line-navigation"
+const CODE_EDITOR_FONT_SIZE_KEY = "opencorvus.codeEditor.fontSize"
+const CODE_EDITOR_WHITESPACE_KEY = "opencorvus.codeEditor.showWhitespace"
+const DEFAULT_CODE_EDITOR_FONT_SIZE = 13
+const MIN_CODE_EDITOR_FONT_SIZE = 10
+const MAX_CODE_EDITOR_FONT_SIZE = 22
+
+function clampCodeEditorFontSize(size: number): number {
+  if (!Number.isFinite(size)) return DEFAULT_CODE_EDITOR_FONT_SIZE
+  return Math.min(MAX_CODE_EDITOR_FONT_SIZE, Math.max(MIN_CODE_EDITOR_FONT_SIZE, Math.round(size)))
+}
+
+function readStoredCodeEditorFontSize(): number {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(CODE_EDITOR_FONT_SIZE_KEY) : null
+    if (!raw) return DEFAULT_CODE_EDITOR_FONT_SIZE
+    return clampCodeEditorFontSize(Number(raw))
+  } catch {
+    return DEFAULT_CODE_EDITOR_FONT_SIZE
+  }
+}
+
+function readStoredCodeEditorWhitespace(): boolean {
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem(CODE_EDITOR_WHITESPACE_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
+const [sharedCodeEditorFontSize, setSharedCodeEditorFontSizeSignal] = createSignal<number>(
+  readStoredCodeEditorFontSize(),
+)
+const [sharedCodeEditorWhitespace, setSharedCodeEditorWhitespaceSignal] = createSignal<boolean>(
+  readStoredCodeEditorWhitespace(),
+)
+
+function setSharedCodeEditorFontSize(size: number): void {
+  const next = clampCodeEditorFontSize(size)
+  setSharedCodeEditorFontSizeSignal(next)
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(CODE_EDITOR_FONT_SIZE_KEY, String(next))
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function setSharedCodeEditorWhitespace(enabled: boolean): void {
+  setSharedCodeEditorWhitespaceSignal(enabled)
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(CODE_EDITOR_WHITESPACE_KEY, enabled ? "1" : "0")
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 export interface CodeEditorNavigation {
   find: () => void
@@ -99,6 +158,16 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
   const localeExtension = createCodeEditorLocale(() => view ? [view] : [])
   const languageCompartment = new Compartment()
   const readOnlyCompartment = new Compartment()
+  const whitespaceCompartment = new Compartment()
+  const fontSizeCompartment = new Compartment()
+  const whitespaceExtensions = (show: boolean) =>
+    show ? [highlightWhitespace(), highlightTrailingWhitespace()] : []
+  const fontSizeExtensions = (size: number) =>
+    size === DEFAULT_CODE_EDITOR_FONT_SIZE
+      ? []
+      : EditorView.theme({
+          "&": { fontSize: `calc(${size}px * var(--ui-scale, 1))` },
+        })
   const readOnlyExtensions = (readOnly: boolean) => codeEditorContent({ readOnly, ariaLabel: local.ariaLabel })
   const [languageName, setLanguageName] = createSignal("")
   const searchFeedback = createCodeEditorSearchFeedback()
@@ -256,6 +325,8 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
         localeExtension(),
         languageCompartment.of([]),
         wrapping.extension,
+        whitespaceCompartment.of(whitespaceExtensions(sharedCodeEditorWhitespace())),
+        fontSizeCompartment.of(fontSizeExtensions(sharedCodeEditorFontSize())),
         readOnlyCompartment.of(readOnlyExtensions(!!local.readOnly)),
         EditorView.updateListener.of((update) => {
           if (update.selectionSet || update.docChanged || update.startState.field(codeEditorLineEndings) !== update.state.field(codeEditorLineEndings)) {
@@ -324,6 +395,26 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     const readOnly = !!local.readOnly
     view?.dispatch({ effects: readOnlyCompartment.reconfigure(readOnlyExtensions(readOnly)) })
   })
+
+  createEffect(() => {
+    const show = sharedCodeEditorWhitespace()
+    view?.dispatch({ effects: whitespaceCompartment.reconfigure(whitespaceExtensions(show)) })
+  })
+
+  createEffect(() => {
+    const size = sharedCodeEditorFontSize()
+    view?.dispatch({ effects: fontSizeCompartment.reconfigure(fontSizeExtensions(size)) })
+  })
+
+  function toggleLineEnding(): void {
+    const editor = view
+    if (!editor || local.readOnly) return
+    const nextSep = lineEndingLabel() === "CRLF" ? "\n" : "\r\n"
+    editor.dispatch({
+      effects: convertCodeEditorLineEndingEffects(editor.state, nextSep),
+    })
+    editor.focus()
+  }
 
   createEffect(() => {
     const path = local.path
@@ -428,10 +519,71 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
             </span>
           </Show>
         </button>
-        <span class="file-editor-status-item file-editor-status-eol" data-ui="code-editor-eol">
+        <button
+          type="button"
+          class="file-editor-status-item file-editor-status-eol"
+          data-ui="code-editor-eol"
+          disabled={Boolean(local.readOnly)}
+          title={
+            local.readOnly
+              ? lineEndingLabel()
+              : t("code_editor.switch_eol_hint", {
+                  current: lineEndingLabel(),
+                  next: lineEndingLabel() === "CRLF" ? "LF" : "CRLF",
+                })
+          }
+          onClick={toggleLineEnding}
+        >
           {lineEndingLabel()}
-        </span>
+        </button>
         <CodeEditorWrappingButton wrapping={wrapping} />
+        <button
+          type="button"
+          class="file-editor-status-item file-editor-status-toggle"
+          data-ui="code-editor-whitespace"
+          aria-pressed={sharedCodeEditorWhitespace()}
+          title={t("code_editor.toggle_whitespace")}
+          aria-label={t("code_editor.toggle_whitespace")}
+          onClick={() => setSharedCodeEditorWhitespace(!sharedCodeEditorWhitespace())}
+        >
+          ¶
+        </button>
+        <div class="file-editor-font-controls" data-ui="code-editor-font-controls">
+          <button
+            type="button"
+            class="file-editor-status-item file-editor-status-toggle"
+            data-ui="code-editor-font-decrease"
+            disabled={sharedCodeEditorFontSize() <= MIN_CODE_EDITOR_FONT_SIZE}
+            title={t("code_editor.font_decrease")}
+            aria-label={t("code_editor.font_decrease")}
+            onClick={() => setSharedCodeEditorFontSize(sharedCodeEditorFontSize() - 1)}
+          >
+            A-
+          </button>
+          <Show when={sharedCodeEditorFontSize() !== DEFAULT_CODE_EDITOR_FONT_SIZE}>
+            <button
+              type="button"
+              class="file-editor-status-item file-editor-status-toggle"
+              data-ui="code-editor-font-reset"
+              title={t("code_editor.font_reset", { size: DEFAULT_CODE_EDITOR_FONT_SIZE })}
+              aria-label={t("code_editor.font_reset", { size: DEFAULT_CODE_EDITOR_FONT_SIZE })}
+              onClick={() => setSharedCodeEditorFontSize(DEFAULT_CODE_EDITOR_FONT_SIZE)}
+            >
+              {`${sharedCodeEditorFontSize()}px`}
+            </button>
+          </Show>
+          <button
+            type="button"
+            class="file-editor-status-item file-editor-status-toggle"
+            data-ui="code-editor-font-increase"
+            disabled={sharedCodeEditorFontSize() >= MAX_CODE_EDITOR_FONT_SIZE}
+            title={t("code_editor.font_increase")}
+            aria-label={t("code_editor.font_increase")}
+            onClick={() => setSharedCodeEditorFontSize(sharedCodeEditorFontSize() + 1)}
+          >
+            A+
+          </button>
+        </div>
         <Show when={searchFeedback.replacementAnnouncement()}>
           {(announcement) => <span class="file-editor-search-feedback" aria-hidden="true">{announcement()}</span>}
         </Show>

@@ -296,25 +296,36 @@ export function computeWorkspaceTextReplacement(input: {
   regex: boolean
   wholeWord?: boolean
   preserveCase?: boolean
+  excludedLines?: ReadonlySet<number>
 }): { nextContent: string; replacementCount: number } {
   if (!input.pattern) return { nextContent: input.content, replacementCount: 0 }
   const matcher = compileWorkspaceSearchRegex(input)
-  if (!input.regex) {
-    let replacementCount = 0
-    const nextContent = input.content.replace(matcher, (matchStr) => {
-      replacementCount += 1
-      return input.preserveCase ? applyPreserveCase(matchStr, input.replacement) : input.replacement
+  const single = input.regex ? new RegExp(matcher.source, matcher.flags.replace(/g/g, "")) : null
+  const replaceSegment = (segment: string): { text: string; count: number } => {
+    let count = 0
+    const text = segment.replace(matcher, (matchStr) => {
+      count += 1
+      const substituted = single ? matchStr.replace(single, input.replacement) : input.replacement
+      return input.preserveCase ? applyPreserveCase(matchStr, substituted) : substituted
     })
-    return { nextContent, replacementCount }
+    return { text, count }
   }
-  let replacementCount = 0
-  const single = new RegExp(matcher.source, matcher.flags.replace(/g/g, ""))
-  const nextContent = input.content.replace(matcher, (matchStr) => {
-    replacementCount += 1
-    const substituted = matchStr.replace(single, input.replacement)
-    return input.preserveCase ? applyPreserveCase(matchStr, substituted) : substituted
-  })
-  return { nextContent, replacementCount }
+
+  if (input.excludedLines && input.excludedLines.size > 0) {
+    const tokens = input.content.split(/(\r\n|\n|\r)/)
+    let replacementCount = 0
+    for (let i = 0; i < tokens.length; i += 2) {
+      const lineNumber = i / 2 + 1
+      if (input.excludedLines.has(lineNumber)) continue
+      const res = replaceSegment(tokens[i]!)
+      tokens[i] = res.text
+      replacementCount += res.count
+    }
+    return { nextContent: tokens.join(""), replacementCount }
+  }
+
+  const full = replaceSegment(input.content)
+  return { nextContent: full.text, replacementCount: full.count }
 }
 
 export type WorkspaceFileReplaceResult =
@@ -333,6 +344,7 @@ export async function replaceWorkspaceFileMatches(input: {
   regex: boolean
   wholeWord?: boolean
   preserveCase?: boolean
+  excludedLines?: ReadonlySet<number>
   authority?: ApiAuthority
   signal?: AbortSignal
 }): Promise<WorkspaceFileReplaceResult> {
@@ -364,6 +376,7 @@ export async function replaceWorkspaceFileMatches(input: {
       regex: input.regex,
       wholeWord: input.wholeWord,
       preserveCase: input.preserveCase,
+      excludedLines: input.excludedLines,
     })
 
     if (replacementCount === 0 || nextContent === loaded.content) {

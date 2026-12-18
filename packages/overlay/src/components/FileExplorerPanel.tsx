@@ -1524,6 +1524,12 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
   }
 
   function handleRowClick(event: MouseEvent, item: ExplorerSelection, activate: () => void): void {
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && item.type === "file") {
+      event.preventDefault()
+      setSingleSelection(item)
+      openExplorerFile(item.path, { split: true })
+      return
+    }
     if (event.shiftKey) {
       event.preventDefault()
       selectRangeTo(item)
@@ -1709,14 +1715,14 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     }
   }
 
-  function openExplorerFile(path: string): void {
+  function openExplorerFile(path: string, options?: { split?: boolean }): void {
     const scope = currentOperationScope()
     if (!scope) {
       setMutationValidation("directory")
       return
     }
     if (!ownsExplorerOperation(scope)) return
-    void openFileEditor(path, scope).catch((error) => {
+    void openFileEditor(path, scope, undefined, options).catch((error) => {
       if (ownsExplorerOperation(scope)) setMutationFeedback({ kind: "failure", operation: "open", error })
     })
   }
@@ -2473,6 +2479,17 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
               options().activate()
             }}
           />
+          <Show when={!options().isDirectory && !hasMultipleTargets()}>
+            <FileExplorerContextMenuItem
+              dataUi="file-explorer-context-open-split"
+              label={t("right_dock.split.open_to_side")}
+              disabled={commandBusy()}
+              onSelect={() => {
+                setSingleSelection(item())
+                openExplorerFile(item().path, { split: true })
+              }}
+            />
+          </Show>
           <Show when={!hasMultipleTargets()}>
             <FileExplorerContextMenuItem
               dataUi="file-explorer-context-copy-relative-path"
