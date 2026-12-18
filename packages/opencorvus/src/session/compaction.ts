@@ -1402,10 +1402,13 @@ export namespace SessionCompaction {
     }
     prefixContext?: SystemPrompt.ActivePrefixSnapshot
   }) {
+    const abort = input.leaseSignal ? AbortSignal.any([input.abort, input.leaseSignal]) : input.abort
     const session = await Session.getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
+    abort.throwIfAborted()
     // Retained users need durable chronology, including covered inputs.
     const sourceHistory = await Session.messages({ sessionID: input.sessionID })
     const history = await Message.filterCompacted(sourceHistory.toReversed())
+    abort.throwIfAborted()
     const parent = history.findLast((m) => m.info.id === input.parentID)
     if (!parent || parent.info.role !== "user") {
       throw new Error(`Compaction parent must be a user message: ${input.parentID}`)
@@ -1426,9 +1429,6 @@ export namespace SessionCompaction {
     })
     const end = compactionSourceEnd(history, input.parentID)
     const replaceableHistory = end === history.length ? history : history.slice(0, end)
-    // Tail pricing and source projection can wait on the same attachment
-    // locks as the final stream. Both the turn and the lease own this work.
-    const abort = input.leaseSignal ? AbortSignal.any([input.abort, input.leaseSignal]) : input.abort
     const selected =
       repeatedCompactionInput(replaceableHistory, input.parentID) ??
       (await selectCompactionInput({
@@ -1438,6 +1438,8 @@ export namespace SessionCompaction {
         overflow: input.overflow === true,
         signal: abort,
       }))
+    // An empty selection can settle the control before projection checks the signal.
+    abort.throwIfAborted()
     // Queued inputs have not yet been delivered to the answering model.
     // Preserve the whole batch, including on overflow and repeated folds.
     const pending = selected.head.findIndex(Message.isPendingInput)

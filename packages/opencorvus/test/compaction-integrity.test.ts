@@ -22,6 +22,7 @@ import { Database } from "@/storage/db"
 import { ensureMissionSession } from "@/mission/session"
 import path from "node:path"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { missionOwner, taskOwner } from "./fixture/continuous-goal-owner"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 const target = { providerID: "compaction-local", modelID: "checkpoint-model" }
@@ -30,6 +31,53 @@ const limitModel = (limit: { context: number; input?: number; output: number }) 
 afterEach(resetMemoryDatabase)
 
 describe("compaction request and continuation contracts", () => {
+  test.each(["assistant", "mission", "orchestrator"] as const)(
+    "%s compaction preserves withdrawal during preparation ahead of empty material",
+    async kind => {
+      await using project = await memoryProject()
+      const provider = startControlledStreamingProvider({ autoRelease: true })
+      try {
+        await configurePermissionProject(project.path, target, provider.apiURL)
+        await Instance.provide({ directory: project.path, fn: async () => {
+          const session = kind === "mission" ? (await missionOwner()).session : await Session.create({
+            kind, title: "Compact first input",
+            ...(kind === "orchestrator" ? { parentID: (await taskOwner()).root.id } : {}),
+          })
+          const sessionID = session.id
+          const source = await user(sessionID, "Review my initial requirements.")
+          const auto = kind !== "assistant"
+          const control = await SessionCompaction.create({ sessionID, source, auto, model: target })
+          const input = { sessionID, parentID: source.id, model: target, auto }
+          const owner = new AbortController()
+          const reason = new Error("Withdraw first input compaction")
+          const attempt = SessionLoop.TestHooks.executeCompactionControl({
+            sessionID, control, run: async leaseSignal => {
+              const pending = SessionCompaction.process({ ...input, leaseSignal, abort: owner.signal })
+              owner.abort(reason)
+              return pending
+            },
+          })
+          const failure = await attempt.catch((error: unknown) => error)
+          await Database.awaitEffectIdle(30_000)
+          Database.close()
+          expect(SessionControl.get(control.id)).toMatchObject({
+            status: "failed", payload: { error: "Error: Withdraw first input compaction" },
+          })
+          expect(failure).toBe(reason)
+          const lost = new Error("Lease replaced before compaction")
+          const abort = AbortSignal.timeout(20_000)
+          await expect(SessionCompaction.process({ ...input, abort, leaseSignal: AbortSignal.abort(lost) }))
+            .rejects.toBe(lost)
+          expect(await SessionCompaction.process({ ...input, abort })).toMatchObject({
+            status: "failed", error: { name: "SessionCompactionMaterialUnavailableError" },
+          })
+        } })
+      } finally {
+        await provider.server.stop(true)
+      }
+    }, 90_000,
+  )
+
   test("a port, its lazy streams and compaction controls use the active project on each invocation", async () => {
     await using home = await memoryProject("compact-home")
     await using other = await memoryProject("compact-other")
