@@ -3086,3 +3086,15 @@
 - 36YHy8 两项都在独立写入后的 5 秒内等不到 During outage。首开异常由原生调用处一次性注入；两次关闭均为实际目录句柄。保留初次意外关闭立即恢复，首次打开失败和连续关闭由一份监听持有一次性计时器，250 毫秒起、最多 5 秒，观察到真实文件事件再复位。重建后主动核对版本以覆盖空窗，停止订阅时同一处取消重试。
 
 - session/session-event-log 筛 a retained database observer recovers、an unexpected watch close、a watch opened、multiple project observers、both following ports、standby observes the committed input 为 7 项 18 断言。两种故障中原订阅均读到 During outage 和 After recovery。server/session-diff-stream 筛 two .* observers receive、a peer memory notice、active Task replay directs、an open Session stream follows 为 6 项 50 断言。session/permission-message-recovery 筛 an independent process can settle pending approvals 为 1 项 7 断言，session/inbox-activity 筛 a peer queue replacement 为 1 项 2 断言。共 15 项 77 断言，两文件类型、文档、架构、路由、租约及差异通过。并行事件字段投影更改与监听函数相邻，按原基线仅提交本轮监听与测试。下一轮追查订阅未完整建立时的资源归还。
+
+## P243　会话订阅中途失败时归还已经注册的回调
+
+### Recall
+
+- 接续总 Recall、P224 和 P242。读 03-control 的唤醒与跟随、event-log、wake-hub、harness-driver、harness-protocol、session/loop、会话路由、bus/index、inbox、runtime-contract、租约释放、子代理等待及会话事件测试。全仓查 SessionWakeHub.subscribe、waitUntil、createSignalWaiter、subscribeWake、subscribeExternalDatabaseWake、subscriptionStats、DisposableStack 和释放函数。本机运行器实测已有资源栈可移交并按作用域回收。无委托。
+- 事件流、主循环、会话待机、任务与使命的跟随者、跨进程子代理可同时订阅多个来源。订阅中途若下一来源报错，例如外部数据库连接尚不可用，调用方拿不到原释放函数。前面成功的事件、总线、收件箱或运行契约回调可能仍在，重试后旧等待者还会收到同一条新记录。正常取消、调用方关闭、重开及同会话并发均应只释放自己的登记。
+- 在隔离项目注入最后一个来源的注册错误，其余均真实注册。验证原错误、重试后实际的总线订阅数、同一会话新事件交付身份和最终释放。若成立，复用现有资源栈在组装时托管回调，仅成功后交给返回函数，替换数组和手写幂等逻辑。回验多项目、事件流取消、权限和控制唤醒。无权限、模型、存储、界面或协议变化。
+
+- dv2cqS 仅最后的外部订阅报错，调用方收到原失败。重试后同一条真实已提交事件 1 依次交给 interrupted 和 current，消息总线也保留两份回调。按已有一次性资源栈托管每个注册句柄，完整获取所有来源后再移交，删除手写数组与 disposed 标记。
+
+- session/session-event-log 筛 retrying a partially opened wake、both following ports、aborting during live delivery、multiple project observers、standby observes the committed input、a retained database observer，7 项 21 断言。重试只交给 current，登记为基线加一，关闭后回到原值。session/compaction-standby-wake 筛 maintenance wait resumes、standby resumes from pending 为 13 项 74 断言。session/permission-message-recovery 筛 an independent process can settle pending approvals 为 1 项 7 断言。合计 21 项 102 断言。两文件类型、文档、架构、路由、租约和差异通过。下一轮查协议投递终态与重试收敛。

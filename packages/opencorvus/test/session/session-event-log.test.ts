@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import yargs from "yargs"
 import { Database as SQLite } from "bun:sqlite"
+import { Bus } from "@/bus"
 import fs from "node:fs"
 import path from "node:path"
 import { SessionCommand } from "@/cli/cmd/session"
@@ -307,6 +308,41 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
       stop()
     }
   }, 60_000)
+
+  test("retrying a partially opened wake delivers the committed event to the active observer", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Restart wake" })
+      await Database.awaitEffectIdle(10_000)
+      const baseline = Bus.subscriptionStats().callbacks
+      const delivered: string[] = []
+      const open = (name: string) => SessionWakeHub.subscribe({
+        sessionID, sources: ["event_log", "message_updated", "external_db"],
+        onWake: ({ source }) => {
+          if (source === "event_log") delivered.push(`${name}:${SessionEventLog.latestSeq(sessionID)}`)
+        },
+      })
+      const failure = new Error("Database observation could not start")
+      {
+        using external = spyOn(SessionEventLog, "subscribeExternalDatabaseWake")
+          .mockImplementationOnce(() => { throw failure })
+        expect(() => open("interrupted")).toThrow(failure)
+      }
+      const close = open("current")
+      try {
+        const event = SessionEventLog.append({
+          sessionID, kind: "session_control", refID: "ready", payload: { control_kind: "ready" },
+        })
+        await Database.awaitEffectIdle(10_000)
+        expect({ delivered, callbacks: Bus.subscriptionStats().callbacks }).toEqual({
+          delivered: [`current:${event.seq}`], callbacks: baseline + 1,
+        })
+      } finally {
+        close()
+      }
+      expect(Bus.subscriptionStats().callbacks).toBe(baseline)
+    } })
+  })
 
   test("both following ports and standby settle on shared cancellation and resume from the last durable event", async () => {
     await using project = await memoryProject()

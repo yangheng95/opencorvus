@@ -215,22 +215,22 @@ export namespace SessionWakeHub {
   export function subscribe(input: Subscription & {
     onWake: (notification: SessionWakeNotification) => void
   }): () => void {
-    const unsubscribers: Array<() => void> = []
+    using subscriptions = new DisposableStack()
     const requested = new Set(input.sources)
 
     if (requested.has("event_log")) {
-      unsubscribers.push(SessionEventLog.subscribeWake(input.sessionID, () => input.onWake({ source: "event_log" })))
+      subscriptions.defer(SessionEventLog.subscribeWake(input.sessionID, () => input.onWake({ source: "event_log" })))
     }
     if (requested.has("inbox")) {
-      unsubscribers.push(SessionInbox.subscribeWake(input.sessionID, () => input.onWake({ source: "inbox" })))
+      subscriptions.defer(SessionInbox.subscribeWake(input.sessionID, () => input.onWake({ source: "inbox" })))
     }
     if (requested.has("runtime_contract")) {
-      unsubscribers.push(
+      subscriptions.defer(
         SessionRuntimeContractStore.subscribeWake(input.sessionID, () => input.onWake({ source: "runtime_contract" })),
       )
     }
     if (requested.has("status")) {
-      unsubscribers.push(
+      subscriptions.defer(
         Bus.subscribe(SessionStatus.Event.Status, (event) => {
           if (event.properties.sessionID === input.sessionID) {
             input.onWake({ source: "status" })
@@ -239,7 +239,7 @@ export namespace SessionWakeHub {
       )
     }
     if (requested.has("message_updated")) {
-      unsubscribers.push(
+      subscriptions.defer(
         Bus.subscribe(Message.Event.Updated, (event) => {
           if (event.properties.info.sessionID === input.sessionID) {
             input.onWake({ source: "message_updated" })
@@ -248,22 +248,18 @@ export namespace SessionWakeHub {
       )
     }
     if (requested.has("control_lease_release") && input.waitingControlID !== undefined) {
-      unsubscribers.push(
+      subscriptions.defer(
         subscribeControlLeaseRelease("session_control", input.waitingControlID, () =>
           input.onWake({ source: "control_lease_release" }),
         ),
       )
     }
     if (requested.has("external_db")) {
-      unsubscribers.push(SessionEventLog.subscribeExternalDatabaseWake(() => input.onWake({ source: "external_db" })))
+      subscriptions.defer(SessionEventLog.subscribeExternalDatabaseWake(() => input.onWake({ source: "external_db" })))
     }
 
-    let disposed = false
-    return () => {
-      if (disposed) return
-      disposed = true
-      for (const unsubscribe of unsubscribers) unsubscribe()
-    }
+    const active = subscriptions.move()
+    return () => active.dispose()
   }
 
   /**
