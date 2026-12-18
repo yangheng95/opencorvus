@@ -415,7 +415,7 @@ Live Task message streams preserve per-Task live sequences across idle settlemen
 
 `engine_control_activation_lease` is the only durable physical owner coordinate. Targets include Task ingress, lifecycle operation, Interaction deadline, domain effect, Protocol delivery, Bus delivery, Automation definition/run, Event fire, Session control, standalone Session deletion, and build cleanup.
 
-Renewal supplies the target, lease identity, owner occurrence, and duration. The writer samples the clock inside the transaction, checks the exact live lease at that time, and uses the same timestamp for the new grant. A heartbeat that waited past expiry must yield to a successor. Consumers that schedule work against the deadline use the expiry returned by the transaction.
+Renewal supplies the target, lease identity, owner occurrence, and duration. The writer samples the clock inside the transaction, checks the exact live lease at that time, and uses the same timestamp for the new grant. It retains the later of the existing expiry and the validated requested deadline so that a clock correction cannot shorten the lease. A heartbeat that waited past expiry must yield to a successor. Consumers that schedule work against the deadline use the expiry returned by the transaction.
 
 Acquisition, ownership checks, renewal, and release read the winning lease and its latest immutable grant together. A live expiry earlier than the granted expiry records an explicit handback. That handback remains final across clock changes and restarts. A subsequent owner must still advance the target's activation order. Natural expiry alone does not prove a handback.
 

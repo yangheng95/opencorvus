@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import {
   acquireControlLease,
   acquireControlLeaseInTransaction,
@@ -50,6 +50,39 @@ describe("control lease settlement", () => {
       expect(Database.use(db => db.select().from(Grant).where(eq(Grant.lease_id, previous.id)).all())).toEqual([{
         lease_id: previous.id, ordinal: 1, time_created: previous.time_activated, expires_at: previous.expires_at,
       }])
+    } })
+  })
+
+  test("a heartbeat after clock rollback preserves the granted deadline across restart", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const now = Date.now()
+      const input = {
+        target: "session_control" as const, targetID: Identifier.ascending("session_control"),
+        ownerOccurrenceID: "maintainer", leaseMilliseconds: 120_000,
+      }
+      const { lease } = acquireControlLease({ ...input, now })
+      const heartbeat = { ...input, leaseID: lease.id }
+      const deadline = now + 180_000
+      let renewed: number
+      {
+        using clock = spyOn(Date, "now").mockReturnValue(now + 60_000)
+        expect(renewControlLease(heartbeat)).toBe(deadline)
+        clock.mockReturnValue(now + 20_000)
+        renewed = renewControlLease(heartbeat)
+      }
+      Database.close()
+      const contender = acquireControlLease({ ...input, ownerOccurrenceID: "contender", now: now + 150_000 })
+      const grants = Database.use(db => db.select().from(Grant).where(eq(Grant.lease_id, lease.id)).orderBy(Grant.ordinal).all())
+      expect({ renewed, contender, grants }).toEqual({
+        renewed: deadline,
+        contender: { acquired: false, lease: { ...lease, expires_at: deadline } },
+        grants: [
+          { lease_id: lease.id, ordinal: 1, time_created: now, expires_at: now + 120_000 },
+          { lease_id: lease.id, ordinal: 2, time_created: now + 60_000, expires_at: deadline },
+          { lease_id: lease.id, ordinal: 3, time_created: now + 20_000, expires_at: deadline },
+        ],
+      })
     } })
   })
 

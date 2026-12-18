@@ -3002,3 +3002,15 @@
 - 权限测试类型检查暴露 7 条诊断，定位到同一回放的重复回调返回 string 而原结果是对象，文件正文期望值合并了拒绝结果对象，排序后事件期望数组被拓宽为任意字符串，以及 Session.updatePart 返回多种消息分片时直接读取工具状态。查泛型 authorizeAndExecute、Session.updatePart、PermissionEventType 与相关测试调用。按原输出类型提供重复回调，分开文件正文，明确排序后的事件顺序，使用实际工具种类及执行中状态收窄，重跑对应场景。不改授权生产语义。
 
 - permission-two-mode 筛 retains a live exact effect owner、explicit lease handback、concurrent MCP retries、an open callback must still own 为 5 项 36 断言，reconciles each Project、unproven recovery evidence 为 3 项 12 断言；按回放结果和分片收窄后再跑 retains a live exact effect owner、a decision wakes the original approval waiter、Full access executes built-in、project-scoped permission authority、projects a structured Permission result 为 8 项 20 断言。channel-ingress-recovery 筛 ordinary replay observes、a live original process owns、a completed effect obtains、a superseded original writer、Permission recovery returns 为 5 项 21 断言，真实提问及权限回执恢复 2 项 13 断言。task-root-process-owner 筛 a concurrent successor owns、parallel Projects deliver、the original accepted input resolves 为 3 项 9 断言。permission-execution-owner-process 筛 dead-expired、dead-unexpired 在进程退出及真实到期前后恢复，2 项 20 断言。合计 28 次、131 断言，含 1 项复跑。两处租约查询分别从 3 降到 2、5 降到 4。六文件类型、文档、架构、租约和差异通过。路由初查通过，推送 6379c85c7 时并行 read-agent-message 的 numericInput 改动导致生成清单缺少默认值，复跑 api:routes-check 同样指向 openapi.json 第 80141 行，保留该组在途改动并跟进原检查。
+
+## P236　心跳续租不得缩短尚未到期的原授权
+
+### Recall
+
+- 接续 P231 至 P235 与总 Recall，继续修复真实执行，不接演示。查 task-control-plane 物理激活与授权记录、engine.sql、storage/ddl 授予触发器及 control-lease-settlement、scheduler-claim-and-fire-identity。全仓查 renewControlLease、renewControlLeaseInTransaction、renewTaskRootIngressLease、leaseMilliseconds、expires_at、授予和主动归还。任务、使命、会话、派发、事件、自动化、构建清理、工具执行、权限及总线均把心跳用于保持执行，没有调用方以心跳主动缩短期限。自动化前沿、派发与任务使用写入器返回的实际截止时间。无委托。
+- 当前续租在写事务内判活，用当时的时钟加持续时长覆盖原期限。如果第二次心跳早于第一次但仍晚于激活，写入器与触发器都允许更早截止。时钟追上时，其他进程可能提前领取仍由原执行者持有的工作。主动归还和自然过期另有独立语义。验证同长续租两次、回拨、重开、在两个截止点之间竞争及末次授予历史。
+- 若复现，保持当前还有效的最晚截止时点，仍按写事务时刻记录每次授予，并在比较之前校验新请求的时间范围。验收延长、到期、明确归还、同毫秒竞争、任务接管、自动化及压缩。早于首次激活的时钟、过期后的写入与已接纳工作收尾仍遵守原契约。无持久结构、外部配置、界面、模型或发布变更。
+
+- ofqxgm 先授予 120 秒，在第 60 秒续租到第 180 秒。回拨至第 20 秒再续同样时长，返回值与第 3 条授权回退到第 140 秒，重开后竞争者在第 150 秒即取得所有权，比刚授予的截止点早 30 秒。修复限定在公共续租函数，先校验新期限再取二者较晚值。
+
+- control-lease-settlement 全文件 13 项 54 断言。重开后第三条授予和返回期限均在第 180 秒，第 150 秒竞争者仍观察到原持有人。scheduler-claim-and-fire-identity 筛 same-millisecond lease ordering、a busy Session retains 为 2 项 10 断言，task-root-process-owner 筛 a concurrent successor owns、a physically live peer 为 2 项 6 断言，session/compaction-standby-wake 筛 an expired .* attempt yields、clock-rollback 为 5 项 30 断言，dispatch-admission-fence 为 1 项 2 断言。共 23 项 102 断言。两文件类型、文档、架构、租约与范围差异通过。路由仍是并行工具参数改动的一处生成默认值差异，跟进原检查与推送。下查持续目标取消与接纳。

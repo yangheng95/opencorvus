@@ -302,8 +302,10 @@ export function renewControlLeaseInTransaction(db: Database.TxOrDb, input: Renew
   // A heartbeat may wait for another writer past the deadline of the original grant.
   const now = Date.now()
   const { lease: current, grant } = requireHeldLease(db, { ...input, now })
-  const expiresAt = now + input.leaseMilliseconds
-  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) throw new Error("Control lease renewal must extend into the future")
+  const requested = now + input.leaseMilliseconds
+  if (!Number.isSafeInteger(requested) || requested <= now) throw new Error("Control lease renewal must extend into the future")
+  // A clock correction cannot withdraw time already granted to this owner.
+  const expiresAt = Math.max(current.expires_at, requested)
   const updated = db.update(EngineControlActivationLeaseTable).set({ expires_at: expiresAt })
     .where(and(eq(EngineControlActivationLeaseTable.id, input.leaseID), eq(EngineControlActivationLeaseTable.expires_at, current.expires_at), gt(EngineControlActivationLeaseTable.expires_at, now)))
     .returning({ id: EngineControlActivationLeaseTable.id }).get()
