@@ -541,8 +541,46 @@ export namespace ConversationHistory {
     )
   }
 
+  // Every occurrence of a tool belongs to the same visible request and
+  // outcome. Decode them together, retaining ambiguity instead of picking
+  // whichever duplicate happened to be recorded last.
+  function toolAttachmentIndex(projectID: string, partID: string) {
+    const refs = Database.transaction(db => {
+      const source = db.select({
+        ...visibleMessageFields, directory: SessionTable.directory,
+      }).from(ToolPartRequestTable)
+        .innerJoin(MessageTable, eq(ToolPartRequestTable.message_id, MessageTable.id))
+        .innerJoin(SessionTable, eq(MessageTable.session_id, SessionTable.id))
+        .where(and(eq(ToolPartRequestTable.id, partID), visibleProjectMessage(projectID)))
+        .get()
+      return source && projectVisibleMessage(db, source, 0, {
+        projectID, directory: source.directory, toolPartID: partID,
+      }).attachmentRefs
+    })
+    const index = new Map<string, AttachmentSource | undefined>()
+    for (const { locator, url, filename } of refs ?? []) {
+      if (locator) index.set(locator, index.has(locator) ? undefined : { url, filename, locator })
+    }
+    return index
+  }
+
+  /** Owned only by one synchronous group of lookups in one project. */
+  export class AttachmentLookup {
+    readonly #tools = new Map<string, ReturnType<typeof toolAttachmentIndex>>()
+    constructor(readonly projectID: string) {}
+
+    find(partID: string, locator: string) {
+      let index = this.#tools.get(partID)
+      if (!index) {
+        index = toolAttachmentIndex(this.projectID, partID)
+        this.#tools.set(partID, index)
+      }
+      return index.get(locator)
+    }
+  }
+
   /** Resolve the recorded endpoint, not a prefix of a content address. */
-  export function resolveAttachmentLocator(locator: string, projectID: string): AttachmentSource {
+  export function resolveAttachmentLocator(locator: string, projectID: string, lookup?: AttachmentLookup): AttachmentSource {
     const match = attachmentLocatorPattern.exec(locator)
     if (!match) return { url: locator }
     const partID = match[1]!
@@ -559,21 +597,10 @@ export namespace ConversationHistory {
       if (source?.locator !== locator) throw unavailable()
       return source
     }
-    return Database.transaction(db => {
-      const source = db.select({
-        ...visibleMessageFields, directory: SessionTable.directory,
-      }).from(ToolPartRequestTable)
-        .innerJoin(MessageTable, eq(ToolPartRequestTable.message_id, MessageTable.id))
-        .innerJoin(SessionTable, eq(MessageTable.session_id, SessionTable.id))
-        .where(and(eq(ToolPartRequestTable.id, partID), visibleProjectMessage(projectID)))
-        .get()
-      const refs = source && projectVisibleMessage(db, source, 0, {
-        projectID, directory: source.directory, toolPartID: partID,
-      }).attachmentRefs?.filter(ref => ref.locator === locator)
-      if (refs?.length !== 1) throw unavailable()
-      const { url, filename } = refs[0]!
-      return { url, filename, locator }
-    })
+    if (lookup && lookup.projectID !== projectID) throw unavailable()
+    const source = (lookup ?? new AttachmentLookup(projectID)).find(partID, locator)
+    if (!source) throw unavailable()
+    return source
   }
 
   function loadSurroundingMessages(

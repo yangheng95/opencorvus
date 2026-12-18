@@ -628,12 +628,29 @@ test("history associates a crop with its original and preserves the input index 
     const [fullRef, crop, , original] = page!.messages[2]!.attachmentRefs!
     expect(crop!.imageRegion).toEqual(pixels)
     expect(original!.read).toEqual({ filePath: original!.locator! })
-    const reread = await read.execute({ files: [crop!.locator!, original!.read!, fullRef!.locator!] }, ctx)
+    const files = [crop!.locator!, original!.read!, fullRef!.locator!]
+    using decoded = spyOn(JSON, "parse")
+    const decodedPositions = () => decoded.mock.results.flatMap(({ value }) =>
+      Array.isArray(value) && value[1]?.imageRegion?.detail?.url === detailUrl ? [value.map(row => row.index)] : [])
+    const scope = await readAttachmentRuleScope({ files })
+    expect(scope.resource.paths.map(item => path.basename(item))).toEqual(
+      [detailUrl, url, url].map(item => AttachmentStore.nameFromUrl(item)!.name),
+    )
+    expect(decodedPositions()).toEqual([[0, 2, 3]])
+    decoded.mockClear()
+    const reread = await read.execute({ files }, ctx)
     expect(decodeReadOutput(reread.output, reread.metadata)?.sections.map(section => section.path))
       .toEqual([crop!.locator!, original!.locator!, fullRef!.locator!])
     expect(reread.attachments!.map(item => item.url)).toEqual([detailUrl, url, url])
+    expect(decodedPositions()).toEqual([[0, 2, 3]])
+    decoded.mockClear()
+    const reversed = await read.execute({ files: files.toReversed() }, ctx)
+    expect(reversed.attachments!.map(item => item.url)).toEqual([url, url, detailUrl])
+    expect(decodedPositions()).toEqual([[0, 2, 3]])
     expect(() => ConversationHistory.resolveAttachmentLocator(`attachment:${crop!.partID}/original/1`, projectID))
       .toThrow("Historical attachment unavailable in this project")
+    await Session.removeMessage({ sessionID: session.id, messageID: turns[2]! })
+    await expect(read.execute({ files }, ctx)).rejects.toThrow("Historical attachment unavailable in this project")
   } })
 }, 30_000)
 
@@ -731,18 +748,39 @@ test("a measured pixel color survives a scripted read, file replacement and hist
       sessionID: session.id, parentID: user.messageID, text: "", created: 501, toolNames: ["run_script"],
       toolMetadata: result.metadata, toolFiles: result.attachments, toolSources: result.sources,
     })
-    await fs.writeFile(file, await sharp(bytes).negate().png().toBuffer())
+    await fs.writeFile(file, await sharp(bytes).negate({ alpha: false }).png().toBuffer())
+    const read = await ReadTool.init()
+    const imageRegion = { x: 1, y: 0, width: 1, height: 1, zoom: 4 }
+    const replacement = await read.execute({ filePath: "swatch.png", imageRegion }, context(session.id))
+    await persistAssistantTurn({
+      sessionID: session.id, parentID: user.messageID, text: "", created: 502, toolNames: ["read"],
+      toolMetadata: replacement.metadata, toolFiles: replacement.attachments, toolSources: replacement.sources,
+    })
     Database.close()
     const history = await (await MemoryTool.init()).execute({
-      action: "history_context", messageID, before: 0, after: 0,
+      action: "history_context", messageID, before: 0, after: 1,
     }, context(reader.id))
-    const refs = (JSON.parse(history.output) as ConversationHistory.ContextResponse).messages[0]!.attachmentRefs!
+    const page = JSON.parse(history.output) as ConversationHistory.ContextResponse
+    const refs = page.messages[0]!.attachmentRefs!
     expect(refs).toMatchObject([
       { fileIndex: 0, role: "region", imageRegion: { left: 1, top: 0, width: 1, height: 1, outputWidth: 4, outputHeight: 4, pixelRGBA: "#5BB3F343" } },
       { fileIndex: 0, role: "original", filename: "swatch.png" },
     ])
     const original = ConversationHistory.resolveAttachmentLocator(refs[1]!.locator!, projectID)
     expect((await AttachmentStore.readVerifiedReference({ projectID, url: original.url })).bytes).toEqual(bytes)
+    const newer = page.messages[1]!.attachmentRefs!
+    expect(newer).toMatchObject([
+      { fileIndex: 0, role: "region", imageRegion: { pixelRGBA: "#A44C0C43" } },
+      { fileIndex: 0, role: "original", filename: "swatch.png" },
+    ])
+    const mixed = await read.execute({ files: [
+      { filePath: refs[1]!.locator!, imageRegion },
+      { filePath: newer[1]!.locator!, imageRegion },
+      refs[0]!.locator!, newer[0]!.locator!,
+    ] }, context(reader.id))
+    expect(mixed.attachments!.map(item => item.url)).toEqual([
+      refs[0]!.url, newer[0]!.url, refs[0]!.url, newer[0]!.url,
+    ])
   } })
 }, 45_000)
 

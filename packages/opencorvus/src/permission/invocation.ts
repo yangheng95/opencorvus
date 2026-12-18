@@ -403,8 +403,12 @@ function providerEffect(kind: PermissionProviderKind): PermissionEffectClass {
   throw new Error(`Provider ${kind} requires an explicit built-in effect classification`)
 }
 
+function isReadLocator(candidate: unknown): candidate is string {
+  return typeof candidate === "string" && isAttachmentLocator(candidate.trim())
+}
+
 async function readLocator(candidate: unknown) {
-  if (typeof candidate !== "string" || !isAttachmentLocator(candidate.trim())) return undefined
+  if (!isReadLocator(candidate)) return undefined
   const { AttachmentStore } = await import("@/storage/attachment-store")
   return AttachmentStore.resolveReadLocator(candidate, Instance.project.id)
 }
@@ -417,9 +421,13 @@ export async function readAttachmentRuleScope(args: unknown) {
     ...readInputPaths(args),
     ...(typeof record.comparePath === "string" ? [record.comparePath] : []),
   ]
-  for (const path of new Set(candidates)) {
-    const located = await readLocator(path)
-    if (located) paths.push(located.path)
+  const locators = [...new Set(candidates)].filter(isReadLocator)
+  if (locators.length) {
+    const { AttachmentStore } = await import("@/storage/attachment-store")
+    for (const resolved of AttachmentStore.resolveReadLocators(locators, Instance.project.id)) {
+      if ("error" in resolved) throw resolved.error
+      if (resolved.location) paths.push(resolved.location.path)
+    }
   }
   return { resource: { paths } }
 }

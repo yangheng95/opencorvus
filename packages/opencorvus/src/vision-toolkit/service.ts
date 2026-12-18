@@ -107,17 +107,6 @@ function renderGrid(bytes: Buffer, divisions: number, signal: AbortSignal) {
   })
 }
 
-function resolveAttachmentPath(raw: string): ReturnType<typeof AttachmentStore.resolveReadLocator> {
-  if (!raw) return undefined
-  const located = AttachmentStore.resolveReadLocator(raw, Instance.project.id)
-  if (located) return located
-  const absolute = path.isAbsolute(raw) ? raw : path.resolve(Instance.directory, raw)
-  const stored = AttachmentStore.nameFromAbsolutePath(Instance.project.id, absolute)
-  if (!stored) return undefined
-  const canonical = AttachmentStore.resolveAbsolute(stored.projectID, stored.name)
-  return canonical ? { path: canonical, ...stored } : undefined
-}
-
 function isMissingFileError(error: unknown): boolean {
   const code = error instanceof Error && "code" in error ? (error as NodeJS.ErrnoException).code : undefined
   return code === "ENOENT" || code === "ENOTDIR"
@@ -179,7 +168,7 @@ async function prepareInspection(input: RasterInput) {
 
 async function locateRaster(ctx: Tool.Context, rawPath: string) {
   ctx.abort.throwIfAborted()
-  const location = resolveAttachmentPath(rawPath)
+  const location = AttachmentStore.resolveReadLocator(rawPath, Instance.project.id, Instance.directory)
   const filepath = location?.path ?? (path.isAbsolute(rawPath) ? rawPath : path.resolve(Instance.directory, rawPath))
   const owned = await isSessionOwnedToolOutputTarget(ctx, filepath)
   await assertExternalDirectory(ctx, filepath)

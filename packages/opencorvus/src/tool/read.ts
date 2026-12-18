@@ -248,9 +248,9 @@ async function resolveReadTarget(
   ctx: Tool.Context,
   raw: string,
   adapter: ReturnType<typeof executionFiles>,
-  batch?: ReadBatch & { location: ReturnType<typeof resolveAttachmentPath> },
+  batch?: ReadBatch & { location: ReturnType<typeof AttachmentStore.resolveReadLocator> },
 ) {
-  const location = batch ? batch.location : resolveAttachmentPath(raw)
+  const location = batch ? batch.location : AttachmentStore.resolveReadLocator(raw, Instance.project.id, Instance.directory)
   if (batch && location && location.projectID !== Instance.project.id) {
     throw new Error(`Batch 'files' read cannot access cross-project attachment ${raw}. Use single 'filePath'.`)
   }
@@ -295,13 +295,13 @@ async function* batchReadTargets(ctx: Tool.Context, entries: z.infer<typeof Read
   }
   // Overlap only immutable attachment metadata within the bounded batch.
   // Mutable workspace stats and Task file workers stay on demand.
-  const uploads = new Map<string, NonNullable<ReturnType<typeof resolveAttachmentPath>>>()
-  const prepared = entries.map(async ({ filePath }) => {
+  const locations = AttachmentStore.resolveReadLocators(entries.map(entry => entry.filePath), Instance.project.id, Instance.directory)
+  const prepared = entries.map(async ({ filePath }, index) => {
+    const resolved = locations[index]!
+    if ("error" in resolved) return { error: resolved.error }
+    const { location } = resolved
+    if (!location || !native) return { location }
     try {
-      // Several windows can refer to one occurrence. Equal bytes can belong to different uploads.
-      const location = uploads.get(filePath) ?? resolveAttachmentPath(filePath)
-      if (location?.occurrence) uploads.set(filePath, location)
-      if (!location || !native) return { location }
       return { target: await resolveReadTarget(ctx, filePath, adapter, { ...batch, location }) }
     } catch (error) {
       return { error }
@@ -327,7 +327,7 @@ async function* batchReadTargets(ctx: Tool.Context, entries: z.infer<typeof Read
 // message is unambiguous.
 async function readAttachmentReference(
   ctx: Tool.Context,
-  location: NonNullable<ReturnType<typeof resolveAttachmentPath>>,
+  location: NonNullable<ReturnType<typeof AttachmentStore.resolveReadLocator>>,
   batch?: ReadBatch,
 ) {
   // Each path has already been admitted. Share only its publication metadata,
@@ -907,29 +907,3 @@ export const ReadTool = Tool.define("read", {
     }
   },
 })
-
-/**
- * Resolve the attachment locator and physical path together. The caller reads
- * canonical metadata only after admitting the physical path's permissions.
- *
- * Accepted forms:
- *   - An exact project history attachmentRefs locator, resolved from its Part.
- *   - `/attachment/<projectID>/<sha>.<ext>`  — canonical URL emitted by
- *     AttachmentStore.write (served by AttachmentRoutes).
- *   - `attachment://<sha>.<ext>` or `attachment:<sha>.<ext>` — shorthand that
- *     resolves inside the current project, useful when agents synthesize URLs
- *     from references without carrying the project ID.
- *   - The current Project store's exact absolute or project-relative blob path.
- *
- * Returns undefined when the input is a plain file path.
- */
-function resolveAttachmentPath(raw: string): ReturnType<typeof AttachmentStore.resolveReadLocator> {
-  if (!raw) return undefined
-  const located = AttachmentStore.resolveReadLocator(raw, Instance.project.id)
-  if (located) return located
-  const absolute = path.isAbsolute(raw) ? raw : path.resolve(Instance.directory, raw)
-  const stored = AttachmentStore.nameFromAbsolutePath(Instance.project.id, absolute)
-  if (!stored) return undefined
-  const canonical = AttachmentStore.resolveAbsolute(stored.projectID, stored.name)
-  return canonical ? { path: canonical, ...stored } : undefined
-}

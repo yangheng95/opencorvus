@@ -891,9 +891,14 @@ export namespace AttachmentStore {
   /** Extract the stored filename (`<sha>.<ext>`) from a reference URL. */
   export const nameFromUrl = attachmentNameFromUrl
 
-  /** Single and batch file reads share this locator with permission classification. */
-  export function resolveReadLocator(raw: string, projectID: string) {
-    const occurrence = ConversationHistory.resolveAttachmentLocator(raw.trim(), projectID)
+  /** Resolve history, project URLs and attachment shorthand. When a workspace
+   * is provided, bind an exact local store path as well. The caller admits
+   * each physical path before reading its publication metadata and bytes. */
+  export function resolveReadLocator(
+    raw: string, projectID: string, directory?: string, lookup?: ConversationHistory.AttachmentLookup,
+  ) {
+    if (!raw) return undefined
+    const occurrence = ConversationHistory.resolveAttachmentLocator(raw.trim(), projectID, lookup)
     const trimmed = occurrence.url
     const located = nameFromUrl(trimmed)
     if (located) {
@@ -905,7 +910,14 @@ export namespace AttachmentStore {
       return { path: abs, ...located, ...(occurrence.locator ? { occurrence } : {}) }
     }
     const schemeMatch = trimmed.match(/^attachment:(?:\/\/)?(.+)$/i)
-    if (!schemeMatch) return undefined
+    if (!schemeMatch) {
+      if (!directory) return undefined
+      const absolute = path.isAbsolute(raw) ? raw : path.resolve(directory, raw)
+      const stored = nameFromAbsolutePath(projectID, absolute)
+      if (!stored) return undefined
+      const canonical = resolveAbsolute(stored.projectID, stored.name)
+      return canonical ? { path: canonical, ...stored } : undefined
+    }
     const name = schemeMatch[1].replace(/^\/+/, "")
     if (!name || name.includes("/") || name.includes("\\")) {
       throw new Error(`attachment shorthand must be 'attachment:<sha>.<ext>' without directory parts: ${trimmed}`)
@@ -913,6 +925,22 @@ export namespace AttachmentStore {
     const abs = resolveAbsolute(projectID, name)
     if (!abs) throw new Error(`attachment ${name} not resolvable in current project`)
     return { path: abs, projectID, name }
+  }
+
+  /** Resolve synchronously so a lookup never crosses an authorization or
+   * execution boundary. Keep failures in input order for the batch reader. */
+  export function resolveReadLocators(paths: readonly string[], projectID: string, directory?: string) {
+    const lookup = new ConversationHistory.AttachmentLookup(projectID)
+    const uploads = new Map<string, NonNullable<ReturnType<typeof resolveReadLocator>>>()
+    return paths.map(raw => {
+      try {
+        const location = uploads.get(raw) ?? resolveReadLocator(raw, projectID, directory, lookup)
+        if (location?.occurrence) uploads.set(raw, location)
+        return { location }
+      } catch (error) {
+        return { error }
+      }
+    })
   }
 
   // ── Garbage collection ────────────────────────────────────────────────

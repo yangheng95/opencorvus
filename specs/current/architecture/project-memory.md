@@ -928,6 +928,11 @@ using it carry the selected occurrence's filename through to their source
 receipts even when multiple uploads share one content address. History
 search and context retain bounded, redacted display labels. No prefix
 matching or separate alias store is involved.
+Within one synchronous batch, different positions from the same Tool request
+share one lookup of the visible request and outcome in the current Project.
+Each locator must identify a unique occurrence. Permission checks and file
+execution resolve separate batches, and retries resolve the current history
+again. Each file still undergoes its own path and content checks.
 The response byte limit applies to whole references. Follow a message's
 `nextAttachmentOffset` with `attachmentOffset` and its `messageID` to continue
 that list independently of the text offset. `attachmentRefCount` records the
