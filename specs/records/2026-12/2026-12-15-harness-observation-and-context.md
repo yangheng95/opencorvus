@@ -2988,3 +2988,17 @@
 - 首轮加载暴露使命扩展内局部变量重名，改回 lease 后重跑。类型复核时 task-wait-fire-identity 的编排器用例仍按 P231 之前传 now、expiresAt。再次全仓查 renewTaskRootIngressLease 及 renewControlLease 的时点参数，此处为唯一遗留调用。改按 120000 毫秒传时长，实跑工具执行、登记与终态回放，验证过期执行的错误类型。同时给未决外部请求补充早于交还时刻的对账断言。
 
 - task-root-cancellation-fence 5 项 17 断言、task-root-fact-store 2 项 11 断言、task-root-ingress-reducer 12 项 17 断言、task-root-process-owner 10 项 29 断言、mission-acceptance-extension 2 项 61 断言。task-wait-fire-identity 筛 a late wait reports、a newer accepted Task ingress atomically 为 6 项 13 断言，筛 orchestrator wait carries one result 为 3 项 20 断言。合计 40 项 168 断言，含真实进程退出、跨项目接管与原执行结果。新增对账期望标注状态字面量后重查该文件并重跑 requires reconciliation for an unreceipted irreversible request，1 项 2 断言。九文件类型、文档、架构、路由、租约、差异通过。下查权限与通道的执行租约重复读取。
+
+## P235　权限和通道恢复按同一快照读本次执行与授予
+
+### Recall
+
+- 接续总 Recall 及 P232 至 P234。复读 security-permission 的物理执行、普通结果未知与 Model Context Protocol（模型上下文协议，MCP）任务恢复，task-control-plane、control-lease、process-liveness、permission/authority、channel/ingress、任务恢复、权限和通道测试、运行器。全仓查 readEffectLease、sameEffectLease、controlLeaseAuthorityInTransaction、recoverAccepted、inspectAccepted、currentOriginalLease、reconcileInterruptedAttempts、currentControlLeaseRowsSQL 和授予写入。无委托。
+- 普通权限恢复及协议任务重试分别读当前执行和末次授予，事务外心跳可能夹在两条读取之间。写事务再校验仍必要，不能把读到不同时刻的事实直接当成已发生错误接管。通道有同样的读放大，当前通道原始回调无周期续租，不假定它有同样的续租竞争。任务、使命、会话下的权限使用同一授权路径，任务恢复的校验字段与权限重复。历史和诊断仍需原始期限，存活证据必须在写事务外观察。
+- 在实际未完成授权回调中运行启动恢复，在原始通道回调中重放同一请求并核对持有人诊断，测量实际执行的数据库读取与同一结果。成立后复用已有一次查赢家和授予的实现，抽出已证实重复的物理身份及授予核对。保留普通执行必须有进程死亡证据、协议同任务恢复、原回调正常结算、并发重试和跨项目读取边界。缺少授予仍按调用方契约报告。无新权限、工具路由、模型请求、数据库结构、界面或发布变更。
+
+- 8GqF1C 未完成授权回调的启动恢复准备 3 条租约相关语句，TdXpTv 通道重放为 5 条。复读 joinProcessLiveness，通道还会在进入时验证本进程已有引用，初始计数预期漏计该独立读。保留本进程检查、物理持有人观察及当前诊断，预期分别为 2、4。读取缺失授予时权限保留 ProcessLivenessOwnerUnavailableError，通道明确报告原结果未知。
+
+- 权限测试类型检查暴露 7 条诊断，定位到同一回放的重复回调返回 string 而原结果是对象，文件正文期望值合并了拒绝结果对象，排序后事件期望数组被拓宽为任意字符串，以及 Session.updatePart 返回多种消息分片时直接读取工具状态。查泛型 authorizeAndExecute、Session.updatePart、PermissionEventType 与相关测试调用。按原输出类型提供重复回调，分开文件正文，明确排序后的事件顺序，使用实际工具种类及执行中状态收窄，重跑对应场景。不改授权生产语义。
+
+- permission-two-mode 筛 retains a live exact effect owner、explicit lease handback、concurrent MCP retries、an open callback must still own 为 5 项 36 断言，reconciles each Project、unproven recovery evidence 为 3 项 12 断言；按回放结果和分片收窄后再跑 retains a live exact effect owner、a decision wakes the original approval waiter、Full access executes built-in、project-scoped permission authority、projects a structured Permission result 为 8 项 20 断言。channel-ingress-recovery 筛 ordinary replay observes、a live original process owns、a completed effect obtains、a superseded original writer、Permission recovery returns 为 5 项 21 断言，真实提问及权限回执恢复 2 项 13 断言。task-root-process-owner 筛 a concurrent successor owns、parallel Projects deliver、the original accepted input resolves 为 3 项 9 断言。permission-execution-owner-process 筛 dead-expired、dead-unexpired 在进程退出及真实到期前后恢复，2 项 20 断言。合计 28 次、131 断言，含 1 项复跑。两处租约查询分别从 3 降到 2、5 降到 4。六文件类型、文档、架构、租约和差异通过。路由初查通过，推送 6379c85c7 时并行 read-agent-message 的 numericInput 改动导致生成清单缺少默认值，复跑 api:routes-check 同样指向 openapi.json 第 80141 行，保留该组在途改动并跟进原检查。

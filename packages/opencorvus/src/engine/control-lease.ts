@@ -112,7 +112,20 @@ export function controlLeaseAuthorityInTransaction(
   return { lease: row.lease, grant: row.grant, released: row.lease.expires_at < row.grant.expires_at }
 }
 
-export function isActiveControlLease(authority: NonNullable<ReturnType<typeof controlLeaseAuthorityInTransaction>>, now: number) {
+type ControlLeaseAuthority = NonNullable<ReturnType<typeof controlLeaseAuthorityInTransaction>>
+
+export function sameControlLeaseAuthority(
+  current: ControlLeaseAuthority | undefined,
+  observed: ControlLeaseAuthority | undefined,
+): boolean {
+  if (!current || !observed) return current === observed
+  return current.lease.id === observed.lease.id &&
+    current.lease.owner_occurrence_id === observed.lease.owner_occurrence_id &&
+    current.lease.expires_at === observed.lease.expires_at &&
+    current.grant.ordinal === observed.grant.ordinal && current.grant.expires_at === observed.grant.expires_at
+}
+
+export function isActiveControlLease(authority: ControlLeaseAuthority, now: number) {
   return !authority.released && authority.lease.expires_at > now
 }
 

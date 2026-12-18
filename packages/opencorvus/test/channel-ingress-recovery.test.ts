@@ -492,7 +492,10 @@ describe("Channel original effect recovery", () => {
           const accepted = Database.use((db) => db.select().from(ChannelIngressAcceptedTable).get())!
           const lease = Database.use((db) => currentControlLeaseInTransaction(db, "effect", accepted.id))!
           using clock = spyOn(Date, "now").mockReturnValue(lease.expires_at + 1)
+          using statements = spyOn(Database.Client().$client, "prepare")
           const result = await ChannelIngress.message(input).catch((error) => error)
+          const reads = statements.mock.calls.filter(([query]) => query.includes("engine_control_activation_lease"))
+          expect(reads).toHaveLength(4) // Caller, effect with grant, original process and current diagnostic.
           expect(result).toBeInstanceOf(ChannelIngressProcessingError)
           expect(result.toObject()).toMatchObject({
             data: {

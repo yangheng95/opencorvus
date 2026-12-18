@@ -40,13 +40,14 @@ import {
   acquireControlLeaseInTransaction,
   assertControlLeaseInTransaction,
   ControlLeaseFenceLostError,
+  controlLeaseAuthorityInTransaction,
   currentControlLeaseInTransaction,
   releaseControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
   renewControlLease,
+  sameControlLeaseAuthority,
   subscribeControlLeaseRelease,
 } from "@/engine/control-lease"
-import { EngineControlActivationLeaseGrantTable } from "@/engine/engine.sql"
 import {
   joinProcessLiveness,
   observeProcessLiveness,
@@ -355,22 +356,12 @@ export namespace PermissionAuthority {
   }
 
   function readEffectLease(db: Database.TxOrDb, attempt: string) {
-    const lease = currentControlLeaseInTransaction(db, "effect", attempt)
-    if (!lease)
+    const current = controlLeaseAuthorityInTransaction(db, "effect", attempt, () =>
+      new ProcessLivenessOwnerUnavailableError(`Permission execution ${attempt} has inconsistent effect lease grants`),
+    )
+    if (!current)
       throw new ProcessLivenessOwnerUnavailableError(`Permission execution ${attempt} has no physical effect lease`)
-    const grant = db.select().from(EngineControlActivationLeaseGrantTable)
-      .where(eq(EngineControlActivationLeaseGrantTable.lease_id, lease.id))
-      .orderBy(desc(EngineControlActivationLeaseGrantTable.ordinal)).get()
-    if (!grant || lease.expires_at > grant.expires_at)
-      throw new ProcessLivenessOwnerUnavailableError(`Permission execution ${attempt} has inconsistent effect lease grants`)
-    return { lease, grant, released: lease.expires_at < grant.expires_at }
-  }
-
-  function sameEffectLease(current: ReturnType<typeof readEffectLease>, observed: ReturnType<typeof readEffectLease>) {
-    return current.lease.id === observed.lease.id &&
-      current.lease.owner_occurrence_id === observed.lease.owner_occurrence_id &&
-      current.lease.expires_at === observed.lease.expires_at &&
-      current.grant.ordinal === observed.grant.ordinal && current.grant.expires_at === observed.grant.expires_at
+    return current
   }
 
   /** Recover only the exact MCP task after physical death or a proven handback.
@@ -382,7 +373,7 @@ export namespace PermissionAuthority {
       if (!observed.released && liveness !== "dead_or_reused") return
       const result = Database.immediateTransaction((db) => {
         const current = readEffectLease(db, attempt)
-        if (!sameEffectLease(current, observed)) return { retry: true as const }
+        if (!sameControlLeaseAuthority(current, observed)) return { retry: true as const }
         const outcome = db.select().from(PermissionLedgerTable).where(eq(PermissionLedgerTable.outcome_slot, attempt)).get()
         if (outcome) return { retry: false as const }
         const currentTask = currentTaskForAttempt(attempt)
@@ -2080,7 +2071,7 @@ export namespace PermissionAuthority {
           const winner = db.select().from(PermissionLedgerTable).where(eq(PermissionLedgerTable.outcome_slot, attempt)).get()
           if (winner || currentTaskForAttempt(attempt)) return false
           const current = readEffectLease(db, attempt)
-          if (!sameEffectLease(current, observed)) return false
+          if (!sameControlLeaseAuthority(current, observed)) return false
           const now = Date.now()
           appendEvent(request, "outcome_unknown", {
             attempt_id: attempt, outcome_slot: attempt, source_event_id: start.id,

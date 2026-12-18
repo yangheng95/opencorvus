@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { Server as McpServer } from "@modelcontextprotocol/sdk/server/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
@@ -98,17 +98,22 @@ describe("permission execution physical owners", () => {
         const admitted = currentEffect(started.attempt_id!)
         expect(admitted.lease.owner_occurrence_id).toBe(currentRuntimeOccurrenceID())
         expect(observeProcessLiveness(admitted.lease.owner_occurrence_id)).toBe("exact_live")
-        await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, "live-effect"), async () => "other"))
+        await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, "live-effect"), async () => ({ output: "other" })))
           .rejects.toMatchObject({
             name: "AwaitTimeoutError", label: `Permission execution ${started.attempt_id} settlement`, ms: 10_000,
           })
-        PermissionAuthority.reconcileInterruptedAttempts()
+        {
+          using statements = spyOn(Database.Client().$client, "prepare")
+          PermissionAuthority.reconcileInterruptedAttempts()
+          const reads = statements.mock.calls.filter(([query]) => query.includes("engine_control_activation_lease"))
+          expect(reads).toHaveLength(2) // Execution and its grant, then the process receipt.
+        }
         expect((await PermissionAuthority.history()).map((row) => row.event_type)).toEqual([
           "execution_started", "allowed_once", "requested",
         ])
         release.resolve()
         expect(await execution).toEqual({ output: "Exact live effect result" })
-        expect(await PermissionAuthority.authorizeAndExecute(invocation(session.id, "live-effect"), async () => "other"))
+        expect(await PermissionAuthority.authorizeAndExecute(invocation(session.id, "live-effect"), async () => ({ output: "other" })))
           .toEqual({ output: "Exact live effect result" })
         const settled = currentEffect(started.attempt_id!)
         expect({ id: settled.lease.id, owner: settled.lease.owner_occurrence_id, grant: settled.grant }).toEqual({
@@ -642,9 +647,10 @@ describe("two-mode permission authority", () => {
           const repeated = await (sibling?.execution ?? run())
           const original = await withTimeout(first.execution, 5000, "Original approval waiter after settlement")
           const ledger = (await PermissionAuthority.history()).filter(row => row.request_id === first.request.id)
-          const expected = source === "deny" ? { denied: first.request.id } : "reviewed\napplied\n"
+          const applied = "reviewed\napplied\n"
+          const expected = source === "deny" ? { denied: first.request.id } : applied
           expect({ original, repeated, file: await readFile(filePath, "utf8"), ledger: ledger.map(row => row.event_type) }).toEqual({
-            original: expected, repeated: expected, file: source === "deny" ? "reviewed\n" : expected,
+            original: expected, repeated: expected, file: source === "deny" ? "reviewed\n" : applied,
             ledger: source === "deny" ? ["denied", "requested"]
               : ["execution_succeeded", "execution_started", source === "grant" ? "grant_used" : "allowed_once", "requested"],
           })
@@ -921,17 +927,9 @@ describe("two-mode permission authority", () => {
         ).toBe(2)
         expect((await PermissionAuthority.history()).map((row) => row.event_type).sort()).toEqual(
           [
-            // Built-in full_access invocation uses single-transaction fast path.
-            "stale",
-            "allowed_once",
-            "requested",
-            // MCP invocation retains slow-path execution tracking for protocol tasks.
-            "stale",
-            "execution_succeeded",
-            "execution_started",
-            "allowed_once",
-            "requested",
-          ].sort(),
+            "allowed_once", "allowed_once", "execution_started", "execution_succeeded",
+            "requested", "requested", "stale", "stale",
+          ],
         )
       },
     })
@@ -1012,7 +1010,7 @@ describe("two-mode permission authority", () => {
         }).toEqual({
           result: "owned-result",
           requests: [ownedRequestID],
-          events: ["allowed_once", "execution_started", "execution_succeeded", "requested"].sort(),
+          events: ["allowed_once", "execution_started", "execution_succeeded", "requested"],
         })
       },
     })
@@ -1558,6 +1556,7 @@ describe("two-mode permission authority", () => {
             time: { start: now + 2 },
           },
         })
+        if (running.type !== "tool" || running.state.status !== "running") throw new Error("Expected a running dispatch")
         const result = { kind: "accepted", session_id: "ses_structured", dispatch_lineage_id: "art_structured" }
         try {
           await PermissionAuthority.authorizeAndExecute(

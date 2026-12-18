@@ -116,7 +116,13 @@ import {
 } from "./task-control-driver"
 import { TaskRootIngressIntegrityError } from "./task-root-ingress-integrity"
 import { joinProcessLiveness, observeProcessLiveness, ProcessLivenessOwnerUnavailableError } from "./process-liveness"
-import { controlLeaseAuthorityInTransaction, currentControlLease, releaseControlLeaseInTransaction, releaseControlLeaseOnErrorPath } from "./control-lease"
+import {
+  controlLeaseAuthorityInTransaction,
+  currentControlLease,
+  releaseControlLeaseInTransaction,
+  releaseControlLeaseOnErrorPath,
+  sameControlLeaseAuthority,
+} from "./control-lease"
 import { TaskRootIngressError, taskRootDirectory } from "./task-directory"
 import { findDispatchLineageByDispatchID } from "./dispatch-lineage"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
@@ -932,13 +938,7 @@ async function recoverTaskRootActivationOwner(
       ? Math.min(latest.expiresAt, now + TASK_CONTROL_HEARTBEAT_MS)
       : now + TASK_CONTROL_HEARTBEAT_MS }
   }
-  const sameSnapshot = (db: Database.TxOrDb) => {
-    const current = authority(db)
-    return current?.lease.id === snapshot.lease.id &&
-      current.lease.owner_occurrence_id === snapshot.lease.owner_occurrence_id &&
-      current.lease.expires_at === snapshot.lease.expires_at && current.grant.ordinal === snapshot.grant.ordinal &&
-      current.grant.expires_at === snapshot.grant.expires_at
-  }
+  const sameSnapshot = (db: Database.TxOrDb) => sameControlLeaseAuthority(authority(db), snapshot)
   if (beforeTaskRootOwnerSettlementForTest) {
     await beforeTaskRootOwnerSettlementForTest({ ingressID, activationID: latest.id })
   }

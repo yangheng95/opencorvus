@@ -1,16 +1,18 @@
-import { EngineChannelBindingTable, EngineTaskTable, EngineControlActivationLeaseGrantTable } from "@/engine/engine.sql"
+import { EngineChannelBindingTable, EngineTaskTable } from "@/engine/engine.sql"
 import { TaskChannelBindingProjectConflictError, TaskGlobalProjectBindingError } from "@/engine/task-project-error"
 import { EngineService } from "@/task-api"
 import { ControlMessage, controlFinalMessageText } from "@/control/message"
 import { ControlMessageInput, ControlMessageResult } from "@/control/message-schema"
-import { Database, NotFoundError, and, asc, desc, eq, gt, sql } from "@/storage/db"
+import { Database, NotFoundError, and, asc, eq, gt, sql } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import {
   ControlLeaseFenceLostError,
   acquireControlLeaseInTransaction,
   assertControlLeaseInTransaction,
+  controlLeaseAuthorityInTransaction,
   currentControlLeaseInTransaction,
   releaseControlLeaseInTransaction,
+  sameControlLeaseAuthority,
 } from "@/engine/control-lease"
 import { Instance } from "@/project/instance"
 import z from "zod"
@@ -673,28 +675,20 @@ async function recoverEffect(accepted: Accepted): Promise<z.output<typeof Channe
 
 async function recoverAccepted(accepted: Accepted, processOwner: ReturnType<typeof joinProcessLiveness>) {
   assertCurrentOwner(accepted)
-  const previousLease = Database.use((db) => currentControlLeaseInTransaction(db, "effect", accepted.id))
+  const authority = (db: Database.TxOrDb) => controlLeaseAuthorityInTransaction(db, "effect", accepted.id, () =>
+    new ChannelIngressOutcomeUnknownError(accepted.request_id, inspectAccepted(accepted)),
+  )
+  const previous = Database.use(authority)
   let supersedeLeaseID: string | undefined
-  const released =
-    previousLease &&
-    Database.use((db) => {
-      const grant = db
-        .select({ expiresAt: EngineControlActivationLeaseGrantTable.expires_at })
-        .from(EngineControlActivationLeaseGrantTable)
-        .where(eq(EngineControlActivationLeaseGrantTable.lease_id, previousLease.id))
-        .orderBy(desc(EngineControlActivationLeaseGrantTable.ordinal))
-        .get()
-      return grant && previousLease.expires_at < grant.expiresAt
-    })
-  if (previousLease && !released) {
+  if (previous && !previous.released) {
     let liveness: string
     try {
-      liveness = observeProcessLiveness(previousLease.owner_occurrence_id)
+      liveness = observeProcessLiveness(previous.lease.owner_occurrence_id)
     } catch {
       throw new ChannelIngressOutcomeUnknownError(accepted.request_id, inspectAccepted(accepted))
     }
     if (liveness !== "dead_or_reused") throw new ChannelIngressProcessingError(inspectAccepted(accepted))
-    supersedeLeaseID = previousLease.id
+    supersedeLeaseID = previous.lease.id
   }
   const result = await recoverEffect(accepted)
   if (!result) throw new ChannelIngressOutcomeUnknownError(accepted.request_id, inspectAccepted(accepted))
@@ -707,8 +701,8 @@ async function recoverAccepted(accepted: Accepted, processOwner: ReturnType<type
       .get()
     if (existing) return { result: ChannelIngressResult.parse(existing.result) }
     processOwner.assertOwnedInTransaction(db, processOwner.occurrenceID)
-    const current = currentControlLeaseInTransaction(db, "effect", accepted.id)
-    if (current?.id !== previousLease?.id) throw new ChannelIngressProcessingError(inspectAccepted(accepted))
+    if (!sameControlLeaseAuthority(authority(db), previous))
+      throw new ChannelIngressProcessingError(inspectAccepted(accepted))
     const lease = acquireControlLeaseInTransaction(db, {
       target: "effect",
       targetID: accepted.id,
