@@ -375,9 +375,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
             description: "Run auth tests",
             cwd: proj.path,
             stop: async () => 0,
-            onExited: event => BackgroundWakeup.notifyProcessSettled({
-              directory: proj.path, originMessageID: assistantID, event,
-            }),
+            onExited: BackgroundWakeup.bindProcessSettlement(assistantID),
           })
           const procTool = await ProcessTool.init()
           const ctx = await makeToolCtx(parent.id, ["process"], assistantID)

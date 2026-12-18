@@ -572,6 +572,7 @@ test.each(["evicted", "advanced", "reset"])("exit notification identifies an una
       await fs.writeFile(flag, "release")
     } else {
       const publish = Promise.withResolvers<() => void>()
+      const notify = BackgroundWakeup.bindProcessSettlement(ctx.messageID)
       const worker = {
         sessionID, shellID: "reports", timeoutMs: 60_000, abort: ctx.abort,
         spawnInput: { shell, cwd: project.path, env: process.env, spawn: ProcessSupervisor.spawnHostShell },
@@ -579,9 +580,7 @@ test.each(["evicted", "advanced", "reset"])("exit notification identifies an una
       await PersistentShellRegistry.execute({
         ...worker, command, yieldTimeMs: 100,
         onBackgroundSettled(event) {
-          publish.resolve(() => BackgroundWakeup.notifyProcessSettled({
-            directory: project.path, originMessageID: ctx.messageID, event,
-          }))
+          publish.resolve(() => notify(event))
           return undefined
         },
       })
@@ -606,7 +605,7 @@ test.each(["evicted", "advanced", "reset"])("exit notification identifies an una
   })
 }, 120_000)
 
-test.each(["input", "reset", "unicode"])("unclaimed shell commands keep their own notifications across %s", async mode => {
+test.each(["input", "deferred input", "reset", "unicode"])("unclaimed shell commands keep their own notifications across %s", async mode => {
   await using project = await memoryDirectory()
   await withProcessInbox(project.path, async (sessionID, call) => {
     const shell_id = "reports"
@@ -616,11 +615,16 @@ test.each(["input", "reset", "unicode"])("unclaimed shell commands keep their ow
     const flag = path.join(project.path, "release.flag")
     const pending = () => SessionInbox.state(sessionID).nextTurn
     async function commandReport(text: string, reset_shell: boolean, count: number) {
-      const result = await bash.execute({
-        shell_id, reset_shell, yield_time_ms: 100, timeout: 60_000, description: "Prepare a report",
-        command: waitForReleaseCommand(Shell.preferred()) + "; echo " + text,
-      }, call())
-      expect(result.metadata).toMatchObject({ process_id, background: true })
+      const command = waitForReleaseCommand(Shell.preferred()) + "; echo " + text
+      if (mode === "deferred input" && count === 2) {
+        const result = await proc.execute({ action: "input", process_id, input: command, wait_ms: 100 }, call())
+        expect(result.metadata.snapshot).toMatchObject({ id: process_id, status: "running" })
+      } else {
+        const result = await bash.execute({
+          shell_id, reset_shell, yield_time_ms: 100, timeout: 60_000, description: "Prepare a report", command,
+        }, call())
+        expect(result.metadata).toMatchObject({ process_id, background: true })
+      }
       await fs.writeFile(flag, "release")
       const limit = AbortSignal.timeout(15_000)
       while (pending().length < count && !limit.aborted) await Bun.sleep(25)
@@ -642,7 +646,8 @@ test.each(["input", "reset", "unicode"])("unclaimed shell commands keep their ow
       { id: first!.id, requestID: first!.requestID, metadata: { backgroundWakeup: { commandCount: 1 } } },
       {
         sourceKind: "tool_context",
-        metadata: { backgroundWakeup: { commandCount: mode === "reset" ? 1 : mode === "input" ? 3 : 2 } },
+        model: processModel, variant: "review",
+        metadata: { backgroundWakeup: { processID: process_id, exitCode: 0, commandCount: mode === "reset" ? 1 : mode === "input" ? 3 : 2 } },
       },
     ])
     expect(notices.map(notice => notice.textPreview.split("Recent output tail: ")[1]?.split(" Call process(")[0]))

@@ -3,6 +3,7 @@ import z from "zod"
 import { Tool } from "./tool"
 import { createToolWaitDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import { Truncate } from "./truncation"
+import { BackgroundWakeup } from "@/session/background-wakeup"
 import { toolOutputRecoveryHint } from "@/session/tool-output-authority"
 import { PROCESS_WAIT_MAX_MS } from "@/shell/timeout"
 import { MAX_PROCESS_PAGE_CHARS, MIN_PROCESS_PAGE_CHARS } from "@/shell/process-output"
@@ -190,7 +191,10 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
         const input = { ...options, data: params.input, eof: params.eof }
         result = background
           ? await BackgroundProcessRegistry.writeInput({ ...input, processID: background.id })
-          : await PersistentShellRegistry.writeInput({ ...input, shellID: params.process_id })
+          : await PersistentShellRegistry.writeInput({
+              ...input, shellID: params.process_id,
+              onBackgroundSettled: BackgroundWakeup.bindProcessSettlement(ctx.messageID),
+            })
       }
       if (!result) throw missing()
       const { output, ...metadata } = result

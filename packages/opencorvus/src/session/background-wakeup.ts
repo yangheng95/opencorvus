@@ -165,13 +165,17 @@ export namespace BackgroundWakeup {
     })
   }
 
-  export function notifyProcessSettled(input: {
-    directory: string
-    originMessageID: string
-    event: BackgroundProcessExit | PersistentShellBackgroundSettledEvent
-  }): (() => void) | undefined {
-    const { event } = input
-    if (event.activeWaiters > 0) return
+  type ProcessExit = BackgroundProcessExit | PersistentShellBackgroundSettledEvent
+
+  export function bindProcessSettlement(originMessageID: string, handedOff?: () => boolean) {
+    const directory = Instance.directory
+    return (event: ProcessExit) => {
+      if (event.activeWaiters > 0 || (handedOff && !handedOff())) return
+      return notifyProcessSettled(directory, originMessageID, event)
+    }
+  }
+
+  function notifyProcessSettled(directory: string, originMessageID: string, event: ProcessExit) {
     const { sessionID, exitCode } = "snapshot" in event ? event.snapshot : event
     const shell = "shellID" in event
     const processID = shell ? `shell:${event.shellID}` : event.snapshot.id
@@ -180,9 +184,7 @@ export namespace BackgroundWakeup {
       : PROCESS_WAKE_PREFIX + processID
     let collected = false
     publish({
-      directory: input.directory,
-      sessionID, requestID,
-      originMessageID: input.originMessageID,
+      directory, sessionID, requestID, originMessageID,
       isConsumed: () => collected,
       message: () => {
         // The exit is durable evidence even when the handle changed during publication.

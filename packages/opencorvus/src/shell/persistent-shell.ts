@@ -1065,6 +1065,7 @@ async function writeInput(input: {
   waitMs?: number
   maxChars?: number
   abort?: AbortSignal
+  onBackgroundSettled?: BackgroundSettlementHandler
 }): Promise<BackgroundProcessReadResult | undefined> {
   const entry = findEntry(input.sessionID, input.shellID)
   if (!entry) return undefined
@@ -1091,6 +1092,7 @@ async function writeInput(input: {
         timeoutMs: DEFAULT_IDLE_LEASE_MS,
         yieldTimeMs: Math.max(50, Math.min(input.waitMs ?? 1_000, PROCESS_WAIT_MAX_MS)),
         eof: input.eof,
+        onBackgroundSettled: input.onBackgroundSettled,
         abort,
       })
       try {

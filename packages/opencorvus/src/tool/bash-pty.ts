@@ -141,7 +141,6 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     return ptyCleanupPromise
   }
 
-  const invocationDirectory = Instance.directory
   const attachPtyToBackgroundRegistry = (targetID: string) => {
     const registration = BackgroundProcessRegistry.register({
       id: targetID,
@@ -165,9 +164,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
         }
       },
       stop: () => disposePty(),
-      onExited: event => handedOffToBackground
-        ? BackgroundWakeup.notifyProcessSettled({ directory: invocationDirectory, originMessageID: ctx.messageID, event })
-        : undefined,
+      onExited: BackgroundWakeup.bindProcessSettlement(ctx.messageID, () => handedOffToBackground),
     })
     ptyBackgroundHandle = registration
     const backgroundLease = leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS
