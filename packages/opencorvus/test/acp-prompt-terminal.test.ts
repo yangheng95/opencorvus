@@ -15,6 +15,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import { createOpenCorvusClient, type FilePartInput } from "@opencorvus-ai/sdk"
 import { ACP } from "@/acp/agent"
+import { CapabilityRules } from "@/capability/rules"
 import { ConfigPaths } from "@/config/paths"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
@@ -22,6 +23,7 @@ import { Provider } from "@/provider/provider"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
 import { SessionControl } from "@/session/control"
+import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -30,6 +32,7 @@ import { Database } from "@/storage/db"
 import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
 import { ApplyPatchTool } from "@/tool/apply_patch"
 import { RunScriptTool } from "@/tool/run-script"
+import { MAX_INLINE_DIFF_CHARS } from "@/tool/text-change"
 import { Tool } from "@/tool/tool"
 import { withTimeout } from "@/util/await-with-timeout"
 import { Filesystem } from "@/util/filesystem"
@@ -1351,6 +1354,75 @@ test("ACP projects each committed patch file with its absolute path in live upda
   expect([completed(env.updates.slice(0, cursor)), completed(env.updates.slice(cursor))]).toMatchObject([expected, expected])
 }, 120_000)
 
+async function executeRecordedScript(
+  tool: { sessionID: string; messageID: string; id: string; callID: string },
+  input: { code: string; allow_mutations?: boolean },
+) {
+  const { sessionID, messageID, callID } = tool
+  const sink = new ToolLiveMetadataSink<Parameters<Tool.Context["metadata"]>[0]>(async value => {
+    await Session.appendToolProgress({ sessionID, messageID, partID: tool.id, ...value })
+  })
+  try {
+    return await (await RunScriptTool.init()).execute(input, {
+      sessionID, messageID, callID, agent: "coding", messages: [], abort: new AbortController().signal,
+      metadata: value => sink.update(value),
+      executionAuthority: await resolveSessionExecutionAuthority({
+        sessionID, projectID: Instance.project.id, expected: { kind: "conversation" },
+      }),
+      executionSurface: input.allow_mutations
+        ? Tool.executionSurface(["run_script", "write"], CapabilityRules.fromConfig({ "*": "allow" }))
+        : Tool.executionSurface(["run_script"], []),
+    })
+  } finally {
+    await sink.close()
+  }
+}
+
+test("ACP keeps confirmed text writes beside script failures and preserves large-file excerpts", async () => {
+  const callID = Identifier.ascending("call")
+  const failed = Promise.withResolvers<void>()
+  await using env = await environment({ sessionUpdate({ update }) {
+    if (update.sessionUpdate === "tool_call_update" && update.toolCallId === callID && update.status === "failed") failed.resolve()
+  } })
+  const directory = env.project.path
+  const sessionID = await env.create("normal")
+  const short = path.join(directory, "notes.txt")
+  const long = path.join(directory, "full.txt")
+  const size = MAX_INLINE_DIFF_CHARS + 1
+  const input = { allow_mutations: true, code: [
+    'await tools.write({filePath:"notes.txt",content:"Recorded"})',
+    `await tools.write({filePath:"full.txt",content:"x".repeat(${size})})`,
+    'throw new Error("Review interrupted")',
+  ].join("\n") }
+  await Instance.provide({ directory, fn: async () => {
+    const { assistant, now } = await startToolReply(sessionID, "Record notes and check the result.")
+    const tool = { id: Identifier.ascending("part"), sessionID, messageID: assistant.id, type: "tool" as const, tool: "run_script", callID }
+    const start = now + 2
+    await Session.updatePart({ ...tool, state: { status: "running", input, time: { start } } })
+    const error = await executeRecordedScript(tool, input).then(() => undefined, (error: unknown) => error)
+    const failure = toolFailureCauseFromUnknown({ error, classification: "tool-execution", originSite: "run_script" })
+    expect(failure.message).toContain("Review interrupted")
+    await Session.updatePart({ ...tool, state: { status: "error", input, time: { start, end: Date.now() }, failure } })
+    await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: Date.now() } })
+  } })
+  await withTimeout(failed.promise, 15_000, "failed script notification")
+  expect(await fs.readFile(short, "utf8")).toBe("Recorded")
+  expect((await fs.stat(long)).size).toBe(size)
+  const [, message] = await env.messages(sessionID)
+  expect(message.parts).toMatchObject([{ state: { status: "error", metadata: { files: [
+    { filePath: short, after: "Recorded" }, { filePath: long, excerpt: { firstLine: 1 } },
+  ] } } }])
+  const cursor = env.updates.length
+  await env.client.loadSession({ sessionId: sessionID, cwd: directory, mcpServers: [] })
+  const failure = (events: SessionNotification[]) => events.find(({ update }) =>
+    update.sessionUpdate === "tool_call_update" && update.toolCallId === callID && update.status === "failed")?.update
+  const expected = { status: "failed", kind: "execute", content: [
+    { type: "content", content: { type: "text", text: expect.stringContaining("Review interrupted") } },
+    { type: "diff", path: short, oldText: null, newText: "Recorded" },
+  ] }
+  expect([failure(env.updates.slice(0, cursor)), failure(env.updates.slice(cursor))]).toMatchObject([expected, expected])
+}, 120_000)
+
 test("ACP delivers committed script output during execution and on session reload", async () => {
   const callID = Identifier.ascending("call")
   const running = Promise.withResolvers<void>()
@@ -1369,18 +1441,7 @@ test("ACP delivers committed script output during execution and on session reloa
     const input = { code: 'console.log("Reading totals"); return 37' }
     const time = { start: now + 2 }
     await Session.updatePart({ ...tool, state: { status: "running", input, time } })
-    const sink = new ToolLiveMetadataSink<Parameters<Tool.Context["metadata"]>[0]>(async value => {
-      await Session.appendToolProgress({ sessionID, messageID: assistant.id, partID: tool.id, ...value })
-    })
-    const result = await (await RunScriptTool.init()).execute(input, {
-      sessionID, messageID: assistant.id, callID, agent: "coding", messages: [], abort: new AbortController().signal,
-      metadata: value => sink.update(value),
-      executionAuthority: await resolveSessionExecutionAuthority({
-        sessionID, projectID: Instance.project.id, expected: { kind: "conversation" },
-      }),
-      executionSurface: Tool.executionSurface(["run_script"], []),
-    })
-    await sink.close()
+    const result = await executeRecordedScript(tool, input)
     await withTimeout(running.promise, 15_000, "committed script progress")
     const preview = "Stdout:\nReading totals"
     const [, message] = await env.messages(sessionID)

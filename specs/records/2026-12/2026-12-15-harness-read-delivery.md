@@ -2062,3 +2062,14 @@
 
 - 修后实时和回放各为 edit、真实结果文本以及两份按写入顺序的差异，路径为实际绝对路径、原内容 null、新内容逐字对应磁盘。删除 62 行旧端点猜测和已不服务生产的 pending 测试，使用 Message.observedFileChanges 和协议的 toolTextEvidence，生产净减 40 行。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/sota-harness-batch-sandbox-profile.test.ts test/tool-failure-progress.test.ts -t "ACP projects each committed|ACP delivers committed script|ACP isolates interleaved|ACP binds live and replayed tool images|Wave 1B: GlobTool|a failed script keeps committed" 7 项 38 断言通过。改用后端探测后 test/sota-harness-batch-sandbox-profile.test.ts -t "Wave 1B: GlobTool|Wave 3: Sandbox" 2 项 19 断言，三文件类型零诊断。文档、架构、路由、租约、差异通过。接续检查已提交文件发生后续错误时的编辑器交付。
+
+## 第二百轮 Recall 与计划，2026-12-18 执行报错后丢失已经写入的文件差异
+
+- 续原目标与 3e4eefd5d。读 02-data、04-extensions、07-panel、193 至 199 轮、工具进度与失败复制、任务组恢复、committed-write-replay、run-script-result-integrity、工具分类和投影。全仓查 toolFailureCauseFromUnknown、renderToolFailureCause、scriptFileChanges、ToolLiveMetadataSink、toolTextEvidence、observedFileChanges、assembleToolPart、committedEditDiffs 和失败通知。未委托。
+- 原生工具完成磁盘写入后会记录变更，嵌套脚本继续执行时可能失败。失败结果会保留进度中已提交的 files，而编辑器仅把错误作为正文，会让接收者忽略已发生的变更或再次写入。未提交的输入不算写入。对照任务、任务组、会话与跨进程恢复，上一轮已验证工具终态和账本保留，需分别核实原生执行、磁盘、持久记录、故障、实时及重放。
+- 在真实工作线程依次写入短文本、大于完整比较上限的文件并返回明确错误，以正式失败分类和进度写入验证现状。若复现，失败和成功共用已提交比较的处理，故障事实保持第一项，只有可信完整版本得到文件差异。复核取消、失败恢复、脚本及补丁的成功结果和多项目。保持工具执行、权限和失败状态、存储格式、界面、发布不变。
+
+- hO3Q3z 的 cal_g0Ve7xSOA00BMvpwaP5T 先写入 Recorded 和 262145 字节大文件，再以 Review interrupted 失败。磁盘、公开历史完整比较及大文件节选均正确，编辑器实时和重放只给了错误，缺少已写入的小文件差异。复用第 198 轮相同的真实脚本写入及关闭步骤。
+
+- 修后实时和重放均保留 failed 及原始 Review interrupted 错误，随后给出真实 notes.txt 的完整版本。full.txt 的真实节选留在元数据中。工作线程、进度接收和结束前刷新在两个协议用例共用。生产净减 7 行。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/tool-failure-progress.test.ts test/session/committed-write-replay.test.ts test/session/permission-message-process-recovery.test.ts -t "ACP keeps confirmed text writes|ACP delivers committed script|ACP projects each committed|a failed script keeps|stopped progress preserves|late progress preserves|after file commit|committed write|Mission recovery retains" 12 项 107 断言通过，覆盖直接、嵌套、外层失败及取消，任务组进程恢复 sctl_hKDGD94Nti4GOgvHRzB。两文件类型、文档、架构、路由、租约和差异通过。下一轮转入前台委派中反复读取子会话日志的路径。

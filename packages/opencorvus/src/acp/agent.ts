@@ -157,8 +157,9 @@ function decodeAcpSessionListCursor(cursor: string): AcpSessionListCursor {
 }
 
 function committedEditDiffs(part: ToolPart): ToolCallContent[] {
-  if (part.state.status !== "completed") return []
+  if (part.state.status !== "completed" && part.state.status !== "error") return []
   const metadata = part.state.metadata
+  if (!metadata) return []
   const changes = Message.observedFileChanges(part) ?? []
   const rows = part.tool === "edit" || part.tool === "write" ? [metadata.filediff] : metadata.files
   if (!Array.isArray(rows)) return []
@@ -1071,15 +1072,7 @@ export namespace ACP {
                 kind,
                 title: part.tool,
                 rawInput: part.state.input,
-                content: [
-                  {
-                    type: "content",
-                    content: {
-                      type: "text",
-                      text: cause,
-                    },
-                  },
-                ],
+                content: [{ type: "content", content: { type: "text", text: cause } }, ...committedEditDiffs(part)],
                 rawOutput: {
                   error: cause,
                   metadata: part.state.metadata,
