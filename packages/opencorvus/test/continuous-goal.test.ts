@@ -1237,7 +1237,18 @@ describe("durable continuous goal contracts", () => {
           const sibling = await taskOwner({ id: session.id, missionID })
           expected.push(sibling.root.id)
         }
-        expect(goalScopeSessionIDs(owner).sort()).toEqual(expected.sort())
+        Database.readSnapshot(db => {
+          using reads = spyOn(db, "all")
+          expect(goalScopeSessionIDs(owner).sort()).toEqual(expected.sort())
+          expect(inheritedContinuousGoal(worker.id)).toEqual(goal)
+          const trees = reads.mock.results.flatMap(result => {
+            if (result.type !== "return" || !Array.isArray(result.value)) return []
+            const ids = result.value.flatMap(row =>
+              row && typeof row === "object" && "id" in row && typeof row.id === "string" ? [row.id] : [])
+            return ids.includes(worker.id) ? [ids.sort()] : []
+          })
+          expect(trees).toEqual([expected])
+        })
         const ready = resolveGoalOwner({ kind: "chat", id: (await Session.create({ kind: "assistant" })).id })
         createContinuousGoal(ready, { requestID: "ready", objective: "Start independent review" }, "user")
         await Session.updateMessage({

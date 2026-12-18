@@ -122,11 +122,16 @@ export function goalScope(owner: GoalOwner) {
 
 export type GoalScope = ReturnType<typeof goalScope>
 
-function goalSessionTree({ owner, tasks }: GoalScope) {
+function goalRootSessionIDs({ owner, tasks }: GoalScope) {
   const roots = [owner.sessionID]
   for (const task of tasks()) if (task.session_id) roots.push(task.session_id)
+  return roots
+}
+
+function goalSessionTree(scope: GoalScope) {
+  const roots = goalRootSessionIDs(scope)
   return projectSessionTreeSql(sql`
-    SELECT id, project_id FROM session WHERE project_id=${owner.projectID}
+    SELECT id, project_id FROM session WHERE project_id=${scope.owner.projectID}
       AND id IN (${sql.join(roots.map(id => sql`${id}`), sql`,`)})
   `)
 }
@@ -443,7 +448,7 @@ export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
 export function inheritedContinuousGoal(sessionID: string): ContinuousGoalView | undefined {
   return Database.readSnapshot(db => {
     const lineage = sessionLineageIdentity(sessionID)
-    if (!lineage || lineage.projectID !== Instance.project.id) return
+    if (!lineage || lineage.sessionID !== sessionID || lineage.projectID !== Instance.project.id) return
     // Mission tasks can have an independent root. Use the persisted binding to
     // narrow candidates, then verify membership with the normal scope authority.
     const ids = new Set(lineage.sessionIDs)
@@ -464,7 +469,10 @@ export function inheritedContinuousGoal(sessionID: string): ContinuousGoalView |
       const owner = availableOwner(candidate, true)
       if (!owner) continue
       const goal = readContinuousGoal(owner)
-      if (goal && goal.status !== "complete" && goalScopeSessionIDs(owner).includes(sessionID)) return goal
+      if (!goal || goal.status === "complete") continue
+      // Only the verified ancestor path proves membership. The candidate IDs
+      // above also contain linked tasks and missions outside that path.
+      if (goalRootSessionIDs(goalScope(owner)).some(root => lineage.sessionIDs.includes(root))) return goal
     }
     return undefined
   })

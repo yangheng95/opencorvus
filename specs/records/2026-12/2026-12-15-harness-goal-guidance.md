@@ -2128,3 +2128,12 @@
 
 - 回验。原归档读取了本任务与第二任务两个根会话编号；修后只解析目标根编号。恢复可见性后同一目标保留 owner_archived 暂停，另一个仍为初始活动修订。候选查询按任务聚合或精确会话和当前根绑定筛选，不再逐任务发出根编号查询。后续 availableOwner 仍验证本项目、会话资格和删除归档状态。真实任务归档、子会话、重复操作、互斥与计量同时通过。
 - 监督器下 bun test --timeout 180000，continuous-goal、continuous-goal-independent 筛选 `archiving a Task root resolves|archive and restore retain|production Task archive|archived Mission retains|archived child Task|nested sessions charge|reopening preserves cancellation|different Projects retain|replacing a queued goal|concurrent goal delivery|real HTTP mutation|goal writes and retries`，16 项 140 断言通过。两文件类型、路由、文档、架构、租约、范围差异通过。已核实第 209、210 轮精确提交推送通过。继承判断已取得会话祖先，仍会展开整个后代树，后续核验。
+
+## 第二百一十四轮 Recall 与方案，继承目标复用当前会话的真实祖先
+
+- 延续用户轻量化及第 212、213 轮 070fea9bf。未委托。重读 continuous-goal、03-control、目标计量、树查询与任务归属，查 sessionLineageIdentity、sessionAncestorIDsSql、projectSessionTreeSql、goalSessionTree、goalScopeSessionIDs、goalScopeCandidates、inheritedContinuousGoal、captureContinuousGoalUsage、missionTaskBinding、listMissionTaskRoots、归档、删除、任务和使命回归。第 209、210 轮已推送。第 211 至 213 轮按检查过的 070fea9bf 发起推送。
+- 当前主循环为提示和用量分别识别继承目标，已有按主键上溯且检查项目、缺失和环路的真实祖先集合。查询候选后又向下遍历属主所有子会话，拉回每个编号，仅用来检查一个会话是否在内。候选编号额外加入了任务和使命编号，不能把这个扩充后的集合当作亲缘凭据。使命还可能有独立任务根；必须保留双方使命编号、会话编号、项目、删除和归档的原有根查询。
+- 在含 12 个兄弟任务、独立根、已归档与删除任务的真实使命项目，对照完整清单和继承检查返回的树。由同一根集合配合已验证的原始祖先链判断继承，显式清单、互斥与活动排查仍用原完整树。保持原恢复、连续目标额度、同项目与跨项目、Task、Mission、Session 角色授权、计量与终态。无新缓存、迁移或指令变更。
+
+- 回验。含 16 个会话的使命范围在同一读快照先列明所有会话再读取工作会话目标，修前返回两次同样的 16 个编号。改后只有显式枚举取回一次完整树。继承判断使用同一根集合和真实祖先，保留对传入会话编号的精确核对；带候选任务或使命编号的集合仅缩小查询范围。计量、工作者权限和互斥检查正确。
+- 监督器下 bun test --timeout 180000，continuous-goal 和 continuous-goal-independent 筛选 `Mission includes its exact child Tasks|Task owner identity|recovery follows the latest goal|nested sessions charge|archived Mission retains|archived child Task|different Projects retain|descendant inherits exact|late descendant settlement|an idle goal ancestor|reopening a deleted child|chat goal resolves its streamed selection after user input and retain|an attachment-only fork|usage references count|replacing a queued goal`，19 项 130 断言。补足读取结果的字段收窄后重跑 Mission includes its exact child Tasks，1 项 7 断言。两个文件类型、路由、文档、架构、租约及范围差异通过。独立使命任务的继承判断仍枚举全部关联任务根，继续验证。
