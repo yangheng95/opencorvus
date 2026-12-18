@@ -46,8 +46,7 @@ export class CapabilityCatalogContractError extends Error {
       | "unknown_behavior_target"
       | "view_digest_mismatch"
       | "unknown_set_member"
-      | "source_revision_conflict"
-      | "noncanonical_snapshot",
+      | "source_revision_conflict",
     message: string,
   ) {
     super(message)
@@ -176,10 +175,10 @@ function canonicalSnapshot(input: {
   context: z.input<typeof CapabilityCatalogContext>
   sources: readonly CapabilityCatalogSourceValue[]
   projections: readonly CapabilityCatalogProjectionValue[]
-}): CapabilityCatalogSnapshot {
+}, cache?: CatalogCacheState): CapabilityCatalogSnapshot {
   const context = CapabilityCatalogContext.parse(input.context)
   const sources = input.sources
-    .map((source) => createCapabilityCatalogSource(source))
+    .map((source) => catalogSource(source, cache))
     .sort((left, right) => compareCanonicalStrings(left.owner_ref, right.owner_ref))
   const projections = input.projections
     .map((projection) => createCapabilityCatalogProjection(projection))
@@ -212,7 +211,7 @@ function canonicalSnapshot(input: {
           `Capability catalog contains duplicate reference ${encoded}.`,
         )
       }
-      descriptorByRef.set(encoded, freezeDescriptor(descriptor))
+      descriptorByRef.set(encoded, descriptor)
     }
     for (const set of source.sets) {
       const encoded = CapabilityRefCodec.encode(set.ref)
@@ -228,7 +227,7 @@ function canonicalSnapshot(input: {
           `Capability catalog contains duplicate reference ${encoded}.`,
         )
       }
-      setByRef.set(encoded, freezeSet(set))
+      setByRef.set(encoded, set)
     }
   }
 
@@ -358,27 +357,31 @@ function retainBounded<K, V>(map: Map<K, V>, key: K, value: V, maximum: number):
   return value
 }
 
+function catalogSource(raw: z.input<typeof CapabilityCatalogSource>, cache?: CatalogCacheState) {
+  const source = createCapabilityCatalogSource(raw)
+  if (!cache) return freezeSource(source)
+  const key = canonicalDigestSource("capability-catalog-source-cache-key-v1", [
+    source.owner_ref,
+    source.owner_revision,
+  ]).sha256
+  const existing = cache.sources.get(key)
+  if (existing) {
+    if (canonicalJSONValue(existing) !== canonicalJSONValue(source)) {
+      throw new CapabilityCatalogContractError(
+        "source_revision_conflict",
+        `Capability owner ${source.owner_ref} published different descriptors for owner revision ${source.owner_revision}.`,
+      )
+    }
+    return existing
+  }
+  return retainBounded(cache.sources, key, freezeSource(source), MAX_SOURCE_CACHE_ENTRIES)
+}
+
 export namespace CapabilityCatalogCache {
   export async function publishSource(
     raw: z.input<typeof CapabilityCatalogSource>,
   ): Promise<CapabilityCatalogSourceValue> {
-    const source = createCapabilityCatalogSource(raw)
-    const cache = await cacheState()
-    const key = canonicalDigestSource("capability-catalog-source-cache-key-v1", [
-      source.owner_ref,
-      source.owner_revision,
-    ]).sha256
-    const existing = cache.sources.get(key)
-    if (existing) {
-      if (canonicalJSONValue(existing) !== canonicalJSONValue(source)) {
-        throw new CapabilityCatalogContractError(
-          "source_revision_conflict",
-          `Capability owner ${source.owner_ref} published different descriptors for owner revision ${source.owner_revision}.`,
-        )
-      }
-      return existing
-    }
-    return retainBounded(cache.sources, key, freezeSource(source), MAX_SOURCE_CACHE_ENTRIES)
+    return catalogSource(raw, cacheState())
   }
 
   export async function publishSnapshot(input: {
@@ -386,8 +389,8 @@ export namespace CapabilityCatalogCache {
     sources: readonly CapabilityCatalogSourceValue[]
     projections: readonly CapabilityCatalogProjectionValue[]
   }): Promise<CapabilityCatalogSnapshot> {
-    const snapshot = canonicalSnapshot(input)
-    const cache = await cacheState()
+    const cache = cacheState()
+    const snapshot = canonicalSnapshot(input, cache)
     const existing = cache.snapshots.get(snapshot.catalog_revision)
     if (existing) return existing
     return retainBounded(cache.snapshots, snapshot.catalog_revision, snapshot, MAX_SNAPSHOT_CACHE_ENTRIES)
@@ -439,38 +442,6 @@ export function createCapabilityCatalogSnapshot(input: {
   projections: readonly CapabilityCatalogProjectionValue[]
 }): CapabilityCatalogSnapshot {
   return canonicalSnapshot(input)
-}
-
-/** Rebuild and cross-validate every source/projection relation in a persisted view. */
-export function validateCapabilityCatalogSnapshot(raw: unknown): CapabilityCatalogSnapshot {
-  const parsed = CapabilityCatalogSnapshot.parse(raw)
-  const ownerRefs = Object.keys(parsed.owner_revisions).sort(compareCanonicalStrings)
-  const projectionOwnerRefs = Object.keys(parsed.projection_revisions).sort(compareCanonicalStrings)
-  const canonical = canonicalSnapshot({
-    context: parsed.context,
-    sources: ownerRefs.map((ownerRef) =>
-      createCapabilityCatalogSource({
-        owner_ref: ownerRef,
-        owner_revision: parsed.owner_revisions[ownerRef]!,
-        descriptors: parsed.descriptors.filter((descriptor) => descriptor.ref.owner_ref === ownerRef),
-        sets: parsed.sets.filter((set) => set.ref.owner_ref === ownerRef),
-      }),
-    ),
-    projections: projectionOwnerRefs.map((ownerRef) =>
-      createCapabilityCatalogProjection({
-        owner_ref: ownerRef,
-        projection_revision: parsed.projection_revisions[ownerRef]!,
-        entries: parsed.views.filter((view) => view.descriptor_ref.owner_ref === ownerRef),
-      }),
-    ),
-  })
-  if (canonicalJSONValue(canonical) !== canonicalJSONValue(parsed)) {
-    throw new CapabilityCatalogContractError(
-      "noncanonical_snapshot",
-      `Capability catalog snapshot ${parsed.catalog_revision} is not in canonical owner/ref order.`,
-    )
-  }
-  return canonical
 }
 
 export const EXACT_CAPABILITY_NAME_SCORE = 2

@@ -212,22 +212,17 @@ export const CapabilityCatalogSource = z
   .strict()
 export type CapabilityCatalogSource = z.infer<typeof CapabilityCatalogSource>
 
+function compareRefs(left: CapabilityRef, right: CapabilityRef) {
+  return compareCanonicalStrings(CapabilityRefCodec.encode(left), CapabilityRefCodec.encode(right))
+}
+
 export function createCapabilityCatalogSource(raw: z.input<typeof CapabilityCatalogSource>): CapabilityCatalogSource {
   const parsed = CapabilityCatalogSource.parse(raw)
-  const descriptors = [...parsed.descriptors].sort((left, right) =>
-    compareCanonicalStrings(CapabilityRefCodec.encode(left.ref), CapabilityRefCodec.encode(right.ref)),
-  )
-  const sets = [...parsed.sets]
-    .map((set) => ({
-      ...set,
-      member_refs: [...set.member_refs].sort((left, right) =>
-        compareCanonicalStrings(CapabilityRefCodec.encode(left), CapabilityRefCodec.encode(right)),
-      ),
-    }))
-    .sort((left, right) =>
-      compareCanonicalStrings(CapabilityRefCodec.encode(left.ref), CapabilityRefCodec.encode(right.ref)),
-    )
-  return CapabilityCatalogSource.parse({ ...parsed, descriptors, sets })
+  // Schema parsing owns fresh arrays, including the member lists.
+  parsed.descriptors.sort((a, b) => compareRefs(a.ref, b.ref))
+  parsed.sets.sort((a, b) => compareRefs(a.ref, b.ref))
+  for (const set of parsed.sets) set.member_refs.sort(compareRefs)
+  return parsed
 }
 
 export const CapabilityCatalogProjection = z
@@ -243,15 +238,8 @@ export function createCapabilityCatalogProjection(
   raw: z.input<typeof CapabilityCatalogProjection>,
 ): CapabilityCatalogProjection {
   const parsed = CapabilityCatalogProjection.parse(raw)
-  return CapabilityCatalogProjection.parse({
-    ...parsed,
-    entries: [...parsed.entries].sort((left, right) =>
-      compareCanonicalStrings(
-        CapabilityRefCodec.encode(left.descriptor_ref),
-        CapabilityRefCodec.encode(right.descriptor_ref),
-      ),
-    ),
-  })
+  parsed.entries.sort((a, b) => compareRefs(a.descriptor_ref, b.descriptor_ref))
+  return parsed
 }
 
 export const CapabilityCatalogContext = z

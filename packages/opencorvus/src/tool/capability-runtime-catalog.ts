@@ -17,8 +17,6 @@ import { ToolCapabilityInventory } from "@/tool/capability-inventory"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 import { CapabilityCatalogCache, type CapabilityCatalogSnapshot } from "@/capability/catalog"
 import {
-  createCapabilityCatalogProjection,
-  createCapabilityCatalogSource,
   createCapabilityCatalogViewEntry,
   createCapabilityDescriptor,
   type CapabilityAvailability,
@@ -201,24 +199,18 @@ function materializePublications(publications: ReadonlyMap<string, PublicationDr
 } {
   const sources: CapabilityCatalogSource[] = []
   const projections: CapabilityCatalogProjection[] = []
-  for (const [ownerRef, publication] of [...publications.entries()].sort(([left], [right]) =>
-    compareCanonicalStrings(left, right),
-  )) {
-    sources.push(
-      createCapabilityCatalogSource({
-        owner_ref: ownerRef,
-        owner_revision: publication.ownerRevision,
-        descriptors: publication.descriptors,
-        sets: publication.sets,
-      }),
-    )
-    projections.push(
-      createCapabilityCatalogProjection({
-        owner_ref: ownerRef,
-        projection_revision: projectionRevision(ownerRef, publication.views),
-        entries: publication.views,
-      }),
-    )
+  for (const [ownerRef, publication] of publications) {
+    sources.push({
+      owner_ref: ownerRef,
+      owner_revision: publication.ownerRevision,
+      descriptors: publication.descriptors,
+      sets: publication.sets,
+    })
+    projections.push({
+      owner_ref: ownerRef,
+      projection_revision: projectionRevision(ownerRef, publication.views),
+      entries: publication.views,
+    })
   }
   return { sources, projections }
 }
@@ -934,12 +926,9 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
         }
       : null,
   }).sha256
-  const { sources, projections } = materializePublications(publications)
-  const publishedSources = await Promise.all(sources.map((item) => CapabilityCatalogCache.publishSource(item)))
   const snapshot = await CapabilityCatalogCache.publishSnapshot({
     context: { caller, context_ref: contextRef, context_revision: contextRevision },
-    sources: publishedSources,
-    projections,
+    ...materializePublications(publications),
   })
   return {
     caller,

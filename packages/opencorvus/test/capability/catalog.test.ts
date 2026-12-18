@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test"
 import z from "zod"
+import * as Descriptor from "../../src/capability/descriptor"
 import {
   CapabilityCatalogCache,
   CapabilityCatalogContractError,
@@ -310,9 +311,10 @@ describe("capability catalog executable discovery", () => {
       fn: async () => {
         await CapabilityCatalogCache.reset()
         const descriptors = [entry("mcp_server", "computer"), entry("mcp_tool", "computer_session_create")]
-        const published = await CapabilityCatalogCache.publishSource(
-          source("mcp-config", "revision-1", [...descriptors].reverse()),
-        )
+        const input = [...descriptors].reverse()
+        const published = await CapabilityCatalogCache.publishSource(source("mcp-config", "revision-1", input))
+        expect(input.map(item => item.name)).toEqual(["computer_session_create", "computer"])
+        expect(published.descriptors.map(item => item.name)).toEqual(["computer", "computer_session_create"])
         const first = await CapabilityCatalogCache.publishSnapshot({
           context: context(),
           sources: [published],
@@ -325,6 +327,7 @@ describe("capability catalog executable discovery", () => {
         })
 
         expect(second).toBe(first)
+        expect(first.descriptors[0]).toBe(published.descriptors[0])
         expect(Object.isFrozen(first)).toBe(true)
         expect(Object.isFrozen(first.descriptors)).toBe(true)
         expect(Object.isFrozen(first.views)).toBe(true)
@@ -348,6 +351,8 @@ describe("capability catalog executable discovery", () => {
           executionToolIDs: ["capability_search"],
           permission: [],
         }
+        using sources = spyOn(Descriptor, "createCapabilityCatalogSource")
+        using views = spyOn(Descriptor, "createCapabilityCatalogProjection")
         const [first, second] = await Promise.all([
           RuntimeCapabilityCatalog.snapshot(request),
           RuntimeCapabilityCatalog.snapshot(request),
@@ -355,6 +360,12 @@ describe("capability catalog executable discovery", () => {
 
         expect(second.snapshot).toBe(first.snapshot)
         expect(second.snapshot.catalog_revision).toBe(first.snapshot.catalog_revision)
+        const owners = Object.keys(first.snapshot.owner_revisions)
+        const projections = Object.keys(first.snapshot.projection_revisions)
+        expect(owners).toContain("skill-manager")
+        expect([sources.mock.calls.length, views.mock.calls.length]).toEqual([2 * owners.length, 2 * projections.length])
+        expect(Object.isFrozen(first.snapshot.descriptors[0]!.behavior)).toBe(true)
+        expect(Object.isFrozen(first.snapshot.descriptors[0]!.aliases)).toBe(true)
       },
     })
   })
@@ -391,7 +402,7 @@ describe("capability catalog executable discovery", () => {
       ]).size,
     ).toBe(4)
     expect(first.descriptors).toEqual(projectionAdvanced.descriptors)
-    expect(first.views).not.toEqual(projectionAdvanced.views)
+    expect([first, projectionAdvanced].map(snapshot => snapshot.views[0]?.availability)).toEqual(["visible", "unavailable"])
   })
 
   test("maps one owner revision to one exact stable descriptor publication", async () => {
@@ -945,8 +956,8 @@ describe("capability catalog executable discovery", () => {
         expect(first.statuses).toEqual({ enabled: { status: "disconnected" }, disabled: { status: "disabled" } })
         expect(first.config_digest).toMatch(/^[a-f0-9]{64}$/)
         expect(first.owner_revision).toMatch(/^[a-f0-9]{64}$/)
-        expect(second.config_digest).not.toBe(first.config_digest)
-        expect(second.owner_revision).not.toBe(first.owner_revision)
+        expect(new Set([first.config_digest, second.config_digest]).size).toBe(2)
+        expect(new Set([first.owner_revision, second.owner_revision]).size).toBe(2)
         expect(Object.keys(first).sort()).toEqual([
           "config_digest",
           "inventory_revision_vector",

@@ -1787,3 +1787,12 @@
 
 - 同组回验两项 12 断言通过。目录在截止点之前保留同名冲突诊断，截止点立即恢复普通与使命技能的正确来源。正式本机流式服务中在第一份工具回执后推进测试时钟，第二次真实读取触发一次 removed: temporary-audit，下一模型请求含这次更新，系统前缀与原请求相同。按期刷新不重新解释历史。首轮推送并发后重新拉取合并，确认 d444730c9 已包含 7e113033f。
 - packages/opencorvus 监督器下 bun test --timeout 90000 test/config-candidate-skill-catalog.test.ts test/conversation/capability-and-live-skills.test.ts -t "expired conflict|after expiry|after uninstall|after explicit disable|after rollback|preserves byte-identical|warmed Skill and role|configured Skill paths" 与 test/capability/catalog.test.ts test/skill/external-skill-discovery.test.ts -t "exposes exact Skill|canonicalizes input ordering|exact stable descriptor publication|distinct revisions|content-addresses concurrent|projects exactly the immutable Mission|same-name skills|discovers .agents"，共 19 项 123 断言。覆盖外部同名内容、确切来源、发布冲突、回滚、禁用与卸载、并行构建和复用。五文件类型、文档、架构、路由、租约及差异通过。架构仅纳入过期段落。下一轮复查能力目录每次请求重复规范化和校验同一批描述。
+
+## 第一百七十四轮 Recall 与计划，2026-12-18 每次模型请求重复解析能力来源
+
+- 续用户原要求与 2e04bcdf9。核对 capability-search-runtime、17-code-work-agent-platform、04-extensions、139fff2f9、6ea9e2953、461a12364、6bfb8c235，查全仓 materializePublications、createCapabilityCatalogSource／Projection、publishSource／Snapshot、canonicalSnapshot、validateCapabilityCatalogSnapshot、noncanonical_snapshot、能力绑定、查找、持久回执和并发用例。无委托。磁盘目录快照已随 6ea9e2953 移除，重建其层次并比较版本的导出函数及专用错误全仓零调用，非软件包公开入口，删去不会删除实际数据库记录、事件校验或活跃来源校验。保留实际使用的快照类型及解析契约。
+- 当前每步从实际权限和各来源组装目录，运行时先做两遍来源与视图解析，来源发布再次做两遍，最后快照两者又各做两遍。每次都重算描述协议身份，并复制已经冻结的对象。正常结果和最终缓存复用掩盖了此前重复工作。
+- 在正式并行构造用例记录实际每种来源的解析次数，对照有序、不可变、完整请求输出及会话。若复现，删除生产者多余包装，入口对原始来源和视图各解析一次，只排序解析出的新结构。在已有同步项目缓存上合并来源发布与快照合成，保留独立来源发布、无缓存构造、相同版本冲突、集合成员、引用与权限校验，直接复用已深冻结的数据。复测真实运行时搜索、回执落库、跨步、重放与多调用者隔离。权限、调度、并发所有权、模型协议、存储、界面和发布不变。
+
+- 5deMLh 直接观察校验库的访问器时测试工具报不支持。改为观察运行时实际调用的对外构造函数，5yeo7F 两个并发请求各三位拥有者却构造来源 18 次和视图 12 次，改后各 6 次。输入仍保持原顺序，输出已按真实引用排序，行为与别名冻结，历史事实校验和冲突诊断保留。删除失去消费者的磁盘快照验证分支，生产净减 52 行。
+- packages/opencorvus 监督器下 bun test --timeout 90000 test/capability/catalog.test.ts 全文件 23 项 211 断言，test/capability/reveal-owner.test.ts test/conversation/capability-and-live-skills.test.ts -t "persists bounded search|commits a receipt|restores the direct task tool|concurrent reveal preparation|after expiry|after uninstall" 6 项 44 断言。复审补输入顺序与已发布对象复用，视图差异和配置版本数改为正向契约，重跑四项 27 断言。四文件类型、文档、架构、路由、租约与差异通过。远端并行更新后确认 1d91cd7e0 已含第 173 轮。下一轮检查比较引用时对同一条目重复解析。
