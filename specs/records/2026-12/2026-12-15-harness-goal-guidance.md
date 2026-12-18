@@ -2092,3 +2092,12 @@
 
 - 回验。原目标经两轮真实接纳，先设 100 与 9，再分别调到 60 与 3，最后只恢复为 active。重开后正确读出 60 与 3、原先两轮和原末次接纳。原查询在本例还会解码已覆盖的 hold。改为同一查询按属主、目标与条件聚合选择三个生效序号，按原顺序仅解码对应载荷。重复引用同一修订时只取一份。旧请求仍能精确重放。存储仍扫描同一目标的事件，验证了宿主解码量的上界，未推断所有数据库上的耗时变化。
 - 监督器下 bun test --timeout 180000，continuous-goal 和 continuous-goal-independent，筛选 `recovery follows the latest goal|goal writes and retries|replacing a queued goal|concurrent goal delivery|execution candidates preserve accepted|token usage selects|Chat creation|one exact continuation|usage references count|explicit blocking wins|different Projects retain|a settled assistant batch|public route and native Tool|chat goal resolves its streamed selection after user input and retain|real HTTP mutation|late descendant settlement|reopening preserves cancellation|yields to active in-memory background|resuming an operator-stopped goal`，29 项 239 断言通过。两个文件类型、路由、文档、架构、租约及范围差异通过。新测试同时用到显式未赋值的可选预算，继续核对其经过持久化再重放时的等价性。
+
+## 第二百一十轮 Recall 与方案，未指定预算的原生目标操作重放
+
+- 延续用户和第 209 轮 68cdb74f2。未委托。复读 continuous-goal 的 requestID、工具部件身份、初始授权、预算与重放，02-data、03-control，协议事件追加及当前类型定义。全仓查 createContinuousGoal、updateContinuousGoal、ContinuousGoalCreate、ContinuousGoalUpdate、replayedDecision、owner-control、控制器阻塞、原生与投影工具、HTTP（Hypertext Transfer Protocol，超文本传输协议）路由、isDeepStrictEqual、jsonEquivalent、SessionControl、工具部件以及同语义的省略未赋值字段实现。
+- 第 209 轮的实际定义修订传入了明确未赋值的可选上限。合法的原生调用可以带有这种自有字段，协议事件 JSON 会省略，二次调用逐字段深比较时可能与落库事实不一致。旧的侧重相同纯 JSON 输入的测试覆盖不到这种原生对象。先用工具部件编号和真实数据库在两个属主分别重试创建和更新，核对真正改变限制时的 conflict 与 stale revision 错误。
+- 若证实，合并创建和更新两处重放比较，只对已经严格解析的扁平目标输入按其可持久化字段核对。保留请求号、目标、版本、权限与作者语义。旧目标仍精确按请求查询，状态、用量、并发、暂停与恢复、Task、Mission、Session 复用同一存储，不改全局相等规则、配置、数据或模型指令。其他请求结构可能含嵌套字段，不把本地扁平规则扩展到无关协议。
+
+- 回验。创建后换成可选用量未赋值的同一输入重试，聊天与使命均返回错误 conflict；把测试顺序移至先重试暂停，关闭数据库后两类属主也都错误返回更新冲突。把重放查找、持久化字段比较及对应目标投影合并至 replayedDecision。现在重试原生创建和更新均返回相同的已暂停修订；同一编号显式设为 3 轮返回 conflict，新编号沿用旧修订返回 revision_conflict。只在已命中请求时整理经过验证的字段，正常写入无新增读取。
+- 监督器下 bun test --timeout 180000，continuous-goal 与 continuous-goal-independent 筛选 `long provider call IDs replay|real HTTP mutation|goal writes and retries|recovery follows the latest goal|Chat creation|public route and native Tool|explicit blocking wins|retained owner deletion|public routes resolve Project|replacing a queued goal|concurrent goal delivery|one exact continuation`，18 项 171 断言通过。两文件类型零诊断，路由、文档、架构、租约和范围差异通过。另查到同一属主内创建和更新当前只查各自操作的请求号，下一轮按 continuous-goal 的一次请求对应一次提交契约实测。

@@ -160,11 +160,17 @@ describe("independent continuous goal persistence and authority audit", () => {
       const update = {
         goalID: goal.id, expectedRevision: goal.revision, status: "paused" as const, reason: "User requested a pause",
       }
-      const pause = await toolExecute("update_continuous_goal", agent.id, update, updateID)
-      const replay = await toolExecute("update_continuous_goal", agent.id, update, updateID)
+      const pause = await toolExecute("update_continuous_goal", agent.id, { ...update, turnBudget: undefined }, updateID)
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      const replay = await toolExecute("update_continuous_goal", agent.id, { ...update, turnBudget: undefined }, updateID)
       expect(JSON.parse(pause.output)).toMatchObject({ id: goal.id, status: "paused", reason: update.reason })
       expect(JSON.parse(replay.output)).toEqual(JSON.parse(pause.output))
+      const created = await toolExecute("create_continuous_goal", agent.id, { ...input, tokenBudget: undefined }, createID)
+      expect(JSON.parse(created.output)).toEqual(JSON.parse(pause.output))
       expect(readContinuousGoal(owner)).toEqual(JSON.parse(pause.output))
+      await expect(toolExecute("update_continuous_goal", agent.id, { ...update, turnBudget: 3 }, updateID))
+        .rejects.toMatchObject({ name: "ContinuousGoalError", data: { code: "conflict" } })
       await expect(toolExecute("update_continuous_goal", agent.id, update, Identifier.ascending("part")))
         .rejects.toMatchObject({ name: "ContinuousGoalError", data: { code: "revision_conflict" } })
     } })

@@ -157,11 +157,23 @@ function ownedEvents(owner: GoalOwner) {
   )
 }
 
-function replayedDecision(db: Database.TxOrDb, owner: GoalOwner, type: typeof CREATED | typeof UPDATED, requestID: string) {
+function replayedDecision(
+  db: Database.TxOrDb,
+  owner: GoalOwner,
+  input: z.infer<typeof ContinuousGoalCreate> | z.infer<typeof ContinuousGoalUpdate>,
+) {
   const e = ProtocolEventTable
-  return db.select({ id: e.id, payload: e.payload }).from(e).where(and(
-    ownedEvents(owner), eq(e.type, type), eq(sql`json_extract(${e.payload}, '$.request_id')`, requestID),
+  const update = "goalID" in input
+  const replay = db.select({ id: e.id, payload: e.payload }).from(e).where(and(
+    ownedEvents(owner), eq(e.type, update ? UPDATED : CREATED), eq(sql`json_extract(${e.payload}, '$.request_id')`, input.requestID),
   )).orderBy(asc(e.seq)).limit(1).get()
+  if (!replay) return
+  // Validated goal inputs are flat. An unset optional budget has no JSON field.
+  const persisted = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined))
+  if (!isDeepStrictEqual(replay.payload?.input, persisted)) {
+    return goalError("conflict", update ? "Goal update request ID has a different input." : "Goal request ID has a different input.")
+  }
+  return project(db, owner, update ? input.goalID : replay.id)!.goal
 }
 
 function append(owner: GoalOwner, type: string, payload: Record<string, unknown>, id?: string) {
@@ -384,12 +396,8 @@ export function createContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
   const input = ContinuousGoalCreate.parse(raw)
   return Database.immediateTransaction((db) => {
     const owner = resolveGoalOwner(candidate)
-    const replay = replayedDecision(db, owner, CREATED, input.requestID)
-    if (replay) {
-      if (!isDeepStrictEqual(replay.payload?.input, input))
-        return goalError("conflict", "Goal request ID has a different input.")
-      return project(db, owner, replay.id)!.goal
-    }
+    const replay = replayedDecision(db, owner, input)
+    if (replay) return replay
     const current = project(db, owner)?.goal
     if (current && current.status !== "complete")
       return goalError("conflict", "Complete the current goal before creating another.")
@@ -407,12 +415,8 @@ export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
   const input = ContinuousGoalUpdate.parse(raw)
   return Database.immediateTransaction((db) => {
     const owner = resolveGoalOwner(candidate)
-    const replay = replayedDecision(db, owner, UPDATED, input.requestID)
-    if (replay) {
-      if (!isDeepStrictEqual(replay.payload?.input, input))
-        return goalError("conflict", "Goal update request ID has a different input.")
-      return project(db, owner, input.goalID)!.goal
-    }
+    const replay = replayedDecision(db, owner, input)
+    if (replay) return replay
     const state = project(db, owner)
     const current = state?.goal
     if (!current || current.id !== input.goalID || current.revision !== input.expectedRevision)
