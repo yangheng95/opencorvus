@@ -249,6 +249,8 @@ function watchDatabase(filename: string) {
   const base = path.basename(filename)
   let last = readDataVersion(filename)
   let watcher: fs.FSWatcher | undefined
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let retryMs = 0
 
   function check() {
     if (!listeners.size) return
@@ -265,12 +267,24 @@ function watchDatabase(filename: string) {
     }
   }
 
+  // Back off only while the native watch is unavailable. No idle polling.
+  function retryOpen() {
+    if (!listeners.size || retry) return
+    retryMs = Math.min(retryMs ? retryMs * 2 : 250, 5_000)
+    retry = setTimeout(() => {
+      retry = undefined
+      start(true)
+    }, retryMs)
+    retry.unref()
+  }
+
   function start(recovering = false) {
-    if (watcher) return
+    if (watcher || retry || !listeners.size) return
     try {
       const current = fs.watch(path.dirname(filename), { persistent: false }, (_, file) => {
         if (watcher !== current || (file && !String(file).startsWith(base))) return
         recovering = false
+        retryMs = 0
         check()
       })
       watcher = current
@@ -282,15 +296,23 @@ function watchDatabase(filename: string) {
         if (watcher !== current) return
         watcher = undefined
         if (!listeners.size) return
-        // Avoid a tight loop if even the replacement fails before seeing a file event.
-        if (!recovering) start(true)
-        check()
+        if (recovering) retryOpen()
+        else start(true)
       })
+      if (recovering) check()
     } catch (error) {
       log.warn("external database watch unavailable", { error })
+      retryOpen()
     }
   }
-  return { listeners, start, close: () => watcher?.close() }
+  return {
+    listeners,
+    start,
+    close() {
+      if (retry) clearTimeout(retry)
+      watcher?.close()
+    },
+  }
 }
 
 function mapRow(row: typeof SessionEventTable.$inferSelect): SessionEventRecord {
@@ -1459,9 +1481,9 @@ export namespace SessionEventLog {
     if (!filename || filename === ":memory:") return () => {}
     const watch = externalWatches.get(filename) ?? watchDatabase(filename)
     externalWatches.set(filename, watch)
-    Database.runOutsideContext(() => runOutsideInstanceContext(watch.start))
     const wake = Database.runOutsideContext(() => AsyncLocalStorage.bind(listener))
     watch.listeners.add(wake)
+    Database.runOutsideContext(() => runOutsideInstanceContext(watch.start))
     return () => {
       if (!watch.listeners.delete(wake) || watch.listeners.size) return
       externalWatches.delete(filename)

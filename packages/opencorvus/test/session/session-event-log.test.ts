@@ -241,6 +241,45 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
     } })
   }, 60_000)
 
+  test.each(["two early closes", "initial open failure"])("a retained database observer recovers from %s", async fault => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Before interruption" })
+      await Database.awaitEffectIdle(10_000)
+      using watches = spyOn(fs, "watch")
+      if (fault === "initial open failure") watches.mockImplementationOnce(() => { throw new Error("Watch unavailable") })
+      using active = new DisposableStack()
+      const during = Promise.withResolvers<string>()
+      const after = Promise.withResolvers<string>()
+      active.defer(SessionWakeHub.subscribeExternalDatabase(() => {
+        const title = Database.use(db => db.select({ title: SessionTable.title }).from(SessionTable)
+          .where(eq(SessionTable.id, session.id)).get()!.title)
+        if (title === "During outage") during.resolve(title)
+        if (title === "After recovery") after.resolve(title)
+      }))
+      if (fault === "two early closes") {
+        for (const ordinal of [0, 1]) {
+          const entry = watches.mock.results[ordinal]
+          if (entry?.type !== "return" || watches.mock.calls[ordinal]?.[0] !== path.dirname(Database.Path()))
+            throw new Error("Expected this session's own directory watcher")
+          const closed = Promise.withResolvers<void>()
+          entry.value.once("close", closed.resolve)
+          entry.value.close()
+          await withTimeout(closed.promise, 5_000, "closing the interrupted database watcher")
+        }
+      }
+      const peer = new SQLite(Database.Path(), { readwrite: true })
+      try {
+        peer.run("UPDATE session SET title = 'During outage' WHERE id = ?", [session.id])
+        expect(await withTimeout(during.promise, 5_000, "commit during watch outage")).toBe("During outage")
+        peer.run("UPDATE session SET title = 'After recovery' WHERE id = ?", [session.id])
+        expect(await withTimeout(after.promise, 5_000, "commit on recovered watch")).toBe("After recovery")
+      } finally {
+        peer.close()
+      }
+    } })
+  }, 60_000)
+
   test("a watch opened from another runtime root follows the physical database through reopen", async () => {
     await using project = await memoryProject()
     const session = await Instance.provide({ directory: project.path, fn: () =>

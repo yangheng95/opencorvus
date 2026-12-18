@@ -3074,3 +3074,15 @@
 - 真实旧历史场景用一个仍在流式执行的子会话，先通过临时观测获取第一轮已超时的本地等待对象，再做 8 轮 5 毫秒等待和 1 轮实际领取。在第一轮对象的 then 上转发执行，放行后记录 9 次回调，含已经退回上层的 8 轮。子会话身份、各轮 running 以及原交接均准确。换为每批次一个完成通知，在原等待与取消两处注册、收尾释放，并保留等待期间通知认领。
 
 - 同测原等待对象的后续触发为 9→0，最终有效等待照常领取。已移除临时观测，保留 8 次短超时的 running 与最终准确结果。tool/delegate-agent-isolation-and-lifecycle 筛 older live and settled children、cancelling concurrent batch waits、a failed worktree inspection、a cold batch validates、a delegate wait that expired、a batch wait observes、a delayed handoff preserves 为 7 项 66 断言。tool/delegate-agent 筛 parallel delegated calls retain、publishes the exact 为 8 项 56 断言，scheduler-reply-boundary 1 项 33 断言。runtime/subagent-runtime 筛 a reopened mixed wait、a tool-step correction preserves、cancellation during 为 5 项 53 断言。共 21 项 208 断言。两文件类型、文档、架构、路由、租约及差异通过。下查外部提交监听连续提前关闭后的恢复。
+
+## P242　持续订阅在目录监听连续失效后恢复
+
+### Recall
+
+- 接续总 Recall、P223、P224 和 P241，复读 02-data、03-control、会话事件及统一唤醒、event-log、wake-hub、file/watcher 和隔离测试。全仓查 subscribeExternalDatabaseWake、subscribeExternalDatabase、createSignalWaiter、external_db、externalWatches、readDataVersion、fs.watch 和现有重试策略。权限执行、工作台账、待机、会话流、主循环、子代理、任务与使命观察共用物理库，版本与连接代次属于该连接，业务唤醒和订阅上下文各自独立。无委托。
+- P224 为避免连续失败自旋，仅允许第一次关闭立刻重建；新监听若未见事件又关闭会等下一个订阅。首次系统调用抛错也只记录日志。若此后没有新订阅，原有等待者可能永久错过其他进程的新输入、已结算结果或取消。单个项目的另一订阅会掩盖这一缺口。最后一个人退出时必须停止，后续重新订阅和数据库重开仍用真实连接信息。
+- 仅对隔离测试自己创建的目录监听提前关闭两次，另作首次调用故障注入。由独立数据库连接更新同一真实会话，核对原订阅直接读到窗口内和恢复后的提交。若复现，保留首次立即重建；持续失败按物理库单一延时退避，恢复后核对提交版本，正常路径仍只由操作系统通知，不做定期读库。最后一个订阅退出要同时释放计时器和监听器。验证串并行、连接重开、多项目、会话流和任务权限路径，无新存储、消息、权限、界面或模型变更。
+
+- 36YHy8 两项都在独立写入后的 5 秒内等不到 During outage。首开异常由原生调用处一次性注入；两次关闭均为实际目录句柄。保留初次意外关闭立即恢复，首次打开失败和连续关闭由一份监听持有一次性计时器，250 毫秒起、最多 5 秒，观察到真实文件事件再复位。重建后主动核对版本以覆盖空窗，停止订阅时同一处取消重试。
+
+- session/session-event-log 筛 a retained database observer recovers、an unexpected watch close、a watch opened、multiple project observers、both following ports、standby observes the committed input 为 7 项 18 断言。两种故障中原订阅均读到 During outage 和 After recovery。server/session-diff-stream 筛 two .* observers receive、a peer memory notice、active Task replay directs、an open Session stream follows 为 6 项 50 断言。session/permission-message-recovery 筛 an independent process can settle pending approvals 为 1 项 7 断言，session/inbox-activity 筛 a peer queue replacement 为 1 项 2 断言。共 15 项 77 断言，两文件类型、文档、架构、路由、租约及差异通过。并行事件字段投影更改与监听函数相邻，按原基线仅提交本轮监听与测试。下一轮追查订阅未完整建立时的资源归还。
