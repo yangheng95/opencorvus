@@ -77,6 +77,9 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
   let ptyBackgroundHandle: ReturnType<typeof BackgroundProcessRegistry.register> | undefined
   const processOutput = handoffMs !== undefined || outputObserver ? new ProcessOutput() : undefined
   let handedOffToBackground = false
+  const onExited = handoffMs === undefined
+    ? undefined
+    : BackgroundWakeup.bindProcessSettlement(ctx, () => handedOffToBackground)
   let ptyExited = false
   let ptyExitCode: number | null = null
   let termination: ShellTermination | undefined
@@ -164,7 +167,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
         }
       },
       stop: () => disposePty(),
-      onExited: BackgroundWakeup.bindProcessSettlement(ctx.messageID, () => handedOffToBackground),
+      onExited,
     })
     ptyBackgroundHandle = registration
     const backgroundLease = leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS

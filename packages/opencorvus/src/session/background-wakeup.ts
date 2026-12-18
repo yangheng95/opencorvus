@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util"
-import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
+import { currentMissionExecutionClosure, currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
 import { Instance, reenterActiveInstance } from "@/project/instance"
 import type { ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
 import type { BackgroundProcessExit } from "@/shell/background-registry"
@@ -22,25 +22,26 @@ const SHELL_WAKE_PREFIX = "shell-settled:"
 function publish(input: {
   directory: string
   sessionID: string
-  childSessionID?: string
   originMessageID: string
   requestID: string
   isConsumed: () => boolean
   inspectWorktree?: () => Promise<SubagentWorktreeSummary | undefined>
   message: (summary?: SubagentWorktreeSummary) => Pick<SessionInbox.EnqueueInput, "sourceKind" | "author" | "parts" | "metadata">
-}) {
+} & ({ childSessionID: string } | { openedEventID: string | undefined })) {
   const { directory, sessionID, originMessageID: messageID, requestID } = input
   if (!messageID) return
   function target(db: Database.TxOrDb) {
     const projectID = Instance.project.id
     const session = Session.readLiveInTransaction(db, { sessionID, projectID })
     if (session.time.archived !== undefined || (session.kind !== "assistant" && session.kind !== "mission")) return
-    if (input.childSessionID) {
+    if ("childSessionID" in input) {
       const child = Session.readLiveInTransaction(db, { sessionID: input.childSessionID, projectID })
       if (child.parentID !== sessionID) return
     }
     const current = session.kind === "mission" ? currentMissionExecutionClosureInTransaction(db, sessionID) : undefined
     if (session.kind === "mission" && current?.state !== "opened") return
+    // A detached command can outlive an entire stop and reopen before its exit.
+    if ("openedEventID" in input && input.openedEventID !== current?.eventID) return
     const origin = MessageStore.info({ sessionID, messageID })
     return {
       openedEventID: current?.eventID,
@@ -166,16 +167,24 @@ export namespace BackgroundWakeup {
   }
 
   type ProcessExit = BackgroundProcessExit | PersistentShellBackgroundSettledEvent
+  type ProcessOrigin = { directory: string; originMessageID: string; openedEventID: string | undefined }
 
-  export function bindProcessSettlement(originMessageID: string, handedOff?: () => boolean) {
-    const directory = Instance.directory
+  export function bindProcessSettlement(
+    { sessionID, messageID }: { sessionID: string; messageID: string },
+    handedOff?: () => boolean,
+  ) {
+    const origin = {
+      directory: Instance.directory,
+      originMessageID: messageID,
+      openedEventID: currentMissionExecutionClosure(sessionID)?.eventID,
+    }
     return (event: ProcessExit) => {
       if (event.activeWaiters > 0 || (handedOff && !handedOff())) return
-      return notifyProcessSettled(directory, originMessageID, event)
+      return notifyProcessSettled(origin, event)
     }
   }
 
-  function notifyProcessSettled(directory: string, originMessageID: string, event: ProcessExit) {
+  function notifyProcessSettled(origin: ProcessOrigin, event: ProcessExit) {
     const { sessionID, exitCode } = "snapshot" in event ? event.snapshot : event
     const shell = "shellID" in event
     const processID = shell ? `shell:${event.shellID}` : event.snapshot.id
@@ -184,7 +193,7 @@ export namespace BackgroundWakeup {
       : PROCESS_WAKE_PREFIX + processID
     let collected = false
     publish({
-      directory, sessionID, requestID, originMessageID,
+      ...origin, sessionID, requestID,
       isConsumed: () => collected,
       message: () => {
         // The exit is durable evidence even when the handle changed during publication.

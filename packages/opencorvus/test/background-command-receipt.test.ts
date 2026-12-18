@@ -4,6 +4,8 @@ import path from "node:path"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
+import { closeMissionExecutionOperation } from "@/mission/execution-closure"
+import { ensureMissionSession } from "@/mission/session"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { BackgroundWakeup } from "@/session/background-wakeup"
@@ -29,6 +31,7 @@ import { shellResultOutput } from "@opencorvus-ai/util/shell-result"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { configurePermissionProject, controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { openMissionThroughRealWake } from "./fixture/mission-opened"
 
 afterAll(resetMemoryDatabase)
 
@@ -50,6 +53,10 @@ async function context(kind: "conversation" | "task" = "conversation"): Promise<
         packageRevisionSHA256: packageRevision.packageDigest, timeCreated: now }),
     })
   } else sessionID = (await Session.create({ kind: "assistant", title: "Background receipt" })).id
+  return toolContext(sessionID, taskID)
+}
+
+async function toolContext(sessionID: string, taskID?: string): Promise<Tool.Context> {
   return { sessionID, messageID: "msg_background_receipt", callID: "call_background_receipt", agent: "coding",
     abort: new AbortController().signal, messages: [], metadata() {},
     executionAuthority: await resolveSessionExecutionAuthority({ sessionID, projectID: Instance.project.id,
@@ -474,6 +481,63 @@ test.each([false, true])("background readiness outlasts the tool idle window and
   })
 }, 120_000)
 
+test("a reopened mission receives the current command wake and retains earlier output for explicit reads", async () => {
+  await using project = await memoryProject("mission-command")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const missionID = "mission-command"
+    const { id: sessionID } = await ensureMissionSession({
+      missionID, defaultCwd: project.path, productPillar: "work", heldExpertSquadIDs: ["base"],
+    })
+    const target = { missionID, sessionID }
+    const flag = path.join(project.path, "release.flag")
+    const bash = await BashTool.init()
+    async function launch(report: string) {
+      const origin = (await Session.messages({ sessionID })).findLast(row => row.info.role === "user")
+      if (!origin) throw new Error("Expected the persisted opening message")
+      const ctx = { ...await toolContext(sessionID), agent: "mission", messageID: origin.info.id }
+      const job = await bash.execute({
+        description: report, yield_time_ms: 100, timeout: 60_000,
+        command: waitForReleaseCommand(Shell.preferred()) + "; echo " + report,
+      }, ctx)
+      expect(job.metadata.background).toBe(true)
+      if (!job.metadata.process_id) throw new Error("Expected the issued process ID")
+      return { id: job.metadata.process_id, ctx }
+    }
+    await openMissionThroughRealWake({ ...target, source: "mission.dispatch", requestID: "launch" })
+    const previous = await launch("PreviousReport")
+    const closed = await closeMissionExecutionOperation({
+      ...target, source: "mission.abort", requestID: "pause",
+      provenance: { kind: "request", surface: "api", reason: "Pause the report" },
+    })
+    expect(closed.state).toBe("closed")
+    await openMissionThroughRealWake({ ...target, source: "mission.wake", requestID: "resume" })
+    const owner = SessionPromptState.start(sessionID, project.path)
+    if (!owner) throw new Error("Expected the reopened mission owner")
+    try {
+      const limit = AbortSignal.timeout(30_000)
+      await fs.writeFile(flag, "release")
+      while (BackgroundProcessRegistry.find(sessionID, previous.id)?.status === "running") {
+        limit.throwIfAborted()
+        await Bun.sleep(25)
+      }
+      await fs.rm(flag)
+      const current = await launch("CurrentReport")
+      await fs.writeFile(flag, "release")
+      const pending = () => SessionInbox.state(sessionID).nextTurn
+      const request = "process-settled:" + current.id
+      while (!pending().some(item => item.requestID === request) && !limit.aborted) await Bun.sleep(25)
+      expect(pending().map(item => item.requestID)).toEqual([request])
+      expect(pending()[0]!.textPreview).toContain("CurrentReport")
+      const old = await (await ProcessTool.init()).execute({ action: "output", process_id: previous.id }, current.ctx)
+      expect(old.metadata.snapshot).toMatchObject({ id: previous.id, status: "exited", exitCode: 0 })
+      expect(old.output).toContain("PreviousReport")
+    } finally {
+      await BackgroundProcessRegistry.disposeSession(sessionID)
+      await SessionPromptState.finish(sessionID, owner, project.path)
+    }
+  } })
+}, 120_000)
+
 test("a background exit resumes the originating model variant on the wire", async () => {
   await using project = await memoryDirectory()
   await withProcessProvider(project.path, async (provider, calls) => {
@@ -572,7 +636,7 @@ test.each(["evicted", "advanced", "reset"])("exit notification identifies an una
       await fs.writeFile(flag, "release")
     } else {
       const publish = Promise.withResolvers<() => void>()
-      const notify = BackgroundWakeup.bindProcessSettlement(ctx.messageID)
+      const notify = BackgroundWakeup.bindProcessSettlement(ctx)
       const worker = {
         sessionID, shellID: "reports", timeoutMs: 60_000, abort: ctx.abort,
         spawnInput: { shell, cwd: project.path, env: process.env, spawn: ProcessSupervisor.spawnHostShell },

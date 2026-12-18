@@ -193,7 +193,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
           ? await BackgroundProcessRegistry.writeInput({ ...input, processID: background.id })
           : await PersistentShellRegistry.writeInput({
               ...input, shellID: params.process_id,
-              onBackgroundSettled: BackgroundWakeup.bindProcessSettlement(ctx.messageID),
+              onBackgroundSettled: BackgroundWakeup.bindProcessSettlement(ctx),
             })
       }
       if (!result) throw missing()

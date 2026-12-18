@@ -299,6 +299,10 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       // The foreground lease covers preparation and launch through completion
       // or handoff. A detached process then has its own independent lease.
       const handoffMs = params.background ? Math.min(timeout, BASH_BACKGROUND_READINESS_MAX_MS) : params.yield_time_ms
+      let handedOffToBackground = false
+      const onBackgroundSettled = handoffMs === undefined || params.tty
+        ? undefined
+        : BackgroundWakeup.bindProcessSettlement(ctx, params.shell_id ? undefined : () => handedOffToBackground)
       using deadline = !params.shell_id && handoffMs !== undefined
         ? createToolWaitDeadline(handoffMs, ctx.abort, timeout)
         : createToolExecutionDeadline({
@@ -634,7 +638,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
                     }),
               closeResources: spawnedThisCall ? closeSandboxNetwork : undefined,
             },
-            onBackgroundSettled: BackgroundWakeup.bindProcessSettlement(ctx.messageID),
+            onBackgroundSettled,
           })
           const { pid, stopped: stop } = res
           const processRef = res.backgrounded ? `shell:${res.shellID}` : null
@@ -743,7 +747,6 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         throw error
       })
 
-      let handedOffToBackground = false
       const liveOutput = new ShellOutputAccumulator()
       ctx.metadata({ metadata: liveOutput.metadata(params.description) })
 
@@ -857,7 +860,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           cwd,
           writeInput: supervisor.stdin ? createBackgroundStdinWriter(targetID) : undefined,
           stop: requestBackgroundDispose,
-          onExited: BackgroundWakeup.bindProcessSettlement(ctx.messageID, () => handedOffToBackground),
+          onExited: onBackgroundSettled,
         })
         const backgroundLease =
           params.leaseTimeout ??
