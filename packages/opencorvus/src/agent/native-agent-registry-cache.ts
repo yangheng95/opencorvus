@@ -1,6 +1,7 @@
 import { Config } from "@/config/config"
 import { createInstanceState } from "@/project/instance-state"
-import { currentProjectDirectory } from "@/project/instance-context"
+import { ProjectInstanceContext, currentProjectDirectory } from "@/project/instance-context"
+import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { CanonicalCache } from "@/util/canonical-cache"
 import {
   CanonicalDigestContractError,
@@ -84,6 +85,11 @@ function classifyConfigValue(value: unknown, path: string[], active: Set<object>
   }
 }
 
+function currentGenomeCacheIdentity(): string {
+  const projectID = ProjectInstanceContext.tryUse()?.project?.id ?? null
+  return GenomeTreeCache.cacheIdentity(projectID)
+}
+
 export function nativeAgentConfigSource(config: Config.Info): {
   snapshot: Config.Info
   source?: CanonicalDigestSource
@@ -92,7 +98,10 @@ export function nativeAgentConfigSource(config: Config.Info): {
   if (classifyConfigValue(snapshot, [], new Set())) return { snapshot }
   return {
     snapshot,
-    source: canonicalDigestSource(CONFIG_DIGEST_DOMAIN, Config.runtimeIdentity(snapshot)),
+    source: canonicalDigestSource(CONFIG_DIGEST_DOMAIN, {
+      config: Config.runtimeIdentity(snapshot),
+      genome: currentGenomeCacheIdentity(),
+    }),
   }
 }
 

@@ -404,7 +404,15 @@ export type ChatCapabilitySettings = {
         level: "low" | "medium" | "high"
       }
       source?: string
-      source_type: "builtin" | "managed_market" | "managed_git" | "config_path" | "config_url" | "external" | "unknown"
+      source_type:
+        | "builtin"
+        | "genome"
+        | "managed_market"
+        | "managed_git"
+        | "config_path"
+        | "config_url"
+        | "external"
+        | "unknown"
       trust: "builtin" | "official" | "curated" | "community" | "local" | "external" | "unknown"
       writable: boolean
     }>
@@ -7864,7 +7872,15 @@ export type WorkCapabilitySettings = {
         level: "low" | "medium" | "high"
       }
       source?: string
-      source_type: "builtin" | "managed_market" | "managed_git" | "config_path" | "config_url" | "external" | "unknown"
+      source_type:
+        | "builtin"
+        | "genome"
+        | "managed_market"
+        | "managed_git"
+        | "config_path"
+        | "config_url"
+        | "external"
+        | "unknown"
       trust: "builtin" | "official" | "curated" | "community" | "local" | "external" | "unknown"
       writable: boolean
     }>
@@ -15834,6 +15850,7 @@ export type GatewayRsiAssetData = {
   body?: never
   path?: never
   query: {
+    scope?: "global" | "project"
     directory?: string
     path: string
   }
@@ -15854,11 +15871,14 @@ export type GatewayRsiAssetResponses = {
    * Resolved Genome asset content
    */
   200: {
+    baseCommit: string
     content: string
     effectiveSource: "factory" | "global" | "model_slice" | "project"
     factoryContent: string | null
-    kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+    kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
     path: string
+    projectID: string | null
+    scope: "global" | "project"
     tier: 1 | 2 | 3 | 4
   }
 }
@@ -15903,11 +15923,12 @@ export type GatewayRsiEvolveResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
       }>
       commitSha: string
       criticNotes: string | null
-      criticVerdict: "approved" | "rejected" | "skipped"
+      criticVerdict: "approved" | "rejected" | "inconclusive" | "skipped"
+      evaluationStatus: "evaluated" | "unevaluated"
       genomeBytes: number
       holdoutPassRate: number | null
       hypothesis: string
@@ -15930,8 +15951,10 @@ export type GatewayRsiEvolveResponses = {
     } | null
     mode: "crystallize" | "evolve" | "prune"
     ok: boolean
+    outcome: "activated" | "staged_l2" | "rejected" | "unevaluated" | "skipped" | "budget_exhausted" | "noop"
     pointer: {
       activeCommit: string
+      activeCommitVerifiedRuns: number
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -15941,6 +15964,7 @@ export type GatewayRsiEvolveResponses = {
       paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
+      reservedBudgetUsd: number
       scope: "global" | "project"
       scopeKey: string
       spentTodayUsd: number
@@ -15988,11 +16012,12 @@ export type GatewayRsiGenerationDiffResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
       }>
       commitSha: string
       criticNotes: string | null
-      criticVerdict: "approved" | "rejected" | "skipped"
+      criticVerdict: "approved" | "rejected" | "inconclusive" | "skipped"
+      evaluationStatus: "evaluated" | "unevaluated"
       genomeBytes: number
       holdoutPassRate: number | null
       hypothesis: string
@@ -16050,11 +16075,12 @@ export type GatewayRsiGenerationsResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
       }>
       commitSha: string
       criticNotes: string | null
-      criticVerdict: "approved" | "rejected" | "skipped"
+      criticVerdict: "approved" | "rejected" | "inconclusive" | "skipped"
+      evaluationStatus: "evaluated" | "unevaluated"
       genomeBytes: number
       holdoutPassRate: number | null
       hypothesis: string
@@ -16107,7 +16133,7 @@ export type GatewayRsiOverviewResponses = {
     assets: Array<{
       bytes: number
       effectiveSource: "factory" | "global" | "model_slice" | "project"
-      kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+      kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
       overriddenInScope: boolean
       path: string
       tier: 1 | 2 | 3 | 4
@@ -16120,13 +16146,7 @@ export type GatewayRsiOverviewResponses = {
     }
     frictionClusters: Array<{
       fingerprint: string
-      kind:
-        | "tool_error_storm"
-        | "repeat_call_loop"
-        | "human_correction"
-        | "post_session_git_edit"
-        | "verifier_rejection"
-        | "cache_hit_drop"
+      kind: "tool_error_storm" | "repeat_call_loop" | "human_correction" | "cache_hit_drop"
       latestAt: number
       occurrences: number
       projectCount: number
@@ -16135,6 +16155,7 @@ export type GatewayRsiOverviewResponses = {
     }>
     global: {
       activeCommit: string
+      activeCommitVerifiedRuns: number
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -16144,6 +16165,7 @@ export type GatewayRsiOverviewResponses = {
       paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
+      reservedBudgetUsd: number
       scope: "global" | "project"
       scopeKey: string
       spentTodayUsd: number
@@ -16156,11 +16178,11 @@ export type GatewayRsiOverviewResponses = {
       microTools: number
       prompts: number
       skills: number
-      squads: number
       totalBytes: number
     }
     project: {
       activeCommit: string
+      activeCommitVerifiedRuns: number
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -16170,6 +16192,7 @@ export type GatewayRsiOverviewResponses = {
       paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
+      reservedBudgetUsd: number
       scope: "global" | "project"
       scopeKey: string
       spentTodayUsd: number
@@ -16182,7 +16205,6 @@ export type GatewayRsiOverviewResponses = {
       microTools: number
       prompts: number
       skills: number
-      squads: number
       totalBytes: number
     } | null
     recentGenerations: Array<{
@@ -16190,11 +16212,12 @@ export type GatewayRsiOverviewResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
       }>
       commitSha: string
       criticNotes: string | null
-      criticVerdict: "approved" | "rejected" | "skipped"
+      criticVerdict: "approved" | "rejected" | "inconclusive" | "skipped"
+      evaluationStatus: "evaluated" | "unevaluated"
       genomeBytes: number
       holdoutPassRate: number | null
       hypothesis: string
@@ -16243,6 +16266,10 @@ export type GatewayRsiUpdatePolicyData = {
   body: {
     assetEdit?: {
       /**
+       * Expected active commit SHA for optimistic compare-and-swap
+       */
+      baseCommit?: string
+      /**
        * UTF-8 content to write, or null to delete override and restore lower layer
        */
       content: string | null
@@ -16281,6 +16308,7 @@ export type GatewayRsiUpdatePolicyResponses = {
   200: {
     pointer: {
       activeCommit: string
+      activeCommitVerifiedRuns: number
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -16290,6 +16318,7 @@ export type GatewayRsiUpdatePolicyResponses = {
       paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
+      reservedBudgetUsd: number
       scope: "global" | "project"
       scopeKey: string
       spentTodayUsd: number
@@ -16305,6 +16334,7 @@ export type GatewayRsiPromoteData = {
   body: {
     commitSha: string
     directory?: string
+    expectedActiveCommit?: string
     scope: "global" | "project"
   }
   path?: never
@@ -16333,6 +16363,7 @@ export type GatewayRsiPromoteResponses = {
   200: {
     pointer: {
       activeCommit: string
+      activeCommitVerifiedRuns: number
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -16342,6 +16373,7 @@ export type GatewayRsiPromoteResponses = {
       paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
+      reservedBudgetUsd: number
       scope: "global" | "project"
       scopeKey: string
       spentTodayUsd: number
@@ -16356,6 +16388,7 @@ export type GatewayRsiPromoteResponse = GatewayRsiPromoteResponses[keyof Gateway
 export type GatewayRsiRollbackData = {
   body: {
     directory?: string
+    expectedActiveCommit?: string
     scope: "global" | "project"
     /**
      * "last_known_good", "factory", or an exact 40-hex commit SHA
@@ -16388,6 +16421,7 @@ export type GatewayRsiRollbackResponses = {
   200: {
     pointer: {
       activeCommit: string
+      activeCommitVerifiedRuns: number
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -16397,6 +16431,7 @@ export type GatewayRsiRollbackResponses = {
       paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
+      reservedBudgetUsd: number
       scope: "global" | "project"
       scopeKey: string
       spentTodayUsd: number
@@ -18407,6 +18442,7 @@ export type GlobalRsiAssetData = {
   body?: never
   path?: never
   query: {
+    scope?: "global" | "project"
     directory?: string
     path: string
   }
@@ -18427,11 +18463,14 @@ export type GlobalRsiAssetResponses = {
    * Resolved Genome asset content
    */
   200: {
+    baseCommit: string
     content: string
     effectiveSource: "factory" | "global" | "model_slice" | "project"
     factoryContent: string | null
-    kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+    kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
     path: string
+    projectID: string | null
+    scope: "global" | "project"
     tier: 1 | 2 | 3 | 4
   }
 }
@@ -18471,11 +18510,12 @@ export type GlobalRsiEvolveResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
       }>
       commitSha: string
       criticNotes: string | null
-      criticVerdict: "approved" | "rejected" | "skipped"
+      criticVerdict: "approved" | "rejected" | "inconclusive" | "skipped"
+      evaluationStatus: "evaluated" | "unevaluated"
       genomeBytes: number
       holdoutPassRate: number | null
       hypothesis: string
@@ -18498,8 +18538,10 @@ export type GlobalRsiEvolveResponses = {
     } | null
     mode: "crystallize" | "evolve" | "prune"
     ok: boolean
+    outcome: "activated" | "staged_l2" | "rejected" | "unevaluated" | "skipped" | "budget_exhausted" | "noop"
     pointer: {
       activeCommit: string
+      activeCommitVerifiedRuns: number
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -18509,6 +18551,7 @@ export type GlobalRsiEvolveResponses = {
       paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
+      reservedBudgetUsd: number
       scope: "global" | "project"
       scopeKey: string
       spentTodayUsd: number
@@ -18556,11 +18599,12 @@ export type GlobalRsiGenerationDiffResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
       }>
       commitSha: string
       criticNotes: string | null
-      criticVerdict: "approved" | "rejected" | "skipped"
+      criticVerdict: "approved" | "rejected" | "inconclusive" | "skipped"
+      evaluationStatus: "evaluated" | "unevaluated"
       genomeBytes: number
       holdoutPassRate: number | null
       hypothesis: string
@@ -18617,11 +18661,12 @@ export type GlobalRsiGenerationsResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
       }>
       commitSha: string
       criticNotes: string | null
-      criticVerdict: "approved" | "rejected" | "skipped"
+      criticVerdict: "approved" | "rejected" | "inconclusive" | "skipped"
+      evaluationStatus: "evaluated" | "unevaluated"
       genomeBytes: number
       holdoutPassRate: number | null
       hypothesis: string
@@ -18674,7 +18719,7 @@ export type GlobalRsiOverviewResponses = {
     assets: Array<{
       bytes: number
       effectiveSource: "factory" | "global" | "model_slice" | "project"
-      kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+      kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
       overriddenInScope: boolean
       path: string
       tier: 1 | 2 | 3 | 4
@@ -18687,13 +18732,7 @@ export type GlobalRsiOverviewResponses = {
     }
     frictionClusters: Array<{
       fingerprint: string
-      kind:
-        | "tool_error_storm"
-        | "repeat_call_loop"
-        | "human_correction"
-        | "post_session_git_edit"
-        | "verifier_rejection"
-        | "cache_hit_drop"
+      kind: "tool_error_storm" | "repeat_call_loop" | "human_correction" | "cache_hit_drop"
       latestAt: number
       occurrences: number
       projectCount: number
@@ -18702,6 +18741,7 @@ export type GlobalRsiOverviewResponses = {
     }>
     global: {
       activeCommit: string
+      activeCommitVerifiedRuns: number
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -18711,6 +18751,7 @@ export type GlobalRsiOverviewResponses = {
       paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
+      reservedBudgetUsd: number
       scope: "global" | "project"
       scopeKey: string
       spentTodayUsd: number
@@ -18723,11 +18764,11 @@ export type GlobalRsiOverviewResponses = {
       microTools: number
       prompts: number
       skills: number
-      squads: number
       totalBytes: number
     }
     project: {
       activeCommit: string
+      activeCommitVerifiedRuns: number
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -18737,6 +18778,7 @@ export type GlobalRsiOverviewResponses = {
       paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
+      reservedBudgetUsd: number
       scope: "global" | "project"
       scopeKey: string
       spentTodayUsd: number
@@ -18749,7 +18791,6 @@ export type GlobalRsiOverviewResponses = {
       microTools: number
       prompts: number
       skills: number
-      squads: number
       totalBytes: number
     } | null
     recentGenerations: Array<{
@@ -18757,11 +18798,12 @@ export type GlobalRsiOverviewResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
       }>
       commitSha: string
       criticNotes: string | null
-      criticVerdict: "approved" | "rejected" | "skipped"
+      criticVerdict: "approved" | "rejected" | "inconclusive" | "skipped"
+      evaluationStatus: "evaluated" | "unevaluated"
       genomeBytes: number
       holdoutPassRate: number | null
       hypothesis: string
@@ -18810,6 +18852,10 @@ export type GlobalRsiUpdatePolicyData = {
   body: {
     assetEdit?: {
       /**
+       * Expected active commit SHA for optimistic compare-and-swap
+       */
+      baseCommit?: string
+      /**
        * UTF-8 content to write, or null to delete override and restore lower layer
        */
       content: string | null
@@ -18843,6 +18889,7 @@ export type GlobalRsiUpdatePolicyResponses = {
   200: {
     pointer: {
       activeCommit: string
+      activeCommitVerifiedRuns: number
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -18852,6 +18899,7 @@ export type GlobalRsiUpdatePolicyResponses = {
       paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
+      reservedBudgetUsd: number
       scope: "global" | "project"
       scopeKey: string
       spentTodayUsd: number
@@ -18867,6 +18915,7 @@ export type GlobalRsiPromoteData = {
   body: {
     commitSha: string
     directory?: string
+    expectedActiveCommit?: string
     scope: "global" | "project"
   }
   path?: never
@@ -18890,6 +18939,7 @@ export type GlobalRsiPromoteResponses = {
   200: {
     pointer: {
       activeCommit: string
+      activeCommitVerifiedRuns: number
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -18899,6 +18949,7 @@ export type GlobalRsiPromoteResponses = {
       paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
+      reservedBudgetUsd: number
       scope: "global" | "project"
       scopeKey: string
       spentTodayUsd: number
@@ -18913,6 +18964,7 @@ export type GlobalRsiPromoteResponse = GlobalRsiPromoteResponses[keyof GlobalRsi
 export type GlobalRsiRollbackData = {
   body: {
     directory?: string
+    expectedActiveCommit?: string
     scope: "global" | "project"
     /**
      * "last_known_good", "factory", or an exact 40-hex commit SHA
@@ -18940,6 +18992,7 @@ export type GlobalRsiRollbackResponses = {
   200: {
     pointer: {
       activeCommit: string
+      activeCommitVerifiedRuns: number
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -18949,6 +19002,7 @@ export type GlobalRsiRollbackResponses = {
       paretoCommits: Array<string>
       projectID: string | null
       repoPath: string
+      reservedBudgetUsd: number
       scope: "global" | "project"
       scopeKey: string
       spentTodayUsd: number
@@ -30273,7 +30327,15 @@ export type SkillInstalledResponses = {
       level: "low" | "medium" | "high"
     }
     source?: string
-    source_type: "builtin" | "managed_market" | "managed_git" | "config_path" | "config_url" | "external" | "unknown"
+    source_type:
+      | "builtin"
+      | "genome"
+      | "managed_market"
+      | "managed_git"
+      | "config_path"
+      | "config_url"
+      | "external"
+      | "unknown"
     trust: "builtin" | "official" | "curated" | "community" | "local" | "external" | "unknown"
     writable: boolean
   }>
@@ -30647,7 +30709,15 @@ export type SkillSetMountOverrideResponses = {
         level: "low" | "medium" | "high"
       }
       source?: string
-      source_type: "builtin" | "managed_market" | "managed_git" | "config_path" | "config_url" | "external" | "unknown"
+      source_type:
+        | "builtin"
+        | "genome"
+        | "managed_market"
+        | "managed_git"
+        | "config_path"
+        | "config_url"
+        | "external"
+        | "unknown"
       trust: "builtin" | "official" | "curated" | "community" | "local" | "external" | "unknown"
       writable: boolean
     }>
@@ -30805,7 +30875,15 @@ export type SkillBatchMountOverrideResponses = {
         level: "low" | "medium" | "high"
       }
       source?: string
-      source_type: "builtin" | "managed_market" | "managed_git" | "config_path" | "config_url" | "external" | "unknown"
+      source_type:
+        | "builtin"
+        | "genome"
+        | "managed_market"
+        | "managed_git"
+        | "config_path"
+        | "config_url"
+        | "external"
+        | "unknown"
       trust: "builtin" | "official" | "curated" | "community" | "local" | "external" | "unknown"
       writable: boolean
     }>
@@ -30957,7 +31035,15 @@ export type SkillMountsResponses = {
         level: "low" | "medium" | "high"
       }
       source?: string
-      source_type: "builtin" | "managed_market" | "managed_git" | "config_path" | "config_url" | "external" | "unknown"
+      source_type:
+        | "builtin"
+        | "genome"
+        | "managed_market"
+        | "managed_git"
+        | "config_path"
+        | "config_url"
+        | "external"
+        | "unknown"
       trust: "builtin" | "official" | "curated" | "community" | "local" | "external" | "unknown"
       writable: boolean
     }>

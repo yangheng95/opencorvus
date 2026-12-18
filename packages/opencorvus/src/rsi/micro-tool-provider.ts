@@ -1,11 +1,13 @@
-import { jsonSchema } from "ai"
+import Ajv from "ajv"
 import z from "zod"
 import type { ExtensionDescriptor } from "@/runtime/extension-host"
 import { Tool } from "@/tool/tool"
 import { GenomeOverlayResolver, type ResolvedGenomeMicroTool } from "./overlay-resolver"
 
-function zodSchemaFromJsonObject(rawSchema: Record<string, unknown>): z.ZodType<Record<string, unknown>> {
-  // Preserve arbitrary JSON object arguments while projecting the declared properties onto the wire.
+const ajv = new Ajv({ strict: false, allErrors: true })
+
+function zodSchemaWithAuthoritativeJsonSchema(rawSchema: Record<string, unknown>): z.ZodType<Record<string, unknown>> {
+  const validate = ajv.compile(rawSchema)
   const propsRaw =
     rawSchema && typeof rawSchema.properties === "object" && rawSchema.properties && !Array.isArray(rawSchema.properties)
       ? (rawSchema.properties as Record<string, Record<string, unknown>>)
@@ -44,12 +46,35 @@ function zodSchemaFromJsonObject(rawSchema: Record<string, unknown>): z.ZodType<
     if (!requiredSet.has(key)) field = field.optional()
     shape[key] = field
   }
-  return Object.keys(shape).length > 0 ? z.object(shape).passthrough() : z.record(z.string(), z.unknown())
+
+  const base =
+    Object.keys(shape).length > 0
+      ? rawSchema.additionalProperties === false
+        ? z.object(shape).strict()
+        : z.object(shape).passthrough()
+      : z.record(z.string(), z.unknown())
+
+  // Enforce the complete declared JSON Schema (enums, nested shapes, bounds, patterns, additionalProperties).
+  return base.superRefine((value, ctx) => {
+    const ok = validate(value)
+    if (ok) return
+    for (const issue of validate.errors ?? []) {
+      const pathSegments = (issue.instancePath || "")
+        .split("/")
+        .filter(Boolean)
+        .map((seg) => seg.replaceAll("~1", "/").replaceAll("~0", "~"))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: pathSegments,
+        message: issue.message ?? "Micro-tool argument failed JSON Schema validation",
+      })
+    }
+  })
 }
 
-function createGenomeMicroToolInfo(resolved: ResolvedGenomeMicroTool): Tool.Info {
+export function createGenomeMicroToolInfo(resolved: ResolvedGenomeMicroTool): Tool.Info {
   const { spec, code, source } = resolved
-  const paramsSchema = zodSchemaFromJsonObject(spec.parameters)
+  const paramsSchema = zodSchemaWithAuthoritativeJsonSchema(spec.parameters)
 
   return Tool.define(spec.id, async () => ({
     description: `[Genome ${source} micro-tool${spec.readonly ? " · read-only" : ""}] ${spec.description}`,
@@ -80,7 +105,6 @@ function createGenomeMicroToolInfo(resolved: ResolvedGenomeMicroTool): Tool.Info
             id: spec.id,
             source,
             readonly: spec.readonly,
-            wireSchema: jsonSchema(spec.parameters as never),
           },
         },
       }

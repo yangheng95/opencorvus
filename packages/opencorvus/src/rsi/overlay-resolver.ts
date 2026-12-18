@@ -18,6 +18,7 @@ import {
   type RsiAssetContentResponse,
   type RsiAssetFileEntry,
   type RsiAssetInventoryCounts,
+  type RsiScope,
 } from "./types"
 
 export type { SessionGenomePin } from "./tree-cache"
@@ -54,6 +55,7 @@ export namespace GenomeOverlayResolver {
         projectCommit: "factory",
         projectID: currentProjectID(),
         modelFamily: "general",
+        factoryRevision: GenomeTreeCache.factoryRevision(),
       }
     }
     return GenomeTreeCache.getSessionPinProvider()?.readSessionPin(sessionID)
@@ -67,25 +69,29 @@ export namespace GenomeOverlayResolver {
   }): SessionGenomePin {
     const projectID = input.projectID !== undefined ? input.projectID : currentProjectID()
     const modelFamily = normalizeModelFamily(input.modelID, input.providerID)
+    const factoryRevision = GenomeTreeCache.factoryRevision()
     if (GenomeTreeCache.isFactoryMode()) {
       return {
         globalCommit: "factory",
         projectCommit: "factory",
         projectID,
         modelFamily,
+        factoryRevision,
       }
     }
     const viaProvider = GenomeTreeCache.getSessionPinProvider()?.ensureSessionPin(input)
     if (viaProvider) return viaProvider
 
     const globalCommit = GenomeTreeCache.getPointerSync("global")?.activeCommit ?? "factory"
-    const projectCommit =
-      projectID ? (GenomeTreeCache.getPointerSync("project", projectID)?.activeCommit ?? "factory") : "factory"
+    const projectCommit = projectID
+      ? (GenomeTreeCache.getPointerSync("project", projectID)?.activeCommit ?? "factory")
+      : "factory"
     return {
       globalCommit,
       projectCommit,
       projectID,
       modelFamily,
+      factoryRevision,
     }
   }
 
@@ -95,8 +101,10 @@ export namespace GenomeOverlayResolver {
     providerID?: string | null
     modelID?: string | null
     pin?: SessionGenomePin
+    ignoreAmbientPin?: boolean
   }) {
-    const pin =
+    const ambientPin = options?.ignoreAmbientPin ? undefined : GenomeTreeCache.currentPin()
+    const pin: SessionGenomePin =
       options?.pin ??
       (options?.sessionID
         ? ensureSessionPin({
@@ -105,19 +113,31 @@ export namespace GenomeOverlayResolver {
             providerID: options.providerID,
             modelID: options.modelID,
           })
-        : {
-            globalCommit: GenomeTreeCache.isFactoryMode()
-              ? "factory"
-              : (GenomeTreeCache.getPointerSync("global")?.activeCommit ?? "factory"),
-            projectCommit: GenomeTreeCache.isFactoryMode()
-              ? "factory"
-              : (() => {
-                  const pid = options?.projectID !== undefined ? options.projectID : currentProjectID()
-                  return pid ? (GenomeTreeCache.getPointerSync("project", pid)?.activeCommit ?? "factory") : "factory"
-                })(),
-            projectID: options?.projectID !== undefined ? options.projectID : currentProjectID(),
-            modelFamily: normalizeModelFamily(options?.modelID, options?.providerID),
-          })
+        : ambientPin &&
+            (options?.projectID === undefined ||
+              options.projectID === null ||
+              ambientPin.projectID === options.projectID)
+          ? {
+              ...ambientPin,
+              ...(options?.projectID === null ? { projectID: null, projectCommit: "factory" } : {}),
+              ...(options?.modelID || options?.providerID
+                ? { modelFamily: normalizeModelFamily(options.modelID, options.providerID) }
+                : {}),
+            }
+          : {
+              globalCommit: GenomeTreeCache.isFactoryMode()
+                ? "factory"
+                : (GenomeTreeCache.getPointerSync("global")?.activeCommit ?? "factory"),
+              projectCommit: GenomeTreeCache.isFactoryMode()
+                ? "factory"
+                : (() => {
+                    const pid = options?.projectID !== undefined ? options.projectID : currentProjectID()
+                    return pid ? (GenomeTreeCache.getPointerSync("project", pid)?.activeCommit ?? "factory") : "factory"
+                  })(),
+              projectID: options?.projectID !== undefined ? options.projectID : currentProjectID(),
+              modelFamily: normalizeModelFamily(options?.modelID, options?.providerID),
+              factoryRevision: GenomeTreeCache.factoryRevision(),
+            })
 
     const globalTree = GenomeTreeCache.readTreeSync({ scope: "global", commitSha: pin.globalCommit })
     const projectTree =
@@ -144,6 +164,7 @@ export namespace GenomeOverlayResolver {
       providerID?: string | null
       modelID?: string | null
       pin?: SessionGenomePin
+      ignoreAmbientPin?: boolean
       fallback?: string
     },
   ): { content: string; source: "project" | "model_slice" | "global" | "factory" } {
@@ -194,6 +215,7 @@ export namespace GenomeOverlayResolver {
       projectID?: string | null
       providerID?: string | null
       modelID?: string | null
+      pin?: SessionGenomePin
     },
   ): string {
     const assetPath = FactoryGenomeAssets.toolPromptPath(toolID) ?? `prompts/tools/${toolID}.txt`
@@ -202,7 +224,11 @@ export namespace GenomeOverlayResolver {
     return resolved.content
   }
 
-  export function resolveMetaPolicy(options?: { projectID?: string | null }): GenomeMetaPolicy {
+  export function resolveMetaPolicy(options?: {
+    projectID?: string | null
+    pin?: SessionGenomePin
+    ignoreAmbientPin?: boolean
+  }): GenomeMetaPolicy {
     const raw = resolveText("meta/policy.json", options).content
     try {
       return GenomeMetaPolicySchema.parse(JSON.parse(raw))
@@ -211,13 +237,15 @@ export namespace GenomeOverlayResolver {
     }
   }
 
-  export function resolveHooksJson(options?: {
+  export function resolveHooksJson(options: {
     scope: "global" | "project"
     projectID?: string | null
+    pin?: SessionGenomePin
   }): unknown | undefined {
     if (GenomeTreeCache.isFactoryMode()) return undefined
-    if (options?.scope === "global") {
-      const commit = GenomeTreeCache.getPointerSync("global")?.activeCommit ?? "factory"
+    const activePin = options.pin ?? GenomeTreeCache.currentPin()
+    if (options.scope === "global") {
+      const commit = activePin?.globalCommit ?? GenomeTreeCache.getPointerSync("global")?.activeCommit ?? "factory"
       const raw = GenomeTreeCache.readTreeSync({ scope: "global", commitSha: commit }).get("hooks/hooks.json")
       if (!raw) return undefined
       try {
@@ -226,9 +254,12 @@ export namespace GenomeOverlayResolver {
         return undefined
       }
     }
-    const pid = options?.projectID !== undefined ? options.projectID : currentProjectID()
+    const pid = options.projectID !== undefined ? options.projectID : (activePin?.projectID ?? currentProjectID())
     if (!pid) return undefined
-    const commit = GenomeTreeCache.getPointerSync("project", pid)?.activeCommit ?? "factory"
+    const commit =
+      activePin && activePin.projectID === pid
+        ? activePin.projectCommit
+        : (GenomeTreeCache.getPointerSync("project", pid)?.activeCommit ?? "factory")
     const raw = GenomeTreeCache.readTreeSync({ scope: "project", commitSha: commit, projectID: pid }).get("hooks/hooks.json")
     if (!raw) return undefined
     try {
@@ -241,6 +272,7 @@ export namespace GenomeOverlayResolver {
   export function resolveMicroTools(options?: {
     sessionID?: string
     projectID?: string | null
+    pin?: SessionGenomePin
   }): ResolvedGenomeMicroTool[] {
     const { globalTree, projectTree } = layersFor(options)
     const merged = new Map<string, ResolvedGenomeMicroTool>()
@@ -265,6 +297,7 @@ export namespace GenomeOverlayResolver {
 
   export function resolveSkills(options?: {
     projectID?: string | null
+    pin?: SessionGenomePin
   }): ResolvedGenomeSkill[] {
     const { globalTree, projectTree } = layersFor(options)
     const skills = new Map<string, ResolvedGenomeSkill>()
@@ -323,7 +356,6 @@ export namespace GenomeOverlayResolver {
     let skills = 0
     let microTools = 0
     let hooks = 0
-    let squads = 0
     let meta = 0
     let totalBytes = 0
 
@@ -334,7 +366,6 @@ export namespace GenomeOverlayResolver {
       else if (key.startsWith("skills/") && key.endsWith("/SKILL.md")) skills++
       else if (key.startsWith("micro-tools/") && key.endsWith(".json")) microTools++
       else if (key === "hooks/hooks.json") hooks++
-      else if (key.startsWith("squads/")) squads++
       else if (key.startsWith("meta/")) meta++
     }
 
@@ -343,19 +374,18 @@ export namespace GenomeOverlayResolver {
       skills,
       microTools,
       hooks,
-      squads,
       meta,
       totalBytes,
     })
   }
 
   export function listEffectiveAssetFiles(options?: {
-    scope: "global" | "project"
+    scope: RsiScope
     projectID?: string | null
   }): RsiAssetFileEntry[] {
     const scope = options?.scope ?? "global"
     const projectID = scope === "project" ? (options?.projectID ?? currentProjectID()) : null
-    const { globalTree, projectTree } = layersFor({ projectID })
+    const { globalTree, projectTree } = layersFor({ projectID, ignoreAmbientPin: true })
     const scopeTree = scope === "project" ? projectTree : globalTree
 
     const allPaths = new Set<string>([
@@ -369,7 +399,7 @@ export namespace GenomeOverlayResolver {
     for (const key of [...allPaths].sort()) {
       try {
         const classified = classifyGenomeAssetPath(key)
-        const resolved = resolveText(key, { projectID })
+        const resolved = resolveText(key, { projectID, ignoreAmbientPin: true })
         entries.push(
           RsiAssetFileEntrySchema.parse({
             path: key,
@@ -386,13 +416,20 @@ export namespace GenomeOverlayResolver {
   }
 
   export function readAssetContent(input: {
+    scope: RsiScope
     path: string
     projectID?: string | null
   }): RsiAssetContentResponse {
     const clean = input.path.replaceAll("\\", "/").replace(/^\/+/, "")
     const classified = classifyGenomeAssetPath(clean)
-    const resolved = resolveText(clean, { projectID: input.projectID })
+    const projectID = input.scope === "project" ? (input.projectID ?? currentProjectID()) : null
+    const { pin } = layersFor({ projectID, ignoreAmbientPin: true })
+    const resolved = resolveText(clean, { projectID, ignoreAmbientPin: true })
+    const baseCommit = input.scope === "project" ? pin.projectCommit : pin.globalCommit
     return RsiAssetContentResponseSchema.parse({
+      scope: input.scope,
+      projectID,
+      baseCommit,
       path: clean,
       kind: classified.kind,
       tier: classified.tier,

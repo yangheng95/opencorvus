@@ -6,7 +6,7 @@ export type RsiScope = z.infer<typeof RsiScopeSchema>
 export const RsiTierSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)])
 export type RsiTier = z.infer<typeof RsiTierSchema>
 
-export const RsiAssetKindSchema = z.enum(["prompt", "skill", "micro_tool", "hook", "squad", "meta"])
+export const RsiAssetKindSchema = z.enum(["prompt", "skill", "micro_tool", "hook", "meta"])
 export type RsiAssetKind = z.infer<typeof RsiAssetKindSchema>
 
 export const RsiGenerationOriginSchema = z.enum([
@@ -30,15 +30,16 @@ export const RsiGenerationStatusSchema = z.enum([
 ])
 export type RsiGenerationStatus = z.infer<typeof RsiGenerationStatusSchema>
 
-export const RsiCriticVerdictSchema = z.enum(["approved", "rejected", "skipped"])
+export const RsiCriticVerdictSchema = z.enum(["approved", "rejected", "inconclusive", "skipped"])
 export type RsiCriticVerdict = z.infer<typeof RsiCriticVerdictSchema>
+
+export const RsiEvaluationStatusSchema = z.enum(["evaluated", "unevaluated"])
+export type RsiEvaluationStatus = z.infer<typeof RsiEvaluationStatusSchema>
 
 export const RsiFrictionKindSchema = z.enum([
   "tool_error_storm",
   "repeat_call_loop",
   "human_correction",
-  "post_session_git_edit",
-  "verifier_rejection",
   "cache_hit_drop",
 ])
 export type RsiFrictionKind = z.infer<typeof RsiFrictionKindSchema>
@@ -143,7 +144,7 @@ export interface ClassifiedGenomePath {
  */
 export function classifyGenomeAssetPath(
   relativePath: string,
-  options?: { microToolReadonly?: boolean; hookHasBlockingOrCommandWrite?: boolean },
+  options?: { microToolReadonly?: boolean; hookHasExecutableCommand?: boolean },
 ): ClassifiedGenomePath {
   const clean = relativePath.replaceAll("\\", "/").replace(/^\/+/, "")
   if (!clean || clean.includes("..") || clean.startsWith(".git/")) {
@@ -162,11 +163,9 @@ export function classifyGenomeAssetPath(
   if (clean === "prompts/modes/memory.txt") {
     return { kind: "prompt", tier: 1, key: clean }
   }
-  if (clean.startsWith("squads/")) {
-    return { kind: "squad", tier: 2, key: clean }
-  }
   if (clean === "hooks/hooks.json") {
-    const tier: RsiTier = options?.hookHasBlockingOrCommandWrite ? 4 : 2
+    // Any declarative hook that executes shell commands requires explicit Tier 4 L2 approval.
+    const tier: RsiTier = options?.hookHasExecutableCommand !== false ? 4 : 2
     return { kind: "hook", tier, key: clean }
   }
   if (clean.startsWith("prompts/") || clean.startsWith("overrides/models/")) {
@@ -176,6 +175,54 @@ export function classifyGenomeAssetPath(
     return { kind: "meta", tier: 4, key: clean }
   }
   throw new Error(`Unrecognized Genome asset path outside declared mutable surface: ${JSON.stringify(clean)}`)
+}
+
+export class GenomeConflictError extends Error {
+  readonly code = "genome_conflict" as const
+  readonly scopeKey: string
+  readonly expectedCommit: string
+  readonly actualCommit: string
+
+  constructor(input: { scopeKey: string; expectedCommit: string; actualCommit: string; message?: string }) {
+    super(
+      input.message ??
+        `Concurrent Genome write conflict on ${input.scopeKey}: expected active commit ${input.expectedCommit}, found ${input.actualCommit}`,
+    )
+    this.name = "GenomeConflictError"
+    this.scopeKey = input.scopeKey
+    this.expectedCommit = input.expectedCommit
+    this.actualCommit = input.actualCommit
+  }
+}
+
+export class GenomeRepositoryCorruptError extends Error {
+  readonly code = "genome_corrupt" as const
+  readonly scopeKey: string
+  readonly repoPath: string
+
+  constructor(input: { scopeKey: string; repoPath: string; message: string }) {
+    super(input.message)
+    this.name = "GenomeRepositoryCorruptError"
+    this.scopeKey = input.scopeKey
+    this.repoPath = input.repoPath
+  }
+}
+
+export class GenomeBudgetExhaustedError extends Error {
+  readonly code = "genome_budget_exhausted" as const
+  readonly scopeKey: string
+  readonly dailyBudgetUsd: number
+  readonly committedUsd: number
+
+  constructor(input: { scopeKey: string; dailyBudgetUsd: number; committedUsd: number }) {
+    super(
+      `Daily RSI budget exhausted on ${input.scopeKey}: $${input.committedUsd.toFixed(4)} / $${input.dailyBudgetUsd.toFixed(2)}`,
+    )
+    this.name = "GenomeBudgetExhaustedError"
+    this.scopeKey = input.scopeKey
+    this.dailyBudgetUsd = input.dailyBudgetUsd
+    this.committedUsd = input.committedUsd
+  }
 }
 
 // --- Public API & Overlay Transport Schemas ---
@@ -192,9 +239,11 @@ export const RsiPointerSummarySchema = z
     stagedCommit: z.string().nullable(),
     paretoCommits: z.array(z.string()),
     consecutiveBootFailures: z.number().int().nonnegative(),
+    activeCommitVerifiedRuns: z.number().int().nonnegative(),
     autoEvolveEnabled: z.boolean(),
     dailyBudgetUsd: z.number().nonnegative(),
     spentTodayUsd: z.number().nonnegative(),
+    reservedBudgetUsd: z.number().nonnegative(),
     cycleCounter: z.number().int().nonnegative(),
     timeUpdated: z.number().int(),
   })
@@ -207,7 +256,6 @@ export const RsiAssetInventoryCountsSchema = z
     skills: z.number().int().nonnegative(),
     microTools: z.number().int().nonnegative(),
     hooks: z.number().int().nonnegative(),
-    squads: z.number().int().nonnegative(),
     meta: z.number().int().nonnegative(),
     totalBytes: z.number().int().nonnegative(),
   })
@@ -251,7 +299,7 @@ export const RsiSkillItemSchema = z
     helpedCount: z.number().int().nonnegative(),
     failedCount: z.number().int().nonnegative(),
     revertedCount: z.number().int().nonnegative(),
-    winRate: z.number().nullable(),
+    winRate: z.number().min(0).max(1).nullable(),
     avgTokenOverhead: z.number().int().nonnegative(),
     lastUsedAt: z.number().int().nullable(),
     timeUpdated: z.number().int(),
@@ -273,6 +321,7 @@ export const RsiGenerationItemSchema = z
     hypothesis: z.string(),
     changedAssets: z.array(RsiChangedAssetSchema),
     status: RsiGenerationStatusSchema,
+    evaluationStatus: RsiEvaluationStatusSchema,
     passRate: z.number().nullable(),
     holdoutPassRate: z.number().nullable(),
     tokenDeltaPct: z.number().nullable(),
@@ -329,6 +378,9 @@ export type RsiGenerationDiffResponse = z.infer<typeof RsiGenerationDiffResponse
 
 export const RsiAssetContentResponseSchema = z
   .object({
+    scope: RsiScopeSchema,
+    projectID: z.string().nullable(),
+    baseCommit: z.string(),
     path: z.string(),
     kind: RsiAssetKindSchema,
     tier: RsiTierSchema,
@@ -338,6 +390,17 @@ export const RsiAssetContentResponseSchema = z
   })
   .strict()
 export type RsiAssetContentResponse = z.infer<typeof RsiAssetContentResponseSchema>
+
+export const RsiEvolveOutcomeSchema = z.enum([
+  "activated",
+  "staged_l2",
+  "rejected",
+  "unevaluated",
+  "skipped",
+  "budget_exhausted",
+  "noop",
+])
+export type RsiEvolveOutcome = z.infer<typeof RsiEvolveOutcomeSchema>
 
 export const RsiEvolveRequestSchema = z
   .object({
@@ -353,6 +416,7 @@ export type RsiEvolveRequest = z.infer<typeof RsiEvolveRequestSchema>
 export const RsiEvolveResponseSchema = z
   .object({
     ok: z.boolean(),
+    outcome: RsiEvolveOutcomeSchema,
     mode: z.enum(["crystallize", "evolve", "prune"]),
     scope: RsiScopeSchema,
     action: z.string(),
@@ -368,6 +432,7 @@ export const RsiRollbackRequestSchema = z
     scope: RsiScopeSchema,
     directory: z.string().optional(),
     target: z.string().min(1).describe('"last_known_good", "factory", or an exact 40-hex commit SHA'),
+    expectedActiveCommit: z.string().optional(),
   })
   .strict()
 export type RsiRollbackRequest = z.infer<typeof RsiRollbackRequestSchema>
@@ -377,6 +442,7 @@ export const RsiPromoteRequestSchema = z
     scope: RsiScopeSchema,
     directory: z.string().optional(),
     commitSha: z.string().regex(/^[a-f0-9]{40}$/),
+    expectedActiveCommit: z.string().optional(),
   })
   .strict()
 export type RsiPromoteRequest = z.infer<typeof RsiPromoteRequestSchema>
@@ -393,6 +459,7 @@ export const RsiPolicyUpdateRequestSchema = z
         content: z.string().nullable().describe("UTF-8 content to write, or null to delete override and restore lower layer"),
         title: z.string().min(1).max(200),
         hypothesis: z.string().min(1).max(2000).optional(),
+        baseCommit: z.string().optional().describe("Expected active commit SHA for optimistic compare-and-swap"),
       })
       .strict()
       .optional(),

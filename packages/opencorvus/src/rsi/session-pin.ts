@@ -1,10 +1,12 @@
 import z from "zod"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { SessionEventLog } from "@/session/event-log"
-import { Database } from "@/storage/db"
+import { SessionEventTable, SessionTable } from "@/session/session.sql"
+import { Database, and, desc, eq, sql } from "@/storage/db"
 import { GenomeRepository } from "./genome-repo"
+import { RsiGenomePointerTable } from "./rsi.sql"
 import { GenomeTreeCache, type SessionGenomePin } from "./tree-cache"
-import { normalizeModelFamily } from "./types"
+import { normalizeModelFamily, rsiScopeKey } from "./types"
 
 export const SESSION_GENOME_PIN_CONTROL_KIND = "genome_pin" as const
 
@@ -15,6 +17,7 @@ const SessionGenomePinPayloadSchema = z
     project_commit: z.string().min(1),
     project_id: z.string().nullable(),
     model_family: z.string().min(1),
+    factory_revision: z.string().min(1).optional(),
   })
   .passthrough()
 
@@ -26,6 +29,35 @@ function currentProjectID(): string | null {
   }
 }
 
+function parsePinPayload(payload: unknown): SessionGenomePin | undefined {
+  const parsed = SessionGenomePinPayloadSchema.safeParse(payload)
+  if (!parsed.success) return undefined
+  return {
+    globalCommit: parsed.data.global_commit,
+    projectCommit: parsed.data.project_commit,
+    projectID: parsed.data.project_id,
+    modelFamily: parsed.data.model_family,
+    factoryRevision: parsed.data.factory_revision ?? GenomeTreeCache.factoryRevision(),
+  }
+}
+
+function readPinInTransaction(db: Database.TxOrDb, sessionID: string): SessionGenomePin | undefined {
+  const row = db
+    .select({ payload: SessionEventTable.payload })
+    .from(SessionEventTable)
+    .where(
+      and(
+        eq(SessionEventTable.session_id, sessionID),
+        eq(SessionEventTable.kind, "session_control"),
+        sql`json_extract(${SessionEventTable.payload}, '$.control_kind') = ${SESSION_GENOME_PIN_CONTROL_KIND}`,
+      ),
+    )
+    .orderBy(desc(SessionEventTable.seq))
+    .limit(1)
+    .get()
+  return parsePinPayload(row?.payload)
+}
+
 export function readSessionGenomePin(sessionID?: string): SessionGenomePin | undefined {
   if (!sessionID) return undefined
   if (GenomeTreeCache.isFactoryMode()) {
@@ -34,6 +66,7 @@ export function readSessionGenomePin(sessionID?: string): SessionGenomePin | und
       projectCommit: "factory",
       projectID: currentProjectID(),
       modelFamily: "general",
+      factoryRevision: GenomeTreeCache.factoryRevision(),
     }
   }
   const payload = SessionEventLog.list(sessionID, {
@@ -42,14 +75,7 @@ export function readSessionGenomePin(sessionID?: string): SessionGenomePin | und
     newestFirst: true,
     limit: 1,
   })[0]?.payload
-  const parsed = SessionGenomePinPayloadSchema.safeParse(payload)
-  if (!parsed.success) return undefined
-  return {
-    globalCommit: parsed.data.global_commit,
-    projectCommit: parsed.data.project_commit,
-    projectID: parsed.data.project_id,
-    modelFamily: parsed.data.model_family,
-  }
+  return parsePinPayload(payload)
 }
 
 export function ensureSessionGenomePin(input: {
@@ -60,52 +86,90 @@ export function ensureSessionGenomePin(input: {
 }): SessionGenomePin {
   const projectID = input.projectID !== undefined ? input.projectID : currentProjectID()
   const modelFamily = normalizeModelFamily(input.modelID, input.providerID)
+  const factoryRevision = GenomeTreeCache.factoryRevision()
   if (GenomeTreeCache.isFactoryMode()) {
     return {
       globalCommit: "factory",
       projectCommit: "factory",
       projectID,
       modelFamily,
+      factoryRevision,
     }
   }
 
   const existing = readSessionGenomePin(input.sessionID)
   if (existing) return existing
 
-  const globalCommit = GenomeRepository.getPointerSync("global")?.activeCommit ?? "factory"
-  const projectCommit =
-    projectID ? (GenomeRepository.getPointerSync("project", projectID)?.activeCommit ?? "factory") : "factory"
-
-  if (input.sessionID) {
-    const sessionID = input.sessionID
-    try {
-      Database.immediateTransaction((db) => {
-        const raceExisting = readSessionGenomePin(sessionID)
-        if (raceExisting) return
-        SessionEventLog.appendInTransaction(db, {
-          sessionID,
-          kind: "session_control",
-          refID: `genome-pin:${globalCommit.slice(0, 10)}:${projectCommit.slice(0, 10)}`,
-          payload: {
-            control_kind: SESSION_GENOME_PIN_CONTROL_KIND,
-            global_commit: globalCommit,
-            project_commit: projectCommit,
-            project_id: projectID,
-            model_family: modelFamily,
-          },
-        })
-      })
-    } catch {
-      // Ephemeral or unpersisted session IDs fall back cleanly to the live resolved pin.
+  if (!input.sessionID) {
+    const globalCommit = GenomeRepository.getPointerSync("global")?.activeCommit ?? "factory"
+    const projectCommit = projectID
+      ? (GenomeRepository.getPointerSync("project", projectID)?.activeCommit ?? "factory")
+      : "factory"
+    return {
+      globalCommit,
+      projectCommit,
+      projectID,
+      modelFamily,
+      factoryRevision,
     }
   }
 
-  return {
-    globalCommit,
-    projectCommit,
-    projectID,
-    modelFamily,
-  }
+  const sessionID = input.sessionID
+  // Single atomic transaction: verify durable session existence, return any racing winner,
+  // or snapshot live pointers and persist `genome_pin` atomically (never swallowing durable DB faults).
+  return Database.immediateTransaction((db) => {
+    const raceWinner = readPinInTransaction(db, sessionID)
+    if (raceWinner) return raceWinner
+
+    const durableSession = db
+      .select({ id: SessionTable.id, projectID: SessionTable.project_id })
+      .from(SessionTable)
+      .where(eq(SessionTable.id, sessionID))
+      .get()
+
+    const resolvedProjectID = durableSession?.projectID ?? projectID
+    const globalRow = db
+      .select({ activeCommit: RsiGenomePointerTable.active_commit })
+      .from(RsiGenomePointerTable)
+      .where(eq(RsiGenomePointerTable.scope_key, "global"))
+      .get()
+    const projectRow = resolvedProjectID
+      ? db
+          .select({ activeCommit: RsiGenomePointerTable.active_commit })
+          .from(RsiGenomePointerTable)
+          .where(eq(RsiGenomePointerTable.scope_key, rsiScopeKey("project", resolvedProjectID)))
+          .get()
+      : undefined
+
+    const globalCommit = globalRow?.activeCommit ?? "factory"
+    const projectCommit = projectRow?.activeCommit ?? "factory"
+    const pin: SessionGenomePin = {
+      globalCommit,
+      projectCommit,
+      projectID: resolvedProjectID,
+      modelFamily,
+      factoryRevision,
+    }
+
+    if (!durableSession) {
+      return pin
+    }
+
+    SessionEventLog.appendInTransaction(db, {
+      sessionID,
+      kind: "session_control",
+      refID: `genome-pin:${globalCommit.slice(0, 10)}:${projectCommit.slice(0, 10)}`,
+      payload: {
+        control_kind: SESSION_GENOME_PIN_CONTROL_KIND,
+        global_commit: globalCommit,
+        project_commit: projectCommit,
+        project_id: resolvedProjectID,
+        model_family: modelFamily,
+        factory_revision: factoryRevision,
+      },
+    })
+    return pin
+  })
 }
 
 GenomeTreeCache.registerSessionPinProvider({

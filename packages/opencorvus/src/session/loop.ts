@@ -58,6 +58,10 @@ import type { Config } from "@/config/config"
 import { configureSessionShellResume } from "./shell-exec"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { GenomeRepository } from "@/rsi/genome-repo"
+import { ensureSessionGenomePin } from "@/rsi/session-pin"
+import { GenomeTreeCache } from "@/rsi/tree-cache"
+import { GenomeRepositoryCorruptError } from "@/rsi/types"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { bindMissionClosingAssistantTerminalizer } from "@/mission/execution-close-effects"
 import {
@@ -1926,25 +1930,60 @@ export namespace SessionLoop {
                   openAssistant,
                   currentConfig,
                 })
-                // Keep the contract claim through streaming and tool execution.
-                return await processTurn({
-                  step: stepInput.step,
-                  toolLoop,
+                // Pin and bind one immutable SessionGenomePin for the entire turn so
+                // SystemPrompt, AgentRegistries, ToolRegistry, Skills, Hooks, and MicroTools
+                // observe one identical generation without mid-session KV-cache drift.
+                const genomePin = ensureSessionGenomePin({
                   sessionID,
-                  // An idle loop can admit another input after its session permissions change.
-                  session: await Session.getInProject({ sessionID, projectID: session.projectID }),
-                  msgs: stepInput.msgs,
-                  lastUser: stepInput.lastUser,
-                  lastFinished: stepInput.lastFinished,
-                  lastFinishedRequestTokens: stepInput.lastFinishedRequestTokens,
-                  acceptedInputMessageIDs: stepInput.acceptedInputMessageIDs,
-                  model,
-                  config,
-                  taskRootAssistant,
-                  validatedRuntimeContract: activeValidatedRuntimeContract,
-                  hasValidatedRuntimeContract: true,
-                  surfaceCache,
-                  abort: stepInput.abort,
+                  projectID: session.projectID,
+                  providerID: model.providerID,
+                  modelID: model.id,
+                })
+                const turnOccurrenceID = `${sessionID}:${stepInput.step}:${stepInput.lastUser.id}`
+                // Keep the contract claim through streaming and tool execution.
+                return await GenomeTreeCache.providePin(genomePin, async () => {
+                  try {
+                    const outcome = await processTurn({
+                      step: stepInput.step,
+                      toolLoop,
+                      sessionID,
+                      // An idle loop can admit another input after its session permissions change.
+                      session: await Session.getInProject({ sessionID, projectID: session.projectID }),
+                      msgs: stepInput.msgs,
+                      lastUser: stepInput.lastUser,
+                      lastFinished: stepInput.lastFinished,
+                      lastFinishedRequestTokens: stepInput.lastFinishedRequestTokens,
+                      acceptedInputMessageIDs: stepInput.acceptedInputMessageIDs,
+                      model,
+                      config,
+                      taskRootAssistant,
+                      validatedRuntimeContract: activeValidatedRuntimeContract,
+                      hasValidatedRuntimeContract: true,
+                      surfaceCache,
+                      abort: stepInput.abort,
+                    })
+                    GenomeRepository.recordSessionTurnHealth({
+                      pin: genomePin,
+                      occurrenceID: turnOccurrenceID,
+                      healthy: true,
+                    })
+                    return outcome
+                  } catch (error) {
+                    if (
+                      !isExecutionCancellationError(error) &&
+                      (error instanceof GenomeRepositoryCorruptError ||
+                        (error instanceof Error &&
+                          /genome|skill|hook|micro-tool|prompt|tool-registry/i.test(error.name + " " + error.message)))
+                    ) {
+                      GenomeRepository.recordSessionTurnHealth({
+                        pin: genomePin,
+                        occurrenceID: turnOccurrenceID,
+                        healthy: false,
+                        reason: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+                      })
+                    }
+                    throw error
+                  }
                 })
               },
               async afterStep({ step: completedStep, turn, lastUser }) {

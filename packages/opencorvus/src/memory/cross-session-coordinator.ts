@@ -139,7 +139,9 @@ export namespace CrossSessionMemoryCoordinator {
           for (const candidateID of candidateSessionIDs) {
             if (input?.abort?.aborted) break
             if (!isEligibleRootSession(projectID, candidateID)) continue
-            if (SessionStatus.get(candidateID).type !== "idle") continue
+            const liveStatus = SessionStatus.get(candidateID).type
+            // Observe settled sessions in both idle and terminal states; skip only actively executing turns.
+            if (liveStatus === "busy" || liveStatus === "retry") continue
             const observed = FrictionCollector.observeSettledSession({
               projectID,
               sessionID: candidateID,

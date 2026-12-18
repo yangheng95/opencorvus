@@ -1075,6 +1075,12 @@ export namespace Server {
         const operation = (async () => {
           const failures: unknown[] = []
           try {
+            const { GatewayRsiDaemon } = await import("@/rsi/gateway-daemon")
+            GatewayRsiDaemon.stop()
+          } catch (error) {
+            failures.push(error)
+          }
+          try {
             await runtimeMemoryMetrics.stop()
           } catch (error) {
             failures.push(error)

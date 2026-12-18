@@ -45,6 +45,7 @@ import ORCHESTRATOR_CORE from "@/prompt/core/orchestrator-core.txt"
 import z from "zod"
 import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
 import { ensureSessionGenomePin } from "@/rsi/session-pin"
+import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { withObservableWorkNarrative } from "@/prompt/fragments/observable-work-narrative"
 import { withParticipantMessageLanguage } from "@/prompt/fragments/participant-message-language"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
@@ -513,12 +514,21 @@ export namespace Orchestrator {
       //    Message so the provider and transcript share the same current input.
       //    A wake can span multiple model turns while dispatch_agent waits for
       //    a child, so the contract resolves DB-backed task context per turn.
-      let systemContext = await buildSystemParts(
-        task,
-        event,
-        schedulerCapability,
-        schedulerDispatchAgents,
-        schedulerProjectDirectory,
+      const orchestratorGenomePin = ensureSessionGenomePin({
+        sessionID: task.session_id ?? agentSession.id,
+        projectID: task.project_id,
+        providerID: model.providerID,
+        modelID: model.id,
+      })
+      let systemContext = await GenomeTreeCache.providePin(orchestratorGenomePin, () =>
+        buildSystemParts(
+          task,
+          event,
+          schedulerCapability,
+          schedulerDispatchAgents,
+          schedulerProjectDirectory,
+          { providerID: model.providerID, modelID: model.id },
+        ),
       )
       const stableSystemPrefix = systemContext.parts.slice(0, 2)
       const wakeIngressDetails = systemContext.wakeIngressDetails
@@ -1514,10 +1524,23 @@ function requireCurrentAgentLifecycleFact(
 /** Static instructions that never change between invocations unless evolved via Harness Genome. */
 export const ORCHESTRATOR_INSTRUCTIONS = withParticipantMessageLanguage(withObservableWorkNarrative(ORCHESTRATOR_CORE))
 
-function resolveOrchestratorInstructions(sessionID?: string | null): string {
-  const pin = sessionID ? ensureSessionGenomePin({ sessionID }) : undefined
+function resolveOrchestratorInstructions(
+  sessionID?: string | null,
+  options?: { projectID?: string | null; providerID?: string | null; modelID?: string | null },
+): string {
+  const pin = sessionID
+    ? ensureSessionGenomePin({
+        sessionID,
+        projectID: options?.projectID,
+        providerID: options?.providerID,
+        modelID: options?.modelID,
+      })
+    : undefined
   const resolved = GenomeOverlayResolver.resolveText("prompts/core/orchestrator-core.txt", {
     sessionID: sessionID ?? undefined,
+    projectID: options?.projectID,
+    providerID: options?.providerID,
+    modelID: options?.modelID,
     pin,
     fallback: ORCHESTRATOR_CORE,
   })
@@ -1718,13 +1741,18 @@ async function buildSystemParts(
   schedulerCapability: PromptProfileResolver.ResolvedSchedulerCapability,
   projectedAgents: readonly PromptProfileResolver.ResolvedProjectedAgent[],
   projectDirectory: string,
+  model?: { providerID: string; modelID: string },
 ): Promise<{ parts: string[]; snapshot: TaskDesc; wakeIngressDetails: string }> {
   await assertTaskRootSessionLineage(task)
   const instructions = appendSchedulerProjectSourceBoundary(
     await PromptProfileResolver.composeResolvedAgentPrompt({
       taskID: task.id,
       projectDirectory,
-      base: resolveOrchestratorInstructions(task.session_id),
+      base: resolveOrchestratorInstructions(task.session_id, {
+        projectID: task.project_id,
+        providerID: model?.providerID,
+        modelID: model?.modelID,
+      }),
       capability: schedulerCapability,
     }),
   )

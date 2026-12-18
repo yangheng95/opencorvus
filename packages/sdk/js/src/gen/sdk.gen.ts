@@ -6354,12 +6354,13 @@ export class Control extends HeyApiClient {
 
 export class Rsi extends HeyApiClient {
   /**
-   * Read effective Genome asset content
+   * Read scope-bound Genome asset content
    *
-   * Resolves an evolvable prompt, skill, micro-tool, hook, or meta-policy asset through the 4-layer Genome overlay.
+   * Resolves an evolvable prompt, skill, micro-tool, hook, or meta-policy asset strictly for the requested scope and returns its baseCommit for optimistic compare-and-swap editing.
    */
   public asset<ThrowOnError extends boolean = false>(
     parameters: {
+      scope?: "global" | "project"
       directory?: string
       path: string
     },
@@ -6370,6 +6371,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "query", key: "scope" },
             { in: "query", key: "directory" },
             { in: "query", key: "path" },
           ],
@@ -6511,7 +6513,7 @@ export class Rsi extends HeyApiClient {
   /**
    * Get RSI Harness Genome overview
    *
-   * Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, living evaluation bank breakdown, crystallized skill telemetry, and recent generations.
+   * Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, scope-consistent living evaluation bank breakdown, crystallized skill telemetry, and recent generations.
    */
   public overview<ThrowOnError extends boolean = false>(
     parameters?: {
@@ -6547,6 +6549,10 @@ export class Rsi extends HeyApiClient {
     parameters: {
       query_directory?: string
       assetEdit?: {
+        /**
+         * Expected active commit SHA for optimistic compare-and-swap
+         */
+        baseCommit?: string
         /**
          * UTF-8 content to write, or null to delete override and restore lower layer
          */
@@ -6611,6 +6617,7 @@ export class Rsi extends HeyApiClient {
       query_directory?: string
       commitSha: string
       body_directory?: string
+      expectedActiveCommit?: string
       scope: "global" | "project"
     },
     options?: Options<never, ThrowOnError>,
@@ -6631,6 +6638,7 @@ export class Rsi extends HeyApiClient {
               key: "body_directory",
               map: "directory",
             },
+            { in: "body", key: "expectedActiveCommit" },
             { in: "body", key: "scope" },
           ],
         },
@@ -6657,6 +6665,7 @@ export class Rsi extends HeyApiClient {
     parameters: {
       query_directory?: string
       body_directory?: string
+      expectedActiveCommit?: string
       scope: "global" | "project"
       target: string
     },
@@ -6677,6 +6686,7 @@ export class Rsi extends HeyApiClient {
               key: "body_directory",
               map: "directory",
             },
+            { in: "body", key: "expectedActiveCommit" },
             { in: "body", key: "scope" },
             { in: "body", key: "target" },
           ],
@@ -7978,12 +7988,13 @@ export class Publication extends HeyApiClient {
 
 export class Rsi2 extends HeyApiClient {
   /**
-   * Read effective Genome asset content
+   * Read scope-bound Genome asset content
    *
-   * Resolves an evolvable prompt, skill, micro-tool, hook, or meta-policy asset through the 4-layer Genome overlay.
+   * Resolves an evolvable prompt, skill, micro-tool, hook, or meta-policy asset strictly for the requested scope and returns its baseCommit for optimistic compare-and-swap editing.
    */
   public asset<ThrowOnError extends boolean = false>(
     parameters: {
+      scope?: "global" | "project"
       directory?: string
       path: string
     },
@@ -7994,6 +8005,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "query", key: "scope" },
             { in: "query", key: "directory" },
             { in: "query", key: "path" },
           ],
@@ -8125,7 +8137,7 @@ export class Rsi2 extends HeyApiClient {
   /**
    * Get RSI Harness Genome overview
    *
-   * Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, living evaluation bank breakdown, crystallized skill telemetry, and recent generations.
+   * Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, scope-consistent living evaluation bank breakdown, crystallized skill telemetry, and recent generations.
    */
   public overview<ThrowOnError extends boolean = false>(
     parameters?: {
@@ -8160,6 +8172,10 @@ export class Rsi2 extends HeyApiClient {
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
       assetEdit?: {
+        /**
+         * Expected active commit SHA for optimistic compare-and-swap
+         */
+        baseCommit?: string
         /**
          * UTF-8 content to write, or null to delete override and restore lower layer
          */
@@ -8214,6 +8230,7 @@ export class Rsi2 extends HeyApiClient {
     parameters: {
       commitSha: string
       directory?: string
+      expectedActiveCommit?: string
       scope: "global" | "project"
     },
     options?: Options<never, ThrowOnError>,
@@ -8225,6 +8242,7 @@ export class Rsi2 extends HeyApiClient {
           args: [
             { in: "body", key: "commitSha" },
             { in: "body", key: "directory" },
+            { in: "body", key: "expectedActiveCommit" },
             { in: "body", key: "scope" },
           ],
         },
@@ -8250,6 +8268,7 @@ export class Rsi2 extends HeyApiClient {
   public rollback<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
+      expectedActiveCommit?: string
       scope: "global" | "project"
       target: string
     },
@@ -8261,6 +8280,7 @@ export class Rsi2 extends HeyApiClient {
         {
           args: [
             { in: "body", key: "directory" },
+            { in: "body", key: "expectedActiveCommit" },
             { in: "body", key: "scope" },
             { in: "body", key: "target" },
           ],

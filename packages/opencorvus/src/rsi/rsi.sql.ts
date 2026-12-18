@@ -19,13 +19,12 @@ export type RsiGenerationStatus =
   | "rejected"
   | "rolled_back"
   | "pruned"
-export type RsiCriticVerdict = "approved" | "rejected" | "skipped"
+export type RsiCriticVerdict = "approved" | "rejected" | "inconclusive" | "skipped"
+export type RsiEvaluationStatus = "evaluated" | "unevaluated"
 export type RsiFrictionKind =
   | "tool_error_storm"
   | "repeat_call_loop"
   | "human_correction"
-  | "post_session_git_edit"
-  | "verifier_rejection"
   | "cache_hit_drop"
 export type RsiFrictionSeverity = "low" | "medium" | "high"
 export type RsiEvalBucket = "hot" | "anchor_holdout" | "ood_holdout"
@@ -38,15 +37,17 @@ export type RsiSkillLifecycle =
   | "archived"
 
 export interface RsiChangedAssetRecord {
-  kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+  kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
   key: string
   action: "added" | "modified" | "deleted"
   bytesDelta: number
 }
 
 export interface RsiEvalOracleRecord {
-  kind: "command" | "assertion" | "rubric"
+  kind: "command" | "micro_tool_check" | "rubric"
   command?: string
+  tool_id?: string
+  tool_args?: Record<string, unknown>
   expected_substrings?: string[]
   forbidden_substrings?: string[]
   rubric?: string
@@ -64,9 +65,11 @@ export const RsiGenomePointerTable = sqliteTable(
     staged_commit: text(),
     pareto_commits: text({ mode: "json" }).notNull().$type<string[]>(),
     consecutive_boot_failures: integer().notNull().default(0),
+    active_commit_verified_runs: integer().notNull().default(0),
     auto_evolve_enabled: integer().notNull().default(1),
     daily_budget_usd: real().notNull().default(2.0),
     spent_today_usd: real().notNull().default(0),
+    reserved_budget_usd: real().notNull().default(0),
     spent_day_utc: text().notNull().default(""),
     cycle_counter: integer().notNull().default(0),
     ...Timestamps,
@@ -88,6 +91,7 @@ export const RsiGenomeGenerationTable = sqliteTable(
     hypothesis: text().notNull(),
     changed_assets: text({ mode: "json" }).notNull().$type<RsiChangedAssetRecord[]>(),
     status: text().notNull().$type<RsiGenerationStatus>(),
+    evaluation_status: text().notNull().$type<RsiEvaluationStatus>().default("unevaluated"),
     pass_rate: real(),
     holdout_pass_rate: real(),
     token_delta_pct: real(),

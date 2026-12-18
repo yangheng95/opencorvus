@@ -6,33 +6,40 @@ import { RuntimeTemplateRegistry } from "../../src/agent/runtime-template-regist
 import { CapabilityRules } from "../../src/capability/rules"
 import { resolveSessionExecutionAuthority } from "../../src/engine/task-session-lineage"
 import { DeclarativeHooks } from "../../src/hooks"
+import { Identifier } from "../../src/id/id"
 import { Plugin } from "../../src/plugin"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
 import {
   FrictionCollector,
   GatewayRsiDaemon,
+  GenomeBudgetExhaustedError,
+  GenomeConflictError,
   GenomeOverlayResolver,
   GenomeRepository,
+  GenomeSmokeBootError,
+  GenomeTreeCache,
+  RsiEvaluator,
   RsiEvolutionEngine,
   SkillCrystallizer,
   TraceFilesystem,
+  ensureSessionGenomePin,
+  readSessionGenomePin,
 } from "../../src/rsi"
 import { RsiEvalCapsuleTable, RsiSkillTelemetryTable } from "../../src/rsi/rsi.sql"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
 import { LLM } from "../../src/session/llm"
 import { Message } from "../../src/session/message"
-import { toolFailureCauseFromUnknown } from "../../src/session/tool-failure-cause"
 import { SystemPrompt } from "../../src/session/system"
-import { Skill } from "../../src/skill/skill"
+import { toolFailureCauseFromUnknown } from "../../src/session/tool-failure-cause"
 import { SkillManager } from "../../src/skill/manager"
+import { Skill } from "../../src/skill/skill"
 import { Database, and, eq } from "../../src/storage/db"
 import { ToolCapabilityInventory } from "../../src/tool/capability-inventory"
 import { ReadTool } from "../../src/tool/read"
-import { Tool } from "../../src/tool/tool"
 import { ToolRegistry } from "../../src/tool/registry"
-import { Identifier } from "../../src/id/id"
+import { Tool } from "../../src/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterAll(async () => {
@@ -83,19 +90,25 @@ function fakeProviderModel(providerID: string, modelID: string): Provider.Model 
   } as Provider.Model
 }
 
-function createStreamingJsonReply(payload: unknown): LLM.StreamOutput {
+function createStreamingJsonReply(payload: unknown): LLM.StreamResult {
   const serialized = JSON.stringify(payload)
   const midpoint = Math.max(1, Math.floor(serialized.length / 2))
   const firstHalf = serialized.slice(0, midpoint)
   const secondHalf = serialized.slice(midpoint)
   return {
+    fullStream: (async function* () {
+      yield { type: "start-step" }
+      yield { type: "text-delta", text: firstHalf }
+      yield { type: "text-delta", text: secondHalf }
+      yield { type: "finish-step", finishReason: "stop" }
+    })(),
     stream: (async function* () {
       yield { type: "start-step" }
       yield { type: "text-delta", text: firstHalf }
       yield { type: "text-delta", text: secondHalf }
       yield { type: "finish-step", finishReason: "stop" }
     })(),
-  } as unknown as LLM.StreamOutput
+  } as unknown as LLM.StreamResult
 }
 
 async function seedSettledTroubleshootingSession(input: {
@@ -141,6 +154,7 @@ async function seedSettledTroubleshootingSession(input: {
   await Session.updateMessage(assistant1Base)
 
   if (input.loadedSkillName) {
+    // Primary skill load (counted)
     await Session.updatePart({
       id: Identifier.ascending("part"),
       messageID: assistant1ID,
@@ -155,6 +169,23 @@ async function seedSettledTroubleshootingSession(input: {
         title: `Loaded Skill: ${input.loadedSkillName}`,
         metadata: { name: input.loadedSkillName },
         time: { start: now - 6_950, end: now - 6_900 },
+      },
+    } as Message.Part)
+    // Supporting file load (must NOT double-count as a primary skill invocation)
+    await Session.updatePart({
+      id: Identifier.ascending("part"),
+      messageID: assistant1ID,
+      sessionID: session.id,
+      type: "tool",
+      callID: "call_skill_file_1",
+      tool: "skill",
+      state: {
+        status: "completed",
+        input: { name: input.loadedSkillName, file: "reference.md" },
+        output: "reference content",
+        title: `Loaded Skill File: ${input.loadedSkillName}/reference.md`,
+        metadata: { name: input.loadedSkillName, file: "reference.md" },
+        time: { start: now - 6_890, end: now - 6_870 },
       },
     } as Message.Part)
   }
@@ -229,7 +260,7 @@ async function seedSettledTroubleshootingSession(input: {
     state: {
       status: "completed",
       input: { command: "bun run check:database-migrations" },
-      output: "Database migration check passed: OCV2 target version 14",
+      output: "Database migration check passed: OCV2 target version 15",
       title: "Check database migrations",
       metadata: {},
       time: { start: now - 3_800, end: now - 3_500 },
@@ -250,8 +281,58 @@ async function seedSettledTroubleshootingSession(input: {
   return session
 }
 
+async function appendFollowupCorrectionTurn(sessionID: string) {
+  const now = Date.now()
+  const userID = Identifier.ascending("message")
+  await Session.updateMessage({
+    id: userID,
+    sessionID,
+    role: "user",
+    author: "user",
+    time: { created: now - 1_500 },
+    agent: "coding",
+    model: { providerID: "openai", modelID: "gpt-5" },
+  })
+  await Session.updatePart({
+    id: Identifier.ascending("part"),
+    messageID: userID,
+    sessionID,
+    type: "text",
+    text: "Actually no, please also run api:routes-check before finalizing.",
+  } as Message.Part)
+
+  const assistantID = Identifier.ascending("message")
+  const base = {
+    id: assistantID,
+    sessionID,
+    role: "assistant" as const,
+    author: "agent" as const,
+    parentID: userID,
+    agent: "coding",
+    modelID: "gpt-5",
+    providerID: "openai",
+    path: { cwd: Instance.directory, root: Instance.worktree },
+    cost: 0.005,
+    tokens: { total: 400, input: 320, output: 80, reasoning: 0, cache: { read: 200, write: 0 } },
+    finish: "stop",
+    time: { created: now - 1_000 },
+  }
+  await Session.updateMessage(base)
+  await Session.updatePart({
+    id: Identifier.ascending("part"),
+    messageID: assistantID,
+    sessionID,
+    type: "text",
+    text: "Verified api:routes-check passes cleanly.",
+  } as Message.Part)
+  await Session.updateMessage({
+    ...base,
+    time: { created: now - 1_000, completed: now - 500 },
+  })
+}
+
 describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", () => {
-  test("initializes Git Genome repositories, resolves 4-layer overlays, and pins active sessions for KV-cache prefix stability", async () => {
+  test("resolves 4-layer Git Genome overlays, enforces full-surface session pin isolation, and inherits pins on Session.fork", async () => {
     await using project = await memoryProject("rsi-overlay-pinning")
     await Instance.provide({
       directory: project.path,
@@ -261,6 +342,11 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         const projectPtr = await GenomeRepository.ensureInitialized({ scope: "project", projectID })
         expect(globalPtr.activeCommit).toMatch(/^[a-f0-9]{40}$/)
         expect(projectPtr.activeCommit).toMatch(/^[a-f0-9]{40}$/)
+
+        // Seed generation starts honestly unevaluated with null passRate
+        const seedGens = await GenomeRepository.listGenerations({ scope: "global", limit: 5 })
+        expect(seedGens[0]?.evaluationStatus).toBe("unevaluated")
+        expect(seedGens[0]?.passRate).toBeNull()
 
         await GenomeRepository.commitCandidate({
           scope: "global",
@@ -279,10 +365,10 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         await GenomeRepository.commitCandidate({
           scope: "project",
           projectID,
-          tier: 3,
+          tier: 4,
           origin: "manual",
-          title: "Project coding mode & read tool guidance",
-          hypothesis: "Specialize project coding prompt and read tool description without altering schema",
+          title: "Project coding mode, read tool guidance, and async hook",
+          hypothesis: "Specialize project coding prompt, build core, read tool description, and async hook",
           allowManualBudgetBypass: true,
           autoActivate: true,
           mutate(draft) {
@@ -294,7 +380,7 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
               JSON.stringify(
                 {
                   hooks: {
-                    SessionStart: [{ name: "genome-start-hook", command: "echo ok", async: true }],
+                    SessionStart: [{ name: "genome-start-hook-v1", command: "echo ok", async: true }],
                   },
                 },
                 null,
@@ -304,29 +390,41 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
           },
         })
 
-        PrimaryAssistantRegistry.resetAll()
         const sessionGpt = await Session.create({ kind: "assistant", title: "Pinned GPT Session" })
         const sessionClaude = await Session.create({ kind: "assistant", title: "Pinned Claude Session" })
-
         const gptModel = fakeProviderModel("openai", "gpt-5.4")
         const claudeModel = fakeProviderModel("anthropic", "claude-sonnet-4-5")
 
-        const [gptSys1] = await SystemPrompt.provider(gptModel, { sessionID: sessionGpt.id })
-        const [claudeSys1] = await SystemPrompt.provider(claudeModel, { sessionID: sessionClaude.id })
-        expect(gptSys1).toBe("GLOBAL-GENOME-SYSTEM-V1")
-        expect(claudeSys1).toBe("CLAUDE-SLICE-SYSTEM-V1")
+        const gptPin = await ensureSessionGenomePin({
+          sessionID: sessionGpt.id,
+          projectID,
+          providerID: gptModel.providerID,
+          modelID: gptModel.id,
+        })
+        const claudePin = await ensureSessionGenomePin({
+          sessionID: sessionClaude.id,
+          projectID,
+          providerID: claudeModel.providerID,
+          modelID: claudeModel.id,
+        })
+        expect(gptPin.factoryRevision).toMatch(/^[a-f0-9]{64}$/)
 
-        const codingAgent = await PrimaryAssistantRegistry.get("coding")
-        expect(codingAgent.prompt).toContain("PROJECT-CODING-PROMPT-V1")
-        expect(RuntimeTemplateRegistry.get("build").corePromptSeed).toContain("PROJECT-BUILD-CORE-V1")
+        await GenomeTreeCache.providePin(gptPin, async () => {
+          const [gptSys1] = await SystemPrompt.provider(gptModel, { sessionID: sessionGpt.id })
+          expect(gptSys1).toBe("GLOBAL-GENOME-SYSTEM-V1")
+          expect((await PrimaryAssistantRegistry.get("coding")).prompt).toContain("PROJECT-CODING-PROMPT-V1")
+          expect(RuntimeTemplateRegistry.get("build").corePromptSeed).toContain("PROJECT-BUILD-CORE-V1")
+          expect((await ToolRegistry.initialize(ReadTool, {})).description).toBe("PROJECT-READ-TOOL-GUIDANCE-V1")
+          const loadedHooks = await DeclarativeHooks.loadHooksForDirectory(project.path, "SessionStart")
+          expect(loadedHooks.entries.some((e) => e.entry.name === "genome-start-hook-v1")).toBe(true)
+        })
 
-        const initializedRead = await ToolRegistry.initialize(ReadTool, {})
-        expect(initializedRead.description).toBe("PROJECT-READ-TOOL-GUIDANCE-V1")
+        await GenomeTreeCache.providePin(claudePin, async () => {
+          const [claudeSys1] = await SystemPrompt.provider(claudeModel, { sessionID: sessionClaude.id })
+          expect(claudeSys1).toBe("CLAUDE-SLICE-SYSTEM-V1")
+        })
 
-        const loadedHooks = await DeclarativeHooks.loadHooksForDirectory(project.path, "SessionStart")
-        expect(loadedHooks.entries.some((e) => e.entry.name === "genome-start-hook")).toBe(true)
-
-        // Advance Global Genome to V2; existing pinned sessionGpt must retain V1 prefix while new session sees V2!
+        // Advance BOTH Global and Project Genomes to V2
         await GenomeRepository.commitCandidate({
           scope: "global",
           tier: 3,
@@ -339,29 +437,166 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
             draft.set("prompts/system.txt", "GLOBAL-GENOME-SYSTEM-V2")
           },
         })
+        await GenomeRepository.commitCandidate({
+          scope: "project",
+          projectID,
+          tier: 4,
+          origin: "manual",
+          title: "Project prompt, tool, and hook V2",
+          hypothesis: "Advance project assets while pinned session stays immutable on V1",
+          allowManualBudgetBypass: true,
+          autoActivate: true,
+          mutate(draft) {
+            draft.set("prompts/modes/coding.txt", "PROJECT-CODING-PROMPT-V2")
+            draft.set("prompts/tools/read.txt", "PROJECT-READ-TOOL-GUIDANCE-V2")
+            draft.set("prompts/core/build-core.txt", "PROJECT-BUILD-CORE-V2")
+            draft.set(
+              "hooks/hooks.json",
+              JSON.stringify(
+                {
+                  hooks: {
+                    SessionStart: [{ name: "genome-start-hook-v2", command: "echo v2", async: true }],
+                  },
+                },
+                null,
+                2,
+              ),
+            )
+          },
+        })
 
-        const [gptSysPinnedAfterCommit] = await SystemPrompt.provider(gptModel, { sessionID: sessionGpt.id })
-        expect(gptSysPinnedAfterCommit).toBe("GLOBAL-GENOME-SYSTEM-V1")
+        // Pinned GPT session MUST still see V1 across EVERY overlay consumer
+        await GenomeTreeCache.providePin(gptPin, async () => {
+          const [gptSysPinned] = await SystemPrompt.provider(gptModel, { sessionID: sessionGpt.id })
+          expect(gptSysPinned).toBe("GLOBAL-GENOME-SYSTEM-V1")
+          expect((await PrimaryAssistantRegistry.get("coding")).prompt).toContain("PROJECT-CODING-PROMPT-V1")
+          expect(RuntimeTemplateRegistry.get("build").corePromptSeed).toContain("PROJECT-BUILD-CORE-V1")
+          expect((await ToolRegistry.initialize(ReadTool, {})).description).toBe("PROJECT-READ-TOOL-GUIDANCE-V1")
+          const pinnedHooks = await DeclarativeHooks.loadHooksForDirectory(project.path, "SessionStart")
+          expect(pinnedHooks.entries.some((e) => e.entry.name === "genome-start-hook-v1")).toBe(true)
+        })
 
+        // Fresh session sees V2 across every consumer
         const sessionNew = await Session.create({ kind: "assistant", title: "Fresh Session After Evolution" })
-        const [gptSysFresh] = await SystemPrompt.provider(gptModel, { sessionID: sessionNew.id })
-        expect(gptSysFresh).toBe("GLOBAL-GENOME-SYSTEM-V2")
+        const freshPin = await ensureSessionGenomePin({
+          sessionID: sessionNew.id,
+          projectID,
+          providerID: gptModel.providerID,
+          modelID: gptModel.id,
+        })
+        await GenomeTreeCache.providePin(freshPin, async () => {
+          const [gptSysFresh] = await SystemPrompt.provider(gptModel, { sessionID: sessionNew.id })
+          expect(gptSysFresh).toBe("GLOBAL-GENOME-SYSTEM-V2")
+          expect((await PrimaryAssistantRegistry.get("coding")).prompt).toContain("PROJECT-CODING-PROMPT-V2")
+          expect((await ToolRegistry.initialize(ReadTool, {})).description).toBe("PROJECT-READ-TOOL-GUIDANCE-V2")
+        })
+
+        // Session.fork inherits exact genome_pin from parent session
+        const forked = await Session.fork({ sessionID: sessionGpt.id })
+        const forkedPin = readSessionGenomePin(forked.id)
+        expect(forkedPin).toEqual(gptPin)
       },
     })
   })
 
-  test("enforces Smoke Boot validation, Global path sanitization, and circuit-breaker auto-rollback", async () => {
+  test("isolates NativeAgentRegistryCache and Skill catalog across projects sharing identical config files", async () => {
+    await using projectA = await memoryProject("rsi-iso-project-a")
+    await using projectB = await memoryProject("rsi-iso-project-b")
+    const sharedConfig = JSON.stringify({ model: "openai/gpt-5.4" })
+    for (const dir of [projectA.path, projectB.path]) {
+      await fs.mkdir(path.join(dir, ".opencorvus"), { recursive: true })
+      await fs.writeFile(path.join(dir, ".opencorvus", "opencorvus.jsonc"), sharedConfig)
+    }
+
+    await Instance.provide({
+      directory: projectA.path,
+      fn: async () => {
+        await GenomeRepository.ensureInitialized({ scope: "project", projectID: Instance.project.id })
+        await GenomeRepository.commitCandidate({
+          scope: "project",
+          projectID: Instance.project.id,
+          tier: 3,
+          origin: "manual",
+          title: "Project A coding prompt & skill",
+          hypothesis: "Isolate Project A agent registry cache from Project B",
+          allowManualBudgetBypass: true,
+          autoActivate: true,
+          mutate(draft) {
+            draft.set("prompts/modes/coding.txt", "PROJECT-A-ISOLATED-CODING-PROMPT")
+            draft.set(
+              "skills/project-a-only/SKILL.md",
+              "---\nname: project-a-only\ndescription: Skill belonging strictly to project A\n---\nProject A steps.",
+            )
+          },
+        })
+      },
+    })
+
+    await Instance.provide({
+      directory: projectB.path,
+      fn: async () => {
+        await GenomeRepository.ensureInitialized({ scope: "project", projectID: Instance.project.id })
+        await GenomeRepository.commitCandidate({
+          scope: "project",
+          projectID: Instance.project.id,
+          tier: 3,
+          origin: "manual",
+          title: "Project B coding prompt & skill",
+          hypothesis: "Isolate Project B agent registry cache from Project A",
+          allowManualBudgetBypass: true,
+          autoActivate: true,
+          mutate(draft) {
+            draft.set("prompts/modes/coding.txt", "PROJECT-B-ISOLATED-CODING-PROMPT")
+            draft.set(
+              "skills/project-b-only/SKILL.md",
+              "---\nname: project-b-only\ndescription: Skill belonging strictly to project B\n---\nProject B steps.",
+            )
+          },
+        })
+      },
+    })
+
+    // Query A, then B, then A again without resetting registries: each project resolves its exact isolated Genome
+    const codingA1 = await Instance.provide({
+      directory: projectA.path,
+      fn: async () => ({
+        prompt: (await PrimaryAssistantRegistry.get("coding")).prompt,
+        skillA: await Skill.get("project-a-only"),
+      }),
+    })
+    const codingB = await Instance.provide({
+      directory: projectB.path,
+      fn: async () => ({
+        prompt: (await PrimaryAssistantRegistry.get("coding")).prompt,
+        skillB: await Skill.get("project-b-only"),
+      }),
+    })
+    const codingA2 = await Instance.provide({
+      directory: projectA.path,
+      fn: async () => (await PrimaryAssistantRegistry.get("coding")).prompt,
+    })
+
+    expect(codingA1.prompt).toContain("PROJECT-A-ISOLATED-CODING-PROMPT")
+    expect(codingA1.skillA?.name).toBe("project-a-only")
+    expect(codingB.prompt).toContain("PROJECT-B-ISOLATED-CODING-PROMPT")
+    expect(codingB.skillB?.name).toBe("project-b-only")
+    expect(codingA2).toContain("PROJECT-A-ISOLATED-CODING-PROMPT")
+  })
+
+  test("enforces canonical Smoke Boot, Tier-4 escalation, CAS conflict, persistent factory rollback, and commit-bound circuit breaker", async () => {
     await using project = await memoryProject("rsi-smoke-boot-and-circuit-breaker")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         const baseline = await GenomeRepository.ensureInitialized({ scope: "global" })
+        const projectID = Instance.project.id
+        await GenomeRepository.ensureInitialized({ scope: "project", projectID })
 
         // 1. Invalid QuickJS TypeScript syntax is rejected by Smoke Boot
         await expect(
           GenomeRepository.commitCandidate({
             scope: "project",
-            projectID: Instance.project.id,
+            projectID,
             tier: 1,
             origin: "manual",
             title: "Broken micro-tool syntax",
@@ -382,9 +617,33 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
               draft.set("micro-tools/bad_syntax.ts", "const x = {{{ invalid syntax ;;;")
             },
           }),
-        ).rejects.toMatchObject({ name: "GenomeSmokeBootError" })
+        ).rejects.toBeInstanceOf(GenomeSmokeBootError)
 
-        // 2. Leaking project-local absolute path into Global Genome is rejected by Global sanitization gate
+        // 2. Executable hooks/hooks.json requires Tier 4 (declaring tier 2 is rejected)
+        await expect(
+          GenomeRepository.commitCandidate({
+            scope: "project",
+            projectID,
+            tier: 2,
+            origin: "manual",
+            title: "Under-tiered executable hook",
+            hypothesis: "Executable hooks must require Tier 4",
+            allowManualBudgetBypass: true,
+            autoActivate: true,
+            mutate(draft) {
+              draft.set(
+                "hooks/hooks.json",
+                JSON.stringify({
+                  hooks: {
+                    PreToolUse: [{ name: "blocking-guard", command: "echo guard" }],
+                  },
+                }),
+              )
+            },
+          }),
+        ).rejects.toBeInstanceOf(GenomeSmokeBootError)
+
+        // 3. Leaking project-local absolute path into Global Genome is rejected by Global sanitization gate
         await expect(
           GenomeRepository.commitCandidate({
             scope: "global",
@@ -407,15 +666,15 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
               )
             },
           }),
-        ).rejects.toMatchObject({ name: "GenomeSmokeBootError" })
+        ).rejects.toBeInstanceOf(GenomeSmokeBootError)
 
-        // 3. Commit a valid new Global generation, then simulate 2 consecutive runtime boot failures -> auto-rollback!
+        // 4. Commit a valid new Global skill, verify optimistic CAS conflict on stale expectedActiveCommit
         const evolved = await GenomeRepository.commitCandidate({
           scope: "global",
           tier: 1,
           origin: "fast_compile",
           title: "Experimental global skill before boot fault",
-          hypothesis: "Test circuit-breaker rollback to lastKnownGoodCommit",
+          hypothesis: "Test CAS conflict and commit-bound circuit-breaker rollback",
           autoActivate: true,
           mutate(draft) {
             draft.set(
@@ -433,20 +692,101 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         expect(evolved.pointer.activeCommit).toBe(evolved.generation.commitSha)
         expect(evolved.pointer.lastKnownGoodCommit).toBe(baseline.activeCommit)
 
-        const firstFail = GenomeRepository.recordRuntimeHealthOutcome({ scope: "global", healthy: false })
+        // Seed telemetry row for circuit-test so we can verify reverted_count increments on circuit-breaker rollback
+        const now = Date.now()
+        Database.use((db) => {
+          db.insert(RsiSkillTelemetryTable)
+            .values({
+              scope_key: "global",
+              skill_name: "circuit-test",
+              scope: "global",
+              project_id: null,
+              origin: "crystallized",
+              lifecycle: "experimental",
+              trigger_signature: "Circuit check",
+              verification_check: null,
+              source_session_ids: [],
+              invocations: 1,
+              helped_count: 0,
+              failed_count: 0,
+              reverted_count: 0,
+              avg_token_overhead: 40,
+              last_used_at: now,
+              time_created: now,
+              time_updated: now,
+            })
+            .run()
+        })
+
+        await expect(
+          GenomeRepository.commitCandidate({
+            scope: "global",
+            tier: 1,
+            origin: "manual",
+            title: "Stale writer mutation",
+            hypothesis: "Must reject stale expectedActiveCommit with GenomeConflictError",
+            expectedActiveCommit: baseline.activeCommit,
+            allowManualBudgetBypass: true,
+            autoActivate: true,
+            mutate(draft) {
+              draft.set("prompts/tools/read.txt", "STALE-WRITE")
+            },
+          }),
+        ).rejects.toBeInstanceOf(GenomeConflictError)
+
+        // 5. Stale pinned-session failure report is ignored without incrementing active commit failures
+        const staleReport = GenomeRepository.recordRuntimeHealthOutcome({
+          scope: "global",
+          commitSha: baseline.activeCommit,
+          healthy: false,
+          reason: "Old pinned session error",
+        })
+        expect(staleReport).toEqual({
+          rolledBack: false,
+          ignoredStaleCommit: true,
+          activeCommit: evolved.generation.commitSha,
+        })
+
+        // 6. 3 consecutive failures on the ACTIVE commit trigger atomic rollback & increment reverted_count
+        const firstFail = GenomeRepository.recordRuntimeHealthOutcome({
+          scope: "global",
+          commitSha: evolved.generation.commitSha,
+          healthy: false,
+        })
         expect(firstFail.rolledBack).toBe(false)
-
-        const secondFail = GenomeRepository.recordRuntimeHealthOutcome({ scope: "global", healthy: false })
+        const secondFail = GenomeRepository.recordRuntimeHealthOutcome({
+          scope: "global",
+          commitSha: evolved.generation.commitSha,
+          healthy: false,
+        })
         expect(secondFail.rolledBack).toBe(false)
-
-        const thirdFail = GenomeRepository.recordRuntimeHealthOutcome({ scope: "global", healthy: false })
+        const thirdFail = GenomeRepository.recordRuntimeHealthOutcome({
+          scope: "global",
+          commitSha: evolved.generation.commitSha,
+          healthy: false,
+        })
         expect(thirdFail.rolledBack).toBe(true)
         expect(thirdFail.activeCommit).toBe(baseline.activeCommit)
+
+        const telemetryAfterRollback = Database.use((db) =>
+          db
+            .select()
+            .from(RsiSkillTelemetryTable)
+            .where(and(eq(RsiSkillTelemetryTable.scope_key, "global"), eq(RsiSkillTelemetryTable.skill_name, "circuit-test")))
+            .get(),
+        )
+        expect(telemetryAfterRollback?.reverted_count).toBe(1)
+
+        // 7. Explicit rollback to "factory" persists across ensureInitialized()
+        const factoryPtr = await GenomeRepository.rollback({ scope: "global", target: "factory" })
+        expect(factoryPtr.activeCommit).toBe("factory")
+        const reloadedPtr = await GenomeRepository.ensureInitialized({ scope: "global" })
+        expect(reloadedPtr.activeCommit).toBe("factory")
       },
     })
   })
 
-  test("mounts and executes Genome QuickJS WASM micro-tools through ExtensionHost and ToolRegistry", async () => {
+  test("mounts QuickJS WASM micro-tools, enforces Ajv schema validation, and advances ToolCapabilityInventory revision on updates", async () => {
     await using project = await memoryProject("rsi-quickjs-micro-tool")
     await fs.writeFile(path.join(project.path, "alpha.txt"), "hello-alpha\n")
     await Instance.provide({
@@ -476,9 +816,10 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
                   parameters: {
                     type: "object",
                     properties: {
-                      pattern: { type: "string", description: "Glob pattern to count" },
+                      pattern: { type: "string", minLength: 1, description: "Glob pattern to count" },
                     },
                     required: ["pattern"],
+                    additionalProperties: false,
                   },
                 },
                 null,
@@ -495,14 +836,18 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
           },
         })
 
-        const inventory = ToolCapabilityInventory.snapshot()
-        expect(inventory.toolIDs).toContain("count_project_txt")
+        const inventoryV1 = ToolCapabilityInventory.snapshot()
+        expect(inventoryV1.toolIDs).toContain("count_project_txt")
 
         const allTools = await ToolRegistry.all()
         const microToolInfo = allTools.find((t) => t.id === "count_project_txt")
         expect(microToolInfo).toBeDefined()
 
         const initialized = await ToolRegistry.initialize(microToolInfo!, { agentID: "coding" })
+        // Authoritative Ajv validation rejects missing required property
+        expect(initialized.parameters.safeParse({}).success).toBe(false)
+        expect(initialized.parameters.safeParse({ pattern: "*.txt" }).success).toBe(true)
+
         const session = await Session.create({ kind: "assistant", title: "Micro-tool execution session" })
         const execResult = await initialized.execute(
           { pattern: "*.txt" },
@@ -523,7 +868,6 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
               CapabilityRules.fromConfig({ glob: "allow", read: "allow" }),
             ),
             metadata: () => {},
-            ask: async () => {},
           },
         )
         expect(execResult.output).toContain("alpha.txt")
@@ -534,14 +878,36 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
             readonly: true,
           },
         })
+
+        // Mutating micro-tool description advances ToolCapabilityInventory.snapshot().revision
+        await GenomeRepository.commitCandidate({
+          scope: "project",
+          projectID,
+          tier: 1,
+          origin: "manual",
+          title: "Update micro-tool description",
+          hypothesis: "Ensure dynamic capability revision reflects micro-tool descriptor changes",
+          allowManualBudgetBypass: true,
+          autoActivate: true,
+          mutate(draft) {
+            const raw = JSON.parse(draft.get("micro-tools/count_project_txt.json")!) as Record<string, unknown>
+            raw.description = "Count matching text files (v2 updated description)."
+            draft.set("micro-tools/count_project_txt.json", JSON.stringify(raw, null, 2))
+          },
+        })
+        const inventoryV2 = ToolCapabilityInventory.snapshot()
+        expect(inventoryV2.revision).not.toBe(inventoryV1.revision)
       },
     })
   })
 
-  test("collects zero-cost friction signals, masks Holdout capsules from .rsi-view, and streams online Skill crystallization", async () => {
+  test("tracks exact occurrence-idempotent friction, isolates Holdout capsules + raw_messages.jsonl, and streams Skill crystallization", async () => {
     await using project = await memoryProject("rsi-crystallization-and-holdout")
     await fs.mkdir(path.join(project.path, ".opencorvus"), { recursive: true })
-    await fs.writeFile(path.join(project.path, ".opencorvus", "opencorvus.jsonc"), JSON.stringify({ model: "openai/gpt-5.4" }))
+    await fs.writeFile(
+      path.join(project.path, ".opencorvus", "opencorvus.jsonc"),
+      JSON.stringify({ model: "openai/gpt-5.4" }),
+    )
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -549,7 +915,6 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         await GenomeRepository.ensureInitialized({ scope: "global" })
         await GenomeRepository.ensureInitialized({ scope: "project", projectID })
 
-        // Stream LLM output via LLM.stream spy to verify streaming contract end-to-end
         const fakeModel = fakeProviderModel("openai", "gpt-5.4")
         using getModelSpy = spyOn(Provider, "getModel").mockResolvedValue(fakeModel)
         let streamCallCount = 0
@@ -587,6 +952,16 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         expect(obs1.hasExplicitCorrection).toBe(true)
         expect(obs1.frictionEventsRecorded).toBeGreaterThanOrEqual(2)
 
+        // Exact occurrence cursor idempotency: re-observing unchanged settled session records 0 duplicate events
+        const obs1Repeat = FrictionCollector.observeSettledSession({ projectID, sessionID: s1.id })
+        expect(obs1Repeat.frictionEventsRecorded).toBe(0)
+
+        // Session continuation: appending a new turn observes ONLY the newly added turn
+        await appendFollowupCorrectionTurn(s1.id)
+        const obs1Continued = FrictionCollector.observeSettledSession({ projectID, sessionID: s1.id })
+        expect(obs1Continued.hasExplicitCorrection).toBe(true)
+        expect(obs1Continued.frictionEventsRecorded).toBe(1)
+
         const crystallized = await SkillCrystallizer.crystallizeFromSession({
           projectID,
           sessionID: s1.id,
@@ -598,7 +973,7 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         expect(crystallized.generation?.tier).toBe(1)
         expect(crystallized.generation?.commitSha).toMatch(/^[a-f0-9]{40}$/)
 
-        // Verify the newly crystallized skill is immediately discoverable & materializable in Skill & SkillManager!
+        // Discoverable in Skill & SkillManager with explicit source_type: "genome"
         const loadedSkill = await Skill.get("ocv2-incremental-migration")
         expect(loadedSkill).toBeDefined()
         expect(loadedSkill?.name).toBe("ocv2-incremental-migration")
@@ -607,9 +982,10 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         expect(diskText).toContain("OCV2_BASELINE_DDL")
 
         const installedSnapshot = await SkillManager.installedCatalogSnapshot()
-        expect(installedSnapshot.skills.some((s) => s.name === "ocv2-incremental-migration")).toBe(true)
+        const genomeSkillEntry = installedSnapshot.skills.find((s) => s.name === "ocv2-incremental-migration")
+        expect(genomeSkillEntry?.source_type).toBe("genome")
 
-        // Record invocation & positive outcome in a second session + insert an anchor_holdout capsule
+        // Record invocation & observe session with primary skill load + supporting file load (no double count)
         FrictionCollector.recordSkillInvocation({
           skillName: "ocv2-incremental-migration",
           projectID,
@@ -620,8 +996,24 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
           loadedSkillName: "ocv2-incremental-migration",
         })
         FrictionCollector.observeSettledSession({ projectID, sessionID: s2.id })
+        const projectSkillRow = Database.use((db) =>
+          db
+            .select()
+            .from(RsiSkillTelemetryTable)
+            .where(
+              and(
+                eq(RsiSkillTelemetryTable.scope_key, `project:${projectID}`),
+                eq(RsiSkillTelemetryTable.skill_name, "ocv2-incremental-migration"),
+              ),
+            )
+            .get(),
+        )
+        expect(projectSkillRow).toBeDefined()
+        expect(projectSkillRow!.invocations).toBeGreaterThanOrEqual(
+          projectSkillRow!.helped_count + projectSkillRow!.failed_count,
+        )
 
-        // Explicitly insert one anchor_holdout capsule and verify .rsi-view physically excludes it
+        // Insert anchor_holdout capsule and verify .rsi-view includes raw_messages.jsonl & strictly masks Holdout
         Database.use((db) => {
           db.insert(RsiEvalCapsuleTable)
             .values({
@@ -633,7 +1025,7 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
               fingerprint: "fp_secret_anchor",
               title: "Anchor holdout test capsule",
               task_prompt: "SECRET_ANCHOR_HOLDOUT_PROMPT_DO_NOT_LEAK",
-              oracle: { kind: "rubric", criterion: "Must preserve baseline immutability via incrementalTables." },
+              oracle: { kind: "rubric", rubric: "Must preserve baseline immutability via incrementalTables." },
               source_session_id: s1.id,
               pass_streak: 1,
               last_run_passed: 1,
@@ -643,9 +1035,13 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
             .run()
         })
 
-        const bankSummary = FrictionCollector.evalBankSummary({ scope: "project", projectID })
-        expect(bankSummary.anchorHoldout).toBeGreaterThanOrEqual(1)
-        expect(bankSummary.hot).toBeGreaterThanOrEqual(1)
+        const projectBank = FrictionCollector.evalBankSummary({ scope: "project", projectID })
+        expect(projectBank.anchorHoldout).toBeGreaterThanOrEqual(1)
+        expect(projectBank.hot).toBeGreaterThanOrEqual(1)
+
+        // Global evalBankSummary filters strictly to scope_key === "global"
+        const globalBank = FrictionCollector.evalBankSummary({ scope: "global" })
+        expect(globalBank.anchorHoldout).toBe(0)
 
         const expectedHotFiles = Database.use((db) =>
           db
@@ -659,13 +1055,15 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         const view = await TraceFilesystem.materialize({ scope: "project", projectID })
         try {
           const devFiles = (await fs.readdir(path.join(view.rootDir, "eval_bank", "dev"))).sort()
-          expect(view.devCapsuleCount).toBe(bankSummary.hot)
+          expect(view.devCapsuleCount).toBe(projectBank.hot)
           expect(devFiles).toEqual(expectedHotFiles)
+          const rawJsonl = await fs.readFile(path.join(view.rootDir, "traces", s1.id, "raw_messages.jsonl"), "utf8")
+          expect(rawJsonl).toContain("OCV2_BASELINE_DDL")
         } finally {
           await view.dispose()
         }
 
-        // Promote sanitized crystallized skill from Project Genome to Global Genome
+        // Promote sanitized skill to Global Genome -> global telemetry counters start fresh at 0
         const promotedGlobal = await SkillCrystallizer.applySkillAction({
           scope: "project",
           projectID,
@@ -674,11 +1072,13 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         })
         expect(promotedGlobal?.scope).toBe("global")
         expect(promotedGlobal?.lifecycle).toBe("active")
+        expect(promotedGlobal?.invocations).toBe(0)
+        expect(promotedGlobal?.helpedCount).toBe(0)
       },
     })
   })
 
-  test("executes slow-loop L1/L2 evolution, Ablation Pruner, and /global/rsi + /gateway/rsi control-plane routes", async () => {
+  test("executes real RsiEvaluator capsules, enforces fail-closed Critic & unevaluated L2 staging, atomic budgets, and HTTP control-plane routes", async () => {
     await using project = await memoryProject("rsi-slow-loop-and-http-routes")
     await Instance.provide({
       directory: project.path,
@@ -687,8 +1087,191 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         await GenomeRepository.ensureInitialized({ scope: "global" })
         await GenomeRepository.ensureInitialized({ scope: "project", projectID })
 
-        // 1. Tier 3 core prompt evolution stages as `staged_l2` without silently mutating activeCommit
-        const baselinePtr = GenomeRepository.getPointerSync("global")!
+        // 1. Direct real RsiEvaluator execution: command oracle + micro_tool_check oracle
+        const evalCmdNow = Date.now()
+        Database.use((db) => {
+          db.insert(RsiEvalCapsuleTable)
+            .values([
+              {
+                id: "cap_cmd_real_check",
+                scope_key: `project:${projectID}`,
+                scope: "project",
+                project_id: projectID,
+                bucket: "hot",
+                fingerprint: "fp_cmd_check",
+                title: "Deterministic shell oracle check",
+                task_prompt: "Verify deterministic command oracle runs in isolated sandbox.",
+                oracle: {
+                  kind: "command",
+                  command: 'echo "RSI_EVAL_REAL_OK"',
+                  expected_substrings: ["RSI_EVAL_REAL_OK"],
+                },
+                source_session_id: null,
+                pass_streak: 0,
+                last_run_passed: null,
+                time_created: evalCmdNow,
+                time_updated: evalCmdNow,
+              },
+              {
+                id: "cap_micro_real_check",
+                scope_key: `project:${projectID}`,
+                scope: "project",
+                project_id: projectID,
+                bucket: "hot",
+                fingerprint: "fp_micro_check",
+                title: "Real QuickJS micro-tool check",
+                task_prompt: "Verify candidate micro-tool executes inside QuickJS sandbox.",
+                oracle: {
+                  kind: "micro_tool_check",
+                  tool_id: "echo_probe",
+                  tool_args: { label: "eval-ok" },
+                  expected_substrings: ["eval-ok"],
+                },
+                source_session_id: null,
+                pass_streak: 0,
+                last_run_passed: null,
+                time_created: evalCmdNow,
+                time_updated: evalCmdNow,
+              },
+            ])
+            .run()
+        })
+
+        const probeTree = new Map<string, string>([
+          [
+            "micro-tools/echo_probe.json",
+            JSON.stringify({
+              id: "echo_probe",
+              description: "Echo probe for real evaluator verification.",
+              readonly: true,
+              timeout_ms: 5000,
+              parameters: {
+                type: "object",
+                properties: { label: { type: "string" } },
+                required: ["label"],
+              },
+            }),
+          ],
+          ["micro-tools/echo_probe.ts", 'return { echoed: String(args.label) };'],
+        ])
+        const realEvalReport = await RsiEvaluator.evaluateGeneration({
+          scope: "project",
+          projectID,
+          tree: probeTree,
+          commitTag: "probe-candidate",
+          buckets: ["hot"],
+        })
+        expect(realEvalReport.evaluationStatus).toBe("evaluated")
+        expect(realEvalReport.total).toBe(2)
+        expect(realEvalReport.passed).toBe(2)
+        expect(realEvalReport.rate).toBe(1)
+
+        // 2. Empty Global eval bank -> Tier 1 proposal is honestly staged as unevaluated (NEVER auto-activated)
+        const globalBaseline = GenomeRepository.getPointerSync("global")!
+        const unevaluatedCycle = await RsiEvolutionEngine.runEvolutionCycle({
+          scope: "global",
+          maxTier: 2,
+          force: true,
+          proposer: async () => ({
+            action: "propose",
+            tier: 1,
+            title: "Add unevaluated global guidance skill",
+            hypothesis: "Verify empty eval bank stages for L2 review instead of fabricating passRate=1",
+            edits: [
+              {
+                path: "skills/uneval-staged-skill/SKILL.md",
+                content:
+                  "---\nname: uneval-staged-skill\ndescription: Skill proposed against empty eval bank\n---\n## Procedure\nStep 1.\n",
+              },
+            ],
+          }),
+          critic: async () => ({
+            verdict: "approved",
+            notes: "Clean generalizable guidance.",
+          }),
+        })
+        expect(unevaluatedCycle.outcome).toBe("unevaluated")
+        expect(unevaluatedCycle.action).toBe("staged_l2")
+        expect(unevaluatedCycle.generation?.evaluationStatus).toBe("unevaluated")
+        expect(unevaluatedCycle.generation?.passRate).toBeNull()
+        expect(unevaluatedCycle.pointer.activeCommit).toBe(globalBaseline.activeCommit)
+        expect(unevaluatedCycle.pointer.stagedCommit).toBe(unevaluatedCycle.generation!.commitSha)
+
+        // 3. Fail-closed Critic (`inconclusive`) -> rejected generation, excluded from Pareto, activeCommit unchanged
+        const inconclusiveCycle = await RsiEvolutionEngine.runEvolutionCycle({
+          scope: "global",
+          maxTier: 2,
+          force: true,
+          proposer: async () => ({
+            action: "propose",
+            tier: 1,
+            title: "Proposal facing inconclusive critic",
+            hypothesis: "Must fail closed when critic cannot certify patch",
+            edits: [
+              {
+                path: "skills/inconclusive-skill/SKILL.md",
+                content:
+                  "---\nname: inconclusive-skill\ndescription: Skill rejected by inconclusive critic\n---\n## Procedure\nStep 1.\n",
+              },
+            ],
+          }),
+          critic: async () => ({
+            verdict: "inconclusive",
+            notes: "Critic response failed strict schema validation",
+          }),
+        })
+        expect(inconclusiveCycle.ok).toBe(false)
+        expect(inconclusiveCycle.outcome).toBe("critic_inconclusive")
+        expect(inconclusiveCycle.generation?.status).toBe("rejected")
+        expect(inconclusiveCycle.generation?.criticVerdict).toBe("inconclusive")
+        expect(inconclusiveCycle.pointer.activeCommit).toBe(globalBaseline.activeCommit)
+        expect(inconclusiveCycle.pointer.paretoCommits.includes(inconclusiveCycle.generation!.commitSha)).toBe(false)
+
+        // 4. Evaluated Project L1 cycle -> real command + micro_tool_check capsule passes, Critic approves -> auto-activated!
+        const l1Evaluated = await RsiEvolutionEngine.runEvolutionCycle({
+          scope: "project",
+          projectID,
+          maxTier: 2,
+          force: true,
+          proposer: async () => ({
+            action: "propose",
+            tier: 1,
+            title: "Activate verified echo_probe micro-tool",
+            hypothesis: "Satisfy both hot command and micro_tool_check capsules to qualify for L1 activation",
+            edits: [
+              {
+                path: "micro-tools/echo_probe.json",
+                content: probeTree.get("micro-tools/echo_probe.json")!,
+              },
+              {
+                path: "micro-tools/echo_probe.ts",
+                content: probeTree.get("micro-tools/echo_probe.ts")!,
+              },
+            ],
+          }),
+          critic: async () => ({
+            verdict: "approved",
+            notes: "Deterministic read-only micro-tool improves hot eval bank from 0.5 to 1.0.",
+          }),
+        })
+        expect(l1Evaluated.ok).toBe(true)
+        expect(l1Evaluated.outcome).toBe("activated_l1")
+        expect(l1Evaluated.generation?.evaluationStatus).toBe("evaluated")
+        expect(l1Evaluated.generation?.passRate).toBe(1)
+        expect(l1Evaluated.pointer.activeCommit).toBe(l1Evaluated.generation!.commitSha)
+        expect(l1Evaluated.pointer.paretoCommits).toContain(l1Evaluated.generation!.commitSha)
+
+        // 5. Tier 3 Global proposal stages L2 + zero-LLM noop spends $0.00
+        const spendBeforeNoop = GenomeRepository.getPointerSync("global")!.spentTodayUsd
+        const noopCycle = await RsiEvolutionEngine.runEvolutionCycle({
+          scope: "global",
+          maxTier: 2,
+          force: true,
+          proposer: async () => ({ action: "noop", reason: "No actionable friction" }),
+        })
+        expect(noopCycle.outcome).toBe("noop")
+        expect(noopCycle.pointer.spentTodayUsd).toBe(spendBeforeNoop)
+
         const l2Cycle = await RsiEvolutionEngine.runEvolutionCycle({
           scope: "global",
           maxTier: 3,
@@ -711,12 +1294,11 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
           }),
         })
         expect(l2Cycle.action).toBe("staged_l2")
-        expect(l2Cycle.pointer.activeCommit).toBe(baselinePtr.activeCommit)
         expect(l2Cycle.pointer.stagedCommit).toBe(l2Cycle.generation!.commitSha)
 
         const app = Server.App()
 
-        // 2. GET /global/rsi/overview & GET /global/rsi/generation/diff
+        // 6. GET /global/rsi/overview, /generation/diff, and scope-bound /asset returning baseCommit
         const overviewRes = await app.request(
           `/global/rsi/overview?scope=global&directory=${encodeURIComponent(project.path)}`,
         )
@@ -731,7 +1313,42 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         const diffJson = (await diffRes.json()) as { diffText: string }
         expect(diffJson.diffText).toContain("EVOLVED-COMPACTION-PROMPT-V2")
 
-        // 3. Approve & promote staged L2 via POST /global/rsi/promote
+        const assetRes = await app.request(
+          `/global/rsi/asset?scope=global&path=${encodeURIComponent("meta/policy.json")}`,
+        )
+        expect(assetRes.status).toBe(200)
+        const assetJson = (await assetRes.json()) as { scope: string; baseCommit: string; content: string }
+        expect(assetJson.scope).toBe("global")
+        expect(assetJson.baseCommit).toBe(globalBaseline.activeCommit)
+
+        // 7. PATCH /global/rsi/policy returns { pointer } and rejects stale baseCommit with HTTP 409
+        const policyPatchRes = await app.request("/global/rsi/policy", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            scope: "global",
+            dailyBudgetUsd: 3.5,
+          }),
+        })
+        expect(policyPatchRes.status).toBe(200)
+        const policyPatchJson = (await policyPatchRes.json()) as { pointer: { dailyBudgetUsd: number } }
+        expect(policyPatchJson.pointer.dailyBudgetUsd).toBe(3.5)
+
+        const stalePolicyEditRes = await app.request("/global/rsi/policy", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            scope: "global",
+            assetEdit: {
+              path: "prompts/tools/read.txt",
+              content: "STALE-ASSET-EDIT",
+              baseCommit: "0000000000000000000000000000000000000000",
+            },
+          }),
+        })
+        expect(stalePolicyEditRes.status).toBe(409)
+
+        // 8. Approve & promote staged L2 via POST /global/rsi/promote
         const promoteRes = await app.request("/global/rsi/promote", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -745,7 +1362,7 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         expect(promoteJson.pointer.activeCommit).toBe(l2Cycle.generation!.commitSha)
         expect(promoteJson.pointer.stagedCommit).toBeNull()
 
-        // 4. Create an unused stale experimental skill and run Ablation Pruner via POST /gateway/rsi/evolve (mode: "prune")
+        // 9. Ablation Pruner via POST /gateway/rsi/evolve (mode: "prune")
         await GenomeRepository.commitCandidate({
           scope: "project",
           projectID,
@@ -802,11 +1419,33 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
           }),
         })
         expect(pruneRes.status).toBe(200)
-        const pruneJson = (await pruneRes.json()) as { action: string; generation: { tokenDeltaPct: number } }
+        const pruneJson = (await pruneRes.json()) as {
+          outcome: string
+          action: string
+          generation: { tokenDeltaPct: number }
+        }
         expect(pruneJson.action).toBe("pruned")
+        expect(pruneJson.outcome).toBe("pruned")
         expect(pruneJson.generation.tokenDeltaPct).toBeLessThan(0)
 
-        // 5. One-click atomic rollback of Global Genome via POST /gateway/rsi/rollback
+        // 10. Atomic daily budget exhaustion returns GenomeBudgetExhaustedError / HTTP 429
+        await GenomeRepository.updateSettings({ scope: "global", dailyBudgetUsd: 0.01 })
+        await expect(
+          GenomeRepository.reserveBudget({ scope: "global", estimatedUsd: 0.05 }),
+        ).rejects.toBeInstanceOf(GenomeBudgetExhaustedError)
+
+        const budgetExhaustedRes = await app.request("/global/rsi/evolve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            scope: "global",
+            mode: "evolve",
+            force: true,
+          }),
+        })
+        expect(budgetExhaustedRes.status).toBe(429)
+
+        // 11. One-click atomic rollback of Global Genome via POST /gateway/rsi/rollback
         const rollbackRes = await app.request(`/gateway/rsi/rollback?directory=${encodeURIComponent(project.path)}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -817,7 +1456,7 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         })
         expect(rollbackRes.status).toBe(200)
         const rollbackJson = (await rollbackRes.json()) as { pointer: { activeCommit: string } }
-        expect(rollbackJson.pointer.activeCommit).toBe(baselinePtr.activeCommit)
+        expect(rollbackJson.pointer.activeCommit).toBe(globalBaseline.activeCommit)
       },
     })
   })

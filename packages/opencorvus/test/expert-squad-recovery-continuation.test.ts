@@ -1,9 +1,10 @@
 import { afterAll, expect, test } from "bun:test"
 import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { writeExpertSquadPackage } from "@opencorvus-ai/sdk/expert-squad-authoring"
-import { EngineArtifactEnvelopeSchema, EvolutionPromotionReceiptSchema } from "@opencorvus-ai/plugin"
+import { EngineArtifactEnvelopeSchema } from "@opencorvus-ai/plugin"
 import { digestFilesystemTree } from "@opencorvus-ai/util/durable-publication"
 import { exactEngineArtifactLocator } from "../src/artifact-catalog"
 import { recordEngineArtifact } from "../src/engine/artifact"
@@ -12,7 +13,7 @@ import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-
 import { configureTaskIngressRunner } from "../src/engine/task-root-ingress-delivery"
 import { ExpertSquadPackageLocations } from "../src/expert-squad/locations"
 import { ExpertSquadPackageManager as Manager } from "../src/expert-squad/manager"
-import { requireEvolutionMutationAuthorization } from "../src/expert-squad/mutation-authorization"
+import { EvolutionPromotionReceiptSchema } from "../src/expert-squad/mutation-receipt-validation"
 import { ExpertSquadRegistry as Registry } from "../src/expert-squad/registry"
 import { Global } from "../src/global"
 import { Identifier } from "../src/id/id"
@@ -169,13 +170,14 @@ async function mutationFixture(target: Target, source: Awaited<ReturnType<typeof
     text,
     source: "expert_squad.evolution_authorization",
   })
-  const authorization = await requireEvolutionMutationAuthorization({
-    projectID: Instance.project.id,
-    taskID,
-    sessionID: session.id,
-    messageID: message.user_message.info.id,
-    expectedText: text,
-  })
+  const authorization = {
+    project_id: Instance.project.id,
+    task_id: taskID,
+    session_id: session.id,
+    message_id: message.user_message.info.id,
+    message_sha256: createHash("sha256").update(text, "utf8").digest("hex"),
+    time_created: message.user_message.info.time.created,
+  }
   const evidenceID = recordEngineArtifact({
     taskID,
     kind: "expert_output",

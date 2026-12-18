@@ -85,6 +85,7 @@ export namespace SkillManager {
     dir: z.string().optional(),
     source_type: z.enum([
       "builtin",
+      "genome",
       "managed_market",
       "managed_git",
       "config_path",
@@ -924,6 +925,7 @@ function installationSource(
   manifest: Awaited<ReturnType<typeof readManifest>>,
   remoteSource?: string,
 ): Pick<SkillManager.Installed, "source_type" | "source"> {
+  if (skill.location.startsWith("genome:")) return { source_type: "genome", source: skill.location }
   if (skill.bundle) return { source_type: "managed_git", source: skill.location }
   if (!dir) return { source_type: "builtin" }
   if (remoteSource) return { source_type: "config_url", source: remoteSource }

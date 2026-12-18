@@ -15,6 +15,8 @@ import { DEFAULT_TEXT_FILE_LIMIT, readTextFilePage, renderTextFilePage } from ".
 import { scoreDiscoveryFields, type DiscoverySearchField } from "@/capability/fuzzy"
 import { Instance } from "@/project/instance"
 import { FrictionCollector } from "@/rsi/friction-collector"
+import { Log } from "@/util/log"
+import { Token } from "@/util/token"
 
 const DEFAULT_SKILL_SEARCH_RESULT_LIMIT = 5
 const SAMPLED_SKILL_FILE_LIMIT = 10
@@ -161,9 +163,14 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
             FrictionCollector.recordSkillInvocation({
               skillName: skill.name,
               projectID: Instance.current()?.project?.id ?? null,
-              tokenOverhead: Math.ceil(Buffer.byteLength(skill.content, "utf8") / 4),
+              tokenOverhead: Token.estimate(skill.content),
             })
-          } catch {}
+          } catch (telemetryError) {
+            Log.Default.warn("failed recording RSI skill invocation telemetry", {
+              skillName: skill.name,
+              error: telemetryError instanceof Error ? telemetryError.message : String(telemetryError),
+            })
+          }
         }
         const dir = filesystemSkillDirectory(location)
         if ("file" in params) {

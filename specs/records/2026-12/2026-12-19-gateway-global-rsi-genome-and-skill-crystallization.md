@@ -121,3 +121,30 @@
   4. 零成本摩擦采集、`rsi_eval_capsule` 三桶隔离（`.rsi-view` 仅含 `hot`）与自动技能沉淀（`SkillCrystallizer` 创建/精炼/遥测回写/晋升/剪枝候选标记）；
   5. 慢回路 Pareto 前沿选择、Ablation Pruner 减法演化、L1 自动生效、L2 暂存批准与一键原子回滚及 HTTP 路由契约。
 - 执行全套静态门禁、代码生成同步与 Node.js 可见 GUI Playwright 真实浏览器视觉验收。
+
+---
+
+## 三、Codex 深度对抗审查与根因修复记录（`gpt-6.3-astra`，`xhigh`）
+
+在将主分支最新代码（`845dbc328` 与 `967e0a1b4`）合入工作树后，执行独立 Codex CLI 只读深度审查，共定位 **7 项 P0、15 项 P1 与 6 项 P2** 真实架构与正确性缺陷，已全部按单一事实源原则从根因修复：
+
+1. **真实隔离评测器与 Fail-Closed Critic（`P0.1`、`P0.2`、`P0.7`）**：
+   - 新增 `packages/opencorvus/src/rsi/evaluator.ts`（`RsiEvaluator.evaluateGeneration`），对 `command`、`micro_tool_check`（真实 QuickJS WASM 沙箱执行）与 `rubric`（流式候选运行 + 独立流式裁判）执行真实父/子代对比评测；空评测库显式返回 `evaluationStatus: "unevaluated"`、`passRate: null`，不再假定 `1.0` 自动放行 L1。
+   - `RsiCriticVerdict` 新增 `"inconclusive"`；Critic 输出畸形 JSON 或 Diff 超过上下文预算（32,768 字符）时严格 Fail-Closed 并标记生成为 `status: "rejected"`；Critic 接收完整 `diffGenomeTrees` 统一 Diff。
+2. **全链路会话钉扎与多项目注册表隔离（`P0.3`、`P0.4`）**：
+   - `GenomeTreeCache` 新增 `AsyncLocalStorage` 作用域 `providePin(pin, fn)` 与 `factoryRevision`（出厂资产 SHA-256），`session/loop.ts` 与 `orchestrator/agent.ts` 在整个回合装配期内包裹钉扎上下文；`GenomeOverlayResolver` 全量读取当前线程钉扎，覆盖 `SystemPrompt`、`PrimaryAssistantRegistry`、`HelperAgentRegistry`、`RuntimeTemplateRegistry`、`ToolRegistry`、`Skill`、`DeclarativeHooks` 与微工具。
+   - `Session.fork` 继承 `genome_pin` 控制事件；`NativeAgentRegistryCache` 与 `Skill.state` 将 `GenomeTreeCache.cacheIdentity(projectID)` 混入缓存键，彻底消除相同配置文件不同项目 Genome 间的缓存串味；`ToolCapabilityInventory.snapshot().revision` 纳入动态微工具描述符哈希，防止 `source_revision_conflict`。
+3. **纯 Git Plumbing 提交、持久化 `ControlLease`、CAS 与真实预算账本（`P0.5`、`P0.6`、`P1.3`、`P1.4`、`P1.5`、`P1.13`）**：
+   - `GenomeRepository` 全面改写为纯 Git plumbing（`hash-object` / `mktree` / `commit-tree` / `update-ref`），零工作树 checkout 与并发索引竞态；树快照改为直接从 Git 对象库读取（`ls-tree` + `cat-file --batch` + 有界 LRU），缺失或损坏对象显式抛出 `GenomeRepositoryCorruptError`（HTTP 503）。
+   - 提交、晋升与回滚统一获取持久化 `ControlLease`（`target: "lifecycle"`，`targetID: "rsi:publish:<scopeKey>"`）并登记于 `control-lease-owners.ts`；支持 `expectedActiveCommit` 乐观 CAS（冲突返回 `GenomeConflictError` / HTTP 409）；`ensureInitialized()` 保留持久化 `"factory"` 回滚状态不再静默重播种子。
+   - `verifyGenomeSmokeBoot` 直接复用运行时权威 `DeclarativeHooks.DeclarativeHooksFileSchema`、`Skill.Definition`、`Ajv` JSON Schema 编译及 `sucrase` 校验；可执行/阻断型 Hooks 与可写微工具强制归类为 **Tier 4**。
+   - `recordRuntimeHealthOutcome` 与 `recordSessionTurnHealth` 绑定具体 `commitSha`（忽略过期钉扎会话的历史故障，仅在活跃提交获得真实健康运行后推进 `last_known_good_commit`，触发回滚同步递增 `rsi_skill_telemetry.reverted_count`），并接入 `session/loop.ts` 真实结算路径。
+   - 废弃写死估算费用，改为 `reserveBudget` / `settleBudget` 事务预留并按 `ProviderUsageEventTable` 权威账本结算（零 LLM 空操作精确计 `$0.00`，超预算返回 `GenomeBudgetExhaustedError` / HTTP 429）。
+4. **精确轮次遥测、全局 Provider 路径与 Daemon 生命周期治理（`P1.1`、`P1.2`、`P1.6`–`P1.12`、`P1.15`）**：
+   - `FrictionCollector` 通过 `rsi_observation_cursor` 事务游标实现精确幂等与续聊增量采集，读取最新 120 条消息，严格区分主 `skill` 调用与附属文件读取以保证 `invocations >= helped + failed`，并补齐全局胶囊 `hot -> ood_holdout` 晋升与严格 `scope_key` 统计隔离。
+   - `LLM.stream` 支持 `globalScope: true`（走 `Provider.getLanguageGlobal` / `Provider.getProviderGlobal`），使无项目上下文的全局 RSI 演化正常流式运行；`TraceFilesystem` 补充物化 `traces/<sessionID>/raw_messages.jsonl` 并真实喂给 Meta-Engineer；`Skill.installBundle` 改为唯一临时目录 + 原子 `rename`；`SkillManager` 使用显式 `source_type: "genome"`。
+   - `GatewayRsiDaemon` 使用持久化 `ControlLease`（`automation` / `rsi:daemon:global`）、标准 `Project.findByRegisteredDirectory` 与 `runWithInitializedIndependentProject`，并在 `Server.quiesce()` 中清理停止。
+5. **契约收敛、SDK 统一、前端竞态修复与测试对齐（`P1.14`、`P2.1`–`P2.6`）**：
+   - 移除未实现的幽灵类型（`"squad"` 资产与 `"post_session_git_edit"` / `"verifier_rejection"` 摩擦类型）；`GET /asset` 显式携带 `scope` 与 `baseCommit`，`PATCH /policy` 与 `POST /skills/action` 返回更新后对象，错误码精确映射 `400/404/409/422/429/503`。
+   - 重新生成 OpenAPI/SDK/API 文档，`packages/overlay/src/services/rsi-genome.ts` 全面复用 `@opencorvus-ai/sdk` 类型；`RsiGenomePanel.tsx` 修复切换 Scope 残留状态与并发竞态、增加 `T1..T4` 策略选择并准确展示 `Holdout` / `Unevaluated` / `Critic Inconclusive` 状态。
+   - 修复受旧演化退役影响的 3 个既有专家团测试，并扩展 `test/rsi/gateway-rsi-genome.test.ts` 正向契约测试以完整覆盖全部 P0/P1 修复不变量。

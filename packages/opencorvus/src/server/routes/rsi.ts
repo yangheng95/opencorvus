@@ -1,13 +1,16 @@
-import { Hono } from "hono"
+import { Hono, type Context } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import z from "zod"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { GatewayRsiDaemon } from "@/rsi/gateway-daemon"
-import { GenomeRepository } from "@/rsi/genome-repo"
+import { GenomeRepository, GenomeSmokeBootError } from "@/rsi/genome-repo"
 import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
 import { SkillCrystallizer } from "@/rsi/skill-crystallizer"
 import {
+  GenomeBudgetExhaustedError,
+  GenomeConflictError,
+  GenomeRepositoryCorruptError,
   RsiAssetContentResponseSchema,
   RsiEvolveRequestSchema,
   RsiEvolveResponseSchema,
@@ -22,19 +25,76 @@ import {
   RsiSkillActionRequestSchema,
   RsiSkillItemSchema,
 } from "@/rsi/types"
+import { NotFoundError } from "@/storage/db"
 import { badRequestBody, BAD_REQUEST_SCHEMA } from "../error"
 import { validator } from "@/server/validator"
 
 function resolveContextualProjectID(directory?: string): string | null {
   if (directory?.trim()) {
-    const normalized = directory.trim()
-    for (const item of Project.list()) {
-      if (item.worktree === normalized || item.sandboxes?.includes(normalized)) {
-        return item.id
-      }
-    }
+    const found = Project.findByRegisteredDirectory(directory.trim())
+    if (found) return found.id
   }
   return Instance.current()?.project?.id ?? null
+}
+
+function handleRsiDomainError(c: Context, err: unknown) {
+  const message = err instanceof Error ? err.message : String(err)
+  if (err instanceof GenomeConflictError) {
+    return c.json(
+      {
+        error: {
+          code: err.code,
+          message: err.message,
+          scopeKey: err.scopeKey,
+          expectedCommit: err.expectedCommit,
+          actualCommit: err.actualCommit,
+        },
+      },
+      409,
+    )
+  }
+  if (err instanceof GenomeSmokeBootError) {
+    return c.json(
+      {
+        error: {
+          code: err.data.code,
+          message: err.data.message,
+          scopeKey: err.data.scopeKey,
+        },
+      },
+      422,
+    )
+  }
+  if (err instanceof GenomeBudgetExhaustedError) {
+    return c.json(
+      {
+        error: {
+          code: err.code,
+          message: err.message,
+          scopeKey: err.scopeKey,
+          dailyBudgetUsd: err.dailyBudgetUsd,
+          committedUsd: err.committedUsd,
+        },
+      },
+      429,
+    )
+  }
+  if (err instanceof GenomeRepositoryCorruptError) {
+    return c.json(
+      {
+        error: {
+          code: err.code,
+          message: err.message,
+          scopeKey: err.scopeKey,
+        },
+      },
+      503,
+    )
+  }
+  if (err instanceof NotFoundError) {
+    return c.json({ error: { code: "not_found", message } }, 404)
+  }
+  return c.json(badRequestBody(message), 400)
 }
 
 const OverviewQuerySchema = z.object({
@@ -56,6 +116,7 @@ const GenerationDiffQuerySchema = z.object({
 })
 
 const AssetContentQuerySchema = z.object({
+  scope: RsiScopeSchema.default("global"),
   directory: z.string().optional(),
   path: z.string().min(1),
 })
@@ -101,7 +162,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       describeRoute({
         summary: "Get RSI Harness Genome overview",
         description:
-          "Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, living evaluation bank breakdown, crystallized skill telemetry, and recent generations.",
+          "Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, scope-consistent living evaluation bank breakdown, crystallized skill telemetry, and recent generations.",
         operationId: op("overview"),
         responses: {
           200: {
@@ -123,7 +184,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
           })
           return c.json(overview)
         } catch (err) {
-          return c.json(badRequestBody(err instanceof Error ? err.message : String(err)), 400)
+          return handleRsiDomainError(c, err)
         }
       },
     )
@@ -156,7 +217,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
           })
           return c.json({ generations })
         } catch (err) {
-          return c.json(badRequestBody(err instanceof Error ? err.message : String(err)), 400)
+          return handleRsiDomainError(c, err)
         }
       },
     )
@@ -188,15 +249,16 @@ export function createRsiRoutes(surface: "global" | "gateway") {
           })
           return c.json(diff)
         } catch (err) {
-          return c.json(badRequestBody(err instanceof Error ? err.message : String(err)), 400)
+          return handleRsiDomainError(c, err)
         }
       },
     )
     .get(
       "/asset",
       describeRoute({
-        summary: "Read effective Genome asset content",
-        description: "Resolves an evolvable prompt, skill, micro-tool, hook, or meta-policy asset through the 4-layer Genome overlay.",
+        summary: "Read scope-bound Genome asset content",
+        description:
+          "Resolves an evolvable prompt, skill, micro-tool, hook, or meta-policy asset strictly for the requested scope and returns its baseCommit for optimistic compare-and-swap editing.",
         operationId: op("asset"),
         responses: {
           200: {
@@ -210,15 +272,16 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID = resolveContextualProjectID(query.directory)
+          const projectID = query.scope === "project" ? resolveContextualProjectID(query.directory) : null
           return c.json(
             GenomeOverlayResolver.readAssetContent({
+              scope: query.scope,
               path: query.path,
               projectID,
             }),
           )
         } catch (err) {
-          return c.json(badRequestBody(err instanceof Error ? err.message : String(err)), 400)
+          return handleRsiDomainError(c, err)
         }
       },
     )
@@ -244,7 +307,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
           const projectID = resolveContextualProjectID(body.directory)
           return c.json(await GatewayRsiDaemon.triggerEvolution({ ...body, projectID }))
         } catch (err) {
-          return c.json(badRequestBody(err instanceof Error ? err.message : String(err)), 400)
+          return handleRsiDomainError(c, err)
         }
       },
     )
@@ -270,7 +333,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
           const pointer = await GatewayRsiDaemon.promote({ ...body, projectID })
           return c.json({ pointer })
         } catch (err) {
-          return c.json(badRequestBody(err instanceof Error ? err.message : String(err)), 400)
+          return handleRsiDomainError(c, err)
         }
       },
     )
@@ -297,7 +360,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
           const pointer = await GatewayRsiDaemon.rollback({ ...body, projectID })
           return c.json({ pointer })
         } catch (err) {
-          return c.json(badRequestBody(err instanceof Error ? err.message : String(err)), 400)
+          return handleRsiDomainError(c, err)
         }
       },
     )
@@ -321,9 +384,10 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         const body = c.req.valid("json")
         try {
           const projectID = resolveContextualProjectID(body.directory)
-          return c.json(await GatewayRsiDaemon.updatePolicyAndAsset({ ...body, projectID }))
+          const pointer = await GatewayRsiDaemon.updatePolicyAndAsset({ ...body, projectID })
+          return c.json({ pointer })
         } catch (err) {
-          return c.json(badRequestBody(err instanceof Error ? err.message : String(err)), 400)
+          return handleRsiDomainError(c, err)
         }
       },
     )
@@ -348,7 +412,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
           const projectID = resolveContextualProjectID(query.directory)
           return c.json({ skills: SkillCrystallizer.listSkills({ projectID }) })
         } catch (err) {
-          return c.json(badRequestBody(err instanceof Error ? err.message : String(err)), 400)
+          return handleRsiDomainError(c, err)
         }
       },
     )
@@ -372,9 +436,10 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         const body = c.req.valid("json")
         try {
           const projectID = resolveContextualProjectID(body.directory)
-          return c.json(await GatewayRsiDaemon.skillAction({ ...body, projectID }))
+          const skill = await GatewayRsiDaemon.skillAction({ ...body, projectID })
+          return c.json({ skill })
         } catch (err) {
-          return c.json(badRequestBody(err instanceof Error ? err.message : String(err)), 400)
+          return handleRsiDomainError(c, err)
         }
       },
     )

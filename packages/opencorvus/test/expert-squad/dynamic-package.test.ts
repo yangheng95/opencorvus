@@ -166,7 +166,6 @@ describe("Dynamic Expert Squad package", () => {
             "capability_search",
             "cancel_subagent",
             "dispatch_agents",
-            "evolve_expert_squad_from_feedback",
             "glob",
             "list",
             "manage_task",

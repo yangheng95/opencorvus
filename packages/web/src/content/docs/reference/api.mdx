@@ -61,14 +61,14 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/global/providers/{providerID}/test` | Test a global Provider connection Body: `modelID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `global.providers.test` |
 | GET | `/global/publication` | List durable publication history Errors: `BadRequestError`. | `global.publication.list` |
 | GET | `/global/publication/source` | Read durable publication evidence Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `global.publication.read` |
-| GET | `/global/rsi/asset` | Read effective Genome asset content Errors: `BadRequestError`. | `global.rsi.asset` |
+| GET | `/global/rsi/asset` | Read scope-bound Genome asset content Errors: `BadRequestError`. | `global.rsi.asset` |
 | POST | `/global/rsi/evolve` | Trigger on-demand RSI skill crystallization, evolution, or ablation pruning Body: `directory`, `maxTier`, `mode`, `scope`, `sessionID`; Errors: `BadRequestError`. | `global.rsi.evolve` |
 | GET | `/global/rsi/generation/diff` | Read Git diff for a Genome generation Errors: `BadRequestError`. | `global.rsi.generationDiff` |
 | GET | `/global/rsi/generations` | List RSI Genome generations Errors: `BadRequestError`. | `global.rsi.generations` |
 | GET | `/global/rsi/overview` | Get RSI Harness Genome overview Errors: `BadRequestError`. | `global.rsi.overview` |
 | PATCH | `/global/rsi/policy` | Update RSI policy settings or commit an operator Genome asset override Body: `assetEdit`, `autoEvolveEnabled`, `dailyBudgetUsd`, `directory`, `scope`; Errors: `BadRequestError`. | `global.rsi.updatePolicy` |
-| POST | `/global/rsi/promote` | Promote a staged L2 Genome generation commit Body: `commitSha`, `directory`, `scope`; Errors: `BadRequestError`. | `global.rsi.promote` |
-| POST | `/global/rsi/rollback` | Atomically roll back Genome pointer Body: `directory`, `scope`, `target`; Errors: `BadRequestError`. | `global.rsi.rollback` |
+| POST | `/global/rsi/promote` | Promote a staged L2 Genome generation commit Body: `commitSha`, `directory`, `expectedActiveCommit`, `scope`; Errors: `BadRequestError`. | `global.rsi.promote` |
+| POST | `/global/rsi/rollback` | Atomically roll back Genome pointer Body: `directory`, `expectedActiveCommit`, `scope`, `target`; Errors: `BadRequestError`. | `global.rsi.rollback` |
 | GET | `/global/rsi/skills` | List crystallized and evolved Genome skills with telemetry Errors: `BadRequestError`. | `global.rsi.skills` |
 | POST | `/global/rsi/skills/action` | Govern a crystallized Genome skill (activate, promote_global, or archive) Body: `action`, `directory`, `scope`, `skillName`; Errors: `BadRequestError`. | `global.rsi.skillAction` |
 | POST | `/global/skill/install` | Install a global Skill market source Body: `kind`, `policy`, `value`; Errors: `BadRequestError`. | `global.skill.install` |
@@ -316,14 +316,14 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/gateway/channel/{platform}/message` | Handle gateway channel message Body: `allow_create`, `allow_session_mutation`, `attachments`, `bind`, `channel`, `model`, `platform`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`. | `gateway.channel.message` |
 | POST | `/gateway/control/action` | Run gateway control action Body: `acceptance_gap`, `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `artifact_sources`, `channel`, `checks`, `directory`, `evidence_reads`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `inventory_before`, `isolation`, `match`, `max_bytes`, `messageID`, `messages`, `metadata`, `mode`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reads`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `sources`, `summary`, `target`, `taskID`, `taskIDs`, `task_acceptances`, `task_reviews`, `text`, `thread`, `throughMessageID`, `title`, `unresolved_criteria`, `user_id`, `workflowCursor`; Errors: `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `TaskBoundSessionForkError`. | `gateway.control.action` |
 | POST | `/gateway/control/message` | Handle gateway control message Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`. | `gateway.control.message` |
-| GET | `/gateway/rsi/asset` | Read effective Genome asset content Errors: `BadRequestError`. | `gateway.rsi.asset` |
+| GET | `/gateway/rsi/asset` | Read scope-bound Genome asset content Errors: `BadRequestError`. | `gateway.rsi.asset` |
 | POST | `/gateway/rsi/evolve` | Trigger on-demand RSI skill crystallization, evolution, or ablation pruning Body: `directory`, `maxTier`, `mode`, `scope`, `sessionID`; Errors: `BadRequestError`. | `gateway.rsi.evolve` |
 | GET | `/gateway/rsi/generation/diff` | Read Git diff for a Genome generation Errors: `BadRequestError`. | `gateway.rsi.generationDiff` |
 | GET | `/gateway/rsi/generations` | List RSI Genome generations Errors: `BadRequestError`. | `gateway.rsi.generations` |
 | GET | `/gateway/rsi/overview` | Get RSI Harness Genome overview Errors: `BadRequestError`. | `gateway.rsi.overview` |
 | PATCH | `/gateway/rsi/policy` | Update RSI policy settings or commit an operator Genome asset override Body: `assetEdit`, `autoEvolveEnabled`, `dailyBudgetUsd`, `directory`, `scope`; Errors: `BadRequestError`. | `gateway.rsi.updatePolicy` |
-| POST | `/gateway/rsi/promote` | Promote a staged L2 Genome generation commit Body: `commitSha`, `directory`, `scope`; Errors: `BadRequestError`. | `gateway.rsi.promote` |
-| POST | `/gateway/rsi/rollback` | Atomically roll back Genome pointer Body: `directory`, `scope`, `target`; Errors: `BadRequestError`. | `gateway.rsi.rollback` |
+| POST | `/gateway/rsi/promote` | Promote a staged L2 Genome generation commit Body: `commitSha`, `directory`, `expectedActiveCommit`, `scope`; Errors: `BadRequestError`. | `gateway.rsi.promote` |
+| POST | `/gateway/rsi/rollback` | Atomically roll back Genome pointer Body: `directory`, `expectedActiveCommit`, `scope`, `target`; Errors: `BadRequestError`. | `gateway.rsi.rollback` |
 | GET | `/gateway/rsi/skills` | List crystallized and evolved Genome skills with telemetry Errors: `BadRequestError`. | `gateway.rsi.skills` |
 | POST | `/gateway/rsi/skills/action` | Govern a crystallized Genome skill (activate, promote_global, or archive) Body: `action`, `directory`, `scope`, `skillName`; Errors: `BadRequestError`. | `gateway.rsi.skillAction` |
 | GET | `/gateway/stats` | Get gateway stats Errors: `NotFoundError`. | `gateway.stats` |

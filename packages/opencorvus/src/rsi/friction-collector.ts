@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto"
 import { Identifier } from "@/id/id"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
-import { MessageStore } from "@/session/message-store"
 import { SessionEventLog } from "@/session/event-log"
-import { MessageTable, SessionTable } from "@/session/session.sql"
-import { Database, and, asc, desc, eq, sql } from "@/storage/db"
+import { MessageStore } from "@/session/message-store"
+import { MessageTable, SessionEventTable, SessionTable } from "@/session/session.sql"
+import { Database, and, desc, eq, sql } from "@/storage/db"
 import { sliceUtf16 } from "@/util/utf8"
 import { GenomeOverlayResolver } from "./overlay-resolver"
 import {
@@ -23,6 +23,8 @@ import {
   type RsiEvalBankSummary,
   type RsiFrictionCluster,
 } from "./types"
+
+const RSI_OBSERVATION_CURSOR_KIND = "rsi_observation_cursor" as const
 
 const CORRECTION_CUES = [
   "不对",
@@ -45,23 +47,34 @@ function frictionFingerprint(kind: RsiFrictionKind, signature: string): string {
   return `${kind}:${createHash("sha256").update(signature, "utf8").digest("hex").slice(0, 16)}`
 }
 
-function extractUserTexts(sessionID: string): { firstPrompt: string; corrections: string[]; loadedSkills: string[] } {
+/**
+ * Reads the MOST RECENT 120 chronological messages of a session inside a read snapshot transaction,
+ * optionally filtering parts/messages created after `afterTimeMs` so session continuations observe
+ * only newly appended turns and never lose the final repair/correction on long sessions.
+ */
+function extractRecentSessionFacts(
+  sessionID: string,
+  afterTimeMs: number,
+): { firstPrompt: string; corrections: string[]; completedLoadedSkills: string[] } {
   const messages = Database.transaction((db) =>
     db
       .select()
       .from(MessageTable)
       .where(eq(MessageTable.session_id, sessionID))
-      .orderBy(asc(MessageTable.time_created), asc(MessageTable.id))
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
       .limit(120)
       .all()
+      .reverse()
       .map((row) => MessageStore.fromRowInTransaction(db, row)),
   )
+
   let firstPrompt = ""
   const corrections: string[] = []
-  const loadedSkills = new Set<string>()
+  const completedLoadedSkills = new Set<string>()
   let userIndex = 0
 
   for (const msg of messages) {
+    const msgCreated = msg.info.time.created
     if (msg.info.role === "user") {
       const textParts = msg.parts
         .filter((p): p is Extract<typeof p, { type: "text" }> => p.type === "text" && !("synthetic" in p && Boolean(p.synthetic)))
@@ -71,32 +84,62 @@ function extractUserTexts(sessionID: string): { firstPrompt: string; corrections
       if (!joined) continue
       if (userIndex === 0) {
         firstPrompt = sliceUtf16(joined, 0, 2000)
-      } else {
+      } else if (msgCreated > afterTimeMs) {
         const lower = joined.toLowerCase()
         if (CORRECTION_CUES.some((cue) => lower.includes(cue))) {
           corrections.push(sliceUtf16(joined, 0, 1000))
         }
       }
       userIndex++
-    } else if (msg.info.role === "assistant") {
+    } else if (msg.info.role === "assistant" && msgCreated >= afterTimeMs) {
       for (const part of msg.parts) {
-        if (part.type === "tool" && (part.tool === "skill" || part.tool === "mission_skill")) {
-          const input = part.state.input as { name?: unknown } | undefined
-          if (typeof input?.name === "string" && input.name.trim()) {
-            loadedSkills.add(input.name.trim())
+        if (
+          part.type === "tool" &&
+          (part.tool === "skill" || part.tool === "mission_skill") &&
+          part.state.status === "completed"
+        ) {
+          const input = part.state.input as { name?: unknown; file?: unknown } | undefined
+          // Match SkillTool's invocation population: count primary completed skill loads only, excluding supporting-file reads.
+          if (typeof input?.name === "string" && input.name.trim() && !input.file) {
+            completedLoadedSkills.add(input.name.trim())
           }
         }
       }
     }
   }
 
-  return { firstPrompt, corrections, loadedSkills: [...loadedSkills] }
+  return { firstPrompt, corrections, completedLoadedSkills: [...completedLoadedSkills] }
+}
+
+function readLastObservedCursorInTx(db: Database.TxOrDb, sessionID: string): { seq: number; timeMs: number } {
+  const row = db
+    .select({ payload: SessionEventTable.payload })
+    .from(SessionEventTable)
+    .where(
+      and(
+        eq(SessionEventTable.session_id, sessionID),
+        eq(SessionEventTable.kind, "session_control"),
+        sql`json_extract(${SessionEventTable.payload}, '$.control_kind') = ${RSI_OBSERVATION_CURSOR_KIND}`,
+      ),
+    )
+    .orderBy(desc(SessionEventTable.seq))
+    .limit(1)
+    .get()
+  const payload = row?.payload as { through_seq?: unknown; through_time_ms?: unknown } | undefined
+  const seq = typeof payload?.through_seq === "number" && Number.isFinite(payload.through_seq) ? payload.through_seq : 0
+  const timeMs =
+    typeof payload?.through_time_ms === "number" && Number.isFinite(payload.through_time_ms)
+      ? payload.through_time_ms
+      : 0
+  return { seq, timeMs }
 }
 
 export namespace FrictionCollector {
   export interface SessionObservationResult {
     readonly sessionID: string
     readonly projectID: string
+    readonly alreadyObserved: boolean
+    readonly observedThroughSeq: number
     readonly frictionEventsRecorded: number
     readonly capsulesCreatedOrUpdated: number
     readonly loadedSkillsSettled: number
@@ -160,10 +203,12 @@ export namespace FrictionCollector {
   }
 
   /**
-   * Deterministic zero-LLM observation of a settled root session:
-   * 1. Extracts friction events from `SessionEventLog.evaluateHarnessScorecard` and user corrections;
-   * 2. Distills recurring friction into `rsi_eval_capsule` (`hot` -> `anchor_holdout` / `ood_holdout`);
-   * 3. Attributes session success/failure back to invoked Genome Skills (`rsi_skill_telemetry`).
+   * Occurrence-exact, transactionally idempotent zero-LLM observation of a settled session:
+   * - Tracks the exact observed event watermark (`rsi_observation_cursor`) inside the same transaction
+   *   so unchanged sessions are never double-counted while continued sessions observe new turns cleanly.
+   * - Distills recurring friction into real runnable/rubric `rsi_eval_capsule` entries and promotes
+   *   cross-project capsules into `ood_holdout`.
+   * - Attributes settled turn outcomes strictly to completed primary skill loads with bounded win rates.
    */
   export function observeSettledSession(input: {
     projectID: string
@@ -181,6 +226,8 @@ export namespace FrictionCollector {
       return {
         sessionID: input.sessionID,
         projectID: input.projectID,
+        alreadyObserved: false,
+        observedThroughSeq: 0,
         frictionEventsRecorded: 0,
         capsulesCreatedOrUpdated: 0,
         loadedSkillsSettled: 0,
@@ -189,24 +236,37 @@ export namespace FrictionCollector {
       }
     }
 
-    // Idempotency: avoid duplicating friction events for an unchanged session state
-    const existingForSession = Database.use((db) =>
-      db
-        .select({ id: RsiFrictionEventTable.id })
-        .from(RsiFrictionEventTable)
-        .where(eq(RsiFrictionEventTable.session_id, input.sessionID))
-        .limit(1)
-        .get(),
+    const priorCursor = Database.use((db) => readLastObservedCursorInTx(db, input.sessionID))
+    const allNewEvents = SessionEventLog.list(input.sessionID, { afterSeq: priorCursor.seq }).filter(
+      (evt) => !(evt.kind === "session_control" && evt.payload.control_kind === RSI_OBSERVATION_CURSOR_KIND),
     )
 
-    const events = SessionEventLog.list(input.sessionID)
-    const scorecard = SessionEventLog.evaluateHarnessScorecard(input.sessionID, events)
-    const timeline = SessionEventLog.projectTimeline(events)
-    const { firstPrompt, corrections, loadedSkills } = extractUserTexts(input.sessionID)
+    if (allNewEvents.length === 0) {
+      return {
+        sessionID: input.sessionID,
+        projectID: input.projectID,
+        alreadyObserved: true,
+        observedThroughSeq: priorCursor.seq,
+        frictionEventsRecorded: 0,
+        capsulesCreatedOrUpdated: 0,
+        loadedSkillsSettled: 0,
+        overcameFriction: false,
+        hasExplicitCorrection: false,
+      }
+    }
+
+    const latestSeq = allNewEvents[allNewEvents.length - 1]!.seq
+    const latestEventTimeMs = allNewEvents[allNewEvents.length - 1]!.time_created
+    const scorecard = SessionEventLog.evaluateHarnessScorecard(input.sessionID, allNewEvents)
+    const timeline = SessionEventLog.projectTimeline(allNewEvents)
+    const { firstPrompt, corrections, completedLoadedSkills } = extractRecentSessionFacts(
+      input.sessionID,
+      priorCursor.timeMs,
+    )
 
     const failedTools = timeline.entries
       .filter((entry) => entry.kind === "tool_result" && Boolean(entry.error))
-      .map((entry) => `${entry.tool ?? "unknown"}:${sliceUtf16(sanitizeMemoryText(entry.error ?? ""), 0, 120)}`)
+      .map((entry) => `${entry.tool ?? "unknown"}:${sliceUtf16(sanitizeMemoryText(entry.error ?? ""), 0, 140)}`)
 
     const detected: Array<{
       kind: RsiFrictionKind
@@ -224,6 +284,8 @@ export namespace FrictionCollector {
         fingerprint: frictionFingerprint("tool_error_storm", topTools),
         summary: `High tool error rate (${scorecard.toolErrorCount}/${scorecard.toolCalls} calls failed across ${topTools})`,
         evidence: {
+          from_seq: priorCursor.seq + 1,
+          through_seq: latestSeq,
           toolCalls: scorecard.toolCalls,
           toolErrorCount: scorecard.toolErrorCount,
           toolErrorRatePct: scorecard.toolErrorRatePct,
@@ -239,6 +301,8 @@ export namespace FrictionCollector {
         fingerprint: frictionFingerprint("repeat_call_loop", failedTools[0]?.split(":")[0] ?? "loop"),
         summary: `Repeated identical tool call loop (${scorecard.repeatCallSoftWarnings} warnings, ${scorecard.repeatCallHardBreaks} hard breaks)`,
         evidence: {
+          from_seq: priorCursor.seq + 1,
+          through_seq: latestSeq,
           advisories: scorecard.repeatCallAdvisories,
           softWarnings: scorecard.repeatCallSoftWarnings,
           hardBreaks: scorecard.repeatCallHardBreaks,
@@ -257,6 +321,8 @@ export namespace FrictionCollector {
         fingerprint: frictionFingerprint("cache_hit_drop", "steady_followup_below_60"),
         summary: `Steady follow-up KV-cache hit rate dropped to ${scorecard.steadyFollowUpCacheHitRatePct.toFixed(1)}%`,
         evidence: {
+          from_seq: priorCursor.seq + 1,
+          through_seq: latestSeq,
           steadyFollowUpTurns: scorecard.steadyFollowUpTurns,
           steadyFollowUpCacheHitRatePct: scorecard.steadyFollowUpCacheHitRatePct,
         },
@@ -271,6 +337,8 @@ export namespace FrictionCollector {
         fingerprint: frictionFingerprint("human_correction", normalized),
         summary: `Operator procedural correction: ${sliceUtf16(correction, 0, 140)}`,
         evidence: {
+          from_seq: priorCursor.seq + 1,
+          through_seq: latestSeq,
           correction,
           firstPrompt: sliceUtf16(firstPrompt, 0, 400),
         },
@@ -282,84 +350,89 @@ export namespace FrictionCollector {
       (scorecard.assistantTurns > 0 && scorecard.assistantErrorCount === 0 && scorecard.repeatCallHardBreaks === 0)
 
     const now = Date.now()
-    const policy = GenomeOverlayResolver.resolveMetaPolicy({ projectID: input.projectID })
+    const policy = GenomeOverlayResolver.resolveMetaPolicy({ projectID: input.projectID, ignoreAmbientPin: true })
     const projectScopeKey = rsiScopeKey("project", input.projectID)
     let eventsAdded = 0
     let capsulesUpdated = 0
     let skillsSettled = 0
+    let racedAlreadyObserved = false
 
     Database.immediateTransaction((db) => {
-      if (!existingForSession) {
-        for (const item of detected) {
-          const eventID = Identifier.ascending("part")
-          db.insert(RsiFrictionEventTable)
-            .values({
-              id: `frc_${eventID}`,
-              project_id: input.projectID,
-              session_id: input.sessionID,
-              fingerprint: item.fingerprint,
-              kind: item.kind,
-              severity: item.severity,
-              summary: item.summary,
-              evidence: item.evidence,
-              consumed_by_capsule_id: null,
-              time_created: now,
-              time_updated: now,
-            })
-            .run()
-          eventsAdded++
+      // Atomic idempotency check inside the write transaction so concurrent observers never double-count.
+      const latestCursorInTx = readLastObservedCursorInTx(db, input.sessionID)
+      if (latestCursorInTx.seq >= latestSeq) {
+        racedAlreadyObserved = true
+        return
+      }
 
-          // Auto-distill into Living Eval Bank when explicit human correction or >= 2 occurrences
-          const countRow = db
-            .select({
-              total: sql<number>`count(*)`,
-              projects: sql<number>`count(distinct ${RsiFrictionEventTable.project_id})`,
-            })
-            .from(RsiFrictionEventTable)
-            .where(eq(RsiFrictionEventTable.fingerprint, item.fingerprint))
-            .get()
+      for (const item of detected) {
+        const eventID = Identifier.ascending("part")
+        db.insert(RsiFrictionEventTable)
+          .values({
+            id: `frc_${eventID}`,
+            project_id: input.projectID,
+            session_id: input.sessionID,
+            fingerprint: item.fingerprint,
+            kind: item.kind,
+            severity: item.severity,
+            summary: item.summary,
+            evidence: item.evidence,
+            consumed_by_capsule_id: null,
+            time_created: now,
+            time_updated: now,
+          })
+          .run()
+        eventsAdded++
 
-          const totalOccurrences = Number(countRow?.total ?? 1)
-          const distinctProjects = Number(countRow?.projects ?? 1)
+        const countRow = db
+          .select({
+            total: sql<number>`count(*)`,
+            projects: sql<number>`count(distinct ${RsiFrictionEventTable.project_id})`,
+          })
+          .from(RsiFrictionEventTable)
+          .where(eq(RsiFrictionEventTable.fingerprint, item.fingerprint))
+          .get()
 
-          if (item.kind === "human_correction" || totalOccurrences >= 2) {
-            capsulesUpdated += upsertEvalCapsuleInTx(db, {
-              scope: "project",
-              scopeKey: projectScopeKey,
-              projectID: input.projectID,
-              bucket: "hot",
-              fingerprint: item.fingerprint,
-              title: sliceUtf16(item.summary, 0, 180),
-              taskPrompt: firstPrompt || item.summary,
-              kind: item.kind,
-              evidence: item.evidence,
-              sourceSessionID: input.sessionID,
-              now,
-            })
-          }
+        const totalOccurrences = Number(countRow?.total ?? 1)
+        const distinctProjects = Number(countRow?.projects ?? 1)
 
-          // Cross-project friction promotes a sanitized OOD / Global Hot capsule
-          if (distinctProjects >= policy.min_cross_project_count_for_global) {
-            const bucket: RsiEvalBucket = distinctProjects >= policy.min_cross_project_count_for_global + 1 ? "ood_holdout" : "hot"
-            capsulesUpdated += upsertEvalCapsuleInTx(db, {
-              scope: "global",
-              scopeKey: "global",
-              projectID: null,
-              bucket,
-              fingerprint: item.fingerprint,
-              title: sliceUtf16(sanitizeMemoryText(item.summary), 0, 180),
-              taskPrompt: sliceUtf16(sanitizeMemoryText(item.summary), 0, 800),
-              kind: item.kind,
-              evidence: { kind: item.kind, distinctProjects },
-              sourceSessionID: null,
-              now,
-            })
-          }
+        if (item.kind === "human_correction" || totalOccurrences >= 2) {
+          capsulesUpdated += upsertEvalCapsuleInTx(db, {
+            scope: "project",
+            scopeKey: projectScopeKey,
+            projectID: input.projectID,
+            bucket: "hot",
+            fingerprint: item.fingerprint,
+            title: sliceUtf16(item.summary, 0, 180),
+            taskPrompt: firstPrompt || item.summary,
+            kind: item.kind,
+            evidence: item.evidence,
+            sourceSessionID: input.sessionID,
+            now,
+          })
+        }
+
+        if (distinctProjects >= policy.min_cross_project_count_for_global) {
+          const bucket: RsiEvalBucket =
+            distinctProjects >= policy.min_cross_project_count_for_global + 1 ? "ood_holdout" : "hot"
+          capsulesUpdated += upsertEvalCapsuleInTx(db, {
+            scope: "global",
+            scopeKey: "global",
+            projectID: null,
+            bucket,
+            fingerprint: item.fingerprint,
+            title: sliceUtf16(sanitizeMemoryText(item.summary), 0, 180),
+            taskPrompt: sliceUtf16(sanitizeMemoryText(firstPrompt || item.summary), 0, 800),
+            kind: item.kind,
+            evidence: { ...item.evidence, distinctProjects },
+            sourceSessionID: null,
+            now,
+          })
         }
       }
 
-      // Attribute session outcome to loaded Genome skills
-      for (const skillName of loadedSkills) {
+      // Attribute turn outcome once per observed occurrence strictly to completed primary skill loads.
+      for (const skillName of completedLoadedSkills) {
         for (const scopeKey of [projectScopeKey, "global"]) {
           const row = db
             .select()
@@ -372,27 +445,32 @@ export namespace FrictionCollector {
             )
             .get()
           if (!row) continue
-          const helped = succeeded && detected.length === 0 ? row.helped_count + 1 : row.helped_count
-          const failed = !succeeded || detected.some((d) => d.severity === "high") ? row.failed_count + 1 : row.failed_count
-          const total = Math.max(1, row.invocations)
-          const winRate = helped / total
+          const helpedDelta = succeeded && detected.length === 0 ? 1 : 0
+          const failedDelta = !succeeded || detected.some((d) => d.severity === "high") ? 1 : 0
+          const nextHelped = row.helped_count + helpedDelta
+          const nextFailed = row.failed_count + failedDelta
+          // Keep invocations >= settled outcomes so winRate = helped / invocations is always in [0, 1].
+          const nextInvocations = Math.max(row.invocations, nextHelped + nextFailed)
+          const winRate = nextInvocations > 0 ? nextHelped / nextInvocations : 0
 
           let nextLifecycle = row.lifecycle
           if (
             row.lifecycle === "experimental" &&
-            total >= policy.skill_promotion_min_invocations &&
+            nextInvocations >= policy.skill_promotion_min_invocations &&
             winRate >= policy.skill_promotion_min_win_rate
           ) {
             nextLifecycle = "active"
-          } else if (total >= 3 && failed + row.reverted_count > helped && row.lifecycle !== "archived") {
+          } else if (nextInvocations >= 3 && nextFailed + row.reverted_count > nextHelped && row.lifecycle !== "archived") {
             nextLifecycle = "prune_candidate"
           }
 
           db.update(RsiSkillTelemetryTable)
             .set({
-              helped_count: helped,
-              failed_count: failed,
+              invocations: nextInvocations,
+              helped_count: nextHelped,
+              failed_count: nextFailed,
               lifecycle: nextLifecycle,
+              last_used_at: row.last_used_at ?? now,
               time_updated: now,
             })
             .where(
@@ -406,11 +484,42 @@ export namespace FrictionCollector {
           break
         }
       }
+
+      // Commit the durable observation cursor atomically with all friction and telemetry updates.
+      SessionEventLog.appendInTransaction(db, {
+        sessionID: input.sessionID,
+        kind: "session_control",
+        refID: `rsi-obs:${latestSeq}`,
+        payload: {
+          control_kind: RSI_OBSERVATION_CURSOR_KIND,
+          from_seq: priorCursor.seq + 1,
+          through_seq: latestSeq,
+          through_time_ms: latestEventTimeMs,
+          events_recorded: eventsAdded,
+          skills_settled: skillsSettled,
+        },
+      })
     })
+
+    if (racedAlreadyObserved) {
+      return {
+        sessionID: input.sessionID,
+        projectID: input.projectID,
+        alreadyObserved: true,
+        observedThroughSeq: latestSeq,
+        frictionEventsRecorded: 0,
+        capsulesCreatedOrUpdated: 0,
+        loadedSkillsSettled: 0,
+        overcameFriction: false,
+        hasExplicitCorrection: false,
+      }
+    }
 
     return {
       sessionID: input.sessionID,
       projectID: input.projectID,
+      alreadyObserved: false,
+      observedThroughSeq: latestSeq,
       frictionEventsRecorded: eventsAdded,
       capsulesCreatedOrUpdated: capsulesUpdated,
       loadedSkillsSettled: skillsSettled,
@@ -450,23 +559,26 @@ export namespace FrictionCollector {
       input.kind === "human_correction" && typeof input.evidence.correction === "string"
         ? {
             kind: "rubric",
-            rubric: `Must satisfy operator rule without regression: ${sliceUtf16(input.evidence.correction, 0, 500)}`,
+            rubric: `Must satisfy operator rule without regression: ${sliceUtf16(sanitizeMemoryText(input.evidence.correction), 0, 500)}`,
           }
         : {
-            kind: "assertion",
-            expected_substrings: [input.kind],
-            forbidden_substrings: ["SyntaxError", "unredacted"],
+            kind: "rubric",
+            rubric: `Resolve the recurring ${input.kind} pattern cleanly without repeating failed tool errors (${sliceUtf16(sanitizeMemoryText(input.title), 0, 260)}).`,
           }
 
     if (existing) {
+      // Allow forward bucket promotion (hot -> ood_holdout) when cross-project evidence increases.
+      const nextBucket: RsiEvalBucket =
+        existing.bucket === "hot" && input.bucket === "ood_holdout" ? "ood_holdout" : existing.bucket
       db.update(RsiEvalCapsuleTable)
         .set({
           title: input.title,
+          bucket: nextBucket,
           time_updated: input.now,
         })
         .where(eq(RsiEvalCapsuleTable.id, existing.id))
         .run()
-      return 0
+      return nextBucket !== existing.bucket ? 1 : 0
     }
 
     const capsuleID = `cap_${Identifier.ascending("part")}`
@@ -545,31 +657,27 @@ export namespace FrictionCollector {
     })
   }
 
+  /**
+   * Scope-consistent eval bank summary:
+   * - `scope: "project"` reports `project:<projectID>` capsules
+   * - `scope: "global"` reports `global` capsules (matching `RsiEvaluator` / `RsiEvolutionEngine` scope semantics!)
+   */
   export function evalBankSummary(input?: {
     scope?: "global" | "project"
     projectID?: string | null
   }): RsiEvalBankSummary {
     const scopeKey =
-      input?.scope === "project" && input.projectID ? rsiScopeKey("project", input.projectID) : undefined
+      input?.scope === "project" && input.projectID ? rsiScopeKey("project", input.projectID) : "global"
     return Database.use((db) => {
-      const rows = scopeKey
-        ? db
-            .select({
-              bucket: RsiEvalCapsuleTable.bucket,
-              count: sql<number>`count(*)`,
-            })
-            .from(RsiEvalCapsuleTable)
-            .where(eq(RsiEvalCapsuleTable.scope_key, scopeKey))
-            .groupBy(RsiEvalCapsuleTable.bucket)
-            .all()
-        : db
-            .select({
-              bucket: RsiEvalCapsuleTable.bucket,
-              count: sql<number>`count(*)`,
-            })
-            .from(RsiEvalCapsuleTable)
-            .groupBy(RsiEvalCapsuleTable.bucket)
-            .all()
+      const rows = db
+        .select({
+          bucket: RsiEvalCapsuleTable.bucket,
+          count: sql<number>`count(*)`,
+        })
+        .from(RsiEvalCapsuleTable)
+        .where(eq(RsiEvalCapsuleTable.scope_key, scopeKey))
+        .groupBy(RsiEvalCapsuleTable.bucket)
+        .all()
 
       let hot = 0
       let anchorHoldout = 0

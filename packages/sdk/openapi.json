@@ -1486,6 +1486,7 @@
                     "source_type": {
                       "enum": [
                         "builtin",
+                        "genome",
                         "managed_market",
                         "managed_git",
                         "config_path",
@@ -27625,6 +27626,7 @@
                     "source_type": {
                       "enum": [
                         "builtin",
+                        "genome",
                         "managed_market",
                         "managed_git",
                         "config_path",
@@ -50407,9 +50409,21 @@
     },
     "/gateway/rsi/asset": {
       "get": {
-        "description": "Resolves an evolvable prompt, skill, micro-tool, hook, or meta-policy asset through the 4-layer Genome overlay.",
+        "description": "Resolves an evolvable prompt, skill, micro-tool, hook, or meta-policy asset strictly for the requested scope and returns its baseCommit for optimistic compare-and-swap editing.",
         "operationId": "gateway.rsi.asset",
         "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "default": "global",
+              "enum": [
+                "global",
+                "project"
+              ],
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "directory",
@@ -50434,6 +50448,9 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "baseCommit": {
+                      "type": "string"
+                    },
                     "content": {
                       "type": "string"
                     },
@@ -50458,12 +50475,24 @@
                         "skill",
                         "micro_tool",
                         "hook",
-                        "squad",
                         "meta"
                       ],
                       "type": "string"
                     },
                     "path": {
+                      "type": "string"
+                    },
+                    "projectID": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "scope": {
+                      "enum": [
+                        "global",
+                        "project"
+                      ],
                       "type": "string"
                     },
                     "tier": {
@@ -50488,6 +50517,9 @@
                     }
                   },
                   "required": [
+                    "scope",
+                    "projectID",
+                    "baseCommit",
                     "path",
                     "kind",
                     "tier",
@@ -50512,7 +50544,7 @@
             "description": "Invalid RSI Genome request"
           }
         },
-        "summary": "Read effective Genome asset content",
+        "summary": "Read scope-bound Genome asset content",
         "x-codeSamples": [
           {
             "lang": "js",
@@ -50634,7 +50666,6 @@
                                       "skill",
                                       "micro_tool",
                                       "hook",
-                                      "squad",
                                       "meta"
                                     ],
                                     "type": "string"
@@ -50663,7 +50694,15 @@
                               "enum": [
                                 "approved",
                                 "rejected",
+                                "inconclusive",
                                 "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "evaluationStatus": {
+                              "enum": [
+                                "evaluated",
+                                "unevaluated"
                               ],
                               "type": "string"
                             },
@@ -50794,6 +50833,7 @@
                             "hypothesis",
                             "changedAssets",
                             "status",
+                            "evaluationStatus",
                             "passRate",
                             "holdoutPassRate",
                             "tokenDeltaPct",
@@ -50825,11 +50865,28 @@
                     "ok": {
                       "type": "boolean"
                     },
+                    "outcome": {
+                      "enum": [
+                        "activated",
+                        "staged_l2",
+                        "rejected",
+                        "unevaluated",
+                        "skipped",
+                        "budget_exhausted",
+                        "noop"
+                      ],
+                      "type": "string"
+                    },
                     "pointer": {
                       "additionalProperties": false,
                       "properties": {
                         "activeCommit": {
                           "type": "string"
+                        },
+                        "activeCommitVerifiedRuns": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
                         },
                         "autoEvolveEnabled": {
                           "type": "boolean"
@@ -50869,6 +50926,10 @@
                         "repoPath": {
                           "type": "string"
                         },
+                        "reservedBudgetUsd": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
                         "scope": {
                           "enum": [
                             "global",
@@ -50906,9 +50967,11 @@
                         "stagedCommit",
                         "paretoCommits",
                         "consecutiveBootFailures",
+                        "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
+                        "reservedBudgetUsd",
                         "cycleCounter",
                         "timeUpdated"
                       ],
@@ -50927,6 +50990,7 @@
                   },
                   "required": [
                     "ok",
+                    "outcome",
                     "mode",
                     "scope",
                     "action",
@@ -51049,7 +51113,6 @@
                                       "skill",
                                       "micro_tool",
                                       "hook",
-                                      "squad",
                                       "meta"
                                     ],
                                     "type": "string"
@@ -51078,7 +51141,15 @@
                               "enum": [
                                 "approved",
                                 "rejected",
+                                "inconclusive",
                                 "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "evaluationStatus": {
+                              "enum": [
+                                "evaluated",
+                                "unevaluated"
                               ],
                               "type": "string"
                             },
@@ -51209,6 +51280,7 @@
                             "hypothesis",
                             "changedAssets",
                             "status",
+                            "evaluationStatus",
                             "passRate",
                             "holdoutPassRate",
                             "tokenDeltaPct",
@@ -51343,7 +51415,6 @@
                                     "skill",
                                     "micro_tool",
                                     "hook",
-                                    "squad",
                                     "meta"
                                   ],
                                   "type": "string"
@@ -51372,7 +51443,15 @@
                             "enum": [
                               "approved",
                               "rejected",
+                              "inconclusive",
                               "skipped"
+                            ],
+                            "type": "string"
+                          },
+                          "evaluationStatus": {
+                            "enum": [
+                              "evaluated",
+                              "unevaluated"
                             ],
                             "type": "string"
                           },
@@ -51503,6 +51582,7 @@
                           "hypothesis",
                           "changedAssets",
                           "status",
+                          "evaluationStatus",
                           "passRate",
                           "holdoutPassRate",
                           "tokenDeltaPct",
@@ -51552,7 +51632,7 @@
     },
     "/gateway/rsi/overview": {
       "get": {
-        "description": "Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, living evaluation bank breakdown, crystallized skill telemetry, and recent generations.",
+        "description": "Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, scope-consistent living evaluation bank breakdown, crystallized skill telemetry, and recent generations.",
         "operationId": "gateway.rsi.overview",
         "parameters": [
           {
@@ -51605,7 +51685,6 @@
                               "skill",
                               "micro_tool",
                               "hook",
-                              "squad",
                               "meta"
                             ],
                             "type": "string"
@@ -51693,8 +51772,6 @@
                               "tool_error_storm",
                               "repeat_call_loop",
                               "human_correction",
-                              "post_session_git_edit",
-                              "verifier_rejection",
                               "cache_hit_drop"
                             ],
                             "type": "string"
@@ -51745,6 +51822,11 @@
                         "activeCommit": {
                           "type": "string"
                         },
+                        "activeCommitVerifiedRuns": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "autoEvolveEnabled": {
                           "type": "boolean"
                         },
@@ -51783,6 +51865,10 @@
                         "repoPath": {
                           "type": "string"
                         },
+                        "reservedBudgetUsd": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
                         "scope": {
                           "enum": [
                             "global",
@@ -51820,9 +51906,11 @@
                         "stagedCommit",
                         "paretoCommits",
                         "consecutiveBootFailures",
+                        "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
+                        "reservedBudgetUsd",
                         "cycleCounter",
                         "timeUpdated"
                       ],
@@ -51856,11 +51944,6 @@
                           "minimum": 0,
                           "type": "integer"
                         },
-                        "squads": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
-                          "type": "integer"
-                        },
                         "totalBytes": {
                           "maximum": 9007199254740991,
                           "minimum": 0,
@@ -51872,7 +51955,6 @@
                         "skills",
                         "microTools",
                         "hooks",
-                        "squads",
                         "meta",
                         "totalBytes"
                       ],
@@ -51885,6 +51967,11 @@
                           "properties": {
                             "activeCommit": {
                               "type": "string"
+                            },
+                            "activeCommitVerifiedRuns": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
                             },
                             "autoEvolveEnabled": {
                               "type": "boolean"
@@ -51924,6 +52011,10 @@
                             "repoPath": {
                               "type": "string"
                             },
+                            "reservedBudgetUsd": {
+                              "minimum": 0,
+                              "type": "number"
+                            },
                             "scope": {
                               "enum": [
                                 "global",
@@ -51961,9 +52052,11 @@
                             "stagedCommit",
                             "paretoCommits",
                             "consecutiveBootFailures",
+                            "activeCommitVerifiedRuns",
                             "autoEvolveEnabled",
                             "dailyBudgetUsd",
                             "spentTodayUsd",
+                            "reservedBudgetUsd",
                             "cycleCounter",
                             "timeUpdated"
                           ],
@@ -52004,11 +52097,6 @@
                               "minimum": 0,
                               "type": "integer"
                             },
-                            "squads": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
                             "totalBytes": {
                               "maximum": 9007199254740991,
                               "minimum": 0,
@@ -52020,7 +52108,6 @@
                             "skills",
                             "microTools",
                             "hooks",
-                            "squads",
                             "meta",
                             "totalBytes"
                           ],
@@ -52062,7 +52149,6 @@
                                     "skill",
                                     "micro_tool",
                                     "hook",
-                                    "squad",
                                     "meta"
                                   ],
                                   "type": "string"
@@ -52091,7 +52177,15 @@
                             "enum": [
                               "approved",
                               "rejected",
+                              "inconclusive",
                               "skipped"
+                            ],
+                            "type": "string"
+                          },
+                          "evaluationStatus": {
+                            "enum": [
+                              "evaluated",
+                              "unevaluated"
                             ],
                             "type": "string"
                           },
@@ -52222,6 +52316,7 @@
                           "hypothesis",
                           "changedAssets",
                           "status",
+                          "evaluationStatus",
                           "passRate",
                           "holdoutPassRate",
                           "tokenDeltaPct",
@@ -52336,9 +52431,15 @@
                             ]
                           },
                           "winRate": {
-                            "type": [
-                              "number",
-                              "null"
+                            "anyOf": [
+                              {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           }
                         },
@@ -52427,6 +52528,10 @@
                   "assetEdit": {
                     "additionalProperties": false,
                     "properties": {
+                      "baseCommit": {
+                        "description": "Expected active commit SHA for optimistic compare-and-swap",
+                        "type": "string"
+                      },
                       "content": {
                         "description": "UTF-8 content to write, or null to delete override and restore lower layer",
                         "type": [
@@ -52497,6 +52602,11 @@
                         "activeCommit": {
                           "type": "string"
                         },
+                        "activeCommitVerifiedRuns": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "autoEvolveEnabled": {
                           "type": "boolean"
                         },
@@ -52535,6 +52645,10 @@
                         "repoPath": {
                           "type": "string"
                         },
+                        "reservedBudgetUsd": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
                         "scope": {
                           "enum": [
                             "global",
@@ -52572,9 +52686,11 @@
                         "stagedCommit",
                         "paretoCommits",
                         "consecutiveBootFailures",
+                        "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
+                        "reservedBudgetUsd",
                         "cycleCounter",
                         "timeUpdated"
                       ],
@@ -52638,6 +52754,9 @@
                   "directory": {
                     "type": "string"
                   },
+                  "expectedActiveCommit": {
+                    "type": "string"
+                  },
                   "scope": {
                     "enum": [
                       "global",
@@ -52668,6 +52787,11 @@
                       "properties": {
                         "activeCommit": {
                           "type": "string"
+                        },
+                        "activeCommitVerifiedRuns": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
                         },
                         "autoEvolveEnabled": {
                           "type": "boolean"
@@ -52707,6 +52831,10 @@
                         "repoPath": {
                           "type": "string"
                         },
+                        "reservedBudgetUsd": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
                         "scope": {
                           "enum": [
                             "global",
@@ -52744,9 +52872,11 @@
                         "stagedCommit",
                         "paretoCommits",
                         "consecutiveBootFailures",
+                        "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
+                        "reservedBudgetUsd",
                         "cycleCounter",
                         "timeUpdated"
                       ],
@@ -52806,6 +52936,9 @@
                   "directory": {
                     "type": "string"
                   },
+                  "expectedActiveCommit": {
+                    "type": "string"
+                  },
                   "scope": {
                     "enum": [
                       "global",
@@ -52841,6 +52974,11 @@
                       "properties": {
                         "activeCommit": {
                           "type": "string"
+                        },
+                        "activeCommitVerifiedRuns": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
                         },
                         "autoEvolveEnabled": {
                           "type": "boolean"
@@ -52880,6 +53018,10 @@
                         "repoPath": {
                           "type": "string"
                         },
+                        "reservedBudgetUsd": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
                         "scope": {
                           "enum": [
                             "global",
@@ -52917,9 +53059,11 @@
                         "stagedCommit",
                         "paretoCommits",
                         "consecutiveBootFailures",
+                        "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
+                        "reservedBudgetUsd",
                         "cycleCounter",
                         "timeUpdated"
                       ],
@@ -53072,9 +53216,15 @@
                             ]
                           },
                           "winRate": {
-                            "type": [
-                              "number",
-                              "null"
+                            "anyOf": [
+                              {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           }
                         },
@@ -53291,9 +53441,15 @@
                               ]
                             },
                             "winRate": {
-                              "type": [
-                                "number",
-                                "null"
+                              "anyOf": [
+                                {
+                                  "maximum": 1,
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
                               ]
                             }
                           },
@@ -58691,9 +58847,21 @@
     },
     "/global/rsi/asset": {
       "get": {
-        "description": "Resolves an evolvable prompt, skill, micro-tool, hook, or meta-policy asset through the 4-layer Genome overlay.",
+        "description": "Resolves an evolvable prompt, skill, micro-tool, hook, or meta-policy asset strictly for the requested scope and returns its baseCommit for optimistic compare-and-swap editing.",
         "operationId": "global.rsi.asset",
         "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "default": "global",
+              "enum": [
+                "global",
+                "project"
+              ],
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "directory",
@@ -58718,6 +58886,9 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "baseCommit": {
+                      "type": "string"
+                    },
                     "content": {
                       "type": "string"
                     },
@@ -58742,12 +58913,24 @@
                         "skill",
                         "micro_tool",
                         "hook",
-                        "squad",
                         "meta"
                       ],
                       "type": "string"
                     },
                     "path": {
+                      "type": "string"
+                    },
+                    "projectID": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "scope": {
+                      "enum": [
+                        "global",
+                        "project"
+                      ],
                       "type": "string"
                     },
                     "tier": {
@@ -58772,6 +58955,9 @@
                     }
                   },
                   "required": [
+                    "scope",
+                    "projectID",
+                    "baseCommit",
                     "path",
                     "kind",
                     "tier",
@@ -58796,7 +58982,7 @@
             "description": "Invalid RSI Genome request"
           }
         },
-        "summary": "Read effective Genome asset content",
+        "summary": "Read scope-bound Genome asset content",
         "x-codeSamples": [
           {
             "lang": "js",
@@ -58907,7 +59093,6 @@
                                       "skill",
                                       "micro_tool",
                                       "hook",
-                                      "squad",
                                       "meta"
                                     ],
                                     "type": "string"
@@ -58936,7 +59121,15 @@
                               "enum": [
                                 "approved",
                                 "rejected",
+                                "inconclusive",
                                 "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "evaluationStatus": {
+                              "enum": [
+                                "evaluated",
+                                "unevaluated"
                               ],
                               "type": "string"
                             },
@@ -59067,6 +59260,7 @@
                             "hypothesis",
                             "changedAssets",
                             "status",
+                            "evaluationStatus",
                             "passRate",
                             "holdoutPassRate",
                             "tokenDeltaPct",
@@ -59098,11 +59292,28 @@
                     "ok": {
                       "type": "boolean"
                     },
+                    "outcome": {
+                      "enum": [
+                        "activated",
+                        "staged_l2",
+                        "rejected",
+                        "unevaluated",
+                        "skipped",
+                        "budget_exhausted",
+                        "noop"
+                      ],
+                      "type": "string"
+                    },
                     "pointer": {
                       "additionalProperties": false,
                       "properties": {
                         "activeCommit": {
                           "type": "string"
+                        },
+                        "activeCommitVerifiedRuns": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
                         },
                         "autoEvolveEnabled": {
                           "type": "boolean"
@@ -59142,6 +59353,10 @@
                         "repoPath": {
                           "type": "string"
                         },
+                        "reservedBudgetUsd": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
                         "scope": {
                           "enum": [
                             "global",
@@ -59179,9 +59394,11 @@
                         "stagedCommit",
                         "paretoCommits",
                         "consecutiveBootFailures",
+                        "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
+                        "reservedBudgetUsd",
                         "cycleCounter",
                         "timeUpdated"
                       ],
@@ -59200,6 +59417,7 @@
                   },
                   "required": [
                     "ok",
+                    "outcome",
                     "mode",
                     "scope",
                     "action",
@@ -59322,7 +59540,6 @@
                                       "skill",
                                       "micro_tool",
                                       "hook",
-                                      "squad",
                                       "meta"
                                     ],
                                     "type": "string"
@@ -59351,7 +59568,15 @@
                               "enum": [
                                 "approved",
                                 "rejected",
+                                "inconclusive",
                                 "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "evaluationStatus": {
+                              "enum": [
+                                "evaluated",
+                                "unevaluated"
                               ],
                               "type": "string"
                             },
@@ -59482,6 +59707,7 @@
                             "hypothesis",
                             "changedAssets",
                             "status",
+                            "evaluationStatus",
                             "passRate",
                             "holdoutPassRate",
                             "tokenDeltaPct",
@@ -59616,7 +59842,6 @@
                                     "skill",
                                     "micro_tool",
                                     "hook",
-                                    "squad",
                                     "meta"
                                   ],
                                   "type": "string"
@@ -59645,7 +59870,15 @@
                             "enum": [
                               "approved",
                               "rejected",
+                              "inconclusive",
                               "skipped"
+                            ],
+                            "type": "string"
+                          },
+                          "evaluationStatus": {
+                            "enum": [
+                              "evaluated",
+                              "unevaluated"
                             ],
                             "type": "string"
                           },
@@ -59776,6 +60009,7 @@
                           "hypothesis",
                           "changedAssets",
                           "status",
+                          "evaluationStatus",
                           "passRate",
                           "holdoutPassRate",
                           "tokenDeltaPct",
@@ -59825,7 +60059,7 @@
     },
     "/global/rsi/overview": {
       "get": {
-        "description": "Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, living evaluation bank breakdown, crystallized skill telemetry, and recent generations.",
+        "description": "Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, scope-consistent living evaluation bank breakdown, crystallized skill telemetry, and recent generations.",
         "operationId": "global.rsi.overview",
         "parameters": [
           {
@@ -59878,7 +60112,6 @@
                               "skill",
                               "micro_tool",
                               "hook",
-                              "squad",
                               "meta"
                             ],
                             "type": "string"
@@ -59966,8 +60199,6 @@
                               "tool_error_storm",
                               "repeat_call_loop",
                               "human_correction",
-                              "post_session_git_edit",
-                              "verifier_rejection",
                               "cache_hit_drop"
                             ],
                             "type": "string"
@@ -60018,6 +60249,11 @@
                         "activeCommit": {
                           "type": "string"
                         },
+                        "activeCommitVerifiedRuns": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "autoEvolveEnabled": {
                           "type": "boolean"
                         },
@@ -60056,6 +60292,10 @@
                         "repoPath": {
                           "type": "string"
                         },
+                        "reservedBudgetUsd": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
                         "scope": {
                           "enum": [
                             "global",
@@ -60093,9 +60333,11 @@
                         "stagedCommit",
                         "paretoCommits",
                         "consecutiveBootFailures",
+                        "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
+                        "reservedBudgetUsd",
                         "cycleCounter",
                         "timeUpdated"
                       ],
@@ -60129,11 +60371,6 @@
                           "minimum": 0,
                           "type": "integer"
                         },
-                        "squads": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
-                          "type": "integer"
-                        },
                         "totalBytes": {
                           "maximum": 9007199254740991,
                           "minimum": 0,
@@ -60145,7 +60382,6 @@
                         "skills",
                         "microTools",
                         "hooks",
-                        "squads",
                         "meta",
                         "totalBytes"
                       ],
@@ -60158,6 +60394,11 @@
                           "properties": {
                             "activeCommit": {
                               "type": "string"
+                            },
+                            "activeCommitVerifiedRuns": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
                             },
                             "autoEvolveEnabled": {
                               "type": "boolean"
@@ -60197,6 +60438,10 @@
                             "repoPath": {
                               "type": "string"
                             },
+                            "reservedBudgetUsd": {
+                              "minimum": 0,
+                              "type": "number"
+                            },
                             "scope": {
                               "enum": [
                                 "global",
@@ -60234,9 +60479,11 @@
                             "stagedCommit",
                             "paretoCommits",
                             "consecutiveBootFailures",
+                            "activeCommitVerifiedRuns",
                             "autoEvolveEnabled",
                             "dailyBudgetUsd",
                             "spentTodayUsd",
+                            "reservedBudgetUsd",
                             "cycleCounter",
                             "timeUpdated"
                           ],
@@ -60277,11 +60524,6 @@
                               "minimum": 0,
                               "type": "integer"
                             },
-                            "squads": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
                             "totalBytes": {
                               "maximum": 9007199254740991,
                               "minimum": 0,
@@ -60293,7 +60535,6 @@
                             "skills",
                             "microTools",
                             "hooks",
-                            "squads",
                             "meta",
                             "totalBytes"
                           ],
@@ -60335,7 +60576,6 @@
                                     "skill",
                                     "micro_tool",
                                     "hook",
-                                    "squad",
                                     "meta"
                                   ],
                                   "type": "string"
@@ -60364,7 +60604,15 @@
                             "enum": [
                               "approved",
                               "rejected",
+                              "inconclusive",
                               "skipped"
+                            ],
+                            "type": "string"
+                          },
+                          "evaluationStatus": {
+                            "enum": [
+                              "evaluated",
+                              "unevaluated"
                             ],
                             "type": "string"
                           },
@@ -60495,6 +60743,7 @@
                           "hypothesis",
                           "changedAssets",
                           "status",
+                          "evaluationStatus",
                           "passRate",
                           "holdoutPassRate",
                           "tokenDeltaPct",
@@ -60609,9 +60858,15 @@
                             ]
                           },
                           "winRate": {
-                            "type": [
-                              "number",
-                              "null"
+                            "anyOf": [
+                              {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           }
                         },
@@ -60689,6 +60944,10 @@
                   "assetEdit": {
                     "additionalProperties": false,
                     "properties": {
+                      "baseCommit": {
+                        "description": "Expected active commit SHA for optimistic compare-and-swap",
+                        "type": "string"
+                      },
                       "content": {
                         "description": "UTF-8 content to write, or null to delete override and restore lower layer",
                         "type": [
@@ -60759,6 +61018,11 @@
                         "activeCommit": {
                           "type": "string"
                         },
+                        "activeCommitVerifiedRuns": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "autoEvolveEnabled": {
                           "type": "boolean"
                         },
@@ -60797,6 +61061,10 @@
                         "repoPath": {
                           "type": "string"
                         },
+                        "reservedBudgetUsd": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
                         "scope": {
                           "enum": [
                             "global",
@@ -60834,9 +61102,11 @@
                         "stagedCommit",
                         "paretoCommits",
                         "consecutiveBootFailures",
+                        "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
+                        "reservedBudgetUsd",
                         "cycleCounter",
                         "timeUpdated"
                       ],
@@ -60889,6 +61159,9 @@
                   "directory": {
                     "type": "string"
                   },
+                  "expectedActiveCommit": {
+                    "type": "string"
+                  },
                   "scope": {
                     "enum": [
                       "global",
@@ -60919,6 +61192,11 @@
                       "properties": {
                         "activeCommit": {
                           "type": "string"
+                        },
+                        "activeCommitVerifiedRuns": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
                         },
                         "autoEvolveEnabled": {
                           "type": "boolean"
@@ -60958,6 +61236,10 @@
                         "repoPath": {
                           "type": "string"
                         },
+                        "reservedBudgetUsd": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
                         "scope": {
                           "enum": [
                             "global",
@@ -60995,9 +61277,11 @@
                         "stagedCommit",
                         "paretoCommits",
                         "consecutiveBootFailures",
+                        "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
+                        "reservedBudgetUsd",
                         "cycleCounter",
                         "timeUpdated"
                       ],
@@ -61046,6 +61330,9 @@
                   "directory": {
                     "type": "string"
                   },
+                  "expectedActiveCommit": {
+                    "type": "string"
+                  },
                   "scope": {
                     "enum": [
                       "global",
@@ -61081,6 +61368,11 @@
                       "properties": {
                         "activeCommit": {
                           "type": "string"
+                        },
+                        "activeCommitVerifiedRuns": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
                         },
                         "autoEvolveEnabled": {
                           "type": "boolean"
@@ -61120,6 +61412,10 @@
                         "repoPath": {
                           "type": "string"
                         },
+                        "reservedBudgetUsd": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
                         "scope": {
                           "enum": [
                             "global",
@@ -61157,9 +61453,11 @@
                         "stagedCommit",
                         "paretoCommits",
                         "consecutiveBootFailures",
+                        "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
+                        "reservedBudgetUsd",
                         "cycleCounter",
                         "timeUpdated"
                       ],
@@ -61312,9 +61610,15 @@
                             ]
                           },
                           "winRate": {
-                            "type": [
-                              "number",
-                              "null"
+                            "anyOf": [
+                              {
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           }
                         },
@@ -61520,9 +61824,15 @@
                               ]
                             },
                             "winRate": {
-                              "type": [
-                                "number",
-                                "null"
+                              "anyOf": [
+                                {
+                                  "maximum": 1,
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
                               ]
                             }
                           },
@@ -95470,6 +95780,7 @@
                       "source_type": {
                         "enum": [
                           "builtin",
+                          "genome",
                           "managed_market",
                           "managed_git",
                           "config_path",
@@ -96783,6 +97094,7 @@
                           "source_type": {
                             "enum": [
                               "builtin",
+                              "genome",
                               "managed_market",
                               "managed_git",
                               "config_path",
@@ -97438,6 +97750,7 @@
                           "source_type": {
                             "enum": [
                               "builtin",
+                              "genome",
                               "managed_market",
                               "managed_git",
                               "config_path",
@@ -98116,6 +98429,7 @@
                           "source_type": {
                             "enum": [
                               "builtin",
+                              "genome",
                               "managed_market",
                               "managed_git",
                               "config_path",

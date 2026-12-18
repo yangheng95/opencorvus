@@ -13,6 +13,8 @@ import {
   updateRsiPolicy,
   type RsiAssetContentResponse,
   type RsiAssetFileEntry,
+  type RsiEvolveOutcome,
+  type RsiEvolveResponse,
   type RsiFrictionCluster,
   type RsiGenerationDiffResponse,
   type RsiGenerationItem,
@@ -212,13 +214,34 @@ function frictionKindLabel(kind: RsiFrictionCluster["kind"]): string {
       return t("rsi.friction.kind.repeat_call_loop")
     case "human_correction":
       return t("rsi.friction.kind.human_correction")
-    case "post_session_git_edit":
-      return t("rsi.friction.kind.post_session_git_edit")
-    case "verifier_rejection":
-      return t("rsi.friction.kind.verifier_rejection")
     case "cache_hit_drop":
       return t("rsi.friction.kind.cache_hit_drop")
   }
+}
+
+function outcomeTitle(outcome: RsiEvolveOutcome): string {
+  switch (outcome) {
+    case "activated":
+      return t("rsi.outcome.activated")
+    case "staged_l2":
+      return t("rsi.outcome.staged_l2")
+    case "rejected":
+      return t("rsi.outcome.rejected")
+    case "unevaluated":
+      return t("rsi.outcome.unevaluated")
+    case "skipped":
+      return t("rsi.outcome.skipped")
+    case "budget_exhausted":
+      return t("rsi.outcome.budget_exhausted")
+    case "noop":
+      return t("rsi.outcome.noop")
+  }
+}
+
+function outcomeTone(res: RsiEvolveResponse): "info" | "warning" | "error" {
+  if (!res.ok || res.outcome === "rejected" || res.outcome === "budget_exhausted") return "error"
+  if (res.outcome === "unevaluated" || res.outcome === "staged_l2" || res.outcome === "skipped") return "warning"
+  return "info"
 }
 
 function frictionSeverityLabel(severity: RsiFrictionCluster["severity"]): string {
@@ -236,12 +259,15 @@ export default function RsiGenomePanel() {
   const projectDirectory = createMemo(() => activeProjectDirectory().trim())
   const [scope, setScope] = createSignal<RsiScope>("global")
   const [subTab, setSubTab] = createSignal<SubTab>("skills")
+  const [maxTier, setMaxTier] = createSignal<RsiTier>(2)
   const [refreshToken, setRefreshToken] = createSignal(0)
   const [overviewState, setOverviewState] = createSignal<OverviewLoadState>({ status: "loading" })
   const [busyAction, setBusyAction] = createSignal<string | null>(null)
-  const [actionBanner, setActionBanner] = createSignal<{ tone: "info" | "error"; title: string; detail?: string } | null>(
-    null,
-  )
+  const [actionBanner, setActionBanner] = createSignal<{
+    tone: "info" | "warning" | "error"
+    title: string
+    detail?: string
+  } | null>(null)
 
   const [budgetDraft, setBudgetDraft] = createSignal("")
   const [diffState, setDiffState] = createSignal<DiffLoadState>({ status: "idle" })
@@ -249,6 +275,20 @@ export default function RsiGenomePanel() {
   const [assetState, setAssetState] = createSignal<AssetEditorState>({ status: "idle" })
   const [assetDraftContent, setAssetDraftContent] = createSignal("")
   const [assetCommitTitle, setAssetCommitTitle] = createSignal("")
+  let diffRequestSeq = 0
+  let assetRequestSeq = 0
+
+  function switchScope(next: RsiScope) {
+    diffRequestSeq++
+    assetRequestSeq++
+    batch(() => {
+      setScope(next)
+      setDiffState({ status: "idle" })
+      setAssetState({ status: "idle" })
+      setAssetDraftContent("")
+      setAssetCommitTitle("")
+    })
+  }
 
   const effectiveScope = createMemo<RsiScope>(() => {
     if (scope() === "project" && !projectDirectory()) return "global"
@@ -311,14 +351,19 @@ export default function RsiGenomePanel() {
     return data.assets.filter((item) => matchesSearchTerms(query, [item.path, item.kind, item.effectiveSource]))
   })
 
-  async function runAction(label: string, task: () => Promise<string | void>) {
+  async function runAction(
+    label: string,
+    task: () => Promise<string | { tone: "info" | "warning" | "error"; title: string; detail?: string } | void>,
+  ) {
     if (busyAction()) return
     setBusyAction(label)
     setActionBanner(null)
     try {
-      const summary = await task()
-      if (summary) {
-        setActionBanner({ tone: "info", title: summary })
+      const outcome = await task()
+      if (typeof outcome === "string" && outcome) {
+        setActionBanner({ tone: "info", title: outcome })
+      } else if (outcome && typeof outcome === "object") {
+        setActionBanner(outcome)
       }
       refresh()
     } catch (error) {
@@ -336,6 +381,7 @@ export default function RsiGenomePanel() {
     const activeScope = effectiveScope()
     const directory = projectDirectory()
     const authority = captureApiAuthority()
+    const seq = ++diffRequestSeq
     setDiffState({ status: "loading", commitSha })
     void fetchRsiGenerationDiff({
       scope: activeScope,
@@ -344,26 +390,29 @@ export default function RsiGenomePanel() {
       authority,
     })
       .then((diff) => {
-        if (!isApiAuthorityCurrent(authority)) return
+        if (seq !== diffRequestSeq || !isApiAuthorityCurrent(authority)) return
         setDiffState({ status: "ready", diff })
       })
       .catch((error) => {
-        if (!isApiAuthorityCurrent(authority)) return
+        if (seq !== diffRequestSeq || !isApiAuthorityCurrent(authority)) return
         setDiffState({ status: "error", commitSha, error })
       })
   }
 
   function openAssetEditor(path: string) {
+    const activeScope = effectiveScope()
     const directory = projectDirectory()
     const authority = captureApiAuthority()
+    const seq = ++assetRequestSeq
     setAssetState({ status: "loading", path })
     void fetchRsiAssetContent({
+      scope: activeScope,
       path,
-      directory: directory || undefined,
+      directory: activeScope === "project" ? directory || undefined : undefined,
       authority,
     })
       .then((asset) => {
-        if (!isApiAuthorityCurrent(authority)) return
+        if (seq !== assetRequestSeq || !isApiAuthorityCurrent(authority)) return
         batch(() => {
           setAssetState({ status: "ready", asset })
           setAssetDraftContent(asset.content)
@@ -371,7 +420,7 @@ export default function RsiGenomePanel() {
         })
       })
       .catch((error) => {
-        if (!isApiAuthorityCurrent(authority)) return
+        if (seq !== assetRequestSeq || !isApiAuthorityCurrent(authority)) return
         setAssetState({ status: "error", path, error })
       })
   }
@@ -388,10 +437,7 @@ export default function RsiGenomePanel() {
                 variant={effectiveScope() === "global" ? "solid" : "outline"}
                 tone={effectiveScope() === "global" ? "accent" : "neutral"}
                 data-ui="rsi-scope-global"
-                onClick={() => {
-                  setScope("global")
-                  setDiffState({ status: "idle" })
-                }}
+                onClick={() => switchScope("global")}
               >
                 <Icon name="web-search" size="compact" />
                 <span>{t("rsi.scope.global")}</span>
@@ -403,10 +449,7 @@ export default function RsiGenomePanel() {
                 tone={effectiveScope() === "project" ? "accent" : "neutral"}
                 disabled={!projectDirectory()}
                 data-ui="rsi-scope-project"
-                onClick={() => {
-                  setScope("project")
-                  setDiffState({ status: "idle" })
-                }}
+                onClick={() => switchScope("project")}
               >
                 <Icon name="folder-open" size="compact" />
                 <span>{t("rsi.scope.project")}</span>
@@ -414,6 +457,23 @@ export default function RsiGenomePanel() {
             </div>
 
             <div class="rsi-genome-action-buttons">
+              <div class="rsi-genome-scope-pills" role="group" aria-label={t("rsi.action.max_tier_aria")}>
+                <For each={[1, 2, 3, 4] as const}>
+                  {(tierOpt) => (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={maxTier() === tierOpt ? "solid" : "ghost"}
+                      tone={maxTier() === tierOpt ? "accent" : "neutral"}
+                      data-ui={`rsi-tier-${tierOpt}`}
+                      onClick={() => setMaxTier(tierOpt)}
+                    >
+                      {`T${tierOpt}`}
+                    </Button>
+                  )}
+                </For>
+              </div>
+
               <Button
                 type="button"
                 size="sm"
@@ -428,7 +488,11 @@ export default function RsiGenomePanel() {
                       mode: "crystallize",
                       directory: projectDirectory() || undefined,
                     })
-                    return `${t("rsi.action.crystallize_done")}: ${res.summary}`
+                    return {
+                      tone: outcomeTone(res),
+                      title: `${t("rsi.action.crystallize")}: ${outcomeTitle(res.outcome)}`,
+                      detail: res.summary,
+                    }
                   })
                 }
               >
@@ -448,10 +512,14 @@ export default function RsiGenomePanel() {
                     const res = await triggerRsiEvolution({
                       scope: effectiveScope(),
                       mode: "evolve",
-                      maxTier: 2,
+                      maxTier: maxTier(),
                       directory: projectDirectory() || undefined,
                     })
-                    return `${t("rsi.action.evolve_done")}: ${res.summary}`
+                    return {
+                      tone: outcomeTone(res),
+                      title: `${t("rsi.action.evolve")}: ${outcomeTitle(res.outcome)}`,
+                      detail: res.summary,
+                    }
                   })
                 }
               >
@@ -473,7 +541,11 @@ export default function RsiGenomePanel() {
                       mode: "prune",
                       directory: projectDirectory() || undefined,
                     })
-                    return `${t("rsi.action.prune_done")}: ${res.summary}`
+                    return {
+                      tone: outcomeTone(res),
+                      title: `${t("rsi.action.prune")}: ${outcomeTitle(res.outcome)}`,
+                      detail: res.summary,
+                    }
                   })
                 }
               >
@@ -499,7 +571,7 @@ export default function RsiGenomePanel() {
           <Show when={actionBanner()}>
             {(banner) => (
               <Feedback
-                tone={banner().tone === "error" ? "error" : "info"}
+                tone={banner().tone}
                 details={banner().detail}
               >
                 {banner().title}
@@ -627,7 +699,11 @@ export default function RsiGenomePanel() {
                     <span class="rsi-genome-stat-label">{t("rsi.eval_bank.title")}</span>
                     <div class="rsi-genome-stat-value-row">
                       <strong>{data().evalBank.total.toLocaleString(localeTag())}</strong>
-                      <Badge tone="accent">{t("rsi.eval_bank.holdout_shielded")}</Badge>
+                      <Badge tone={data().evalBank.anchorHoldout + data().evalBank.oodHoldout > 0 ? "accent" : "neutral"}>
+                        {data().evalBank.anchorHoldout + data().evalBank.oodHoldout > 0
+                          ? t("rsi.eval_bank.holdout_shielded")
+                          : t("rsi.eval_bank.holdout_empty")}
+                      </Badge>
                     </div>
                     <span class="rsi-genome-stat-meta">
                       {t("rsi.eval_bank.breakdown", {
@@ -922,6 +998,12 @@ export default function RsiGenomePanel() {
                                     <Show when={gen.isPareto}>
                                       <Badge tone="accent">{t("rsi.generation.pareto")}</Badge>
                                     </Show>
+                                    <Show when={gen.evaluationStatus === "unevaluated"}>
+                                      <Badge tone="neutral">{t("rsi.generation.unevaluated")}</Badge>
+                                    </Show>
+                                    <Show when={gen.criticVerdict === "inconclusive"}>
+                                      <Badge tone="warn">{t("rsi.generation.critic_inconclusive")}</Badge>
+                                    </Show>
                                   </div>
 
                                   <div class="rsi-genome-item-actions">
@@ -1173,13 +1255,15 @@ export default function RsiGenomePanel() {
                                     data-ui="rsi-commit-asset"
                                     onClick={() =>
                                       void runAction("commit-asset", async () => {
+                                        const currentAsset = asset()
                                         await updateRsiPolicy({
-                                          scope: effectiveScope(),
-                                          directory: projectDirectory() || undefined,
+                                          scope: currentAsset.scope,
+                                          directory: currentAsset.scope === "project" ? projectDirectory() || undefined : undefined,
                                           assetEdit: {
-                                            path: asset().path,
+                                            path: currentAsset.path,
                                             content: assetDraftContent(),
                                             title: assetCommitTitle().trim(),
+                                            baseCommit: currentAsset.baseCommit,
                                           },
                                         })
                                         setAssetState({ status: "idle" })
@@ -1199,13 +1283,15 @@ export default function RsiGenomePanel() {
                                       disabled={Boolean(busyAction())}
                                       onClick={() =>
                                         void runAction("reset-asset", async () => {
+                                          const currentAsset = asset()
                                           await updateRsiPolicy({
-                                            scope: effectiveScope(),
-                                            directory: projectDirectory() || undefined,
+                                            scope: currentAsset.scope,
+                                            directory: currentAsset.scope === "project" ? projectDirectory() || undefined : undefined,
                                             assetEdit: {
-                                              path: asset().path,
+                                              path: currentAsset.path,
                                               content: null,
-                                              title: t("rsi.assets.default_restore_title", { path: asset().path }),
+                                              title: t("rsi.assets.default_restore_title", { path: currentAsset.path }),
+                                              baseCommit: currentAsset.baseCommit,
                                             },
                                           })
                                           setAssetState({ status: "idle" })

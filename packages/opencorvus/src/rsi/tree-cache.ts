@@ -1,17 +1,25 @@
+import { execFileSync } from "node:child_process"
 import fsSync from "node:fs"
 import path from "node:path"
 import { Global } from "@/global"
+import { Context } from "@/util/context"
 import { FactoryGenomeAssets } from "./factory-assets"
-import { rsiScopeKey, type RsiPointerSummary, type RsiScope } from "./types"
+import {
+  GenomeRepositoryCorruptError,
+  rsiScopeKey,
+  type RsiPointerSummary,
+  type RsiScope,
+} from "./types"
 
 export const COMMIT_SHA_REGEX = /^[a-f0-9]{40}$/
-const MAX_CACHED_TREES = 32
+const MAX_CACHED_TREES = 64
 
 export interface SessionGenomePin {
   readonly globalCommit: string
   readonly projectCommit: string
   readonly projectID: string | null
   readonly modelFamily: string
+  readonly factoryRevision: string
 }
 
 export interface SessionGenomePinProvider {
@@ -21,9 +29,10 @@ export interface SessionGenomePinProvider {
     projectID?: string | null
     providerID?: string | null
     modelID?: string | null
-  }): SessionGenomePin | undefined
+  }): SessionGenomePin
 }
 
+const activePinContext = Context.create<SessionGenomePin>("rsi-session-genome-pin")
 const treeMemoryCache = new Map<string, ReadonlyMap<string, string>>()
 const pointerMemoryCache = new Map<string, RsiPointerSummary>()
 let coldPointerReader: ((scope: RsiScope, projectID?: string | null) => RsiPointerSummary | undefined) | undefined
@@ -33,9 +42,119 @@ function safeScopeDirName(projectID: string): string {
   return projectID.replace(/[^a-zA-Z0-9._-]/g, "_")
 }
 
+function readGitTreeSync(scopeKey: string, repoDir: string, commitSha: string): ReadonlyMap<string, string> {
+  if (!fsSync.existsSync(path.join(repoDir, ".git"))) {
+    throw new GenomeRepositoryCorruptError({
+      scopeKey,
+      repoPath: repoDir,
+      message: `Genome Git repository missing at ${repoDir} while resolving pinned commit ${commitSha}`,
+    })
+  }
+  let lsOutput: string
+  try {
+    lsOutput = execFileSync("git", ["ls-tree", "-r", "-z", commitSha], {
+      cwd: repoDir,
+      encoding: "utf8",
+      windowsHide: true,
+      maxBuffer: 16 * 1024 * 1024,
+    })
+  } catch (error) {
+    throw new GenomeRepositoryCorruptError({
+      scopeKey,
+      repoPath: repoDir,
+      message: `Genome commit ${commitSha} is unreadable in ${repoDir}: ${error instanceof Error ? error.message : String(error)}`,
+    })
+  }
+
+  const entries: Array<{ blobSha: string; filePath: string }> = []
+  for (const record of lsOutput.split("\0")) {
+    if (!record) continue
+    const tabIdx = record.indexOf("\t")
+    if (tabIdx <= 0) continue
+    const meta = record.slice(0, tabIdx).split(" ")
+    const type = meta[1]
+    const blobSha = meta[2]
+    const filePath = record.slice(tabIdx + 1).replaceAll("\\", "/")
+    if (type !== "blob" || !blobSha || !filePath) continue
+    entries.push({ blobSha, filePath })
+  }
+
+  const files = new Map<string, string>()
+  if (entries.length === 0) return files
+
+  // Single-subprocess batch blob extraction (zero working-tree touch, Git-authoritative!)
+  const stdinPayload = `${entries.map((entry) => entry.blobSha).join("\n")}\n`
+  let rawBatch: Buffer
+  try {
+    rawBatch = execFileSync("git", ["cat-file", "--batch"], {
+      cwd: repoDir,
+      input: stdinPayload,
+      windowsHide: true,
+      maxBuffer: 64 * 1024 * 1024,
+    })
+  } catch (error) {
+    throw new GenomeRepositoryCorruptError({
+      scopeKey,
+      repoPath: repoDir,
+      message: `Failed reading Git blobs for ${commitSha} in ${repoDir}: ${error instanceof Error ? error.message : String(error)}`,
+    })
+  }
+
+  let offset = 0
+  for (const entry of entries) {
+    const newlineIdx = rawBatch.indexOf(0x0a, offset)
+    if (newlineIdx === -1) {
+      throw new GenomeRepositoryCorruptError({
+        scopeKey,
+        repoPath: repoDir,
+        message: `Truncated git cat-file --batch header for ${entry.filePath} in ${commitSha}`,
+      })
+    }
+    const header = rawBatch.subarray(offset, newlineIdx).toString("utf8").trim()
+    offset = newlineIdx + 1
+    const parts = header.split(" ")
+    if (parts[1] !== "blob") {
+      throw new GenomeRepositoryCorruptError({
+        scopeKey,
+        repoPath: repoDir,
+        message: `Missing Git blob ${entry.blobSha} (${entry.filePath}) in ${commitSha}: ${header}`,
+      })
+    }
+    const size = Number.parseInt(parts[2] ?? "", 10)
+    if (!Number.isFinite(size) || size < 0 || offset + size > rawBatch.length) {
+      throw new GenomeRepositoryCorruptError({
+        scopeKey,
+        repoPath: repoDir,
+        message: `Invalid blob byte length for ${entry.filePath} in ${commitSha}`,
+      })
+    }
+    const content = rawBatch.subarray(offset, offset + size).toString("utf8")
+    offset += size + 1 // trailing LF emitted by git cat-file --batch
+    files.set(entry.filePath, content)
+  }
+
+  return files
+}
+
 export namespace GenomeTreeCache {
   export function isFactoryMode(): boolean {
     return process.env.OPENCORVUS_GENOME_MODE?.trim().toLowerCase() === "factory"
+  }
+
+  export function factoryRevision(): string {
+    return FactoryGenomeAssets.revision()
+  }
+
+  export function providePin<R>(pin: SessionGenomePin, fn: () => R): R {
+    return activePinContext.provide(pin, fn)
+  }
+
+  export function currentPin(): SessionGenomePin | undefined {
+    try {
+      return activePinContext.use()
+    } catch {
+      return undefined
+    }
   }
 
   export function repoPath(scope: RsiScope, projectID?: string | null): string {
@@ -44,10 +163,6 @@ export namespace GenomeTreeCache {
     }
     if (!projectID) throw new Error("Project Genome repoPath requires projectID")
     return path.join(Global.Path.data, "genome", "projects", safeScopeDirName(projectID))
-  }
-
-  export function snapshotFilePath(repoDir: string, commitSha: string): string {
-    return path.join(repoDir, ".snapshots", `${commitSha}.json`)
   }
 
   export function factoryContent(assetPath: string): string | null {
@@ -81,17 +196,32 @@ export namespace GenomeTreeCache {
     const normalizedProjectID = scope === "project" ? (projectID ?? null) : null
     if (scope === "project" && !normalizedProjectID) return undefined
     const scopeKey = rsiScopeKey(scope, normalizedProjectID)
-    const targetRepoDir = repoPath(scope, normalizedProjectID)
-    if (!fsSync.existsSync(targetRepoDir)) {
-      pointerMemoryCache.delete(scopeKey)
-      return undefined
-    }
     if (coldPointerReader) {
       return coldPointerReader(scope, normalizedProjectID)
     }
     const mem = pointerMemoryCache.get(scopeKey)
     if (!mem) return undefined
     return isFactoryMode() ? { ...mem, factoryMode: true, activeCommit: "factory" } : mem
+  }
+
+  /**
+   * Canonical cache identity for project/session-isolated caches (e.g. NativeAgentRegistryCache).
+   * Guarantees two projects with identical config and different Project Genomes never share cached agents.
+   */
+  export function cacheIdentity(projectID?: string | null): string {
+    if (isFactoryMode()) {
+      return `factory:${factoryRevision()}:${projectID ?? "global"}`
+    }
+    const pin = currentPin()
+    if (pin && (!projectID || !pin.projectID || pin.projectID === projectID)) {
+      return `pin:${pin.factoryRevision}:${pin.globalCommit}:${pin.projectID ?? "global"}:${pin.projectCommit}:${pin.modelFamily}`
+    }
+    const globalCommit = getPointerSync("global")?.activeCommit ?? "factory"
+    const effectiveProjectID = projectID ?? null
+    const projectCommit = effectiveProjectID
+      ? (getPointerSync("project", effectiveProjectID)?.activeCommit ?? "factory")
+      : "factory"
+    return `live:${factoryRevision()}:${globalCommit}:${effectiveProjectID ?? "global"}:${projectCommit}`
   }
 
   export function cacheTree(
@@ -113,16 +243,27 @@ export namespace GenomeTreeCache {
     return frozen
   }
 
+  /**
+   * Git-authoritative synchronous commit-tree reader backed by an immutable bounded LRU map.
+   * Never reads unverified mutable snapshot files; surfaces `GenomeRepositoryCorruptError` if Git cannot read a commit.
+   */
   export function readTreeSync(input: {
     scope: RsiScope
     commitSha: string
     projectID?: string | null
   }): ReadonlyMap<string, string> {
-    if (isFactoryMode() || !input.commitSha || input.commitSha === "factory" || !COMMIT_SHA_REGEX.test(input.commitSha)) {
+    if (isFactoryMode() || !input.commitSha || input.commitSha === "factory") {
       return new Map()
     }
     const projectID = input.scope === "project" ? (input.projectID ?? null) : null
     const scopeKey = rsiScopeKey(input.scope, projectID)
+    if (!COMMIT_SHA_REGEX.test(input.commitSha)) {
+      throw new GenomeRepositoryCorruptError({
+        scopeKey,
+        repoPath: repoPath(input.scope, projectID),
+        message: `Invalid non-hex commit reference ${JSON.stringify(input.commitSha)} for ${scopeKey}`,
+      })
+    }
     const cacheKey = `${scopeKey}@${input.commitSha}`
     const cached = treeMemoryCache.get(cacheKey)
     if (cached) {
@@ -131,14 +272,8 @@ export namespace GenomeTreeCache {
       return cached
     }
     const dir = repoPath(input.scope, projectID)
-    const snap = snapshotFilePath(dir, input.commitSha)
-    if (!fsSync.existsSync(snap)) return new Map()
-    try {
-      const parsed = JSON.parse(fsSync.readFileSync(snap, "utf8")) as Record<string, string>
-      return cacheTree(scopeKey, input.commitSha, parsed)
-    } catch {
-      return new Map()
-    }
+    const loaded = readGitTreeSync(scopeKey, dir, input.commitSha)
+    return cacheTree(scopeKey, input.commitSha, loaded)
   }
 
   export function clearCaches(): void {

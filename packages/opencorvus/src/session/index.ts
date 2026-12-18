@@ -551,6 +551,7 @@ export namespace Session {
         const controls: string[] = [
           SessionRuntimeContext.CALENDAR_BASELINE, SessionRuntimeContext.MEMORY_BASELINE,
           SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND, ToolContextPruning.CONTROL_KIND,
+          "genome_pin",
         ]
         if (inheritPrefix) controls.push(SystemPrompt.ACTIVE_PREFIX_CONTROL_KIND)
         const sourceEvents = db.select({
@@ -934,7 +935,11 @@ export namespace Session {
               if (sameDirectory) prefix = event
               continue
             }
-            const key = event.payload.control_kind === SessionRuntimeContext.CALENDAR_BASELINE ? session.id : boundary
+            const key =
+              event.payload.control_kind === SessionRuntimeContext.CALENDAR_BASELINE ||
+              event.payload.control_kind === "genome_pin"
+                ? session.id
+                : boundary
             if (!key) continue
             const window = windows.get(key)
             if (window) window.push(event)
@@ -953,6 +958,12 @@ export namespace Session {
                 for (const [partID, receipt] of ToolContextPruning.copiedReceipts(event.payload.receipts, idMap, allPartIDMap)) {
                   receipts.set(partID, receipt)
                 }
+                continue
+              }
+              if (event.payload.control_kind === "genome_pin") {
+                if (copied.has("genome_pin")) continue
+                append(event.ref_id, event.payload)
+                copied.add("genome_pin")
                 continue
               }
               const baseline = SessionRuntimeContext.readBaseline(event)

@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test"
 import { writeExpertSquadPackage } from "@opencorvus-ai/sdk/expert-squad-authoring"
-import { EngineArtifactEnvelopeSchema, EvolutionPromotionReceiptSchema } from "@opencorvus-ai/plugin"
+import { EngineArtifactEnvelopeSchema } from "@opencorvus-ai/plugin"
 import { createHash } from "node:crypto"
 import path from "node:path"
 import { Global } from "../src/global"
@@ -23,8 +23,10 @@ import { readExpertSquadMutationReceipt } from "../src/engine/expert-squad-mutat
 import { exactEngineArtifactLocator } from "../src/artifact-catalog"
 import { ExpertSquadPackageManager as Manager } from "../src/expert-squad/manager"
 import { ExpertSquadRegistry as Registry } from "../src/expert-squad/registry"
-import { requireEvolutionMutationAuthorization } from "../src/expert-squad/mutation-authorization"
-import { EvolutionMutationReceiptIdentityConflictError } from "../src/expert-squad/mutation-receipt-validation"
+import {
+  EvolutionMutationReceiptIdentityConflictError,
+  EvolutionPromotionReceiptSchema,
+} from "../src/expert-squad/mutation-receipt-validation"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -124,13 +126,14 @@ test("the original Artifact writer commits one exact Manager authority and prese
         text,
         source: "expert_squad.evolution_authorization",
       })
-      const authorization = await requireEvolutionMutationAuthorization({
-        projectID: Instance.project.id,
-        taskID,
-        sessionID: session.id,
-        messageID: message.user_message.info.id,
-        expectedText: text,
-      })
+      const authorization = {
+        project_id: Instance.project.id,
+        task_id: taskID,
+        session_id: session.id,
+        message_id: message.user_message.info.id,
+        message_sha256: createHash("sha256").update(text, "utf8").digest("hex"),
+        time_created: message.user_message.info.time.created,
+      }
       const evidenceID = recordEngineArtifact({
         taskID,
         kind: "expert_output",

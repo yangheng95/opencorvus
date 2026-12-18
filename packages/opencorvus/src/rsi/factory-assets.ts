@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import PROMPT_SYSTEM from "@/session/prompt/system.txt"
 import PROMPT_CODING from "@/agent/prompt/coding.txt"
 import PROMPT_CHAT from "@/agent/prompt/chat.txt"
@@ -125,7 +126,22 @@ const FACTORY_ASSETS: Readonly<Record<string, string>> = Object.freeze({
   "meta/policy.json": `${JSON.stringify(DEFAULT_META_POLICY, null, 2)}\n`,
 })
 
+const FACTORY_REVISION: string = (() => {
+  const hash = createHash("sha256")
+  for (const key of Object.keys(FACTORY_ASSETS).sort()) {
+    hash.update(key)
+    hash.update("\0")
+    hash.update(FACTORY_ASSETS[key]!)
+    hash.update("\0")
+  }
+  return hash.digest("hex").slice(0, 16)
+})()
+
 export namespace FactoryGenomeAssets {
+  export function revision(): string {
+    return FACTORY_REVISION
+  }
+
   export function all(): Readonly<Record<string, string>> {
     return FACTORY_ASSETS
   }

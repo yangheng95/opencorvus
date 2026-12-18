@@ -150,6 +150,7 @@ function skillSourceBadge(item: SkillItem): { label: string; tone: "muted" | "ne
   if (eco === "codex") return { label: t("skill.source_badge.codex"), tone: "accent" }
   if (eco === "dsh") return { label: t("skill.source_badge.dsh"), tone: "accent" }
   if (eco === "agents") return { label: t("skill.source_badge.agents"), tone: "accent" }
+  if (String(item.source_type) === "genome") return { label: t("skill.source_badge.genome"), tone: "accent" }
   if (String(item.source_type) === "managed_market") return { label: t("skill.source_badge.market"), tone: "neutral" }
   if (item.source_type === "managed_git") return { label: t("skill.source_badge.git"), tone: "neutral" }
   if (item.source_type === "config_url") return { label: t("skill.source_badge.url"), tone: "neutral" }

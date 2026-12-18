@@ -2,7 +2,7 @@ import z from "zod"
 import path from "path"
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
-import { rm } from "node:fs/promises"
+import { rename, rm } from "node:fs/promises"
 import { Config } from "../config/config"
 import { ConfigPaths } from "../config/paths"
 import { Instance } from "../project/instance"
@@ -369,16 +369,35 @@ export namespace Skill {
       })
     }
     const dir = path.join(Global.Path.cache, "projected-skills", bundle.key)
-    await rm(dir, { recursive: true, force: true })
-    await Filesystem.write(path.join(dir, "SKILL.md"), bundle.skill)
-    for (const [relativePath, content] of Object.entries(bundle.files)) {
-      const target = path.join(dir, ...supportingFilePathSegments(relativePath))
-      if (!Filesystem.contains(dir, target)) {
-        throw new InvalidError({ path: relativePath, message: "Bundled Skill path escapes materialization root." })
-      }
-      await Filesystem.write(target, decodeBundleFile(content))
+    const targetSkillPath = path.join(dir, "SKILL.md")
+    if (await Filesystem.exists(targetSkillPath)) {
+      return targetSkillPath
     }
-    return path.join(dir, "SKILL.md")
+    const stagingDir = path.join(
+      Global.Path.cache,
+      "projected-skills",
+      `.tmp-${bundle.key.slice(0, 12)}-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    )
+    try {
+      await Filesystem.write(path.join(stagingDir, "SKILL.md"), bundle.skill)
+      for (const [relativePath, content] of Object.entries(bundle.files)) {
+        const target = path.join(stagingDir, ...supportingFilePathSegments(relativePath))
+        if (!Filesystem.contains(stagingDir, target)) {
+          throw new InvalidError({ path: relativePath, message: "Bundled Skill path escapes materialization root." })
+        }
+        await Filesystem.write(target, decodeBundleFile(content))
+      }
+      try {
+        await rename(stagingDir, dir)
+      } catch (renameError) {
+        if (!(await Filesystem.exists(targetSkillPath))) {
+          throw renameError
+        }
+      }
+      return targetSkillPath
+    } finally {
+      await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined)
+    }
   }
 
   export async function materializeBuiltin(name: string) {
@@ -483,11 +502,7 @@ export namespace Skill {
   function catalogSources(config: Config.Info, discovery = ConfigPaths.discovery()) {
     const external = !Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS
     const projectID = Instance.current()?.project?.id ?? null
-    const genome = GenomeTreeCache.isFactoryMode()
-      ? "factory"
-      : `${GenomeTreeCache.getPointerSync("global")?.activeCommit ?? "factory"}:${
-          projectID ? (GenomeTreeCache.getPointerSync("project", projectID)?.activeCommit ?? "factory") : "factory"
-        }`
+    const genome = GenomeTreeCache.cacheIdentity(projectID)
     return {
       paths: config.skills?.paths?.map(value => Filesystem.expandHomePrefix(value, Global.Path.home)),
       urls: config.skills?.urls,

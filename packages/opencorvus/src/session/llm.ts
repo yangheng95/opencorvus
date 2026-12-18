@@ -87,6 +87,8 @@ export namespace LLM {
     toolsPreResolved?: boolean
     /** The step's routine and deferred tools stay fixed across physical attempts. */
     capabilitySurface?: ComposeSystemPromptInput["capabilitySurface"]
+    /** Resolve provider/language via global scope without requiring an ambient ProjectInstanceContext. */
+    globalScope?: boolean
   }
 
   export type StreamResult = ReturnType<typeof streamText<ToolSet>>
@@ -200,15 +202,19 @@ export namespace LLM {
       .tag("small", (input.small ?? false).toString())
       .tag("agent", input.agentID)
     const [language, provider, auth] = await Promise.all([
-      Provider.getLanguage(input.model, {
-        config,
-        requestContext: {
-          sessionID: input.sessionID,
-          streamRequest,
-          ...(input.activity ? { activity: input.activity } : {}),
-        },
-      }),
-      Provider.getProvider(input.model.providerID, { config }),
+      input.globalScope
+        ? Provider.getLanguageGlobal(input.model, config)
+        : Provider.getLanguage(input.model, {
+            config,
+            requestContext: {
+              sessionID: input.sessionID,
+              streamRequest,
+              ...(input.activity ? { activity: input.activity } : {}),
+            },
+          }),
+      input.globalScope
+        ? Provider.getProviderGlobal(input.model.providerID, config)
+        : Provider.getProvider(input.model.providerID, { config }),
       Auth.get(input.model.providerID),
     ])
 
@@ -260,17 +266,19 @@ export namespace LLM {
       maxOutputTokens,
       options,
     }
-    const { params, headers } = await applyRequestHooks(
-      {
-        sessionID: input.sessionID,
-        requestID,
-        agentID: input.agentID,
-        model: input.model,
-        provider,
-        message: input.user,
-      },
-      baseParams,
-    )
+    const { params, headers } = input.globalScope
+      ? { params: baseParams, headers: {} as Record<string, string> }
+      : await applyRequestHooks(
+          {
+            sessionID: input.sessionID,
+            requestID,
+            agentID: input.agentID,
+            model: input.model,
+            provider,
+            message: input.user,
+          },
+          baseParams,
+        )
 
     const toolChoice = input.toolChoice
     const providerOptions = ProviderTransform.providerOptions(
@@ -283,7 +291,7 @@ export namespace LLM {
     const requestHeaders = {
       ...(input.model.providerID.startsWith("opencorvus")
         ? {
-            "x-opencorvus-project": Instance.project.id,
+            "x-opencorvus-project": input.globalScope ? "global" : Instance.project.id,
             "x-opencorvus-session": input.sessionID,
             "x-opencorvus-request": requestID,
             "x-opencorvus-client": Flag.OPENCORVUS_CLIENT,
