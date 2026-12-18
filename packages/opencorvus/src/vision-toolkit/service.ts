@@ -46,7 +46,10 @@ class RasterFailure extends Error {
   }
 }
 
-async function decodeRasterImage(bytes: Buffer, output: "rgba" | "png", signal: AbortSignal, index: 0 | 1 = 0) {
+async function prepareRaster<T>(
+  bytes: Buffer, signal: AbortSignal, index: 0 | 1,
+  render: (image: ReturnType<SharpFactory>, width: number, height: number) => Promise<T>,
+) {
   const sharp = getSharp()
   try {
     const pipeline = sharp(bytes, { failOn: "error", pages: 1 })
@@ -74,14 +77,9 @@ async function decodeRasterImage(bytes: Buffer, output: "rgba" | "png", signal: 
       ), index)
     }
 
-    pipeline.autoOrient()
-    // Inspection and comparison consume pixels. Only the grid compositor needs an upright PNG.
-    const image = output === "rgba"
-      ? pipeline.toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" })
-      : pipeline.png()
-    const { data, info } = await image.toBuffer({ resolveWithObject: true })
+    const result = await render(pipeline.autoOrient(), orientedWidth, orientedHeight)
     signal.throwIfAborted()
-    return { bytes: data, width: info.width, height: info.height, format: meta.format, hasAlpha: meta.hasAlpha }
+    return { ...result, format: meta.format, hasAlpha: meta.hasAlpha }
   } catch (cause) {
     signal.throwIfAborted()
     if (cause instanceof RasterFailure) throw cause
@@ -91,6 +89,22 @@ async function decodeRasterImage(bytes: Buffer, output: "rgba" | "png", signal: 
       { cause },
     ), index)
   }
+}
+
+function decodeRasterImage(bytes: Buffer, signal: AbortSignal, index: 0 | 1 = 0) {
+  return prepareRaster(bytes, signal, index, async image => {
+    const { data, info } = await image.toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" })
+      .toBuffer({ resolveWithObject: true })
+    return { bytes: data, width: info.width, height: info.height }
+  })
+}
+
+function renderGrid(bytes: Buffer, divisions: number, signal: AbortSignal) {
+  return prepareRaster(bytes, signal, 0, async (image, width, height) => {
+    const { svg, gridTicks } = coordinateGrid(width, height, divisions)
+    const buffer = await image.composite([{ input: Buffer.from(svg), top: 0, left: 0 }]).png().toBuffer()
+    return { buffer, width, height, divisions, gridTicks }
+  })
 }
 
 function resolveAttachmentPath(raw: string): ReturnType<typeof AttachmentStore.resolveReadLocator> {
@@ -113,10 +127,6 @@ interface RasterInput {
   bytes: Buffer
   location: RasterLocation
   signal: AbortSignal
-}
-
-function preparePng(input: RasterInput) {
-  return decodeRasterImage(input.bytes, "png", input.signal)
 }
 
 async function namedRaster<T>(inputs: [RasterInput, RasterInput?], prepare: () => Promise<T>) {
@@ -151,7 +161,7 @@ function retainVerifiedContent(input: RasterInput) {
 
 function measureImage(source: Buffer, signal: AbortSignal) {
   return withVisualInspection(signal, async inspect => {
-    const { width, height, format, hasAlpha, bytes } = await decodeRasterImage(source, "rgba", signal)
+    const { width, height, format, hasAlpha, bytes } = await decodeRasterImage(source, signal)
     const analysis = await inspect({ width, height, data: bytes }, MAX_VISION_COLORS)
     return { width, height, format, hasAlpha, analysis }
   })
@@ -246,53 +256,52 @@ async function publishRaster(input: RasterInput) {
   }
 }
 
-async function loadRasterImage<T>(ctx: Tool.Context, rawPath: string, prepare: (input: RasterInput) => Promise<T>) {
-  const location = await locateRaster(ctx, rawPath)
-  const input = await readRaster(location, ctx.abort)
-  const image = await namedRaster([input], () => prepare(input))
-  return { ...image, ...await publishRaster(input) }
-}
-
 type ComparisonSlot = Awaited<ReturnType<typeof reserveVisualComparison>>
 
 async function compareRasters(
   slot: ComparisonSlot, baseline: Buffer, revision: Buffer, threshold: number, owner: AbortSignal,
 ) {
   const image = async (bytes: Buffer, index: 0 | 1) => {
-    const { bytes: data, width, height } = await decodeRasterImage(bytes, "rgba", owner, index)
+    const { bytes: data, width, height } = await decodeRasterImage(bytes, owner, index)
     return { data, width, height }
   }
   const originalImage = await image(baseline, 0)
   const renderedImage = revision === baseline ? originalImage : await image(revision, 1)
   const { diffImage, ...report } = await slot.compare({ originalImage, renderedImage, threshold, includeRegions: true }, owner)
-  const diffBuffer = await encodeVisualDiff(diffImage, owner)
-  return { report, diffBuffer, width: renderedImage.width, height: renderedImage.height }
+  const buffer = await encodeVisualDiff(diffImage, owner)
+  return { report, buffer, width: renderedImage.width, height: renderedImage.height, threshold }
 }
 
-const comparisons = createPreparedImageEntries<Awaited<ReturnType<typeof compareRasters>>>("tool", value => value.diffBuffer.byteLength)
+type Diagnostic = Awaited<ReturnType<typeof compareRasters | typeof renderGrid>>
+const diagnostics = createPreparedImageEntries<Diagnostic>("tool", value => value.buffer.byteLength)
 
-async function compareSources(baseline: RasterLocation, revision: RasterLocation, threshold: number, signal: AbortSignal) {
+async function prepareDiagnostic(
+  baseline: RasterLocation, request: { divisions: number } | { revision: RasterLocation; threshold: number }, signal: AbortSignal,
+) {
   const slot = await reserveVisualComparison(signal)
   let reading = true
   try {
     const first = await readRaster(baseline, signal)
     using reference = retainVerifiedContent(first)
-    const second = await readRaster(revision, signal)
-    using candidate = retainVerifiedContent(second)
-    const key = JSON.stringify([baseline.projectID, reference.sha, candidate.sha, threshold])
+    const second = "revision" in request ? await readRaster(request.revision, signal) : undefined
+    using candidate = second && retainVerifiedContent(second)
+    const key = JSON.stringify("divisions" in request
+      ? ["grid", baseline.projectID, reference.sha, request.divisions]
+      : ["diff", baseline.projectID, reference.sha, candidate!.sha, request.threshold])
     const result = await namedRaster([first, second], async () => {
-      const shared = comparisons.get(key, signal)
+      const shared = diagnostics.get(key, signal)
       if (shared !== undefined) {
         // Waiting for another reader's result needs no decoding capacity.
         reading = false
         const [value] = await Promise.all([shared, slot.release()])
         return value
       }
-      return comparisons.load(key, async owner => {
-        // The first reader can withdraw while a peer still needs the worker.
+      return diagnostics.load(key, async owner => {
+        // The first reader can withdraw while a peer still needs the render.
         reading = false
         try {
-          return await compareRasters(slot, first.bytes, second.bytes, threshold, owner)
+          if ("divisions" in request) return await renderGrid(first.bytes, request.divisions, owner)
+          return await compareRasters(slot, first.bytes, second!.bytes, request.threshold, owner)
         } finally {
           await slot.release()
         }
@@ -384,8 +393,13 @@ export class VisionToolkitService {
       )
     }
 
+    // Attachment metadata and publication can wait on a file lock. Keep
+    // those waits outside the shared visual slots.
+    const baseline = await locateRaster(ctx, params.filePath)
     if (params.action === "inspect") {
-      const primary = await loadRasterImage(ctx, params.filePath, prepareInspection)
+      const input = await readRaster(baseline, ctx.abort)
+      const image = await namedRaster([input], () => prepareInspection(input))
+      const primary = { ...image, ...await publishRaster(input) }
       const { analysis } = primary
       const payload = {
         action: "inspect" as const,
@@ -412,30 +426,28 @@ export class VisionToolkitService {
       }
     }
 
-    const projectID = Tool.requireExecutionAuthority(ctx).projectID
-    if (params.action === "grid") {
-      const primary = await loadRasterImage(ctx, params.filePath, preparePng)
-      const divisions = params.gridDivisions ?? 10
-      const { svg, gridTicks } = coordinateGrid(primary.width, primary.height, divisions)
-      const griddedBuffer = await getSharp()(primary.bytes, { failOn: "error" })
-        .composite([{ input: Buffer.from(svg), top: 0, left: 0 }])
-        .png()
-        .toBuffer()
-      ctx.abort.throwIfAborted()
+    const request = params.action === "grid"
+      ? { divisions: params.gridDivisions ?? 10 }
+      : { revision: await locateRaster(ctx, params.comparePath!), threshold: params.threshold ?? 0.1 }
+    const { first, second, result } = await prepareDiagnostic(baseline, request, ctx.abort)
+    const { projectID } = baseline
+    const primary = await publishRaster(first)
+    if ("divisions" in result) {
+      const { width, height, divisions } = result
       const stem = path.parse(primary.displayName).name || "image"
       const filename = `${stem}.grid-${divisions}x${divisions}.png`
-      const stored = await AttachmentStore.write(projectID, griddedBuffer, "image/png", filename, ctx.abort)
+      const stored = await AttachmentStore.write(projectID, result.buffer, "image/png", filename, ctx.abort)
       const payload = {
         action: "grid" as const,
         file: primary.displayName,
         snapshots: [{ index: 0, ...primary.snapshot }],
-        width: primary.width,
-        height: primary.height,
+        width,
+        height,
         gridDivisions: divisions,
-        gridTicks,
+        gridTicks: structuredClone(result.gridTicks),
         normalizedStep: Number((1000 / divisions).toFixed(2)),
-        pixelStepX: Number((primary.width / divisions).toFixed(2)),
-        pixelStepY: Number((primary.height / divisions).toFixed(2)),
+        pixelStepX: Number((width / divisions).toFixed(2)),
+        pixelStepY: Number((height / divisions).toFixed(2)),
         gridImageUrl: stored.url,
         usageHint:
           "Pass snapshots[0].read to read for the original. gridTicks includes both edges. Top/left use normalized1000, bottom/right use xPixels and yPixels. Dense marks are thinned to fit. For exact crops choose distinct pixel boundaries on each axis and subtract start from end for width and height.",
@@ -449,19 +461,12 @@ export class VisionToolkitService {
       }
     }
 
-    const threshold = params.threshold ?? 0.1
-    // Attachment metadata and publication can wait on a file lock. Keep
-    // those waits outside the shared comparison slots.
-    const baseline = await locateRaster(ctx, params.filePath)
-    const revision = await locateRaster(ctx, params.comparePath!)
-    const { first, second, result } = await compareSources(baseline, revision, threshold, ctx.abort)
-    const primary = await publishRaster(first)
-    const candidate = await publishRaster(second)
+    const candidate = await publishRaster(second!)
 
     const baseStem = path.parse(primary.displayName).name || "baseline"
     const candStem = path.parse(candidate.displayName).name || "candidate"
     const diffFilename = `${baseStem}-vs-${candStem}.diff.png`
-    const storedDiff = await AttachmentStore.write(projectID, result.diffBuffer, "image/png", diffFilename, ctx.abort)
+    const storedDiff = await AttachmentStore.write(projectID, result.buffer, "image/png", diffFilename, ctx.abort)
 
     // No caller receives a mutable object owned by the shared computation.
     const report = structuredClone(result.report)
@@ -479,7 +484,7 @@ export class VisionToolkitService {
       },
       dimensionsMatch: report.dimensionsMatch,
       comparisonDimensions: report.comparisonDimensions,
-      threshold,
+      threshold: result.threshold,
       overallScore: report.overallScore,
       ssimScore: Number(report.ssimScore.toFixed(4)),
       pixelDiffPercent: Number(report.pixelDiffPercent.toFixed(4)),

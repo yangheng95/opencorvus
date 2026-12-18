@@ -285,6 +285,79 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     } })
   }, 30_000)
 
+  test("grid rendering shares oriented content while keeping divisions, revisions and session names distinct", async () => {
+    await using project = await memoryProject("grid-reuse")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const tool = await VisionInspectTool.init()
+      const first = await createSessionToolContext(), second = await createSessionToolContext()
+      const grid = (filePath: string, gridDivisions = 7, context = first) =>
+        tool.execute({ action: "grid", filePath, gridDivisions }, { ...context, callID: Identifier.ascending("call") })
+      const sharp = getSharp()
+      const bytes = await sharp({ create: { width: 135, height: 91, channels: 4, background: "#334766" } })
+        .withMetadata({ orientation: 6 }).png().toBuffer()
+      for (const name of ["design.png", "copy.png"]) await fs.writeFile(path.join(project.path, name), bytes)
+      using overlays = spyOn(sharp.prototype, "composite")
+      const [a, b] = await Promise.all([grid("design.png"), grid("copy.png", 7, second)])
+      expect([a, b].map(r => r.attachments![0]!.filename)).toEqual(["design.grid-7x7.png", "copy.grid-7x7.png"])
+      const source = JSON.parse(a.output).snapshots[0].source
+      Object.assign(a.metadata.gridTicks as object, { xPixels: [0] })
+      const ticks = [0, 13, 26, 39, 52, 65, 78, 91]
+      expect(b.metadata).toMatchObject({
+        width: 91, height: 135, gridTicks: { xPixels: ticks }, gridImageUrl: a.metadata.gridImageUrl,
+        snapshots: [{ filePath: "copy.png", source: { filename: "copy.png", url: source.url } }],
+      })
+      expect((await grid("design.png", 4)).metadata.gridTicks).toMatchObject({ xPixels: [0, 23, 46, 68, 91] })
+      const revision = await createSyntheticPng({ width: 119, height: 51, background: [23, 57, 64, 129], rects: [] })
+      await fs.writeFile(path.join(project.path, "design.png"), revision)
+      expect((await grid("design.png")).metadata).toMatchObject({
+        width: 119, height: 51, gridTicks: { xPixels: [0, 17, 34, 51, 68, 85, 102, 119] },
+      })
+      expect((await grid(source.url)).metadata).toMatchObject({
+        width: 91, height: 135, gridTicks: { xPixels: ticks }, gridImageUrl: b.metadata.gridImageUrl,
+      })
+      expect(overlays).toHaveBeenCalledTimes(3)
+      const stored = await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: b.attachments![0]!.url })
+      expect(await sharp(stored.bytes).metadata()).toMatchObject({ width: 91, height: 135, format: "png" })
+    } })
+  }, 60_000)
+
+  test("the last grid reader releases its visual slot after physical work and can retry", async () => {
+    await using project = await memoryProject("grid-release")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const tool = await VisionInspectTool.init(), ctx = await createSessionToolContext()
+      const bytes = await createSyntheticPng({ width: 63, height: 39, background: [21, 77, 120, 255], rects: [] })
+      const input = { action: "grid" as const, filePath: "page.png", gridDivisions: 7 }
+      await fs.writeFile(path.join(project.path, input.filePath), bytes)
+      const release = Promise.withResolvers<void>()
+      const holders = Array.from({ length: VISUAL_COMPARISON_CONCURRENCY - 1 },
+        () => withVisualComparison(undefined, () => release.promise))
+      const controller = new AbortController(), reason = new Error("Cancel the last grid reader")
+      const order: string[] = []
+      const codec: { metadata(): Promise<Metadata> } = getSharp().prototype
+      const metadata = codec.metadata
+      let peer: Promise<void> | undefined
+      using decode = spyOn(codec, "metadata").mockImplementationOnce(async function (this: typeof codec) {
+        const physical = metadata.call(this)
+        peer = withVisualComparison(undefined, async () => { order.push("comparison admitted") })
+        controller.abort(reason)
+        const result = await physical
+        order.push("metadata ready")
+        return result
+      })
+      try {
+        await expect(tool.execute(input, { ...ctx, abort: controller.signal })).rejects.toBe(reason)
+        await withTimeout(peer!, 10_000, "next visual operation")
+        expect(order).toEqual(["metadata ready", "comparison admitted"])
+        expect((await tool.execute(input, ctx)).metadata.gridTicks).toMatchObject({
+          xPixels: [0, 9, 18, 27, 36, 45, 54, 63],
+        })
+      } finally {
+        release.resolve()
+        await Promise.allSettled([...holders, peer])
+      }
+    } })
+  }, 60_000)
+
   test("comparison reuse follows verified bytes, direction and tolerance while callers own their receipts", async () => {
     await using project = await memoryProject("comparison-reuse")
     await Instance.provide({ directory: project.path, fn: async () => {
@@ -340,7 +413,7 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     } })
   }, 60_000)
 
-  test("withdrawing the first comparison leaves its peer able to finish and reuse the result", async () => {
+  test.each(["diff", "grid"] as const)("withdrawing the first %s leaves its peer able to finish and reuse the result", async action => {
     await using project = await memoryProject("comparison-owners")
     await Instance.provide({ directory: project.path, fn: async () => {
       const tool = await VisionInspectTool.init()
@@ -349,8 +422,10 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       const ink = await createSyntheticPng({ width: 38, height: 19, background: [21, 77, 120, 255], rects: [] })
       await fs.writeFile(path.join(project.path, "blank.png"), blank)
       await fs.writeFile(path.join(project.path, "ink.png"), ink)
-      const input = { action: "diff" as const, filePath: "blank.png", comparePath: "ink.png" }
-      const stop = new AbortController(), reason = new Error("First comparison withdrawn")
+      const input = action === "diff"
+        ? { action, filePath: "blank.png", comparePath: "ink.png" }
+        : { action, filePath: "ink.png", gridDivisions: 7 }
+      const stop = new AbortController(), reason = new Error("First reader withdrawn")
       const reading = Promise.withResolvers<void>(), joined = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
       const codec: { metadata(): Promise<Metadata> } = getSharp().prototype
       const metadata = codec.metadata, describe = AttachmentStore.describe
@@ -367,17 +442,18 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         return result
       })
       using posts = spyOn(Worker.prototype, "postMessage")
-      // Leave just the physical comparison and one further read slot available.
+      using overlays = spyOn(getSharp().prototype, "composite")
+      // Leave just the physical render and one further read slot available.
       const holders = Array.from({ length: Math.max(0, VISUAL_COMPARISON_CONCURRENCY - 2) },
         () => withVisualComparison(undefined, () => release.promise))
       const pending = [tool.execute(input, { ...first, abort: stop.signal })]
       try {
-        await withTimeout(reading.promise, 10_000, "first comparison decode")
+        await withTimeout(reading.promise, 10_000, "first render decode")
         const surviving = tool.execute(input, peer)
         pending.push(surviving)
         // A single-slot host admits the peer only after cancellation settles.
         if (VISUAL_COMPARISON_CONCURRENCY > 1) {
-          await withTimeout(joined.promise, 10_000, "second verified pair")
+          await withTimeout(joined.promise, 10_000, "second verified input")
           const image = { width: 8, height: 7, data: Buffer.alloc(8 * 7 * 4, 255) }
           const unrelated = withVisualComparison(undefined, compare => compare({ originalImage: image, renderedImage: image }))
           expect(await withTimeout(unrelated, 10_000, "free slot while a reader waits"))
@@ -385,12 +461,17 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         }
         stop.abort(reason)
         if (VISUAL_COMPARISON_CONCURRENCY === 1) release.resolve()
-        await expect(withTimeout(pending[0]!, 5_000, "first comparison settlement")).rejects.toBe(reason)
+        await expect(withTimeout(pending[0]!, 5_000, "first reader settlement")).rejects.toBe(reason)
         release.resolve()
         const result = await surviving
-        expect(result.metadata.exactChanges).toMatchObject({ changedPixels: 722 })
         expect((await tool.execute(input, first)).metadata).toEqual(result.metadata)
-        expect(posts.mock.calls.filter(([input]) => input?.regionTarget)).toHaveLength(1)
+        if (action === "diff") {
+          expect(result.metadata.exactChanges).toMatchObject({ changedPixels: 722 })
+          expect(posts.mock.calls.filter(([input]) => input?.regionTarget)).toHaveLength(1)
+        } else {
+          expect(result.metadata.gridTicks).toMatchObject({ xPixels: [0, 5, 11, 16, 22, 27, 33, 38] })
+          expect(overlays).toHaveBeenCalledTimes(1)
+        }
       } finally {
         release.resolve()
         await Promise.allSettled([...holders, ...pending])
