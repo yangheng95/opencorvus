@@ -1731,3 +1731,12 @@
 
 - U7Ljdc 实际挂接返回 0，事件依次为 file、step_start、text_delta、text、step_finish。用户消息多出 application/x-directory 类型的 memory-ZhoDLd 工作目录和上下文。QqtSiM 直接用真实参数定义时 --attach 被解析为空串。修后空路径以退出码 1 返回 --file requires a path，多值与空值按选项标明原因，--title 可留空但只能出现一次。已移除临时记录。
 - packages/opencorvus 监督器下执行 bun test --timeout 90000 test/cli/run-error.test.ts，5 项 36 断言，含隔离 handler 的真实参数解析；另跑 test/server/session-prompt-attachments.test.ts -t "run (diagnoses an empty|file only|fork title|command arguments|mixed|--command)"，真实命令和服务 6 项 65 断言。共 11 项 101 断言。三个文件类型、文档、架构、路由、租约与差异通过。第 164 轮已确认推至 0df7bc135。下一轮回到主循环中压缩历史的投影成本。
+
+## 第一百六十八轮 Recall 与计划，2026-12-18 压缩后队列长时恢复成本
+
+- 续原要求、765dee146 和第 69–71 轮、57819b662、881155096、28b6860da。核对 02-data 的持久时序与接纳边界、06-provider 的压缩与附件、日历保留记录、Message.compactedHistory、filterCompacted、retainedUserInputs 全部入口、CompactionRetainedUsers、CompactionCoverage、runtime-context、会话消息流、主循环与压缩读回及时间线用例。未委托。
+- 普通摘录受消息数限制，尚待接收及检查点后才真正接收的原件不限于摘录数。当前对每一条都从头搜摘要，再从头找插入点，随后排序已覆盖用户、逐条删除和整段插回。大量输入在恢复时扫描次数随条数平方增长，短用例只核顺序。使用真实数据库写入混合队列并重开，用同一批原件的两种规模比较读消息头的次数和投影身份；计数只在测试输入上观察，耗时不作门槛。
+- 若复现，利用已有的持久时序和唯一消息身份重建前后区间，保持锚点、已覆盖用户、摘要、开放助手后续片段、未覆盖输入与尾段的相对顺序，以及实际最新消息与接纳依据。验证同毫秒、重启、待处理和后来已接纳、分叉与跨项目、模型流及任务锚点。改动只限读取路径，Task、Mission、Session 各轮次实际派发、所有权、停止、重试、持久化和授权不变，按原有会话范围独立投影。不得改变覆盖校验与文件、工具引用，无界面或外部模型。
+
+- mRykCE 在 128 条待处理原件及摘要落库后重开，按检查点两侧各取 32 和 64 条。相同数据库原件投影，消息头访问从 3764、11540 降至 1059、2051；用户、摘要、等待位置及接收依据、最新行身份一致。按持久位置放置待收原件与预算摘录，一次合并覆盖范围和保留尾段，开放助手后缀仍按覆盖声明顺序，原件校验不变。删除临时打印，保留规模翻倍的访问量与结果回归，生产净减 17 行。
+- 首次扩大验收时并行工作区正在把 typedImageNote 更名为 typedFileNote，Kn9QfE、K3UQzZ 与类型及文档检查均在导入时失败，核实导出和调用一致后重跑原命令。packages/opencorvus 监督器执行 bun test --timeout 90000 test/compaction-user-chronology.test.ts 33 项 222 断言，另跑 test/compaction-open-message.test.ts test/compaction-task-authority.test.ts test/compaction-fork-lifecycle.test.ts test/session/compaction-file-observations.test.ts -t "retains Parts appended|retains the exact Task authority|a twice-restored checkpoint|a reopened copy replays|checkpoint coverage identifies|missing captured evidence|historical execution references" 11 项 162 断言。共 44 项 384 断言，覆盖实际流式处理、分叉、同毫秒、独立项目、使命、任务授权、重开和多次归档。两文件类型、文档、架构、路由、租约及差异通过。同文件只暂存已复核的五段时序差异。下一步查交付批次逐条读取停止事实。

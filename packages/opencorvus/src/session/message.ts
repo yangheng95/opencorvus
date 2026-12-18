@@ -1749,8 +1749,8 @@ export namespace Message {
   }
 
   export async function compactedHistory(stream: AsyncIterable<WithParts> | Iterable<WithParts>) {
-    const result: WithParts[] = []
-    let inputHistory = result
+    let result: WithParts[] = []
+    let inputHistory: WithParts[] | undefined
     const sources = new Map<string, Message.WithParts>()
     const completed = new Map<string, { part: Message.CompactionPart; summaryID: string }>()
     let projectedCheckpointID: string | undefined
@@ -1864,24 +1864,12 @@ export namespace Message {
       const marker = result[markerIndex]
       const part = marker.parts.find((item): item is Message.CompactionPart => item.type === "compaction")
       const anchorIndex = part?.anchor_id ? result.findIndex((msg) => msg.info.id === part.anchor_id) : -1
-      if (
-        anchorIndex >= 0 &&
-        markerIndex > anchorIndex &&
-        marker.info.role === "assistant" &&
-        CompactionHandoff.isValidSummaryMessage(marker.info)
-      ) {
-        // Start the handoff prefix at the preserved anchor. Retained inputs
-        // are placed on their covered or uncovered side below.
-        const [summary] = result.splice(markerIndex, 1)
-        result.splice(anchorIndex + 1, 0, summary!)
-      }
+      // The selected marker is already a validated summary. Keep any original
+      // prefix through the anchor and move the remainder to the continuation.
+      const prefixEnd = anchorIndex >= 0 && anchorIndex < markerIndex ? anchorIndex + 1 : markerIndex
       const coverage = part?.covered_parts ?? []
-      const suffixes = coverage.map((entry) => CompactionCoverage.suffix(entry, sources.get(entry.messageID)))
+      const tail = coverage.map((entry) => CompactionCoverage.suffix(entry, sources.get(entry.messageID)))
       const coveredIDs = new Set(coverage.map((entry) => entry.messageID))
-      for (let index = result.length - 1; index >= 0; index--) {
-        if (coveredIDs.has(result[index]!.info.id)) result.splice(index, 1)
-      }
-      result.splice(result.findIndex((message) => message.info.id === marker.info.id) + 1, 0, ...suffixes)
       const chronological = [...sources.values()].reverse()
       if (chronological.findLast(row => row.info.role === "assistant")?.info.id === marker.info.id) {
         // Only an ordinary assistant can close an input batch. Recover its receipt
@@ -1895,7 +1883,6 @@ export namespace Message {
       const checkpointPosition = positions.get(marker.info.id)!
       const before = chronological.slice(0, checkpointPosition)
       const checkpoint = projectCheckpointLocators(marker, compactionContinuationTextParts(marker.parts), before)
-      if (checkpoint !== marker) result[result.indexOf(marker)] = checkpoint
       const retained = retainedUserInputs({
         before,
         after: chronological.slice(checkpointPosition + 1),
@@ -1903,41 +1890,37 @@ export namespace Message {
         cutoffMessageID: marker.info.role === "assistant" ? marker.info.parentID : marker.info.id,
         included: result.map(message => message.info.id),
       })
-      for (const source of retained) {
-        const sourcePosition = positions.get(source.info.id)!
-        const summaryPosition = result.findIndex((message) => message.info.id === marker.info.id)
-        const next = result.findIndex(
-          (message, index) => index > summaryPosition && (positions.get(message.info.id) ?? -1) > sourcePosition,
-        )
-        result.splice(next < 0 ? result.length : next, 0, source)
+      // Original pending inputs and budgeted excerpts are selected separately.
+      // Merge both by durable position, keeping covered users before the summary.
+      const sourceEnd = marker.info.role === "assistant" ? (positions.get(marker.info.parentID) ?? -1) + 1 : 0
+      const coveredEnd = part?.tail_start_id ? Math.min(sourceEnd, positions.get(part.tail_start_id) ?? 0) : sourceEnd
+      const inputs = new Map<number, WithParts>()
+      for (const row of retained) inputs.set(positions.get(row.info.id)!, row)
+      const selected = result
+      result = []
+      for (const [index, row] of selected.entries()) {
+        if (row === marker || coveredIDs.has(row.info.id)) continue
+        const position = positions.get(row.info.id)!
+        if (row.info.role === "user" && row.info.id !== part?.anchor_id && position < coveredEnd) {
+          inputs.set(position, row)
+        } else if (index < prefixEnd) result.push(row)
+        else tail.push(row)
       }
-      // Covered inputs precede their checkpoint; replaying them after it would
-      // present the same request as a new instruction to both consumers.
-      const sourcePosition = marker.info.role === "assistant" ? positions.get(marker.info.parentID) : undefined
-      const coveredEnd = part?.tail_start_id
-        ? positions.get(part.tail_start_id)
-        : sourcePosition === undefined
-          ? undefined
-          : sourcePosition + 1
-      if (sourcePosition !== undefined && coveredEnd !== undefined) {
-        const coveredUsers = result
-          .filter((message) => {
-            const position = positions.get(message.info.id)
-            return (
-              message.info.role === "user" &&
-              message.info.id !== part?.anchor_id &&
-              position !== undefined &&
-              position <= sourcePosition &&
-              position < coveredEnd
-            )
-          })
-          .sort((a, b) => positions.get(a.info.id)! - positions.get(b.info.id)!)
-        const coveredUserIDs = new Set(coveredUsers.map((message) => message.info.id))
-        for (let index = result.length - 1; index >= 0; index--) {
-          if (coveredUserIDs.has(result[index]!.info.id)) result.splice(index, 1)
-        }
-        result.splice(result.findIndex((message) => message.info.id === marker.info.id), 0, ...coveredUsers)
+      for (let position = 0; position < coveredEnd; position++) {
+        const row = inputs.get(position)
+        if (row) result.push(row)
       }
+      result.push(checkpoint)
+      // Preserve the declared order of open assistant suffixes and the selected
+      // tail. Each newly retained input precedes the first newer tail row.
+      let cursor = 0
+      for (let position = coveredEnd; position < checkpointPosition; position++) {
+        const row = inputs.get(position)
+        if (!row) continue
+        while (cursor < tail.length && positions.get(tail[cursor]!.info.id)! < position) result.push(tail[cursor++]!)
+        result.push(row)
+      }
+      while (cursor < tail.length) result.push(tail[cursor++]!)
       const anchorID = part?.anchor_id
       const projectedAnchorIndex = anchorID ? result.findIndex((message) => message.info.id === anchorID) : -1
       if (projectedAnchorIndex >= 0) {
@@ -2018,7 +2001,7 @@ export namespace Message {
       }
     }
     // The input stream is newest first. A checkpoint may move or cover its first row.
-    return { messages: result, inputHistory, newest: sources.values().next().value?.info }
+    return { messages: result, inputHistory: inputHistory ?? result, newest: sources.values().next().value?.info }
   }
 
   const AssistantErrorSchema = Assistant.shape.error.unwrap()

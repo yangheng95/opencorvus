@@ -177,6 +177,54 @@ test("a genuinely subsequent user remains after the completed checkpoint", async
   })
 })
 
+test("a reopened checkpoint merges long queues on both sides in linear passes", async () => {
+  await using project = await memoryDirectory()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id } = await Session.create({ kind: "assistant", title: "Queued corrections" })
+    const history = await CompactionPolicyCase.history({ target, project: project.path })
+    const anchor = await history.user(id, "Collect receipts.")
+    async function queue(label: string) {
+      const ids: string[] = []
+      for (let index = 0; index < 64; index++) {
+        const user = await history.user(id, `${label} ${index}`)
+        await Session.updateMessage({ ...user, pendingDelivery: true })
+        ids.push(user.id)
+      }
+      return ids
+    }
+    const early = await queue("First batch")
+    const source = await history.user(id, "Review all corrections.")
+    const waiting = await queue("Next batch")
+    const summary = await checkpoint(history, id, source.id, anchor.id)
+    Database.close()
+    const stored = await Session.messages({ sessionID: id })
+    expect(MessageStore.pendingInputCount(id)).toBe(128)
+    async function replay(size: number) {
+      const before = [anchor.id, ...early.slice(0, size), source.id]
+      const after = waiting.slice(0, size)
+      const expected = [...before, summary.id, ...after]
+      const included = new Set(expected)
+      let visits = 0
+      const rows = stored.filter(row => included.has(row.info.id)).map(row => ({
+        get info() {
+          visits++
+          return row.info
+        },
+        parts: row.parts,
+      }))
+      const view = await Message.compactedHistory(rows.reverse())
+      const cost = visits
+      expect(view.messages.map(row => row.info.id)).toEqual(expected)
+      expect(view.inputHistory.map(row => row.info.id)).toEqual([...before, ...after])
+      expect(view.newest?.id).toBe(summary.id)
+      return cost
+    }
+    const half = await replay(32)
+    const full = await replay(64)
+    expect(full).toBeLessThanOrEqual(half * 2)
+  } })
+}, 90_000)
+
 test("a full checkpoint retains pending originals in order through their subsequent admission", async () => {
   await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {
