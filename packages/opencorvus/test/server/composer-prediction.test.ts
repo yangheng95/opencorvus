@@ -90,7 +90,7 @@ test.each(["chat", "work"] as const)("streams one editable %s prediction for the
     const responses = await Promise.all([request(project.path, source), request(project.path, source, "catch_up")])
     for (const response of responses) {
       expect(await response.json()).toEqual({
-        inputMessageID: source.inputMessageID, assistantMessageID: source.assistantMessageID, suggestion, promptVersion: "v2",
+        inputMessageID: source.inputMessageID, assistantMessageID: source.assistantMessageID, suggestion, promptVersion: "v6",
       })
     }
     // The independent memory organizer may also consume the completed session.
@@ -138,7 +138,7 @@ test("a long tool loop preserves both original inputs in the actual streamed req
   }
 }, 60000)
 
-test("a new human input during inference retires the previous reply", async () => {
+test.each(["unchanged", "superseded"] as const)("resolves a pending prediction when the reply is %s", async (state) => {
   await using project = await memoryDirectory()
   const provider = startControlledStreamingProvider({ promptDeltas: [{ content: JSON.stringify({ suggestion }) }] })
   try {
@@ -148,6 +148,16 @@ test("a new human input during inference retires the previous reply", async () =
     while (!provider.promptRequests().length && Date.now() < deadline) await Bun.sleep(20)
     const run = provider.promptRequests()[0]!
     expect(run.kind).toBe("prompt")
+    if (state === "unchanged") {
+      await Bun.sleep(5_200)
+      run.release()
+      const result = await pending
+      expect(result.status).toBe(200)
+      expect(await result.json()).toMatchObject({
+        inputMessageID: source.inputMessageID, assistantMessageID: source.assistantMessageID, suggestion,
+      })
+      return
+    }
     await Instance.provide({ directory: project.path, fn: async () => {
       const sessionID = source.sessionID
       const id = Identifier.ascending("message")

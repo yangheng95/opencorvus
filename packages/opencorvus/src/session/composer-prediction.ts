@@ -41,7 +41,7 @@ export const PredictionResponse = PredictionRequest.omit({ trigger: true }).exte
 }).meta({ ref: "ComposerPrediction" })
 
 type Request = z.infer<typeof PredictionRequest>
-const promptVersion = "v2"
+const promptVersion = "v6"
 
 export function parsePrediction(text: string): string | null {
   const value = output.parse(JSON.parse(text)).suggestion
@@ -133,7 +133,7 @@ async function sample(sessionID: string, source: Snapshot, external: AbortSignal
   const { model, config, helper, evidence } = source
   const text = await collectLLMText({
     external,
-    policy: { ...NonReplayableLLMActivityPolicy, totalMs: 5000 },
+    policy: { ...NonReplayableLLMActivityPolicy, totalMs: 15_000 },
     context: { sessionID, provider: model.providerID, model: model.id },
     start: async (run) => {
       const result = await LLM.stream({

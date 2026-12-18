@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [下一句预测盲评数据与换位判分](../../artifacts/2026-12-18-composer-blind-evaluation.json)
+
 - [Codex 的 Tab 下一句预测与 OpenCorvus 补全方案](2026-12-18-codex-composer-predictions.md)
 
 - [OpenCorvus 0.2.3beta 发布](2026-12-17-release-0.2.3beta.md)

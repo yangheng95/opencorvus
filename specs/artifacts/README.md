@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [下一句预测盲评数据与换位判分](2026-12-18-composer-blind-evaluation.json)
+
 - [最终请求预算：原图、三文件更正与完整输出恢复](2026-12-12-compaction-summary-workspace-review.zip)
 
 - [已覆盖输入顺序：真实大结果交付与后续未完成证据](2026-12-12-compaction-user-chronology-review.zip)

@@ -8,6 +8,7 @@ import type { Message } from "@/session/message"
 import { Session } from "@/session"
 import { ensureTitle } from "@/session/prompt/title"
 import { mockPreparedStream } from "../fixture/mock-prepared-stream"
+import { streamingModelMetadata } from "../fixture/streaming-language"
 
 const restore: Array<() => void> = []
 
@@ -43,7 +44,12 @@ function titleFixture() {
       }],
     },
   ] as Message.WithParts[]
-  const model = { providerID: "test", id: "title-model" } as never
+  const model = {
+    ...streamingModelMetadata,
+    providerID: "test",
+    id: "title-model",
+    api: { ...streamingModelMetadata.api, id: "title-model" },
+  }
 
   track(spyOn(Session, "getInProject").mockResolvedValue(session))
   track(spyOn(EffectiveConfig, "effective").mockResolvedValue({} as never))
