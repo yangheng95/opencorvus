@@ -2647,3 +2647,20 @@
 - 同文件类型复核发现两处失败注入吞掉实际 releaseManagedWorktreeSessionOwner 的 ReleaseReceipt，另有从未改变的 durableOwnerRecorded 变量及其自证断言，实际分支只是装配同一份已取得的 ownerlessProof。核对 WorktreeOwnershipCriticalSection.Proof、ownerlessCriticalSectionProof、Ownership.Worktree.proveOwnerless、releaseSessionOwner 和实际调用，直接返回原释放回执，复用该证明并以失败后实际重试删除的结果验收。只改本次运行的后端用例，生产所有权与磁盘操作不变。
 
 - 修后按原时限正式运行器 session/prompt-cancellation-occurrence 12 项 36 断言，原公开停止 4.83 秒通过。session/session-inbox 16 项 118 断言，session/prompt-owner-capture 4 项 27 断言，session/inbox-activity 筛 competing drain、closing generation、interrupt covers accepted、withdrawing a wake、early clear、peer queue replacement 6 项 31 断言。algorithm-batch-one 筛 reports durable ownership while acquisition、readmits a Session prompt、publishes the exact owned cancellation、holds replacement admission、retries the exact managed-worktree 5 项 26 断言。continuous-goal 筛 resuming an operator-stopped goal、replacing a queued goal 2 项 28 断言，server/session-diff-stream 三种精确跨进程回复 3 项 43 断言，server/session-inbox-routes 原输入与待机重答 4 项 40 断言。共 52 项 349 断言，八文件类型、文档、架构、路由、租约及差异通过。生产代码净减 14 行。第 207 轮 2dab95ff6 首次推送期间上游从 b80fcfb0f 前进至 c1d3e60b3，需同本轮重新合并复核。FJojwY 02:53:53.154 至 02:54:23.135 的具体耗时来源未证实，下轮按发布、实例与服务初始化拆查。
+
+## 第 209 轮　首次公开取消请求的前置工作
+
+### Recall
+
+- 承接总 Recall 和 88be61ecd，复读第 206 至 208 轮、03-control、状态发布、取消作用域、实例生命期、服务懒构建和固定资源身份的 379782230、e48c3cbdb。全仓查 SessionStatus.set、publishSessionStatus、Server.App、createApp、beforeRequestForTest、loadProjectRoutesApp、installInProcessServerApp、bindOverlayUiSource、freezeDefaultOverlayUiSource、runWithIndependentProjectIdentity、resetMemoryDatabase 与相关后端回归。未委托。
+- FJojwY 会话生成后 02:53:53.154 开始广播，02:54:23.135 才首次进入请求，清理已经开始。02:54:25 的 500 是处置期间进入实例被拒，不足以解释先前的耗时。独立复跑首个用例 4.83 秒通过，不能认定是负载或实例锁。普通任务、使命和会话都共用事件与服务入口，排查冷启动、连续请求、驻留与退出、项目隔离、重启和跨进程等待。现有构建目录含 510 个文件共 50834391 字节，是否进入此路径与真实耗时需要运行证据。
+- 先在原公开取消后端用例分段计时，分别记录实例内轮次创建与发布、应用构建、请求派发及取消完成。探针只保留阶段时间，不保留请求体，不触碰页面、用户进程或外部服务。沿实测追查同步开销，保持持久身份、真实执行约束与启动资源固定语义。不能复现的部分明确标记，不放宽时限。下一条线索为 ControlMessage 的在线与重开交付，核对历史扫描和本轮工具归属。
+
+- 原取消入口两次重跑。第一轮冷启动的会话输入与发布、Server.App 构造、请求和交付分别为 94、1034、1725 毫秒，随后三次为 25 / 0 / 136、25 / 0 / 105、25 / 0 / 159。第二轮为 144 / 770 / 1634，构造中资源绑定与路由为 721 与 48 毫秒，随后三次 App 均不足一毫秒。原 30 秒原因未重现，不能归给任何初始化阶段。读第 376 轮不可变资源约束与 listen 入口，保留服务实例固定同一资源身份和捕获时点，不改界面与资源。
+- 另一个可验证冗余是每次进程内调用从 App 再安装自己，App 在注册路由和请求前重复绑定。查 cli/bootstrap、cli/cmd/run、in-process-client、全仓 installInProcessClient、installInProcessServerApp、App、createApp、GlobalRoutes、/global/health、lazy、65d0bfc98 和后端 cli/run-client。SDK（Software Development Kit，软件开发工具包）可独立安装客户端，服务也可先初始化。复现同一进程启动后连续请求与安装次数，保留唯一客户端、资源固定及直接应用使用，复用一次构造，移除每次调用的重复全局写入。不给初始化耗时设脆弱阈值，计时探针全删。
+
+- iholWy 命令行显式安装后用真实进程内客户端连续访问 /global/health，两次都返回 200、healthy=true，底层同一服务被登记三次。应用和客户端共用仓库 lazy 原语各自一次构造，服务启动仍在原位置优先绑定显式资源，进程内构建保留原绑定时点并只传已绑定资源，失败重试从空路由表开始。
+
+- 新增连续请求用例已经两次成功且一次登记。同文件原先用不具备 preconnect 的空函数强转为网络客户端，类型检查报错。按 run-client.ts 真实参数来源，复用真实进程内客户端给既有目录传递验收。
+
+- 计时探针已全部移除。正式运行器 cli/run-client 4 项 8 断言，session/prompt-cancellation-occurrence 筛 public abort retains settled input history、abort completes its admitted input 4 项 12 断言，server/session-inbox-routes 筛 preserves the same input、opens the stopped queue 5 项 32 断言。server/stream-socket-runtime 2 项 24 断言，server/process-sleep-recovery 1 项 24 断言。共 16 项 100 断言。覆盖真实监听、复用、八小时跨时恢复、三项目、取消后收尾与使命。四文件类型、文档、架构、路由、租约与范围差异通过。应用入口净减 10 行，不声称消除了不可重复的 30 秒停顿。第 207 轮 2dab95ff6 已核实为远端 8a88878f7 祖先，88be61ecd 正在推送。

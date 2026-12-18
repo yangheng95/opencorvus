@@ -130,12 +130,6 @@ export namespace Server {
       quiesce(): Promise<void>
     }
   >()
-  const inProcessApp = {
-    fetch(request: Request) {
-      return App().fetch(request)
-    },
-  }
-
   async function enterBoundedProjectRuntime<R>(run: () => Promise<R>): Promise<R> {
     try {
       return await run()
@@ -150,9 +144,9 @@ export namespace Server {
     }
   }
 
-  export function installInProcessClient(): void {
-    installInProcessServerApp(inProcessApp)
-  }
+  export const installInProcessClient: () => void = lazy(() =>
+    installInProcessServerApp({ fetch: (request) => App().fetch(request) }),
+  )
 
   export interface RuntimeTransferHandle {
     quiesced: Promise<void>
@@ -848,10 +842,11 @@ export namespace Server {
     }
   }
 
-  const app = new Hono()
-  const createApp: () => Hono = lazy(
-    () =>
-      app
+  export const App: () => Hono = lazy(() => {
+    installInProcessClient()
+    const source = bindOverlayUiSource()
+    return (
+      new Hono()
         .onError(serverErrorResponse)
         .use((c, next) => {
           if (c.req.method === "OPTIONS") return next()
@@ -923,7 +918,7 @@ export namespace Server {
         .route("/global/transport", StreamTransportRoutes())
         .route("/global", GlobalRoutes())
         .route("/auth", AuthRoutes())
-        .route("/ui", OverlayUI.routes(bindOverlayUiSource()))
+        .route("/ui", OverlayUI.routes(source))
         .use(async (c, next) => {
           // Control-plane routes must stay available even if project bootstrap is broken.
           // /favicon.ico is browser-issued before the overlay UI sets the
@@ -969,14 +964,9 @@ export namespace Server {
           const response = await projectApp.fetch(c.req.raw, c.env)
           response.headers.set("x-opencorvus-request-id", requestID(c))
           return response
-        }) as unknown as Hono,
-  )
-
-  export function App(): Hono {
-    installInProcessClient()
-    bindOverlayUiSource()
-    return createApp()
-  }
+        }) as unknown as Hono
+    )
+  })
 
   export async function openapi() {
     const { resetAppRouteFactoriesForOpenApi } = await import("./routes/app")

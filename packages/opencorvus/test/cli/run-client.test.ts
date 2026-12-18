@@ -1,8 +1,26 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
+import * as InProcess from "../../src/server/in-process-client"
+import { Server } from "../../src/server/server"
 import { inProcessRunClientOptions, runRequest } from "../../src/cli/cmd/run-client"
 
+test("consecutive in-process requests use one installed server", async () => {
+  const installed = spyOn(InProcess, "installInProcessServerApp")
+  try {
+    Server.installInProcessClient()
+    const request = InProcess.createInProcessFetch({ authorization: "" })
+    for (let index = 0; index < 2; index++) {
+      const response = await request(InProcess.IN_PROCESS_BASE_URL + "/global/health")
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({ healthy: true })
+    }
+    expect(installed).toHaveBeenCalledTimes(1)
+  } finally {
+    installed.mockRestore()
+  }
+}, 30_000)
+
 test("in-process Run client carries the selected project directory", () => {
-  const fetch = (async () => new Response()) as typeof globalThis.fetch
+  const fetch = InProcess.createInProcessFetch({ authorization: "" })
   const directory = "C:\\projects\\report-quality-e2e"
 
   expect(inProcessRunClientOptions(directory, fetch)).toEqual({
