@@ -98,6 +98,7 @@ export interface SessionEventTimelineEntry {
   readonly refID: string
   readonly timeCreated: number
   readonly label: string
+  readonly action?: string
   readonly tool?: string
   readonly outcome?: string
   readonly durationMs?: number
@@ -1014,6 +1015,7 @@ export namespace SessionEventLog {
       if (event.kind === "tool_call" && typeof p.tool === "string") {
         toolByPartID.set(event.ref_id, p.tool)
       }
+      const action = event.kind === "session_control" && typeof p.action === "string" ? p.action : undefined
       const tool =
         typeof p.tool === "string"
           ? p.tool
@@ -1043,7 +1045,8 @@ export namespace SessionEventLog {
           case "permission_decision":
             return `permission_decision (${typeof p.decision === "string" ? p.decision : event.ref_id})`
           case "session_control":
-            return `session_control (${typeof p.control_kind === "string" ? p.control_kind : typeof p.action === "string" ? p.action : event.ref_id})`
+            if (typeof p.control_kind !== "string") return `session_control (${action ?? event.ref_id})`
+            return `session_control (${p.control_kind})${action ? ` -> ${action}` : ""}`
         }
       })()
 
@@ -1053,6 +1056,7 @@ export namespace SessionEventLog {
         refID: event.ref_id,
         timeCreated: event.time_created,
         label,
+        ...(action ? { action } : {}),
         ...(tool ? { tool } : {}),
         ...(outcome ? { outcome } : {}),
         ...(durationMs !== undefined ? { durationMs } : {}),

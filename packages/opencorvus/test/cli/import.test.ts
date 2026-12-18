@@ -5,6 +5,7 @@ import { ConfigPaths } from "@/config/paths"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { SessionControl } from "@/session/control"
 import { Database } from "@/storage/db"
 import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -22,6 +23,36 @@ async function runSnapshot(directory: string, ...args: string[]) {
   ])
   return { exit, stdout: stdout.trim(), stderr }
 }
+
+test("rollout timeline distinguishes control creation, consumption and failure across reopen", async () => {
+  await using project = await memoryProject("rollout-controls")
+  const { sessionID, wake, summary } = await Instance.provideProjectIdentity({
+    directory: project.path,
+    fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Review controls" })
+      const wake = SessionControl.create({ sessionID, kind: "wake_reason", payload: { reason: "review" } })
+      const summary = SessionControl.create({ sessionID, kind: "manual_summarize", payload: {} })
+      expect(SessionControl.consume({ sessionID, id: wake.id })?.status).toBe("consumed")
+      expect(SessionControl.fail({ sessionID, id: summary.id, error: "Insufficient reduction" })?.status).toBe("failed")
+      return { sessionID, wake: wake.id, summary: summary.id }
+    },
+  })
+  await Database.awaitEffectIdle(10_000)
+  Database.close()
+  const args = ["session", "rollout", sessionID, "--timeline"]
+  const json = await runSnapshot(project.path, ...args, "--json")
+  expect(json.exit, json.stderr).toBe(0)
+  const entries = [
+    { refID: wake, action: "created", label: "session_control (wake_reason) -> created" },
+    { refID: summary, action: "created", label: "session_control (manual_summarize) -> created" },
+    { refID: wake, action: "consumed", label: "session_control (wake_reason) -> consumed" },
+    { refID: summary, action: "failed", label: "session_control (manual_summarize) -> failed" },
+  ]
+  expect(JSON.parse(json.stdout).entries).toMatchObject(entries)
+  const plain = await runSnapshot(project.path, ...args)
+  expect(plain.exit, plain.stderr).toBe(0)
+  expect(plain.stdout.split(/\r?\n/).slice(-4)).toEqual(entries.map(({ label }, index) => `  #${index + 1} ${label}`))
+}, 120_000)
 
 test("an empty session list is a complete JSON array", async () => {
   await using project = await memoryProject("empty-list")

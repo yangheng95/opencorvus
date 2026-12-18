@@ -2084,3 +2084,14 @@
 
 - 修后两次工具调用只读两次，各阶段进度、调用标识和两次后续请求中的真实文件文字一致。第一次扩展回归 eChvBc 的独立订阅取消用例失效。该用例传入自有 subscribeWake，并行修改在取消事件上增加提前停止传播。已核对 04f934358 在直接流与待机入口对共享信号单独转发，未代改对应文件。完整重跑并增加两个跟随端口和待机的取消验证。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/tool/delegate-agent-isolation-and-lifecycle.test.ts test/session/session-event-log.test.ts test/runtime/subagent-runtime.test.ts test/session/permission-message-process-recovery.test.ts -t "foreground child progress|competing resumes commit|spawn, resume, and fork|a fork interrupted before|a reopened parent waits|both ports page filtered|both following ports|aborting during live|compaction replay returns|standby observes the committed|canonical Session writes|Mission recovery retains" 13 项 146 断言通过，含前后台恢复、同一父级多轮、重启原任务组发生轮次、挂起和唤醒。三文件类型、文档、架构、路由、租约和差异通过。下一轮核验会话控制记录的时间线语义。
+
+## 第二百零二轮 Recall 与计划，2026-12-18 时间线把控制请求和终态展示为同一行文字
+
+- 续用户目标与 8a1364994，未委托。读 02-data、03-control、159 至 162 轮、SessionControl、SessionEventLog.projectMetrics、session rollout 及真实子进程导入回归。全仓查 SessionEventTimelineEntry、projectTimeline、session_control、control_kind、action、--timeline、任务与使命恢复、状态查询及事件所有者。命令行时间线的文本和结构化输出共享投影；持久记录和控制回执本身另有明确归属。
+- SessionControl 为新请求、消费、失败分别写入同一标识和种类、不同 action。投影只在种类缺失时才选动作，正常轨迹逐行相同，使用者无法从轨迹判断一次压缩是否失败或唤醒是否已消费。上轮权限重启已证实控制结算可读，问题指向只读投影。独立的基线和分叉事件只有种类，不推断动作。已观察到浏览器与计算机所有权另有 control 字段和专用消费者，此轮只处理已写入动作的控制回执，不调用或变更这些宿主能力。
+- 在实际项目创建、消费、失败、重新打开并通过正式命令行读取轨迹。若复现，同一投影输出可读动作并在结构化条目保留 action，保留原标识、顺序和统计，不泄露错误正文或重建执行状态。不改调度、数据、工作树、权限、界面、发布和事件格式。
+
+- oKU4PP 在实际关闭重开并调用 session rollout --timeline --json 后，sctl_g0Ve81tAE00ShTFZv17 创建与消费标签相同，sctl_g0Ve81tAJ00lEV1t2uN 创建与失败标签也相同，4 项事件均缺 action。红测 1 项。此时 event-log.ts 有独立数据库监听改动，审查后只取时间线相关差异。
+
+- 修后原四个事件按 1 至 4 顺序可读为 wake_reason 创建、manual_summarize 创建、原唤醒消费、原压缩失败。结构化输出保留准确 refID 和 action，文本按同一标签交付。实际启动两个命令行进程重读原库。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/cli/import.test.ts test/session/p2-harness-telemetry.test.ts test/session/session-event-log.test.ts -t "rollout timeline distinguishes|rollout summary distinguishes|a recorded completion without|compaction replay returns|an already consumed wake|pending, list and get|canonical Session writes" 7 项 70 断言通过。两文件类型、文档、架构、路由、租约及差异通过。复核摘要模式仍解码和保留全部事件内容，下一轮调查其实际成本。
