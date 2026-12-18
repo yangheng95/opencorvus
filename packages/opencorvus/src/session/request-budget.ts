@@ -85,6 +85,7 @@ export namespace RequestBudget {
   function mediaKindFromMime(mime: unknown): MediaKind | undefined {
     if (typeof mime !== "string") return undefined
     const normalized = mime.toLowerCase()
+    if (normalized === "image" || normalized === "audio" || normalized === "video") return normalized
     if (normalized.startsWith("image/")) return "image"
     if (normalized === "application/pdf") return "pdf"
     if (normalized.startsWith("audio/")) return "audio"
@@ -98,24 +99,38 @@ export namespace RequestBudget {
     return mediaKindFromMime(match?.[1])
   }
 
-  function mediaKindFromPart(part: Record<string, unknown>): MediaKind | undefined {
+  function fileMediaKind(part: Record<string, unknown>): MediaKind {
     const byMime = mediaKindFromMime(part.mediaType ?? part.mime)
     if (byMime) return byMime
-
-    const type = typeof part.type === "string" ? part.type.toLowerCase() : ""
-    if (type === "image" || type === "image-data") return "image"
-    if (type === "pdf") return "pdf"
+    if (part.type === "pdf") return "pdf"
 
     return (
       mediaKindFromDataUrl(part.url) ??
       mediaKindFromDataUrl(part.data) ??
       mediaKindFromDataUrl(part.image) ??
-      mediaKindFromDataUrl(part.media)
+      mediaKindFromDataUrl(part.media) ??
+      "file"
     )
   }
 
-  function isMediaPayloadField(key: string): boolean {
-    return key === "url" || key === "data" || key === "image" || key === "media"
+  /** Only native content parts carry media. Tool inputs and JSON outputs
+   * can contain the same object, including literal data URLs, as source text. */
+  function contentMediaKind(part: Record<string, unknown>): MediaKind | undefined {
+    switch (part.type) {
+      case "image":
+      case "image-data":
+      case "image-url":
+      case "image-file-id":
+      case "image-file-reference":
+        return "image"
+      case "file":
+      case "reasoning-file":
+      case "file-data":
+      case "file-url":
+      case "file-id":
+      case "file-reference":
+        return fileMediaKind(part)
+    }
   }
 
   interface JsonScriptCounts {
@@ -169,11 +184,16 @@ export namespace RequestBudget {
 
   /** Single-source token weight for a persisted or wire media/file part. */
   export function estimateMediaPartTokens(part: Record<string, unknown>): number {
-    const kind = mediaKindFromPart(part) ?? "file"
+    const kind = contentMediaKind(part) ?? fileMediaKind(part)
     return MEDIA_TOKENS_PER_PART[kind]
   }
 
-  function measureJsonValue(value: unknown): JsonScriptCounts {
+  type MessagePosition = "message" | "part" | "tool-output"
+
+  function measureJsonValue(
+    value: unknown,
+    media?: { root: "message" | "part"; counts: ModelMessagePayloadEstimate["mediaCounts"] },
+  ): JsonScriptCounts {
     const counts: JsonScriptCounts = { chars: 0, dense: 0, latin: 0 }
     const active = new WeakSet<object>()
 
@@ -182,21 +202,19 @@ export namespace RequestBudget {
       counts.latin += count
     }
 
-    const visit = (rawValue: unknown): void => {
-      let current = rawValue
-      if (current && typeof current === "object") {
-        if (active.has(current)) {
-          addJsonEscapedString("[Circular]", counts)
-          return
-        }
-        if (typeof (current as { toJSON?: unknown }).toJSON === "function") {
-          try {
-            current = (current as { toJSON(): unknown }).toJSON()
-          } catch {
-            addJsonEscapedString("[Unserializable]", counts)
-            return
-          }
-        }
+    const jsonValue = (raw: unknown, key: string | number): unknown => {
+      if (!raw || typeof raw !== "object" || !("toJSON" in raw) || typeof raw.toJSON !== "function") return raw
+      try {
+        return raw.toJSON(String(key))
+      } catch {
+        return "[Unserializable]"
+      }
+    }
+
+    const visit = (current: unknown, position?: MessagePosition): void => {
+      if (current && typeof current === "object" && active.has(current)) {
+        addJsonEscapedString("[Circular]", counts)
+        return
       }
       if (current === null || current === undefined) {
         addAscii(4)
@@ -224,12 +242,7 @@ export namespace RequestBudget {
         addAscii(1)
         for (let i = 0; i < current.length; i += 1) {
           if (i > 0) addAscii(1)
-          const item = current[i]
-          if (item === undefined || typeof item === "function" || typeof item === "symbol") {
-            addAscii(4)
-          } else {
-            visit(item)
-          }
+          visit(jsonValue(current[i], i), position)
         }
         addAscii(1)
         active.delete(current)
@@ -238,14 +251,23 @@ export namespace RequestBudget {
       if (kind === "object") {
         const record = current as Record<string, unknown>
         active.add(record)
+        const mediaKind = position === "part" ? contentMediaKind(record) : undefined
+        if (media && mediaKind) media.counts[mediaKind]++
         addAscii(1)
         let emitted = 0
-        for (const [key, child] of Object.entries(record)) {
+        for (const [key, raw] of Object.entries(record)) {
+          // Skip transport bytes before invoking a Buffer's toJSON.
+          const child = mediaKind && (key === "data" || key === "image" || key === "url")
+            ? `[${mediaKind} bytes omitted from text-token estimate]`
+            : jsonValue(raw, key)
           if (child === undefined || typeof child === "function" || typeof child === "symbol") continue
           if (emitted > 0) addAscii(1)
           addJsonEscapedString(key, counts)
           addAscii(1)
-          visit(child)
+          if (position === "message" && key === "content") visit(child, "part")
+          else if (position === "part" && record.type === "tool-result" && key === "output") visit(child, "tool-output")
+          else if (position === "tool-output" && record.type === "content" && key === "value") visit(child, "part")
+          else visit(child)
           emitted += 1
         }
         addAscii(1)
@@ -255,21 +277,20 @@ export namespace RequestBudget {
       addAscii(4)
     }
 
-    visit(value)
+    visit(jsonValue(value, ""), media?.root)
     return counts
   }
 
   /**
-   * Zero-allocation, cycle-safe, BigInt-safe JSON character length estimator
-   * sharing the exact walker used for token budgeting.
+   * Measure escaped JSON without materializing the whole string.
+   * Cycles and BigInt use the same representation as token budgeting.
    */
   export function estimateJsonValueChars(value: unknown): number {
     return measureJsonValue(value).chars
   }
 
   /**
-   * Zero-allocation, cycle-safe, BigInt-safe JSON token estimator sharing the
-   * same script-density rules as `estimateModelMessagePayload`.
+   * JSON token estimator sharing the script-density rules of message budgeting.
    */
   export function estimateJsonValueTokens(value: unknown): number {
     const counts = measureJsonValue(value)
@@ -281,7 +302,7 @@ export namespace RequestBudget {
    * Native file and media inputs may carry bytes as data URLs or raw base64.
    * Preserve their metadata and budget the content separately from prose.
    */
-  export function estimateModelMessagePayload(messages: ModelMessage[]): ModelMessagePayloadEstimate {
+  function estimateModelPayload(value: unknown, root: "message" | "part"): ModelMessagePayloadEstimate {
     const mediaCounts: Record<MediaKind, number> = {
       image: 0,
       pdf: 0,
@@ -290,133 +311,7 @@ export namespace RequestBudget {
       video: 0,
     }
 
-    // Only SDK content parts are file transports. Arbitrary tool arguments and
-    // JSON results can have the same type/data fields and still cost text tokens.
-    const files = new Set<object>()
-    for (const message of messages) {
-      if (typeof message.content === "string") continue
-      for (const part of message.content) {
-        if (part.type === "file") files.add(part)
-        if (part.type !== "tool-result" || part.output.type !== "content") continue
-        for (const item of part.output.value) {
-          if (item.type === "file-data") files.add(item)
-        }
-      }
-    }
-
-    // Single-pass zero-clone estimator: walks the message graph once and
-    // accumulates exact JSON character and script-density counts without
-    // allocating a cloned message tree or giant concatenated JSON string.
-    const counts: JsonScriptCounts = { chars: 0, dense: 0, latin: 0 }
-
-    const addAscii = (count: number) => {
-      counts.chars += count
-      counts.latin += count
-    }
-
-    const addJsonString = (str: string) => addJsonEscapedString(str, counts)
-
-    const active = new WeakSet<object>()
-    const visit = (rawValue: unknown): void => {
-      let value = rawValue
-      if (value && typeof value === "object") {
-        if (active.has(value)) {
-          addJsonString("[Circular]")
-          return
-        }
-        if (typeof (value as { toJSON?: unknown }).toJSON === "function") {
-          value = (value as { toJSON(): unknown }).toJSON()
-        }
-      }
-      if (value === null) {
-        addAscii(4)
-        return
-      }
-      const kind = typeof value
-      if (kind === "boolean") {
-        addAscii(value ? 4 : 5)
-        return
-      }
-      if (kind === "number") {
-        addAscii(Number.isFinite(value as number) ? String(value).length : 4)
-        return
-      }
-      if (kind === "bigint") {
-        addAscii((value as bigint).toString().length + 2)
-        return
-      }
-      if (kind === "string") {
-        const dataUrlKind = mediaKindFromDataUrl(value)
-        if (dataUrlKind) {
-          mediaCounts[dataUrlKind]++
-          addJsonString(`[${dataUrlKind} data URL omitted from text-token estimate]`)
-          return
-        }
-        addJsonString(value as string)
-        return
-      }
-      if (Array.isArray(value)) {
-        active.add(value)
-        addAscii(1) // [
-        for (let i = 0; i < value.length; i += 1) {
-          if (i > 0) addAscii(1) // ,
-          const item = value[i]
-          if (item === undefined || typeof item === "function" || typeof item === "symbol") {
-            addAscii(4) // null
-          } else {
-            visit(item)
-          }
-        }
-        addAscii(1) // ]
-        active.delete(value)
-        return
-      }
-      if (kind === "object") {
-        const record = value as Record<string, unknown>
-        active.add(record)
-        const mediaKind = mediaKindFromPart(record) ?? (files.has(record) ? "file" : undefined)
-        if (mediaKind) mediaCounts[mediaKind]++
-
-        addAscii(1) // {
-        let emitted = 0
-        for (const [key, child] of Object.entries(record)) {
-          if (mediaKind && isMediaPayloadField(key)) {
-            if (emitted > 0) addAscii(1) // ,
-            addJsonString(key)
-            addAscii(1) // :
-            addJsonString(`[${mediaKind} bytes omitted from text-token estimate]`)
-            emitted += 1
-            continue
-          }
-          let effectiveChild = child
-          if (
-            effectiveChild &&
-            typeof effectiveChild === "object" &&
-            typeof (effectiveChild as { toJSON?: unknown }).toJSON === "function"
-          ) {
-            effectiveChild = (effectiveChild as { toJSON(): unknown }).toJSON()
-          }
-          if (
-            effectiveChild === undefined ||
-            typeof effectiveChild === "function" ||
-            typeof effectiveChild === "symbol"
-          ) {
-            continue
-          }
-          if (emitted > 0) addAscii(1) // ,
-          addJsonString(key)
-          addAscii(1) // :
-          visit(effectiveChild)
-          emitted += 1
-        }
-        addAscii(1) // }
-        active.delete(record)
-        return
-      }
-      addAscii(4) // null fallback
-    }
-
-    visit(messages)
+    const counts = measureJsonValue(value, { root, counts: mediaCounts })
     const messagePayloadTokensEst = Token.estimateCounts({ dense: counts.dense, latin: counts.latin })
 
     const mediaTokensEst = Object.entries(mediaCounts).reduce(
@@ -425,6 +320,16 @@ export namespace RequestBudget {
     )
 
     return { messagePayloadChars: counts.chars, messagePayloadTokensEst, mediaCounts, mediaTokensEst }
+  }
+
+  export function estimateModelMessagePayload(messages: ModelMessage[]): ModelMessagePayloadEstimate {
+    return estimateModelPayload(messages, "message")
+  }
+
+  /** One diagnostic row, excluding the enclosing message and its separators. */
+  export function estimateContentPart(part: string | Exclude<ModelMessage["content"], string>[number]) {
+    const { messagePayloadChars, messagePayloadTokensEst, mediaTokensEst } = estimateModelPayload(part, "part")
+    return { chars: messagePayloadChars, tokensEst: messagePayloadTokensEst + mediaTokensEst, mediaTokensEst }
   }
 
   export function estimateSystemPayload(system: readonly string[]): { chars: number; tokensEst: number } {

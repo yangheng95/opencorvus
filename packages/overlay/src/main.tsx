@@ -28,7 +28,6 @@ import { GoalsBoardPanel, RequirementsBoardPanel } from "./components/Board"
 import { currentConversationDeliveries, ProjectDeliveriesPanel } from "./components/ProjectDeliveries"
 import { ChatComposer, type ChatComposerProps, type ComposerStopAction } from "./components/ChatComposer"
 import {
-  DEFAULT_COMPOSER_INTENT,
   conversationExperienceFromProductPillar,
   productPillarFromConversationExperience,
   resolveComposerIntentRoute,
@@ -61,7 +60,21 @@ import { FileExplorerPanel } from "./components/FileExplorerPanel"
 import { FileChangesPanel } from "./components/FileChangesPanel"
 import { TerminalPanel } from "./components/TerminalPanel"
 import { WorkspaceSearchPanel } from "./components/WorkspaceSearchPanel"
-import { terminalTabState } from "./services/pty"
+import { removePtySession, terminalTabState, terminalTabStates } from "./services/pty"
+import { requestWorkspaceSearch } from "./services/workspace-search"
+import { openQuickOpenDialog } from "./components/QuickOpenDialog"
+import {
+  appendToDraftText,
+  formatFileContextForChat,
+  registerRightDockChatComposerBridge,
+  sendContextToChat,
+} from "./services/right-dock-chat-bridge"
+import {
+  loadPersistedRightDockProjectState,
+  rightDockPersistenceProjectKey,
+  savePersistedRightDockProjectState,
+  serializeRightDockSnapshot,
+} from "./services/right-dock-persistence"
 import { currentChangeGroups } from "./services/diff"
 import { currentConversationFileChangeSource, reduceToolFileChangeGroups } from "./utils/file-change-summary"
 import { conversationAgentRecordsForSource } from "./store/conversation-agents"
@@ -128,6 +141,7 @@ import {
   openFileReference,
   openFileTabs,
   openSourceFileEditor,
+  requestFileExplorerFolder,
   requestOpenFileDiskCheck,
   selectFileTab,
   selectedFileTarget,
@@ -171,6 +185,7 @@ import {
   rightDockTabs,
   selectAdjacentRightDockTab,
   selectRightDockTab,
+  selectRightDockTabByIndex,
   setRightDockAddMenuOpen,
   setRightDockExpanded,
   setRightDockOverflowMenuOpen,
@@ -178,6 +193,7 @@ import {
   toggleRightDockExpanded,
   toggleRightDockTabPinned,
   toggleRightDockVisible,
+  updateRightDockTab,
 } from "./store/right-dock"
 import { dialogStore } from "./store/dialog"
 import { selectTask, cancelTask, setTaskArchived, renameTask, downloadTaskProjectArchive } from "./services/task"
@@ -203,7 +219,7 @@ import {
   FILE_REFERENCE_PATH_ATTRIBUTE,
   PROJECT_FILE_REFERENCE_PATH_ATTRIBUTE,
 } from "./utils/file-reference"
-import { isWindowsPath, projectFileLocation, resolveDocumentFilePath } from "./utils/server-path"
+import { isWindowsPath, parentProjectPath, projectFileLocation, resolveDocumentFilePath } from "./utils/server-path"
 import { applyTheme, applyZoom, handleZoomHotkey, installSystemThemeListener, toggleDevtools } from "./services/theme"
 import { bumpWorkspaceEpoch, loadSettings, settingsStore, setSettingsStore, saveSettings } from "./store/settings"
 import type { StartupLifecycle } from "./services/startup-copy"
@@ -586,6 +602,7 @@ type PrimaryWorkspaceSurface = "conversation" | "mission-board"
 
 const [browserPreviewPageTitles, setBrowserPreviewPageTitles] = createSignal<Record<string, string>>({})
 const [browserPreviewTabUrls, setBrowserPreviewTabUrls] = createSignal<Record<string, string>>({})
+const [terminalRenameRevisions, setTerminalRenameRevisions] = createSignal<Record<string, number>>({})
 let primaryBrowserPreviewController: BrowserPreviewPanelController | undefined
 let pendingPrimaryBrowserPreviewNavigation: { url: string } | undefined
 const [selectedSubagentSessionID, setSelectedSubagentSessionID] = createSignal("")
@@ -612,7 +629,10 @@ function requestSideChat(quotation?: Quotation, prompt?: string, sourceDraft?: S
   showRightDockForExplicitAction()
   openRightDockSingleton("side-chat")
 }
-const [primaryCenterPanel, setPrimaryCenterPanel] = createSignal<PrimaryCenterPanel>("chat")
+const initialComposerIntent = projectComposerIntent(settingsStore.serverUrl, activeDirectory())
+const [primaryCenterPanel, setPrimaryCenterPanel] = createSignal<PrimaryCenterPanel>(
+  initialComposerIntent.conversationTarget === "mission" ? "mission" : "chat",
+)
 const [primaryWorkspaceSurface, setPrimaryWorkspaceSurface] = createSignal<PrimaryWorkspaceSurface>("conversation")
 const [workLedgerListRefreshToken, setWorkLedgerListRefreshToken] = createSignal(0)
 const [missionBoardRefreshToken, setMissionBoardRefreshToken] = createSignal(0)
@@ -630,13 +650,19 @@ const [missionLauncherSubmitting, setMissionLauncherSubmitting] = createSignal(f
 const [expertSquadLauncherSubmitting, setExpertSquadLauncherSubmitting] = createSignal(false)
 const [acceptedComposerSubmissionRevision, setAcceptedComposerSubmissionRevision] = createSignal(0)
 disposers.push(subscribeWorkLedgerChanges(handleWorkLedgerStreamEvent))
-const [composerIntent, setComposerIntent] = createSignal<ComposerIntent>(DEFAULT_COMPOSER_INTENT)
+const [composerIntent, setComposerIntent] = createSignal<ComposerIntent>(initialComposerIntent)
 
 createEffect(() => {
   const directory = activeDirectory()
   const intent = projectComposerIntent(settingsStore.serverUrl, directory)
-  if (directory && !boardStore.selectedSource) {
-    setComposerIntent(intent)
+  if (!boardStore.selectedSource) {
+    const current = untrack(composerIntent)
+    if (
+      current.productPillar !== intent.productPillar ||
+      current.conversationTarget !== intent.conversationTarget
+    ) {
+      setComposerIntent(intent)
+    }
     setPrimaryCenterPanel(intent.conversationTarget === "mission" ? "mission" : "chat")
   }
 })
@@ -864,10 +890,25 @@ function openWorkspaceSearchPanel(): void {
   })
 }
 
-function openNewTerminalTab(tabID = `terminal:${randomUUID()}`, profileID?: string): void {
-  showRightDockForExplicitAction()
-  openRightDockTab({ id: tabID, panel: "terminal", ...(profileID ? { profileID } : {}) })
-  scheduleRightDockReveal(tabID)
+function openNewTerminalTab(
+  tabID = `terminal:${randomUUID()}`,
+  profileID?: string,
+  options?: { ptyID?: string; title?: string; initialRelativeDirectory?: string; reveal?: boolean; pinned?: boolean },
+): void {
+  if (options?.reveal !== false) showRightDockForExplicitAction()
+  openRightDockTab(
+    {
+      id: tabID,
+      panel: "terminal",
+      ...(profileID ? { profileID } : {}),
+      ...(options?.ptyID ? { ptyID: options.ptyID } : {}),
+      ...(options?.title ? { title: options.title } : {}),
+      ...(options?.initialRelativeDirectory ? { initialRelativeDirectory: options.initialRelativeDirectory } : {}),
+      ...(options?.pinned ? { pinned: true } : {}),
+    },
+    { reveal: options?.reveal ?? true },
+  )
+  if (options?.reveal !== false) scheduleRightDockReveal(tabID)
 }
 
 function openOrFocusTerminalTab(): void {
@@ -2074,6 +2115,20 @@ disposers.push(
   registerReviewPanelPresenter(() => {
     presentRightDockPanel("diff")
   }),
+  registerRightDockChatComposerBridge((formatted) => {
+    const key = panelComposerDraftKey()
+    const existing = composerDraftText(key)
+    setComposerDraft(key, appendToDraftText(existing, formatted))
+    if (rightDockExpanded()) setRightDockExpanded(false)
+    queueMicrotask(() => {
+      const textarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+      if (textarea?.isConnected) {
+        textarea.focus()
+        textarea.selectionStart = textarea.value.length
+        textarea.selectionEnd = textarea.value.length
+      }
+    })
+  }),
   registerRightDockArtifactPresenter({
     openTab: (tabID) => {
       showRightDockForExplicitAction()
@@ -2117,11 +2172,16 @@ function captureTabReopenRecord(tab: RightDockTab): Parameters<typeof recordClos
   }
   if (tab.panel === "terminal") {
     const runtime = terminalTabState(tab.id)
+    const title = runtime?.title || tab.title
     return {
       id: tab.id,
       panel: "terminal",
-      title: runtime?.title,
-      payload: { kind: "terminal", profileID: runtime?.profileID ?? tab.profileID },
+      title,
+      payload: {
+        kind: "terminal",
+        profileID: runtime?.profileID ?? tab.profileID,
+        ...(title ? { title } : {}),
+      },
     }
   }
   if (tab.panel === "artifact") {
@@ -2153,12 +2213,31 @@ async function closeRightDockTab(tabID: string): Promise<boolean> {
     if (closed && reopenRecord) recordClosedRightDockTab(reopenRecord)
     return closed
   }
+  const termState = tab.panel === "terminal" ? terminalTabState(tabID) : undefined
+  const terminalPtyToTerminate =
+    tab.panel === "terminal" && termState?.status !== "exited"
+      ? { ptyID: termState?.ptyID || tab.ptyID, directory: activeDirectory().trim() }
+      : undefined
   removeRightDockTabs((item) => item.id === tabID)
   if (tab.panel === "artifact") {
     removeRightDockArtifactTab(tabID)
   }
   if (tab.panel === "browser") {
     cleanupBrowserTabMetadata([tabID])
+  }
+  if (tab.panel === "terminal") {
+    setTerminalRenameRevisions((current) => {
+      if (!Object.hasOwn(current, tabID)) return current
+      const next = { ...current }
+      delete next[tabID]
+      return next
+    })
+    if (terminalPtyToTerminate?.ptyID && terminalPtyToTerminate.directory) {
+      void removePtySession({
+        directory: terminalPtyToTerminate.directory,
+        ptyID: terminalPtyToTerminate.ptyID,
+      }).catch(() => undefined)
+    }
   }
   if (reopenRecord) recordClosedRightDockTab(reopenRecord)
   return true
@@ -2196,7 +2275,9 @@ function reopenLastClosedRightDockTab(): void {
     return
   }
   if (payload.kind === "terminal") {
-    openNewTerminalTab(`terminal:${randomUUID()}`, payload.profileID)
+    openNewTerminalTab(`terminal:${randomUUID()}`, payload.profileID, {
+      ...(payload.title ? { title: payload.title } : {}),
+    })
     return
   }
   if (payload.kind === "artifact") {
@@ -2238,7 +2319,6 @@ function rightDockViewElement(tabID: string): HTMLElement | null {
     screenshots: "centerWorkbenchScreenshots",
     subagent: "centerWorkbenchSubagent",
     "side-chat": "centerWorkbenchSideChat",
-    file: "centerWorkbenchFile",
   }
   const fixedID = fixed[tabID as RightDockPanel]
   if (fixedID) return document.getElementById(fixedID)
@@ -2719,6 +2799,141 @@ function OverlayRoot() {
     const active = rightDockActiveTab()
     return active?.panel === "file" ? fileTextShortcutsByTabID()[active.id] : undefined
   }
+
+  let hydratedRightDockKey = ""
+  let restoringRightDockKey = ""
+  let rightDockRestoreSeq = 0
+  let rightDockPersistTimer: ReturnType<typeof setTimeout> | undefined
+  const rightDockPersistReadyKeys = new Set<string>()
+
+  function flushRightDockPersistence(serverUrl: string, directory: string): void {
+    const key = rightDockPersistenceProjectKey(serverUrl, directory)
+    if (!key || !rightDockPersistReadyKeys.has(key) || restoringRightDockKey === key) return
+    const snapshot = serializeRightDockSnapshot({
+      open: untrack(rightDockOpen),
+      expanded: untrack(rightDockExpanded),
+      activeTabID: untrack(rightDockActiveTabID),
+      tabs: untrack(rightDockTabs),
+      fileTargetForTab,
+      browserUrlForTab: (tabID) => untrack(browserPreviewTabUrls)[tabID],
+      terminalInfoForTab: (tabID) => terminalTabState(tabID),
+    })
+    void savePersistedRightDockProjectState(serverUrl, directory, snapshot)
+  }
+
+  createEffect(() => {
+    const connected = appStore.connected
+    const dir = activeDirectory().trim()
+    const serverUrl = settingsStore.serverUrl
+    if (!connected || !dir) return
+    const projectKey = rightDockPersistenceProjectKey(serverUrl, dir)
+    if (!projectKey || projectKey === hydratedRightDockKey) return
+    hydratedRightDockKey = projectKey
+    const seq = ++rightDockRestoreSeq
+    void (async () => {
+      try {
+        const saved = await loadPersistedRightDockProjectState(serverUrl, dir)
+        if (seq !== rightDockRestoreSeq || activeDirectory().trim() !== dir) return
+        if (saved && untrack(rightDockTabs).length === 0 && !untrack(rightDockOpen) && (saved.tabs.length > 0 || saved.open)) {
+          restoringRightDockKey = projectKey
+          const restoredIDs: string[] = []
+          for (const item of saved.tabs) {
+            if (seq !== rightDockRestoreSeq || activeDirectory().trim() !== dir) return
+            if (item.kind === "panel") {
+              openRightDockTab(
+                { id: item.panel, panel: item.panel, ...(item.pinned ? { pinned: true } : {}) },
+                { reveal: false },
+              )
+              restoredIDs.push(item.panel)
+            } else if (item.kind === "browser") {
+              const id = item.taskPreview ? "browser" : `browser:${randomUUID()}`
+              if (item.url && !item.taskPreview) {
+                setBrowserPreviewTabUrls((current) => ({ ...current, [id]: item.url! }))
+              }
+              openRightDockTab(
+                {
+                  id,
+                  panel: "browser",
+                  ...(item.url ? { initialUrl: item.url } : {}),
+                  ...(item.taskPreview ? { taskPreview: true as const } : {}),
+                  ...(item.pinned ? { pinned: true } : {}),
+                },
+                { reveal: false },
+              )
+              restoredIDs.push(id)
+            } else if (item.kind === "terminal") {
+              const id = `terminal:${randomUUID()}`
+              openNewTerminalTab(id, item.profileID, {
+                ptyID: item.ptyID,
+                title: item.title,
+                pinned: item.pinned,
+                reveal: false,
+              })
+              restoredIDs.push(id)
+            } else if (item.kind === "file") {
+              try {
+                if (item.sourceAbsolutePath) {
+                  await openSourceFileEditor(item.sourceAbsolutePath, { directory: dir })
+                } else {
+                  await openFileEditor(item.path, { directory: dir })
+                }
+                const openedID = untrack(activeFileTabID)
+                if (openedID) {
+                  openRightDockTab(
+                    { id: openedID, panel: "file", ...(item.pinned ? { pinned: true } : {}) },
+                    { reveal: false },
+                  )
+                  if (item.pinned) updateRightDockTab(openedID, { pinned: true })
+                  restoredIDs.push(openedID)
+                }
+              } catch {
+                // Skip deleted or unreadable persisted files gracefully.
+              }
+            }
+          }
+          if (seq !== rightDockRestoreSeq || activeDirectory().trim() !== dir) return
+          const targetActiveID = restoredIDs[saved.activeTabIndex] ?? restoredIDs[0] ?? null
+          if (targetActiveID) {
+            selectRightDockTab(targetActiveID)
+            if (targetActiveID.startsWith("file:")) selectFileTab(targetActiveID)
+          }
+          setRightDockVisible(saved.open)
+          if (saved.open && saved.expanded) setRightDockExpanded(true)
+        }
+      } finally {
+        if (restoringRightDockKey === projectKey) restoringRightDockKey = ""
+        if (seq === rightDockRestoreSeq && activeDirectory().trim() === dir) {
+          rightDockPersistReadyKeys.add(projectKey)
+        }
+      }
+    })()
+  })
+
+  createEffect(() => {
+    const dir = activeDirectory().trim()
+    const serverUrl = settingsStore.serverUrl
+    rightDockOpen()
+    rightDockExpanded()
+    rightDockActiveTabID()
+    rightDockTabs()
+    openFileTabs()
+    browserPreviewTabUrls()
+    terminalTabStates()
+    const key = rightDockPersistenceProjectKey(serverUrl, dir)
+    if (!key || !rightDockPersistReadyKeys.has(key) || restoringRightDockKey === key) return
+    if (rightDockPersistTimer) clearTimeout(rightDockPersistTimer)
+    rightDockPersistTimer = setTimeout(() => {
+      rightDockPersistTimer = undefined
+      flushRightDockPersistence(serverUrl, dir)
+    }, 250)
+  })
+
+  onCleanup(() => {
+    if (rightDockPersistTimer) {
+      clearTimeout(rightDockPersistTimer)
+      rightDockPersistTimer = undefined
+    }
+  })
   const taskBrowserPreview = createTaskBrowserPreviewRead(() => {
     const taskID = activeBrowserPreviewTaskID()
     const directory = activeDirectory().trim()
@@ -3217,9 +3432,10 @@ function OverlayRoot() {
     const activeID = activeFileTabID()
     for (const fileTab of fileTabs) {
       if (!existingIDs.has(fileTab.id)) {
-        showRightDockForExplicitAction()
-        openRightDockTab({ id: fileTab.id, panel: "file" })
-        if (fileTab.id === activeID) scheduleRightDockReveal(fileTab.id)
+        const silentRestore = Boolean(restoringRightDockKey)
+        if (!silentRestore) showRightDockForExplicitAction()
+        openRightDockTab({ id: fileTab.id, panel: "file" }, { reveal: !silentRestore })
+        if (!silentRestore && fileTab.id === activeID) scheduleRightDockReveal(fileTab.id)
       }
     }
   })
@@ -3343,7 +3559,7 @@ function OverlayRoot() {
       }
       composerDraftKey={panelComposerDraftKey()}
       hasStagedAttachments={messageStore.chatAttachments.length > 0}
-      onNewChat={() => openGlobalComposer(DEFAULT_COMPOSER_INTENT)}
+      onNewChat={() => openGlobalComposer(projectComposerIntent(settingsStore.serverUrl, activeDirectory()))}
       onStartGoal={async (input, context) => {
         const authority = context.authority
         assertApiAuthorityCurrent(authority)
@@ -3504,7 +3720,7 @@ function OverlayRoot() {
           onDownloadTask={downloadWorkLedgerTask}
           onRenameTask={renameWorkLedgerTask}
           onArchiveTask={archiveWorkLedgerTask}
-          onCreateGlobalChat={() => openGlobalComposer(DEFAULT_COMPOSER_INTENT)}
+          onCreateGlobalChat={() => openGlobalComposer(projectComposerIntent(settingsStore.serverUrl, activeDirectory()))}
           onCreateChat={selectWorkLedgerProject}
           onOpenProjectDirectory={openWorkLedgerProjectDirectory}
           onRenameProject={renameWorkLedgerProject}
@@ -3531,6 +3747,9 @@ function OverlayRoot() {
             selectionReadFailed={!!selectionReadError()}
             homeActive={homeActive()}
             launcherIntent={composerIntent()}
+            onComposerIntentChange={(intent) =>
+              runUserNavigation("composer.mode-change", () => handleComposerIntentChange(intent))
+            }
             onFiles={onFiles}
             filesAvailable={filesAvailable}
             acceptedSubmissionRevision={acceptedComposerSubmissionRevision()}
@@ -3870,7 +4089,14 @@ function OverlayRoot() {
               const files = new Set(
                 [...agentChanges, ...currentChangeGroups()].flatMap((group) => group.changes.map((c) => c.file)),
               )
-              return files.size > 0 ? { text: String(files.size) } : undefined
+              if (files.size > 0) return { text: String(files.size) }
+              const dir = activeDirectory().trim()
+              if (dir && boardStore.vcsDirectory === dir && boardStore.vcs?.initialized) {
+                const vcs = boardStore.vcs
+                const dirtyCount = (vcs.modified ?? 0) + (vcs.staged ?? 0) + (vcs.untracked ?? 0) + (vcs.conflicts ?? 0)
+                if (dirtyCount > 0) return { text: String(dirtyCount) }
+              }
+              return undefined
             }
             if (tab.panel === "deliveries") {
               const count = currentConversationDeliveries().length
@@ -3912,6 +4138,70 @@ function OverlayRoot() {
             const nativePath = isWindowsPath(rawPath) ? rawPath.replaceAll("/", "\\") : rawPath
             void copyText(nativePath).catch(() => undefined)
           }}
+          canCopyRelativeTabPath={(tab) => {
+            if (tab.panel !== "file") return false
+            const target = fileTargetForTab(tab.id)
+            return Boolean(target && !target.attachment && !target.sourceAbsolutePath && target.path)
+          }}
+          onCopyRelativeTabPath={(tab) => {
+            const target = fileTargetForTab(tab.id)
+            if (!target || target.attachment || target.sourceAbsolutePath) return
+            void copyText(target.path).catch(() => undefined)
+          }}
+          canRevealTabInExplorer={(tab) => {
+            if (tab.panel !== "file") return false
+            const target = fileTargetForTab(tab.id)
+            return Boolean(
+              target &&
+                !target.attachment &&
+                !target.sourceAbsolutePath &&
+                target.directory === activeDirectory().trim(),
+            )
+          }}
+          onRevealTabInExplorer={(tab) => {
+            const target = fileTargetForTab(tab.id)
+            if (!target || target.attachment || target.sourceAbsolutePath) return
+            const origin =
+              (document.activeElement instanceof HTMLElement ? document.activeElement : null) ??
+              document.getElementById("rightDock") ??
+              document.body
+            requestFileExplorerFolder({
+              directory: target.directory,
+              authority: captureApiAuthority(),
+              selectionEpoch: boardStore.selectEpoch,
+              path: parentProjectPath(target.path, target.directory),
+              origin,
+            })
+            openRightDockPanel("explorer")
+          }}
+          canReferenceTabInChat={(tab) => {
+            if (tab.panel !== "file") return false
+            const target = fileTargetForTab(tab.id)
+            return Boolean(target && !target.attachment && target.path)
+          }}
+          onReferenceTabInChat={(tab) => {
+            const target = fileTargetForTab(tab.id)
+            if (!target || target.attachment) return
+            const formatted = formatFileContextForChat({ path: target.sourceAbsolutePath || target.path })
+            if (formatted) sendContextToChat(formatted)
+          }}
+          canRenameTerminalTab={(tab) => tab.panel === "terminal"}
+          onRenameTerminalTab={(tab) => {
+            activateRightDockTab(tab.id)
+            setTerminalRenameRevisions((current) => ({
+              ...current,
+              [tab.id]: (current[tab.id] ?? 0) + 1,
+            }))
+          }}
+          canCopyBrowserUrl={(tab) => {
+            if (tab.panel !== "browser") return false
+            return Boolean(browserPreviewTabUrls()[tab.id] || tab.initialUrl)
+          }}
+          onCopyBrowserUrl={(tab) => {
+            const url = browserPreviewTabUrls()[tab.id] || tab.initialUrl
+            if (url) void copyText(url).catch(() => undefined)
+          }}
+          onQuickOpenFile={activeDirectory().trim() ? openQuickOpenDialog : undefined}
         >
           <TabPanel
             value="explorer"
@@ -3927,6 +4217,23 @@ function OverlayRoot() {
                 active={() => isRightDockPanelOpen("explorer")}
                 folderRevealVisible={() => rightDockOpen() && rightDockActiveTabID() === "explorer"}
                 directory={activeDirectory}
+                onOpenSearchInFolder={(folderPath) => {
+                  const dir = activeDirectory().trim()
+                  if (!dir) return
+                  const clean = folderPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
+                  requestWorkspaceSearch({
+                    directory: dir,
+                    includeGlob: clean ? `${clean}/**` : "",
+                  })
+                  openWorkspaceSearchPanel()
+                }}
+                onOpenInTerminal={(relativeDirectory) => {
+                  if (!activeDirectory().trim()) return
+                  const clean = relativeDirectory.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
+                  openNewTerminalTab(undefined, undefined, {
+                    ...(clean ? { initialRelativeDirectory: clean } : {}),
+                  })
+                }}
               />
             </div>
           </TabPanel>
@@ -3946,28 +4253,43 @@ function OverlayRoot() {
               />
             </div>
           </TabPanel>
-          <For each={rightDockTabs().filter((tab) => tab.panel === "terminal")}>
-            {(tab) => (
-              <TabPanel
-                value={tab.id}
-                forceMount
-                class="center-workbench-view"
-                id={`centerWorkbenchTerminal-${tab.id}`}
-                data-workbench-view="terminal"
-                data-open="true"
-                data-active={String(rightDockActiveTabID() === tab.id)}
-              >
-                <div class="center-workbench-activity terminal-dock-activity">
-                  <TerminalPanel
-                    tabID={tab.id}
-                    initialProfileID={tab.profileID}
-                    active={() => rightDockOpen() && rightDockActiveTabID() === tab.id}
-                    directory={activeDirectory}
-                    onNewTerminal={() => openNewTerminalTab()}
-                  />
-                </div>
-              </TabPanel>
-            )}
+          <For each={rightDockTabs().filter((tab) => tab.panel === "terminal").map((tab) => tab.id)}>
+            {(tabID) => {
+              const initialTab = untrack(() => rightDockTabs().find((item) => item.id === tabID))
+              return (
+                <TabPanel
+                  value={tabID}
+                  forceMount
+                  class="center-workbench-view"
+                  id={`centerWorkbenchTerminal-${tabID}`}
+                  data-workbench-view="terminal"
+                  data-open="true"
+                  data-active={String(rightDockActiveTabID() === tabID)}
+                >
+                  <div class="center-workbench-activity terminal-dock-activity">
+                    <TerminalPanel
+                      tabID={tabID}
+                      initialProfileID={initialTab?.profileID}
+                      existingPtyID={initialTab?.ptyID}
+                      initialTitle={initialTab?.title}
+                      initialRelativeDirectory={initialTab?.initialRelativeDirectory}
+                      renameRequestRevision={() => terminalRenameRevisions()[tabID] ?? 0}
+                      active={() => rightDockOpen() && rightDockActiveTabID() === tabID}
+                      directory={activeDirectory}
+                      onNewTerminal={() => openNewTerminalTab()}
+                      onOpenUrl={openBrowserPreviewFromMessage}
+                      onSessionBound={({ ptyID, title, profileID }) => {
+                        updateRightDockTab(tabID, {
+                          ptyID,
+                          title,
+                          ...(profileID ? { profileID } : {}),
+                        })
+                      }}
+                    />
+                  </div>
+                </TabPanel>
+              )
+            }}
           </For>
           <TabPanel
             value="diff"
@@ -3980,7 +4302,7 @@ function OverlayRoot() {
           >
             <div id="solidFileChangesMount" class="center-workbench-activity sidebar-file-changes-panel">
               <FileChangesPanel
-                active={() => isRightDockPanelOpen("file") || isRightDockPanelOpen("diff")}
+                active={() => isRightDockPanelOpen("diff")}
               />
             </div>
           </TabPanel>
@@ -4015,42 +4337,45 @@ function OverlayRoot() {
               />
             </div>
           </TabPanel>
-          <For each={rightDockTabs().filter((tab) => tab.panel === "browser" && !tab.taskPreview)}>
-            {(tab) => (
-              <TabPanel
-                value={tab.id}
-                forceMount
-                class="center-workbench-view"
-                id={`centerWorkbenchBrowser-${tab.id}`}
-                data-workbench-view="browser"
-                data-open="true"
-                data-active={String(rightDockActiveTabID() === tab.id)}
-              >
-                <div class="center-workbench-activity chat-browser-preview-activity">
-                  <BrowserPreviewPanel
-                    tabID={tab.id}
-                    initialUrl={tab.initialUrl}
-                    active={() =>
-                      rightDockOpen() && !rightDockOverflowMenuOpen() && rightDockActiveTabID() === tab.id
-                    }
-                    directory={activeDirectory}
-                    scrollElement={() => document.querySelector<HTMLElement>(".right-dock-body")}
-                    taskID={() => undefined}
-                    onPageTitleChange={(title) =>
-                      setBrowserPreviewPageTitles((current) => ({ ...current, [tab.id]: title }))
-                    }
-                    onCurrentUrlChange={(url) =>
-                      setBrowserPreviewTabUrls((current) => ({ ...current, [tab.id]: url }))
-                    }
-                    onCommentDraft={(text) => {
-                      const key = panelComposerDraftKey()
-                      const existing = composerDraftText(key)
-                      setComposerDraft(key, existing ? `${existing}\n\n${text}` : text)
-                    }}
-                  />
-                </div>
-              </TabPanel>
-            )}
+          <For each={rightDockTabs().filter((tab) => tab.panel === "browser" && !tab.taskPreview).map((tab) => tab.id)}>
+            {(tabID) => {
+              const initialTab = untrack(() => rightDockTabs().find((item) => item.id === tabID))
+              return (
+                <TabPanel
+                  value={tabID}
+                  forceMount
+                  class="center-workbench-view"
+                  id={`centerWorkbenchBrowser-${tabID}`}
+                  data-workbench-view="browser"
+                  data-open="true"
+                  data-active={String(rightDockActiveTabID() === tabID)}
+                >
+                  <div class="center-workbench-activity chat-browser-preview-activity">
+                    <BrowserPreviewPanel
+                      tabID={tabID}
+                      initialUrl={initialTab?.initialUrl}
+                      active={() =>
+                        rightDockOpen() && !rightDockOverflowMenuOpen() && rightDockActiveTabID() === tabID
+                      }
+                      directory={activeDirectory}
+                      scrollElement={() => document.querySelector<HTMLElement>(".right-dock-body")}
+                      taskID={() => undefined}
+                      onPageTitleChange={(title) =>
+                        setBrowserPreviewPageTitles((current) => ({ ...current, [tabID]: title }))
+                      }
+                      onCurrentUrlChange={(url) =>
+                        setBrowserPreviewTabUrls((current) => ({ ...current, [tabID]: url }))
+                      }
+                      onCommentDraft={(text) => {
+                        const key = panelComposerDraftKey()
+                        const existing = composerDraftText(key)
+                        setComposerDraft(key, existing ? `${existing}\n\n${text}` : text)
+                      }}
+                    />
+                  </div>
+                </TabPanel>
+              )
+            }}
           </For>
           <TabPanel
             value="screenshots"
@@ -4140,30 +4465,31 @@ function OverlayRoot() {
               <ProjectDeliveriesPanel />
             </div>
           </TabPanel>
-          <For each={rightDockTabs().filter((tab) => tab.panel === "file")}>
-            {(tab) => (
+          <For each={rightDockTabs().filter((tab) => tab.panel === "file").map((tab) => tab.id)}>
+            {(tabID) => (
               <TabPanel
-                value={tab.id}
+                value={tabID}
                 forceMount
                 class="center-workbench-view"
-                id={`centerWorkbenchFile-${tab.id}`}
+                id={`centerWorkbenchFile-${tabID}`}
                 data-workbench-view="file"
                 data-open="true"
-                data-active={String(rightDockActiveTabID() === tab.id)}
+                data-active={String(rightDockActiveTabID() === tabID)}
               >
                 <div class="center-workbench-activity chat-file-editor-activity file-editor-mount">
                   <FileEditorPane
-                    tabID={tab.id}
-                    active={() => rightDockOpen() && rightDockActiveTabID() === tab.id}
+                    tabID={tabID}
+                    active={() => rightDockOpen() && rightDockActiveTabID() === tabID}
+                    onCloseTab={() => closeRightDockTab(tabID)}
                     onTextShortcutsChange={(shortcuts) => {
                       setFileTextShortcutsByTabID((current) => {
                         if (shortcuts) {
-                          if (current[tab.id] === shortcuts) return current
-                          return { ...current, [tab.id]: shortcuts }
+                          if (current[tabID] === shortcuts) return current
+                          return { ...current, [tabID]: shortcuts }
                         }
-                        if (!Object.hasOwn(current, tab.id)) return current
+                        if (!Object.hasOwn(current, tabID)) return current
                         const next = { ...current }
-                        delete next[tab.id]
+                        delete next[tabID]
                         return next
                       })
                     }}
@@ -4172,18 +4498,18 @@ function OverlayRoot() {
               </TabPanel>
             )}
           </For>
-          <For each={rightDockTabs().filter((tab) => tab.panel === "artifact")}>
-            {(tab) => {
-              const entry = () => rightDockArtifactByTabID(tab.id)
+          <For each={rightDockTabs().filter((tab) => tab.panel === "artifact").map((tab) => tab.id)}>
+            {(tabID) => {
+              const entry = () => rightDockArtifactByTabID(tabID)
               return (
                 <TabPanel
-                  value={tab.id}
+                  value={tabID}
                   forceMount
                   class="center-workbench-view"
-                  id={`centerWorkbenchArtifact-${tab.id}`}
+                  id={`centerWorkbenchArtifact-${tabID}`}
                   data-workbench-view="artifact"
                   data-open="true"
-                  data-active={String(rightDockActiveTabID() === tab.id)}
+                  data-active={String(rightDockActiveTabID() === tabID)}
                 >
                   <div class="center-workbench-activity right-dock-artifact-activity">
                     <Show when={entry()}>
@@ -4433,11 +4759,19 @@ window.addEventListener(
         return
       }
     }
-    if (!hasModal && e.altKey && !mod && !e.shiftKey && rightDockOpen() && rightDockTabs().length > 1) {
-      if (e.key === "[" || e.key === "]") {
+    if (!hasModal && e.altKey && !mod && !e.shiftKey && rightDockOpen()) {
+      if ((e.key === "[" || e.key === "]") && rightDockTabs().length > 1) {
         e.preventDefault()
         selectAdjacentRightDockTab(e.key === "]" ? 1 : -1)
         return
+      }
+      if (/^[1-9]$/.test(e.key)) {
+        const idx = Number(e.key) - 1
+        if (idx < rightDockTabs().length) {
+          e.preventDefault()
+          selectRightDockTabByIndex(idx)
+          return
+        }
       }
     }
     if (!hasModal && e.key === "Escape" && !mod && !e.shiftKey && !e.altKey && rightDockExpanded()) {

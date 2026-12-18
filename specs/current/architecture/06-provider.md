@@ -167,10 +167,17 @@ Provider 的未知物理容量保持未知；配置窗口提供已知的运行�
 估算器在同一单位中计算 system blocks、可见 messages、Tool schemas、附件/媒体
 估算与 output reservation。禁止动态学习第二阈值或自动换模型。
 当未显式配置 `compaction.max_context_tokens`（`hasExplicitCap: false`）时，本地字符估算用于主动压缩与诊断日志，不在调用 Provider 前于本地直接抛出不可恢复的 `ToolSchemaBudgetError`、`PromptBudgetOverflowError` 或预检 `ContextOverflowError`；是否真正超限由真实 Provider 分词器与反应式溢出链路作最终权威裁决。仅当操作员显式配置 `compaction.max_context_tokens` 时，本地预算检查才强制执行该显式成本上限。
-原生文件内容部件（消息的 `file` 与工具结果内容中的 `file-data`）按媒体类别计量。
+媒体预算按消息中的实际交付位置计算。用户和助手的原生图片、文件、推理文件，
+以及工具结果 `content` 列表中的原生图片和文件部件（含引用）按媒体类别计量。
 除图片、PDF、音频和视频外的原生文件记入 `file`，沿用文档的逐件预算。
 传输编码不作为正文计量。文件名、媒体类型、普通文本、工具参数和结构化结果
-仍按其实际内容估算。文档预算是本地估计，实际用量以服务商回执为准。
+仍按其实际内容估算。即使字符串以 `data:image/` 开头，或同一对象既用作参数又作为
+原生附件交付，也只在实际媒体位置扣除传输编码、计入媒体权重。普通序列化数据和消息
+共用一次遍历的转义与文字计量规则。文档预算是本地估计，实际用量以服务商回执为准。
+
+预测压缩日志的 `topPayloadParts` 按各内容部件的估算词元总数 `tokensEst` 降序列出，
+同值保持原顺序。`mediaTokensEst` 是其中的媒体份额，`chars` 按相同的传输编码省略规则计算。
+部件单独计量，消息外层结构和分隔符只计入整组请求。请求决策始终使用整组估算。
 
 例如，在现有 `opencorvus.jsonc` 配置中允许最多 512k 的 prompt context：
 
@@ -830,6 +837,13 @@ pure-white margin. Such images can reuse their original bytes before any
 required resizing or panel extraction. Only the image codec performs crops.
 Temporary decoded pixels stay outside the prepared-image cache.
 
+When an upright image in a supported format needs neither margin removal
+nor conversion and its size requires a new view, the final resize or panel
+operations decode the original directly. A full-size intermediate encoding
+is unnecessary. An input sent unchanged still requires a full decode.
+Failure to decode any panel makes the whole image unavailable to that
+request. Only a complete set of views can enter the preparation cache.
+
 Color JPEGs that start with full chroma resolution (4:4:4 or 4:4:4:4)
 keep full color sampling when encoded for the model. The original decoded
 metadata determines sampling for crops, rotations, resizes and every panel.
@@ -953,6 +967,23 @@ current tool Part and the recorded input position, even when earlier text
 inputs delivered no media or multiple crops share one transmitted image.
 Unmatched outputs use their recorded result position. Inline images and
 live results without a committed Part retain their existing references.
+
+For each image region returned by `run_script`, the image label includes
+the same measured selection as a direct read, even when the script returns
+only a count. The receipt identifies the upright original dimensions, pixel
+origin and extent, returned size and, for a sampled point, exact red, green,
+blue and alpha (RGBA) values. The binding uses the recorded attachment slot
+and source, with the canonical original for live output and the original's
+history locator for replay. Occurrences keep separate receipts when they
+share transmitted pixels. Direct reads retain their own receipt.
+
+If the model cannot accept images or the adapter cannot send typed tool
+images, each verified image is marked as reference only. Its attachment
+position, filename, available locators and measured script selection stay
+with the existing file evidence and transport reason. This representation
+requires no pixel preparation and assigns no transmitted image number.
+The verified content digest appears once, in the canonical image address
+when that address contains it, or as a separate field for inline images.
 
 Binary batch headers, inspection reports and script snapshot paths in
 compaction bind historical attachment inputs to each recorded original.

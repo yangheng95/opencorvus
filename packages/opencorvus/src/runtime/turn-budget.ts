@@ -298,27 +298,29 @@ export function summarizeModelMessagePayloads(messages: ModelMessage[], limit = 
     role: string
     type: string
     chars: number
+    tokensEst: number
+    mediaTokensEst: number
     toolName?: string
     toolCallId?: string
     mediaType?: string
   }> = []
   messages.forEach((message, messageIndex) => {
-    const content = Array.isArray(message.content) ? message.content : [{ type: "text", text: message.content }]
+    const content = Array.isArray(message.content) ? message.content : [message.content]
     content.forEach((part, partIndex) => {
-      const p = part as Record<string, unknown>
+      const p = (typeof part === "string" ? { type: "text" } : part) as Record<string, unknown>
       rows.push({
         messageIndex,
         partIndex,
         role: message.role,
         type: typeof p.type === "string" ? p.type : "unknown",
-        chars: RequestBudget.estimateJsonValueChars(part),
+        ...RequestBudget.estimateContentPart(part),
         toolName: typeof p.toolName === "string" ? p.toolName : undefined,
         toolCallId: typeof p.toolCallId === "string" ? p.toolCallId : undefined,
         mediaType: typeof p.mediaType === "string" ? p.mediaType : undefined,
       })
     })
   })
-  return rows.sort((a, b) => b.chars - a.chars).slice(0, limit)
+  return rows.sort((a, b) => b.tokensEst - a.tokensEst).slice(0, limit)
 }
 
 export function lastFinishedRequest(message: Message.WithParts) {

@@ -101,6 +101,26 @@ describe("model image input preparation", () => {
       .rejects.toMatchObject({ name: "ModelImagePreparationError", message: expect.stringContaining("pair.png") })
   })
 
+  test("a full frame decodes directly into ordered panels and a broken final panel retains its source", async () => {
+    const bytes = await sharp({ create: { width: 80, height: 800, channels: 3, background: "#2455B3" } })
+      .png({ compressionLevel: 0 }).toBuffer()
+    const input = { bytes, mime: "image/png", source: "layout.png", preserveFrame: true, maxPixels: 4000 }
+    const damaged = bytes.subarray(0, Math.floor(bytes.length * 0.9))
+    expect(await sharp(damaged).metadata()).toMatchObject({ width: 80, height: 800 })
+    await expect(prepareModelToolImage({ ...input, bytes: damaged })).rejects.toMatchObject({
+      name: "ModelImagePreparationError", message: expect.stringContaining("layout.png"),
+    })
+
+    const codec = requireRuntimePackage<typeof sharp>("sharp").prototype
+    using encoded = spyOn(codec, "toBuffer")
+    const panels = await prepareModelToolImage(input)
+    const outputs = await Promise.all(encoded.mock.results.map(result => result.value))
+    expect(outputs.map(({ info }) => [info.format, info.width, info.height])).toEqual([
+      ["png", 39, 99], ["png", 39, 101], ["png", 39, 101], ["png", 39, 99],
+    ])
+    expect(panels.map(panel => panel.bytes)).toEqual(outputs.map(output => output.data))
+  })
+
   test("preserves an original touched by thin marks between four white corners", async () => {
     const drawing = '<svg xmlns="http://www.w3.org/2000/svg" width="91" height="73"><rect width="91" height="73" fill="white"/><path fill="#142d44" d="M0 29h91v1H0zM46 0h1v73h-1z"/></svg>'
     const bytes = await sharp(Buffer.from(drawing)).png().toBuffer()

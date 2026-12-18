@@ -90,6 +90,12 @@ import { Session } from "@/session"
 import { deriveTitle } from "@/title/derive"
 import { MessageStore } from "@/session/message-store"
 import { selectedDispatchReportPrompt } from "@/tool/read-agent-message"
+import {
+  renderTeamCharterPrompt,
+  sessionDynamicMemberMetadataFromCharter,
+  type DynamicTeamMemberCharter,
+} from "@/engine/dispatch-collection-contract"
+import { renderTeamMessagesForContinuation } from "@/engine/team-collaboration"
 import type { PromptInput as SessionPromptInput } from "@/session/prompt/schema"
 import {
   materializeUserMessage,
@@ -199,6 +205,10 @@ export interface RunAgentSessionInput<C> {
   continuationPrompt?: string
   /** Structured scheduler authority from which the visible user Turn was projected. */
   dispatchTurn?: DispatchTurn
+  /** Dynamic team member charter and active frontier roster from `dispatch_agents.team`. */
+  teamCharter?: DynamicTeamMemberCharter
+  /** Optional upper bound on execution steps for this worker run. */
+  maxSteps?: number
   /** Parent session id for explicit session lineage. */
   parentSessionID?: string
   /** Explicit Task execution ownership scope. */
@@ -939,8 +949,11 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
   // ── 1. Resolve model ─────────────────────────────────────────────────
   let model: Awaited<ReturnType<typeof resolveProjectedWorkerModel>> | undefined
   let modelResolutionError: unknown
-  if (input.model) {
-    model = await Provider.getModel(input.model.providerID, input.model.modelID, { config: effectiveConfig }).catch(
+  const requestedModel =
+    input.model ??
+    (input.teamCharter?.member.model ? Provider.parseModel(input.teamCharter.member.model) : undefined)
+  if (requestedModel) {
+    model = await Provider.getModel(requestedModel.providerID, requestedModel.modelID, { config: effectiveConfig }).catch(
       (err) => {
         modelResolutionError = err
         return undefined
@@ -966,8 +979,8 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
         ? modelResolutionError.message
         : modelResolutionError !== undefined
           ? String(modelResolutionError)
-          : input.model
-            ? `${input.model.providerID}/${input.model.modelID} did not resolve`
+          : requestedModel
+            ? `${requestedModel.providerID}/${requestedModel.modelID} did not resolve`
             : `projected agent "${capabilityIdentity.agentID}" did not resolve a default model from runtime template "${capabilityIdentity.baseRole}"`
     throw new AgentRunError(
       kind,
@@ -976,7 +989,12 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
     )
   }
   const resolvedModelRef = { providerID: model.providerID, modelID: model.id }
-  const executionRuntime = sessionRuntimeWithResolvedModel(workerCapability.runtime, resolvedModelRef)
+  const effectiveMaxSteps = input.maxSteps ?? input.teamCharter?.member.max_steps
+  const executionRuntime = sessionRuntimeWithResolvedModel(
+    workerCapability.runtime,
+    resolvedModelRef,
+    effectiveMaxSteps !== undefined ? { maxSteps: effectiveMaxSteps } : undefined,
+  )
 
   if (input.signal?.aborted) {
     throw new AgentRunError(kind, "aborted after model resolution")
@@ -1003,12 +1021,21 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
     continuationGuidance && dispatchTurn?.kind === "continuation"
       ? await selectedDispatchReportPrompt(input.taskID, dispatchTurn.evidence_locators)
       : undefined
+  const continuationTeamMessages =
+    continuationGuidance && existingSessionID
+      ? renderTeamMessagesForContinuation({
+          taskID: input.taskID,
+          sessionID: existingSessionID,
+          agentID: capabilityIdentity.agentID,
+        })
+      : undefined
   // Materialization, the visible Part and its authority digest must consume
   // the same text, including attachments added since the preceding Turn.
   const continuationText = continuationGuidance
     ? [
         continuationGuidance,
         selectedReportPrompt,
+        continuationTeamMessages,
         attachmentPromptSection(requireTask(input.taskID).attachments ?? undefined),
       ]
         .filter(Boolean)
@@ -1031,6 +1058,14 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
     parts = await input.buildUserParts()
   } else {
     parts = [{ type: "text", text: userText }]
+  }
+  if (!existingSessionID && input.teamCharter) {
+    parts.push({
+      type: "text",
+      text: renderTeamCharterPrompt(input.teamCharter, {
+        hasTeamCollab: workerCapability.builtInToolIDs.includes("team_collab"),
+      }),
+    })
   }
   if (dispatchTurn?.kind === "initial") {
     const obligation = renderDispatchContinuationTurn({ turn: dispatchTurn, guidance: "" })
@@ -1056,6 +1091,9 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
   if (existingSessionID && input.newSessionID) {
     throw new AgentRunError(kind, "existingSessionID and newSessionID are mutually exclusive")
   }
+  const dynamicMemberMetadata = input.teamCharter
+    ? sessionDynamicMemberMetadataFromCharter(input.teamCharter)
+    : undefined
   const session = existingSessionID
     ? await Session.get(existingSessionID)
     : await Session.prepareNext({
@@ -1064,6 +1102,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
         parentID: input.parentSessionID,
         title: deriveTitle(input.sessionSubject, `${agentID} (${kind}): `),
         directory: input.sessionDirectory ?? Instance.directory,
+        ...(dynamicMemberMetadata ? { metadata: { dynamicMember: dynamicMemberMetadata } } : {}),
       })
   const disposeLifecycle = () => {
     if (lifecycleDisposed) return

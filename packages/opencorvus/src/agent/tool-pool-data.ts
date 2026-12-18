@@ -16,6 +16,7 @@ import {
   PLATFORM_CAPABILITY_DISCOVERY_TOOL_IDS,
   SKILL_MARKET_TOOL_ID,
   TASK_ARTIFACT_SCHEDULER_TOOL_IDS,
+  TEAM_COLLAB_TOOL_ID,
   WORKER_COMMUNICATION_TOOL_IDS,
 } from "@/tool/tool-id-catalog"
 import { VISUAL_QA_STATIC_TOOL_IDS } from "@/visual-qa/static-tools"
@@ -103,6 +104,7 @@ const TASK_OWNER_EXECUTION_TOOL_IDS = [
   "read", "glob", "search_code", "list", "bash", "process", "code_intel", "run_script", "edit", "write", "apply_patch",
   "webfetch", "websearch", "external_code_search", "todo",
   "browser_preview", "browser_preview_capture",
+  TEAM_COLLAB_TOOL_ID,
   ...BROWSER_USE_TOOL_IDS,
   ...COMPUTER_USE_TOOL_IDS,
   ...VISION_TOOLKIT_TOOL_IDS,

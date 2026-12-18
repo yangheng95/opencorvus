@@ -131,6 +131,7 @@ export function createBuildTool(dependencies: BuildToolDependencies) {
             ...buildSessionIdentity,
             continuationPrompt: dispatchAdapterContinuationPrompt(execution),
             dispatchTurn: execution.dispatch.turn,
+            teamCharter: execution.dispatch.teamCharter,
             taskID: task.id,
             workScope: execution.workScope,
             message: {

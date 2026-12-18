@@ -24,12 +24,15 @@ export interface RightDockTab {
   taskPreview?: true
   initialUrl?: string
   profileID?: string
+  ptyID?: string
+  title?: string
+  initialRelativeDirectory?: string
 }
 
 export type RightDockReopenPayload =
   | { kind: "panel"; panel: RightDockPanel }
   | { kind: "browser"; url?: string; taskPreview?: true }
-  | { kind: "terminal"; profileID?: string }
+  | { kind: "terminal"; profileID?: string; title?: string }
   | { kind: "file"; target: FileEditorTarget }
   | { kind: "artifact"; entry: RightDockArtifactEntry }
 
@@ -321,6 +324,27 @@ export function reconcileRightDockForContextChange(options: {
     setRightDockVisible(false)
   }
   return removed
+}
+
+export function updateRightDockTab(tabID: string, patch: Partial<Pick<RightDockTab, "pinned" | "initialUrl" | "profileID" | "ptyID" | "title">>): boolean {
+  let updated = false
+  setRightDockTabs((current) => {
+    const next = current.map((tab) => {
+      if (tab.id !== tabID) return tab
+      let changed = false
+      for (const [key, value] of Object.entries(patch)) {
+        if (!Object.is((tab as unknown as Record<string, unknown>)[key], value)) {
+          changed = true
+          break
+        }
+      }
+      if (!changed) return tab
+      updated = true
+      return { ...tab, ...patch }
+    })
+    return updated ? normalizeTabPartition(next) : current
+  })
+  return updated
 }
 
 export function resetRightDockStoreForTest(): void {

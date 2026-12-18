@@ -48,7 +48,7 @@ resolveGenomeAsset(assetKey, { projectID, modelFamily, pin })
 ## Dual-speed regularized RSI loop & automatic skill crystallization
 
 1. **Zero-cost friction & telemetry collection (`FrictionCollector`)**
-   - Observes settled root sessions using `SessionEventLog.benchmarkScorecard` and tool/message facts without extra LLM (Large Language Model) calls, recording clustered `rsi_friction_event` rows (`tool_error_storm`, `repeat_call_loop`, `human_correction`, `post_session_git_edit`, `verifier_rejection`, `cache_hit_drop`).
+   - Observes settled root sessions using `SessionEventLog.evaluateHarnessScorecard` and tool/message facts without extra LLM (Large Language Model) calls, recording clustered `rsi_friction_event` rows (`tool_error_storm`, `repeat_call_loop`, `human_correction`, `post_session_git_edit`, `verifier_rejection`, `cache_hit_drop`).
    - Distills recurring friction clusters and explicit operator corrections into `rsi_eval_capsule` (`hot`, `anchor_holdout`, `ood_holdout`).
    - Tracks `SkillTool` loads and settled session outcomes in `rsi_skill_telemetry` (`invocations`, `helped_count`, `failed_count`, `reverted_count`, `avg_token_overhead`).
 

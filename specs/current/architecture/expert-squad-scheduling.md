@@ -11,7 +11,12 @@ Task-owned scratch; the real review and Artifact tools retain judgment authority
 
 Without an explicit Squad selection, the native creator first searches installed canonical candidates through its occurrence-bound `capability_search` and reads promising candidates with the directly available `panel_expert_squad_inspect`. It prefers a Squad only when the complete outcome, actual capabilities, ownership and acceptance boundary are very well matched. If candidate search and inspection establish no very well matched Squad, it selects the embedded `dynamic` package to generate Task-local experts. This decision belongs to the real streamed creator conversation before Task package binding; the Host does not classify prose, choose a fuzzy winner or add a selection gate.
 
-The canonical configuration default is Dynamic, so the generation capability is available without an external payload install. That default does not instruct creators to skip search. Explicit operator selection wins; existing Tasks retain their immutable package bytes. Dynamic generates Task-local expert names, responsibilities, effect boundaries and expected results, then maps each expert to its real `dynamic-generalist` or `dynamic-builder` capability envelope and independent Session/dispatch. It does not generate a second runtime identity, silently install a package or change the Task's selected Squad. Persistent package authoring remains an explicitly selected Generate Expert Squads capability.
+The canonical configuration default is Dynamic, so the generation capability is available without an external payload install. That default does not instruct creators to skip search. Explicit operator selection wins; existing Tasks retain their immutable package bytes. Dynamic's scheduler inherits `orchestrator-base`, `scheduler-transport`, lightweight read-only workspace inspection (`read`, `glob`, `search_code`, `list`, `todo`), and `team_collab`, while mapping each Task-local expert to one of three orthogonal least-privilege capability envelopes and independent Sessions/dispatches:
+- `dynamic-generalist`: read-only investigation, planning, code/architecture analysis (`code_intel`), visual inspection (`vision_inspect`), external research, and synthesis;
+- `dynamic-builder`: repository mutation, implementation, work-artifact authoring/delivery (`work_artifact_*`), visual inspection, and managed worktree isolation;
+- `dynamic-verifier`: independent executable verification, testing, scripting (`bash`, `process`, `run_script`), and live browser/visual acceptance (`browser_*`, `vision_inspect`) without file-editing tools (`edit`, `write`, `apply_patch`).
+
+Dynamic does not generate a second runtime identity, silently install a package or change the Task's selected Squad. Persistent package authoring remains an explicitly selected Generate Expert Squads capability.
 
 The low-level SDK/HTTP `task.create` and model-facing `panel_create_task` require an exact creator-selected `promptProfile`. They freeze identity and execute the request; they do not perform hidden model selection. SDK clients wanting automatic selection submit the original request to a native Work/Chat/Control conversation or Mission, where search, candidate inspection and the eventual creation Tool are real visible participant facts. Conversation catalog publication exposes installed Squad candidates only to a caller already granted Task creation; running fixed-package Tasks keep their own capability projection. Mission search remains inside its immutable held set.
 
@@ -22,7 +27,16 @@ The Orchestrator chooses useful responsibilities and actual input dependencies f
 Current shipped packages and the portable authoring template grant `dispatch_agents`
 as their scheduler dispatch surface. One visible streamed call carries the complete
 independent ready set in aligned `team` and `dispatches` rows; a single responsibility
-uses a one-member collection. This preserves concurrent worker Sessions even when
+uses a one-member collection. Each `team` row declares the member's Task-local `name`,
+`target`, `responsibility`, `boundary`, `expected_result`, `depends_on`, and optional
+`owned_paths`, per-member `model` (`provider/model`), and `max_steps` (`1..200`) effort cap.
+The Host propagates each member's charter and active frontier roster into its initial visible
+user Turn and `session.metadata.dynamicMember`, surfaces write-member `owned_paths` overlap
+diagnostics without blocking scheduling, enforces per-member model and step caps, and
+projects member identity into `describeTask`, `compileBoard`, and Overlay UI surfaces.
+`dispatch_agents.join_mode` defaults to `"all"` (barrier wait until every frontier member
+settles) and optionally accepts `"any"` (incremental direct wake as each member settles, with
+independent per-member recovery tracking). This preserves concurrent worker Sessions even when
 the Provider serializes function calls and the first decision closes the current
 Orchestrator Turn. The existing collection executor owns member checkpoints and
 recovery through the canonical dispatch runtime; it introduces no Host-selected
@@ -34,6 +48,25 @@ grants collection dispatch: a frozen package that references that set resolves i
 current platform definition. Package freezing does not freeze platform capability
 set implementations. An external package may explicitly grant the public single
 dispatch operation; both tools use the same canonical physical executor.
+
+## Task-scoped team collaboration (`team_collab`)
+
+Dynamic teams coordinate directly across concurrent Sessions through the built-in `team_collab`
+tool (explicitly projectable onto Scheduler and worker templates via `ToolRegistry`). All
+team state is event-sourced onto the Task aggregate as immutable `protocol_event` rows without
+adding mutable tables or shadow state:
+- `task.team.message`: peer-to-peer (`member`), broadcast (`all`), or scheduler (`orchestrator`)
+  messages (`finding`, `contract`, `question`, `handoff`, `warning`, `reply`) with idempotent
+  `correlation_id` deduplication, reply threading, and typed `evidence_locators`. Directed and
+  broadcast messages are also visibly projected into worker continuation Turns.
+- `task.team.board.event`: shared team board mutations (`create_items`, `claim_item`, `update_item`)
+  reduced purely from protocol history. `claim_item` runs inside `Database.immediateTransaction`
+  to enforce explicit `depends_on` completion and single-owner mutual exclusion (returning typed
+  conflict/dependency errors) without adding Host workflow automation.
+
+`describeTask` projects `team_board` and `recent_team_messages` onto Orchestrator wakes, and
+`compileBoard` exposes the unified `team` snapshot (`members`, `board`, `messages`) to the
+Overlay UI, refreshed via `task.team.*` SSE board invalidation.
 
 The platform `orchestrator-base` set includes the ordinary `memory` Tool.
 The scheduler uses its registry implementation and permission contract on

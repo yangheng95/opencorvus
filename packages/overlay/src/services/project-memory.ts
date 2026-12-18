@@ -28,7 +28,9 @@ export type ProjectMemoryNotice = Omit<EventProjectMemoryNoticeChanged["properti
 export type ProjectMemoryDocument = Omit<ExperimentalProjectMemoryGetResponse, "notice"> & {
   notice?: ProjectMemoryNotice
 }
-export type GlobalUserMemoryDocument = GlobalUserMemoryGetResponse
+export type GlobalUserMemoryDocument = GlobalUserMemoryGetResponse & {
+  tokenLimit?: number
+}
 export type GlobalUserMemoryNote = GlobalUserMemoryGetResponse["notes"][number]
 export type ProjectRolloutListItem = ExperimentalProjectMemoryRolloutListResponse["items"][number]
 export type ProjectRolloutDetail = ExperimentalProjectMemoryRolloutGetResponse
@@ -171,5 +173,20 @@ export async function organizeGlobalUserMemory(
   return apiJson<{ document: GlobalUserMemoryDocument }>("global/user-memory/organize", {
     authority,
     method: "POST",
+  })
+}
+
+export async function updateGlobalUserMemory(
+  content: string,
+  expectedRevision: number,
+  options: { authority?: ApiAuthority } = {},
+): Promise<{ document: GlobalUserMemoryDocument }> {
+  const authority = options.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  return apiJson<{ document: GlobalUserMemoryDocument }>("global/user-memory", {
+    authority,
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content, expectedRevision }),
   })
 }

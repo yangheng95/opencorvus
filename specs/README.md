@@ -2,7 +2,15 @@
 
 - [基于 Gateway 的全局 Git 基因组自进化（RSI-Native Harness）与自动技能沉淀架构实施方案](records/2026-12/2026-12-19-gateway-global-rsi-genome-and-skill-crystallization.md)
 
+- [个人偏好自动抽取整理、上下文占用透明归因与欢迎页个性化快速启动建议方案](records/2026-12/2026-12-18-personal-preferences-context-attribution-and-welcome-suggestions.md)
+
+- [OpenCorvus 动态专家团（`builtin/dynamic`）对标 SOTA 深度分析与完整成熟重构方案](records/2026-12/2026-12-18-dynamic-expert-squad-sota-refactor.md)
+
+- [输入区精简模式按钮（Work / Code / Mission 回归左下角）、工作模式持久化防跳变与隐藏右下角 Queue 标识方案](records/2026-12/2026-12-18-composer-compact-modes-cache-and-hide-queue-pill.md)
+
 - [OpenCorvus 右侧栏（Right Dock）对标 SOTA 深度分析与完整重构方案](records/2026-12/2026-12-18-right-dock-sota-refactor.md)
+
+- [OpenCorvus 右侧栏（Right Dock）第二阶段 SOTA 深度分析与成熟重构方案](records/2026-12/2026-12-18-right-dock-sota-phase2.md)
 
 - [Right Dock Gap Closure, File Explorer Git Status Badges, and Audit Hardening](records/2026-12/2026-12-18-right-dock-gap-closure-and-explorer-git-status.md)
 

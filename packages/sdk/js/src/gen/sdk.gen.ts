@@ -363,8 +363,14 @@ import type {
   GlobalUserMemoryDeleteNoteResponses,
   GlobalUserMemoryGetResponses,
   GlobalUserMemoryOrganizeResponses,
+  GlobalUserMemoryUpdateErrors,
+  GlobalUserMemoryUpdateResponses,
   GlobalWebEmbedProbeErrors,
   GlobalWebEmbedProbeResponses,
+  GlobalWelcomeSuggestionsGetErrors,
+  GlobalWelcomeSuggestionsGetResponses,
+  GlobalWelcomeSuggestionsRefreshErrors,
+  GlobalWelcomeSuggestionsRefreshResponses,
   GlobalWorkCreateErrors,
   GlobalWorkCreateResponses,
   GoalDeleteErrors,
@@ -4858,6 +4864,7 @@ export class Find extends HeyApiClient {
       limit?: number
       caseSensitive?: "true" | "false"
       fixedStrings?: "true" | "false"
+      wholeWord?: "true" | "false"
       glob?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -4872,6 +4879,7 @@ export class Find extends HeyApiClient {
             { in: "query", key: "limit" },
             { in: "query", key: "caseSensitive" },
             { in: "query", key: "fixedStrings" },
+            { in: "query", key: "wholeWord" },
             { in: "query", key: "glob" },
           ],
         },
@@ -8492,12 +8500,49 @@ export class Skill extends HeyApiClient {
 
 export class UserMemory extends HeyApiClient {
   /**
-   * Get Global USER_MEMORY.MD and explicit cross-project user preference notes
+   * Get personal preferences (Global USER_MEMORY.MD) and explicit preference notes
    */
   public get<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
     return (options?.client ?? this.client).get<GlobalUserMemoryGetResponses, unknown, ThrowOnError>({
       url: "/global/user-memory",
       ...options,
+    })
+  }
+
+  /**
+   * Directly update personal preferences Markdown with optimistic revision check
+   */
+  public update<ThrowOnError extends boolean = false>(
+    parameters: {
+      content: string
+      expectedRevision: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "content" },
+            { in: "body", key: "expectedRevision" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).put<
+      GlobalUserMemoryUpdateResponses,
+      GlobalUserMemoryUpdateErrors,
+      ThrowOnError
+    >({
+      url: "/global/user-memory",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 
@@ -8551,6 +8596,83 @@ export class UserMemory extends HeyApiClient {
     return (options?.client ?? this.client).post<GlobalUserMemoryOrganizeResponses, unknown, ThrowOnError>({
       url: "/global/user-memory/organize",
       ...options,
+    })
+  }
+}
+
+export class WelcomeSuggestions extends HeyApiClient {
+  /**
+   * Read cached personalized quick-start suggestions for the Welcome Page
+   */
+  public get<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      locale?: string
+      launchMode?: "work" | "code" | "mission"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "locale" },
+            { in: "query", key: "launchMode" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      GlobalWelcomeSuggestionsGetResponses,
+      GlobalWelcomeSuggestionsGetErrors,
+      ThrowOnError
+    >({
+      url: "/global/welcome-suggestions",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Synthesize or refresh personalized quick-start suggestions for the Welcome Page
+   */
+  public refresh<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      force?: boolean
+      launchMode?: "work" | "code" | "mission"
+      locale?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "directory" },
+            { in: "body", key: "force" },
+            { in: "body", key: "launchMode" },
+            { in: "body", key: "locale" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      GlobalWelcomeSuggestionsRefreshResponses,
+      GlobalWelcomeSuggestionsRefreshErrors,
+      ThrowOnError
+    >({
+      url: "/global/welcome-suggestions/refresh",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 }
@@ -8834,6 +8956,11 @@ export class Global extends HeyApiClient {
   private _userMemory?: UserMemory
   get userMemory(): UserMemory {
     return (this._userMemory ??= new UserMemory({ client: this.client }))
+  }
+
+  private _welcomeSuggestions?: WelcomeSuggestions
+  get welcomeSuggestions(): WelcomeSuggestions {
+    return (this._welcomeSuggestions ??= new WelcomeSuggestions({ client: this.client }))
   }
 
   private _work?: Work2

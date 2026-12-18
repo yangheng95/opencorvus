@@ -4,8 +4,21 @@ import path from "node:path"
 import { WorkerTurnDescriptor } from "../../src/agent/worker-turn-descriptor"
 import { Config } from "../../src/config/config"
 import { EffectiveConfig } from "../../src/config/effective"
+import { describeTask, renderTaskDescription } from "../../src/engine/describe"
+import {
+  detectOwnedPathOverlaps,
+  PersistedDispatchAgentsInputSchema,
+  renderTeamCharterPrompt,
+} from "../../src/engine/dispatch-collection-contract"
+import {
+  dispatchCollectionWakeDecisionInTransaction,
+  dispatchRecoveryCandidatesInTransaction,
+} from "../../src/engine/dispatch-delivery-disposition"
 import { createDispatchLineageOrigin, listDispatchLineage } from "../../src/engine/dispatch-lineage"
+import { selectedWorkflowBinding } from "../../src/engine/workflow-binding"
 import { recordDispatchSettlement } from "../../src/engine/dispatch-settlement"
+import { listTaskConversationAgentSessions } from "../../src/orchestrator/task-event"
+import { compileBoard } from "../../src/workbench/board"
 import { recordTestDispatchLineage } from "../fixture/dispatch-lineage"
 import { persistEstablishedTask } from "../fixture/engine-task"
 import { EngineTaskRootIngressTable } from "../../src/engine/engine.sql"
@@ -87,7 +100,7 @@ afterEach(async () => {
 })
 
 describe("Dynamic Expert Squad package", () => {
-  test("resolves the embedded default with two reusable capability envelopes", async () => {
+  test("resolves the embedded default with full scheduler control plane and three orthogonal capability envelopes", async () => {
     const source = await ExpertSquadRegistry.loadSourcePackage(packageRoot)
     expect(source.manifest).toMatchObject({
       namespace: "builtin",
@@ -98,11 +111,13 @@ describe("Dynamic Expert Squad package", () => {
         agents: {
           "dynamic-generalist": { base_role: "delegated-worker" },
           "dynamic-builder": { base_role: "build" },
+          "dynamic-verifier": { base_role: "delegated-worker" },
         },
       },
     })
     expect([...source.packageSkills.keys()]).toEqual([skillRef])
     expect(allCapabilityGrants(source.manifest).map((grant) => grant.packageSkillRefs)).toEqual([
+      [skillRef],
       [skillRef],
       [skillRef],
       [skillRef],
@@ -134,22 +149,44 @@ describe("Dynamic Expert Squad package", () => {
           packageRevision: revision,
           agentID: "dynamic-builder",
         })
+        const verifier = await PromptProfileResolver.resolveWorkerCapability({
+          projectDirectory: project.path,
+          config,
+          packageRevision: revision,
+          agentID: "dynamic-verifier",
+        })
 
         expect(scheduler.productionSkills.map((entry) => entry.ref)).toEqual([skillRef])
-        expect(scheduler.builtInToolIDs).toEqual([
-          "artifact_read",
-          "artifact_search",
-          "artifact_select",
-          "artifact_snapshot",
-          "capability_search",
-          "publish_interactive_artifact",
-          "dispatch_agents",
-          "manage_task",
-          "read_agent_message",
-          "read_task_message",
-          "skill",
-        ])
-        expect(scheduler.promptOverlay).toContain("Read the exact settled `final_message_id` values together")
+        expect(scheduler.builtInToolIDs).toEqual(
+          expect.arrayContaining([
+            "artifact_read",
+            "artifact_search",
+            "artifact_select",
+            "artifact_snapshot",
+            "capability_search",
+            "cancel_subagent",
+            "dispatch_agents",
+            "evolve_expert_squad_from_feedback",
+            "glob",
+            "list",
+            "manage_task",
+            "memory",
+            "publish_interactive_artifact",
+            "read",
+            "read_agent_message",
+            "read_context",
+            "read_task_message",
+            "respond_agent_coordination",
+            "scheduler_message",
+            "search_code",
+            "skill",
+            "team_collab",
+            "todo",
+            "wait",
+          ]),
+        )
+        expect(scheduler.promptOverlay).toContain("dynamic-verifier")
+        expect(scheduler.promptOverlay).toContain("team_collab")
         expect({
           generalist: {
             identity: generalist.identity,
@@ -159,6 +196,10 @@ describe("Dynamic Expert Squad package", () => {
             identity: builder.identity,
             skillRefs: builder.productionSkills.map((entry) => entry.ref),
           },
+          verifier: {
+            identity: verifier.identity,
+            skillRefs: verifier.productionSkills.map((entry) => entry.ref),
+          },
         }).toMatchObject({
           generalist: {
             identity: { agentID: "dynamic-generalist", baseRole: "delegated-worker" },
@@ -166,6 +207,10 @@ describe("Dynamic Expert Squad package", () => {
           },
           builder: {
             identity: { agentID: "dynamic-builder", baseRole: "build" },
+            skillRefs: [skillRef],
+          },
+          verifier: {
+            identity: { agentID: "dynamic-verifier", baseRole: "delegated-worker" },
             skillRefs: [skillRef],
           },
         })
@@ -178,20 +223,75 @@ describe("Dynamic Expert Squad package", () => {
             "artifact_publish",
             "publish_interactive_artifact",
             "capability_search",
+            "code_intel",
+            "external_code_search",
+            "glob",
+            "list",
+            "memory",
             "read",
             "read_agent_message",
-            "glob",
+            "request_orchestrator_decision",
             "search_code",
+            "send_mailbox_message",
+            "skill",
+            "team_collab",
+            "todo",
+            "vision_inspect",
             "webfetch",
             "websearch",
-            "external_code_search",
-            "skill",
-            "request_orchestrator_decision",
-            "send_mailbox_message",
           ].sort(),
         )
         expect(builder.builtInToolIDs).toEqual(
-          expect.arrayContaining(["apply_patch", "artifact_search", "artifact_publish", "bash", "edit", "write"]),
+          expect.arrayContaining([
+            "apply_patch",
+            "artifact_search",
+            "artifact_publish",
+            "bash",
+            "browser_observe",
+            "edit",
+            "team_collab",
+            "vision_inspect",
+            "work_artifact_author",
+            "work_artifact_deliver",
+            "work_artifact_inspect",
+            "work_artifact_validate",
+            "write",
+          ]),
+        )
+        expect([...verifier.builtInToolIDs].sort()).toEqual(
+          [
+            "artifact_publish",
+            "artifact_read",
+            "artifact_search",
+            "artifact_select",
+            "artifact_snapshot",
+            "bash",
+            "browser_act",
+            "browser_eval",
+            "browser_observe",
+            "browser_preview",
+            "browser_session",
+            "capability_search",
+            "code_intel",
+            "external_code_search",
+            "glob",
+            "list",
+            "memory",
+            "process",
+            "publish_interactive_artifact",
+            "read",
+            "read_agent_message",
+            "request_orchestrator_decision",
+            "run_script",
+            "search_code",
+            "send_mailbox_message",
+            "skill",
+            "team_collab",
+            "todo",
+            "vision_inspect",
+            "webfetch",
+            "websearch",
+          ].sort(),
         )
       },
     })
@@ -529,6 +629,16 @@ describe("Dynamic Expert Squad package", () => {
                 adapterInput,
                 newSessionID: childSessionID,
                 signal: new AbortController().signal,
+                ...(execution.collectionMember?.member && execution.collectionMember?.roster
+                  ? {
+                      teamCharter: {
+                        member: execution.collectionMember.member as any,
+                        roster: execution.collectionMember.roster as any,
+                        joinMode: (execution.collectionMember.joinMode ?? "all") as "all" | "any",
+                        ownershipOverlaps: (execution.collectionMember.ownershipOverlaps ?? []) as any,
+                      },
+                    }
+                  : {}),
                 turn: {
                   kind: "initial",
                   current_dispatch_id: dispatchID,
@@ -782,6 +892,43 @@ describe("Dynamic Expert Squad package", () => {
             code: "TASK_EVIDENCE_SOURCE_INVALID",
             message: `Message ${foreignFinalID} is not a physically settled worker final for Task ${taskID}`,
           })
+
+          // Verify Dynamic member charter projection across Session metadata,
+          // initial prompt, describeTask, conversation ledger, and compileBoard.
+          const firstSession = await Session.get(childSessionIDs[0]!)
+          expect(firstSession.metadata?.dynamicMember).toMatchObject({
+            name: "source-a",
+            target: "dynamic-generalist",
+            responsibility: "Inspect evidence partition A",
+          })
+          const firstMessages = await Session.messages({ sessionID: firstSession.id })
+          const firstUserText = firstMessages
+            .find((msg) => msg.info.role === "user")!
+            .parts.filter((part) => part.type === "text")
+            .map((part) => part.text)
+            .join("\n")
+          expect(firstUserText).toContain("## Team Charter & Active Roster")
+          expect(firstUserText).toContain("- Member name: source-a")
+          expect(firstUserText).toContain("**source-b** (dynamic-generalist)")
+
+          const desc = await describeTask(taskID)
+          expect(desc.dispatch_execution?.dispatches.map((d) => d.member_name)).toEqual(["source-a", "source-b"])
+          expect(renderTaskDescription(desc)).toContain("member=source-a")
+          expect(renderTaskDescription(desc)).toContain("member=source-b")
+
+          const ledger = listTaskConversationAgentSessions(taskID)
+          expect(
+            ledger
+              .filter((row) => row.memberName)
+              .map((row) => ({ agentID: row.agentID, memberName: row.memberName }))
+              .sort((a, b) => a.memberName!.localeCompare(b.memberName!)),
+          ).toEqual([
+            { agentID: "dynamic-generalist", memberName: "source-a" },
+            { agentID: "dynamic-generalist", memberName: "source-b" },
+          ])
+
+          const board = compileBoard({ taskID })
+          expect(board.team?.members.map((member) => member.memberName).sort()).toEqual(["source-a", "source-b"])
         },
       })
       if (failEarly) await expect(execution).rejects.toBe(failure)
@@ -797,5 +944,377 @@ describe("Dynamic Expert Squad package", () => {
       providerSpy?.mockRestore()
       ingressRunnerLease?.[Symbol.dispose]()
     }
+  })
+
+  test("validates member owned_paths, model, max_steps, self-dependency, path overlaps, and join_mode='any' wake semantics", async () => {
+    const valid = PersistedDispatchAgentsInputSchema.parse({
+      join_mode: "any",
+      team: [
+        {
+          name: "api-builder",
+          target: "dynamic-builder",
+          responsibility: "Update API handler",
+          boundary: "Only edit src/api/**",
+          expected_result: "API tests pass",
+          depends_on: [],
+          owned_paths: ["src/api/**"],
+          model: "openai/gpt-5",
+          max_steps: 25,
+        },
+        {
+          name: "ui-builder",
+          target: "dynamic-builder",
+          responsibility: "Update UI panel",
+          boundary: "Only edit src/api/types.ts and src/ui/**",
+          expected_result: "UI compiles cleanly",
+          depends_on: [],
+          owned_paths: ["src/api/types.ts", "src/ui/**"],
+          max_steps: 15,
+        },
+      ],
+      dispatches: [
+        {
+          dispatch: {
+            target: "dynamic-builder",
+            work_scope: { kind: "task" },
+            turn: { kind: "initial", use_worktree: true, input: { goal_ids: [], reason: "build api" } },
+          },
+        },
+        {
+          dispatch: {
+            target: "dynamic-builder",
+            work_scope: { kind: "task" },
+            turn: { kind: "initial", use_worktree: true, input: { goal_ids: [], reason: "build ui" } },
+          },
+        },
+      ],
+    })
+    expect(valid.join_mode).toBe("any")
+    expect(valid.team[0]?.model).toBe("openai/gpt-5")
+    expect(valid.team[0]?.max_steps).toBe(25)
+
+    const overlaps = detectOwnedPathOverlaps(
+      valid.team.map((member) => ({
+        name: member.name,
+        target: member.target,
+        ownedPaths: member.owned_paths,
+        writable: true,
+      })),
+    )
+    expect(overlaps).toEqual([
+      {
+        memberA: "api-builder",
+        targetA: "dynamic-builder",
+        pathA: "src/api/**",
+        memberB: "ui-builder",
+        targetB: "dynamic-builder",
+        pathB: "src/api/types.ts",
+      },
+    ])
+
+    const charterText = renderTeamCharterPrompt(
+      {
+        member: valid.team[0]!,
+        roster: valid.team,
+        joinMode: "any",
+        ownershipOverlaps: overlaps,
+      },
+      { hasTeamCollab: true },
+    )
+    expect(charterText).toContain("Declared owned_paths: src/api/**")
+    expect(charterText).toContain("Step budget: at most 25 steps")
+    expect(charterText).toContain("Ownership Overlap Warning")
+    expect(charterText).toContain("Use `team_collab`")
+
+    const selfDep = PersistedDispatchAgentsInputSchema.safeParse({
+      team: [
+        {
+          name: "loop-self",
+          target: "dynamic-generalist",
+          responsibility: "Check self",
+          boundary: "None",
+          expected_result: "Done",
+          depends_on: ["loop-self"],
+        },
+      ],
+      dispatches: [
+        {
+          dispatch: {
+            target: "dynamic-generalist",
+            work_scope: { kind: "task" },
+            turn: { kind: "initial", use_worktree: false, input: { goal_ids: [], instruction: "x", reason: "y" } },
+          },
+        },
+      ],
+    })
+    expect(selfDep.success).toBe(false)
+
+    // Verify join_mode="any" routes each settled member to direct incremental wake
+    // and keeps sibling recovery candidates independent.
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const config = Config.mergeOverlay(await EffectiveConfig.snapshotCurrent(), {
+          prompt_profile: { active: "dynamic" },
+        })
+        const packageRevision = await PromptProfileResolver.resolveActivePackageRevision({
+          projectDirectory: project.path,
+          config,
+        })
+        const generalist = await PromptProfileResolver.resolveWorkerCapability({
+          projectDirectory: project.path,
+          config,
+          packageRevision,
+          agentID: "dynamic-generalist",
+        })
+        const taskID = Identifier.ascending("task")
+        const now = Date.now()
+        const root = Session.prepareRootNext({
+          kind: "root",
+          directory: Instance.directory,
+          title: "Dynamic join_mode=any test",
+          metadata: {
+            configOverlay: {
+              model: `${model.providerID}/${model.modelID}`,
+              prompt_profile: { active: packageRevision.id },
+            },
+          },
+        })
+        persistEstablishedTask({
+          taskID,
+          rootSession: root,
+          now,
+          title: "Join mode any",
+          request: "Run two fast/slow investigators with incremental wake",
+          productPillar: "work",
+          source: "test",
+          priority: "normal",
+          metadata: {},
+          projectID: Instance.project.id,
+          packageRevision,
+          executionCapsuleBinding: await prepareTaskProcessBinding({
+            mode: "native",
+            taskID,
+            projectID: Instance.project.id,
+            rootDirectory: Instance.directory,
+            packageRevisionSHA256: packageRevision.packageDigest,
+            timeCreated: now,
+          }),
+        })
+        const creatorIngress = Database.use((db) =>
+          db.select().from(EngineTaskRootIngressTable).where(eq(EngineTaskRootIngressTable.task_id, taskID)).get(),
+        )
+        if (!creatorIngress) throw new Error("Join mode fixture has no creator ingress")
+        const activation = acquireTaskRootIngressLease({
+          ingressID: creatorIngress.id,
+          ownerOccurrenceID: currentRuntimeOccurrenceID(),
+          now: now + 1,
+          leaseMilliseconds: 120_000,
+          assertControlOwnerInTransaction: () => undefined,
+        })
+        if (!activation.acquired) throw new Error("Join mode fixture could not acquire creator ingress")
+        const orchestrator = await Session.create({
+          kind: "orchestrator",
+          parentID: root.id,
+          title: "Orchestrator",
+        })
+        const control = currentOrchestratorControlMessage(
+          { taskCreation: { taskID } },
+          taskID,
+          creatorIngress.id,
+          creatorIngress.id,
+        )
+        if (!control) throw new Error("Join mode fixture has no creator control message")
+        const orchMsgID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: control.messageID,
+            sessionID: orchestrator.id,
+            role: "user",
+            author: "orchestrator",
+            extra: control.extra,
+            time: { created: now + 1 },
+            agent: "orchestrator",
+            model,
+          },
+          parts: [
+            {
+              id: control.partID,
+              sessionID: orchestrator.id,
+              messageID: control.messageID,
+              type: "text",
+              text: control.text,
+              kind: "control",
+              source: "system",
+            },
+          ],
+        })
+        await Session.persistMessage({
+          info: {
+            id: orchMsgID,
+            sessionID: orchestrator.id,
+            parentID: control.messageID,
+            role: "assistant",
+            author: "orchestrator",
+            time: { created: now + 2 },
+            activationID: activation.activationID,
+            agent: "orchestrator",
+            providerID: model.providerID,
+            modelID: model.modelID,
+            path: { cwd: project.path, root: project.path },
+            cost: 0,
+            tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+          },
+          parts: [],
+        })
+        const partID = Identifier.ascending("part")
+        await Session.updatePart({
+          id: partID,
+          sessionID: orchestrator.id,
+          messageID: orchMsgID,
+          type: "tool",
+          callID: partID,
+          tool: "dispatch_agents",
+          state: {
+            status: "running",
+            input: {
+              join_mode: "any",
+              team: [
+                {
+                  name: "fast-scout",
+                  target: "dynamic-generalist",
+                  responsibility: "Fast check",
+                  boundary: "Read A",
+                  expected_result: "Result A",
+                  depends_on: [],
+                },
+                {
+                  name: "slow-scout",
+                  target: "dynamic-generalist",
+                  responsibility: "Slow check",
+                  boundary: "Read B",
+                  expected_result: "Result B",
+                  depends_on: [],
+                },
+              ],
+              dispatches: [
+                {
+                  dispatch: {
+                    target: "dynamic-generalist",
+                    work_scope: { kind: "task" },
+                    turn: { kind: "initial", use_worktree: false, input: { goal_ids: [], instruction: "A", reason: "A" } },
+                  },
+                },
+                {
+                  dispatch: {
+                    target: "dynamic-generalist",
+                    work_scope: { kind: "task" },
+                    turn: { kind: "initial", use_worktree: false, input: { goal_ids: [], instruction: "B", reason: "B" } },
+                  },
+                },
+              ],
+            },
+            time: { start: now + 2 },
+          },
+        })
+        const dispatchA = Identifier.ascending("artifact")
+        const dispatchB = Identifier.ascending("artifact")
+        const sessionA = (await Session.create({ kind: "delegated-worker", parentID: orchestrator.id, title: "A" })).id
+        const sessionB = (await Session.create({ kind: "delegated-worker", parentID: orchestrator.id, title: "B" })).id
+        const binding = selectedWorkflowBinding({
+          projection: { packageRevision, virtualWorkflows: {} },
+          workflowID: null,
+        })
+        recordTestDispatchLineage({
+          origin: createDispatchLineageOrigin({
+            dispatchID: dispatchA,
+            taskID,
+            orchestratorSessionID: orchestrator.id,
+            orchestratorMessageID: orchMsgID,
+            toolPartID: partID,
+            toolCallID: partID,
+            toolName: "dispatch_agents",
+            collectionMemberIndex: 0,
+            collectionMemberCount: 2,
+            targetAgentID: "dynamic-generalist",
+            projectedWorkerIdentity: generalist.identity,
+            workScope: { kind: "task" },
+            deliverySliceRevisionIDs: [],
+            workflowBinding: binding,
+            workflowNodeID: null,
+            adapterInput: { goal_ids: [], instruction: "A", reason: "A" },
+          }),
+          childSessionID: sessionA,
+        })
+        recordTestDispatchLineage({
+          origin: createDispatchLineageOrigin({
+            dispatchID: dispatchB,
+            taskID,
+            orchestratorSessionID: orchestrator.id,
+            orchestratorMessageID: orchMsgID,
+            toolPartID: partID,
+            toolCallID: partID,
+            toolName: "dispatch_agents",
+            collectionMemberIndex: 1,
+            collectionMemberCount: 2,
+            targetAgentID: "dynamic-generalist",
+            projectedWorkerIdentity: generalist.identity,
+            workScope: { kind: "task" },
+            deliverySliceRevisionIDs: [],
+            workflowBinding: binding,
+            workflowNodeID: null,
+            adapterInput: { goal_ids: [], instruction: "B", reason: "B" },
+          }),
+          childSessionID: sessionB,
+        })
+        const msgA = Identifier.ascending("message")
+        const settlementA = recordDispatchSettlement({
+          taskID,
+          dispatchID: dispatchA,
+          outcome: { kind: "terminal_success", session_id: sessionA, final_message_id: msgA },
+        })
+        const decisionA = Database.use((db) =>
+          dispatchCollectionWakeDecisionInTransaction(db, {
+            taskID,
+            sessionID: sessionA,
+            dispatchID: dispatchA,
+          }),
+        )
+        expect(decisionA).toEqual({ kind: "direct" })
+
+        // Even after A's settlement is delivered via ingress, B remains an independent recovery candidate.
+        Database.immediateTransaction((db) => {
+          db.insert(EngineTaskRootIngressTable)
+            .values({
+              id: Identifier.ascending("artifact"),
+              task_id: taskID,
+              project_id: Instance.project.id,
+              execution_epoch: creatorIngress.execution_epoch,
+              sequence: creatorIngress.sequence + 1,
+              source: "engine_artifact",
+              source_id: settlementA.artifactID,
+              policy_id: creatorIngress.policy_id,
+              time_accepted: now + 10,
+            })
+            .run()
+        })
+        const remaining = Database.use((db) =>
+          dispatchRecoveryCandidatesInTransaction(db, {
+            descriptors: [
+              { taskID, sessionID: sessionA, dispatchID: dispatchA },
+              { taskID, sessionID: sessionB, dispatchID: dispatchB },
+            ],
+          }),
+        )
+        expect(
+          remaining.map((row) => ({
+            taskID: row.taskID,
+            sessionID: row.payload.child_session_id,
+            dispatchID: row.dispatchID,
+          })),
+        ).toEqual([{ taskID, sessionID: sessionB, dispatchID: dispatchB }])
+      },
+    })
   })
 })

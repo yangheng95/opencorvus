@@ -133,6 +133,7 @@ const BOARD_INVALIDATING_PREFIXES = [
   "goal.",
   "interaction.",
   "agent.coordination.",
+  "task.team.",
 ] as const
 
 const ROUTER_CONSUMED_NOOP_TYPES = new Set([

@@ -45,7 +45,7 @@ export const generatedExpertSquadRevisions: Readonly<
   "deep-research": { version: "2026.10.14.1", contentDigest: "83ee3fd562ce4ccdb9be0d52e962cb253e95c9ac4bcd9a86ed0906737c51fdd7" },
   "digital-accessibility-assurance": { version: "2026.10.28.1", contentDigest: "0890dbd89c9dd1da5e1ff924e3ce625cc049c773f390da3946483de19ecf80a6" },
   "digital-forensics-incident-investigation": { version: "2026.10.14.1", contentDigest: "6ac867de766a613cf56f6c07164bd6f442bf2c80ffbb26cf0521843bd7cbb460" },
-  "dynamic": { version: "2026.12.13.1", contentDigest: "54a4af644c9f0efc6b336d1b59fa30317a5151d0c39726ae4fa61368682d394c" },
+  "dynamic": { version: "2026.12.18.1", contentDigest: "a8735df4d7749907ac1d8175cb8426e1facd8e6cd57ad036af2fef4ee2831bea" },
   "ecommerce-merchandising": { version: "2026.10.14.1", contentDigest: "640ddf69c13e0ae4b94030b8b0ae9f01c95638ab5facff2e94f56c67c1c3a9a2" },
   "education-program-design": { version: "2026.10.14.1", contentDigest: "af68cd525c6f88684d4f501a7b46d75debbe09663602b2a0fb030ee7e6621c32" },
   "emergency-management-continuity": { version: "2026.10.14.1", contentDigest: "7949bb1fe3e3983cda0ea1fceef63661cc51e31a9ec590a8efec40592b75dda7" },

@@ -131,6 +131,10 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 
 - **OCV2 第 13 版**在备份后为任务入口的 `source_id` 和协议事件非空的 `json_extract(payload, '$.inputMessageID')` 建立查询索引。输入冻结和分片写入按原条件识别来源，跨项目及轮次的归属检查保持不变。任务、执行轮次和序号上的唯一索引继续保证入口顺序，移除相同列顺序的普通索引。新库与升级共用定义，保留原事件和入口。
 
+- **OCV2 第 14 版**新增欢迎页个性化快速启动建议缓存表 `welcome_suggestion_cache`（复合主键 `(scope_key, locale)`、`project_id` 外键级联删除、持久化预计算租约与失败退避水位，附带 `welcome_suggestion_project_idx` 项目索引）。新表在 `ddl.ts` 通过 `incrementalTables` 与版本 1 基线隔离，新建与存量 `OCV2` 数据库升级共用同一增量数据定义语言（Data Definition Language，DDL），既有会话、记忆与偏好数据保持原样。
+
+- **OCV2 第 15 版**新增 Gateway 分层基因组自进化与自动技能沉淀所需的 5 张增量表：`rsi_genome_pointer`（全局与项目级 Git Commit 指针、帕累托前沿与日预算状态）、`rsi_genome_generation`（不可变演化代际谱系、Smoke Boot 状态、评测与 Critic 审查记录）、`rsi_friction_event`（零成本摩擦事件与聚类指纹）、`rsi_eval_capsule`（`hot` / `anchor_holdout` / `ood_holdout` 三桶物理隔离评测胶囊）及 `rsi_skill_telemetry`（沉淀技能调用率、胜率与生命周期遥测）。5 张表均通过 `incrementalTables` 与版本 1 基线隔离，新旧 `OCV2` 库升级共用 `RSI_GENOME_DDL`，不改动既有用户数据。
+
 ### Append-Only `session_event` 事件日志与事件驱动待机唤醒
 
 同一会话的一批停止回执按输入顺序逐条保留。单条写入、批次写入和历史导入共用事务内的连续序号分配与分批写入。每批提交后通知该会话一次，订阅者从已交付的序号继续读取全部已提交事件。

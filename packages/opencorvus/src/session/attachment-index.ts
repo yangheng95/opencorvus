@@ -220,13 +220,15 @@ export function toolImageBindings(
   metadata: unknown,
   partID?: string,
 ) {
-  const fullFrames = new Set<number>()
+  // Diagnostics keep their frame without a crop. Selections also carry
+  // the measured source rectangle, which belongs to the occurrence.
+  const fullFrames = new Map<number, { region: RecordedRegion; source: string } | undefined>()
   const diagnostics = tool === "run_script" && metadata && typeof metadata === "object" &&
     "visionAttachmentIndexes" in metadata && Array.isArray(metadata.visionAttachmentIndexes)
     ? new Set(metadata.visionAttachmentIndexes) : undefined
   const locations = files.map((file, index): { locator: string; originalLocator?: string } | undefined => {
     if (mediaInputModality(file.mime) !== "image") return
-    if (tool === "vision_inspect" || diagnostics?.has(index)) fullFrames.add(index)
+    if (tool === "vision_inspect" || diagnostics?.has(index)) fullFrames.set(index, undefined)
     if (!partID) return
     const locator = attachmentLocator(partID, file.url, "result", index)
     if (locator) return { locator }
@@ -234,7 +236,7 @@ export function toolImageBindings(
   const snapshots = metadata && typeof metadata === "object" && "snapshots" in metadata ? metadata.snapshots : metadata
   for (const { attachmentIndex, fileIndex, role, evidence } of recordedReadBindings(tool, snapshots, files)) {
     if (attachmentIndex === undefined) continue
-    if (evidence.region) fullFrames.add(attachmentIndex)
+    if (evidence.region) fullFrames.set(attachmentIndex, { region: evidence.region, source: evidence.source.url })
     if (!partID || !locations[attachmentIndex]) continue
     const locator = attachmentLocator(partID, files[attachmentIndex]!.url, role, fileIndex)
     const originalLocator = evidence.detail && attachmentLocator(partID, evidence.source.url, "original", fileIndex)
@@ -361,9 +363,16 @@ export function recordedReadSnapshots(
     const evidence = recordedReadEvidence(part.tool, snapshot)
     if (!evidence || !Number.isSafeInteger(snapshot.index) || snapshot.index < 0) return
     const { source, detail, region } = evidence
-    const { index, filePath, attachmentIndex, tool, profile } = snapshot
+    const { index, attachmentIndex, tool, profile } = snapshot
     const delivered = Number.isSafeInteger(attachmentIndex) && attachmentIndex >= 0 &&
       state.attachments?.[attachmentIndex]?.url === (detail ?? source).url
+    const original = attachmentLocator(part.id, source.url, "original", index)
+    const media = delivered ? locations[attachmentIndex] : undefined
+    const bound = original !== undefined && (detail ? media?.originalLocator : media?.locator) === original
+    // A script can read an attachment by address or occurrence. Share the
+    // exact bound original before indexing literal paths for other rows.
+    const filePath = bound && (snapshot.filePath === original || snapshot.filePath === source.url)
+      ? undefined : snapshot.filePath
     const path = paths.get(filePath)
     if (!path && typeof filePath === "string") {
       const reference = { filePathFromFileIndex: index }
@@ -375,8 +384,7 @@ export function recordedReadSnapshots(
     if (tool === "vision_inspect") item.tool = tool
     if (delivered) item.attachmentIndex = attachmentIndex
     if (detail || !delivered) {
-      const original = attachmentLocator(part.id, source.url, "original", index)
-      if (!delivered || locations[attachmentIndex]?.originalLocator !== original) item.original = original
+      if (!bound) item.original = original
       item.read = explicitSnapshotRead(part.id, index, evidence)
     }
     if (region && delivered) item.imageRegion = region

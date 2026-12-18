@@ -11,6 +11,7 @@ import {
   PROMPT_ACTIVE_INPUT_DDL,
   RSI_GENOME_DDL,
   TASK_WAIT_RECEIPT_DDL,
+  WELCOME_SUGGESTION_CACHE_DDL,
 } from "../ddl"
 import type { SchemaMigration } from "../schema-migration"
 
@@ -80,6 +81,11 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   { version: 13, name: "Index message references for input protection", sql: INPUT_REFERENCE_INDEX_DDL },
   {
     version: 14,
+    name: "Add welcome page quick-start suggestion cache",
+    sql: WELCOME_SUGGESTION_CACHE_DDL,
+  },
+  {
+    version: 15,
     name: "Add RSI-native Gateway Genome lineage, friction ledger, eval bank, and skill telemetry",
     sql: RSI_GENOME_DDL,
   },

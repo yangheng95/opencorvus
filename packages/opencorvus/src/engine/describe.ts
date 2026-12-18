@@ -23,6 +23,13 @@ import { SessionStatus } from "@/session/status"
 import { Database, and, asc, desc, eq, gte, isNotNull, or, sql } from "@/storage/db"
 import { countPendingAgentCoordinationRequests, listPendingAgentCoordinationRequests } from "./agent-coordination"
 import { listRecentTaskMailboxMessages, type MailboxSchedulerMessage } from "./mailbox"
+import {
+  listTaskTeamMessages,
+  reduceTaskTeamBoard,
+  resolveTaskDispatchMembers,
+  type TeamBoardSnapshot,
+  type TeamMessageItem,
+} from "./team-collaboration"
 import { EngineArtifactTable } from "./engine.sql"
 import { findDispatchLineageByArtifactID } from "./dispatch-lineage"
 import { parseDispatchLineagePayload } from "./dispatch-lineage-facts"
@@ -306,6 +313,14 @@ interface TaskWorkflowDispatchDesc {
   workflow_occurrence_id: string
   session_id: string
   target_agent_id: string
+  member_name?: string
+  responsibility?: string
+  boundary?: string
+  owned_paths?: string[]
+  depends_on?: string[]
+  join_mode?: "all" | "any"
+  model?: string
+  max_steps?: number
   delivery_slice_revision_ids: string[]
   session_status: {
     type: string
@@ -390,6 +405,10 @@ export interface TaskDesc {
    *  durable task evidence for the next natural scheduler wake, not a wake
    *  trigger, lifecycle transition, or pending decision request. */
   recent_mailbox_messages?: MailboxSchedulerMessage[]
+  /** Event-sourced shared team board state for dynamic multi-agent collaboration. */
+  team_board?: TeamBoardSnapshot
+  /** Recent peer-to-peer, broadcast, and orchestrator-directed team messages. */
+  recent_team_messages?: TeamMessageItem[]
 }
 
 function listOpenToolCallsWithoutCurrentOwner(task: TaskRow): OpenToolCallDesc[] {
@@ -553,8 +572,10 @@ function describeTaskDispatchExecution(task: TaskRow): TaskDispatchExecutionDesc
   const executionByInputMessageID = new Map(
     taskExecutionProjectionForTask(task.id).occurrences.map((occurrence) => [occurrence.inputMessageID, occurrence]),
   )
+  const dispatchMembers = resolveTaskDispatchMembers(task.id).byDispatchID
   const dispatches = rows.map((row) => {
     const payload = parseDispatchLineagePayload(row.payload, row.id)
+    const member = dispatchMembers.get(payload.dispatch_id)
     const descriptor = WorkerTurnDescriptor.findForDispatch({
       sessionID: payload.child_session_id,
       dispatchID: payload.dispatch_id,
@@ -570,6 +591,18 @@ function describeTaskDispatchExecution(task: TaskRow): TaskDispatchExecutionDesc
       workflow_occurrence_id: payload.workflow_occurrence_id,
       session_id: payload.child_session_id,
       target_agent_id: payload.target_agent_id,
+      ...(member
+        ? {
+            member_name: member.memberName,
+            responsibility: member.responsibility,
+            boundary: member.boundary,
+            ...(member.ownedPaths.length > 0 ? { owned_paths: member.ownedPaths } : {}),
+            ...(member.dependsOn.length > 0 ? { depends_on: member.dependsOn } : {}),
+            join_mode: member.joinMode,
+            ...(member.model ? { model: member.model } : {}),
+            ...(member.maxSteps !== undefined ? { max_steps: member.maxSteps } : {}),
+          }
+        : {}),
       delivery_slice_revision_ids: payload.delivery_slice_revision_ids,
       reference: payload.workflow_binding,
       reference_node_id: payload.workflow_node_id,
@@ -775,6 +808,8 @@ async function describeTaskFromRow(task: TaskRow): Promise<TaskDesc> {
     last_action_failed_at: row.payload.last_action_failed_at,
   }))
   const recentMailboxMessages = listRecentTaskMailboxMessages(task.id)
+  const teamBoard = reduceTaskTeamBoard(task.id)
+  const recentTeamMessages = listTaskTeamMessages(task.id, { scope: "all", limit: 12 })
   const openToolCallsWithoutCurrentOwner = listOpenToolCallsWithoutCurrentOwner(task)
   const completedToolCallRefs = listCompletedToolCallRefs(task)
   const agentMessageRefs = listAgentMessageRefs(task)
@@ -810,6 +845,8 @@ async function describeTaskFromRow(task: TaskRow): Promise<TaskDesc> {
     pending_agent_coordination_truncated:
       pendingAgentCoordinationTotal > pendingAgentCoordination.length ? true : undefined,
     recent_mailbox_messages: recentMailboxMessages.length > 0 ? recentMailboxMessages : undefined,
+    team_board: teamBoard.items.length > 0 ? teamBoard : undefined,
+    recent_team_messages: recentTeamMessages.length > 0 ? recentTeamMessages : undefined,
   }
 }
 
@@ -848,11 +885,23 @@ function renderTaskDispatchExecution(execution: TaskDispatchExecutionDesc | unde
     const status = dispatch.session_status
       ? `${dispatch.session_status.type}${dispatch.session_status.reason ? `/${dispatch.session_status.reason}` : ""}`
       : "unreported"
+    const memberTag = dispatch.member_name ? `member=${dispatch.member_name}; ` : ""
+    const joinTag = dispatch.join_mode ? `; join_mode=${dispatch.join_mode}` : ""
     lines.push(
-      `- dispatch_artifact=${dispatch.artifact_id}; dispatch=${dispatch.dispatch_id}; occurrence=${dispatch.workflow_occurrence_id}; session=${dispatch.session_id}; ` +
-        `target=${dispatch.target_agent_id}; session_status=${status}; settlement=${dispatch.settlement?.outcome_kind ?? "unsettled"}; terminal_success=${dispatch.terminal_success}; ` +
+      `- ${memberTag}dispatch_artifact=${dispatch.artifact_id}; dispatch=${dispatch.dispatch_id}; occurrence=${dispatch.workflow_occurrence_id}; session=${dispatch.session_id}; ` +
+        `target=${dispatch.target_agent_id}${joinTag}; session_status=${status}; settlement=${dispatch.settlement?.outcome_kind ?? "unsettled"}; terminal_success=${dispatch.terminal_success}; ` +
         `final_message_id=${dispatch.settlement?.final_message_id ?? "(unavailable)"}; delivery_slice_subjects=${dispatch.delivery_slice_revision_ids.join(",") || "(none)"}`,
     )
+    if (dispatch.responsibility || dispatch.owned_paths?.length || dispatch.depends_on?.length) {
+      const charterParts = [
+        dispatch.responsibility ? `responsibility=${truncate(dispatch.responsibility, 160)}` : undefined,
+        dispatch.owned_paths?.length ? `owned_paths=${dispatch.owned_paths.join(",")}` : undefined,
+        dispatch.depends_on?.length ? `depends_on=${dispatch.depends_on.join(",")}` : undefined,
+        dispatch.model ? `model=${dispatch.model}` : undefined,
+        dispatch.max_steps !== undefined ? `max_steps=${dispatch.max_steps}` : undefined,
+      ].filter((part): part is string => Boolean(part))
+      if (charterParts.length > 0) lines.push(`  charter: ${charterParts.join(" | ")}`)
+    }
     if (dispatch.reference.kind === "virtual_workflow") {
       lines.push(`  optional_reference=${dispatch.reference.workflow_id}/${dispatch.reference_node_id}`)
     }
@@ -1153,6 +1202,46 @@ export function renderTaskDescription(desc: TaskDesc): string {
       `These are ordinary visible squad updates. Read them as execution evidence on this natural wake. ` +
         `They do not require a response unless their content warrants a visible scheduler action; explicit pending decisions remain under agent coordination requests.`,
     )
+  }
+
+  if (desc.team_board && desc.team_board.items.length > 0) {
+    lines.push("")
+    lines.push(
+      `## Shared team board (${desc.team_board.counts.completed}/${desc.team_board.counts.total} completed, ${desc.team_board.counts.ready} ready, ${desc.team_board.counts.in_progress} in_progress, ${desc.team_board.counts.blocked} blocked)`,
+    )
+    for (const item of desc.team_board.items) {
+      const owner = item.ownerMemberName
+        ? `owner=${item.ownerMemberName}`
+        : item.assigneeMemberName
+          ? `assignee=${item.assigneeMemberName}`
+          : "unclaimed"
+      const deps = item.dependsOn.length > 0 ? ` depends_on=${item.dependsOn.join(",")}` : ""
+      const unmet = item.unmetDependsOn.length > 0 ? ` unmet=${item.unmetDependsOn.join(",")}` : ""
+      const paths = item.ownedPaths.length > 0 ? ` owned_paths=${item.ownedPaths.join(",")}` : ""
+      const readyTag = item.ready ? " [READY]" : ""
+      lines.push(
+        `- ${item.itemID} [${item.status}${readyTag}, ${item.priority}] (${owner}${deps}${unmet}${paths}): ${truncate(item.title, 180)}`,
+      )
+      const latestNote = item.notes.at(-1)
+      if (latestNote?.note) {
+        lines.push(`  latest_note (${latestNote.actorMemberName}): ${truncate(latestNote.note, 240)}`)
+      }
+    }
+  }
+
+  if (desc.recent_team_messages && desc.recent_team_messages.length > 0) {
+    lines.push("")
+    lines.push(`## Recent team collaboration messages (${desc.recent_team_messages.length})`)
+    for (const msg of desc.recent_team_messages) {
+      const ts = new Date(msg.createdAt).toISOString()
+      const target =
+        msg.recipientType === "member"
+          ? (msg.recipientMemberName ?? msg.recipientSessionID ?? "member")
+          : msg.recipientType
+      lines.push(
+        `- ${ts} id=${msg.id} [${msg.kind}] ${msg.senderMemberName} -> ${target}: ${truncate(msg.subject, 180)} — ${truncate(msg.body, 320)}`,
+      )
+    }
   }
 
   if (desc.open_tool_calls_without_current_owner && desc.open_tool_calls_without_current_owner.length > 0) {

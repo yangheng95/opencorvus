@@ -1,13 +1,18 @@
 import { DispatchOutcomeSchema } from "@/agent/dispatch-outcome"
 import { ProjectedAgentWorkScopeSchema } from "@/agent/projected-agent-work-scope"
+import { isModelReference } from "@/provider/model-ref"
 import { ToolFailureCause } from "@/session/tool-failure-cause"
 import { EvidenceLocatorInputListSchema } from "@opencorvus-ai/plugin/artifact-catalog"
 import z from "zod"
 import { DispatchWorkflowSubjectSchema } from "./workflow-binding"
 
 const MAX_DISPATCH_COLLECTION_SIZE = 8
+const MAX_MEMBER_STEPS_CAP = 200
 
-const DispatchCollectionTeamMemberSchema = z
+export const DispatchJoinModeSchema = z.enum(["all", "any"])
+export type DispatchJoinMode = z.infer<typeof DispatchJoinModeSchema>
+
+export const DispatchCollectionTeamMemberSchema = z
   .object({
     name: z
       .string()
@@ -25,8 +30,35 @@ const DispatchCollectionTeamMemberSchema = z
       .describe(
         "Optional predecessor names describing intended coordination; the scheduler decides real readiness from evidence. The Host does not execute this dependency description.",
       ),
+    owned_paths: z
+      .array(z.string().trim().min(1))
+      .max(64)
+      .optional()
+      .describe(
+        "Optional workspace file/directory paths or globs owned by this member. Declare explicitly for write members so parallel ownership overlaps are surfaced before edits collide.",
+      ),
+    model: z
+      .string()
+      .refine(isModelReference, {
+        message: 'Model must be in the format "provider/model".',
+      })
+      .optional()
+      .describe(
+        'Optional per-member model override in "provider/model" format (e.g. faster model for broad scouting, stronger model for deep architecture/review). Must reference a configured model.',
+      ),
+    max_steps: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_MEMBER_STEPS_CAP)
+      .optional()
+      .describe(
+        "Optional per-member upper bound on execution steps (1..200) to bound effort for focused scouting, checks, or bounded implementation.",
+      ),
   })
   .strict()
+
+export type DispatchCollectionTeamMember = z.infer<typeof DispatchCollectionTeamMemberSchema>
 
 const acceptanceRepairSelectionShape = {
   acceptance_gap_id: z.string().min(1).optional(),
@@ -88,6 +120,9 @@ export const PersistedDispatchCollectionMemberInputSchema = z
 export function createDispatchAgentsInputSchema(childInputSchema: z.ZodType) {
   return z
     .object({
+      join_mode: DispatchJoinModeSchema.optional().describe(
+        'Frontier wake synchronization mode. "all" (default) waits for every member in this frontier to settle before waking the Orchestrator; "any" wakes the Orchestrator incrementally as each member settles (ideal for streaming pipelines, competing hypotheses, or fast-fail replanning).',
+      ),
       team: z
         .array(DispatchCollectionTeamMemberSchema)
         .min(1)
@@ -120,6 +155,13 @@ export function createDispatchAgentsInputSchema(childInputSchema: z.ZodType) {
           context.addIssue({ code: "custom", path: ["team", index, "name"], message: "member names must be unique" })
         }
         names.add(member.name)
+        if (member.depends_on.includes(member.name)) {
+          context.addIssue({
+            code: "custom",
+            path: ["team", index, "depends_on"],
+            message: `member ${member.name} cannot depend on itself`,
+          })
+        }
         if (member.target !== dispatches[index]?.dispatch.target) {
           context.addIssue({
             code: "custom",
@@ -129,6 +171,154 @@ export function createDispatchAgentsInputSchema(childInputSchema: z.ZodType) {
         }
       })
     })
+}
+
+export interface OwnedPathOverlap {
+  memberA: string
+  targetA: string
+  pathA: string
+  memberB: string
+  targetB: string
+  pathB: string
+}
+
+export interface DynamicTeamMemberCharter {
+  readonly member: DispatchCollectionTeamMember
+  readonly roster: readonly DispatchCollectionTeamMember[]
+  readonly joinMode: DispatchJoinMode
+  readonly ownershipOverlaps: readonly OwnedPathOverlap[]
+}
+
+export interface SessionDynamicMemberMetadata {
+  name: string
+  target: string
+  responsibility: string
+  boundary: string
+  expectedResult: string
+  dependsOn: string[]
+  ownedPaths: string[]
+  model?: string
+  maxSteps?: number
+}
+
+export function sessionDynamicMemberMetadataFromCharter(
+  charter: DynamicTeamMemberCharter,
+): SessionDynamicMemberMetadata {
+  const { member } = charter
+  return {
+    name: member.name,
+    target: member.target,
+    responsibility: member.responsibility,
+    boundary: member.boundary,
+    expectedResult: member.expected_result,
+    dependsOn: [...member.depends_on],
+    ownedPaths: [...(member.owned_paths ?? [])],
+    ...(member.model ? { model: member.model } : {}),
+    ...(member.max_steps !== undefined ? { maxSteps: member.max_steps } : {}),
+  }
+}
+
+export function renderTeamCharterPrompt(
+  charter: DynamicTeamMemberCharter,
+  options?: { hasTeamCollab?: boolean },
+): string {
+  const { member, roster, joinMode, ownershipOverlaps } = charter
+  const lines: string[] = [
+    "## Team Charter & Active Roster",
+    `- Member name: ${member.name}`,
+    `- Projected capability: ${member.target}`,
+    `- Responsibility: ${member.responsibility}`,
+    `- Boundary: ${member.boundary}`,
+    `- Expected result: ${member.expected_result}`,
+    `- Frontier join mode: ${joinMode}`,
+  ]
+  if (member.owned_paths && member.owned_paths.length > 0) {
+    lines.push(`- Declared owned_paths: ${member.owned_paths.join(", ")}`)
+  }
+  if (member.depends_on.length > 0) {
+    lines.push(`- Predecessors (depends_on): ${member.depends_on.join(", ")}`)
+  }
+  if (member.max_steps !== undefined) {
+    lines.push(`- Step budget: at most ${member.max_steps} steps`)
+  }
+
+  const peers = roster.filter((candidate) => candidate.name !== member.name)
+  if (peers.length > 0) {
+    lines.push("", "### Active Teammates in This Frontier")
+    for (const peer of peers) {
+      const owned = peer.owned_paths?.length ? ` | owned_paths: ${peer.owned_paths.join(", ")}` : ""
+      lines.push(`- **${peer.name}** (${peer.target}): ${peer.responsibility} | boundary: ${peer.boundary}${owned}`)
+    }
+  }
+
+  const relevantOverlaps = ownershipOverlaps.filter(
+    (item) => item.memberA === member.name || item.memberB === member.name,
+  )
+  if (relevantOverlaps.length > 0) {
+    lines.push("", "### Ownership Overlap Warning")
+    for (const overlap of relevantOverlaps) {
+      lines.push(
+        `- Potential write overlap between ${overlap.memberA} (${overlap.pathA}) and ${overlap.memberB} (${overlap.pathB}). Coordinate before editing shared files.`,
+      )
+    }
+  }
+
+  if (options?.hasTeamCollab) {
+    lines.push(
+      "",
+      "Use `team_collab` (`roster`, `read_messages`, `send_message`, `claim_item`, `update_item`) to coordinate directly with teammates and update shared board work items.",
+    )
+  }
+  return lines.join("\n")
+}
+
+function normalizeOwnedPathPrefix(raw: string): string {
+  let value = raw.trim().replace(/\\/g, "/")
+  while (value.startsWith("./")) value = value.slice(2)
+  value = value.replace(/\/+\*\*$/g, "").replace(/\/+\*$/g, "")
+  while (value.length > 1 && value.endsWith("/")) value = value.slice(0, -1)
+  return value || "."
+}
+
+function ownedPathsOverlap(leftRaw: string, rightRaw: string): boolean {
+  const left = normalizeOwnedPathPrefix(leftRaw)
+  const right = normalizeOwnedPathPrefix(rightRaw)
+  if (left === right || left === "." || right === "." || left === "*" || right === "*") return true
+  return left.startsWith(`${right}/`) || right.startsWith(`${left}/`)
+}
+
+export function detectOwnedPathOverlaps(
+  members: readonly {
+    name: string
+    target: string
+    ownedPaths?: readonly string[]
+    writable: boolean
+  }[],
+): OwnedPathOverlap[] {
+  const overlaps: OwnedPathOverlap[] = []
+  for (let i = 0; i < members.length; i += 1) {
+    const left = members[i]!
+    if (!left.writable || !left.ownedPaths?.length) continue
+    for (let j = i + 1; j < members.length; j += 1) {
+      const right = members[j]!
+      if (!right.writable || !right.ownedPaths?.length) continue
+      for (const pathA of left.ownedPaths) {
+        for (const pathB of right.ownedPaths) {
+          if (ownedPathsOverlap(pathA, pathB)) {
+            overlaps.push({
+              memberA: left.name,
+              targetA: left.target,
+              pathA,
+              memberB: right.name,
+              targetB: right.target,
+              pathB,
+            })
+          }
+        }
+      }
+    }
+  }
+  return overlaps
 }
 
 export const PersistedDispatchAgentsInputSchema = createDispatchAgentsInputSchema(

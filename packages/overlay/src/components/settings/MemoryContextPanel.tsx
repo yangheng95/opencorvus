@@ -12,6 +12,7 @@ import {
   organizeProjectMemory,
   readProjectRollout,
   refreshProjectMemory,
+  updateGlobalUserMemory,
   type GlobalUserMemoryDocument,
   type ProjectMemoryDocument,
   type ProjectRolloutDetail,
@@ -25,6 +26,7 @@ import { projectDirectoryHints, projectDirectoryKey, projectDisplayName } from "
 import { localeTag, t } from "../../utils/i18n"
 import { MemoryPanel } from "../MemoryPanel"
 import { ArmedConfirmButton } from "../ui/ArmedConfirmButton"
+import { AutoGrowTextarea } from "../ui/AutoGrowTextarea"
 import { Badge, type BadgeTone } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { ComboboxControl } from "../ui/ComboboxControl"
@@ -117,11 +119,16 @@ export function MemoryContextPanel() {
   const memoryPanelActive = createMemo(() => !loadingProjects() || projects().length > 0)
   const [projectLoadError, setProjectLoadError] = createSignal<ProjectListFailure>()
 
-  // Global USER_MEMORY.MD state
+  // Personal preferences (Global USER_MEMORY.MD) state
   const [globalState, setGlobalState] = createSignal<GlobalDocumentState>({ status: "loading" })
   const [globalRefreshToken, setGlobalRefreshToken] = createSignal(0)
   const [organizingGlobal, setOrganizingGlobal] = createSignal(false)
   const [globalOrganizeError, setGlobalOrganizeError] = createSignal<unknown>()
+  const [editingGlobal, setEditingGlobal] = createSignal(false)
+  const [globalEditDraft, setGlobalEditDraft] = createSignal("")
+  const [globalEditBaseRevision, setGlobalEditBaseRevision] = createSignal(0)
+  const [savingGlobalEdit, setSavingGlobalEdit] = createSignal(false)
+  const [globalEditError, setGlobalEditError] = createSignal<unknown>()
   const [globalNoteDraft, setGlobalNoteDraft] = createSignal("")
   const [addingGlobalNote, setAddingGlobalNote] = createSignal(false)
   const [globalNoteError, setGlobalNoteError] = createSignal<unknown>()
@@ -200,7 +207,7 @@ export function MemoryContextPanel() {
   })
 
   async function handleOrganizeGlobal() {
-    if (organizingGlobal()) return
+    if (organizingGlobal() || savingGlobalEdit()) return
     const authority = captureApiAuthority()
     setOrganizingGlobal(true)
     setGlobalOrganizeError(undefined)
@@ -208,10 +215,47 @@ export function MemoryContextPanel() {
       const response = await organizeGlobalUserMemory({ authority })
       if (!isApiAuthorityCurrent(authority)) return
       setGlobalState({ status: "ready", value: response.document })
+      if (editingGlobal()) {
+        setGlobalEditDraft(response.document.content)
+        setGlobalEditBaseRevision(response.document.revision)
+      }
     } catch (cause) {
       if (isApiAuthorityCurrent(authority)) setGlobalOrganizeError(cause)
     } finally {
       if (isApiAuthorityCurrent(authority)) setOrganizingGlobal(false)
+    }
+  }
+
+  function beginEditGlobal() {
+    const doc = globalValue()
+    if (!doc) return
+    setGlobalEditError(undefined)
+    setGlobalEditDraft(doc.content)
+    setGlobalEditBaseRevision(doc.revision)
+    setEditingGlobal(true)
+  }
+
+  function cancelEditGlobal() {
+    if (savingGlobalEdit()) return
+    setGlobalEditError(undefined)
+    setEditingGlobal(false)
+  }
+
+  async function handleSaveGlobalEdit(event?: Event) {
+    event?.preventDefault()
+    if (savingGlobalEdit() || !editingGlobal()) return
+    const authority = captureApiAuthority()
+    setSavingGlobalEdit(true)
+    setGlobalEditError(undefined)
+    try {
+      const response = await updateGlobalUserMemory(globalEditDraft(), globalEditBaseRevision(), { authority })
+      if (!isApiAuthorityCurrent(authority)) return
+      setGlobalState({ status: "ready", value: response.document })
+      setEditingGlobal(false)
+    } catch (cause) {
+      if (isApiAuthorityCurrent(authority)) setGlobalEditError(cause)
+    } finally {
+      if (isApiAuthorityCurrent(authority)) setSavingGlobalEdit(false)
     }
   }
 
@@ -510,23 +554,40 @@ export function MemoryContextPanel() {
   return (
     <SettingsPanel class="memory-context-panel">
       <SettingsGroup
+        id="globalUserPreferencesSection"
         title={t("memory.global_document")}
         description={t("memory.global_document_description")}
         aria-label={t("memory.global_document")}
         class="memory-global-document"
         actions={(
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            tone="neutral"
-            data-ui="global-memory-organize"
-            disabled={organizingGlobal() || globalState().status === "loading"}
-            onClick={() => void handleOrganizeGlobal()}
-          >
-            <Icon name="refresh" />
-            {t(organizingGlobal() ? "memory.banner_organizing" : "memory.banner_organize")}
-          </Button>
+          <div class="memory-global-actions">
+            <Show when={globalValue() && !editingGlobal()}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                data-ui="global-memory-edit"
+                disabled={organizingGlobal() || globalState().status === "loading"}
+                onClick={beginEditGlobal}
+              >
+                <Icon name="edit" />
+                {t("memory.global_edit")}
+              </Button>
+            </Show>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tone="neutral"
+              data-ui="global-memory-organize"
+              disabled={organizingGlobal() || savingGlobalEdit() || editingGlobal() || globalState().status === "loading"}
+              onClick={() => void handleOrganizeGlobal()}
+            >
+              <Icon name="refresh" />
+              {t(organizingGlobal() ? "memory.banner_organizing" : "memory.banner_organize")}
+            </Button>
+          </div>
         )}
         contentInset
       >
@@ -567,19 +628,77 @@ export function MemoryContextPanel() {
               <Show when={value().content || value().revision > 0}>
                 <div class="memory-project-meta">
                   <span>{t("memory.project_revision", { value: number(value().revision) })}</span>
-                  <span>{t("memory.project_tokens", { value: number(value().tokenCount) })}</span>
+                  <span>
+                    {value().tokenLimit
+                      ? t("memory.global_tokens_budget", {
+                          used: number(value().tokenCount),
+                          limit: number(value().tokenLimit!),
+                        })
+                      : t("memory.project_tokens", { value: number(value().tokenCount) })}
+                  </span>
                   <Show when={value().timeUpdated > 0}>
                     <span>{t("memory.updated", { value: new Date(value().timeUpdated).toLocaleString(localeTag()) })}</span>
                   </Show>
                 </div>
               </Show>
-              <Show when={value().pendingChanges > 0}>
+              <Show when={value().pendingChanges > 0 && !editingGlobal()}>
                 <Feedback>{t("memory.global_pending", { value: number(value().pendingChanges) })}</Feedback>
               </Show>
-              <Show when={value().content} fallback={<SettingsEmpty>{t("memory.global_document_empty")}</SettingsEmpty>}>
-                <pre class="memory-project-content" tabIndex={0} aria-label={t("memory.global_document")}>
-                  {value().content}
-                </pre>
+              <Show
+                when={editingGlobal()}
+                fallback={
+                  <Show when={value().content} fallback={<SettingsEmpty>{t("memory.global_document_empty")}</SettingsEmpty>}>
+                    <pre class="memory-project-content" tabIndex={0} aria-label={t("memory.global_document")}>
+                      {value().content}
+                    </pre>
+                  </Show>
+                }
+              >
+                <form class="memory-global-editor" onSubmit={(event) => void handleSaveGlobalEdit(event)}>
+                  <TextField.Root>
+                    <AutoGrowTextarea
+                      value={globalEditDraft()}
+                      maxLines={16}
+                      rows={6}
+                      placeholder={t("memory.global_edit_placeholder")}
+                      aria-label={t("memory.global_document")}
+                      data-ui="global-memory-editor-input"
+                      disabled={savingGlobalEdit()}
+                      onInput={(event) => setGlobalEditDraft(event.currentTarget.value)}
+                    />
+                  </TextField.Root>
+                  <Show when={globalEditError()}>
+                    {(cause) => (
+                      <Feedback tone="error" details={formatErrorDetails(cause())}>
+                        {t("memory.global_edit_failed")}
+                      </Feedback>
+                    )}
+                  </Show>
+                  <div class="memory-global-editor-actions">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      data-ui="global-memory-edit-cancel"
+                      disabled={savingGlobalEdit()}
+                      onClick={cancelEditGlobal}
+                    >
+                      {t("memory.global_edit_cancel")}
+                    </Button>
+                    <Button
+                      type="submit"
+                      variant="solid"
+                      size="sm"
+                      tone="accent"
+                      data-ui="global-memory-edit-save"
+                      disabled={savingGlobalEdit()}
+                    >
+                      <Icon name="check" />
+                      {t(savingGlobalEdit() ? "memory.global_edit_saving" : "memory.global_edit_save")}
+                    </Button>
+                  </div>
+                </form>
               </Show>
               <div class="memory-global-notes-block">
                 <p class="memory-global-notes-title">{t("memory.global_notes_heading")}</p>

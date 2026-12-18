@@ -166,8 +166,10 @@ function isCategoryExpandable(
   if (!comp) return false
   switch (key) {
     case "system": {
+      const prefTokens = comp.systemDetail.userPreferenceTokens ?? 0
       const nonZero =
         (comp.systemDetail.coreTokens > 0 ? 1 : 0) +
+        (prefTokens > 0 ? 1 : 0) +
         (comp.systemDetail.memoryTokens > 0 ? 1 : 0) +
         (comp.systemDetail.runtimeTokens > 0 ? 1 : 0)
       return nonZero > 1
@@ -197,8 +199,14 @@ function formatCategoryMeta(
 ): string {
   if (!comp) return ""
   switch (cat.key) {
-    case "system":
-      return comp.systemDetail.memoryTokens > 0 ? t("floating_hud.ctx.meta.has_memory") : ""
+    case "system": {
+      const hasPrefs = (comp.systemDetail.userPreferenceTokens ?? 0) > 0
+      const hasMem = comp.systemDetail.memoryTokens > 0
+      if (hasPrefs && hasMem) return t("floating_hud.ctx.meta.has_preferences_and_memory")
+      if (hasPrefs) return t("floating_hud.ctx.meta.has_preferences")
+      if (hasMem) return t("floating_hud.ctx.meta.has_memory")
+      return ""
+    }
     case "user": {
       const count = comp.userDetail.activeMessages
       if (count <= 0) return ""
@@ -697,12 +705,32 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     switch (key) {
       case "system":
         return (
-          <div class="oc-ctx-sublist">
+          <div class="oc-ctx-sublist" data-ui="floating-status-hud-system-breakdown">
             <Show when={comp.systemDetail.coreTokens > 0}>
               <div class="oc-ctx-subrow">
                 <span class="oc-ctx-subrow__label">{t("floating_hud.ctx.sub.system_core")}</span>
                 <span class="oc-ctx-subrow__val">{formatApproxTokens(comp.systemDetail.coreTokens)}</span>
               </div>
+            </Show>
+            <Show when={(comp.systemDetail.userPreferenceTokens ?? 0) > 0}>
+              <button
+                type="button"
+                class="oc-ctx-subrow oc-ctx-subrow--action"
+                data-ui="floating-status-hud-open-preferences"
+                aria-label={t("floating_hud.ctx.sub.system_preferences_open")}
+                onClick={() => {
+                  setOpenPill(null)
+                  void openConfigDialog("personal-preferences")
+                }}
+              >
+                <span class="oc-ctx-subrow__label">
+                  <span>{t("floating_hud.ctx.sub.system_preferences")}</span>
+                  <Icon name="open-external" size="compact" />
+                </span>
+                <span class="oc-ctx-subrow__val">
+                  {formatApproxTokens(comp.systemDetail.userPreferenceTokens ?? 0)}
+                </span>
+              </button>
             </Show>
             <Show when={comp.systemDetail.memoryTokens > 0}>
               <div class="oc-ctx-subrow">

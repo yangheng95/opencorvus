@@ -7,15 +7,15 @@ import { createInstanceState } from "@/project/instance-state"
 import { Session } from "@/session"
 import { SessionTable } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
-import { Database, and, eq, isNull } from "@/storage/db"
+import { Database, and, desc, eq, isNull } from "@/storage/db"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
+import { FrictionCollector } from "@/rsi/friction-collector"
+import { SkillCrystallizer } from "@/rsi/skill-crystallizer"
 import { GlobalUserMemory } from "./global-user-memory"
 import { ProjectMemoryOrganizer } from "./project-memory-organizer"
 import { SessionRolloutMemory } from "./rollout-summary"
-import { FrictionCollector } from "@/rsi/friction-collector"
-import { SkillCrystallizer } from "@/rsi/skill-crystallizer"
-import { desc } from "@/storage/db"
+import { WelcomeSuggestions } from "./welcome-suggestions"
 
 const log = Log.create({ service: "memory.cross-session" })
 
@@ -225,6 +225,12 @@ export namespace CrossSessionMemoryCoordinator {
                 minIdleMs: currentMinIdleMs,
                 abort: signal,
               })
+              if (!signal.aborted) {
+                await WelcomeSuggestions.warmExistingCachesForProject({
+                  projectID: input.projectID,
+                  abort: signal,
+                })
+              }
             } catch (error) {
               if (signal.aborted) return
               log.warn("background cross-session memory sync failed", {

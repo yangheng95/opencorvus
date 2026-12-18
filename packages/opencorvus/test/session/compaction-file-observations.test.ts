@@ -235,6 +235,18 @@ test.each([false, true])("imported read receipts follow their originals while qu
   }
 }, 180_000)
 
+function compactBatch(history: Message.WithParts[], callID: string, maxTokens: number) {
+  const transcript = SessionCompaction.TestHooks.createCompactionTranscript(history)
+  const result = transcript.render({ system: [], promptText: "Summarize", maxTokens, expandFields: false })
+  expect(result.fits).toBe(true)
+  const text = result.messages.flatMap(m => typeof m.content === "string" ? [m.content] :
+    m.content.flatMap(p => p.type === "text" ? [p.text] : [])).join("\n")
+  const section = text.split(`call_id="${callID}"`)[1]!.split("</tool>")[0]!
+  const reads = JSON.parse(section.split("<metadata>")[1]!.split("</metadata>")[0]!).recordedReadSnapshots
+  const media = JSON.parse("[" + section.split("<attachments>")[1]!.split("</attachments>")[0]! + "]")
+  return { reads, media }
+}
+
 test.each(["read", "run_script"] as const)("a compact full batch keeps every measured point bound to its own original and returned image (%s)", async tool => {
   await using project = await memoryProject("compact-pixels")
   const model = { providerID: "compact-pixels", modelID: "session-prompt-owner-model" }
@@ -270,13 +282,7 @@ test.each(["read", "run_script"] as const)("a compact full batch keeps every mea
       const history = await Session.messages({ sessionID: session.id })
       const part = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "points")
       if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed batch")
-      const transcript = SessionCompaction.TestHooks.createCompactionTranscript(history)
-      const result = transcript.render({ system: [], promptText: "Summarize", maxTokens: 10000, expandFields: false })
-      expect(result.fits).toBe(true)
-      const text = result.messages.flatMap(m => typeof m.content === "string" ? [m.content] :
-        m.content.flatMap(p => p.type === "text" ? [p.text] : [])).join("\n")
-      const reads = JSON.parse(text.split("<metadata>")[1]!.split("</metadata>")[0]!).recordedReadSnapshots
-      const media = JSON.parse("[" + text.split("<attachments>")[1]!.split("</attachments>")[0]! + "]")
+      const { reads, media } = compactBatch(history, "points", 10000)
       expect(reads).toMatchObject({ messageID: part.messageID, total: 16, omittedEarlier: 0 })
       expect(reads.files).toHaveLength(16)
       const projectID = Instance.project.id
@@ -303,6 +309,51 @@ test.each(["read", "run_script"] as const)("a compact full batch keeps every mea
           { fileIndex: 15, filePath: first },
           { fileIndex: 16, filePath: second },
         ] })
+      }
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 180_000)
+
+test("compact script batches retain all measurements from canonical and historical image inputs", async () => {
+  await using project = await memoryProject("compact-image-inputs")
+  const model = { providerID: "compact-image-inputs", modelID: "session-prompt-owner-model" }
+  const calls: { id: string; name: string; arguments: { code: string } }[] = []
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+      const projectID = Instance.project.id
+      const originals = await Promise.all(Array.from({ length: 16 }, async (_, i) => {
+        const background = i % 2 ? "#134D79" : "#72ABC1"
+        const bytes = await sharp({ create: { width: 240 + i, height: 128, channels: 3, background } }).png().toBuffer()
+        const ref = await AttachmentStore.write(projectID, bytes, "image/png", "swatch.png")
+        return { ref, color: background + "FF" }
+      }))
+      const session = await Session.create({ kind: "assistant", title: "Resample the swatches" })
+      const port = SessionHarnessDriver.open(session.id)
+      let paths = originals.map(item => item.ref.url)
+      for (const [id, x] of [["first", 30], ["again", 90]] as const) {
+        const files = paths.map((filePath, i) => ({ filePath, imageRegion: { x: x + i, y: 100, width: 1, height: 1 } }))
+        calls[provider.promptRequests().length] = {
+          id, name: "run_script", arguments: { code: `const r = await tools.read(${JSON.stringify({ files })}); return r.metadata.batchCount` },
+        }
+        await port.submit({ type: "user_turn", text: "Sample " + id, agent: "coding", model, wait: true })
+        const history = await Session.messages({ sessionID: session.id })
+        const { reads, media } = compactBatch(history, id, 20000)
+        expect(reads).toMatchObject({ total: 16, omittedEarlier: 0 })
+        paths = originals.map(({ ref, color }, i) => {
+          const row = reads.files[i]
+          expect(row).toMatchObject({ fileIndex: i, attachmentIndex: i, imageRegion: {
+            sourceWidth: 240 + i, left: x + i, top: 100, pixelRGBA: color,
+          } })
+          const original = media[row.attachmentIndex].originalLocator
+          expect(ConversationHistory.resolveAttachmentLocator(original, projectID).url).toBe(ref.url)
+          return original
+        })
       }
     } })
   } finally {

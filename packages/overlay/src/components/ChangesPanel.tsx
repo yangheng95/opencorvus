@@ -53,11 +53,26 @@ function vcsPrerequisiteMessage(error: unknown): string | undefined {
 export function ChangesPanel(props: ChangesPanelProps) {
   const panelActive = () => props.active?.() ?? true
   const [scopeMode, setScopeMode] = createSignal<ReviewScopeMode>("session")
+  const [userPickedScope, setUserPickedScope] = createSignal(false)
   const [vcsRefreshToken, setVcsRefreshToken] = createSignal(0)
+
+  const selectScope = (next: ReviewScopeMode) => {
+    setUserPickedScope(true)
+    setScopeMode(next)
+  }
 
   const projectDirectory = createMemo(
     () => (boardStore.selectedSource?.directory?.trim() || selectedTaskDirectory().trim() || activeProjectDirectory().trim()),
   )
+
+  // Reset manual scope override when switching to a different conversation/project.
+  createEffect(() => {
+    void boardStore.selectedSource?.kind
+    void boardStore.selectedSource?.id
+    void projectDirectory()
+    setUserPickedScope(false)
+    setScopeMode("session")
+  })
 
   createEffect(() => {
     if (!panelActive() || scopeMode() === "session") return
@@ -152,6 +167,28 @@ export function ChangesPanel(props: ChangesPanelProps) {
     return t(!boardStore.selectedSource ? "files.select_target" : hasOlderConversationHistory() ? "files.none_loaded" : "files.none")
   }
 
+  const vcsBranchLabel = createMemo(() => {
+    const dir = projectDirectory()
+    if (!dir || boardStore.vcsDirectory !== dir) return ""
+    const info = boardStore.vcs as { initialized?: boolean; branch?: string; commit?: string } | null
+    if (!info?.initialized) return ""
+    return info.branch || (info.commit ? info.commit.slice(0, 8) : "")
+  })
+
+  // When opening Review on a conversation with no edits yet in a dirty Git repo,
+  // automatically present live Git working-tree changes unless the user explicitly chose a scope.
+  createEffect(() => {
+    if (!panelActive() || userPickedScope() || scopeMode() !== "session") return
+    if (resolvedGroups.loading) return
+    if (groups().length > 0) return
+    const dir = projectDirectory()
+    if (!dir || boardStore.vcsDirectory !== dir) return
+    const vcs = boardStore.vcs as { initialized?: boolean; dirty?: boolean } | null
+    if (vcs?.initialized && vcs.dirty) {
+      setScopeMode("git")
+    }
+  })
+
   return (
     <>
       <div class="changes-panel-toolbar" data-ui="changes-panel-toolbar">
@@ -164,23 +201,33 @@ export function ChangesPanel(props: ChangesPanelProps) {
             { value: "git", label: t("diff.scope.git") },
             { value: "branch", label: t("diff.scope.branch") },
           ]}
-          onChange={setScopeMode}
+          onChange={selectScope}
         />
-        <Show when={scopeMode() !== "session" && projectDirectory()}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            tone="neutral"
-            data-ui="changes-vcs-refresh"
-            disabled={resolvedVcsGroups.loading}
-            title={t("common.refresh")}
-            aria-label={t("common.refresh")}
-            onClick={() => setVcsRefreshToken((value) => value + 1)}
-          >
-            <Icon name={resolvedVcsGroups.loading ? "loading" : "refresh"} size="compact" />
-          </Button>
-        </Show>
+        <div class="changes-panel-toolbar__trailing">
+          <Show when={scopeMode() !== "session" && vcsBranchLabel()}>
+            {(branch) => (
+              <span class="changes-panel-branch-pill" data-ui="changes-branch-pill" title={branch()}>
+                <Icon name="git-branch" size="compact" />
+                <span>{branch()}</span>
+              </span>
+            )}
+          </Show>
+          <Show when={scopeMode() !== "session" && projectDirectory()}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              data-ui="changes-vcs-refresh"
+              disabled={resolvedVcsGroups.loading}
+              title={t("common.refresh")}
+              aria-label={t("common.refresh")}
+              onClick={() => setVcsRefreshToken((value) => value + 1)}
+            >
+              <Icon name={resolvedVcsGroups.loading ? "loading" : "refresh"} size="compact" />
+            </Button>
+          </Show>
+        </div>
       </div>
       <Show when={panelActive() && scopeMode() === "session" && hasOlderConversationHistory()}>
         <p class="empty-hint">{t("files.loaded_changes_hint")}</p>

@@ -6,7 +6,7 @@ import { boardStore, activeTaskID, type BoardSource } from "../store/board"
 import { settingsStore } from "../store/settings"
 import { appStore } from "../store/app"
 import { conversationSessionStore } from "../store/conversation-session"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import { topLevelCardIDForCard } from "../utils/card-tree"
 import { setupAutoScroll, transcriptReadingOffset, type AutoScrollController } from "../utils/dom-utils"
 import { suppressMessageNativeTooltips } from "../utils/message-native-tooltip"
@@ -57,6 +57,13 @@ import { SubagentProgressGrid } from "./SubagentProgressGrid"
 import { ConversationCard } from "./ConversationCard"
 import { ConversationArtifactSummary } from "./ConversationArtifactSummary"
 import { conversationNavigationTarget } from "../utils/conversation-source-navigation"
+import {
+  fetchWelcomeSuggestions,
+  refreshWelcomeSuggestions,
+  type WelcomeSuggestionItem,
+  type WelcomeSuggestionLaunchMode,
+  type WelcomeSuggestionsPayload,
+} from "../services/welcome-suggestions"
 import type { ComposerIntent } from "@opencorvus-ai/transport-protocol"
 
 const ESTIMATED_CARD_HEIGHT = 320
@@ -493,6 +500,7 @@ export function Conversation(props: {
   selectionReadFailed: boolean
   homeActive: boolean
   launcherIntent: ComposerIntent
+  onComposerIntentChange?: (intent: ComposerIntent) => void | Promise<void>
   onFiles: () => void
   filesAvailable: () => boolean
   acceptedSubmissionRevision: number
@@ -810,50 +818,197 @@ export function Conversation(props: {
     const hint = projectDirectoryHints(projects).get(project.directory)
     return hint ? t("chat.home_project_with_context", { name, hint }) : name
   })
-  const homeSuggestions = createMemo(() => [
-    {
-      id: "webpage",
-      icon: "web-search" as const,
-      tone: "info" as const,
-      label: t("chat.home_suggestion.webpage"),
-      prompt: t("chat.home_suggestion.webpage_prompt"),
-    },
-    {
-      id: "expert-squad",
-      icon: "avatar-assistant" as const,
-      tone: "accent" as const,
-      label: t("chat.home_suggestion.expert_squad"),
-      prompt: t("chat.home_suggestion.expert_squad_prompt"),
-    },
-    {
-      id: "bug",
-      icon: "bug" as const,
-      tone: "good" as const,
-      label: t("chat.home_suggestion.bug"),
-      prompt: t("chat.home_suggestion.bug_prompt"),
-    },
-    {
-      id: "long-range-orchestration",
-      icon: "mission" as const,
-      tone: "info" as const,
-      label: t("chat.home_suggestion.long_range_orchestration"),
-      prompt: t("chat.home_suggestion.long_range_orchestration_prompt"),
-    },
-    {
-      id: "research",
-      icon: "avatar-deep-research" as const,
-      tone: "accent" as const,
-      label: t("chat.home_suggestion.research"),
-      prompt: t("chat.home_suggestion.research_prompt"),
-    },
-    {
-      id: "presentation",
-      icon: "presentation" as const,
-      tone: "good" as const,
-      label: t("chat.home_suggestion.presentation"),
-      prompt: t("chat.home_suggestion.presentation_prompt"),
-    },
-  ])
+  const currentLaunchMode = createMemo<WelcomeSuggestionLaunchMode>(() =>
+    props.launcherIntent.conversationTarget === "mission"
+      ? "mission"
+      : props.launcherIntent.productPillar === "code"
+        ? "code"
+        : "work",
+  )
+
+  const fallbackHomeSuggestions = createMemo<WelcomeSuggestionItem[]>(() => {
+    const mode = currentLaunchMode()
+    const base: WelcomeSuggestionItem[] = [
+      {
+        id: "long-range-orchestration",
+        category: "starter",
+        icon: "mission",
+        label: t("chat.home_suggestion.long_range_orchestration"),
+        prompt: t("chat.home_suggestion.long_range_orchestration_prompt"),
+        launchMode: "mission",
+      },
+      {
+        id: "bug",
+        category: "starter",
+        icon: "bug",
+        label: t("chat.home_suggestion.bug"),
+        prompt: t("chat.home_suggestion.bug_prompt"),
+        launchMode: "code",
+      },
+      {
+        id: "expert-squad",
+        category: "starter",
+        icon: "avatar-assistant",
+        label: t("chat.home_suggestion.expert_squad"),
+        prompt: t("chat.home_suggestion.expert_squad_prompt"),
+        launchMode: "code",
+      },
+      {
+        id: "research",
+        category: "starter",
+        icon: "avatar-deep-research",
+        label: t("chat.home_suggestion.research"),
+        prompt: t("chat.home_suggestion.research_prompt"),
+        launchMode: "work",
+      },
+      {
+        id: "webpage",
+        category: "starter",
+        icon: "web-search",
+        label: t("chat.home_suggestion.webpage"),
+        prompt: t("chat.home_suggestion.webpage_prompt"),
+        launchMode: "work",
+      },
+      {
+        id: "presentation",
+        category: "starter",
+        icon: "presentation",
+        label: t("chat.home_suggestion.presentation"),
+        prompt: t("chat.home_suggestion.presentation_prompt"),
+        launchMode: "work",
+      },
+    ]
+    return base.sort((left, right) => {
+      const leftRank = left.launchMode === mode ? 0 : left.launchMode === "mission" ? 1 : 2
+      const rightRank = right.launchMode === mode ? 0 : right.launchMode === "mission" ? 1 : 2
+      return leftRank - rightRank
+    })
+  })
+
+  const [welcomeSuggestionsPayload, setWelcomeSuggestionsPayload] = createSignal<WelcomeSuggestionsPayload | null>(null)
+  const [deferredSuggestionsPayload, setDeferredSuggestionsPayload] = createSignal<WelcomeSuggestionsPayload | null>(null)
+  const [refreshingSuggestions, setRefreshingSuggestions] = createSignal(false)
+  const [suggestionsPointerInside, setSuggestionsPointerInside] = createSignal(false)
+  let suggestionsBarEl: HTMLDivElement | undefined
+  let manualRefreshController: AbortController | undefined
+
+  const canHotSwapSuggestions = () => {
+    if (suggestionsPointerInside()) return false
+    if (suggestionsBarEl && document.activeElement && suggestionsBarEl.contains(document.activeElement)) return false
+    const textarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+    if (textarea && textarea.value.trim().length > 0) return false
+    return true
+  }
+
+  const flushDeferredSuggestions = () => {
+    const pending = deferredSuggestionsPayload()
+    if (!pending || !canHotSwapSuggestions()) return
+    setWelcomeSuggestionsPayload(pending)
+    setDeferredSuggestionsPayload(null)
+  }
+
+  createEffect(() => {
+    const active = homeContentActive()
+    const connected = appStore.connected
+    const directory = homeProjectDirectory()
+    const locale = localeTag()
+    if (!active || !connected) {
+      manualRefreshController?.abort()
+      manualRefreshController = undefined
+      setRefreshingSuggestions(false)
+      setDeferredSuggestionsPayload(null)
+      if (!connected) setWelcomeSuggestionsPayload(null)
+      return
+    }
+    const authority = captureApiAuthority()
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    const owns = () => !controller.signal.aborted && isApiAuthorityCurrent(authority)
+
+    void (async () => {
+      try {
+        const initial = await fetchWelcomeSuggestions({
+          directory,
+          locale,
+          launchMode: untrack(currentLaunchMode),
+          authority,
+          signal: controller.signal,
+        })
+        if (!owns()) return
+        setWelcomeSuggestionsPayload(initial)
+        setDeferredSuggestionsPayload(null)
+
+        if (initial.stale && initial.hasPersonalizationSignal) {
+          setRefreshingSuggestions(true)
+          try {
+            const refreshed = await refreshWelcomeSuggestions({
+              directory,
+              locale,
+              launchMode: untrack(currentLaunchMode),
+              authority,
+              signal: controller.signal,
+            })
+            if (!owns()) return
+            if (canHotSwapSuggestions()) {
+              setWelcomeSuggestionsPayload(refreshed)
+            } else {
+              setDeferredSuggestionsPayload(refreshed)
+            }
+          } finally {
+            if (owns()) setRefreshingSuggestions(false)
+          }
+        }
+      } catch {
+        // Keep localized starter fallback quietly if offline or aborted.
+      }
+    })()
+  })
+
+  const handleManualRefreshSuggestions = async () => {
+    if (refreshingSuggestions() || !appStore.connected || !homeContentActive()) return
+    manualRefreshController?.abort()
+    const controller = new AbortController()
+    manualRefreshController = controller
+    const authority = captureApiAuthority()
+    const directory = homeProjectDirectory()
+    const locale = localeTag()
+    setRefreshingSuggestions(true)
+    try {
+      const refreshed = await refreshWelcomeSuggestions({
+        directory,
+        locale,
+        launchMode: currentLaunchMode(),
+        force: true,
+        authority,
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+      setDeferredSuggestionsPayload(null)
+      setWelcomeSuggestionsPayload(refreshed)
+    } catch {
+      // Retain existing suggestions quietly on transient failure.
+    } finally {
+      if (manualRefreshController === controller) {
+        manualRefreshController = undefined
+        setRefreshingSuggestions(false)
+      }
+    }
+  }
+
+  const homeSuggestions = createMemo<WelcomeSuggestionItem[]>(() => {
+    const payload = welcomeSuggestionsPayload()
+    if (!payload || payload.items.length === 0) return fallbackHomeSuggestions()
+    if (payload.source === "starter") {
+      const mode = currentLaunchMode()
+      return [...payload.items].sort((left, right) => {
+        const leftRank = left.launchMode === mode ? 0 : left.launchMode === "mission" ? 1 : 2
+        const rightRank = right.launchMode === mode ? 0 : right.launchMode === "mission" ? 1 : 2
+        return leftRank - rightRank
+      })
+    }
+    return payload.items
+  })
+
   const homeSuggestionScope = () => JSON.stringify([
     captureApiAuthority().revision,
     boardStore.selectEpoch,
@@ -864,7 +1019,8 @@ export function Conversation(props: {
   ])
   const [homeSuggestionFailure, setHomeSuggestionFailure] = createSignal<{ error: unknown } | null>(null)
   createEffect(on(homeSuggestionScope, () => setHomeSuggestionFailure(null)))
-  const fillHomeSuggestionPrompt = async (value: string) => {
+  const fillHomeSuggestionPrompt = async (item: WelcomeSuggestionItem) => {
+    const value = item.prompt
     const textarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
     if (!textarea) return
     const draft = textarea.value
@@ -896,9 +1052,19 @@ export function Conversation(props: {
       }
     }
     if (!current()) return
-    textarea.value = value
-    textarea.dispatchEvent(new Event("input", { bubbles: true }))
-    textarea.focus()
+    if (!draft.trim() && item.launchMode && item.launchMode !== currentLaunchMode() && props.onComposerIntentChange) {
+      const nextIntent: ComposerIntent =
+        item.launchMode === "mission"
+          ? { productPillar: props.launcherIntent.productPillar, conversationTarget: "mission" }
+          : { productPillar: item.launchMode, conversationTarget: "chat" }
+      await props.onComposerIntentChange(nextIntent)
+      if (!homeContentActive() || !isApiAuthorityCurrent(authority)) return
+    }
+    const activeTextarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+    if (!activeTextarea) return
+    activeTextarea.value = value
+    activeTextarea.dispatchEvent(new Event("input", { bubbles: true }))
+    activeTextarea.focus()
   }
 
   onMount(() => {
@@ -1247,8 +1413,22 @@ export function Conversation(props: {
                   </div>
                 </div>
               </Show>
-              <div class="chat-home-suggestions">
-                <For each={homeSuggestions().slice(0, 3)}>
+              <div
+                ref={suggestionsBarEl}
+                class="chat-home-suggestions"
+                data-suggestion-source={welcomeSuggestionsPayload()?.source ?? "starter"}
+                onPointerEnter={() => setSuggestionsPointerInside(true)}
+                onPointerLeave={() => {
+                  setSuggestionsPointerInside(false)
+                  flushDeferredSuggestions()
+                }}
+                onFocusOut={(event) => {
+                  const nextTarget = event.relatedTarget
+                  if (suggestionsBarEl && nextTarget instanceof Node && suggestionsBarEl.contains(nextTarget)) return
+                  flushDeferredSuggestions()
+                }}
+              >
+                <For each={homeSuggestions().slice(0, 4)}>
                   {(item) => (
                     <Button
                       type="button"
@@ -1257,46 +1437,72 @@ export function Conversation(props: {
                       tone="neutral"
                       class="chat-home-suggestion"
                       data-suggestion-example={item.id}
-                      onClick={() => fillHomeSuggestionPrompt(item.prompt)}
+                      data-suggestion-category={item.category}
+                      onClick={() => void fillHomeSuggestionPrompt(item)}
                     >
                       <span class="chat-home-suggestion-icon">
                         <Icon name={item.icon} size="medium" />
                       </span>
+                      <Show when={item.category === "continue"}>
+                        <span class="chat-home-suggestion-badge">{t("chat.home_suggestion.badge_continue")}</span>
+                      </Show>
                       <span>{item.label}</span>
                     </Button>
                   )}
                 </For>
-                <DropdownMenu.Root placement="bottom-end" fitViewport>
-                  <DropdownMenu.Trigger
-                    as={Button}
+                <Show when={homeSuggestions().length > 4}>
+                  <DropdownMenu.Root placement="bottom-end" fitViewport>
+                    <DropdownMenu.Trigger
+                      as={Button}
+                      variant="ghost"
+                      size="sm"
+                      tone="neutral"
+                      class="chat-home-suggestion"
+                    >
+                      <span class="chat-home-suggestion-icon">
+                        <Icon name="more-horizontal" size="medium" />
+                      </span>
+                      <span>{t("common.more")}</span>
+                      <Icon name="chevron-down" size="compact" />
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Portal>
+                      <DropdownMenu.Content>
+                        <For each={homeSuggestions().slice(4)}>
+                          {(item) => (
+                            <DropdownMenu.Item
+                              as="button"
+                              type="button"
+                              onSelect={() => void fillHomeSuggestionPrompt(item)}
+                            >
+                              <Icon name={item.icon} size="standard" />
+                              <Show when={item.category === "continue"}>
+                                <span class="chat-home-suggestion-badge">{t("chat.home_suggestion.badge_continue")}</span>
+                              </Show>
+                              {item.label}
+                            </DropdownMenu.Item>
+                          )}
+                        </For>
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                  </DropdownMenu.Root>
+                </Show>
+                <Show when={welcomeSuggestionsPayload()?.hasPersonalizationSignal}>
+                  <Button
+                    type="button"
                     variant="ghost"
-                    size="sm"
+                    size="icon"
                     tone="neutral"
-                    class="chat-home-suggestion"
+                    class="chat-home-suggestion-refresh"
+                    data-ui="home-suggestions-refresh"
+                    aria-label={t(
+                      refreshingSuggestions() ? "chat.home_suggestion.refreshing" : "chat.home_suggestion.refresh",
+                    )}
+                    disabled={refreshingSuggestions()}
+                    onClick={() => void handleManualRefreshSuggestions()}
                   >
-                    <span class="chat-home-suggestion-icon">
-                      <Icon name="more-horizontal" size="medium" />
-                    </span>
-                    <span>{t("common.more")}</span>
-                    <Icon name="chevron-down" size="compact" />
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content>
-                      <For each={homeSuggestions().slice(3)}>
-                        {(item) => (
-                          <DropdownMenu.Item
-                            as="button"
-                            type="button"
-                            onSelect={() => fillHomeSuggestionPrompt(item.prompt)}
-                          >
-                            <Icon name={item.icon} size="standard" />
-                            {item.label}
-                          </DropdownMenu.Item>
-                        )}
-                      </For>
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
-                </DropdownMenu.Root>
+                    <Icon name={refreshingSuggestions() ? "loading" : "refresh"} size="standard" />
+                  </Button>
+                </Show>
               </div>
             </div>
           </Portal>

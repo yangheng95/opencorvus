@@ -1,18 +1,23 @@
 import { FitAddon } from "@xterm/addon-fit"
 import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search"
-import { Terminal, type IDisposable } from "@xterm/xterm"
+import { Terminal, type IDisposable, type ILink } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type Accessor } from "solid-js"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { copyText } from "../services/clipboard"
 import { formatErrorDetails } from "../services/diagnostics"
+import { openFileEditor } from "../services/file-workbench"
 import { getHostTransport } from "../services/host-transport-runtime"
 import {
   clearTerminalTabState,
   createPtySession,
+  listPtySessions,
   loadTerminalProfiles,
   openPtyOutputStream,
+  quoteDirectoryForShell,
   removePtySession,
+  renamePtySession,
+  resolvePtyProcessExitCode,
   resizePtySession,
   setTerminalTabState,
   terminalProfileIconName,
@@ -20,22 +25,31 @@ import {
   type PtySessionInfo,
   type TerminalProfileInfo,
 } from "../services/pty"
+import { formatTerminalContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import type { StreamHandle } from "../services/host-transport"
 import { observeAppliedTheme } from "../services/theme"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { localeTag, t } from "../utils/i18n"
+import { findTerminalLinksInLine, resolveTerminalFileLink } from "../utils/terminal-links"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { SearchField } from "./ui/SearchField"
 import { SelectControl } from "./ui/SelectControl"
+import { TextField } from "./ui/TextField"
 
 export interface TerminalPanelProps {
   tabID: string
   active: Accessor<boolean>
   directory: Accessor<string>
   initialProfileID?: string
+  existingPtyID?: string
+  initialTitle?: string
+  initialRelativeDirectory?: string
+  renameRequestRevision?: Accessor<number>
   onNewTerminal?: () => void
+  onOpenUrl?: (url: string) => void
+  onSessionBound?: (info: { ptyID: string; title: string; profileID?: string }) => void
 }
 
 function opaqueHexColor(host: HTMLElement, value: string, fallback: string): string {
@@ -109,27 +123,51 @@ function resolveTerminalTheme(host: HTMLElement) {
       }
 }
 
+function readRecentTerminalBufferText(term: Terminal | undefined, maxLines = 60): string {
+  if (!term) return ""
+  const buffer = term.buffer.active
+  const end = buffer.length
+  const start = Math.max(0, end - maxLines)
+  const lines: string[] = []
+  for (let i = start; i < end; i += 1) {
+    const line = buffer.getLine(i)
+    if (!line) continue
+    lines.push(line.translateToString(true))
+  }
+  return lines.join("\n")
+}
+
 export function TerminalPanel(props: TerminalPanelProps) {
   let viewportHost: HTMLDivElement | undefined
   let searchInputRef: HTMLInputElement | undefined
+  let renameInputRef: HTMLInputElement | undefined
   let terminal: Terminal | undefined
   let fitAddon: FitAddon | undefined
   let searchAddon: SearchAddon | undefined
   let searchResultsSub: IDisposable | undefined
   let dataInputSub: IDisposable | undefined
+  let selectionSub: IDisposable | undefined
+  let scrollSub: IDisposable | undefined
+  let linkProviderSub: IDisposable | undefined
   let resizeObserver: ResizeObserver | undefined
   let stopThemeObserver: (() => void) | undefined
   let outputStream: StreamHandle | undefined
   let resizeTimer: ReturnType<typeof setTimeout> | undefined
+  let copyFeedbackTimer: ReturnType<typeof setTimeout> | undefined
   let sessionGeneration = 0
   let disposed = false
-  let activeSessionRef: { ptyID: string; directory: string; authority: ApiAuthority } | undefined
+  let consumedExistingPtyID = false
+  let sentInitialDirectory = false
+  let activeSessionRef: { ptyID: string; directory: string; authority: ApiAuthority; exited?: boolean } | undefined
   let pendingInputBuffer = ""
   let pendingInputScheduled = false
   let inputWriteTail = Promise.resolve()
 
   const [profiles, setProfiles] = createSignal<TerminalProfileInfo[]>([])
   const [selectedProfileID, setSelectedProfileID] = createSignal(props.initialProfileID ?? "")
+  const [customTitle, setCustomTitle] = createSignal(props.initialTitle?.trim() ?? "")
+  const [renaming, setRenaming] = createSignal(false)
+  const [renameDraft, setRenameDraft] = createSignal("")
   const [session, setSession] = createSignal<PtySessionInfo | null>(null)
   const [status, setStatus] = createSignal<"idle" | "starting" | "running" | "exited" | "error">("idle")
   const [exitCode, setExitCode] = createSignal<number | null>(null)
@@ -141,6 +179,9 @@ export function TerminalPanel(props: TerminalPanelProps) {
     resultIndex: -1,
     resultCount: 0,
   })
+  const [hasSelection, setHasSelection] = createSignal(false)
+  const [scrolledUp, setScrolledUp] = createSignal(false)
+  const [copiedSelection, setCopiedSelection] = createSignal(false)
 
   const currentDirectory = createMemo(() => props.directory().trim())
   const shortDirectory = createMemo(() => {
@@ -154,6 +195,10 @@ export function TerminalPanel(props: TerminalPanelProps) {
     const id = selectedProfileID()
     return profiles().find((item) => item.id === id) ?? profiles()[0] ?? null
   })
+
+  const resolvedTitle = createMemo(
+    () => customTitle() || session()?.title || activeProfile()?.label || t("right_dock.tool.terminal"),
+  )
 
   const searchStatusText = createMemo(() => {
     if (!searchQuery()) return ""
@@ -169,14 +214,24 @@ export function TerminalPanel(props: TerminalPanelProps) {
   function publishTabState(nextStatus: "starting" | "running" | "exited" | "error", nextExitCode?: number | null) {
     const profile = activeProfile()
     const current = session()
+    const title = customTitle() || current?.title || profile?.label || t("right_dock.tool.terminal")
     setTerminalTabState(props.tabID, {
       status: nextStatus,
-      title: profile?.label || current?.title || t("right_dock.tool.terminal"),
+      title,
       profileID: profile?.id || selectedProfileID() || undefined,
       profileIcon: terminalProfileIconName(profile?.icon),
       ptyID: current?.id,
       exitCode: nextExitCode ?? null,
     })
+  }
+
+  function updateScrollState() {
+    if (!terminal) {
+      setScrolledUp(false)
+      return
+    }
+    const buffer = terminal.buffer.active
+    setScrolledUp(buffer.baseY - buffer.viewportY > 2)
   }
 
   function applyTerminalTheme() {
@@ -284,7 +339,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
     pendingInputBuffer = ""
     const previous = activeSessionRef
     activeSessionRef = undefined
-    if (terminateRemote && previous && isApiAuthorityCurrent(previous.authority)) {
+    if (terminateRemote && previous && !previous.exited && isApiAuthorityCurrent(previous.authority)) {
       void removePtySession({
         directory: previous.directory,
         ptyID: previous.ptyID,
@@ -293,7 +348,82 @@ export function TerminalPanel(props: TerminalPanelProps) {
     }
   }
 
-  async function startSession(requestedProfileID?: string): Promise<void> {
+  function openRename() {
+    setRenameDraft(resolvedTitle())
+    setRenaming(true)
+    queueMicrotask(() => {
+      renameInputRef?.focus({ preventScroll: true })
+      renameInputRef?.select()
+    })
+  }
+
+  async function commitRename() {
+    const nextTitle = renameDraft().trim()
+    setRenaming(false)
+    if (!nextTitle || nextTitle === resolvedTitle()) {
+      terminal?.focus()
+      return
+    }
+    setCustomTitle(nextTitle)
+    const target = activeSessionRef
+    if (target && isApiAuthorityCurrent(target.authority)) {
+      try {
+        const updated = await renamePtySession({
+          directory: target.directory,
+          ptyID: target.ptyID,
+          title: nextTitle,
+          authority: target.authority,
+        })
+        if (!disposed && activeSessionRef === target) {
+          setSession(updated)
+          props.onSessionBound?.({
+            ptyID: updated.id,
+            title: nextTitle,
+            profileID: selectedProfileID() || undefined,
+          })
+        }
+      } catch {
+        // Keep local tab title even if remote PTY already exited.
+      }
+    }
+    const currentStatus = status()
+    if (currentStatus !== "idle") publishTabState(currentStatus, exitCode())
+    terminal?.focus()
+  }
+
+  function sendTerminalToChat() {
+    const selection = terminal?.hasSelection() ? terminal.getSelection() : ""
+    const fromSelection = Boolean(selection.trim())
+    const text = fromSelection ? selection : readRecentTerminalBufferText(terminal)
+    const formatted = formatTerminalContextForChat({
+      title: resolvedTitle(),
+      directory: currentDirectory(),
+      exitCode: status() === "exited" ? exitCode() : undefined,
+      text,
+      fromSelection,
+    })
+    if (formatted) {
+      sendContextToChat(formatted)
+      if (fromSelection) terminal?.clearSelection()
+    }
+  }
+
+  function copyTerminalSelection() {
+    const selection = terminal?.getSelection()
+    if (!selection) return
+    void copyText(selection)
+      .then(() => {
+        if (disposed) return
+        setCopiedSelection(true)
+        if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer)
+        copyFeedbackTimer = setTimeout(() => setCopiedSelection(false), 1600)
+        terminal?.clearSelection()
+        terminal?.focus()
+      })
+      .catch(() => undefined)
+  }
+
+  async function startSession(requestedProfileID?: string, options?: { tryReattachPtyID?: string }): Promise<void> {
     const directory = currentDirectory()
     if (!directory) {
       teardownActiveSession(true)
@@ -340,29 +470,52 @@ export function TerminalPanel(props: TerminalPanelProps) {
         throw new Error(t("terminal.no_profiles"))
       }
 
-      const profileLabel = availableProfiles.find((p) => p.id === defaultProfileID)?.label
-      const created = await createPtySession({
-        directory,
-        profileID: defaultProfileID,
-        title: profileLabel,
-        authority,
-      })
-      if (!owns()) {
-        void removePtySession({ directory, ptyID: created.id, authority }).catch(() => undefined)
-        return
+      let boundSession: PtySessionInfo | undefined
+      if (options?.tryReattachPtyID) {
+        const existingList = await listPtySessions(directory, { authority }).catch(() => [])
+        if (!owns()) return
+        boundSession = existingList.find(
+          (item) => item.id === options.tryReattachPtyID && item.status === "running",
+        )
       }
 
-      const sessionRef = { ptyID: created.id, directory, authority }
+      if (!boundSession) {
+        const profileLabel = customTitle() || availableProfiles.find((p) => p.id === defaultProfileID)?.label
+        boundSession = await createPtySession({
+          directory,
+          profileID: defaultProfileID,
+          title: profileLabel,
+          authority,
+        })
+        if (!owns()) {
+          void removePtySession({ directory, ptyID: boundSession.id, authority }).catch(() => undefined)
+          return
+        }
+      }
+
+      const sessionRef: { ptyID: string; directory: string; authority: ApiAuthority; exited?: boolean } = {
+        ptyID: boundSession.id,
+        directory,
+        authority,
+        exited: false,
+      }
       activeSessionRef = sessionRef
-      setSession(created)
+      setSession(boundSession)
+      if (!customTitle() && boundSession.title) setCustomTitle(boundSession.title)
       setStatus("running")
       publishTabState("running")
+      props.onSessionBound?.({
+        ptyID: boundSession.id,
+        title: customTitle() || boundSession.title,
+        profileID: defaultProfileID,
+      })
       terminal?.reset()
+      setScrolledUp(false)
       fitScheduler.schedule()
 
       outputStream = openPtyOutputStream({
         directory,
-        ptyID: created.id,
+        ptyID: boundSession.id,
         cursor: 0,
         authority,
         onOpen: () => {
@@ -379,17 +532,25 @@ export function TerminalPanel(props: TerminalPanelProps) {
           }
           scheduleRemoteResize(true)
           fitScheduler.schedule()
+          const relDir = props.initialRelativeDirectory?.trim()
+          if (relDir && !sentInitialDirectory) {
+            sentInitialDirectory = true
+            const icon = availableProfiles.find((item) => item.id === defaultProfileID)?.icon
+            enqueueInput(`${quoteDirectoryForShell(relDir, icon)}\r`)
+          }
         },
         onEvent: (event) => {
           if (!owns()) return
           if (event.type === "data") {
-            terminal?.write(event.data)
+            terminal?.write(event.data, updateScrollState)
             return
           }
           if (event.type === "exit") {
-            setExitCode(event.code)
+            sessionRef.exited = true
+            const resolvedCode = resolvePtyProcessExitCode(event)
+            setExitCode(resolvedCode)
             setStatus("exited")
-            publishTabState("exited", event.code)
+            publishTabState("exited", resolvedCode)
             if (event.reason) {
               terminal?.writeln(`\r\n\x1b[90m[${event.reason}]\x1b[0m`)
             }
@@ -469,6 +630,66 @@ export function TerminalPanel(props: TerminalPanelProps) {
     terminal.loadAddon(searchAddon)
     searchResultsSub = searchAddon.onDidChangeResults((event) => setSearchResults(event))
     dataInputSub = terminal.onData((data) => enqueueInput(data))
+    selectionSub = terminal.onSelectionChange(() => setHasSelection(Boolean(terminal?.hasSelection())))
+    scrollSub = terminal.onScroll(() => updateScrollState())
+    linkProviderSub = terminal.registerLinkProvider({
+      provideLinks(bufferLineNumber, callback) {
+        const line = terminal?.buffer.active.getLine(bufferLineNumber - 1)
+        if (!line) {
+          callback(undefined)
+          return
+        }
+        const text = line.translateToString(false)
+        const detected = findTerminalLinksInLine(text)
+        if (detected.length === 0) {
+          callback(undefined)
+          return
+        }
+        const dir = currentDirectory()
+        const links: ILink[] = []
+        for (const item of detected) {
+          if (item.kind === "url") {
+            links.push({
+              range: {
+                start: { x: item.startIndex + 1, y: bufferLineNumber },
+                end: { x: item.endIndex, y: bufferLineNumber },
+              },
+              text: item.text,
+              decorations: { pointerCursor: true, underline: true },
+              activate: () => {
+                props.onOpenUrl?.(item.url)
+              },
+            })
+            continue
+          }
+          const resolvedPath = resolveTerminalFileLink(item.rawPath, dir)
+          if (!resolvedPath) continue
+          links.push({
+            range: {
+              start: { x: item.startIndex + 1, y: bufferLineNumber },
+              end: { x: item.endIndex, y: bufferLineNumber },
+            },
+            text: item.text,
+            decorations: { pointerCursor: true, underline: true },
+            activate: () => {
+              void openFileEditor(
+                resolvedPath,
+                { directory: dir },
+                item.line
+                  ? {
+                      startLine: item.line,
+                      endLine: item.line,
+                      ...(item.column ? { startColumn: item.column } : {}),
+                    }
+                  : undefined,
+              )
+            },
+          })
+        }
+        callback(links.length > 0 ? links : undefined)
+      },
+    })
+
     terminal.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true
       const mod = event.ctrlKey || event.metaKey
@@ -479,8 +700,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
         const selection = terminal?.getSelection()
         if (selection) {
           event.preventDefault()
-          void copyText(selection).catch(() => undefined)
-          terminal?.clearSelection()
+          copyTerminalSelection()
         }
         return false
       }
@@ -492,12 +712,21 @@ export function TerminalPanel(props: TerminalPanelProps) {
         const readPromise = transport.capabilities.nativeCommands["clipboard.readText"]
           ? (transport.native({ kind: "clipboard.readText" }) as Promise<string>)
           : navigator.clipboard?.readText?.()
-        void readPromise?.then((text) => {
-          if (!disposed && text) terminal?.paste(text)
-        }).catch(() => undefined)
+        void readPromise
+          ?.then((text) => {
+            if (!disposed && text) terminal?.paste(text)
+          })
+          .catch(() => undefined)
         return false
       }
       if (event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && key === "v") {
+        return false
+      }
+
+      // Send selection / recent terminal output to Chat with Ctrl/Cmd+Shift+L.
+      if (mod && event.shiftKey && !event.altKey && key === "l") {
+        event.preventDefault()
+        sendTerminalToChat()
         return false
       }
 
@@ -509,12 +738,12 @@ export function TerminalPanel(props: TerminalPanelProps) {
         return false
       }
 
-      // Let workspace & Right Dock shortcuts bubble to window without writing control bytes to PTY.
+      // Let workspace, Quick Open, Command Palette & Right Dock shortcuts bubble cleanly.
       if (
-        (mod && !event.altKey && !event.shiftKey && key === "k") ||
+        (mod && !event.altKey && !event.shiftKey && (key === "k" || key === "p")) ||
         (mod && event.altKey && !event.shiftKey && (key === "b" || key === "w" || key === "m" || key === "t" || key === "s")) ||
         (mod && event.shiftKey && !event.altKey && (key === "f" || key === "e")) ||
-        (event.altKey && !mod && !event.shiftKey && (event.key === "[" || event.key === "]")) ||
+        (event.altKey && !mod && !event.shiftKey && (event.key === "[" || event.key === "]" || /^[1-9]$/.test(event.key))) ||
         (event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.key === "`")
       ) {
         return false
@@ -531,6 +760,16 @@ export function TerminalPanel(props: TerminalPanelProps) {
 
   createEffect(
     on(
+      () => props.renameRequestRevision?.() ?? 0,
+      (rev) => {
+        if (rev > 0) openRename()
+      },
+      { defer: true },
+    ),
+  )
+
+  createEffect(
+    on(
       () => [currentDirectory(), captureApiAuthority().revision] as const,
       ([directory]) => {
         setProfiles([])
@@ -541,7 +780,9 @@ export function TerminalPanel(props: TerminalPanelProps) {
           clearTerminalTabState(props.tabID)
           return
         }
-        void startSession(selectedProfileID() || props.initialProfileID)
+        const reattachID = !consumedExistingPtyID ? props.existingPtyID : undefined
+        consumedExistingPtyID = true
+        void startSession(selectedProfileID() || props.initialProfileID, { tryReattachPtyID: reattachID })
       },
     ),
   )
@@ -550,20 +791,26 @@ export function TerminalPanel(props: TerminalPanelProps) {
     if (props.active()) {
       fitScheduler.schedule()
       queueMicrotask(() => {
-        if (!searchOpen()) terminal?.focus()
+        if (!searchOpen() && !renaming()) terminal?.focus()
       })
     }
   })
 
   onCleanup(() => {
     disposed = true
+    if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer)
     fitScheduler.cancel()
-    teardownActiveSession(true)
+    // Detach output stream without killing the remote PTY on page reload; explicit
+    // tab close (closeRightDockTab) terminates the remote PTY via removePtySession.
+    teardownActiveSession(false)
     clearTerminalTabState(props.tabID)
     stopThemeObserver?.()
     resizeObserver?.disconnect()
     searchResultsSub?.dispose()
     dataInputSub?.dispose()
+    selectionSub?.dispose()
+    scrollSub?.dispose()
+    linkProviderSub?.dispose()
     terminal?.dispose()
     terminal = undefined
     fitAddon = undefined
@@ -618,39 +865,68 @@ export function TerminalPanel(props: TerminalPanelProps) {
               aria-hidden="true"
             />
             <Show
-              when={profiles().length > 1}
+              when={!renaming()}
               fallback={
-                <span class="terminal-panel__profile-label">
-                  <Icon name={terminalProfileIconName(activeProfile()?.icon)} size="compact" />
-                  <span>{activeProfile()?.label || t("right_dock.tool.terminal")}</span>
-                </span>
+                <TextField.Root size="sm" class="terminal-panel__rename-field">
+                  <TextField.Input
+                    ref={(el) => {
+                      renameInputRef = el
+                    }}
+                    data-ui="terminal-rename-input"
+                    value={renameDraft()}
+                    aria-label={t("terminal.rename")}
+                    onInput={(event) => setRenameDraft(event.currentTarget.value)}
+                    onBlur={() => void commitRename()}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault()
+                        void commitRename()
+                      } else if (event.key === "Escape") {
+                        event.preventDefault()
+                        setRenaming(false)
+                        terminal?.focus()
+                      }
+                    }}
+                  />
+                </TextField.Root>
               }
             >
-              <SelectControl<TerminalProfileInfo>
-                class="terminal-panel__profile-select"
-                options={profiles()}
-                value={activeProfile()}
-                optionValue="id"
-                optionTextValue="label"
-                disallowEmptySelection
-                ariaLabel={t("terminal.profile_select")}
-                renderValue={(selected) => (
-                  <span class="terminal-panel__profile-value">
-                    <Icon name={terminalProfileIconName(selected?.icon)} size="compact" />
-                    <span>{selected?.label || t("right_dock.tool.terminal")}</span>
+              <Show
+                when={profiles().length > 1}
+                fallback={
+                  <span class="terminal-panel__profile-label" onDblClick={openRename} title={t("terminal.rename")}>
+                    <Icon name={terminalProfileIconName(activeProfile()?.icon)} size="compact" />
+                    <span>{resolvedTitle()}</span>
                   </span>
-                )}
-                renderOptionLabel={(option) => (
-                  <span class="terminal-panel__profile-option">
-                    <Icon name={terminalProfileIconName(option.icon)} size="compact" />
-                    <span>{option.label}</span>
-                  </span>
-                )}
-                onChange={(next) => {
-                  if (!next || next.id === selectedProfileID()) return
-                  void startSession(next.id)
-                }}
-              />
+                }
+              >
+                <SelectControl<TerminalProfileInfo>
+                  class="terminal-panel__profile-select"
+                  options={profiles()}
+                  value={activeProfile()}
+                  optionValue="id"
+                  optionTextValue="label"
+                  disallowEmptySelection
+                  ariaLabel={t("terminal.profile_select")}
+                  renderValue={(selected) => (
+                    <span class="terminal-panel__profile-value">
+                      <Icon name={terminalProfileIconName(selected?.icon)} size="compact" />
+                      <span>{customTitle() || selected?.label || t("right_dock.tool.terminal")}</span>
+                    </span>
+                  )}
+                  renderOptionLabel={(option) => (
+                    <span class="terminal-panel__profile-option">
+                      <Icon name={terminalProfileIconName(option.icon)} size="compact" />
+                      <span>{option.label}</span>
+                    </span>
+                  )}
+                  onChange={(next) => {
+                    if (!next || next.id === selectedProfileID()) return
+                    setCustomTitle("")
+                    void startSession(next.id)
+                  }}
+                />
+              </Show>
             </Show>
             <Show when={shortDirectory()}>
               {(dirName) => (
@@ -659,9 +935,49 @@ export function TerminalPanel(props: TerminalPanelProps) {
                 </span>
               )}
             </Show>
-            <span class="terminal-panel__status-text">{statusLabel()}</span>
+            <Show when={status() !== "running"}>
+              <span class="terminal-panel__status-text">{statusLabel()}</span>
+            </Show>
           </div>
           <div class="terminal-panel__actions">
+            <Show when={hasSelection() || copiedSelection()}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                data-ui="terminal-copy"
+                title={t(copiedSelection() ? "common.copied" : "common.copy")}
+                aria-label={t(copiedSelection() ? "common.copied" : "common.copy")}
+                onClick={copyTerminalSelection}
+              >
+                <Icon name={copiedSelection() ? "check" : "copy"} size="compact" />
+              </Button>
+            </Show>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              data-ui="terminal-send-to-chat"
+              title={`${t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")} (Ctrl+Shift+L)`}
+              aria-label={t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")}
+              onClick={sendTerminalToChat}
+            >
+              <Icon name="quotation" size="compact" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              data-ui="terminal-rename"
+              title={t("terminal.rename")}
+              aria-label={t("terminal.rename")}
+              onClick={openRename}
+            >
+              <Icon name="edit" size="compact" />
+            </Button>
             <Show when={props.onNewTerminal}>
               {(onNew) => (
                 <Button
@@ -701,6 +1017,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
               aria-label={t("terminal.clear")}
               onClick={() => {
                 terminal?.clear()
+                setScrolledUp(false)
                 terminal?.focus()
               }}
             >
@@ -823,7 +1140,61 @@ export function TerminalPanel(props: TerminalPanelProps) {
               viewportHost = el
             }}
           />
+          <Show when={scrolledUp()}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tone="neutral"
+              class="terminal-panel__scroll-bottom"
+              data-ui="terminal-scroll-bottom"
+              onClick={(event) => {
+                event.stopPropagation()
+                terminal?.scrollToBottom()
+                setScrolledUp(false)
+                terminal?.focus()
+              }}
+            >
+              <Icon name="chevron-down" size="compact" />
+              <span>{t("terminal.scroll_to_bottom")}</span>
+            </Button>
+          </Show>
         </div>
+
+        <Show when={status() === "exited"}>
+          <div
+            class="terminal-panel__exit-banner"
+            data-ui="terminal-exit-banner"
+            data-tone={exitCode() === 0 || exitCode() === null ? "neutral" : "error"}
+            role="status"
+          >
+            <span class="terminal-panel__exit-banner-text">{statusLabel()}</span>
+            <div class="terminal-panel__exit-banner-actions">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                data-ui="terminal-exit-send-chat"
+                onClick={sendTerminalToChat}
+              >
+                <Icon name="quotation" size="compact" />
+                <span>{t("terminal.send_output_to_chat")}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="solid"
+                size="sm"
+                tone="accent"
+                data-ui="terminal-exit-restart"
+                onClick={() => void startSession(selectedProfileID() || undefined)}
+              >
+                <Icon name="refresh" size="compact" />
+                <span>{t("terminal.restart")}</span>
+              </Button>
+            </div>
+          </div>
+        </Show>
       </Show>
     </section>
   )

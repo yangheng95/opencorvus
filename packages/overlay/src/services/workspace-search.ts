@@ -1,4 +1,6 @@
-import { apiJson, captureApiAuthority, type ApiAuthority } from "./api"
+import { createSignal } from "solid-js"
+import { ApiError, apiJson, captureApiAuthority, type ApiAuthority } from "./api"
+import { projectScopedPath } from "./project-directory"
 
 export interface RawWorkspaceSearchSubmatch {
   match: { text: string }
@@ -46,17 +48,55 @@ export interface WorkspaceSearchOptions {
   pattern: string
   caseSensitive: boolean
   regex: boolean
+  wholeWord?: boolean
   glob?: string
+  includeGlob?: string
+  excludeGlob?: string
   limit?: number
 }
 
 export interface HighlightSegment {
   text: string
   matched: boolean
+  replacement?: string
+}
+
+export interface WorkspaceSearchExternalRequest {
+  id: number
+  directory: string
+  includeGlob?: string
+  excludeGlob?: string
+  query?: string
 }
 
 const DEFAULT_WORKSPACE_SEARCH_LIMIT = 200
 const utf8Encoder = new TextEncoder()
+
+let nextSearchRequestID = 0
+const [workspaceSearchRequest, setWorkspaceSearchRequest] = createSignal<WorkspaceSearchExternalRequest | undefined>()
+
+export { workspaceSearchRequest }
+
+export function requestWorkspaceSearch(input: {
+  directory: string
+  includeGlob?: string
+  excludeGlob?: string
+  query?: string
+}): void {
+  const directory = input.directory.trim()
+  if (!directory) return
+  setWorkspaceSearchRequest({
+    id: ++nextSearchRequestID,
+    directory,
+    ...(input.includeGlob !== undefined ? { includeGlob: input.includeGlob } : {}),
+    ...(input.excludeGlob !== undefined ? { excludeGlob: input.excludeGlob } : {}),
+    ...(input.query !== undefined ? { query: input.query } : {}),
+  })
+}
+
+export function consumeWorkspaceSearchRequest(request: WorkspaceSearchExternalRequest): void {
+  setWorkspaceSearchRequest((current) => (current?.id === request.id ? undefined : current))
+}
 
 function splitRelativePath(rawPath: string): { fileName: string; directory: string } {
   const normalized = rawPath.replace(/\\/g, "/")
@@ -66,6 +106,37 @@ function splitRelativePath(rawPath: string): { fileName: string; directory: stri
     fileName: normalized.slice(slashIndex + 1) || normalized,
     directory: normalized.slice(0, slashIndex),
   }
+}
+
+export function splitBraceAwareGlobs(raw: string | undefined): string[] {
+  if (!raw) return []
+  const parts: string[] = []
+  let current = ""
+  let braceDepth = 0
+  for (const ch of raw) {
+    if (ch === "{") {
+      braceDepth += 1
+      current += ch
+    } else if (ch === "}") {
+      braceDepth = Math.max(0, braceDepth - 1)
+      current += ch
+    } else if (ch === "," && braceDepth === 0) {
+      const trimmed = current.trim()
+      if (trimmed) parts.push(trimmed)
+      current = ""
+    } else {
+      current += ch
+    }
+  }
+  const tail = current.trim()
+  if (tail) parts.push(tail)
+  return parts
+}
+
+export function buildWorkspaceSearchGlobParam(includeGlob?: string, excludeGlob?: string): string {
+  const includes = splitBraceAwareGlobs(includeGlob)
+  const excludes = splitBraceAwareGlobs(excludeGlob).map((item) => (item.startsWith("!") ? item : `!${item}`))
+  return [...includes, ...excludes].join(",")
 }
 
 /**
@@ -89,13 +160,54 @@ export function utf8ByteOffsetToCodeUnitIndex(text: string, targetByteOffset: nu
   return text.length
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+
+export function compileWorkspaceSearchRegex(input: {
+  pattern: string
+  caseSensitive: boolean
+  regex: boolean
+  wholeWord?: boolean
+}): RegExp {
+  const body = input.regex ? input.pattern : escapeRegExp(input.pattern)
+  const source = input.wholeWord ? `\\b(?:${body})\\b` : body
+  const flags = input.caseSensitive ? "gm" : "gim"
+  return new RegExp(source, flags)
+}
+
+function resolveMatchReplacement(
+  matchedText: string,
+  replacement: string,
+  matcher: RegExp | null,
+): string {
+  if (!matcher) return replacement
+  const single = new RegExp(matcher.source, matcher.flags.replace(/g/g, ""))
+  return matchedText.replace(single, replacement)
+}
+
 export function highlightLineSegments(
   lineText: string,
   submatches: readonly WorkspaceSearchSubmatch[],
+  previewReplacement?: { replacement: string; regex: boolean; pattern: string; caseSensitive: boolean; wholeWord?: boolean },
 ): HighlightSegment[] {
   const cleanLine = lineText.replace(/\r?\n$/, "")
   if (!cleanLine || submatches.length === 0) {
     return cleanLine ? [{ text: cleanLine, matched: false }] : []
+  }
+
+  let matcher: RegExp | null = null
+  if (previewReplacement?.regex && previewReplacement.pattern) {
+    try {
+      matcher = compileWorkspaceSearchRegex({
+        pattern: previewReplacement.pattern,
+        caseSensitive: previewReplacement.caseSensitive,
+        regex: true,
+        wholeWord: previewReplacement.wholeWord,
+      })
+    } catch {
+      matcher = null
+    }
   }
 
   const maxBytes = utf8Encoder.encode(cleanLine).length
@@ -122,13 +234,126 @@ export function highlightLineSegments(
     if (range.start > cursor) {
       segments.push({ text: cleanLine.slice(cursor, range.start), matched: false })
     }
-    segments.push({ text: cleanLine.slice(range.start, range.end), matched: true })
+    const matchedText = cleanLine.slice(range.start, range.end)
+    segments.push({
+      text: matchedText,
+      matched: true,
+      ...(previewReplacement
+        ? { replacement: resolveMatchReplacement(matchedText, previewReplacement.replacement, matcher) }
+        : {}),
+    })
     cursor = range.end
   }
   if (cursor < cleanLine.length) {
     segments.push({ text: cleanLine.slice(cursor), matched: false })
   }
   return segments
+}
+
+export function computeWorkspaceTextReplacement(input: {
+  content: string
+  pattern: string
+  replacement: string
+  caseSensitive: boolean
+  regex: boolean
+  wholeWord?: boolean
+}): { nextContent: string; replacementCount: number } {
+  if (!input.pattern) return { nextContent: input.content, replacementCount: 0 }
+  const matcher = compileWorkspaceSearchRegex(input)
+  if (!input.regex) {
+    let replacementCount = 0
+    const nextContent = input.content.replace(matcher, () => {
+      replacementCount += 1
+      return input.replacement
+    })
+    return { nextContent, replacementCount }
+  }
+  let replacementCount = 0
+  input.content.replace(matcher, (matchStr) => {
+    replacementCount += 1
+    return matchStr
+  })
+  if (replacementCount === 0) return { nextContent: input.content, replacementCount: 0 }
+  const nextContent = input.content.replace(matcher, input.replacement)
+  return { nextContent, replacementCount }
+}
+
+export type WorkspaceFileReplaceResult =
+  | { path: string; status: "replaced"; replacementCount: number }
+  | { path: string; status: "unchanged"; replacementCount: 0 }
+  | { path: string; status: "conflict"; error: unknown }
+  | { path: string; status: "non-text" }
+  | { path: string; status: "error"; error: unknown }
+
+export async function replaceWorkspaceFileMatches(input: {
+  directory: string
+  path: string
+  pattern: string
+  replacement: string
+  caseSensitive: boolean
+  regex: boolean
+  wholeWord?: boolean
+  authority?: ApiAuthority
+  signal?: AbortSignal
+}): Promise<WorkspaceFileReplaceResult> {
+  const authority = input.authority ?? captureApiAuthority()
+  const directory = input.directory.trim()
+  if (!directory || !input.path || !input.pattern) {
+    return { path: input.path, status: "unchanged", replacementCount: 0 }
+  }
+  try {
+    const query = new URLSearchParams({
+      path: input.path,
+      directory,
+      includeDiff: "false",
+    })
+    const loaded = (await apiJson(`file/content?${query.toString()}`, {
+      authority,
+      signal: input.signal,
+    })) as { type?: string; content?: string; encoding?: string; revision?: string }
+
+    if (loaded.type !== "text" || loaded.encoding || typeof loaded.content !== "string" || !loaded.revision) {
+      return { path: input.path, status: "non-text" }
+    }
+
+    const { nextContent, replacementCount } = computeWorkspaceTextReplacement({
+      content: loaded.content,
+      pattern: input.pattern,
+      replacement: input.replacement,
+      caseSensitive: input.caseSensitive,
+      regex: input.regex,
+      wholeWord: input.wholeWord,
+    })
+
+    if (replacementCount === 0 || nextContent === loaded.content) {
+      return { path: input.path, status: "unchanged", replacementCount: 0 }
+    }
+
+    await apiJson(projectScopedPath("file/content", directory), {
+      authority,
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        path: input.path,
+        content: nextContent,
+        expectedRevision: loaded.revision,
+      }),
+      signal: input.signal,
+    })
+
+    return { path: input.path, status: "replaced", replacementCount }
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      error.status === 409 &&
+      error.body &&
+      typeof error.body === "object" &&
+      (error.body as { name?: unknown }).name === "FileWriteConflictError"
+    ) {
+      return { path: input.path, status: "conflict", error }
+    }
+    return { path: input.path, status: "error", error }
+  }
 }
 
 export function groupWorkspaceSearchMatches(
@@ -195,9 +420,11 @@ export async function searchWorkspaceText(
     limit: String(limit + 1),
     caseSensitive: options.caseSensitive ? "true" : "false",
     fixedStrings: options.regex ? "false" : "true",
+    ...(options.wholeWord ? { wholeWord: "true" } : {}),
   })
-  const glob = options.glob?.trim()
-  if (glob) params.set("glob", glob)
+  const combinedGlob =
+    options.glob?.trim() || buildWorkspaceSearchGlobParam(options.includeGlob, options.excludeGlob)
+  if (combinedGlob) params.set("glob", combinedGlob)
   const authority = scope.authority ?? captureApiAuthority()
   const raw = (await apiJson(`find?${params.toString()}`, {
     authority,

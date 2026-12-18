@@ -19,6 +19,7 @@ export interface ControlPlaneToolLoaders {
   wait: () => Promise<Tool.Info>
   requestOrchestratorDecision: () => Promise<Tool.Info>
   sendMailboxMessage: () => Promise<Tool.Info>
+  teamCollab: () => Promise<Tool.Info>
   recoverPanelCreation: ControlPlaneToolRecovery
 }
 

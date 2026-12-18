@@ -43,6 +43,7 @@ export function createDelegatedWorkerTool(input: {
               ? [continuation, delegatedWorkerAcceptanceSection(deliverySlices)].join("\n\n")
               : undefined,
             dispatchTurn: execution.dispatch.turn,
+            teamCharter: execution.dispatch.teamCharter,
             instruction,
             contextSections: delegatedWorkerContextSections({
               reason,

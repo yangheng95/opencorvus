@@ -6,7 +6,9 @@ import {
   createPtySession,
   loadTerminalProfiles,
   parsePtyOutputEvent,
+  quoteDirectoryForShell,
   removePtySession,
+  resolvePtyProcessExitCode,
   resizePtySession,
   runningTerminalTabCount,
   setTerminalTabState,
@@ -38,6 +40,13 @@ describe("pty service", () => {
     })
     expect(parsePtyOutputEvent("not-json")).toBeNull()
     expect(parsePtyOutputEvent(JSON.stringify({ type: "unknown" }))).toBeNull()
+  })
+
+  test("extracts real shell exit codes from PTY exit events rather than WebSocket close codes", () => {
+    expect(resolvePtyProcessExitCode({ code: 4405, reason: "PTY host exited with code 0" })).toBe(0)
+    expect(resolvePtyProcessExitCode({ code: 4405, reason: "PTY host exited with code 127" })).toBe(127)
+    expect(resolvePtyProcessExitCode({ code: 1000, reason: "PTY stream closed" })).toBe(0)
+    expect(resolvePtyProcessExitCode({ code: 4405, reason: "PTY host exited" })).toBeNull()
   })
 
   test("maps terminal profile icons and tracks running terminal tab counts", () => {
@@ -131,5 +140,17 @@ describe("pty service", () => {
     ])
     // Verify clamped cols/rows
     expect(requests[2]?.body).toEqual({ kind: "json", value: { size: { cols: 500, rows: 1 } } })
+  })
+
+  test("quotes folder navigation commands safely for PowerShell, Command Prompt, and POSIX shells", () => {
+    expect(quoteDirectoryForShell("packages/my app's", "powershell")).toBe(
+      "Set-Location -LiteralPath 'packages/my app''s'",
+    )
+    expect(quoteDirectoryForShell('packages/my "app"', "command-prompt")).toBe(
+      'cd /d "packages/my ""app"""',
+    )
+    expect(quoteDirectoryForShell("packages/my app's", "bash")).toBe(
+      "cd 'packages/my app'\\''s'",
+    )
   })
 })

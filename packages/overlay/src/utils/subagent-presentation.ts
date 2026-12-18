@@ -115,24 +115,33 @@ export function subagentSessionRecords(records: readonly AgentActivityRecord[]):
 export interface SubagentSessionIdentity {
   sessionID: string
   agentID: string
+  memberName?: string
+  capabilityLabel?: string
   suffix: string
   label: string
 }
 
 /** Disambiguate same-role Sessions using their actual identity, independent of execution status. */
 export function subagentSessionIdentity(
-  record: Pick<AgentActivityRecord, "sessionID" | "agentID">,
-  records: readonly Pick<AgentActivityRecord, "sessionID" | "agentID">[],
+  record: Pick<AgentActivityRecord, "sessionID" | "agentID" | "memberName">,
+  records: readonly Pick<AgentActivityRecord, "sessionID" | "agentID" | "memberName">[],
 ): SubagentSessionIdentity {
+  const memberName = record.memberName?.trim() || undefined
+  const primaryName = memberName || record.agentID
   const suffix = distinctIdentitySuffix(
     record.sessionID,
-    records.filter((peer) => peer.agentID === record.agentID).map((peer) => peer.sessionID),
+    records
+      .filter((peer) => (peer.memberName?.trim() || peer.agentID) === primaryName)
+      .map((peer) => peer.sessionID),
   )
+  const capabilityLabel = memberName && memberName !== record.agentID ? record.agentID : undefined
   return {
     sessionID: record.sessionID,
     agentID: record.agentID,
+    ...(memberName ? { memberName } : {}),
+    ...(capabilityLabel ? { capabilityLabel } : {}),
     suffix,
-    label: suffix ? `${record.agentID} · ${suffix}` : record.agentID,
+    label: suffix ? `${primaryName} · ${suffix}` : primaryName,
   }
 }
 

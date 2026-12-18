@@ -8,6 +8,7 @@ import {
 } from "./model-image-projection"
 import z from "zod"
 import {
+  ATTACHMENT_WRITE_URL_PATTERN,
   attachmentNameFromUrl,
   conversationAttachmentWriteChange,
   toolTextEvidence,
@@ -38,7 +39,7 @@ import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
 import { attachmentIndexText, indexedUserParts, isTextAttachment, projectCheckpointLocators, toolImageBindings, typedFileNote } from "./attachment-index"
-import { projectAttachmentReceipt } from "./read-receipt"
+import { projectAttachmentReceipt, regionReceipt } from "./read-receipt"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -1168,7 +1169,21 @@ export namespace Message {
     const { ProviderTransform } = await import("@/provider/transform")
     const bindings = tool && rawAttachments.length ? toolImageBindings(tool, rawAttachments, outputObject.metadata, partID) : undefined
     const frameURLs = new Set<string>()
-    for (const index of bindings?.fullFrames ?? []) frameURLs.add(rawAttachments[index]!.url)
+    for (const index of bindings?.fullFrames.keys() ?? []) frameURLs.add(rawAttachments[index]!.url)
+
+    // Measured facts belong to the occurrence, independent of whether this
+    // model and adapter can receive the pixels or share them with another slot.
+    function describeImage(index: number, filename: string | undefined, delivery: string) {
+      const name = filename ? ` ${JSON.stringify(filename)}` : ""
+      const location = bindings?.locations[index]
+      const occurrence = location ? `; read/write: ${location.locator}` : ""
+      // Direct reads include the receipt in their output. Scripts can return arbitrary text.
+      const selection = tool === "run_script" ? bindings?.fullFrames.get(index) : undefined
+      const receipt = selection ? `; ${regionReceipt(selection.region, selection.source).preview}` : ""
+      const source = partID ? location?.originalLocator : selection?.source
+      const original = source ? `; original: ${source}` : ""
+      return `Tool attachment ${index + 1}${name} -> ${delivery}${occurrence}${original}${receipt}`
+    }
 
     type EncodedImage = {
       parts: ToolResultAttachmentContentPart[]
@@ -1210,7 +1225,14 @@ export namespace Message {
       }
       const transport = ProviderTransform.toolResultAttachmentTransport(model, mime)
       if (transport.contentType === "unsupported") {
-        return { unsupported: `- ${mime}; ref=${safeReference}; sha256=${sha256}; bytes=${byteLength}; reason=${transport.reason}` }
+        const image = mediaInputModality(mime) === "image"
+        const digestInRef = image && ATTACHMENT_WRITE_URL_PATTERN.exec(safeReference)?.[1] === sha256
+        const identity = digestInRef ? safeReference : `${safeReference}; sha256=${sha256}`
+        const evidence = `${mime}; ref=${identity}; bytes=${byteLength}; reason=${transport.reason}`
+        const description = image
+          ? describeImage(index, filename, `reference only; ${evidence}`)
+          : evidence
+        return { unsupported: `- ${description}` }
       }
       if (transport.contentType === "file-data") {
         return { file: {
@@ -1232,7 +1254,7 @@ export namespace Message {
         images.set(key, job)
       }
       await job.output
-      return { image: { key, mime, filename, safeReference, ordinal: index + 1 } }
+      return { image: { key, mime, filename, safeReference, index } }
     })
     batch.signal.throwIfAborted()
     const decodedAttachmentText = verified.flatMap(item => item.text ? [item.text] : []).join("\n\n")
@@ -1268,12 +1290,9 @@ export namespace Message {
       // locator when a subsequent tool embeds the original.
       const ref = attachmentNameFromUrl(attachment.safeReference) ? `; ref=${attachment.safeReference}` : ""
       if (rawAttachments.length > 1 || ref || image.geometry) {
-        const name = attachment.filename ? ` ${JSON.stringify(attachment.filename)}` : ""
         const geometry = image.geometry ? `; ${image.geometry}` : ""
-        const location = bindings?.locations[attachment.ordinal - 1]
-        const occurrence = location ? `; read/write: ${location.locator}` : ""
-        const original = location?.originalLocator ? `; original: ${location.originalLocator}` : ""
-        imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${range}${ref}${geometry}${occurrence}${original}`)
+        const description = describeImage(attachment.index, attachment.filename, range + ref + geometry)
+        imageNotes.push(`[model-image-input] ${description}`)
       }
       if (image.failure) {
         const source = attachment.filename ?? attachment.safeReference

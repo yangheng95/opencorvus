@@ -209,6 +209,17 @@ export interface RightDockProps {
   badgeForTab?: (tab: RightDockTab) => RightDockTabBadge | undefined
   canCopyTabPath?: (tab: RightDockTab) => boolean
   onCopyTabPath?: (tab: RightDockTab) => void
+  canCopyRelativeTabPath?: (tab: RightDockTab) => boolean
+  onCopyRelativeTabPath?: (tab: RightDockTab) => void
+  canRevealTabInExplorer?: (tab: RightDockTab) => boolean
+  onRevealTabInExplorer?: (tab: RightDockTab) => void
+  canReferenceTabInChat?: (tab: RightDockTab) => boolean
+  onReferenceTabInChat?: (tab: RightDockTab) => void
+  canRenameTerminalTab?: (tab: RightDockTab) => boolean
+  onRenameTerminalTab?: (tab: RightDockTab) => void
+  canCopyBrowserUrl?: (tab: RightDockTab) => boolean
+  onCopyBrowserUrl?: (tab: RightDockTab) => void
+  onQuickOpenFile?: () => void
   /** Panel bodies. Open browser/terminal/file owners survive tool selection changes. */
   children: JSX.Element
 }
@@ -598,6 +609,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
                   data-open={String(isOpen())}
                   data-overflowed={String(hidden().has(tabID))}
                   data-pinned={String(isPinned())}
+                  data-dirty={badge()?.dot === "warn" ? "true" : undefined}
                   data-dragging={draggingTabID() === tabID ? "true" : undefined}
                   data-drop-position={dropPos()}
                   aria-hidden={!isOpen() || hidden().has(tabID)}
@@ -639,6 +651,10 @@ export function RightDock(props: RightDockProps): JSX.Element {
                     aria-keyshortcuts={shortcuts()}
                     title={tooltipText()}
                     onKeyDown={(event) => handleTabKeyDown(event, tabID)}
+                    onDblClick={(event) => {
+                      event.stopPropagation()
+                      if (isOpen()) props.onToggleExpanded()
+                    }}
                   >
                     <Show when={isPinned()}>
                       <Icon name="pin" size="compact" class="right-dock-tab__pin" />
@@ -748,6 +764,42 @@ export function RightDock(props: RightDockProps): JSX.Element {
                       <Icon name={props.expanded() ? "restore" : "maximize"} size="compact" />
                       <span>{t(props.expanded() ? "right_dock.restore" : "right_dock.expand")}</span>
                     </DropdownMenu.Item>
+                    <Show when={props.onRevealTabInExplorer && props.canRevealTabInExplorer?.(targetTab())}>
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        class="right-dock-menu-item"
+                        data-ui="right-dock-ctx-reveal-explorer"
+                        onSelect={() => props.onRevealTabInExplorer?.(targetTab())}
+                      >
+                        <Icon name="folder-open" size="compact" />
+                        <span>{t("file_editor.show_containing_folder")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
+                    <Show when={props.onReferenceTabInChat && props.canReferenceTabInChat?.(targetTab())}>
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        class="right-dock-menu-item"
+                        data-ui="right-dock-ctx-reference-chat"
+                        onSelect={() => props.onReferenceTabInChat?.(targetTab())}
+                      >
+                        <Icon name="quotation" size="compact" />
+                        <span>{t("explorer.reference_in_chat")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
+                    <Show when={props.onCopyRelativeTabPath && props.canCopyRelativeTabPath?.(targetTab())}>
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        class="right-dock-menu-item"
+                        data-ui="right-dock-ctx-copy-relative-path"
+                        onSelect={() => props.onCopyRelativeTabPath?.(targetTab())}
+                      >
+                        <Icon name="copy" size="compact" />
+                        <span>{t("explorer.copy_relative_path")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
                     <Show when={props.onCopyTabPath && props.canCopyTabPath?.(targetTab())}>
                       <DropdownMenu.Item
                         as="button"
@@ -758,6 +810,30 @@ export function RightDock(props: RightDockProps): JSX.Element {
                       >
                         <Icon name="copy" size="compact" />
                         <span>{t("explorer.copy_full_path")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
+                    <Show when={props.onRenameTerminalTab && props.canRenameTerminalTab?.(targetTab())}>
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        class="right-dock-menu-item"
+                        data-ui="right-dock-ctx-rename-terminal"
+                        onSelect={() => props.onRenameTerminalTab?.(targetTab())}
+                      >
+                        <Icon name="edit" size="compact" />
+                        <span>{t("terminal.rename")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
+                    <Show when={props.onCopyBrowserUrl && props.canCopyBrowserUrl?.(targetTab())}>
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        class="right-dock-menu-item"
+                        data-ui="right-dock-ctx-copy-url"
+                        onSelect={() => props.onCopyBrowserUrl?.(targetTab())}
+                      >
+                        <Icon name="copy" size="compact" />
+                        <span>{t("browser_preview.web.copy_url")}</span>
                       </DropdownMenu.Item>
                     </Show>
                     <DropdownMenu.Separator />
@@ -936,6 +1012,24 @@ export function RightDock(props: RightDockProps): JSX.Element {
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content class="right-dock-menu right-dock-add-menu" data-ui="right-dock-add-menu">
+                <Show when={props.onQuickOpenFile}>
+                  {(quickOpen) => (
+                    <>
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        class="right-dock-menu-item"
+                        data-ui="right-dock-add-quick-open"
+                        onSelect={() => quickOpen()()}
+                      >
+                        <Icon name="file-code" size="compact" />
+                        <span class="right-dock-add-item__label">{t("quick_open.title")}</span>
+                        <kbd class="right-dock-menu-shortcut">Ctrl+P</kbd>
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Separator />
+                    </>
+                  )}
+                </Show>
                 <For each={toolGroups()}>
                   {(group, groupIndex) => (
                     <>
@@ -952,6 +1046,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
                               as="button"
                               type="button"
                               class="right-dock-menu-item right-dock-add-item"
+                              data-ui={`right-dock-add-${item.id}`}
                               data-open={alreadyOpen() ? "true" : undefined}
                               onSelect={() => launchCatalogTool(item)}
                             >
@@ -1036,6 +1131,23 @@ export function RightDock(props: RightDockProps): JSX.Element {
                 <div class="right-dock-empty__head oc-section-heading">{t("right_dock.open_tools")}</div>
                 <p class="right-dock-empty__subtitle">{t("right_dock.empty_subtitle")}</p>
               </div>
+              <Show when={props.onQuickOpenFile}>
+                {(quickOpen) => (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="md"
+                    tone="neutral"
+                    class="right-dock-empty__quick-open"
+                    data-ui="right-dock-empty-quick-open"
+                    onClick={() => quickOpen()()}
+                  >
+                    <Icon name="file-code" size="compact" />
+                    <span class="right-dock-empty__quick-open-label">{t("quick_open.title")}</span>
+                    <kbd class="right-dock-empty__shortcut">Ctrl+P</kbd>
+                  </Button>
+                )}
+              </Show>
               <For each={toolGroups()}>
                 {(group) => (
                   <section class="right-dock-empty__group">

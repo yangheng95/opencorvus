@@ -77,6 +77,16 @@ export function terminalProfileIconName(icon?: TerminalProfileIcon): IconName {
   return "terminal"
 }
 
+export function quoteDirectoryForShell(directoryPath: string, icon?: TerminalProfileIcon): string {
+  if (icon === "command-prompt") {
+    return `cd /d "${directoryPath.replaceAll('"', '""')}"`
+  }
+  if (icon === "powershell") {
+    return `Set-Location -LiteralPath '${directoryPath.replaceAll("'", "''")}'`
+  }
+  return `cd '${directoryPath.replaceAll("'", "'\\''")}'`
+}
+
 export function parsePtyOutputEvent(raw: string): PtyOutputEvent | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown> | null
@@ -96,6 +106,23 @@ export function parsePtyOutputEvent(raw: string): PtyOutputEvent | null {
   } catch {
     return null
   }
+}
+
+/**
+ * Extract the real shell process exit code from a PTY SSE `exit` event.
+ * Backend PTY streams carry WebSocket close codes in `event.code` (e.g. `1000`
+ * or `4405`) while encoding the process exit status in `event.reason`
+ * (`"PTY host exited with code 0"`).
+ */
+export function resolvePtyProcessExitCode(event: { code: number; reason: string }): number | null {
+  const match = event.reason.match(/exited with code (-?\d+)/i)
+  if (match) {
+    const parsed = Number.parseInt(match[1]!, 10)
+    if (Number.isSafeInteger(parsed)) return parsed
+  }
+  if (event.code === 1000 || event.code === 1001) return 0
+  if (event.code >= 4000 && event.code <= 4999) return null
+  return Number.isSafeInteger(event.code) ? event.code : null
 }
 
 export async function loadTerminalProfiles(
@@ -157,6 +184,25 @@ export async function resizePtySession(input: {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ size: { cols, rows } }),
+    signal: input.signal,
+  })) as PtySessionInfo
+}
+
+export async function renamePtySession(input: {
+  directory: string
+  ptyID: string
+  title: string
+  authority?: ApiAuthority
+  signal?: AbortSignal
+}): Promise<PtySessionInfo> {
+  const authority = input.authority ?? captureApiAuthority()
+  const title = input.title.trim()
+  if (!title) throw new Error("Terminal title must not be empty")
+  return (await apiJson(projectScopedPath(`pty/${encodeURIComponent(input.ptyID)}`, input.directory), {
+    authority,
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
     signal: input.signal,
   })) as PtySessionInfo
 }

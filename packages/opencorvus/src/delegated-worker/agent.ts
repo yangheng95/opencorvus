@@ -16,6 +16,8 @@ export namespace DelegatedWorkerAgent {
     existingSessionID?: string
     continuationPrompt?: string
     dispatchTurn?: import("@/orchestrator/dispatch-turn-projection").DispatchTurn
+    teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
+    maxSteps?: number
     parentSessionID?: string
     model?: { providerID: string; modelID: string }
     signal?: AbortSignal
@@ -44,6 +46,8 @@ export namespace DelegatedWorkerAgent {
       existingSessionID: input.existingSessionID,
       continuationPrompt: input.continuationPrompt,
       dispatchTurn: input.dispatchTurn,
+      teamCharter: input.teamCharter,
+      maxSteps: input.maxSteps,
       parentSessionID: input.parentSessionID,
       taskID: input.taskID,
       workScope: input.workScope,

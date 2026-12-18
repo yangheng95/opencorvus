@@ -547,6 +547,75 @@ describe("tool-result attachment provider projection", () => {
     } })
   }, 30_000)
 
+  test("script crops bind original coordinates and measured color to each alias in live and replayed output", async () => {
+    await using project = await memoryProject("script-crop-mapping")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const store = async (width: number, height: number) => {
+        const bytes = await sharp({ create: {
+          width, height, channels: 4, background: { r: 33, g: 82, b: 163, alpha: 173 / 255 },
+        } }).png().toBuffer()
+        return AttachmentStore.write(Instance.project.id, bytes, "image/png", "guide.png")
+      }
+      const detail = await store(3, 3)
+      const sources = [await store(80, 410), await store(160, 720)]
+      const history = imageHistory([{ filename: "guide.png", ref: detail }])
+      const part = history[0]!.parts[0]!
+      if (part.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed read")
+      part.tool = "run_script"
+      part.state.output = "Measured two markers"
+      const attachments = part.state.attachments!
+      attachments.push({ ...attachments[0]!, id: Identifier.ascending("part") })
+      part.state.metadata.snapshots = sources.map((source, i) => ({
+        tool: "read", index: i + 1, attachmentIndex: i, source,
+        imageRegion: {
+          sourceWidth: i ? 160 : 80, sourceHeight: i ? 720 : 410, left: 13, top: 305,
+          width: 1, height: 1, outputWidth: 3, outputHeight: 3, pixelRGBA: "#2152A3AD", detail,
+        },
+      }))
+      const capabilities = { ...openAIModel.capabilities, input: { ...openAIModel.capabilities.input, image: false } }
+      const api = { ...openAIModel.api, npm: "@ai-sdk/openai-compatible" }
+      for (const [model, reason] of [
+        [{ ...openAIModel, capabilities }, "model gpt-5 does not declare image input capability"],
+        [{ ...openAIModel, api }, "provider adapter @ai-sdk/openai-compatible has no verified typed image tool-result transport"],
+        [openAIModel, undefined],
+      ] as const) {
+        const live = await Message.toolResultToModelOutput(part.state, model, part.tool)
+        const replay = (await Message.toModelProjection(history, model)).toolResults.get(part.id)!.result.output
+        for (const [output, persisted] of [[live, false], [replay, true]] as const) {
+          expect(output.type).toBe(reason ? "text" : "content")
+          if (output.type === "content") expect(output.value.map(item => item.type)).toEqual(["text", "image-data"])
+          const first = output.type === "content" ? output.value[0] : undefined
+          const text = output.type === "text" ? output.value : first?.type === "text" ? first.text : undefined
+          if (!text) throw new Error("Expected the script result and image positions")
+          const lines = text.split("\n")
+          expect(lines[0]).toBe("Measured two markers")
+          for (const [i, size] of ["80x410", "160x720"].entries()) {
+            const line = lines.find(row => row.includes(`Tool attachment ${i + 1} `))
+            expect(line).toContain(`"guide.png" -> ${reason ? "reference only" : "image 1"}`)
+            if (reason) expect(line).toContain(`ref=${detail.url}; bytes=${detail.size}; reason=${reason}`)
+            if (persisted) expect(line).toContain(`read/write: attachment:${part.id}/region/${i + 1}`)
+            expect(line).toContain(`Image region (13,305) 1x1 of ${size} oriented pixels, returned 3x3. RGBA #2152A3AD.`)
+            const original = persisted ? `attachment:${part.id}/original/${i + 1}` : sources[i]!.url
+            expect(line).toContain(`original: ${original}`)
+          }
+        }
+      }
+    } })
+  }, 30_000)
+
+  test("inline image references match the stored original on a text-only model", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const bytes = await sharp({ create: { width: 7, height: 3, channels: 3, background: "#e69d32" } }).png().toBuffer()
+      const original = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "marker.png")
+      const capabilities = { ...openAIModel.capabilities, input: { ...openAIModel.capabilities.input, image: false } }
+      const url = `data:image/png;base64,${bytes.toString("base64")}`
+      const output = await Message.toolResultToModelOutput({ attachments: [{ mime: "image/png", url }] }, { ...openAIModel, capabilities })
+      if (output.type !== "text") throw new Error("Expected a text reference")
+      expect(output.value).toContain(`Tool attachment 1 -> reference only; image/png; ref=inline attachment (image/png); sha256=${original.sha}; bytes=${original.size}`)
+    } })
+  })
+
   test("one projection verifies shared user and tool images together, preserving each occurrence", async () => {
     await using project = await memoryProject("image-occurrences")
     await Instance.provide({ directory: project.path, fn: async () => {

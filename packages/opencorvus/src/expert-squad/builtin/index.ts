@@ -6,6 +6,7 @@ import dynamic_selector from "../../../../../expert-squads/builtin/dynamic/selec
 import dynamic_scheduler from "../../../../../expert-squads/builtin/dynamic/agents/orchestrator/system.md" with { type: "text" }
 import dynamic_generalist from "../../../../../expert-squads/builtin/dynamic/agents/dynamic-generalist/system.md" with { type: "text" }
 import dynamic_builder from "../../../../../expert-squads/builtin/dynamic/agents/dynamic-builder/system.md" with { type: "text" }
+import dynamic_verifier from "../../../../../expert-squads/builtin/dynamic/agents/dynamic-verifier/system.md" with { type: "text" }
 import dynamic_method from "../../../../../expert-squads/builtin/dynamic/skills/method/SKILL.md" with { type: "text" }
 import base_expert_squad_jsonc from "./base/expert-squad.jsonc" with { type: "text" }
 import base_README_md from "./base/README.md" with { type: "text" }
@@ -91,6 +92,7 @@ export const builtInPackageSources = [
       "agents/orchestrator/system.md": dynamic_scheduler,
       "agents/dynamic-generalist/system.md": dynamic_generalist,
       "agents/dynamic-builder/system.md": dynamic_builder,
+      "agents/dynamic-verifier/system.md": dynamic_verifier,
       "skills/method/SKILL.md": dynamic_method,
     },
   },

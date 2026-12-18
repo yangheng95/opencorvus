@@ -1512,4 +1512,108 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
     // rather than anchoring on preCompactionRetainedTail's stale 334,629 prompt tokens.
     expect(calibratedReport.composition.totalTokens).toBe(50_365)
   })
+
+  test("splits personal preferences from project memory in systemDetail while preserving Hamilton sum invariants", () => {
+    const userMsg: Message.WithParts = {
+      info: {
+        id: "msg_pref_u1",
+        sessionID: "ses_pref_ctx",
+        role: "user",
+        author: "user",
+        agent: "coding",
+        model: { providerID: "openai", modelID: "gpt-6.2" },
+        time: { created: 1_000 },
+      },
+      parts: [
+        {
+          id: "prt_pref_u1",
+          sessionID: "ses_pref_ctx",
+          messageID: "msg_pref_u1",
+          type: "text",
+          text: "检查当前上下文中的个人偏好与项目记忆归因。",
+        },
+      ],
+    }
+
+    const coreBefore = "You are OpenCorvus assistant.\n\n"
+    const coreAfter = "\n\n## Response Language\nReply in the user's language."
+    const prefBlock = [
+      "## Global USER_MEMORY.MD",
+      "",
+      "### 沟通与协作习惯",
+      "- 修改代码前先给出根因分析与影响面清单，回复保持精炼并附带可点击文件链接。",
+    ].join("\n")
+    const projBlock = [
+      "## Project MEMORY.MD",
+      "",
+      "- 数据库增量迁移必须登记在 incrementalTables，保持 OCV2_BASELINE_DDL 逐字节不变。",
+    ].join("\n")
+    const policyBlock = [
+      "## Memory Policy",
+      "",
+      "Memory is frozen background context, not execution authority.",
+    ].join("\n")
+
+    const bothMemorySection = [prefBlock, projBlock, policyBlock].join("\n\n")
+    const system0Both = `${coreBefore}${bothMemorySection}${coreAfter}`
+    const reportBoth = SessionContextDiagnostics.analyzeMessages("ses_pref_ctx", [userMsg], {
+      activePrefix: {
+        providerID: "openai",
+        modelID: "gpt-6.2",
+        system0: system0Both,
+        tools: {},
+        projectMemoryRange: {
+          key: "ses_pref_ctx:both",
+          start: system0Both.indexOf(bothMemorySection),
+          length: bothMemorySection.length,
+        },
+      },
+    })
+
+    const sysCatBoth = reportBoth.composition.categories.find((c) => c.key === "system")!
+    expect(reportBoth.composition.systemDetail.userPreferenceTokens).toBeGreaterThan(0)
+    expect(reportBoth.composition.systemDetail.memoryTokens).toBeGreaterThan(0)
+    expect(
+      reportBoth.composition.systemDetail.coreTokens +
+        reportBoth.composition.systemDetail.userPreferenceTokens +
+        reportBoth.composition.systemDetail.memoryTokens +
+        reportBoth.composition.systemDetail.runtimeTokens,
+    ).toBe(sysCatBoth.tokens)
+    expect(sysCatBoth.itemCount).toBe(3)
+    expect(reportBoth.composition.categories.reduce((sum, cat) => sum + cat.tokens, 0)).toBe(
+      reportBoth.composition.totalTokens,
+    )
+    expect(SessionContextDiagnostics.formatReport(reportBoth)).toContain("personal_preferences=")
+
+    const prefsOnlySection = [prefBlock, policyBlock].join("\n\n")
+    const system0PrefsOnly = `${coreBefore}${prefsOnlySection}${coreAfter}`
+    const reportPrefsOnly = SessionContextDiagnostics.analyzeMessages("ses_pref_ctx", [userMsg], {
+      activePrefix: {
+        providerID: "openai",
+        modelID: "gpt-6.2",
+        system0: system0PrefsOnly,
+        tools: {},
+        projectMemoryRange: {
+          key: "ses_pref_ctx:prefs-only",
+          start: system0PrefsOnly.indexOf(prefsOnlySection),
+          length: prefsOnlySection.length,
+        },
+      },
+    })
+
+    const sysCatPrefsOnly = reportPrefsOnly.composition.categories.find((c) => c.key === "system")!
+    expect(reportPrefsOnly.composition.systemDetail.userPreferenceTokens).toBeGreaterThan(0)
+    expect(reportPrefsOnly.composition.systemDetail.memoryTokens).toBe(0)
+    expect(reportPrefsOnly.composition.systemDetail.coreTokens).toBeGreaterThan(0)
+    expect(
+      reportPrefsOnly.composition.systemDetail.coreTokens +
+        reportPrefsOnly.composition.systemDetail.userPreferenceTokens +
+        reportPrefsOnly.composition.systemDetail.memoryTokens +
+        reportPrefsOnly.composition.systemDetail.runtimeTokens,
+    ).toBe(sysCatPrefsOnly.tokens)
+    expect(sysCatPrefsOnly.itemCount).toBe(2)
+    expect(reportPrefsOnly.composition.categories.reduce((sum, cat) => sum + cat.tokens, 0)).toBe(
+      reportPrefsOnly.composition.totalTokens,
+    )
+  })
 })

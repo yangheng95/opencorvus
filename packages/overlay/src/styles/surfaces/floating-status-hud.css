@@ -652,6 +652,30 @@ dt.oc-stat-dialog__mono {
   line-height: var(--ui-line-height-tight);
 }
 
+.oc-ctx-subrow--action {
+  width: calc(100% + 2 * var(--ui-gap-xs));
+  border: 0;
+  border-radius: var(--oc-radius-soft);
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding-inline: var(--ui-gap-xs);
+  margin-inline: calc(-1 * var(--ui-gap-xs));
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.oc-ctx-subrow--action:hover,
+.oc-ctx-subrow--action:focus-visible {
+  background: var(--subtle-3);
+  outline: none;
+}
+
+.oc-ctx-subrow--action:hover .oc-ctx-subrow__label,
+.oc-ctx-subrow--action:focus-visible .oc-ctx-subrow__label {
+  color: var(--text-strong);
+}
+
 .oc-ctx-subrow__label {
   display: inline-flex;
   align-items: center;

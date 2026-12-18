@@ -10,6 +10,12 @@ import { ProtocolAggregate, type ProtocolKind } from "./schema"
 import { requireTimelineOrderKeyDomain, timelineOrderKey } from "@/timeline/order"
 import { projectLifecycleEvent, projectLifecycleEvents, projectSessionErrorEvent } from "./lifecycle-projection"
 import { projectMailboxAcknowledgementPayload, projectMailboxAgentMessagePayload } from "@/engine/mailbox-event"
+import {
+  projectTeamBoardEventPayload,
+  projectTeamMessagePayload,
+  TEAM_BOARD_EVENT_TYPE,
+  TEAM_MESSAGE_EVENT_TYPE,
+} from "@/engine/team-collaboration-event"
 import { assertControlLeaseInTransaction } from "@/engine/control-lease"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { appendConversationLiveEvent } from "./conversation-live-buffer"
@@ -240,6 +246,8 @@ function eventView(row: EventRow, { orderKey, payload } = projectProtocolContent
   const projectedPayload: Payload | null | undefined = (() => {
     if (row.type === "mailbox.message") return projectMailboxAgentMessagePayload(row)
     if (row.type === "mailbox.acknowledged") return projectMailboxAcknowledgementPayload(row)
+    if (row.type === TEAM_MESSAGE_EVENT_TYPE) return projectTeamMessagePayload(row)
+    if (row.type === TEAM_BOARD_EVENT_TYPE) return projectTeamBoardEventPayload(row)
     return payload
   })()
   return {

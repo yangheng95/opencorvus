@@ -214,12 +214,13 @@ function columnCover(rows: ColorBox[], equal: (a: number, b: number) => boolean,
 // gaps and even another component. Only visit hits belonging to this cluster.
 function measureRegion(
   region: Cluster, cells: Cells, owner: Uint32Array, width: number, samples: Samples<Uint32Array>, limit: number,
+  sampleLimit: number,
 ) {
   const { pixels, id } = region
   const { original, rendered } = samples
   const boxes: ColorBox[] = []
   const equal = (i: number, j: number) => original[i] === original[j] && rendered[i] === rendered[j]
-  const { patches, retain } = sampleTracker(equal, limit)
+  const { patches, retain } = sampleTracker(equal, sampleLimit)
   const best = { first: region.first, width: 1, height: 1 }
   const interior = { first: 0, width: 0, height: 0 }
   const last = new Uint32Array(pixels.width)
@@ -290,7 +291,7 @@ function measureRegion(
           }
           // All rectangles closed in this run have the same color pair.
           // A thin stroke may win overall but cannot displace an interior.
-          if (limit && w > 1 && h > 1 && patchOrder(first, w, h, interior) < 0) {
+          if (sampleLimit && w > 1 && h > 1 && patchOrder(first, w, h, interior) < 0) {
             interior.first = first
             interior.width = w
             interior.height = h
@@ -372,9 +373,8 @@ function measureRegion(
 
 // The sample is included with each listed cluster. Spend spare slots
 // on whole covers that explain the most additional pixels.
-function addDetails(
-  listed: DiffRegionEntry[], regions: Cluster[], cells: Cells, owner: Uint32Array, width: number, samples: Samples<Uint32Array>,
-) {
+function addDetails(group: ReturnType<typeof summarize>, width: number, samples: Samples<Uint32Array>, sampleLimit: number) {
+  const { listed, regions, cells, owner } = group
   const limit = MAX_REPORTED_DIFF_REGIONS - listed.length
   const partial: { entry: DiffRegionEntry; patch: Patch }[] = []
   type Detail = { entry: DiffRegionEntry; rectangles: NonNullable<DiffRegionEntry["rectangles"]> }
@@ -383,7 +383,7 @@ function addDetails(
   // capacity keeps each cluster eligible only once in a given plan.
   for (let i = listed.length - 1; i >= 0; i--) {
     const entry = listed[i]!
-    const { sample, other, rectangles } = measureRegion(regions[i]!, cells, owner, width, samples, limit)
+    const { sample, other, rectangles } = measureRegion(regions[i]!, cells, owner, width, samples, limit, sampleLimit)
     entry.sample = sample
     for (const patch of other) partial.push({ entry, patch })
     if (!rectangles) continue
@@ -399,26 +399,38 @@ function addDetails(
     entry.rectangles = rectangles
     remaining -= rectangles.length
   }
-  if (!remaining) return
-  // Complete covers already describe all their colors. Spend only unused
-  // slots on distinct interior samples from the other clusters.
-  partial.sort(({ patch: a }, { patch: b }) => patchOrder(a.first, a.width, a.height, b))
-  for (const { entry, patch } of partial) {
-    if (entry.rectangles) continue
-    entry.additionalSamples ??= []
-    entry.additionalSamples.push(describePatch(patch, width, samples))
-    if (--remaining === 0) break
+  const candidates = partial.filter(({ entry }) => !entry.rectangles)
+  candidates.sort(({ patch: a }, { patch: b }) => patchOrder(a.first, a.width, a.height, b))
+  return { remaining, candidates }
+}
+
+function addSamples(
+  marked: ReturnType<typeof summarize>, unmarked: ReturnType<typeof summarize> | undefined,
+  width: number, samples: Samples<Uint32Array>,
+) {
+  const groups = (unmarked ? [marked, unmarked] : [marked]).filter(group => group.listed.length)
+  // Shortlist during the same pixel pass. Only nonempty lists contribute slots.
+  const capacity = groups.reduce((sum, group) => sum + MAX_REPORTED_DIFF_REGIONS - group.listed.length, 0)
+  const plans = groups.map(group => addDetails(group, width, samples, capacity))
+  // Each list keeps its clusters, complete covers and best color samples.
+  // Only slots that the other list cannot use may cross the boundary.
+  for (const [index, plan] of plans.entries()) {
+    const peer = plans[1 - index]
+    const spare = peer ? Math.max(0, peer.remaining - peer.candidates.length) : 0
+    for (const { entry, patch } of plan.candidates.slice(0, plan.remaining + spare)) {
+      entry.additionalSamples ??= []
+      entry.additionalSamples.push(describePatch(patch, width, samples))
+    }
   }
 }
 
-function summarize(image: ImageSize, candidate: ImageSize, cells: Cells, samples?: Samples<Uint32Array>) {
+function summarize(image: ImageSize, candidate: ImageSize, cells: Cells) {
   const { regions, owner } = clusterDiffRegions(image, cells)
   const listed: DiffRegionEntry[] = regions.slice(0, MAX_REPORTED_DIFF_REGIONS).map(({ pixels, changedPixels }) => ({
     ...imageBounds(pixels, image, candidate), changedPixels,
   }))
-  if (samples && listed.length) addDetails(listed, regions, cells, owner, image.width, samples)
   const count = regions.length - listed.length
-  if (!count) return { listed, remaining: null }
+  if (!count) return { listed, cells, regions, owner, remaining: null }
 
   // The enclosing box can also contain gaps and already listed regions.
   // Only the omitted clusters contribute to its changed sample count.
@@ -434,7 +446,7 @@ function summarize(image: ImageSize, candidate: ImageSize, cells: Cells, samples
   }
   const pixels = { x, y, width: right - x, height: bottom - y }
   const bounds = imageBounds(pixels, image, candidate)
-  return { listed, remaining: { count, changedPixels, bounds } }
+  return { listed, cells, regions, owner, remaining: { count, changedPixels, bounds } }
 }
 
 type NativeImage = ImageSize & { pixels: Uint8Array }
@@ -523,9 +535,9 @@ export function summarizeDiffRegions(image: ImageSize & Samples, candidate: Nati
     }
   }
 
-  const samples = sameSize ? { original: a, rendered: b } : undefined
-  const visible = summarize(image, candidate, marked, samples)
-  const other = additional && summarize(image, candidate, additional, samples)
+  const visible = summarize(image, candidate, marked)
+  const other = additional && summarize(image, candidate, additional)
+  if (sameSize) addSamples(visible, other, width, { original: a, rendered: b })
   return {
     diffRegionCount: visible.listed.length + (visible.remaining?.count ?? 0),
     diffRegions: visible.listed,

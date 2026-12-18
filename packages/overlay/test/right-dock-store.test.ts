@@ -22,6 +22,7 @@ import {
   setRightDockVisible,
   toggleRightDockExpanded,
   toggleRightDockTabPinned,
+  updateRightDockTab,
 } from "../src/store/right-dock"
 
 afterEach(() => {
@@ -155,5 +156,14 @@ describe("right-dock store", () => {
     expect(projectChangedRemoved.map((t) => t.id)).toEqual(["explorer", "terminal:1"])
     expect(rightDockTabs().map((t) => t.id)).toEqual(["browser:docs"])
     expect(rightDockOpen()).toBe(true)
+  })
+
+  test("updates tab metadata in-place and returns false on idempotent no-op patches", () => {
+    openRightDockTab({ id: "terminal:1", panel: "terminal", profileID: "pwsh" })
+    expect(updateRightDockTab("terminal:1", { ptyID: "pty-1", title: "Build Shell" })).toBe(true)
+    expect(rightDockTabs()[0]).toMatchObject({ id: "terminal:1", ptyID: "pty-1", title: "Build Shell" })
+    const snapshot = rightDockTabs()
+    expect(updateRightDockTab("terminal:1", { ptyID: "pty-1", title: "Build Shell" })).toBe(false)
+    expect(rightDockTabs()).toBe(snapshot)
   })
 })

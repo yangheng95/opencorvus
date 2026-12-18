@@ -14,6 +14,10 @@ export interface AgentActivityRecord {
   sessionID: string
   parentSessionID: string
   agentID: string
+  memberName?: string
+  memberResponsibility?: string
+  memberBoundary?: string
+  memberOwnedPaths?: string[]
   stage: string
   rawStage?: string
   viewSource?: "hydrate" | "live"

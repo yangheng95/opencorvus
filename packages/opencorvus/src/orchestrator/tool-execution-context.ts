@@ -1,4 +1,11 @@
 import z from "zod"
+import {
+  DispatchCollectionTeamMemberSchema,
+  DispatchJoinModeSchema,
+  type DispatchCollectionTeamMember,
+  type DispatchJoinMode,
+  type OwnedPathOverlap,
+} from "@/engine/dispatch-collection-contract"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { requireTask, type TaskRow } from "@/engine/store"
 import { Session } from "@/session"
@@ -11,7 +18,15 @@ export type OrchestratorToolExecutionContext = {
   toolCallID: string
   toolPartID: string
   visibleToolName: string
-  collectionMember?: { index: number; count: number; writeCount: number }
+  collectionMember?: {
+    index: number
+    count: number
+    writeCount: number
+    member?: DispatchCollectionTeamMember
+    roster?: DispatchCollectionTeamMember[]
+    joinMode?: DispatchJoinMode
+    ownershipOverlaps?: OwnedPathOverlap[]
+  }
 }
 
 type TaskOrchestratorToolExecutionExpectation = {
@@ -66,6 +81,23 @@ const OrchestratorToolInvocationSchema = z
         index: z.number().int().min(0),
         count: z.number().int().min(1),
         writeCount: z.number().int().nonnegative(),
+        member: DispatchCollectionTeamMemberSchema.optional(),
+        roster: z.array(DispatchCollectionTeamMemberSchema).optional(),
+        joinMode: DispatchJoinModeSchema.optional(),
+        ownershipOverlaps: z
+          .array(
+            z
+              .object({
+                memberA: z.string().min(1),
+                targetA: z.string().min(1),
+                pathA: z.string().min(1),
+                memberB: z.string().min(1),
+                targetB: z.string().min(1),
+                pathB: z.string().min(1),
+              })
+              .strict(),
+          )
+          .optional(),
       })
       .strict()
       .refine(member => member.writeCount <= member.count, "Write count exceeds the dispatch collection size")

@@ -1,47 +1,42 @@
 ---
 name: dynamic-team-method
-description: Generate and execute the smallest Task-local Agent team and workflow description directly through existing OpenCorvus Sessions.
+description: Compose and coordinate a lean Task-local Agent team across read-only analysis, mutating delivery, and independent executable verification with shared board and peer messaging.
 ---
 
 # Dynamic Team Method
 
-Use this Skill only inside `builtin/dynamic`. It defines a lightweight runtime composition method, not Expert Squad package authoring.
+Use this Skill only inside `builtin/dynamic`. It defines a lightweight runtime composition and team-collaboration method, not Expert Squad package authoring.
 
-## 1. Decide whether to split
+## 1. Ground and decide whether to split
 
-Start from the requested outcome, current authoritative inputs, acceptance, effects, and conflicts. Keep one member when the work is small, sequential, shares one mutable surface, or would force every worker to rediscover the same context. Split only when an independent partition can finish or produce a clear predecessor result without waiting on unrelated work.
+Start from the requested outcome, current authoritative inputs, acceptance criteria, and real workspace layout. The Orchestrator may inspect key entry files (`read`, `glob`, `search_code`, `list`) before splitting so member boundaries and `owned_paths` are exact. Keep one member when the work is small, sequential, or shares one mutable surface. Split only when independent partitions can progress in parallel or when producer/verifier separation is required.
 
-Useful independent partitions include distinct evidence sources, competing hypotheses, non-overlapping modules, separate deliverables, and an acceptance challenge that can observe a settled result. Do not create a team merely because Dynamic was selected.
+## 2. Select the narrowest capability envelope per member
 
-## 2. Describe the ephemeral team
+For each member in `dispatch_agents.team`, specify:
+- `name`: short descriptive Task-local name (shown to the team and in the UI);
+- `target`:
+  - `dynamic-generalist`: read-only scouting, planning, code/architecture/visual analysis, external research, and synthesis;
+  - `dynamic-builder`: implementation, repository/artifact mutation, and worktree-isolated delivery;
+  - `dynamic-verifier`: independent executable tests, typechecks, scripts, numerical checks, and live browser/visual acceptance (no edit/write/patch tools);
+- `responsibility`, `boundary`, `expected_result`, `depends_on`;
+- `owned_paths`: explicit file/directory scopes (required for concurrent writers to prevent merge collisions);
+- optional `model` (`provider/model`) and `max_steps` (`1..200`) to scale effort to subtask complexity.
 
-For each member record exactly:
+## 3. Choose topology, `join_mode`, and shared board
 
-- a short Task-local name;
-- exact target capability: `dynamic-generalist` or `dynamic-builder`;
-- one responsibility and explicit non-goals;
-- owned facts, files, effects, or review surface;
-- required predecessor result, if any;
-- expected visible result and evidence duty.
+Represent the smallest dependency graph clearly (for example, `scout-a || scout-b -> build-api || build-ui -> verify-e2e`).
+- Use `join_mode: "all"` (default) for barrier joins where the next step needs every branch.
+- Use `join_mode: "any"` for streaming pipelines, competing hypotheses (cancel losing workers via `cancel_subagent` once evidence decides), or fast-fail replanning.
+- For multi-wave or multi-member delivery, seed a shared team board via `team_collab(action="create_item")` with explicit `depends_on` and `owned_paths`. Members atomically claim ready items with `claim_item` and record status + `evidence_locators` with `update_item`.
 
-Task-local names are prose addresses for this run. They never become manifest IDs, dispatch aliases, installed Agents, reusable configuration, or a second identity source.
+## 4. Coordinate directly without bloat
 
-## 3. Choose a useful scheduling strategy
+Use `team_collab`:
+- `send_message` (`to="member"` + `to_member`, `to="all"`, or `to="orchestrator"`): exchange concise interface contracts (`kind="contract"`), high-signal discoveries (`finding`), handoffs (`handoff`), questions (`question`), or collision warnings (`warning`).
+- `read_messages` / `roster`: check incoming peer updates and active team/board state before starting dependent work or finalizing a handoff.
+- Keep large artifacts in the Task Artifact catalog and cite typed `evidence_locators` rather than pasting raw payloads into messages.
 
-Represent the smallest dependency graph in one line when possible:
+## 5. Reconcile real evidence and verify independently
 
-`source-a || source-b -> synthesis -> delivery -> acceptance`
-
-Omit stages that do no real work. `||` means the members are ready in the same frontier; `->` means the downstream responsibility truly needs a predecessor result. A description guides the Orchestrator but does not create Host workflow state, node occurrence fences, retries, or completion authority. Combine a Directed Acyclic Graph (DAG), parallel branches and joins, conditional choices and local evidence-driven loops as useful. Choose only the relevant alternative; repeat a responsibility only with a new useful action or evidence and a concrete stopping condition. Continue its exact lineage, or create a new independent dispatch for a new partition.
-
-## 4. Dispatch immediately
-
-Write the current frontier's team and dependency description in the required `dispatch_agents.team` rows of the same streamed Orchestrator Tool call as the aligned `dispatches`. Describe only what the next actual decision needs; no separate planning stage is required. Put the complete ready frontier in that call up to real Task capacity. Repeated use of one target creates independent sibling Sessions with separate context and lineage.
-
-Use `dynamic-generalist` for bounded investigation, planning, analysis, review, verification, and synthesis. Use `dynamic-builder` for repository mutation or concrete deliverables. Parallel writers require non-overlapping ownership and managed worktrees when isolation is needed. Shared-file or otherwise shared mutable work is serial.
-
-## 5. Reconcile real evidence
-
-Open the next frontier only from settled real messages, Tool/Result evidence, selected Artifacts, Host observations, and current state. Preserve disagreement and unknowns. If evidence changes the team shape, publish a concise visible delta and continue the exact capable lineage where possible; never create hidden workflow state.
-
-Complete only when the original Task acceptance is evidenced. The generated team/workflow description is a plan, not proof that any member ran or any result is correct.
+Open the next frontier only from settled real messages, `read_agent_message`, Tool/Result evidence, Host observations, and shared board status. Preserve disagreement and unknowns. Whenever code, UI, or deliverables are mutated, verify acceptance independently (typically via `dynamic-verifier`) before declaring the Task complete.

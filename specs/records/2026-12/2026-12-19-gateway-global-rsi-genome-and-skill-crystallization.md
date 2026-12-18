@@ -22,7 +22,7 @@
 
 ### 2. 验收指标
 1. **数据库无损增量迁移与门禁零漂移**：
-   - 保持已交付 `OCV2_BASELINE_DDL`（版本 1）逐字节不变，通过 `incrementalTables` 新增 `OCV2` 第 14 版增量迁移（`rsi_genome_pointer`、`rsi_genome_generation`、`rsi_friction_event`、`rsi_eval_capsule`、`rsi_skill_telemetry`）。
+   - 保持已交付 `OCV2_BASELINE_DDL`（版本 1）逐字节不变，通过 `incrementalTables` 新增 `OCV2` 第 15 版增量迁移（`rsi_genome_pointer`、`rsi_genome_generation`、`rsi_friction_event`、`rsi_eval_capsule`、`rsi_skill_telemetry`）。
    - `bun run check:database-migrations`、`bun run check:control-state-redundancy`、`bun run check:control-lease-owners`、`bun run check:module-topology`、`bun run check:package-topology` 全部零错误通过。
 2. **Git 原生分层基因组与 KV Cache（键值缓存）零退化**：
    - `Global Genome` 与 `Project Genome` 均为真实标准 Git 仓库，每次演化对应一个带 `genome.json` 的真实 Git Commit，支持标准 `git diff`、帕累托多分支指针与毫秒级原子回滚（`active_commit`、`last_known_good_commit`、`factory` 逃生舱）。
@@ -80,8 +80,8 @@
 
 ## 二、模块划分与实施清单
 
-### 模块 1：SQLite `OCV2` v14 增量迁移与数据模型（`src/rsi/rsi.sql.ts`）
-- 新增 5 张表并登记至 `src/storage/schema.ts`、`src/storage/ddl.ts`（`incrementalTables` + `RSI_GENOME_DDL`）与 `src/storage/migrations/index.ts`（version 14）：
+### 模块 1：SQLite `OCV2` v15 增量迁移与数据模型（`src/rsi/rsi.sql.ts`）
+- 新增 5 张表并登记至 `src/storage/schema.ts`、`src/storage/ddl.ts`（`incrementalTables` + `RSI_GENOME_DDL`）与 `src/storage/migrations/index.ts`（version 15）：
   1. `rsi_genome_pointer`：管理 `"global"` 与 `"project:<project_id>"` 的 `active_commit`、`last_known_good_commit`、`staged_commit`、`pareto_commits`、`consecutive_boot_failures`、`auto_evolve_enabled`、`daily_budget_usd`。
   2. `rsi_genome_generation`：记录每个 Commit 的父代数组、风险等级 `tier (1..4)`、来源 `origin`、假设、变更资产清单、评测通过率、Holdout 通过率、Token 变化率、总字节数、Smoke Boot 状态与独立 Critic 结论。
   3. `rsi_friction_event`：记录零成本采集的摩擦事件与聚类指纹 `fingerprint`。

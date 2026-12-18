@@ -115,11 +115,20 @@ export function sessionRuntimeFromProjectedTemplate(input: {
 export function sessionRuntimeWithResolvedModel(
   runtime: SessionAgentRuntime,
   model: { providerID: string; modelID: string },
+  overrides?: { maxSteps?: number },
 ): SessionAgentRuntime {
+  const maxSteps = overrides?.maxSteps
+  const steps =
+    maxSteps !== undefined
+      ? runtime.steps !== undefined
+        ? Math.min(runtime.steps, maxSteps)
+        : maxSteps
+      : runtime.steps
   return freezeRuntime(
     SessionAgentRuntime.parse({
       ...runtime,
       model,
+      steps,
     }),
   )
 }

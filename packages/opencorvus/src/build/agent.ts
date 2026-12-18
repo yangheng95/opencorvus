@@ -278,6 +278,8 @@ export namespace BuildAgent {
      *  its runtime contract instead of creating a new build session. */
     continuationPrompt?: string
     dispatchTurn?: import("@/orchestrator/dispatch-turn-projection").DispatchTurn
+    teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
+    maxSteps?: number
     agentID: string
     packageRevision: PromptProfileResolver.ResolvedPackageRevision
     /** Explicit model override (provider / model). Skips `resolveAgentModel`. */
@@ -558,6 +560,8 @@ export namespace BuildAgent {
           existingSessionID: input.existingSessionID,
           continuationPrompt: input.continuationPrompt,
           dispatchTurn: input.dispatchTurn,
+          teamCharter: input.teamCharter,
+          maxSteps: input.maxSteps,
           newSessionID: input.existingSessionID ? undefined : buildSessionID,
           parentSessionID: input.parentSessionID,
           taskID: task.id,

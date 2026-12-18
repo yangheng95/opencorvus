@@ -249,8 +249,8 @@
   --ui-runtime-environment-panel-width: calc(300px * var(--ui-scale));
   --ui-runtime-environment-anchor-shift: calc(var(--ui-header-control-height) + var(--oc-header-gap));
   --ui-right-dock-max-width: calc(960px * var(--ui-scale));
-  --ui-right-dock-tab-preferred-width: calc(176px * var(--ui-scale));
-  --ui-right-dock-tab-min-width: calc(120px * var(--ui-scale));
+  --ui-right-dock-tab-preferred-width: calc(160px * var(--ui-scale));
+  --ui-right-dock-tab-min-width: calc(80px * var(--ui-scale));
 
   /* Theme swatch previews: the titlebar theme-picker shows a 12x12 chip
      for each available monochrome theme (Light, Dark, System). */
