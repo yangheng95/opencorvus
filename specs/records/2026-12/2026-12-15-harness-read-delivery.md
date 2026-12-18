@@ -1915,3 +1915,14 @@
 
 - VvDCGR 实库复现旧报告重开后仍为 500。修后四阶段（当前窗口，累计用量，普通助手记录数）为 (70,1570,1)、(500,2070,2)、(0,2070,2)、(150,2220,3)。有序扫描由三份会话时序状态收敛到一份请求编号，明细和主记录共用只读快照，生产代码净减 38 行。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/session/context-composition-diagnostics.test.ts test/session/task-root-multistep-assistant.test.ts test/compaction-user-chronology.test.ts test/tool/delegate-agent-isolation-and-lifecycle.test.ts test/session/runtime-context-persistence.test.ts -t "SessionContextDiagnostics|in-flight step keeps|a user queued during compaction|a reopened parent waits|a fork interrupted|calendar after checkpoint publication|fork rebinds each checkpoint owner" 18 项 131 断言通过。类型检查检出存储消息的 summary 字段需要收窄，沿用 runtime-context 同一判定，--timeout 90000 test/session/context-composition-diagnostics.test.ts -t "child checkpoints retire" 1 项 5 断言通过。两文件类型、文档、架构、路由、租约和差异通过。接续检查斜杠命令的参数与文件展开。
+
+## 第一百八十七轮 Recall 与计划，2026-12-18 命令参数缺失导致声明文件退化
+
+- 接续用户原目标与「修 opencorvus 的 bug」，基于 1fdcfd1dc、511f80bd3，未委托。读 04-extensions 命令和文件引用、11 月 12 日命令正文归属及参数记录、中英文 commands、41064eb6a、d40da5ac3、公开命令和附加文件用例。全仓查 templatePlaceholder、Command.hints / parseArguments / formatArguments、renderStaticTemplate、resolvePromptParts、ConfigMarkdown.files、CommandArgumentsError、运行与编辑器调用、公开错误路由和客户端定义。
+- 静态模板依赖位置参数的文件在缺参时可能变成已有的其他文件或整个目录。文本替换把缺省转空字符串，文件路径套用后仅检查拼接结果是否为空。先前单次替换和按最终绝对路径去重都不能判断声明所需参数是否完整。普通正文允许空位，文件组件缺失不能把剩下的路径当成用户选中的输入。原始引用由模板决定，保持这一归属及分词、最后位置收尾、引用字面量规则。
+- 在隔离项目以已有文件、目录及带空格的正确文件测真实命令、存储和本机流式请求。若复现，在文件展开时收集实际缺少的标记，沿现有 CommandArgumentsError 的 missing_required、400 与编辑器 invalidParams 反馈，让调用方补齐重试，保留普通正文、固定目录和附加文件。只影响本地静态模板，远端提示继续用自身参数声明。公用入口在命令准备阶段返回，不改执行轮次、权限、存储格式、界面、版本和发布。
+
+- vAwkxU 真实命令原实现返回 200，msg_g0Ve7Yprk004B3JLxyO1 持久化了 reports/report-.txt 及其正文，流式请求实际带入了未选中的 Unselected report.。红测 1 项。移除临时读数，保留公开错误、同编号补正后的文件身份与请求内容断言。
+
+- 修后文件引用所用标记按首次出现去重，空值及全空白组件用既有参数错误反馈。普通正文的空值继续按原文分词，命令名、远端具名参数错误与位置占位符统一走同一错误构造。路径需要可选后缀的配置应传完整文件名。未发现仓内依赖缺参拼接的产品模板，仓外使用未知。
+- packages/opencorvus 监督器下 bun test --timeout 90000 test/server/session-command-idempotency.test.ts -t "command file arguments" 1 项 9 断言通过。--timeout 180000 test/server/session-command-idempotency.test.ts test/acp-prompt-terminal.test.ts test/server/session-prompt-attachments.test.ts -t "command file arguments|a replayed command|command files and instruction imports|a replayed init|ACP announces command input hints|ACP registered commands|run command arguments --file|run command boundaries --file" 9 项 85 断言通过。缺少位置、空引号位置和空原文返回对应标记，原消息编号补正后正常入库，单次交付选中的文件与保留空位的正文。两文件类型、文档、架构、路由、租约、差异通过。下一轮追查初始化模板将工作树名字二次解释成命令参数。

@@ -49,6 +49,46 @@ function request(sessionID: string, action: "command" | "init", body: Record<str
 }
 
 describe("public Session command identity", () => {
+  test("command file arguments identify missing components before a corrected submission", async () => {
+    await withCommandProject(async provider => {
+      const folder = path.join(Instance.directory, "reports")
+      await mkdir(folder)
+      await writeFile(path.join(folder, "report-.txt"), "Unselected report.")
+      await writeFile(path.join(folder, "report-first draft.txt"), "Selected report.")
+      await Config.updateProjectPatch({
+        command: {
+          reviewfile: { template: "Read @reports/report-$1.txt and @./reports/report-$1.txt with note <$2>.", agent: "chat" },
+          pickfile: { template: "Read @reports/$1", agent: "chat" },
+          rawfile: { template: "Read @reports/$ARGUMENTS", agent: "chat" },
+        },
+      })
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Select a report" })
+      const messageID = Identifier.ascending("message")
+      const submit = (command: string, args: string) => request(sessionID, "command", {
+        messageID, command, arguments: args, model: `${model.providerID}/${model.modelID}`,
+      })()
+      for (const [command, args, missing] of [
+        ["reviewfile", "", "$1"], ["pickfile", '""', "$1"], ["rawfile", "", "$ARGUMENTS"],
+      ] as const) {
+        const response = await submit(command, args)
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({
+          name: "CommandArgumentsError", data: { command, reason: "missing_required", missing: [missing] },
+        })
+      }
+      const corrected = await submit("reviewfile", '"first draft"')
+      expect(corrected.status).toBe(200)
+      const stored = await MessageStore.get({ sessionID, messageID })
+      expect(stored.parts.find(part => part.type === "file")).toMatchObject({ filename: "reports/report-first draft.txt" })
+      const wire = provider.promptRequests()[0]!.body as { messages: { role: string; content: unknown }[] }
+      expect(wire.messages.findLast(row => row.role === "user")?.content).toMatchObject([
+        { text: "Read @reports/report-first draft.txt and @./reports/report-first draft.txt with note <>." },
+        { text: expect.stringContaining("report-first draft.txt") },
+        { text: expect.stringContaining("Selected report.") },
+      ])
+    })
+  }, 90_000)
+
   test.each(["~/", "~\\"])("command files and instruction imports use the same runtime home (%s)", async prefix => {
     await withCommandProject(async provider => {
       const previous = process.env.OPENCORVUS_TEST_HOME

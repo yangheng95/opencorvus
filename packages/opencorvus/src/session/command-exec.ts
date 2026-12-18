@@ -38,33 +38,40 @@ export namespace SessionCommand {
   })
   export type CommandInput = z.infer<typeof CommandInput>
 
-  function renderStaticTemplate(template: string, args: string[], raw: string) {
+  function requireArguments(command: string, missing: string[]) {
+    if (missing.length === 0) return
+    throw new Command.ArgumentsError({
+      command,
+      reason: "missing_required",
+      missing,
+      message: `Command ${JSON.stringify(command)} requires ${missing.map((name) => JSON.stringify(name)).join(", ")}.`,
+    })
+  }
+
+  function renderStaticTemplate(command: string, template: string, args: string[], raw: string) {
     const placeholders = [...template.matchAll(Command.templatePlaceholder)]
     let lastPosition = 0
     for (const [, parameter] of placeholders) {
       if (parameter !== "ARGUMENTS") lastPosition = Math.max(lastPosition, Number(parameter))
     }
-    const substitute = (value: string) => value.replaceAll(Command.templatePlaceholder, (_, parameter) => {
-      if (parameter === "ARGUMENTS") return raw
+    const missing = new Set<string>()
+    const substitute = (value: string, file = false) => value.replaceAll(Command.templatePlaceholder, (marker, parameter) => {
       const position = Number(parameter)
-      if (position === lastPosition) return args.slice(position - 1).join(" ")
-      return args[position - 1] ?? ""
+      const argument = parameter === "ARGUMENTS" ? raw
+        : position === lastPosition ? args.slice(position - 1).join(" ") : args[position - 1] ?? ""
+      // A missing component could otherwise select another file or the enclosing directory.
+      if (file && !argument.trim()) missing.add(marker)
+      return argument
     })
-    const files = ConfigMarkdown.files(template).map(([, filename]) => substitute(filename)).filter(Boolean)
+    const files = ConfigMarkdown.files(template).map(([, filename]) => substitute(filename, true))
+    requireArguments(command, [...missing])
     const text = placeholders.length === 0 && raw.trim() ? template + "\n\n" + raw : substitute(template)
     return { text, files }
   }
 
   async function readMcpTemplate(cmd: Command.McpDefinition, args: string[], raw: string) {
     const missing = cmd.arguments.filter((arg, index) => arg.required && index >= args.length).map((arg) => arg.name)
-    if (missing.length > 0) {
-      throw new Command.ArgumentsError({
-        command: cmd.name,
-        reason: "missing_required",
-        missing,
-        message: `Command ${JSON.stringify(cmd.name)} requires ${missing.map((name) => JSON.stringify(name)).join(", ")}.`,
-      })
-    }
+    requireArguments(cmd.name, missing)
     const values = Object.fromEntries(
       cmd.arguments.slice(0, args.length).map((arg, index) => [
         arg.name,
@@ -115,7 +122,7 @@ export namespace SessionCommand {
     const template =
       cmd.source === "mcp"
         ? { text: await readMcpTemplate(cmd, args, input.arguments), files: [] }
-        : renderStaticTemplate(cmd.template, args, input.arguments)
+        : renderStaticTemplate(cmd.name, cmd.template, args, input.arguments)
 
     const selected = cmd.model || input.model
     const modelPreflight = await preflightUserMessageModel({
