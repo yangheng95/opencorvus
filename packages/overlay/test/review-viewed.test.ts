@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test"
 import {
+  clearReviewItemsViewed,
   countReviewedItems,
   findNextUnviewedRowKey,
   isReviewItemViewed,
   loadReviewedMap,
+  markAllReviewItemsViewed,
   reviewItemFingerprint,
   saveReviewedMap,
+  sortReviewEntries,
   toggleReviewItemViewed,
 } from "../src/utils/review-viewed"
 
@@ -80,5 +83,27 @@ describe("review-viewed", () => {
 
     expect(loadReviewedMap("git:/repo-a", storage)).toEqual({ "src/a.ts": "modified:2:1:" })
     expect(loadReviewedMap("git:/repo-b", storage)).toEqual({ "src/b.ts": "added:4:0:" })
+  })
+
+  test("marks all reviewed, clears reviewed keys, and sorts review entries by changes and path", () => {
+    const items = [
+      { key: "src/z.ts", fingerprint: "modified:2:0:" },
+      { key: "src/a.ts", fingerprint: "modified:15:5:" },
+    ]
+    const allMarked = markAllReviewItemsViewed({ "other.ts": "added:1:0:" }, items)
+    expect(countReviewedItems(items, allMarked)).toBe(2)
+
+    const cleared = clearReviewItemsViewed(allMarked, ["src/z.ts", "src/a.ts"])
+    expect(countReviewedItems(items, cleared)).toBe(0)
+    expect(cleared["other.ts"]).toBe("added:1:0:")
+
+    const rows = [
+      { index: 0, file: "src/z.ts", additions: 2, deletions: 0 },
+      { index: 1, file: "src/a.ts", additions: 15, deletions: 5 },
+      { index: 2, file: "src/m.ts", additions: 4, deletions: 6 },
+    ]
+    expect(sortReviewEntries(rows, "default").map((r) => r.file)).toEqual(["src/z.ts", "src/a.ts", "src/m.ts"])
+    expect(sortReviewEntries(rows, "changes").map((r) => r.file)).toEqual(["src/a.ts", "src/m.ts", "src/z.ts"])
+    expect(sortReviewEntries(rows, "path").map((r) => r.file)).toEqual(["src/a.ts", "src/m.ts", "src/z.ts"])
   })
 })

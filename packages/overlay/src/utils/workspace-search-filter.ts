@@ -51,3 +51,26 @@ export function excludedLinesForFile(
   }
   return excluded.size > 0 ? excluded : undefined
 }
+
+export function validateWorkspaceSearchRegex(pattern: string, enabled: boolean): string | null {
+  if (!enabled || !pattern) return null
+  try {
+    new RegExp(pattern)
+    return null
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error)
+    return raw.replace(/^Invalid regular expression:\s*/i, "").trim() || raw
+  }
+}
+
+export function formatWorkspaceSearchResultsForCopy(
+  groups: readonly WorkspaceSearchFileGroup[],
+): string {
+  const lines: string[] = []
+  for (const group of groups) {
+    for (const match of group.matches) {
+      lines.push(`${match.path}:${match.lineNumber}: ${match.lineText.trimEnd()}`)
+    }
+  }
+  return lines.join("\n")
+}

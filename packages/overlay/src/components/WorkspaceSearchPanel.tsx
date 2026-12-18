@@ -11,7 +11,9 @@ import {
 import {
   excludedLinesForFile,
   filterWorkspaceSearchGroups,
+  formatWorkspaceSearchResultsForCopy,
   searchMatchKey,
+  validateWorkspaceSearchRegex,
 } from "../utils/workspace-search-filter"
 import {
   formatFileContextForChat,
@@ -34,6 +36,7 @@ import { fileIconName } from "../utils/file-icon"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
+import { createClipboardCopy } from "./ui/clipboard-copy"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { SearchField } from "./ui/SearchField"
@@ -114,6 +117,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
 
   const currentDirectory = createMemo(() => props.directory().trim())
   const hasQuery = createMemo(() => query().trim().length > 0)
+  const regexError = createMemo(() => validateWorkspaceSearchRegex(query(), regex()))
   const hasFilters = createMemo(() => Boolean(includeGlob().trim() || excludeGlob().trim() || openEditorsOnly()))
   const combinedGlob = createMemo(() => buildWorkspaceSearchGlobParam(includeGlob(), excludeGlob()))
 
@@ -129,6 +133,12 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   const visibleMatchCount = createMemo(() =>
     visibleGroups().reduce((sum, group) => sum + group.matches.length, 0),
   )
+
+  const resultsCopy = createClipboardCopy({
+    text: () => formatWorkspaceSearchResultsForCopy(visibleGroups()),
+    label: () => t("workspace_search.copy_results"),
+    diagnosticID: "workspace-search-copy-results",
+  })
 
   const allCollapsed = createMemo(() => {
     const groups = visibleGroups()
@@ -176,7 +186,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     cancelPending()
     const directory = currentDirectory()
     const pattern = query()
-    if (!directory || !pattern.trim()) {
+    if (!directory || !pattern.trim() || regexError()) {
       setLoading(false)
       setErrorSummary("")
       setErrorDetails("")
@@ -633,6 +643,19 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             </Button>
           </div>
 
+          <Show when={regexError()}>
+            {(message) => (
+              <div
+                class="workspace-search-panel__regex-error"
+                data-ui="workspace-search-regex-error"
+                role="alert"
+              >
+                <Icon name="error-reason" size="compact" />
+                <span>{t("workspace_search.invalid_regex", { detail: message() })}</span>
+              </div>
+            )}
+          </Show>
+
           <Show when={replaceOpen()}>
             <div class="workspace-search-panel__replace-row" data-ui="workspace-search-replace-row">
               <TextField.Root size="sm" class="workspace-search-panel__replace-input">
@@ -731,7 +754,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             </div>
           </Show>
 
-          <Show when={hasQuery() && !errorSummary()}>
+          <Show when={hasQuery() && !errorSummary() && !regexError()}>
             <div class="workspace-search-panel__meta">
               <span class="workspace-search-panel__summary" role="status" aria-live="polite">
                 {loading() ? t("common.loading") : summaryText()}
@@ -756,6 +779,20 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   <Icon name={loading() ? "loading" : "refresh"} size="compact" />
                 </Button>
                 <Show when={visibleGroups().length > 0}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    tone={resultsCopy.copied() ? "accent" : "neutral"}
+                    data-ui="workspace-search-copy-results"
+                    data-copied={resultsCopy.copied() ? "true" : undefined}
+                    disabled={resultsCopy.pending()}
+                    title={resultsCopy.copied() ? t("common.copied") : t("workspace_search.copy_results")}
+                    aria-label={resultsCopy.copied() ? t("common.copied") : t("workspace_search.copy_results")}
+                    onClick={() => void resultsCopy.copy()}
+                  >
+                    <Icon name={resultsCopy.copied() ? "check" : "copy"} size="compact" />
+                  </Button>
                   <Button
                     type="button"
                     variant="ghost"
@@ -853,7 +890,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             }
           >
             <Show
-              when={!loading() && !errorSummary() && visibleGroups().length === 0}
+              when={!loading() && !errorSummary() && !regexError() && visibleGroups().length === 0}
               fallback={
                 <div
                   ref={(el) => {
@@ -893,7 +930,20 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                               </span>
                             </button>
                             <div class="workspace-search-group__actions">
-                              <Show when={replaceOpen()}>
+                              <Show when={regexError()}>
+            {(message) => (
+              <div
+                class="workspace-search-panel__regex-error"
+                data-ui="workspace-search-regex-error"
+                role="alert"
+              >
+                <Icon name="error-reason" size="compact" />
+                <span>{t("workspace_search.invalid_regex", { detail: message() })}</span>
+              </div>
+            )}
+          </Show>
+
+          <Show when={replaceOpen()}>
                                 <Button
                                   type="button"
                                   variant="ghost"

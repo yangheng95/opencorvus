@@ -95,6 +95,7 @@ export interface FileChange {
 const LONG_DIFF_RUN = 80
 const DIFF_VIEW_MODE_STORAGE_KEY = "opencorvus.diff.viewMode"
 const DIFF_IGNORE_WHITESPACE_STORAGE_KEY = "opencorvus.diff.ignoreWhitespace"
+const DIFF_WORD_WRAP_STORAGE_KEY = "opencorvus.diff.wordWrap"
 
 function readStoredDiffViewMode(): "unified" | "split" {
   try {
@@ -113,10 +114,19 @@ function readStoredDiffIgnoreWhitespace(): boolean {
   }
 }
 
+function readStoredDiffWordWrap(): boolean {
+  try {
+    return typeof localStorage === "undefined" || localStorage.getItem(DIFF_WORD_WRAP_STORAGE_KEY) !== "0"
+  } catch {
+    return true
+  }
+}
+
 const [sharedDiffViewMode, setSharedDiffViewModeSignal] = createSignal<"unified" | "split">(readStoredDiffViewMode())
 const [sharedDiffIgnoreWhitespace, setSharedDiffIgnoreWhitespaceSignal] = createSignal<boolean>(
   readStoredDiffIgnoreWhitespace(),
 )
+const [sharedDiffWordWrap, setSharedDiffWordWrapSignal] = createSignal<boolean>(readStoredDiffWordWrap())
 
 function setSharedDiffViewMode(mode: "unified" | "split"): void {
   setSharedDiffViewModeSignal(mode)
@@ -134,6 +144,17 @@ function setSharedDiffIgnoreWhitespace(ignore: boolean): void {
   try {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(DIFF_IGNORE_WHITESPACE_STORAGE_KEY, ignore ? "1" : "0")
+    }
+  } catch {
+    // Ignore storage quota or private browsing errors.
+  }
+}
+
+function setSharedDiffWordWrap(wrap: boolean): void {
+  setSharedDiffWordWrapSignal(wrap)
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(DIFF_WORD_WRAP_STORAGE_KEY, wrap ? "1" : "0")
     }
   } catch {
     // Ignore storage quota or private browsing errors.
@@ -251,7 +272,7 @@ function DiffCodeSegments(props: { line: RichDiffLine }) {
 function DiffLineRow(props: {
   line: RichDiffLine
   activeHunk?: boolean
-  onOpenLine?: (line: number) => void
+  onOpenLine?: (line: number, options?: { split?: boolean }) => void
   canComment?: boolean
   activeCommentKey?: string
   onStartComment?: (target: ActiveLineCommentTarget) => void
@@ -323,7 +344,7 @@ function DiffLineRow(props: {
                 class="diff-num-btn"
                 data-ui="diff-open-line"
                 title={t("diff.open_line_in_editor", { line: lineNum().toLocaleString(localeTag()) })}
-                onClick={() => props.onOpenLine?.(lineNum())}
+                onClick={(event) => props.onOpenLine?.(lineNum(), event.altKey ? { split: true } : undefined)}
               >
                 {props.line.right || props.line.left}
               </button>
@@ -355,7 +376,7 @@ function DiffLineRow(props: {
 function SplitDiffRowView(props: {
   row: SplitDiffRow
   activeHunk?: boolean
-  onOpenLine?: (line: number) => void
+  onOpenLine?: (line: number, options?: { split?: boolean }) => void
   canComment?: boolean
   activeCommentKey?: string
   onStartComment?: (target: ActiveLineCommentTarget) => void
@@ -398,7 +419,7 @@ function SplitDiffRowView(props: {
                   class="diff-num-btn"
                   data-ui="diff-open-line"
                   title={t("diff.open_line_in_editor", { line: num().toLocaleString(localeTag()) })}
-                  onClick={() => props.onOpenLine?.(num())}
+                  onClick={(event) => props.onOpenLine?.(num(), event.altKey ? { split: true } : undefined)}
                 >
                   {left()?.left}
                 </button>
@@ -444,7 +465,7 @@ function SplitDiffRowView(props: {
                   class="diff-num-btn"
                   data-ui="diff-open-line"
                   title={t("diff.open_line_in_editor", { line: num().toLocaleString(localeTag()) })}
-                  onClick={() => props.onOpenLine?.(num())}
+                  onClick={(event) => props.onOpenLine?.(num(), event.altKey ? { split: true } : undefined)}
                 >
                   {right()?.right}
                 </button>
@@ -588,7 +609,7 @@ export function ChangeLineStats(props: { additions: number | null; deletions: nu
 interface DiffViewProps {
   item: FileChange
   editLabel?: string
-  onOpenLine?: (line: number) => void
+  onOpenLine?: (line: number, options?: { split?: boolean }) => void
   onCommentLine?: (payload: DiffLineCommentPayload) => void
 }
 
@@ -742,7 +763,7 @@ export function TextDiffView(props: {
   beforeLabel?: string
   afterLabel?: string
   showLineHeader?: boolean
-  onOpenLine?: (line: number) => void
+  onOpenLine?: (line: number, options?: { split?: boolean }) => void
   onCommentLine?: (payload: DiffLineCommentPayload) => void
 }) {
   let diffContainerEl: HTMLElement | undefined
@@ -751,6 +772,8 @@ export function TextDiffView(props: {
   const setViewMode = setSharedDiffViewMode
   const ignoreWhitespace = sharedDiffIgnoreWhitespace
   const setIgnoreWhitespace = setSharedDiffIgnoreWhitespace
+  const wordWrap = sharedDiffWordWrap
+  const setWordWrap = setSharedDiffWordWrap
   const [expandAllContext, setExpandAllContext] = createSignal(false)
   const [activeHunkIndex, setActiveHunkIndex] = createSignal(-1)
   const [activeCommentTarget, setActiveCommentTarget] = createSignal<ActiveLineCommentTarget | null>(null)
@@ -853,6 +876,7 @@ export function TextDiffView(props: {
       }}
       class="diff-text-comparison"
       data-diff-layout={viewMode()}
+      data-diff-wrap={wordWrap() ? "on" : "off"}
       role="region"
       tabIndex={0}
       aria-label={comparisonLabel()}
@@ -918,6 +942,20 @@ export function TextDiffView(props: {
             }}
           >
             {t("diff.ignore_whitespace")}
+          </Button>
+        </Show>
+        <Show when={!endings() && hasChanges()}>
+          <Button
+            type="button"
+            variant={wordWrap() ? "outline" : "ghost"}
+            size="sm"
+            tone={wordWrap() ? "accent" : "neutral"}
+            data-ui="diff-word-wrap"
+            aria-pressed={wordWrap()}
+            title={t("diff.word_wrap_hint")}
+            onClick={() => setWordWrap(!wordWrap())}
+          >
+            {t("diff.word_wrap")}
           </Button>
         </Show>
         <Show when={!endings() && hasChanges() && hasSkippedContext()}>

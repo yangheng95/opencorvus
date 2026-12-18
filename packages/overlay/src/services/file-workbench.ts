@@ -905,6 +905,7 @@ export function openFileReference(
   scope: FileOperationScope,
   location?: FileRevealLocation,
   document?: FileDocumentOrigin,
+  options?: OpenFileEditorOptions,
 ): Promise<boolean> {
   const authority = scope.authority ?? captureApiAuthority()
   const absolute = isAbsoluteServerPath(path)
@@ -931,7 +932,7 @@ export function openFileReference(
     }
     return replaceFileTabTarget(sourceTab.id, target, authority)
   }
-  return openOrFocusFileTarget(target, authority)
+  return openOrFocusFileTarget(target, authority, undefined, true, options)
 }
 
 export function returnToFileDocument(tabID?: string): Promise<boolean> {

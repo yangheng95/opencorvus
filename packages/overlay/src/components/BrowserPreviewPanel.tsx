@@ -45,13 +45,25 @@ import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { formatErrorDetails } from "../utils/error-details"
 import { formatBrowserUrlForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import {
-  getWebEmbedViewportPreset,
+  clampWebEmbedZoom,
   mergeBrowserQuickUrls,
   readRecentBrowserUrls,
   recordRecentBrowserUrl,
+  resolveWebEmbedViewportSize,
   WEB_EMBED_VIEWPORT_PRESETS,
+  WEB_EMBED_ZOOM_MAX,
+  WEB_EMBED_ZOOM_MIN,
+  WEB_EMBED_ZOOM_STEP,
   type WebEmbedViewportPresetID,
 } from "../utils/browser-viewport"
+import {
+  canGoBack,
+  canGoForward,
+  createBrowserHistory,
+  pushBrowserHistory,
+  stepBrowserHistory,
+  type BrowserHistoryState,
+} from "../utils/browser-history"
 import { Icon } from "./ui/Icon"
 import { PreviewableImage } from "./ImagePreview"
 import { Button } from "./ui/Button"
@@ -295,7 +307,10 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   const [manualNavigationRequest, setManualNavigationRequest] = createSignal<{ id: number; url: string }>()
   const [webPreviewUrl, setWebPreviewUrl] = createSignal("")
   const [webPreviewNonce, setWebPreviewNonce] = createSignal(0)
+  const [webHistory, setWebHistory] = createSignal<BrowserHistoryState>(createBrowserHistory())
   const [viewportPreset, setViewportPreset] = createSignal<WebEmbedViewportPresetID>("responsive")
+  const [viewportRotated, setViewportRotated] = createSignal(false)
+  const [webZoomFactor, setWebZoomFactor] = createSignal(1)
   const [recentUrls, setRecentUrls] = createSignal<string[]>(readRecentBrowserUrls())
   const quickUrlEntries = createMemo(() =>
     mergeBrowserQuickUrls(
@@ -303,6 +318,17 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
       typeof window !== "undefined" ? window.location.origin : undefined,
     ),
   )
+  const selectViewportPreset = (next: WebEmbedViewportPresetID) => {
+    setViewportPreset(next)
+    if (next === "responsive") setViewportRotated(false)
+  }
+  const adjustWebZoom = (delta: number) => {
+    setWebZoomFactor((value) => clampWebEmbedZoom(value + delta))
+  }
+  const resetWebZoom = () => {
+    setWebZoomFactor(1)
+  }
+  const webZoomPercentLabel = createMemo(() => `${Math.round(webZoomFactor() * 100)}%`)
   let nextManualNavigationRequestID = 0
   let initializedUrlApplied = false
   createEffect(() => {
@@ -320,6 +346,12 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   const activeWebPreviewUrl = createMemo(() => {
     if (!webEmbedHostMode()) return ""
     return webPreviewUrl() || targetUrl() || ""
+  })
+  createEffect(() => {
+    if (!webEmbedHostMode()) return
+    const seeded = targetUrl()?.trim()
+    if (!seeded || webHistory().entries.length > 0) return
+    setWebHistory((current) => (current.entries.length === 0 ? pushBrowserHistory(current, seeded) : current))
   })
   let webProbeAbort: AbortController | undefined
   const [webProbeResult, { refetch: refetchWebProbe }] = createResource(
@@ -1161,13 +1193,32 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     runNativePreviewNavigation((lease) => navigateBrowserPreviewNativeSurface(browserPreviewNativeOwner(lease), action))
   }
 
+  const canNavigateBack = createMemo(() =>
+    webEmbedHostMode() ? canGoBack(webHistory()) : nativePreviewNavigationReady(),
+  )
+  const canNavigateForward = createMemo(() =>
+    webEmbedHostMode() ? canGoForward(webHistory()) : nativePreviewNavigationReady(),
+  )
+
   function navigatePreview(action: BrowserPreviewNativeNavigationAction): void {
     const nativeNavigationRequested = Boolean(nativePreviewScope() && browserPreviewNativeSurfaceAvailable())
     if (nativeNavigationRequested) {
       navigateNativePreview(action)
       return
     }
-    if (action === "reload" && webEmbedHostMode() && activeWebPreviewUrl()) {
+    if (!webEmbedHostMode()) return
+    if (action === "reload" && activeWebPreviewUrl()) {
+      setWebPreviewNonce((value) => value + 1)
+      return
+    }
+    if (action === "back" || action === "forward") {
+      const stepped = stepBrowserHistory(webHistory(), action === "back" ? -1 : 1)
+      if (!stepped.url) return
+      setWebHistory(stepped.state)
+      setAddressFeedback(undefined)
+      setAddressDraft(stepped.url)
+      setAddressDirty(false)
+      setWebPreviewUrl(stepped.url)
       setWebPreviewNonce((value) => value + 1)
     }
   }
@@ -1216,6 +1267,11 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
       targetUrl() ||
       "",
   )
+  const chromeUrlCopy = createClipboardCopy({
+    text: () => displayedAddress() || addressDraft().trim(),
+    label: () => t("browser_preview.web.copy_url"),
+    diagnosticID: "browser-preview-chrome-copy-url",
+  })
   createEffect(() => {
     const url = displayedAddress()
     props.onCurrentUrlChange?.(url)
@@ -1307,6 +1363,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     setAddressDirty(false)
     setRecentUrls(recordRecentBrowserUrl(url))
     if (webEmbedHostMode()) {
+      setWebHistory((current) => pushBrowserHistory(current, url))
       setWebPreviewUrl(url)
       setWebPreviewNonce((value) => value + 1)
       setAddressSubmitting(false)
@@ -1397,6 +1454,13 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
       return
     }
     const nativeActionsAvailable = nativePreviewZoomActive()
+    const webZoomAvailable = webEmbedHostMode() && Boolean(activeWebPreviewUrl())
+    const zoomAvailable = nativeActionsAvailable || webZoomAvailable
+    const currentZoom = nativeActionsAvailable ? zoomFactor() : webZoomFactor()
+    const minZoom = nativeActionsAvailable ? BROWSER_PREVIEW_ZOOM_MIN : WEB_EMBED_ZOOM_MIN
+    const maxZoom = nativeActionsAvailable ? BROWSER_PREVIEW_ZOOM_MAX : WEB_EMBED_ZOOM_MAX
+    const zoomLabel = nativeActionsAvailable ? zoomPercentLabel() : webZoomPercentLabel()
+    const currentUrl = displayedAddress() || addressDraft().trim()
     setBrowserMenuError("")
     setBrowserMenuOpen(true)
     try {
@@ -1414,13 +1478,13 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                 ariaLabel: t("browser_preview.zoom.out_title"),
                 icon: "zoom-out",
                 iconOnly: true,
-                enabled: nativeActionsAvailable && zoomFactor() > BROWSER_PREVIEW_ZOOM_MIN,
+                enabled: zoomAvailable && currentZoom > minZoom,
               },
               {
                 id: "zoom-reset",
-                label: zoomPercentLabel(),
+                label: zoomLabel,
                 ariaLabel: t("browser_preview.zoom.reset_title"),
-                enabled: nativeActionsAvailable,
+                enabled: zoomAvailable,
               },
               {
                 id: "zoom-in",
@@ -1428,19 +1492,29 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                 ariaLabel: t("browser_preview.zoom.in_title"),
                 icon: "zoom-in",
                 iconOnly: true,
-                enabled: nativeActionsAvailable && zoomFactor() < BROWSER_PREVIEW_ZOOM_MAX,
+                enabled: zoomAvailable && currentZoom < maxZoom,
               },
             ],
           },
           {
             items: [
               {
-                id: "select-element",
-                label: t("browser_preview.selection.title"),
-                icon: "message",
-                checked: nodeSelectionEnabled(),
-                enabled: nativeActionsAvailable,
+                id: "copy-url",
+                label: t("browser_preview.web.copy_url"),
+                icon: "copy",
+                enabled: Boolean(currentUrl),
               },
+              ...(nativeActionsAvailable
+                ? [
+                    {
+                      id: "select-element",
+                      label: t("browser_preview.selection.title"),
+                      icon: "message" as const,
+                      checked: nodeSelectionEnabled(),
+                      enabled: nativeActionsAvailable,
+                    },
+                  ]
+                : []),
             ],
           },
         ],
@@ -1448,9 +1522,16 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
         onError: (error) => setBrowserMenuError(browserPreviewErrorMessage(error)),
         onAction: (itemID) => {
           const actions: Record<string, () => void> = {
-            "zoom-out": () => adjustZoom(-BROWSER_PREVIEW_ZOOM_STEP),
-            "zoom-reset": resetZoom,
-            "zoom-in": () => adjustZoom(BROWSER_PREVIEW_ZOOM_STEP),
+            "zoom-out": () =>
+              nativeActionsAvailable
+                ? adjustZoom(-BROWSER_PREVIEW_ZOOM_STEP)
+                : adjustWebZoom(-WEB_EMBED_ZOOM_STEP),
+            "zoom-reset": () => (nativeActionsAvailable ? resetZoom() : resetWebZoom()),
+            "zoom-in": () =>
+              nativeActionsAvailable
+                ? adjustZoom(BROWSER_PREVIEW_ZOOM_STEP)
+                : adjustWebZoom(WEB_EMBED_ZOOM_STEP),
+            "copy-url": () => void chromeUrlCopy.copy(),
             "select-element": () => setNodeSelectionEnabled((enabled) => !enabled),
           }
           const action = actions[itemID]
@@ -1700,10 +1781,11 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
               variant="ghost"
               size="icon"
               tone="neutral"
+              data-ui="browser-preview-back"
               title={t("browser_preview.navigation.back_title")}
               aria-label={t("browser_preview.navigation.back_title")}
-              disabled={!nativePreviewNavigationReady()}
-              onClick={() => navigateNativePreview("back")}
+              disabled={!canNavigateBack()}
+              onClick={() => navigatePreview("back")}
             >
               <Icon name="nav-back" />
             </Button>
@@ -1712,10 +1794,11 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
               variant="ghost"
               size="icon"
               tone="neutral"
+              data-ui="browser-preview-forward"
               title={t("browser_preview.navigation.forward_title")}
               aria-label={t("browser_preview.navigation.forward_title")}
-              disabled={!nativePreviewNavigationReady()}
-              onClick={() => navigateNativePreview("forward")}
+              disabled={!canNavigateForward()}
+              onClick={() => navigatePreview("forward")}
             >
               <Icon name="nav-forward" />
             </Button>
@@ -1724,6 +1807,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
               variant="ghost"
               size="icon"
               tone="neutral"
+              data-ui="browser-preview-reload"
               title={t("browser_preview.navigation.reload_title")}
               aria-label={t("browser_preview.navigation.reload_title")}
               disabled={!nativePreviewNavigationReady() && !(webEmbedHostMode() && Boolean(activeWebPreviewUrl()))}
@@ -1802,6 +1886,20 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
           </form>
 
           <div class="browser-preview-chrome-actions" data-ui="browser-preview-chrome-actions">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone={chromeUrlCopy.copied() ? "accent" : "neutral"}
+              data-ui="browser-preview-copy-url"
+              data-copied={chromeUrlCopy.copied() ? "true" : undefined}
+              disabled={!(displayedAddress() || addressDraft().trim()) || chromeUrlCopy.pending()}
+              title={chromeUrlCopy.copied() ? t("common.copied") : t("browser_preview.web.copy_url")}
+              aria-label={chromeUrlCopy.copied() ? t("common.copied") : t("browser_preview.web.copy_url")}
+              onClick={() => void chromeUrlCopy.copy()}
+            >
+              <Icon name={chromeUrlCopy.copied() ? "check" : "copy"} size="compact" />
+            </Button>
             <Button
               type="button"
               variant="ghost"
@@ -1969,12 +2067,14 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
           <Match when={stageKind() === "web-iframe"}>
             <Show when={webProbeResult()}>
               {(probe) => {
-                const activePreset = () => getWebEmbedViewportPreset(viewportPreset())
+                const resolvedSize = () => resolveWebEmbedViewportSize(viewportPreset(), viewportRotated())
+                const zoomed = () => webZoomFactor() !== 1
                 return (
                   <section
                     class="browser-preview-live browser-preview-web-live"
                     data-ui="browser-preview-web-iframe"
                     data-viewport-preset={viewportPreset()}
+                    data-rotated={viewportRotated() ? "true" : undefined}
                   >
                     <div class="browser-preview-viewport-bar" data-ui="browser-preview-viewport-bar">
                       <SegmentedControl<WebEmbedViewportPresetID>
@@ -1986,31 +2086,85 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                           label: preset.shortLabel || t(preset.labelKey),
                           title: t(preset.labelKey),
                         }))}
-                        onChange={setViewportPreset}
+                        onChange={selectViewportPreset}
                       />
-                      <Show when={activePreset().widthPx}>
-                        {(width) => (
+                      <div class="browser-preview-viewport-bar__tools">
+                        <Show when={resolvedSize().widthPx !== null}>
+                          <Button
+                            type="button"
+                            variant={viewportRotated() ? "outline" : "ghost"}
+                            size="icon"
+                            tone={viewportRotated() ? "accent" : "neutral"}
+                            data-ui="browser-preview-rotate"
+                            aria-pressed={viewportRotated()}
+                            title={t("browser_preview.viewport.rotate")}
+                            aria-label={t("browser_preview.viewport.rotate")}
+                            onClick={() => setViewportRotated((value) => !value)}
+                          >
+                            <Icon name="rotate-right" size="compact" />
+                          </Button>
                           <span class="browser-preview-viewport-bar__badge" data-ui="browser-preview-viewport-badge">
-                            {`${width()}px`}
+                            {`${resolvedSize().widthPx} × ${resolvedSize().heightPx}`}
                           </span>
-                        )}
-                      </Show>
+                        </Show>
+                        <div class="browser-preview-web-zoom" data-ui="browser-preview-web-zoom">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            tone="neutral"
+                            data-ui="browser-preview-zoom-out"
+                            disabled={webZoomFactor() <= WEB_EMBED_ZOOM_MIN}
+                            title={t("browser_preview.zoom.out_title")}
+                            aria-label={t("browser_preview.zoom.out_title")}
+                            onClick={() => adjustWebZoom(-WEB_EMBED_ZOOM_STEP)}
+                          >
+                            <Icon name="zoom-out" size="compact" />
+                          </Button>
+                          <button
+                            type="button"
+                            class="browser-preview-web-zoom__value"
+                            data-ui="browser-preview-zoom-reset"
+                            disabled={!zoomed()}
+                            title={t("browser_preview.zoom.reset_title")}
+                            aria-label={t("browser_preview.zoom.reset_title")}
+                            onClick={resetWebZoom}
+                          >
+                            {webZoomPercentLabel()}
+                          </button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            tone="neutral"
+                            data-ui="browser-preview-zoom-in"
+                            disabled={webZoomFactor() >= WEB_EMBED_ZOOM_MAX}
+                            title={t("browser_preview.zoom.in_title")}
+                            aria-label={t("browser_preview.zoom.in_title")}
+                            onClick={() => adjustWebZoom(WEB_EMBED_ZOOM_STEP)}
+                          >
+                            <Icon name="zoom-in" size="compact" />
+                          </Button>
+                        </div>
+                      </div>
                     </div>
                     <div
                       class="browser-preview-web-frame-canvas"
-                      data-constrained={activePreset().widthPx ? "true" : undefined}
+                      data-constrained={resolvedSize().widthPx !== null ? "true" : undefined}
                     >
                       <div
                         class="browser-preview-web-frame-shell"
-                        data-constrained={activePreset().widthPx ? "true" : undefined}
-                        style={
-                          activePreset().widthPx
-                            ? { "--browser-viewport-width": `${activePreset().widthPx}px` }
-                            : undefined
-                        }
+                        data-constrained={resolvedSize().widthPx !== null ? "true" : undefined}
+                        style={{
+                          ...(resolvedSize().widthPx !== null
+                            ? { "--browser-viewport-width": `${resolvedSize().widthPx}px` }
+                            : {}),
+                          ...(zoomed() ? { "--browser-viewport-zoom": String(webZoomFactor()) } : {}),
+                        }}
                       >
                         <iframe
                           class="browser-preview-web-iframe"
+                          data-zoomed={zoomed() ? "true" : undefined}
                           title={probe().title || probe().finalUrl}
                           src={probe().finalUrl}
                           sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"

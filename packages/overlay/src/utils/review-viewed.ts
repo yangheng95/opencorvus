@@ -50,6 +50,54 @@ export function countReviewedItems(
   return count
 }
 
+export function markAllReviewItemsViewed(
+  map: Readonly<Record<string, string>>,
+  items: ReadonlyArray<{ key: string; fingerprint: string }>,
+): Record<string, string> {
+  const next: Record<string, string> = { ...map }
+  for (const item of items) {
+    if (item.key) next[item.key] = item.fingerprint
+  }
+  return next
+}
+
+export function clearReviewItemsViewed(
+  map: Readonly<Record<string, string>>,
+  keys: ReadonlyArray<string>,
+): Record<string, string> {
+  const next: Record<string, string> = { ...map }
+  for (const key of keys) {
+    delete next[key]
+  }
+  return next
+}
+
+export type ReviewSortMode = "default" | "changes" | "path"
+
+export interface ReviewSortableItem {
+  readonly index: number
+  readonly file: string
+  readonly additions: number | null
+  readonly deletions: number | null
+}
+
+export function sortReviewEntries<T extends ReviewSortableItem>(
+  items: readonly T[],
+  mode: ReviewSortMode,
+): T[] {
+  const list = [...items]
+  if (mode === "default") return list
+  if (mode === "path") {
+    return list.sort((left, right) => left.file.localeCompare(right.file) || left.index - right.index)
+  }
+  return list.sort((left, right) => {
+    const leftChurn = (left.additions ?? -1) + (left.deletions ?? -1)
+    const rightChurn = (right.additions ?? -1) + (right.deletions ?? -1)
+    if (rightChurn !== leftChurn) return rightChurn - leftChurn
+    return left.file.localeCompare(right.file) || left.index - right.index
+  })
+}
+
 export function findNextUnviewedRowKey(
   rows: ReadonlyArray<{ rowKey: string; fileKey: string; fingerprint: string }>,
   currentRowKey: string,

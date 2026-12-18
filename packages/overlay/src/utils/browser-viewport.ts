@@ -3,16 +3,40 @@ export type WebEmbedViewportPresetID = "responsive" | "desktop" | "tablet" | "mo
 export interface WebEmbedViewportPreset {
   id: WebEmbedViewportPresetID
   widthPx: number | null
+  heightPx: number | null
   labelKey: string
   shortLabel: string
 }
 
 export const WEB_EMBED_VIEWPORT_PRESETS: readonly WebEmbedViewportPreset[] = [
-  { id: "responsive", widthPx: null, labelKey: "browser_preview.viewport.responsive", shortLabel: "" },
-  { id: "desktop", widthPx: 1280, labelKey: "browser_preview.viewport.desktop", shortLabel: "1280" },
-  { id: "tablet", widthPx: 768, labelKey: "browser_preview.viewport.tablet", shortLabel: "768" },
-  { id: "mobile", widthPx: 390, labelKey: "browser_preview.viewport.mobile", shortLabel: "390" },
+  { id: "responsive", widthPx: null, heightPx: null, labelKey: "browser_preview.viewport.responsive", shortLabel: "" },
+  { id: "desktop", widthPx: 1280, heightPx: 800, labelKey: "browser_preview.viewport.desktop", shortLabel: "1280" },
+  { id: "tablet", widthPx: 768, heightPx: 1024, labelKey: "browser_preview.viewport.tablet", shortLabel: "768" },
+  { id: "mobile", widthPx: 390, heightPx: 844, labelKey: "browser_preview.viewport.mobile", shortLabel: "390" },
 ]
+
+export const WEB_EMBED_ZOOM_MIN = 0.5
+export const WEB_EMBED_ZOOM_MAX = 1.5
+export const WEB_EMBED_ZOOM_STEP = 0.1
+
+export function clampWebEmbedZoom(value: number): number {
+  if (!Number.isFinite(value)) return 1
+  const rounded = Math.round(value * 10) / 10
+  return Math.min(WEB_EMBED_ZOOM_MAX, Math.max(WEB_EMBED_ZOOM_MIN, rounded))
+}
+
+export function resolveWebEmbedViewportSize(
+  id: WebEmbedViewportPresetID,
+  rotated: boolean,
+): { widthPx: number | null; heightPx: number | null } {
+  const preset = getWebEmbedViewportPreset(id)
+  if (preset.widthPx === null || preset.heightPx === null) {
+    return { widthPx: null, heightPx: null }
+  }
+  return rotated
+    ? { widthPx: preset.heightPx, heightPx: preset.widthPx }
+    : { widthPx: preset.widthPx, heightPx: preset.heightPx }
+}
 
 export const RECENT_BROWSER_URLS_STORAGE_KEY = "opencorvus.browser.recentUrls"
 const MAX_RECENT_BROWSER_URLS = 6

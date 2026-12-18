@@ -208,3 +208,17 @@ export function filterDocumentSymbols(symbols: readonly DocumentSymbol[], query:
     (sym) => sym.name.toLowerCase().includes(needle) || sym.kind.toLowerCase().includes(needle),
   )
 }
+
+export function activeDocumentSymbolAtLine(
+  symbols: readonly DocumentSymbol[],
+  line: number,
+): DocumentSymbol | null {
+  if (!Number.isFinite(line) || line < 1 || symbols.length === 0) return null
+  let active: DocumentSymbol | null = null
+  for (const sym of symbols) {
+    if (sym.line <= line && (!active || sym.line >= active.line)) {
+      active = sym
+    }
+  }
+  return active
+}

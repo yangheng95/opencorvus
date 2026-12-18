@@ -278,6 +278,21 @@
   color: var(--text);
 }
 
+.diff-text-comparison[data-diff-wrap="off"] .diff-lines {
+  overflow-x: auto;
+}
+
+.diff-text-comparison[data-diff-wrap="off"] .diff-code,
+.diff-text-comparison[data-diff-wrap="off"] .diff-split-cell .diff-code {
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.diff-text-comparison[data-diff-wrap="off"] .diff-split-cell .diff-code {
+  overflow-x: auto;
+}
+
 .diff-row[data-kind="add"] .diff-gutter,
 .diff-row[data-kind="add"] .diff-num,
 .diff-row[data-kind="add"] .diff-code {

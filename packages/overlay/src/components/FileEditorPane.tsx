@@ -69,7 +69,12 @@ import {
   sendContextToChat,
 } from "../services/right-dock-chat-bridge"
 import { copyText } from "../services/clipboard"
-import { extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
+import {
+  activeDocumentSymbolAtLine,
+  extractDocumentSymbols,
+  filterDocumentSymbols,
+  type DocumentSymbol,
+} from "../utils/document-symbols"
 import { SearchField } from "./ui/SearchField"
 import { Icon } from "./ui/Icon"
 // CodeMirror and its Lezer grammars are only needed once a file is actually
@@ -414,6 +419,11 @@ export function FileEditorPane(props: {
   const filteredDocumentSymbols = createMemo<DocumentSymbol[]>(() =>
     filterDocumentSymbols(documentSymbols(), outlineQuery()),
   )
+  const activeBreadcrumbSymbol = createMemo<DocumentSymbol | null>(() => {
+    if (!textContent()) return null
+    const line = selectionInfo()?.line ?? 1
+    return activeDocumentSymbolAtLine(documentSymbols(), line)
+  })
   // Keep just the last project page mounted across Source and linked files.
   // Its draft always comes from the active editor, never from the return stack.
   const htmlPage = createMemo<{
@@ -1758,7 +1768,7 @@ export function FileEditorPane(props: {
             <div class="file-editor-meta">
               <Show when={showFileLocation()}>
                 <Show
-                  when={folderTarget() && breadcrumbSegments().length > 0}
+                  when={(folderTarget() && breadcrumbSegments().length > 0) || activeBreadcrumbSymbol()}
                   fallback={
                     <span class="file-editor-title-path" title={filePathLabel(fullFileLocation())}>
                       {filePathLabel(fileLocation())}
@@ -1770,22 +1780,42 @@ export function FileEditorPane(props: {
                     data-ui="file-editor-breadcrumbs"
                     aria-label={filePathLabel(fullFileLocation())}
                   >
-                    <For each={breadcrumbSegments()}>
-                      {(segment) => (
+                    <Show when={folderTarget()}>
+                      <For each={breadcrumbSegments()}>
+                        {(segment) => (
+                          <>
+                            <button
+                              type="button"
+                              class="file-editor-breadcrumb-btn"
+                              title={t("file_editor.reveal_folder", { path: segment.path })}
+                              onClick={(event) => showContainingFolder(event.currentTarget, segment.path)}
+                            >
+                              {segment.label}
+                            </button>
+                            <span class="file-editor-breadcrumb-sep" aria-hidden="true">/</span>
+                          </>
+                        )}
+                      </For>
+                    </Show>
+                    <span class="file-editor-breadcrumb-leaf">{fileTitleLabel()}</span>
+                    <Show when={activeBreadcrumbSymbol()}>
+                      {(sym) => (
                         <>
+                          <span class="file-editor-breadcrumb-sep" aria-hidden="true">›</span>
                           <button
                             type="button"
-                            class="file-editor-breadcrumb-btn"
-                            title={t("file_editor.reveal_folder", { path: segment.path })}
-                            onClick={(event) => showContainingFolder(event.currentTarget, segment.path)}
+                            class="file-editor-breadcrumb-symbol"
+                            data-ui="file-editor-breadcrumb-symbol"
+                            data-symbol-kind={sym().kind}
+                            title={`${sym().name} · ${t("file_editor.outline")} (Ctrl/Cmd+Shift+O)`}
+                            onClick={toggleDocumentOutline}
                           >
-                            {segment.label}
+                            <span class="file-editor-breadcrumb-symbol__kind">{sym().detail || sym().kind}</span>
+                            <span class="file-editor-breadcrumb-symbol__name">{sym().name}</span>
                           </button>
-                          <span class="file-editor-breadcrumb-sep" aria-hidden="true">/</span>
                         </>
                       )}
-                    </For>
-                    <span class="file-editor-breadcrumb-leaf">{fileTitleLabel()}</span>
+                    </Show>
                   </nav>
                 </Show>
               </Show>

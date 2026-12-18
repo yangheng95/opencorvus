@@ -249,10 +249,15 @@ export function RightDock(props: RightDockProps): JSX.Element {
   const [hidden, setHidden] = createSignal<Set<string>>(new Set())
   const [draggingTabID, setDraggingTabID] = createSignal<string | null>(null)
   const [dropIndicator, setDropIndicator] = createSignal<{ tabID: string; position: "before" | "after" } | null>(null)
+  const [splitDropHover, setSplitDropHover] = createSignal(false)
   const [contextMenuTarget, setContextMenuTarget] = createSignal<{ tabID: string; x: number; y: number } | null>(null)
   const [splitDragging, setSplitDragging] = createSignal(false)
   const [tabSwitcherQuery, setTabSwitcherQuery] = createSignal("")
   let tabSwitcherInputEl: HTMLInputElement | undefined
+
+  const canDropToSplit = createMemo(
+    () => Boolean(draggingTabID() && props.onSplitTab && props.tabs().length >= 2),
+  )
 
   const splitTab = createMemo(() => {
     const splitID = props.splitTabID?.()
@@ -676,6 +681,29 @@ export function RightDock(props: RightDockProps): JSX.Element {
   function clearTabDrag(): void {
     setDraggingTabID(null)
     setDropIndicator(null)
+    setSplitDropHover(false)
+  }
+
+  function handleSplitDropZoneDrop(event: DragEvent): void {
+    event.preventDefault()
+    event.stopPropagation()
+    const sourceID = draggingTabID() || event.dataTransfer?.getData("text/plain")?.trim() || null
+    clearTabDrag()
+    if (!sourceID || !props.onSplitTab) return
+    const openList = props.tabs()
+    if (openList.length < 2 || !openList.some((tab) => tab.id === sourceID)) return
+    if (sourceID === props.active()) {
+      if (splitTab()) {
+        props.onSwapSplit?.()
+        return
+      }
+      const fallbackPrimary = openList.find((tab) => tab.id !== sourceID)
+      if (!fallbackPrimary) return
+      props.onSelect(fallbackPrimary.id)
+      props.onSplitTab(sourceID)
+      return
+    }
+    props.onSplitTab(sourceID)
   }
 
   return (
@@ -1636,6 +1664,30 @@ export function RightDock(props: RightDockProps): JSX.Element {
           )}
         </Show>
         {props.children}
+        <Show when={canDropToSplit()}>
+          <div
+            class="right-dock-split-dropzone"
+            data-ui="right-dock-split-dropzone"
+            data-hover={splitDropHover() ? "true" : undefined}
+            role="region"
+            aria-label={t("right_dock.split.drop_hint")}
+            onDragOver={(event) => {
+              event.preventDefault()
+              if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+              if (!splitDropHover()) setSplitDropHover(true)
+            }}
+            onDragLeave={(event) => {
+              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+              setSplitDropHover(false)
+            }}
+            onDrop={handleSplitDropZoneDrop}
+          >
+            <div class="right-dock-split-dropzone__card">
+              <Icon name="panel-right" size="medium" />
+              <span>{t("right_dock.split.drop_hint")}</span>
+            </div>
+          </div>
+        </Show>
       </div>
     </Tabs>
   )

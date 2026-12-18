@@ -25,6 +25,7 @@ import {
 import { boardStore } from "../store/board"
 import { Panel } from "./ui/Panel"
 import { Button } from "./ui/Button"
+import { createClipboardCopy } from "./ui/clipboard-copy"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
 import { Feedback } from "./ui/Feedback"
@@ -158,7 +159,13 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
     }
   }
 
-  const openCurrentFile = async (line?: number) => {
+  const pathClipboard = createClipboardCopy({
+    text: () => props.currentFilePath || props.target?.filePath || "",
+    label: () => t("explorer.copy_relative_path"),
+    diagnosticID: "diff-preview-copy-path",
+  })
+
+  const openCurrentFile = async (line?: number, openInSplit = false) => {
     const path = props.currentFilePath
     const directory = props.directory.trim()
     if (!path || !directory || opening() || fileEditorReserved()) return
@@ -178,6 +185,8 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
         path,
         { directory, authority },
         line ? { startLine: line, endLine: line } : undefined,
+        undefined,
+        openInSplit ? { split: true } : undefined,
       )
     } catch (error) {
       if (current()) setOpenFailure({ error })
@@ -196,9 +205,26 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
       <>
         <div class="diff-preview-copy" classList={{ "diff-preview-copy--rename": !!renamePaths() }}>
           <Show when={renamePaths()} keyed fallback={
-            <span class="diff-preview-path" title={label}>
-              {label}
-            </span>
+            <div class="diff-preview-path-row">
+              <span class="diff-preview-path" title={label}>
+                {label}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone={pathClipboard.copied() ? "accent" : "neutral"}
+                class="diff-preview-copy-path"
+                data-ui="diff-preview-copy-path"
+                data-copied={pathClipboard.copied() ? "true" : undefined}
+                disabled={pathClipboard.pending()}
+                title={pathClipboard.copied() ? t("common.copied") : t("explorer.copy_relative_path")}
+                aria-label={pathClipboard.copied() ? t("common.copied") : t("explorer.copy_relative_path")}
+                onClick={() => void pathClipboard.copy()}
+              >
+                <Icon name={pathClipboard.copied() ? "check" : "copy"} size="compact" />
+              </Button>
+            </div>
           }>
             {(paths) => (
               <dl class="diff-preview-paths">
@@ -305,8 +331,8 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                 ? `${t("diff.open_current_file")}: ${filePathLabel(props.currentFilePath)}`
                 : t("diff.open_current_file")
             }
-            title={t("diff.open_current_file_hint")}
-            onClick={() => void openCurrentFile()}
+            title={t("diff.open_current_file_split_hint")}
+            onClick={(event) => void openCurrentFile(undefined, event.altKey)}
           >
             <Icon name={opening() ? "loading" : fileIconName(props.currentFilePath)} />
             {t("diff.open_current_file")}
@@ -412,7 +438,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                         item={current}
                         onOpenLine={
                           props.currentFilePath && props.directory.trim()
-                            ? (line) => void openCurrentFile(line)
+                            ? (line, opts) => void openCurrentFile(line, Boolean(opts?.split))
                             : undefined
                         }
                         onCommentLine={(payload) => {

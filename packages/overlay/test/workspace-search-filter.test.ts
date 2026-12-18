@@ -3,7 +3,9 @@ import { computeWorkspaceTextReplacement, type WorkspaceSearchFileGroup } from "
 import {
   excludedLinesForFile,
   filterWorkspaceSearchGroups,
+  formatWorkspaceSearchResultsForCopy,
   searchMatchKey,
+  validateWorkspaceSearchRegex,
 } from "../src/utils/workspace-search-filter"
 
 describe("workspace-search-filter", () => {
@@ -60,5 +62,21 @@ describe("workspace-search-filter", () => {
     })
     expect(result.replacementCount).toBe(2)
     expect(result.nextContent).toBe("line1 bar\r\nline2 foo\r\nline3 bar\r\n")
+  })
+
+  test("validates regex patterns and formats visible results for clipboard copy", () => {
+    expect(validateWorkspaceSearchRegex("foo(", false)).toBeNull()
+    expect(validateWorkspaceSearchRegex("foo\\d+", true)).toBeNull()
+    const regexErr = validateWorkspaceSearchRegex("foo(", true)
+    expect(regexErr).toBeString()
+    expect(regexErr?.startsWith("Invalid regular expression:")).toBe(false)
+
+    expect(formatWorkspaceSearchResultsForCopy(groups)).toBe(
+      [
+        "src/a.ts:2: const alpha = foo",
+        "src/a.ts:5: return foo + 1",
+        "src/b.ts:1: export const foo = 2",
+      ].join("\n"),
+    )
   })
 })

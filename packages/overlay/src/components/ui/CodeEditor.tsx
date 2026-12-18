@@ -1,11 +1,18 @@
-import { Compartment, EditorSelection } from "@codemirror/state"
+import { indentUnit } from "@codemirror/language"
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state"
 import { diff } from "@codemirror/merge"
 import { gotoLine, openSearchPanel, searchKeymap, SearchQuery, setSearchQuery } from "@codemirror/search"
 import { highlightTrailingWhitespace, highlightWhitespace, keymap, runScopeHandlers } from "@codemirror/view"
 import type { SourceFileRange } from "@opencorvus-ai/sdk"
 import { basicSetup, EditorView } from "codemirror"
-import { createEffect, createSignal, onCleanup, onMount, Show, splitProps, type JSX } from "solid-js"
+import { createEffect, createSignal, on, onCleanup, onMount, Show, splitProps, type JSX } from "solid-js"
 import { t } from "../../utils/i18n"
+import {
+  codeEditorIndentString,
+  cycleCodeEditorIndent,
+  detectCodeEditorIndent,
+  type CodeEditorIndentConfig,
+} from "../../utils/code-editor-indent"
 import { codeEditorSearchMemory, type CodeEditorSearchQuery } from "../../services/code-editor-search"
 import type { CodeEditorReadingPosition } from "../../services/code-editor-reading"
 import { Button } from "./Button"
@@ -160,6 +167,7 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
   const readOnlyCompartment = new Compartment()
   const whitespaceCompartment = new Compartment()
   const fontSizeCompartment = new Compartment()
+  const indentCompartment = new Compartment()
   const whitespaceExtensions = (show: boolean) =>
     show ? [highlightWhitespace(), highlightTrailingWhitespace()] : []
   const fontSizeExtensions = (size: number) =>
@@ -168,7 +176,12 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
       : EditorView.theme({
           "&": { fontSize: `calc(${size}px * var(--ui-scale, 1))` },
         })
+  const indentExtensions = (config: CodeEditorIndentConfig) => [
+    EditorState.tabSize.of(config.size),
+    indentUnit.of(codeEditorIndentString(config)),
+  ]
   const readOnlyExtensions = (readOnly: boolean) => codeEditorContent({ readOnly, ariaLabel: local.ariaLabel })
+  const [indentConfig, setIndentConfig] = createSignal<CodeEditorIndentConfig>(detectCodeEditorIndent(local.value))
   const [languageName, setLanguageName] = createSignal("")
   const searchFeedback = createCodeEditorSearchFeedback()
   const [languageStatus, setLanguageStatus] = createSignal<"loading" | "ready" | "failed">("ready")
@@ -327,6 +340,7 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
         wrapping.extension,
         whitespaceCompartment.of(whitespaceExtensions(sharedCodeEditorWhitespace())),
         fontSizeCompartment.of(fontSizeExtensions(sharedCodeEditorFontSize())),
+        indentCompartment.of(indentExtensions(indentConfig())),
         readOnlyCompartment.of(readOnlyExtensions(!!local.readOnly)),
         EditorView.updateListener.of((update) => {
           if (update.selectionSet || update.docChanged || update.startState.field(codeEditorLineEndings) !== update.state.field(codeEditorLineEndings)) {
@@ -405,6 +419,52 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     const size = sharedCodeEditorFontSize()
     view?.dispatch({ effects: fontSizeCompartment.reconfigure(fontSizeExtensions(size)) })
   })
+
+  createEffect(
+    on(
+      () => local.path,
+      () => {
+        setIndentConfig(detectCodeEditorIndent(local.value))
+      },
+      { defer: true },
+    ),
+  )
+
+  createEffect(() => {
+    const config = indentConfig()
+    view?.dispatch({ effects: indentCompartment.reconfigure(indentExtensions(config)) })
+  })
+
+  function cycleIndent(): void {
+    if (local.readOnly) return
+    setIndentConfig((current) => cycleCodeEditorIndent(current))
+    view?.focus()
+  }
+
+  function indentLabel(config: CodeEditorIndentConfig): string {
+    return config.kind === "tabs"
+      ? t("code_editor.indent_tabs", { size: config.size })
+      : t("code_editor.indent_spaces", { size: config.size })
+  }
+
+  function handleEditorZoomKeyDown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) {
+      return
+    }
+    if (event.key === "=" || event.key === "+") {
+      event.preventDefault()
+      event.stopPropagation()
+      setSharedCodeEditorFontSize(sharedCodeEditorFontSize() + 1)
+    } else if (event.key === "-") {
+      event.preventDefault()
+      event.stopPropagation()
+      setSharedCodeEditorFontSize(sharedCodeEditorFontSize() - 1)
+    } else if (event.key === "0") {
+      event.preventDefault()
+      event.stopPropagation()
+      setSharedCodeEditorFontSize(DEFAULT_CODE_EDITOR_FONT_SIZE)
+    }
+  }
 
   function toggleLineEnding(): void {
     const editor = view
@@ -489,7 +549,14 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
   })
 
   return (
-    <div {...rest} class={local.class ? `file-editor-code ${local.class}` : "file-editor-code"}>
+    <div
+      {...rest}
+      class={local.class ? `file-editor-code ${local.class}` : "file-editor-code"}
+      onKeyDown={(event) => {
+        handleEditorZoomKeyDown(event)
+        if (typeof rest.onKeyDown === "function") rest.onKeyDown(event)
+      }}
+    >
       <div
         class="file-editor-view"
         ref={(node) => {
@@ -535,6 +602,23 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
           onClick={toggleLineEnding}
         >
           {lineEndingLabel()}
+        </button>
+        <button
+          type="button"
+          class="file-editor-status-item file-editor-status-indent"
+          data-ui="code-editor-indent"
+          disabled={Boolean(local.readOnly)}
+          title={
+            local.readOnly
+              ? indentLabel(indentConfig())
+              : t("code_editor.switch_indent_hint", {
+                  current: indentLabel(indentConfig()),
+                  next: indentLabel(cycleCodeEditorIndent(indentConfig())),
+                })
+          }
+          onClick={cycleIndent}
+        >
+          {indentLabel(indentConfig())}
         </button>
         <CodeEditorWrappingButton wrapping={wrapping} />
         <button
