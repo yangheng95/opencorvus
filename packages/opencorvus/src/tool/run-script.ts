@@ -66,6 +66,23 @@ function rpcPreview(text: string, budget: number, suffix: (omitted: number) => s
   return text.slice(0, end) + suffix(text.length - end)
 }
 
+function rpcMetadata(value: Record<string, unknown>, readCount: number | undefined, limit: number) {
+  const encoded = safeStringify(value)
+  if (encoded.length <= limit) return JSON.parse(encoded)
+  const summary = {
+    _ptcMetadataTruncated: true,
+    originalMetadataChars: encoded.length,
+    [MCP_TOOL_RESULT_METADATA_FIELD]: mcpToolResultMetadata(value),
+  }
+  // A script needs the producer's aligned cursors even when a hook added a large trace.
+  const { nextPages, truncated } = value
+  if (readCount !== undefined && Array.isArray(nextPages) && nextPages.length === readCount) {
+    const page = safeStringify({ ...summary, nextPages, truncated })
+    if (page.length <= limit) return JSON.parse(page)
+  }
+  return summary
+}
+
 export function serializePtcRpcResponse(
   payload: Pick<BridgedInvocationOutcome, "title" | "output" | "metadata" | "textRanges">,
   maxChars = MAX_PTC_RPC_RESPONSE_CHARS,
@@ -74,15 +91,7 @@ export function serializePtcRpcResponse(
     const full = safeStringify(payload)
     if (full.length <= maxChars) return full
   }
-  const metadataJson = safeStringify(payload.metadata)
-  const metadata =
-    metadataJson.length <= Math.floor(maxChars / 4)
-      ? JSON.parse(metadataJson)
-      : {
-          _ptcMetadataTruncated: true,
-          originalMetadataChars: metadataJson.length,
-          [MCP_TOOL_RESULT_METADATA_FIELD]: mcpToolResultMetadata(payload.metadata),
-        }
+  const metadata = rpcMetadata(payload.metadata, payload.textRanges?.length, Math.floor(maxChars / 4))
   const capacity = (textRanges?: BridgedInvocationOutcome["textRanges"]) =>
     maxChars - JSON.stringify({ title: "", output: "", metadata, textRanges }).length
   const available = capacity()

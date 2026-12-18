@@ -2304,3 +2304,12 @@
 
 - 回验。真实物化器交付相同文本 Processed 7 rows，带相同长度超限跟踪字段，分别声明成功和失败。原脚本将两条状态返回为 null。缩短分支复用共享严格协议读取器，修后真实 QuickJS 工作线程中两次分别得到 is_error 为 false 和 true，正文完整，省略标记为真，按实际编码计均在上限内。真实 MCP 子进程的脚本执行及持久化裁剪回放另测。同步 04-extensions。
 - 监督器下 bun test --timeout 180000，run-script-result-integrity、mcp-tool-result-model-projection、harness-round14-runscript-ls-runtime-context-system-patch-diagnostics、capability/native-mcp-search-execution 筛选 `preserve both explicit MCP outcomes|script RPC previews|a bounded script receipt|a long extension title|a long script tool title|the script worker consumes|MCP isError=|final .*framing|R14-1: RunScriptTool|executes an exact Host-owned MCP leaf via script` 23 项 133 断言通过。两文件类型、路由、文档、架构、租约与范围差异通过。
+
+## 第二百三十三轮 Recall 与方案，缩短脚本读取元数据时的续页位置
+
+- 延续用户要求与 232 轮，未委托。重读 04-extensions 脚本交付、批量和翻页协议，阅读单文件、目录、图像与批量生产路径、钩子、线程解码器及源文件完整性测试。全仓查 readCursor、nextTextPage、pagination、metadata.nextPages、truncated、textRanges、serializePtcRpcResponse、decodeReadOutput 及历史预算验收。原始读取按实际页返回游标，单批最多 16 项。外层工具不会重放每个中间页。
+- 既有回执可在缩短大元数据后保留完整文本范围，但续页位置与截断状态被一起丢弃。后置钩子附加的大量信息可进入该路径。缺页、重名路径、图片和跨列记录无法从文本末尾推断正确位置。不同于 232 轮的协议布尔值，位置数组只属于真实 read 结果，应保证位置对齐和编码上限。
+- 复用混合批读的真实磁盘文件、图片、缺项和列跨度，在普通和大元数据两种情况下用实际游标读取三页，还原逐行文本并核对最后一批。复现后仅在原有缩短分支保留读取者已经生成的有界分页数据，计入现有总预算，不从文本重建游标。保持权限、原件、顺序、读写依据、消息与持久化契约。
+
+- 回验。相同脚本普通读取通过，后置钩子仅增加 524288 字符的追踪字段时第二次调用取游标抛 TypeError。将回执元数据收拢至 rpcMetadata，超限时仅对有读取范围且位置数相等的游标保留 nextPages 和 truncated，连同原缩短标记一起按实际编码核算上限。两种模式都返回同一行的第 2000 列及第 3 行两个准确位置，最后一页为 false 和 null，三次调用还原含补充字符与空行的全文，图片原件位置不变。同步 04-extensions。
+- 监督器下 bun test --timeout 180000，run-script-result-integrity、harness-round14-runscript-ls-runtime-context-system-patch-diagnostics 筛选 `script continues mixed text windows|preserve both explicit MCP outcomes|script RPC previews|a bounded script receipt|a long extension title|a long script tool title|script text pages|script reads keep numbered|script snapshots keep|the script worker consumes|R14-1: RunScriptTool` 14 项 68 断言通过。两文件类型、路由、文档、架构、租约、范围差异通过。

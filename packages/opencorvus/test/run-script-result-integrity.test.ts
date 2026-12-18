@@ -435,8 +435,20 @@ test("script text pages join at the actual column boundary of a long JSON record
   })
 }, 30_000)
 
-test("script continues mixed text windows from the same line, then the next line, in input order", async () => {
+test.each(["ordinary", "large metadata"])("script continues mixed text windows from the same line, then the next line, in input order (%s)", async mode => {
   await inProject(async (tool, ctx) => {
+    if (mode === "large metadata") {
+      await (await Plugin.extensionHost()).register({
+        id: "test:read-trace", kind: "js-plugin",
+        register(host) {
+          host.registerHook("tool.execute.after", (_event, request, value) => {
+            if ((request as { tool: string }).tool !== "read") return
+            const { metadata } = value as { metadata: Record<string, unknown> }
+            metadata.trace = "x".repeat(MAX_PTC_RPC_RESPONSE_CHARS)
+          })
+        },
+      })
+    }
     const label = "格".repeat(1999) + "🧭东"
     const rows = ["站点", label, "", "终点"]
     await fs.writeFile(path.join(Instance.directory, "rows.txt"), rows.join("\r\n"))
