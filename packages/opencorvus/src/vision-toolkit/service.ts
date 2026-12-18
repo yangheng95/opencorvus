@@ -278,67 +278,75 @@ async function prepareComparisonImage(location: RasterLocation, signal: AbortSig
   return { image: { data, width, height }, source: { input, width, height } }
 }
 
-export function buildCoordinateGridSvg(width: number, height: number, divisions: number): string {
+function coordinateGrid(width: number, height: number, divisions: number) {
+  // Round each original boundary independently. Repeating a rounded step
+  // would drift on odd dimensions and on grids such as sevenths.
+  const scale = (size: number) => Array.from({ length: divisions + 1 }, (_, i) => Math.round(i * size / divisions))
+  const gridTicks = { normalized1000: scale(1000), xPixels: scale(width), yPixels: scale(height) }
   const fontSize = Math.max(11, Math.min(16, Math.round(Math.min(width, height) / 48)))
+  const boxHeight = fontSize + 6
+  const boxWidth = (digits: number) => Math.ceil(digits * fontSize * 0.64) + 10
   const stroke = Math.max(1, Math.round(Math.min(width, height) / 600))
-  const elements: string[] = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
-  ]
+  const lines: string[] = []
+  const labels: string[] = []
 
-  for (let step = 1; step < divisions; step++) {
-    const norm = Math.round((step / divisions) * 1000)
-    const x = Math.round((step / divisions) * width)
-    const y = Math.round((step / divisions) * height)
-    const isMid = step * 2 === divisions
-    const color = isMid ? "#FF4081" : "#00E5FF"
-    const dash = isMid ? "" : ` stroke-dasharray="${stroke * 4},${stroke * 3}"`
+  // Give the center priority, then fit the nearest distinct marks on both sides.
+  const steps = Array.from({ length: divisions - 1 }, (_, i) => i + 1)
+    .sort((a, b) => Math.abs(2 * a - divisions) - Math.abs(2 * b - divisions))
 
-    // Dual-stroke halo guarantees legibility over both pure white and pure black UI screenshots.
-    elements.push(
-      `<line x1="${x}" y1="0" x2="${x}" y2="${height}" stroke="rgba(0,0,0,0.62)" stroke-width="${stroke * 2.5}"/>`,
-      `<line x1="${x}" y1="0" x2="${x}" y2="${height}" stroke="${color}" stroke-width="${stroke}"${dash}/>`,
-      `<line x1="0" y1="${y}" x2="${width}" y2="${y}" stroke="rgba(0,0,0,0.62)" stroke-width="${stroke * 2.5}"/>`,
-      `<line x1="0" y1="${y}" x2="${width}" y2="${y}" stroke="${color}" stroke-width="${stroke}"${dash}/>`,
-    )
-
-    const topLabel = `${norm}`
-    const topBoxW = Math.max(28, topLabel.length * Math.round(fontSize * 0.66) + 10)
-    const topBoxH = fontSize + 6
-    const topX = Math.max(2, Math.min(width - topBoxW - 2, x - Math.round(topBoxW / 2)))
-    elements.push(
-      `<rect x="${topX}" y="3" width="${topBoxW}" height="${topBoxH}" rx="3" fill="rgba(15,23,42,0.88)" stroke="${color}" stroke-width="1"/>`,
-      `<text x="${topX + Math.round(topBoxW / 2)}" y="${3 + fontSize}" text-anchor="middle" font-family="monospace" font-size="${fontSize}" font-weight="700" fill="#FFFFFF">${topLabel}</text>`,
-    )
-
-    const leftLabel = `${norm}`
-    const leftBoxW = Math.max(28, leftLabel.length * Math.round(fontSize * 0.66) + 10)
-    const leftBoxH = fontSize + 6
-    const leftY = Math.max(topBoxH + 6, Math.min(height - leftBoxH - 2, y - Math.round(leftBoxH / 2)))
-    elements.push(
-      `<rect x="3" y="${leftY}" width="${leftBoxW}" height="${leftBoxH}" rx="3" fill="rgba(15,23,42,0.88)" stroke="${color}" stroke-width="1"/>`,
-      `<text x="${3 + Math.round(leftBoxW / 2)}" y="${leftY + fontSize}" text-anchor="middle" font-family="monospace" font-size="${fontSize}" font-weight="700" fill="#FFFFFF">${leftLabel}</text>`,
-    )
-
-    const pxXLabel = `${x}px`
-    const pxXBoxW = Math.max(36, pxXLabel.length * Math.round(fontSize * 0.64) + 10)
-    const botX = Math.max(2, Math.min(width - pxXBoxW - 2, x - Math.round(pxXBoxW / 2)))
-    const botY = Math.max(3, height - topBoxH - 3)
-    elements.push(
-      `<rect x="${botX}" y="${botY}" width="${pxXBoxW}" height="${topBoxH}" rx="3" fill="rgba(15,23,42,0.84)"/>`,
-      `<text x="${botX + Math.round(pxXBoxW / 2)}" y="${botY + fontSize}" text-anchor="middle" font-family="monospace" font-size="${Math.max(10, fontSize - 1)}" fill="#E2E8F0">${pxXLabel}</text>`,
-    )
-
-    const pxYLabel = `${y}px`
-    const pxYBoxW = Math.max(36, pxYLabel.length * Math.round(fontSize * 0.64) + 10)
-    const rightX = Math.max(3, width - pxYBoxW - 3)
-    elements.push(
-      `<rect x="${rightX}" y="${leftY}" width="${pxYBoxW}" height="${leftBoxH}" rx="3" fill="rgba(15,23,42,0.84)"/>`,
-      `<text x="${rightX + Math.round(pxYBoxW / 2)}" y="${leftY + fontSize}" text-anchor="middle" font-family="monospace" font-size="${Math.max(10, fontSize - 1)}" fill="#E2E8F0">${pxYLabel}</text>`,
+  function label(value: string, x: number, y: number, color: string) {
+    const w = boxWidth(value.length)
+    labels.push(
+      `<rect x="${x - w / 2}" y="${y - boxHeight / 2}" width="${w}" height="${boxHeight}" rx="3" fill="#0F172A" fill-opacity=".9" stroke="${color}"/>`,
+      `<text x="${x}" y="${y + fontSize * 0.34}" text-anchor="middle" font-family="monospace" font-size="${fontSize}" font-weight="700" fill="white">${value}</text>`,
     )
   }
 
-  elements.push("</svg>")
-  return elements.join("")
+  function axis(horizontal: boolean, pixels: number[], inset: number) {
+    const size = horizontal ? width : height
+    const cross = horizontal ? height : width
+    const pixelWidth = boxWidth(String(size).length + 2)
+    const span = horizontal ? pixelWidth : boxHeight
+    const near = horizontal ? boxHeight : boxWidth(3)
+    const far = horizontal ? boxHeight : pixelWidth
+    const opacity = Math.min(1, Math.max(0.35, size / (divisions * 24 * stroke)))
+    const marked: number[] = []
+    const numbered: number[] = []
+    for (const i of steps) {
+      const pos = pixels[i]!
+      const margin = Math.min(pos, size - pos)
+      if (margin < 3 || marked.some(at => Math.abs(at - pos) < 6 * stroke)) continue
+      marked.push(pos)
+      const middle = i * 2 === divisions
+      const color = middle ? "#FF4081" : "#00E5FF"
+      const path = horizontal ? `M${pos} 0V${height}` : `M0 ${pos}H${width}`
+      const dash = middle ? "" : `stroke-dasharray="${stroke * 4},${stroke * 3}"`
+      lines.push(
+        `<path d="${path}" stroke="black" stroke-opacity="${0.45 * opacity}" stroke-width="${stroke * 2}"/>`,
+        `<path d="${path}" stroke="${color}" stroke-opacity="${middle ? 1 : opacity}" stroke-width="${stroke}" ${dash}/>`,
+      )
+
+      // Keep at least half the image free between opposing rulers.
+      if (cross < 2 * (near + far + 6) || margin < inset + span / 2 + 2) continue
+      if (numbered.some(at => Math.abs(at - pos) < span + 5)) continue
+      numbered.push(pos)
+      const norm = String(gridTicks.normalized1000[i])
+      const px = `${pos}px`
+      if (horizontal) {
+        label(norm, pos, 3 + near / 2, color)
+        label(px, pos, height - 3 - far / 2, color)
+      } else {
+        label(norm, 3 + near / 2, pos, color)
+        label(px, width - 3 - far / 2, pos, color)
+      }
+    }
+    return numbered.length
+  }
+
+  const across = axis(true, gridTicks.xPixels, 0)
+  axis(false, gridTicks.yPixels, across ? boxHeight + 6 : 0)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${lines.join("")}${labels.join("")}</svg>`
+  return { svg, gridTicks }
 }
 
 function clusterDiffRegions(diffImage: DecodedPNG) {
@@ -491,7 +499,7 @@ export class VisionToolkitService {
     if (params.action === "grid") {
       const primary = await loadRasterImage(ctx, params.filePath, preparePng)
       const divisions = params.gridDivisions ?? 10
-      const svg = buildCoordinateGridSvg(primary.width, primary.height, divisions)
+      const { svg, gridTicks } = coordinateGrid(primary.width, primary.height, divisions)
       const griddedBuffer = await getSharp()(primary.bytes, { failOn: "error" })
         .composite([{ input: Buffer.from(svg), top: 0, left: 0 }])
         .png()
@@ -507,12 +515,13 @@ export class VisionToolkitService {
         width: primary.width,
         height: primary.height,
         gridDivisions: divisions,
+        gridTicks,
         normalizedStep: Number((1000 / divisions).toFixed(2)),
         pixelStepX: Number((primary.width / divisions).toFixed(2)),
         pixelStepY: Number((primary.height / divisions).toFixed(2)),
         gridImageUrl: stored.url,
         usageHint:
-          "Pass snapshots[0].read to read for the inspected original. For a crop, set its imageRegion using the top/left 0..1000 labels. Bottom/right labels are oriented pixels.",
+          "Pass snapshots[0].read to read for the original. gridTicks includes both edges. Top/left use normalized1000, bottom/right use xPixels and yPixels. Dense marks are thinned to fit. For exact crops choose distinct pixel boundaries on each axis and subtract start from end for width and height.",
       }
       return {
         title: `Coordinate grid ${primary.displayName} (${divisions}x${divisions})`,

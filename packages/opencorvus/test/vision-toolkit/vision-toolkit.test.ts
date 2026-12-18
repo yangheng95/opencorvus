@@ -458,17 +458,30 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       await fs.writeFile(path.join(project.path, comparePath), candidate)
       await fs.writeFile(path.join(project.path, "region.ts"), "export const n = 1")
       const inspect = await vision.execute({ action: "inspect", filePath }, ctx)
-      const grid = await vision.execute({ action: "grid", filePath }, ctx)
+      const grid = await vision.execute({ action: "grid", filePath, gridDivisions: 7 }, ctx)
       const diff = await vision.execute({ action: "diff", filePath, comparePath }, ctx)
       const [left, right] = JSON.parse(diff.output).snapshots
       expect(left.read).toEqual({ filePath: left.source.url, imageRegion: { x1: 0, y1: 0, x2: 1000, y2: 1000 } })
       expect(right.read).toEqual({ filePath: right.source.url })
       expect(inspect.metadata.snapshots).toMatchObject([{ read: left.read }])
-      const gridRead = JSON.parse(grid.output).snapshots[0].read
+      const { gridTicks, snapshots } = JSON.parse(grid.output)
+      expect(gridTicks).toEqual({
+        normalized1000: [0, 143, 286, 429, 571, 714, 857, 1000],
+        xPixels: [0, 5, 9, 14, 18, 23, 27, 32],
+        yPixels: [0, 3, 7, 10, 14, 17, 21, 24],
+      })
+      const gridRead = snapshots[0].read
       expect(gridRead).toEqual(left.read)
 
       await fs.writeFile(path.join(project.path, filePath), candidate)
       await fs.writeFile(path.join(project.path, comparePath), original)
+      const { xPixels: x, yPixels: y } = gridTicks
+      const crop = await reader.execute(reader.parameters.parse({
+        ...gridRead, imageRegion: { x: x[2], y: y[1], width: x[6] - x[2], height: y[5] - y[1] },
+      }), ctx)
+      expect(crop.metadata).toMatchObject({
+        source: { url: left.source.url }, imageRegion: { left: 9, top: 3, width: 18, height: 14 },
+      })
       const single = await reader.execute(reader.parameters.parse(gridRead), ctx)
       const batch = await reader.execute(reader.parameters.parse({ files: [left.read, "region.ts", right.read] }), ctx)
       expect(batch.metadata).toMatchObject({ snapshots: [
