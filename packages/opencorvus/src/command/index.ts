@@ -250,10 +250,14 @@ export namespace Command {
     return result
   }
 
+  export async function find(name: string): Promise<Definition | undefined> {
+    return (await definitions(name))[name]
+  }
+
   export async function get(name: string) {
-    const available = await definitions(name)
-    if (!Object.hasOwn(available, name)) throw new NotFoundError({ message: `Command not found: ${name}` })
-    return available[name]
+    const command = await find(name)
+    if (!command) throw new NotFoundError({ message: `Command not found: ${name}` })
+    return command
   }
 
   export async function catalog() {

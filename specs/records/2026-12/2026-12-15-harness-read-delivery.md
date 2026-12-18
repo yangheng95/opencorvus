@@ -1970,3 +1970,14 @@
 
 - 修后用户和助手成对记录 review、review、brief。86Fyb0 首次模型断言混入同一端点的 4 条辅助请求。nzrgt4 用现有记忆分类去除记忆请求后，首轮仍有一次相同用户正文的无档位请求。查 session/prompt/title.ts 第 43 行和标题实测，标题请求共用开场正文但工具为空。改按带会话工具的真实请求逐条核验原文及强度，普通输入 high、/inspect high、/review-note low。未按所断言的档位筛选。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/agent/model-resolution.test.ts -t "ACP keeps the selected model variant|ACP session initialization uses|ACP registered commands|ACP exposes a real HTTP|keeps the model from role selection" 6 项 45 断言通过。两文件类型、调整后测试类型、文档、架构、路由、租约和差异通过。第 188 轮已在上游 c821e167f。下轮接续第 190 轮的编辑器目录预检及附件处理顺序。
+
+## 第一百九十二轮 Recall 与计划，2026-12-18 编辑器点名命令先处理附件再查整份目录
+
+- 续原任务与 94c128fbd。复核 04-extensions、11 月 12 日编辑器附件、参数提示、当前命令目录及第 190 轮。全仓查 Command.catalog / get / find、loadCommandCatalog、definitions、decodeMcpResourceBlob、attachment.create、未知命令和内置 compact、会话错误、公开命令下载及协议测试。未委托。
+- 编辑器在已拆出命令后仍会先解码和上传资源，然后查询全部已注册命令。未知命令应明确报 invalidParams，先处理附件会把其他错误排在前面，内置压缩实际也不使用附件。注册命令与压缩的同名覆盖必须保留。目录预检用于区分已注册、未知和内置压缩，公开接口另行检查会话与命令存在性。二者同用 NotFoundError，不能凭错误文案决定是否执行压缩。
+- 用正式协议、真实项目及本地流式服务，检查含无效资源的未知命令错误，并在目录发布后新增同名 compact 及其他外部模板，核对命令选择、持久化、模型所见及实际读取路径。若复现，将点名查询前移到附件准备之前，目录通知继续完整投影，执行和预检共用按名查询。实际执行仍须由公共路由在当前项目中重新求值。核对注册命令附件、资源、无效输入、内置压缩及其控制结算。无新缓存、权限、数据库、界面、执行所有权、发布或新协议字段。
+
+- hOV1Oq 两项红测。目录通知后加入的 compact 以注册命令执行，真实会话和流式请求正确，却连带读了 audit.md。未知命令携带非法编码资源时得到 Internal error，缺失 -32602 和具体命令名。
+
+- 修后注册 compact 被立即识别，文件读取集合只有该模板，用户消息、回复父身份与流式正文正确。未知命令带损坏附件时以命令名返回 -32602，已删除会话的普通提示仍为会话 NotFoundError。内置压缩用 ses_-zULsHcjuzztqE0d2ccS 的真实控制记录及 CompactionSummaryInvalidError 证实失败可见。普通请求和命令共用消息编号分配、设置、用量通知和响应校验。两处生产代码合计净减 12 行。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/server/session-command-idempotency.test.ts test/server/session-prompt-attachments.test.ts -t "ACP resolves a registered compact|ACP exposes a real HTTP|ACP compaction reports|ACP keeps the selected model variant|ACP registered commands|ACP command preserves embedded|ACP prompt preserves embedded|ACP announces command input hints|named commands read|project commands follow" 10 项 84 断言通过。三文件类型、文档、架构、路由、租约和差异通过。下一轮核验含斜线的推理档位是否能从编辑器选项还原。

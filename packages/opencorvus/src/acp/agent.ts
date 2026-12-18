@@ -1392,10 +1392,6 @@ export namespace ACP {
         })
     }
 
-    private loadCommandCatalog(directory: string) {
-      return Instance.provide({ directory, fn: Command.catalog })
-    }
-
     private async loadSessionMode(
       params: LoadSessionRequest,
       input: { model: { providerID: string; modelID: string }; primarySurface: AcpPrimarySurface },
@@ -1462,7 +1458,7 @@ export namespace ACP {
         }),
       )
 
-      const commands = await this.loadCommandCatalog(directory)
+      const commands = await Instance.provide({ directory, fn: Command.catalog })
       const availableCommands = commands.map(({ name, description, hints, arguments: args }): AvailableCommand => {
         const command = { name, description: description ?? "" }
         const placeholders = args?.map(({ name, required }) => (required ? `<${name}>` : `[${name}]`))
@@ -1632,6 +1628,21 @@ export namespace ACP {
         return { name: text.slice(1, separator.index), args: text.slice(separator.index + separator[0].length) }
       })()
 
+      // Registered commands own their names, including "compact". Resolve before importing attachments.
+      if (cmd && !(await Instance.provide({ directory, fn: () => Command.find(cmd.name) }))) {
+        if (cmd.name !== "compact") {
+          throw RequestError.invalidParams({ command: cmd.name }, `Unknown command: ${cmd.name}`)
+        }
+        const response = await this.config.sdk.session.summarize({
+          sessionID,
+          directory,
+          providerID: model.providerID,
+          modelID: model.modelID,
+        })
+        await sendUsageUpdate(this.connection, this.sdk, sessionID, directory)
+        return acpCompactionResponse({ sessionID, response })
+      }
+
       const parts: Array<
         { type: "text"; text: string } | { type: "file"; url: string; filename: string; mime: string }
       > = []
@@ -1713,33 +1724,18 @@ export namespace ACP {
 
       log.info("parts", { parts })
 
-      const selection = { sessionID, agent, directory, variant }
-      if (!cmd) {
-        const inputMessageID = Identifier.ascending("message")
-        const response = await this.sdk.session.prompt({
-          ...selection,
-          messageID: inputMessageID,
-          model: {
-            providerID: model.providerID,
-            modelID: model.modelID,
-          },
-          parts,
-        })
-        await sendUsageUpdate(this.connection, this.sdk, sessionID, directory)
-        return acpPromptResponse({ sessionID, inputMessageID, response })
-      }
-
-      const commands = await this.loadCommandCatalog(directory)
-      if (commands.some(({ name }) => name === cmd.name)) {
-        const inputMessageID = Identifier.ascending("message")
-        const response = await this.sdk.session.command({
-          ...selection,
-          messageID: inputMessageID,
-          command: cmd.name,
-          arguments: cmd.args,
-          ...(parts.length ? { parts } : {}),
-          model: model.providerID + "/" + model.modelID,
-        })
+      const inputMessageID = Identifier.ascending("message")
+      const selection = { sessionID, messageID: inputMessageID, agent, directory, variant }
+      const response = cmd
+        ? await this.sdk.session.command({
+            ...selection,
+            command: cmd.name,
+            arguments: cmd.args,
+            ...(parts.length ? { parts } : {}),
+            model: model.providerID + "/" + model.modelID,
+          })
+        : await this.sdk.session.prompt({ ...selection, model, parts })
+      if (cmd && response.error) {
         const invalidArguments = Command.ArgumentsError.Schema.safeParse(response.error)
         if (invalidArguments.success) {
           throw RequestError.invalidParams(
@@ -1747,21 +1743,9 @@ export namespace ACP {
             invalidArguments.data.data.message,
           )
         }
-        await sendUsageUpdate(this.connection, this.sdk, sessionID, directory)
-        return acpPromptResponse({ sessionID, inputMessageID, response })
       }
-
-      if (cmd.name !== "compact") {
-        throw RequestError.invalidParams({ command: cmd.name }, `Unknown command: ${cmd.name}`)
-      }
-      const response = await this.config.sdk.session.summarize({
-        sessionID,
-        directory,
-        providerID: model.providerID,
-        modelID: model.modelID,
-      })
       await sendUsageUpdate(this.connection, this.sdk, sessionID, directory)
-      return acpCompactionResponse({ sessionID, response })
+      return acpPromptResponse({ sessionID, inputMessageID, response })
     }
 
     async cancel(params: CancelNotification) {

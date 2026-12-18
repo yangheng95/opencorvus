@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -27,6 +27,7 @@ import { AttachmentStore } from "@/storage/attachment-store"
 import { readModelImageDimensions } from "@/session/model-image-input"
 import { Database } from "@/storage/db"
 import { withTimeout } from "@/util/await-with-timeout"
+import { Filesystem } from "@/util/filesystem"
 import { Bus } from "@/bus"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -548,11 +549,38 @@ test("ACP keeps the selected model variant for ordinary prompts and registered c
   ])
 }, 120_000)
 
+test("ACP resolves a registered compact by name after the initial command announcement", async () => {
+  const announced = Promise.withResolvers<void>()
+  await using env = await environment({ sessionUpdate(event) {
+    if (event.update.sessionUpdate === "available_commands_update") announced.resolve()
+  } })
+  const sessionId = await env.create("normal")
+  await withTimeout(announced.promise, 10_000, "initial command announcement")
+  const root = path.join(env.project.path, ".claude", "commands")
+  const selected = path.join(root, "compact.md")
+  await fs.mkdir(root, { recursive: true })
+  await fs.writeFile(selected, "Summarize $1.")
+  await fs.writeFile(path.join(root, "audit.md"), "Audit project notes.")
+  using reads = spyOn(Filesystem, "readText")
+  const reply = await env.client.prompt({ sessionId, prompt: [{ type: "text", text: "/compact weekly changes" }] })
+  expect(reply.stopReason).toBe("end_turn")
+  const [input, answer] = await env.messages(sessionId)
+  expect(input.parts).toMatchObject([{ type: "text", text: "Summarize weekly changes." }])
+  expect(answer.info).toMatchObject({ parentID: input.info.id, finish: "stop" })
+  const prompt = env.modelInputs.find(body => body.tools?.length)
+  expect(prompt?.messages.findLast(item => item.role === "user")?.content).toBe("Summarize weekly changes.")
+  const opened = reads.mock.calls.map(([file]) => file).filter(file => file.startsWith(root + path.sep))
+  expect([...new Set(opened)]).toEqual([selected])
+}, 90_000)
+
 test("ACP exposes a real HTTP missing-session error and an invalid command", async () => {
   await using env = await environment()
   const sessionId = await env.create("normal")
   await expect(
-    env.client.prompt({ sessionId, prompt: [{ type: "text", text: "/undefined_command" }] }),
+    env.client.prompt({ sessionId, prompt: [
+      { type: "text", text: "/undefined_command" },
+      { type: "resource", resource: { uri: "file:///editor/notes.bin", blob: "invalid-base64!" } },
+    ] }),
   ).rejects.toMatchObject({ code: -32602, data: { command: "undefined_command" } })
   await env.sdk.session.delete({ sessionID: sessionId, directory: env.project.path }, { throwOnError: true })
   await expect(
