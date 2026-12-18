@@ -2,6 +2,11 @@ import { baseMediaType } from "@opencorvus-ai/util/mime"
 
 export const IMAGE_REGION_SCALE = 1000
 
+/** Straight sRGB and alpha, stored as four successive bytes per pixel. */
+export function pixelRgbaHex(pixels: Uint8Array | Uint32Array, index: number) {
+  return "#" + Buffer.from(pixels.buffer, pixels.byteOffset + index * 4, 4).toString("hex").toUpperCase()
+}
+
 /** A generic binary can be probed on an explicit raster request, never inferred as a model image. */
 export function rasterSourceKind(mediaType: string) {
   if (mediaType === "application/octet-stream") return "binary"

@@ -9,7 +9,8 @@ import { rawToolResultOutput, SESSION_TOOL_RAW_OUTPUT_CHARS } from "./tool-resul
 
 export function regionReceipt(box: RecordedRegion, url: string) {
   const { left, top, width, height, sourceWidth, sourceHeight, outputWidth, outputHeight } = box
-  const preview = `Image region (${left},${top}) ${width}x${height} of ${sourceWidth}x${sourceHeight} oriented pixels, returned ${outputWidth}x${outputHeight}.`
+  const color = box.pixelRGBA ? ` RGBA ${box.pixelRGBA}.` : ""
+  const preview = `Image region (${left},${top}) ${width}x${height} of ${sourceWidth}x${sourceHeight} oriented pixels, returned ${outputWidth}x${outputHeight}.${color}`
   return { preview, output: `${preview} Original: ${url}` }
 }
 

@@ -10,6 +10,7 @@ import { AttachmentStore } from "@/storage/attachment-store"
 import { Truncate } from "@/tool/truncation"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
+import { requireRuntimePackage } from "@/runtime/package-require"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MemoryTool } from "@/tool/memory"
@@ -703,6 +704,47 @@ test("history labels same-name originals and crops by the executed workspace pat
     }
   } })
 }, 30_000)
+
+test("a measured pixel color survives a scripted read, file replacement and history lookup from another session", async () => {
+  await using project = await memoryProject("history-pixel")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const session = await Session.create({ kind: "assistant", title: "Sample ink" })
+    const reader = await Session.create({ kind: "assistant", title: "Restore ink" })
+    const user = await persistUserTurn({ sessionID: session.id, text: "Read the swatch", created: 500 })
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const bytes = await sharp(Buffer.from([17, 37, 53, 255, 91, 179, 243, 67]), {
+      raw: { width: 2, height: 1, channels: 4 },
+    }).png().toBuffer()
+    const file = path.join(project.path, "swatch.png")
+    await fs.writeFile(file, bytes)
+    const context = (sessionID: string): Tool.Context => ({
+      ...toolContext(sessionID, projectID),
+      executionAuthority: { kind: "conversation", sessionID, projectID, directory: project.path },
+      executionSurface: Tool.executionSurface(["read", "run_script", "memory"], CapabilityRules.fromConfig({ "*": "allow" })),
+    })
+    const result = await (await RunScriptTool.init()).execute({
+      code: 'return (await tools.read({filePath:"swatch.png",imageRegion:{x:1,y:0,width:1,height:1,zoom:4}})).metadata.imageRegion.pixelRGBA',
+    }, context(session.id))
+    expect(result.output).toContain("#5BB3F343")
+    const messageID = await persistAssistantTurn({
+      sessionID: session.id, parentID: user.messageID, text: "", created: 501, toolNames: ["run_script"],
+      toolMetadata: result.metadata, toolFiles: result.attachments, toolSources: result.sources,
+    })
+    await fs.writeFile(file, await sharp(bytes).negate().png().toBuffer())
+    Database.close()
+    const history = await (await MemoryTool.init()).execute({
+      action: "history_context", messageID, before: 0, after: 0,
+    }, context(reader.id))
+    const refs = (JSON.parse(history.output) as ConversationHistory.ContextResponse).messages[0]!.attachmentRefs!
+    expect(refs).toMatchObject([
+      { fileIndex: 0, role: "region", imageRegion: { left: 1, top: 0, width: 1, height: 1, outputWidth: 4, outputHeight: 4, pixelRGBA: "#5BB3F343" } },
+      { fileIndex: 0, role: "original", filename: "swatch.png" },
+    ])
+    const original = ConversationHistory.resolveAttachmentLocator(refs[1]!.locator!, projectID)
+    expect((await AttachmentStore.readVerifiedReference({ projectID, url: original.url })).bytes).toEqual(bytes)
+  } })
+}, 45_000)
 
 test("script history keeps parallel same-name crops, repeated originals and a snapshot through reopen", async () => {
   await using project = await memoryProject("history-script-snapshots")

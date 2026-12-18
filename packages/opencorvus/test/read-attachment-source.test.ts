@@ -364,6 +364,36 @@ test("magnified oriented crops replicate straight color and alpha even at the mo
   } })
 }, 60_000)
 
+test("single-pixel receipts preserve the oriented straight RGBA sample across zoom and batch reuse", async () => {
+  await using project = await memoryProject("read-pixel")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const reader = await ReadTool.init(), ctx = await context()
+    const bytes = await sharp(Buffer.from([
+      43, 83, 150, 128, 43, 80, 150, 1,
+      154, 221, 31, 0, 9, 66, 197, 254,
+    ]), { raw: { width: 2, height: 2, channels: 4 } }).withMetadata({ orientation: 6, density: 144 }).png().toBuffer()
+    const { url } = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "swatches.png")
+    const samples = [
+      [0, 0, 1, "#9ADD1F00"], [1, 0, 2, "#2B539680"], [1, 1, 1, "#2B509601"],
+      [0, 1, 3, "#0942C5FE"], [1, 0, 2, "#2B539680"],
+    ] as const
+    const result = await reader.execute({ files: samples.map(([x, y, zoom]) => ({
+      filePath: url, imageRegion: { x, y, width: 1, height: 1, zoom },
+    })) }, ctx)
+    expect(result.metadata).toMatchObject({ snapshots: samples.map(([left, top, zoom, pixelRGBA], index) => ({
+      index, attachmentIndex: index, imageRegion: { left, top, pixelRGBA, outputWidth: zoom, outputHeight: zoom },
+    })) })
+    const sections = decodeReadOutput(result.output, result.metadata)!.sections
+    for (const [index, [, , zoom, hex]] of samples.entries()) {
+      expect(sections[index]!.body).toContain(`RGBA ${hex}`)
+      const saved = await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: result.attachments![index]!.url })
+      expect(await sharp(saved.bytes).metadata()).toMatchObject({ density: 144, width: zoom, height: zoom })
+      expect(await sharp(saved.bytes).raw().toBuffer()).toEqual(Buffer.alloc(zoom * zoom * 4, Buffer.from(hex.slice(1), "hex")))
+    }
+  } })
+}, 30_000)
+
 test("explicit regions follow inspected binary sources through same-path changes and mixed reads", async () => {
   await using project = await memoryProject("binary-image-regions")
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -381,7 +411,8 @@ test("explicit regions follow inspected binary sources through same-path changes
     expect(source).toMatchObject({ filename: filePath, mime: "application/octet-stream" })
     const imageRegion = contentBounds.normalized1000
     const first = await reader.execute({ filePath, imageRegion }, ctx)
-    expect(first.metadata).toMatchObject({ source, imageRegion: { left: 1, top: 2, width: 1, height: 1 } })
+    expect(first.metadata).toMatchObject({ source, imageRegion: { left: 1, top: 2, width: 1, height: 1, pixelRGBA: "#123456FF" } })
+    expect(first.output).toContain("RGBA #123456FF")
     const replacement = await sharp({ create: { width: 3, height: 4, channels: 3, background: "#abcdef" } }).png().toBuffer()
     await fs.writeFile(path.join(project.path, filePath), replacement)
     await fs.writeFile(path.join(project.path, "notes"), "Keep the original color")
@@ -389,8 +420,8 @@ test("explicit regions follow inspected binary sources through same-path changes
       { filePath, imageRegion }, "notes", { filePath: source.url, imageRegion },
     ] }, ctx)
     expect(batch.metadata).toMatchObject({ snapshots: [
-      { index: 0, attachmentIndex: 0, source: { filename: filePath, size: replacement.length } },
-      { index: 2, attachmentIndex: 1, source, imageRegion: { detail: { url: first.attachments![0]!.url } } },
+      { index: 0, attachmentIndex: 0, source: { filename: filePath, size: replacement.length }, imageRegion: { pixelRGBA: "#ABCDEFFF" } },
+      { index: 2, attachmentIndex: 1, source, imageRegion: { pixelRGBA: "#123456FF", detail: { url: first.attachments![0]!.url } } },
     ] })
     expect(batch.output).toContain("Keep the original color")
     const pixels = await Promise.all(batch.attachments!.map(async ({ url, mime }) => {

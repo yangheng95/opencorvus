@@ -139,7 +139,9 @@ const recordedRegion = z.object({
   left: z.number().int().nonnegative(), top: z.number().int().nonnegative(),
   width: dimension, height: dimension,
   outputWidth: dimension, outputHeight: dimension,
-}).refine(r => r.left + r.width <= r.sourceWidth && r.top + r.height <= r.sourceHeight)
+  pixelRGBA: z.string().regex(/^#[0-9A-F]{8}$/).optional(),
+}).refine(r => r.left + r.width <= r.sourceWidth && r.top + r.height <= r.sourceHeight &&
+  (r.pixelRGBA === undefined || (r.width === 1 && r.height === 1)))
 export type RecordedRegion = z.infer<typeof recordedRegion>
 
 /** A script can mix arbitrary saved files and decoded rasters. Only the

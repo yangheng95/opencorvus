@@ -1,3 +1,4 @@
+import { pixelRgbaHex } from "@/util/image-region"
 import { imageBounds, type ImageSize } from "./measurement"
 import type { DiffRegionEntry, PixelBox } from "./protocol"
 
@@ -127,10 +128,6 @@ function clusterDiffRegions({ width, height }: ImageSize, cells: Cells) {
 }
 
 type Samples<T = Uint8Array> = { original: T; rendered: T }
-
-function rgba(pixels: Uint32Array, index: number) {
-  return "#" + Buffer.from(pixels.buffer, pixels.byteOffset + index * 4, 4).toString("hex").toUpperCase()
-}
 
 type ColorBox = PixelBox & { first: number }
 
@@ -323,7 +320,7 @@ function measureRegion(
   const { first } = best
   const sample = {
     x: first % width, y: Math.floor(first / width), width: best.width, height: best.height,
-    referenceRGBA: rgba(original, first), candidateRGBA: rgba(rendered, first),
+    referenceRGBA: pixelRgbaHex(original, first), candidateRGBA: pixelRgbaHex(rendered, first),
   }
   if (!complete || boxes.length === 1) return { sample }
   // Equal counts retain the row decomposition and its reading order.
@@ -331,7 +328,7 @@ function measureRegion(
   const cover = columns ?? boxes
   if (cover.length > limit) return { sample }
   const rectangles = cover.map(({ first, ...box }) => ({
-    ...box, referenceRGBA: rgba(original, first), candidateRGBA: rgba(rendered, first),
+    ...box, referenceRGBA: pixelRgbaHex(original, first), candidateRGBA: pixelRgbaHex(rendered, first),
   }))
   return { sample, rectangles }
 }

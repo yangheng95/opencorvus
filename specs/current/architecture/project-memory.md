@@ -863,6 +863,9 @@ receipt records a valid crop, the region reference exposes `imageRegion`.
 `left` and `top` are zero-based offsets from its upper left, and `width` and
 `height` give the crop extent in those same pixels. `outputWidth` and
 `outputHeight` describe the delivered crop after scaling and pixel limits.
+For a one-pixel source crop, `pixelRGBA` gives the recorded sRGB color and
+straight alpha before zoom as `#RRGGBBAA`. This field is present only when
+the read measured that color, including when the pixel was transparent.
 These values come from that read, including reads inside scripts. The
 history query never infers dimensions from a filename or requested zoom.
 An explicit snapshot or Office read can identify its original without a

@@ -17,7 +17,7 @@ import { Filesystem } from "../util/filesystem"
 import { AttachmentStore } from "../storage/attachment-store"
 import { requireRuntimePackage } from "../runtime/package-require"
 import { MAX_MODEL_IMAGE_INPUT_DIMENSION, modelImageInputTargetDimensions } from "../session/model-image-pixel-summary"
-import { IMAGE_REGION_SCALE, isRasterFormat, rasterSourceKind, regionEndPixel, regionStartPixel } from "../util/image-region"
+import { IMAGE_REGION_SCALE, isRasterFormat, pixelRgbaHex, rasterSourceKind, regionEndPixel, regionStartPixel } from "../util/image-region"
 import { redactInlinePayloads } from "../util/inline-base64"
 import { AsyncLruCache } from "../util/lru-cache"
 import { MAX_PREPARED_IMAGE_BYTES } from "../util/prepared-image-cache"
@@ -217,7 +217,7 @@ const pixelSize = z.number().int().positive()
 const imageRegion = z.union([
   z.strictObject({ x1: imageEdge, y1: imageEdge, x2: imageEdge, y2: imageEdge, zoom: imageZoom }),
   z.strictObject({ x: pixelOrigin, y: pixelOrigin, width: pixelSize, height: pixelSize, zoom: imageZoom }),
-]).describe("Oriented original, top left. Use x1,y1,x2,y2 on 0..1000 axes or x,y,width,height in exact zero-based pixels. Optional integer zoom.").optional()
+]).describe("Oriented original, top left. Use x1,y1,x2,y2 on 0..1000 axes or x,y,width,height in exact zero-based pixels. A 1x1 crop reports pixelRGBA (#RRGGBBAA) before optional integer zoom.").optional()
 const ReadFileEntry = z.strictObject({
   filePath: z.string().describe("File or dir path"),
   imageRegion,
@@ -408,11 +408,12 @@ function planRegion(region: ImageRegion, info: RegionInfo) {
   const target = modelImageInputTargetDimensions({ width: width * zoom, height: height * zoom })
   const resize = target.width !== width || target.height !== height
   const enlarge = resize && target.width >= width && target.height >= height
-  // Zoom consumes oriented sRGB. Native-size crops can use raw pixels only
-  // when this preserves the encoder's original color and density information.
-  const reusable = enlarge || (!resize && info.plain)
+  const singlePixel = width === 1 && height === 1
+  // Zoom and point samples use oriented sRGB. Other native crops share a
+  // window only when that preserves their color and density information.
+  const reusable = enlarge || singlePixel || (!resize && info.plain)
   const key = JSON.stringify([left, top, width, height, target.width, target.height])
-  return { pixels: { sourceWidth, sourceHeight, left, top, width, height }, target, resize, enlarge, reusable, key }
+  return { pixels: { sourceWidth, sourceHeight, left, top, width, height }, target, resize, enlarge, singlePixel, reusable, key }
 }
 
 type RegionPlan = Extract<ReturnType<typeof planRegion>, { key: string }>
@@ -490,7 +491,7 @@ async function renderImageRegion(
   reuse?: { batch: RegionBatch; group: RegionGroup; later: ImageRegion[] },
 ) {
   ctx.abort.throwIfAborted()
-  const { pixels, target, resize, enlarge } = plan
+  const { pixels, target, resize, enlarge, singlePixel } = plan
   const { left, top, width, height } = pixels
   if (reuse && !reuse.group.decoded) {
     const bounds = sharedWindow(plan, reuse.group, reuse.later)
@@ -507,23 +508,23 @@ async function renderImageRegion(
     ? input.sharp(saved.data, { raw: { width: saved.width, height: saved.height, channels: saved.channels } })
       .extract({ left: x, top: y, width, height })
     : input.image.autoOrient().extract({ left, top, width, height })
-  if (resize) {
-    if (enlarge) {
-      const data = await view.toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" }).toBuffer()
-      ctx.abort.throwIfAborted()
-      view = input.sharp(magnifyRgba(data, width, height, target), {
-        raw: { width: target.width, height: target.height, channels: 4 },
-      })
-      if (!input.info.hasAlpha) view.removeAlpha()
-      const { density } = input.info
-      if (density !== undefined && density >= 1 && density <= 100_000) view.withDensity(density)
-    } else {
-      view.resize(target.width, target.height, { fit: "fill", kernel: "lanczos3" })
-    }
+  let pixelRGBA: string | undefined
+  if (enlarge || singlePixel) {
+    const data = await view.toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" }).toBuffer()
+    ctx.abort.throwIfAborted()
+    if (singlePixel) pixelRGBA = pixelRgbaHex(data, 0)
+    view = input.sharp(enlarge ? magnifyRgba(data, width, height, target) : data, {
+      raw: { width: target.width, height: target.height, channels: 4 },
+    })
+    if (!input.info.hasAlpha) view.removeAlpha()
+    const { density } = input.info
+    if (density !== undefined && density >= 1 && density <= 100_000) view.withDensity(density)
+  } else if (resize) {
+    view.resize(target.width, target.height, { fit: "fill", kernel: "lanczos3" })
   }
   const { data, info } = await view.png().toBuffer({ resolveWithObject: true })
   ctx.abort.throwIfAborted()
-  return { data, box: { ...pixels, outputWidth: info.width, outputHeight: info.height } }
+  return { data, box: { ...pixels, outputWidth: info.width, outputHeight: info.height, ...(pixelRGBA && { pixelRGBA }) } }
 }
 
 type PublishedRegion = {
