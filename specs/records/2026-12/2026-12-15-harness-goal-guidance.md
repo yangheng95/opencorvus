@@ -2396,3 +2396,12 @@
 
 - 回验。原始模型请求的停止续步只有 Missing verification.，读文件失败的诊断只有 Unknown path.。将同一阻断的非空原因和反馈按顺序去重后，真实持久消息及请求分别带验证建议和文件查找建议。第二个钩子仅用 additionalContext，保留一份。执行过的错误仍是 FileNotFoundError 并带原路径。退出码 2 与结构化阻断共享原处理，删除不返回的 throw 值和重复分支。
 - 临时进度记录显示按 2938、4168、5079、6006、6952、7886、9141、10086、10998 毫秒观测到九次请求，原上限内完成。未证明前三次总限时超出的具体耗时来源，不改限时。移除计时并按原 30 秒上限重跑，停止续步和九轮分别 21.02、25.60 秒。监督器下 bun test --timeout 180000，sota-harness-p0-p1-overhaul、declarative-hooks 筛选 `Stop hook block triggers|PostToolUseFailure awaits|Stop hook settles|PreToolUse blocks with|PostToolUse injects|fail_closed blocks|a command preserves a multibyte decision|a stop inside the failure hook|user and Stop hooks|PermissionRequest` 10 项 59 断言全部通过，两文件类型、路由、文档、架构、租约和范围差异通过。下一轮检查正在执行的结束钩子如何收到用户中断。
+
+## 第二百四十三轮 Recall 与方案，用户中断卡在已经进入的 Stop 钩子
+
+- 延续用户与第 241、242 轮，未委托。读 03-control 的停止驻留与续步、04-extensions、用户输入撤回、工具取消、已提交写入、中断恢复和结构化重试测试。全仓查 prepareTurnCompletion、session.stop、Plugin.dispatchLifecycleHook、abortSignal、dispatchPluginLifecycle、executeHttpHook、executeHookCommand、session.abort、recordOperatorInputStop、SessionPromptState、SessionInboxRunner 和执行轮次。普通会话、Task 根及工作者、Mission、子代理执行共用此末步回调，任务已提交控制独立结算。会话启动、结束及代理事后通知有各自归属，异步命令由运行时独立回收。PreCompact 也有传递缺口，另验租约与压缩失败契约。
+- 同步钩子已有对取消的退出、连接中断、子进程回收和迟到结果检查，输入、工具已传递信号。停止钩子只在外层等待前后检查，执行时没有收到该轮信号。调用者可先收到拒绝，资源和同一会话下一轮仍可能等待响应或超时。不能丢掉原停止指令、已持久正文、排队输入或其他项目中的执行。
+- 扩展真实本地超文本传输协议（Hypertext Transfer Protocol，HTTP）钩子验收。受控流式请求进入 Stop 后使用 Harness 的 interrupt，观察真实连接结算、原调用、重开后的输入停止事实与下一次交付。复现后仅传递本轮已有信号，保留现有终态判定和已提交事实，复验并行、重试、输入与工具取消、停止上限。无新增等待器、消息、数据格式、权限或界面变化。
+
+- 回验。真实模型末步进入同步 Stop 后，由公开会话入口 interrupt。修前已得到 ExecutionCancellationError、重开也有同一停止指令，HTTP 服务却在延迟后返回 response。传入原有执行信号后得到 disconnect，同一会话新输入按其自身编号得到 finish=stop。仅变更本次调用的入参，独立异步通知仍沿用原持有者。
+- 监督器下 bun test --timeout 180000，declarative-hooks、session/structured-output-enforcement 筛选 `releases the active HTTP hook|a stop inside the failure hook|operator stop during` 8 项 42 断言通过。两文件类型、路由、文档、架构、租约及范围差异通过。下一轮追查原输入在停止之后的恢复，区分尚未提交和已经提交的回复。

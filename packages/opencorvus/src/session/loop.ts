@@ -703,7 +703,7 @@ export namespace SessionLoop {
         name: "session.stop",
         projectDir: Instance.directory,
         input: {
-          sessionID, messageID: message.id, finish: message.finish,
+          sessionID, messageID: message.id, finish: message.finish, abortSignal: abort,
           stopHookActive: stopHookBlockCount > 0,
           stopHookBlockCount,
         },

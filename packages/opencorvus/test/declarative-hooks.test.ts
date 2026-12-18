@@ -16,6 +16,7 @@ import { validateCurrentPermissionLedger } from "../src/permission/ledger-facts"
 import { Plugin } from "../src/plugin"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
+import { operatorInputStop } from "../src/session/completed-reply"
 import { InstructionPrompt } from "../src/session/instruction"
 import { SessionEventLog } from "../src/session/event-log"
 import { MessageStore } from "../src/session/message-store"
@@ -727,12 +728,13 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     }
   })
 
-  test.each(["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure"] as const)(
+  test.each(["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Stop"] as const)(
     "%s releases the active HTTP hook on cancellation and keeps the winning outcome",
     async event => {
       await using project = await memoryProject()
       const controller = new AbortController()
       const stop = new DOMException("Stop this operation", "AbortError")
+      const started = Promise.withResolvers<void>()
       const receipt = Promise.withResolvers<{ event: string; ended: string }>()
       const receiver = Bun.serve({
         hostname: "127.0.0.1", port: 0,
@@ -747,6 +749,7 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
             }, { once: true })
           })
           controller.abort(stop)
+          started.resolve()
           receipt.resolve({ event: payload.event, ended: await response })
           return Response.json({ decision: "block", reason: "Late hook response" })
         },
@@ -772,6 +775,39 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
             expect(accepted.detail).toMatchObject({ messageID, role: "user" })
             const saved = await MessageStore.get({ sessionID: session.id, messageID })
             expect(saved.parts).toMatchObject([{ type: "text", text: turn.text }])
+            return
+          }
+          if (event === "Stop") {
+            const provider = startControlledStreamingProvider({ autoRelease: true })
+            try {
+              const model = { providerID: "local-stop", modelID: "local-fixture" }
+              await Config.updateProjectPatch({ provider: {
+                [model.providerID]: controlledProviderDefinition(model.modelID, provider.apiURL),
+              } })
+              const session = await Session.create({ kind: "assistant", title: "Interrupt a Stop hook" })
+              const port = await Plugin.openHarnessPort(session.id)
+              const messageID = Identifier.ascending("message")
+              const submit = (id: string) => port.submit({
+                type: "user_turn", agent: "chat", model, messageID: id, text: "Report progress.", wait: true,
+              })
+              const pending = submit(messageID).catch(error => error)
+              await Promise.race([started.promise, pending])
+              const interrupt = await port.submit({ type: "interrupt", reason: stop.message })
+              expect(interrupt.detail).toMatchObject({ interrupted: true, aborted: true })
+              expect(await pending).toMatchObject({ name: "ExecutionCancellationError" })
+              await SessionPrompt.waitForFinish(session.id, project.path)
+              await Database.awaitEffectIdle(30_000)
+              Database.close()
+              expect(operatorInputStop(session.id, messageID)).toMatchObject({
+                reason: stop.message, requestID: interrupt.submissionID,
+              })
+              expect(await receipt.promise).toEqual({ event, ended: "disconnect" })
+              const next = Identifier.ascending("message")
+              expect((await submit(next)).detail).toMatchObject({ reply: { info: { parentID: next, finish: "stop" } } })
+              await SessionPrompt.release(session.id, project.path)
+            } finally {
+              await provider.server.stop(true)
+            }
             return
           }
           if (event === "PreToolUse") {
