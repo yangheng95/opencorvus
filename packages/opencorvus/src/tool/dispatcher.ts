@@ -1,3 +1,4 @@
+import { NamedError } from "@opencorvus-ai/util/error"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Plugin } from "@/plugin"
@@ -65,6 +66,15 @@ export async function triggerToolBeforeHook<TArgs = unknown>(input: ToolHookInpu
   return output.args as TArgs
 }
 
+// Feedback changes the explanation, while the original error owns the typed diagnostic.
+class NamedFailureWithFeedback extends NamedError {
+  declare readonly cause: NamedError
+
+  schema() { return this.cause.schema() }
+  toObject() { return this.cause.toObject() }
+  get data() { return this.toObject().data }
+}
+
 export async function dispatchPostToolFailureHook(input: ToolHookInput & { error: unknown }): Promise<unknown> {
   if (input.abortSignal?.aborted || isExecutionCancellationError(input.error)) {
     return input.error
@@ -110,13 +120,15 @@ export async function dispatchPostToolFailureHook(input: ToolHookInput & { error
     return input.error
   }
 
-  if (input.error instanceof Error) {
-    const wrapped = new Error(enrichedMessage, { cause: input.error })
-    wrapped.name = input.error.name
-    if (input.error.stack) wrapped.stack = input.error.stack
-    return wrapped
+  const cause = input.error
+  const wrapped = cause instanceof NamedError
+    ? new NamedFailureWithFeedback(enrichedMessage, { cause })
+    : new Error(enrichedMessage, { cause })
+  if (cause instanceof Error) {
+    wrapped.name = errorName
+    if (cause.stack) wrapped.stack = cause.stack
   }
-  return new Error(enrichedMessage, { cause: input.error })
+  return wrapped
 }
 
 export function stampSessionToolParts<T>(

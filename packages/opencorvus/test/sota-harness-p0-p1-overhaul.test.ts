@@ -567,6 +567,14 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
         expect(output).toContain("does-not-exist.txt")
         expect(output).toContain('<hook-feedback hook="missing-file-hint">')
         expect(output).toContain("Check glob before reading missing path.")
+        const history = await Session.messages({ sessionID: session.id })
+        const read = history.flatMap(row => row.parts).find(part => part.type === "tool" && part.callID === "call_read_missing")
+        const details = { path: path.join(project.path, "does-not-exist.txt") }
+        expect(read).toMatchObject({ state: { status: "error", failure: {
+          name: "FileNotFoundError", data: { toolName: "read", canonical_error_metadata: details },
+          message: expect.stringContaining("Check glob before reading missing path."),
+        } } })
+        expect(output).toContain(JSON.stringify(details))
       } })
     } finally {
       await provider.server.stop(true)

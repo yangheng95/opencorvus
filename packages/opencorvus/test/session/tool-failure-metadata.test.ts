@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { afterAll, expect, test } from "bun:test"
 import { BrowserUseError } from "@/browser-use/protocol"
 import { ComputerUseError } from "@/computer-use/protocol"
 import { ExaMcpFailure } from "@/tool/exa-mcp"
@@ -8,7 +8,9 @@ import { Session } from "@/session"
 import { Identifier } from "@/id/id"
 import { Database, eq } from "@/storage/db"
 import { ToolPartOutcomeTable } from "@/session/session.sql"
-import { memoryProject } from "../fixture/memory"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+afterAll(resetMemoryDatabase)
 
 test("native control failures retain their protocol codes and original messages through tool replay", () => {
   const context = { originSite: "session.processor.tool-error", classification: "tool-execution" } as const
