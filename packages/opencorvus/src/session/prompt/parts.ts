@@ -403,7 +403,8 @@ export async function materializeUserMessage(
     includeMcpTools: input.includeMcpTools,
     format: input.format,
     variant,
-    extra: input.extra,
+    // Extensions may edit the draft. Keep the caller's nested ingress and receipt identities intact.
+    extra: input.extra && structuredClone(input.extra),
   }
   using _ = defer(() => InstructionPrompt.clear(messageID))
 

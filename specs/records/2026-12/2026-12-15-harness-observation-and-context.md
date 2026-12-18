@@ -2513,3 +2513,15 @@
 - 0NWmQS 正式运行器 session/inbox-activity 筛 committed inbox message reaches。观察实际 markAdmittedInTransaction 编号，仅在下一次微任务前对该编号的 MessageStore.get 注入一次读故障，实际启动与排空后历史只有 user，缺少对应 assistant。与 03-control 规定的已提交输入相符，故不能反向交还。保留真实的后续历史读取，去掉紧邻提交的中间回读。
 
 - 修后 session/inbox-activity 筛 committed inbox message reaches、following a waking steer、owner change during preparation、retries the original input、interrupt returns、early stop preserves、closing generation 为 9 项 68 断言；compaction-user-chronology 筛 steer then queue、queue then steer、stop before transfer、stop after transfer、reopened inbox wake 为 9 项 66 断言；server/session-inbox-routes 筛 opens the stopped queue、stopped Mission with a queued handoff、Mission stopped before ownership 为 8 项 63 断言。合计 26 项 197 断言。测试替身初次类型检查缺少 fn 的 schema 与 force，使用同一校验原语后单独复跑新用例 1 项 6 断言通过。实际请求只有一次且含提交文字，回复父级与 admitted 身份相同。五文件类型、文档、架构、路由、租约和差异通过。生产净减 21 行。
+
+## 第 200 轮　控制输入内容与编排器唤醒一起校验
+
+### Recall
+
+- 按总 Recall 和 48875d703。读 task-control-plane 控制输入和物理轮次、02-data、04-extensions、12 月 14 日精确控制消息记录、2457f06c6 与 cbfcbdd40 的历史及当前测试。全仓检索 currentOrchestratorControlMessage、orchestratorControlPromptInput、assertExactOrchestratorControlMessage、assertOrchestratorControlIdentityUnoccupied、materializeOrReuseCurrentOrchestratorControlMessage、OrchestratorControlIdentityConflictError、persistNoReplySequence、commitParticipantDelivery、preflightBundle、chat.message 和运行时上下文分片。范围初始干净，无委托。
+- 首次创建者与控制一起写入、续作控制单独写入均先检查编号占用，待接纳、参与者交付和可见性效果提交后才验证正文、来源和入口身份。扩展在准备阶段可编辑正文与附加字段，常规身份校验只覆盖作者、角色、编号、代理和模型。若此处漂移，同一持久唤醒重试可能永远复用冲突内容。额外字段的浅层解析可能同时改动比较基准，实际用户发生率和存量未知。现有四处测试整个替换 SessionPrompt.prompt，无法观察该边界。
+- 用隔离模型配置、真实准备与写入，在扩展调用处施加内容或入口变动。验证明确冲突、同编号重开重试、无损复用、跨日运行时上下文和交付先后。若证实，让两种写入在原有事务中共享精确内容校验，保留写锁内占用检查、读已有历史的严格复用和正常主循环，不修写存量。控制来源覆盖任务唤醒、交付、等待、委派失败、使命所属任务与进程恢复，重试仍按同一前驱划分，跨项目、并行占用和终态继续依赖原数据库身份。独立使命、工作者与普通会话不放宽校验。删除测试中重复的提示与持久化替身，改用实际持久身份，复测相关流式路径。无模型凭据、迁移、界面与发布。
+
+- OWmBcW 未安装调度运行合同，z5l4uc 手工任务缺执行绑定，AAJDNu 未声明测试进程模式。改用仓库原生部署、实际 EngineService.createTask、真实任务根、调度投影与会话合同，仅隔离启动器和指定扩展编辑。PJl15h 改正文返回明确冲突，重开却读到参与者提交标记 Delivered；改前驱则到了消费回执才报输入变化。该标记为测试回调里的真实标题写入，不等于实际根消息迁移。复读 prompt/schema、parts、身份消费和扩展入口，extra 的内层对象由原始控制输入、请求及扩展草稿共用。将干净的 parts.ts 纳入范围，从物化入口断开附加字段引用，使原始输入仍可核对。其他草稿字段下一轮核对。同步删除测试中四个越过物化的提示替身，两个缺少当前分片列的手写插入与空值断言改为同一真实占用历史，保留明确冲突类型和可见性次序。
+
+- 原始缺陷在真实提示准备后注入两种编辑复现。修正后改为 Plugin.extensionHost 正式注册 chat.message，包含与准备同时写入的真实分片。官方运行器 orchestrator-control-message 全文件 10 项 34 断言，orchestrator-initial-task-render 筛 fresh typed Task ingress 为 2 项 20 断言，orchestrator-root-input-runtime 1 项 18 断言，session/message-causal-frontier 筛 interrupted participant sequence 为 1 项 2 断言。合计 14 项 74 断言。三文件类型、文档、架构、路由、租约与差异通过，测试净减 138 行。保留写事务内占用核对，删除新建后再次独立查历史校验的窗口，不尝试改写冲突历史。上轮并行推送后重拉确认远端 48875d703 已同时包含第 198 与 199 轮。

@@ -745,7 +745,7 @@ export namespace Orchestrator {
           }
           assertSessionCreatorMessageAbsent(agentSession.id)
           assertOrchestratorControlIdentityUnoccupied(currentControlMessage)
-          const published = await SessionPrompt.persistNoReplySequence([
+          await SessionPrompt.persistNoReplySequence([
             {
               input: {
                 sessionID: agentSession.id,
@@ -768,7 +768,7 @@ export namespace Orchestrator {
               }),
               hooks: {
                 skipPendingDelivery: true,
-                preflightBundle: () => assertOrchestratorControlIdentityUnoccupied(currentControlMessage),
+                preflightBundle: controlPreflight(currentControlMessage),
                 beforeVisibilityEffects: () =>
                   Database.effect(() => {
                     SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
@@ -777,7 +777,6 @@ export namespace Orchestrator {
               },
             },
           ])
-          assertExactOrchestratorControlMessage(published[1]!, currentControlMessage)
         }
         promptInFlight = true
         if (currentControlMessage && !materializeCreatorBeforeTypedControl) {
@@ -1420,6 +1419,14 @@ function assertExactOrchestratorControlMessage(
   })
 }
 
+function controlPreflight(control: CurrentOrchestratorControlMessage, commitParticipantDelivery?: () => void) {
+  return (info: Message.User, parts: Message.Part[]) => {
+    assertExactOrchestratorControlMessage({ info, parts }, control)
+    commitParticipantDelivery?.()
+    assertOrchestratorControlIdentityUnoccupied(control)
+  }
+}
+
 export async function materializeOrReuseCurrentOrchestratorControlMessage(input: {
   session: Session.Info
   model: { providerID: string; modelID: string }
@@ -1428,30 +1435,23 @@ export async function materializeOrReuseCurrentOrchestratorControlMessage(input:
   beforeVisibilityEffects?: () => void
 }): Promise<"created" | "reused"> {
   let existing: Message.WithParts | undefined
-  let disposition: "created" | "reused" = "reused"
   try {
     existing = await MessageStore.get({ sessionID: input.session.id, messageID: input.control.messageID })
   } catch (error) {
     if (!NotFoundError.isInstance(error as Error)) throw error
   }
-  if (!existing) {
-    // Reject a known compact-ID occupant before prompt preparation. The same
-    // check runs again in the persistence transaction to fence a concurrent
-    // occupant created after this read.
-    assertOrchestratorControlIdentityUnoccupied(input.control)
-    disposition = "created"
-    await SessionPrompt.prompt(orchestratorControlPromptInput(input), {
-      skipPendingDelivery: true,
-      beforeVisibilityEffects: input.beforeVisibilityEffects,
-      preflightBundle: () => {
-        input.commitParticipantDelivery?.()
-        assertOrchestratorControlIdentityUnoccupied(input.control)
-      },
-    })
-    existing = await MessageStore.get({ sessionID: input.session.id, messageID: input.control.messageID })
+  if (existing) {
+    assertExactOrchestratorControlMessage(existing, input.control)
+    return "reused"
   }
-  assertExactOrchestratorControlMessage(existing, input.control)
-  return disposition
+  // Reject existing occupants before preparation, then recheck under the writer.
+  assertOrchestratorControlIdentityUnoccupied(input.control)
+  await SessionPrompt.prompt(orchestratorControlPromptInput(input), {
+    skipPendingDelivery: true,
+    beforeVisibilityEffects: input.beforeVisibilityEffects,
+    preflightBundle: controlPreflight(input.control, input.commitParticipantDelivery),
+  })
+  return "created"
 }
 
 export function isCurrentWakeIngress(event?: OrchestratorEvent): boolean {
