@@ -330,6 +330,7 @@ export namespace SessionCompaction {
     part: Message.ToolPart,
     metadata: { part: unknown; state: Record<string, unknown> },
     inspection: Message.ToolStateCompleted | undefined,
+    locations: ReturnType<typeof toolImageBindings>["locations"],
   ) {
     const { state } = part
     const { files, snapshots } = metadata.state
@@ -376,7 +377,7 @@ export namespace SessionCompaction {
     const budget = Math.floor(Math.min(TOOL_INPUT_JSON_MAX_CHARS / 2, remaining / lists))
     return {
       metadata: other,
-      ...(reads ? { recordedReadSnapshots: recordedReadSnapshots(part, { ...state, metadata: metadata.state }, budget) } : {}),
+      ...(reads ? { recordedReadSnapshots: recordedReadSnapshots(part, { ...state, metadata: metadata.state }, locations, budget) } : {}),
       ...(changes ? { recordedFileChanges: recordedFileChanges(part, state, changes, budget) } : {}),
     }
   }
@@ -520,6 +521,11 @@ export namespace SessionCompaction {
         const outputPath = part.state.status === "completed"
           ? materializedToolOutputPath({ id: part.id, state: part.state })
           : undefined
+        // The metadata budget and the emitted media list must agree on
+        // which occurrence supplies each original, even for equal bytes.
+        const locations = part.state.status === "completed" && part.state.attachments?.length
+          ? toolImageBindings(part.tool, part.state.attachments, part.state.metadata, part.id).locations
+          : []
         const lines: TranscriptSegment[] = [
           `<tool part_id="${escapeTranscriptAttribute(part.id)}" call_id="${escapeTranscriptAttribute(part.callID)}" name="${escapeTranscriptAttribute(part.tool)}" status="${part.state.status}">\n<input>`,
           field(jsonForTranscript(input), projectToolInputForCompaction(input), 3),
@@ -534,7 +540,7 @@ export namespace SessionCompaction {
             state: transcriptMetadata(part, input, visibleOutput),
           }
           const inspection = part.tool === "vision_inspect" ? receipt : undefined
-          const segment = field(jsonForTranscript(metadata), compactToolMetadata(part, metadata, inspection), 3)
+          const segment = field(jsonForTranscript(metadata), compactToolMetadata(part, metadata, inspection, locations), 3)
           const reference = visibleOutput === undefined ? undefined : repeatedReport(metadata.state, visibleOutput)
           if (reference && visibleOutput !== undefined) {
             // Price both fields together. A reference is valid only alongside
@@ -566,7 +572,6 @@ export namespace SessionCompaction {
           )
           if (part.state.attachments?.length) {
             const files = part.state.attachments
-            const { locations } = toolImageBindings(part.tool, files, part.state.metadata, part.id)
             // An occurrence is executable even after import or a path revision.
             // Expand redundant storage URLs together, keeping every slot in order.
             const list = (compact: boolean) => files.map((item, index) => jsonForTranscript({

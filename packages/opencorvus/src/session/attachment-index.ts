@@ -344,11 +344,12 @@ export function recordedFileChanges(
   })
 }
 
-/** The fixed attachments list already supplies delivered media. An original
- * saved without media, or alongside a crop, needs its own read locator. */
+/** A delivered crop can refer to the original in its attachment slot.
+ * Keep independent originals and explicit full-image read parameters. */
 export function recordedReadSnapshots(
   part: Pick<Message.ToolPart, "id" | "messageID" | "tool">,
   state: Message.ToolStateCompleted,
+  locations: ReturnType<typeof toolImageBindings>["locations"],
   maxBytes: number,
 ) {
   const snapshots = state.metadata.snapshots
@@ -364,7 +365,8 @@ export function recordedReadSnapshots(
     if (tool === "vision_inspect") item.tool = tool
     if (delivered) item.attachmentIndex = attachmentIndex
     if (detail || !delivered) {
-      item.original = attachmentLocator(part.id, source.url, "original", index)
+      const original = attachmentLocator(part.id, source.url, "original", index)
+      if (!delivered || locations[attachmentIndex]?.originalLocator !== original) item.original = original
       item.read = explicitSnapshotRead(part.id, index, evidence)
     }
     if (region && delivered) item.imageRegion = region

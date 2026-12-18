@@ -7,6 +7,7 @@ import { ConversationHistory } from "@/memory/conversation-history"
 import { SessionMemory } from "@/memory/session-memory"
 import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
+import { requireRuntimePackage } from "@/runtime/package-require"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionEventLog } from "@/session/event-log"
@@ -116,7 +117,7 @@ test.each(["read", "copy", "binary"] as const)("compaction keeps original input 
       expect(reads.files.slice(-3)).toMatchObject([
         { fileIndex: 33, filePath: "icon.png", attachmentIndex: 16 },
         { fileIndex: 35, filePath: cropPath, attachmentIndex: 17,
-          original: originals.find(r => r.fileIndex === 35)!.locator, imageRegion: { left: 0, top: 0, width: edge, height: edge } },
+          imageRegion: { left: 0, top: 0, width: edge, height: edge } },
         { fileIndex: 36, filePath: "icon.png", original: originals.find(r => r.fileIndex === 36)!.locator },
       ])
       const attachments = (body: string) => JSON.parse("[" + body.split("<attachments>")[1]!.split("</attachments>")[0]! + "]")
@@ -125,7 +126,7 @@ test.each(["read", "copy", "binary"] as const)("compaction keeps original input 
       const full = originals.find(r => r.fileIndex === 33)!
       const crop = refs.find(r => r.role === "region" && r.fileIndex === 35)!
       expect(media[16]).toEqual({ filename: "icon.png", mime: "image/png", locator: full.locator })
-      expect(media[17]).toEqual({
+      expect(media[reads.files.at(-2).attachmentIndex]).toEqual({
         filename: files[17]!.filename, mime: "image/png",
         locator: crop.locator, originalLocator: originals.find(r => r.fileIndex === 35)!.locator,
       })
@@ -226,6 +227,58 @@ test.each([false, true])("imported read receipts follow their originals while qu
           expect(AttachmentStore.nameFromUrl(crop.source.url)?.projectID).toBe(projectID)
           expect(decodeReadOutput(call.state.output, call.state.metadata)!.sections[2]!.body).toContain(quoted)
         }
+      }
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 180_000)
+
+test("a compact full batch keeps every measured point bound to its own original and returned image", async () => {
+  await using project = await memoryProject("compact-pixels")
+  const model = { providerID: "compact-pixels", modelID: "session-prompt-owner-model" }
+  const files = Array.from({ length: 16 }, (_, i) => ({
+    filePath: i % 2 ? "second.png" : "first.png",
+    imageRegion: { x: 100 + i, y: 101, width: 1, height: 1 },
+  }))
+  const provider = startControlledStreamingProvider({
+    autoRelease: true, promptToolCalls: [{ id: "points", name: "read", arguments: { files } }],
+  })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+      const inputs = new Map<string, Buffer>()
+      for (const [name, background] of [["first.png", "#134D79"], ["second.png", "#72ABC1"]] as const) {
+        const bytes = await sharp({ create: { width: 256, height: 128, channels: 3, background } }).png().toBuffer()
+        inputs.set(name, bytes)
+        await fs.writeFile(path.join(project.path, name), bytes)
+      }
+      const session = await Session.create({ kind: "assistant", title: "Sample repeated colors" })
+      await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text: "Sample the colors", agent: "coding", model, wait: true })
+      const history = await Session.messages({ sessionID: session.id })
+      const part = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "points")
+      if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed batch")
+      const transcript = SessionCompaction.TestHooks.createCompactionTranscript(history)
+      const result = transcript.render({ system: [], promptText: "Summarize", maxTokens: 10000, expandFields: false })
+      expect(result.fits).toBe(true)
+      const text = result.messages.flatMap(m => typeof m.content === "string" ? [m.content] :
+        m.content.flatMap(p => p.type === "text" ? [p.text] : [])).join("\n")
+      const reads = JSON.parse(text.split("<metadata>")[1]!.split("</metadata>")[0]!).recordedReadSnapshots
+      const media = JSON.parse("[" + text.split("<attachments>")[1]!.split("</attachments>")[0]! + "]")
+      expect(reads).toMatchObject({ messageID: part.messageID, total: 16, omittedEarlier: 0 })
+      expect(reads.files).toHaveLength(16)
+      const projectID = Instance.project.id
+      for (const [index, { filePath, imageRegion }] of files.entries()) {
+        const row = reads.files[index]
+        expect(row).toMatchObject({ fileIndex: index, attachmentIndex: index, imageRegion: {
+          left: imageRegion.x, top: imageRegion.y, pixelRGBA: index % 2 ? "#72ABC1FF" : "#134D79FF",
+        } })
+        const { locator, originalLocator } = media[row.attachmentIndex]
+        expect(ConversationHistory.resolveAttachmentLocator(locator, projectID).url).toBe(part.state.attachments![index]!.url)
+        const { url } = ConversationHistory.resolveAttachmentLocator(originalLocator, projectID)
+        expect((await AttachmentStore.readVerifiedReference({ projectID, url })).bytes).toEqual(inputs.get(filePath)!)
       }
     } })
   } finally {
