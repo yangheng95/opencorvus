@@ -1566,7 +1566,13 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
         .select({
           id: MessageTable.id,
           sessionID: MessageTable.session_id,
-          data: MessageTable.data,
+          usage: sql`json_extract(${MessageTable.data}, '$.summary', '$.agent', '$.providerID', '$.modelID',
+            '$.time.completed', '$.finish', '$.tokens')`.mapWith((raw: string) => {
+            const [summary, agent, providerID, modelID, completed, finish, tokens]: unknown[] = JSON.parse(raw)
+            return { summary, agent, providerID, modelID, completed, finish, tokens }
+          }),
+          errorType: sql<string | null>`json_type(${MessageTable.data}, '$.error')`,
+          structuredType: sql<string | null>`json_type(${MessageTable.data}, '$.structured')`,
         })
         .from(MessageTable)
         .where(and(inArray(MessageTable.session_id, chunk), localAssistantSql()))
@@ -1574,8 +1580,7 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
         .all()
 
       for (const row of rows) {
-        const data = row.data as Record<string, unknown>
-
+        const data = row.usage
         let acc = summaries.get(row.sessionID)
         if (!acc) {
           acc = {
@@ -1606,9 +1611,8 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
         if (providerID && modelID) acc.model = `${providerID}/${modelID}`
         else if (modelID) acc.model = modelID
 
-        const timeRec = asRecord(data.time)
-        acc.hasIncompleteAssistant = timeRec?.completed === undefined
-        acc.hasAssistantError = data.error !== undefined && data.error !== null
+        acc.hasIncompleteAssistant = data.completed === null
+        acc.hasAssistantError = row.errorType !== null && row.errorType !== "null"
 
         const tok = asRecord(data.tokens)
         const cache = asRecord(tok?.cache)
@@ -1627,7 +1631,11 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
 
         if (isSummary) {
           // A completed checkpoint replaces the old window even if its provider omitted usage.
-          if (CompactionHandoff.isValidSummaryMessage({ ...row.data, summary: isSummary })) {
+          // The checkpoint contract needs presence only, including an explicit JSON null.
+          if (CompactionHandoff.isValidSummaryMessage({
+            role: "assistant", summary: isSummary, finish: data.finish,
+            error: acc.hasAssistantError, structured: row.structuredType ?? undefined,
+          })) {
             latestRequest.delete(row.sessionID)
             acc.ownContextTokens = out
           }
@@ -1646,7 +1654,7 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
       const partRows = db
         .select({
           messageID: PartTable.message_id,
-          data: PartTable.data,
+          tokens: sql`json_extract(${PartTable.data}, '$.tokens')`.mapWith((raw: string) => asRecord(JSON.parse(raw))),
         })
         .from(PartTable)
         .where(
@@ -1659,8 +1667,7 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
         .all()
 
       for (const partRow of partRows) {
-        const pData = asRecord(partRow.data)
-        const tok = asRecord(pData?.tokens)
+        const tok = partRow.tokens
         const cache = asRecord(tok?.cache)
         const pPrompt =
           (Number(tok?.input ?? 0) || 0) +

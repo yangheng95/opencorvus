@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { jsonSchema, type Tool as AITool } from "ai"
 import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
 import { Config } from "@/config/config"
@@ -1070,6 +1070,34 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
         })
       },
     })
+  })
+
+  test("child metering reads equal-sized usage records for short and large structured answers", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const parent = await Session.create({ kind: "assistant" })
+      const target = { providerID: "metering-provider", modelID: "context" }
+      const history = await CompactionPolicyCase.history({ project: project.path, target })
+      for (const size of [1, 256 * 1024]) {
+        const child = await Session.create({ kind: "assistant", parentID: parent.id })
+        const user = await history.user(child.id, "Report the measurements.")
+        const row = await history.assistant(child.id, user.id, "Measurements ready.", false)
+        await Session.updateMessage({
+          ...row, time: { ...row.time, completed: Date.now() }, structured: { trace: "x".repeat(size) },
+          tokens: { total: 132, input: 20, output: 30, reasoning: 2, cache: { read: 70, write: 10 } },
+        })
+      }
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      using decoded = spyOn(JSON, "parse")
+      const detail = (await SessionContextDiagnostics.inspect(parent.id)).composition.subagentDetail
+      expect(detail.subagents.map(child => [child.model, child.ownContextTokens, child.totalTokens, child.totalPromptTokens]))
+        .toEqual(Array(2).fill(["metering-provider/context", 130, 132, 100]))
+      const sizes = decoded.mock.calls.flatMap(([raw]) =>
+        typeof raw === "string" && raw.includes(target.providerID) ? [Buffer.byteLength(raw)] : [])
+      expect(sizes).toHaveLength(2)
+      expect(sizes[1]).toBe(sizes[0]!)
+    } })
   })
 
   test("child checkpoints retire the earlier window even when summary usage is unreported", async () => {

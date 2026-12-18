@@ -2340,3 +2340,12 @@
 
 - 回验。实际父子会话四个连续输入各记录 streaming、retry 和一种终态，原诊断 12 次都给 idle、运行数 0。移除旧状态名及重复计量分支后，流式与重试分别为 running、计数 1；失败与中止为 error，协调结束与正常完成为 completed，终态计数 0。重开后无助手步的末次完成仍为 completed、0 步。保留原协议中的中止原因，未改公开四态。只验证后端诊断与原始事件，不涉及产品页面。
 - 监督器下 bun test --timeout 180000，session/context-composition-diagnostics 整文件 6 项 89 断言通过；session/execution-occurrence-lifecycle、session/execution-actor-identity、session/session-loop-execution-occurrence、runtime/subagent-runtime 筛选 `one reusable Session publishes|one exact generation settlement|an accepted prompt Turn publishes|a failed terminal publication|generic assistant lifecycle|retry the same input after a terminal|SessionLoop binds each accepted|a tool-step correction preserves` 11 项 78 断言通过。两文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百三十七轮 Recall 与方案，子会话用量统计解码完整输出
+
+- 延续用户与 235、236 轮。未委托。重读 03-control、02-data、1cfd1c213、1fdcfd1dc、上下文组成、用量锚点和真实压缩检查点测试。全仓查 ChildSessionUsageSummary、batchSummarizeChildSessionUsage、localAssistantSql、lastFinishedRequest、CompactionHandoff.isValidSummaryMessage、step-finish、结构化字段与各上层调用。Task、Mission、普通会话与子代理共享子会话计量，分叉副本不得重复计入。状态诊断已按当前生命周期核对。
+- 每次统计解码整个子助手消息和最后一次请求的所有步骤对象，结构化内容和步骤其余字段不是用量。历史越多、结构化结果越大，开销越高。真实消息仍须完整保留。摘要判断区分未声明 structured 和显式 null，完成时间、错误、有效检查点与当前窗口不能用最后一行替代。不得丢失提供方、模型、角色、缓存读写和推理量。
+- 以实际多步子会话、长结构化数据、摘要与数据库重开，观察用量读取的解码规模，核对窗口、总量、步骤与状态。成立后只传递计算所需列及字段存在性，继续使用统一有效摘要判断，保持历史排序和切换边界。复查跨项目、分叉、执行生命周期、压缩与后续请求，无持久化格式、调度、权限、接口或页面调整。
+
+- 回验。两条真实子会话落库相同用量和 1 字节、256 KiB（千二进制字节）的结构化字段，重开后观测计量解码。旧查询返回 692 和 262835 字节。改为投影计量列、错误与结构化字段类型、步骤用量后，两次解码等长，模型一致，窗口 130、总量 132、提示 100。复审保留原消息和步骤排序、摘要字段出现性、分叉来源及缓存统计，未改写输出。
+- 监督器下 bun test --timeout 180000 ./test/session/context-composition-diagnostics.test.ts 整文件 7 项 92 断言通过，覆盖多步、生命周期、分叉、压缩后重算、未报告用量检查点。两文件类型、路由、文档、架构、租约和范围差异通过。
