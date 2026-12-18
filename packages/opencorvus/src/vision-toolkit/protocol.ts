@@ -110,9 +110,12 @@ export interface ImageBounds {
   normalized1000: NormalizedBox1000
 }
 
+type ChangeRectangle = PixelBox & { referenceRGBA: string; candidateRGBA: string }
+
 export interface DiffRegionEntry extends ImageBounds {
   changedPixels: number
-  sample?: { x: number; y: number; referenceRGBA: string; candidateRGBA: string }
+  /** A verified uniform rectangle anchored at the first changed pixel. */
+  sample?: ChangeRectangle
   /** When present, these disjoint rectangles cover all changed points of this cluster. */
-  rectangles?: Array<PixelBox & { referenceRGBA: string; candidateRGBA: string }>
+  rectangles?: ChangeRectangle[]
 }

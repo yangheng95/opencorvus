@@ -128,8 +128,11 @@ test("a compact visual handoff retains both sets of sample coordinates and rerea
     const data = Buffer.alloc(width * height * 4, 255)
     const original = await encode(data)
     for (let y = 15; y < 640; y += 40) {
-      data.set([30, 27, 101, 255], 4 * (width * y + 100))
-      data.set([254, 255, 255, 255], 4 * (width * y + 340))
+      for (let row = y; row < y + 4; row++) {
+        const start = 4 * (width * row + 100)
+        data.fill(Buffer.from([30, 27, 101, 255]), start, start + 4 * 9)
+        data.fill(Buffer.from([254, 255, 255, 255]), start + 4 * 240, start + 4 * 251)
+      }
     }
     const implementation = await encode(data)
     for (const [name, bytes] of [[filePath, original], [comparePath, implementation]] as const) {
@@ -155,8 +158,14 @@ test("a compact visual handoff retains both sets of sample coordinates and rerea
       }
       const compact = render(false), full = render(true)
       expect(compact.report).toMatchObject({
-        mismatchedPixels: 16, diffRegionCount: 16, remainingDiffRegions: { count: 4 },
-        exactChanges: { changedPixels: 32, unmarkedPixels: 16, remainingUnmarkedRegions: { count: 4 } },
+        mismatchedPixels: 576, diffRegionCount: 16, remainingDiffRegions: { count: 4 },
+        exactChanges: { changedPixels: 1280, unmarkedPixels: 704, remainingUnmarkedRegions: { count: 4 } },
+      })
+      expect(compact.report.diffRegions[11].sample).toEqual({
+        x: 100, y: 455, width: 9, height: 4, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#1E1B65FF",
+      })
+      expect(compact.report.exactChanges.unmarkedRegions[11].sample).toEqual({
+        x: 340, y: 455, width: 11, height: 4, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#FEFFFFFF",
       })
       expect(compact.report.diffRegions).toHaveLength(12)
       expect(compact.report.exactChanges.unmarkedRegions).toHaveLength(12)

@@ -31,6 +31,7 @@ import { withTimeout } from "../../src/util/await-with-timeout"
 import { VISION_TOOLKIT_EXTENSION_ID, VisionToolkitExtension } from "../../src/vision-toolkit/extension"
 import { type DiffRegionEntry, VISION_TOOLKIT_TOOL_IDS, VisionToolkitError } from "../../src/vision-toolkit/protocol"
 import { VisionInspectTool } from "../../src/vision-toolkit/tools"
+import { summarizeDiffRegions } from "../../src/vision-toolkit/diff-regions"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 type SharpFactory = typeof import("sharp", { with: { "resolution-mode": "require" } })
@@ -622,9 +623,48 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       const highlight = paint(191, 90, 3, 2, "#FAFAFAFF")
       const { regions } = await withVisualComparison(undefined, compare =>
         compare({ originalImage, renderedImage, includeRegions: true }))
-      expect(regions?.diffRegions.map(row => row.rectangles)).toEqual([ink, [mark]])
-      expect(regions?.exactChanges?.unmarkedRegions.map(row => row.rectangles)).toEqual([faint, [highlight]])
+      expect(regions?.diffRegions).toMatchObject([{ sample: ink[0], rectangles: ink }, { sample: mark }])
+      expect(regions?.exactChanges?.unmarkedRegions).toMatchObject([{ sample: faint[0], rectangles: faint }, { sample: highlight }])
     }
+  })
+
+  test("samples stop at gaps and changes in either image, and keep the largest anchored area", async () => {
+    const width = 208, height = 16
+    const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
+    const renderedImage = { ...originalImage, data: Buffer.from(originalImage.data) }
+    for (const [left, w, h] of [[30, 12, 9], [107, 12, 4], [176, 10, 5]] as const) {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const p = 4 * (width * (y + 2) + left + x)
+        if (left === 176 && x === 3 && y === 1) continue
+        originalImage.data.set([38, 116, 89, 255], p)
+        if (left === 30 && y > 0 && x === 5) originalImage.data[p + 3] = 253
+        if (left === 107 && y >= 2 && x === 6) renderedImage.data[p] = 246
+      }
+    }
+    const { regions } = await withVisualComparison(undefined, compare =>
+      compare({ originalImage, renderedImage, threshold: 1, includeRegions: true }))
+    const samples = regions!.exactChanges!.unmarkedRegions.map(row => row.sample)
+    expect(samples).toEqual([[30, 5, 9], [176, 3, 5], [107, 12, 2]].map(([x, width, height]) => ({
+      x, y: 2, width, height, referenceRGBA: "#267459FF", candidateRGBA: "#FFFFFFFF",
+    })))
+  })
+
+  test("samples stop at an unmarked pixel with the same color pair across three mask cells", () => {
+    const width = 96, height = 3
+    const original = Buffer.alloc(width * height * 4, 255)
+    const rendered = Buffer.alloc(original.length, Buffer.from([15, 52, 86, 255]))
+    const heatmap = Buffer.alloc(original.length)
+    for (let y = 0; y < height; y++) {
+      heatmap.fill(Buffer.from([255, 0, 0, 255]), 4 * (y * width + 30), 4 * (y * width + 90))
+    }
+    heatmap.fill(0, 4 * (width + 66), 4 * (width + 67))
+    const report = summarizeDiffRegions({ width, height, original, rendered }, { width, height, pixels: rendered }, heatmap)
+    expect(report.diffRegions[0]?.sample).toEqual({
+      x: 30, y: 0, width: 36, height: 3, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#0F3456FF",
+    })
+    expect(report.exactChanges?.unmarkedRegions.map(r => r.sample)).toMatchObject([
+      { x: 0, y: 0, width: 30, height: 3 }, { x: 90, y: 0, width: 6, height: 3 },
+    ])
   })
 
   test("a tight report covers the most changed pixels and breaks ties in reading order", async () => {
@@ -637,18 +677,24 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         renderedImage.data.fill(Buffer.from([22, 37, 89, 255]), start, start + w * 4)
       }
     }
-    // Eight clusters leave four detail slots. Four separate fills explain
-    // more changes than spending all four slots on the first cluster.
-    for (const x of [0, 5, 10, 15]) fill(x, 3)
-    for (const [index, w] of [8, 7, 6, 5, 5, 4, 3].entries()) fill(64 * (index + 1), w)
+    // Four slots can add 90 pixels to the first sample, or 80 + 70 to
+    // two smaller clusters. The later 70-pixel extension ties the third.
+    fill(0, 13)
+    for (const x of [15, 20, 25]) fill(x, 3)
+    for (const [index, w] of [8, 7, 7, 5, 5, 4, 3].entries()) {
+      const x = 64 * (index + 1)
+      fill(x, 1)
+      fill(x + 3, w)
+    }
     for (const threshold of [0, 1]) {
       const { regions } = await withVisualComparison(undefined, compare =>
         compare({ originalImage, renderedImage, threshold, includeRegions: true }))
       const list = threshold ? regions!.exactChanges!.unmarkedRegions : regions!.diffRegions
-      expect(list.map(r => r.changedPixels)).toEqual([120, 80, 70, 60, 50, 50, 40, 30])
+      expect(list.map(r => r.changedPixels)).toEqual([220, 90, 80, 80, 60, 60, 50, 40])
       expect(list.map(r => r.sample!.x)).toEqual([0, 64, 128, 192, 256, 320, 384, 448])
-      expect(list.flatMap(r => r.rectangles ?? [])).toEqual([8, 7, 6, 5].map((width, i) => ({
-        x: (i + 1) * 64, y: 3, width, height: 10, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#162559FF",
+      expect(list[0]!.sample).toMatchObject({ width: 13, height: 10 })
+      expect(list.flatMap(r => r.rectangles ?? [])).toEqual([[64, 1], [67, 8], [128, 1], [131, 7]].map(([x, width]) => ({
+        x, y: 3, width, height: 10, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#162559FF",
       })))
     }
   })
@@ -667,7 +713,7 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       compare({ originalImage, renderedImage, includeRegions: true }))
     expect(regions?.diffRegions.map(row => row.changedPixels)).toEqual([99, 90])
     expect(regions?.diffRegions[0]?.sample).toEqual({
-      x: 23, y: 0, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#081F35FF",
+      x: 23, y: 0, width: 1, height, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#081F35FF",
     })
     expect(regions?.diffRegions[1]?.rectangles).toEqual(Array.from({ length: 10 }, (_, i) => ({
       x: 87 + i * 2, y: 0, width: 1, height, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#081F35FF",
@@ -729,6 +775,9 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       const full = await compare(12)
       expect(full).toMatchObject({ diffRegionCount: 12, remainingDiffRegions: null })
       expect(full.diffRegions).toHaveLength(12)
+      expect(full.diffRegions.map((r: DiffRegionEntry) => r.sample)).toEqual(Array.from({ length: 12 }, (_, i) => ({
+        x: 64 * i, y: 60, width: 8, height: 4, referenceRGBA: "#000000FF", candidateRGBA: "#FFFFFFFF",
+      })))
       const more = await compare(14)
       expect(more.diffRegions).toEqual(full.diffRegions)
       expect(more).toMatchObject({

@@ -9,6 +9,10 @@ function fromLeft(mask: number) {
   return mask ? 31 - Math.clz32(mask & -mask) : DIFF_CLUSTER_CELL_PX
 }
 
+function runLength(mask: number, bit: number) {
+  return fromLeft(~(mask >>> bit))
+}
+
 function createCells({ width, height }: ImageSize) {
   const cols = Math.ceil(width / DIFF_CLUSTER_CELL_PX)
   const rows = Math.ceil(height / DIFF_CLUSTER_CELL_PX)
@@ -54,7 +58,18 @@ function createCells({ width, height }: ImageSize) {
     }
     return false
   }
-  return { addRow, connected, cols, rows, masks, cellCounts, cellFirst, cellMinX, cellMinY, cellMaxX, cellMaxY }
+  function runEnd(x: number, y: number, right: number) {
+    let cell = Math.floor(y / DIFF_CLUSTER_CELL_PX) * cols + Math.floor(x / DIFF_CLUSTER_CELL_PX)
+    while (x < right) {
+      const bit = x % DIFF_CLUSTER_CELL_PX
+      const count = runLength(masks[cell * DIFF_CLUSTER_CELL_PX + y % DIFF_CLUSTER_CELL_PX]!, bit)
+      x += count
+      if (bit + count < DIFF_CLUSTER_CELL_PX) break
+      cell++
+    }
+    return Math.min(x, right)
+  }
+  return { addRow, connected, runEnd, cols, rows, masks, cellCounts, cellFirst, cellMinX, cellMinY, cellMaxX, cellMaxY }
 }
 
 type Cells = ReturnType<typeof createCells>
@@ -129,6 +144,33 @@ function rgba(pixels: Uint32Array, index: number) {
 }
 
 type ColorBox = PixelBox & { first: number }
+
+// The first hit is on the top row, but need not be on the left edge.
+// At each height the shortest matching prefix is the widest valid box.
+// Each prefix touches the first hit through earlier rows, so checking the
+// class mask also proves cluster membership even in a nested bounding box.
+function sampleRectangle(region: Cluster, cells: Cells, stride: number, samples: Samples<Uint32Array>) {
+  const { first, pixels, changedPixels } = region
+  const { original, rendered } = samples
+  const x = first % stride, y = pixels.y
+  const a = original[first], b = rendered[first]
+  const solid = changedPixels === pixels.width * pixels.height
+  let right = pixels.x + pixels.width
+  let width = 1, height = 1
+  for (let row = y; row < y + pixels.height; row++) {
+    const offset = row * stride
+    let end = offset + x
+    const stop = offset + right
+    while (end < stop && original[end] === a && rendered[end] === b) end++
+    right = solid ? end - offset : cells.runEnd(x, row, end - offset)
+    if ((right - x) * (row - y + 1) > width * height) {
+      width = right - x
+      height = row - y + 1
+    }
+    if ((right - x) * pixels.height <= width * height) break
+  }
+  return { x, y, width, height, referenceRGBA: rgba(original, first), candidateRGBA: rgba(rendered, first) }
+}
 
 // A long vertical stroke with attached ticks can split into many row runs.
 // Between consecutive x edges every column is identical. Sweep these strips
@@ -218,7 +260,7 @@ function exactRectangles(
         // The next zero after the first hit ends this run. A shift by 32
         // wraps to zero in JavaScript, so stop explicitly at the cell edge.
         const bit = fromLeft(mask)
-        const next = bit + fromLeft(~(mask >>> bit))
+        const next = bit + runLength(mask, bit)
         const x = col * DIFF_CLUSTER_CELL_PX + bit
         if (x !== end) {
           if (start >= 0 && !addSpan(y, start, end)) return
@@ -246,19 +288,22 @@ function addDetails(
   listed: DiffRegionEntry[], regions: Cluster[], cells: Cells, owner: Uint32Array, width: number, samples: Samples<Uint32Array>,
 ) {
   const limit = MAX_REPORTED_DIFF_REGIONS - listed.length
-  if (!limit || !listed.length) return
+  // A single rectangle is already fully described by the sample.
+  if (limit < 2 || !listed.length) return
   type Detail = { entry: DiffRegionEntry; rectangles: NonNullable<DiffRegionEntry["rectangles"]> }
   const best = Array.from({ length: limit + 1 }, () => ({ gain: 0, details: [] as Detail[] }))
   // Visit in reverse so an equal score favors the earlier cluster. Descending
   // capacity keeps each cluster eligible only once in a given plan.
   for (let i = listed.length - 1; i >= 0; i--) {
     const entry = listed[i]!
-    if (entry.changedPixels <= 1) continue
+    const sample = entry.sample!
+    const extra = entry.changedPixels - sample.width * sample.height
+    if (!extra) continue
     const rectangles = exactRectangles(regions[i]!, cells, owner, width, samples, limit)
     if (!rectangles) continue
     for (let slots = limit; slots >= rectangles.length; slots--) {
       const rest = best[slots - rectangles.length]!
-      const gain = rest.gain + entry.changedPixels - 1
+      const gain = rest.gain + extra
       if (gain >= best[slots]!.gain) best[slots] = { gain, details: [{ entry, rectangles }, ...rest.details] }
     }
   }
@@ -268,13 +313,9 @@ function addDetails(
 function summarize(image: ImageSize, candidate: ImageSize, cells: Cells, samples?: Samples<Uint32Array>) {
   const { regions, owner } = clusterDiffRegions(image, cells)
   const listed = regions.slice(0, MAX_REPORTED_DIFF_REGIONS).map(region => {
-    const { pixels, changedPixels, first } = region
+    const { pixels, changedPixels } = region
     const entry: DiffRegionEntry = { ...imageBounds(pixels, image, candidate), changedPixels }
-    if (!samples) return entry
-    entry.sample = {
-      x: first % image.width, y: Math.floor(first / image.width),
-      referenceRGBA: rgba(samples.original, first), candidateRGBA: rgba(samples.rendered, first),
-    }
+    if (samples) entry.sample = sampleRectangle(region, cells, image.width, samples)
     return entry
   })
   if (samples) addDetails(listed, regions, cells, owner, image.width, samples)
