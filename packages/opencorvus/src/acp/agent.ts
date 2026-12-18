@@ -351,8 +351,7 @@ export namespace ACP {
     private eventAbort = new AbortController()
     private activeEventStream?: AsyncIterable<unknown>
     private eventStarted = false
-    private bashSnapshots = new Map<string, string>()
-    private toolStarts = new Set<string>()
+    private toolProgress = new Map<string, string | undefined>()
     private permissionQueues = new Map<string, Promise<void>>()
     private projectedPermissionRequests = new Set<string>()
     constructor(connection: AgentSideConnection, config: ACPConfig) {
@@ -455,177 +454,7 @@ export namespace ACP {
           if (!session) return
           const sessionId = session.id
 
-          if (part.type === "tool") {
-            await this.toolStart(sessionId, part)
-
-            switch (part.state.status) {
-              case "pending":
-                this.bashSnapshots.delete(part.callID)
-                return
-
-              case "running":
-                const output = this.bashOutput(part)
-                const content: ToolCallContent[] = []
-                if (output) {
-                  const hash = String(Bun.hash(output))
-                  if (part.tool === "bash") {
-                    if (this.bashSnapshots.get(part.callID) === hash) {
-                      await this.connection
-                        .sessionUpdate({
-                          sessionId,
-                          update: {
-                            sessionUpdate: "tool_call_update",
-                            toolCallId: part.callID,
-                            status: "in_progress",
-                            kind: toToolKind(part.tool),
-                            title: part.tool,
-                            locations: toLocations(part.tool, part.state.input),
-                            rawInput: part.state.input,
-                          },
-                        })
-                        .catch((error) => {
-                          log.error("failed to send tool in_progress to ACP", { error })
-                        })
-                      return
-                    }
-                    this.bashSnapshots.set(part.callID, hash)
-                  }
-                  content.push({
-                    type: "content",
-                    content: {
-                      type: "text",
-                      text: output,
-                    },
-                  })
-                }
-                await this.connection
-                  .sessionUpdate({
-                    sessionId,
-                    update: {
-                      sessionUpdate: "tool_call_update",
-                      toolCallId: part.callID,
-                      status: "in_progress",
-                      kind: toToolKind(part.tool),
-                      title: part.tool,
-                      locations: toLocations(part.tool, part.state.input),
-                      rawInput: part.state.input,
-                      ...(content.length > 0 && { content }),
-                    },
-                  })
-                  .catch((error) => {
-                    log.error("failed to send tool in_progress to ACP", { error })
-                  })
-                return
-
-              case "completed": {
-                this.toolStarts.delete(part.callID)
-                this.bashSnapshots.delete(part.callID)
-                const kind = toToolKind(part.tool)
-                const content: ToolCallContent[] = [
-                  {
-                    type: "content",
-                    content: {
-                      type: "text",
-                      text: part.state.output,
-                    },
-                  },
-                ]
-                content.push(...(await toolImageAttachmentContent(this.sdk, session.cwd, part.state.attachments)))
-
-                if (kind === "edit") {
-                  // P0 (commit f4b08c75b) relaxed ToolStatePending/Running/
-                  // Error.input to `z.unknown()`. Narrow before keyed access.
-                  content.push(extractAcpEditDiffContent(part.state))
-                }
-
-                if (
-                  part.tool === "todo" &&
-                  z.object({ action: z.literal("write") }).safeParse(part.state.input).success
-                ) {
-                  let rawTodos: unknown
-                  try {
-                    rawTodos = JSON.parse(rawToolResultOutput(part.state.output, part.state.metadata))
-                  } catch {
-                    rawTodos = undefined
-                  }
-                  const parsedTodos = z.array(Todo.Info).safeParse(rawTodos)
-                  if (parsedTodos.success) {
-                    await this.connection
-                      .sessionUpdate({
-                        sessionId,
-                        update: {
-                          sessionUpdate: "plan",
-                          entries: parsedTodos.data.map((todo) => {
-                            const status: PlanEntry["status"] =
-                              todo.status === "cancelled" ? "completed" : (todo.status as PlanEntry["status"])
-                            return {
-                              priority: "medium",
-                              status,
-                              content: todo.content,
-                            }
-                          }),
-                        },
-                      })
-                      .catch((error) => {
-                        log.error("failed to send session update for todo", { error })
-                      })
-                  } else {
-                    log.error("failed to parse todo output", { error: parsedTodos.error })
-                  }
-                }
-
-                await this.connection.sessionUpdate({
-                  sessionId,
-                  update: {
-                    sessionUpdate: "tool_call_update",
-                    toolCallId: part.callID,
-                    status: "completed",
-                    kind,
-                    content,
-                    title: part.state.title,
-                    rawInput: part.state.input,
-                    rawOutput: {
-                      output: part.state.output,
-                      metadata: part.state.metadata,
-                    },
-                  },
-                })
-                return
-              }
-              case "error":
-                this.toolStarts.delete(part.callID)
-                this.bashSnapshots.delete(part.callID)
-                await this.connection
-                  .sessionUpdate({
-                    sessionId,
-                    update: {
-                      sessionUpdate: "tool_call_update",
-                      toolCallId: part.callID,
-                      status: "failed",
-                      kind: toToolKind(part.tool),
-                      title: part.tool,
-                      rawInput: part.state.input,
-                      content: [
-                        {
-                          type: "content",
-                          content: {
-                            type: "text",
-                            text: renderToolFailureCause((part.state as any).failure),
-                          },
-                        },
-                      ],
-                      rawOutput: {
-                        error: renderToolFailureCause((part.state as any).failure),
-                        metadata: part.state.metadata,
-                      },
-                    },
-                  })
-                  .catch((error) => {
-                    log.error("failed to send tool error to ACP", { error })
-                  })
-                return
-            }
-          }
+          if (part.type === "tool") await this.projectTool(part, session.cwd)
           return
         }
 
@@ -1006,150 +835,8 @@ export namespace ACP {
 
       for (const rawPart of message.parts) {
         const part = rawPart as Record<string, unknown>
-        if (part["type"] === "tool") {
-          const toolPart = part as unknown as ToolPart
-          await this.toolStart(sessionId, toolPart)
-          switch (toolPart.state.status) {
-            case "pending":
-              this.bashSnapshots.delete(toolPart.callID)
-              break
-            case "running":
-              const output = this.bashOutput(toolPart)
-              const runningContent: ToolCallContent[] = []
-              if (output) {
-                runningContent.push({
-                  type: "content",
-                  content: {
-                    type: "text",
-                    text: output,
-                  },
-                })
-              }
-              await this.connection
-                .sessionUpdate({
-                  sessionId,
-                  update: {
-                    sessionUpdate: "tool_call_update",
-                    toolCallId: toolPart.callID,
-                    status: "in_progress",
-                    kind: toToolKind(toolPart.tool),
-                    title: toolPart.tool,
-                    locations: toLocations(toolPart.tool, toolPart.state.input),
-                    rawInput: toolPart.state.input,
-                    ...(runningContent.length > 0 && { content: runningContent }),
-                  },
-                })
-                .catch((err) => {
-                  log.error("failed to send tool in_progress to ACP", { error: err })
-                })
-              break
-            case "completed":
-              this.toolStarts.delete(toolPart.callID)
-              this.bashSnapshots.delete(toolPart.callID)
-              const kind = toToolKind(toolPart.tool)
-              const content: ToolCallContent[] = [
-                {
-                  type: "content",
-                  content: {
-                    type: "text",
-                    text: toolPart.state.output,
-                  },
-                },
-              ]
-              content.push(...(await toolImageAttachmentContent(this.sdk, directory, toolPart.state.attachments)))
-
-              if (kind === "edit") {
-                // P0 (commit f4b08c75b) relaxed ToolStatePending/Running/
-                // Error.input to `z.unknown()`. Narrow before field access.
-                content.push(extractAcpEditDiffContent(toolPart.state))
-              }
-
-              if (
-                toolPart.tool === "todo" &&
-                z.object({ action: z.literal("write") }).safeParse(toolPart.state.input).success
-              ) {
-                let rawTodos: unknown
-                try {
-                  rawTodos = JSON.parse(rawToolResultOutput(toolPart.state.output, toolPart.state.metadata))
-                } catch {
-                  rawTodos = undefined
-                }
-                const parsedTodos = z.array(Todo.Info).safeParse(rawTodos)
-                if (parsedTodos.success) {
-                  await this.connection
-                    .sessionUpdate({
-                      sessionId,
-                      update: {
-                        sessionUpdate: "plan",
-                        entries: parsedTodos.data.map((todo) => {
-                          const status: PlanEntry["status"] =
-                            todo.status === "cancelled" ? "completed" : (todo.status as PlanEntry["status"])
-                          return {
-                            priority: "medium",
-                            status,
-                            content: todo.content,
-                          }
-                        }),
-                      },
-                    })
-                    .catch((err) => {
-                      log.error("failed to send session update for todo", { error: err })
-                    })
-                } else {
-                  log.error("failed to parse todo output", { error: parsedTodos.error })
-                }
-              }
-
-              await this.connection.sessionUpdate({
-                sessionId,
-                update: {
-                  sessionUpdate: "tool_call_update",
-                  toolCallId: toolPart.callID,
-                  status: "completed",
-                  kind,
-                  content,
-                  title: toolPart.state.title,
-                  rawInput: toolPart.state.input,
-                  rawOutput: {
-                    output: toolPart.state.output,
-                    metadata: toolPart.state.metadata,
-                  },
-                },
-              })
-              break
-            case "error":
-              this.toolStarts.delete(toolPart.callID)
-              this.bashSnapshots.delete(toolPart.callID)
-              await this.connection
-                .sessionUpdate({
-                  sessionId,
-                  update: {
-                    sessionUpdate: "tool_call_update",
-                    toolCallId: toolPart.callID,
-                    status: "failed",
-                    kind: toToolKind(toolPart.tool),
-                    title: toolPart.tool,
-                    rawInput: toolPart.state.input,
-                    content: [
-                      {
-                        type: "content",
-                        content: {
-                          type: "text",
-                          text: renderToolFailureCause((toolPart.state as any).failure),
-                        },
-                      },
-                    ],
-                    rawOutput: {
-                      error: renderToolFailureCause((toolPart.state as any).failure),
-                      metadata: toolPart.state.metadata,
-                    },
-                  },
-                })
-                .catch((err) => {
-                  log.error("failed to send tool error to ACP", { error: err })
-                })
-              break
-          }
+        if (rawPart.type === "tool") {
+          await this.projectTool(rawPart, directory, true)
         } else if (part["type"] === "text") {
           const textStr = part["text"] as string | undefined
           if (typeof textStr === "string") {
@@ -1298,25 +985,161 @@ export namespace ACP {
       return output
     }
 
-    private async toolStart(sessionId: string, part: ToolPart) {
-      if (this.toolStarts.has(part.callID)) return
-      this.toolStarts.add(part.callID)
-      await this.connection
-        .sessionUpdate({
-          sessionId,
-          update: {
-            sessionUpdate: "tool_call",
-            toolCallId: part.callID,
-            title: part.tool,
-            kind: toToolKind(part.tool),
-            status: "pending",
-            locations: [],
-            rawInput: {},
-          },
-        })
-        .catch((error) => {
-          log.error("failed to send tool pending to ACP", { error })
-        })
+    private async projectTool(part: ToolPart, directory: string, replay = false) {
+      const sessionId = part.sessionID
+      // Provider call IDs are scoped to a message. The request part is stable across every progress update.
+      if (replay || !this.toolProgress.has(part.id)) {
+        this.toolProgress.set(part.id, undefined)
+        await this.connection
+          .sessionUpdate({
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call",
+              toolCallId: part.callID,
+              title: part.tool,
+              kind: toToolKind(part.tool),
+              status: "pending",
+              locations: [],
+              rawInput: {},
+            },
+          })
+          .catch((error) => {
+            log.error("failed to send tool pending to ACP", { error })
+          })
+      }
+
+      if (part.state.status === "pending") return
+      if (part.state.status === "running") {
+        const output = this.bashOutput(part)
+        const content: ToolCallContent[] = []
+        if (output && output !== this.toolProgress.get(part.id)) {
+          this.toolProgress.set(part.id, output)
+          content.push({ type: "content", content: { type: "text", text: output } })
+        }
+        await this.connection
+          .sessionUpdate({
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId: part.callID,
+              status: "in_progress",
+              kind: toToolKind(part.tool),
+              title: part.tool,
+              locations: toLocations(part.tool, part.state.input),
+              rawInput: part.state.input,
+              ...(content.length > 0 && { content }),
+            },
+          })
+          .catch((error) => {
+            log.error("failed to send tool in_progress to ACP", { error })
+          })
+        return
+      }
+
+      this.toolProgress.delete(part.id)
+      switch (part.state.status) {
+        case "completed": {
+          const kind = toToolKind(part.tool)
+          const content: ToolCallContent[] = [
+            {
+              type: "content",
+              content: {
+                type: "text",
+                text: part.state.output,
+              },
+            },
+          ]
+          content.push(...(await toolImageAttachmentContent(this.sdk, directory, part.state.attachments)))
+
+          if (kind === "edit") content.push(extractAcpEditDiffContent(part.state))
+
+          if (
+            part.tool === "todo" &&
+            z.object({ action: z.literal("write") }).safeParse(part.state.input).success
+          ) {
+            let rawTodos: unknown
+            try {
+              rawTodos = JSON.parse(rawToolResultOutput(part.state.output, part.state.metadata))
+            } catch {
+              rawTodos = undefined
+            }
+            const parsedTodos = z.array(Todo.Info).safeParse(rawTodos)
+            if (parsedTodos.success) {
+              await this.connection
+                .sessionUpdate({
+                  sessionId,
+                  update: {
+                    sessionUpdate: "plan",
+                    entries: parsedTodos.data.map((todo) => {
+                      const status: PlanEntry["status"] =
+                        todo.status === "cancelled" ? "completed" : (todo.status as PlanEntry["status"])
+                      return {
+                        priority: "medium",
+                        status,
+                        content: todo.content,
+                      }
+                    }),
+                  },
+                })
+                .catch((error) => {
+                  log.error("failed to send session update for todo", { error })
+                })
+            } else {
+              log.error("failed to parse todo output", { error: parsedTodos.error })
+            }
+          }
+
+          await this.connection.sessionUpdate({
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId: part.callID,
+              status: "completed",
+              kind,
+              content,
+              title: part.state.title,
+              rawInput: part.state.input,
+              rawOutput: {
+                output: part.state.output,
+                metadata: part.state.metadata,
+              },
+            },
+          })
+          return
+        }
+        case "error": {
+          const cause = renderToolFailureCause(part.state.failure)
+          await this.connection
+            .sessionUpdate({
+              sessionId,
+              update: {
+                sessionUpdate: "tool_call_update",
+                toolCallId: part.callID,
+                status: "failed",
+                kind: toToolKind(part.tool),
+                title: part.tool,
+                rawInput: part.state.input,
+                content: [
+                  {
+                    type: "content",
+                    content: {
+                      type: "text",
+                      text: cause,
+                    },
+                  },
+                ],
+                rawOutput: {
+                  error: cause,
+                  metadata: part.state.metadata,
+                },
+              },
+            })
+            .catch((error) => {
+              log.error("failed to send tool error to ACP", { error })
+            })
+          return
+        }
+      }
     }
 
     private async loadPrimarySurface(

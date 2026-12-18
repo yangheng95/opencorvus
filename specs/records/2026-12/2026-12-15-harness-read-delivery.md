@@ -2003,3 +2003,16 @@
 
 - 修后第四次审批时编辑器与权限存储都指向该次唯一请求，确认后收到正确回调。真实连接同步去重在轮到前已结算、选择、取消和异常出口统一解除，队尾仍按原身份处理。共享账本的跨项目、并发、重启恢复和任务组执行轮次均通过。异常在编辑器连接局部，生产净减 17 行。
 - packages/opencorvus 的 bun run check:permission-modes 正式通过，实际服务会话 ses_-zULsEcgxzz4dRY0GQsb、ses_-zULsEanmzzB5ZkUlVSL 及 call_permission_check_transport 的文件为 transport-approved。监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/server/session-permission-projection.test.ts test/session/permission-message-process-recovery.test.ts test/permission-continuation-recovery.test.ts test/session/permission-message-recovery.test.ts -t "ACP Permission queue presents|cold hydrate and connected|same pending invocation|completed invocation replay|parallel Project streams|live Asked and durable|connection cutover includes|cancelled decision and replay|public TCP Session Prompt|Mission recovery retains|scans only the continuations|concurrent continuations converge|independent process can settle" 13 项 73 断言通过，含重启后原 sctl_hCezHhjUuF94ye3y9aD 轮次唤醒。两文件类型、文档、架构、路由、租约和差异通过。继续检查同一编辑器连接内工具调用编号重复造成的跨会话影响。
+
+## 第一百九十五轮 Recall 与计划，2026-12-18 并行会话的工具进度互相覆盖
+
+- 续原目标与 acfd445ac。复读 02-data、04-extensions、处理器工具分支、session.sql、tool-part-facts、shell/output、工具附件和编辑器历史路径。全仓查 toolStarts、bashSnapshots、toolStart、bashOutput、tool_call_update、extractAcpEditDiffContent、toolImageAttachmentContent、processMessage、message.part.updated、ToolPartRequestTable 和调用编号。未委托。
+- 会话处理器保留提供方的调用编号。tool_part_request 的唯一条件为消息及调用编号，持久请求主键是部件编号，assembleToolPart 在运行、重试查询和终态沿用这个主键。编辑器长连接却把开始和命令输出两份记录全按提供方调用号索引。并行会话若同时拿到相同调用号，后者可能没有开始和第一段输出，先完成的一项还会清除另一项的进度。串行已终结时重用通常正常。历史与实时各复制整段状态处理，对运行中的预览行为不同，完成、失败、计划、图片、编辑差异均重复维护。
+- 横向核对会话、任务、任务组、委派子会话的持久工具、项目与会话归属、处理器、权限回复、脚本及主机工具投影，恢复和重放沿同一工具部件取事实。编辑器只处理已挂接的真实会话。通过同连接两个会话交错更新同名工具、真实进度和结算，核对协议每一项、持久历史和加载回放。若复现，以部件标识跟踪活跃工具，合并实时及重放共有实现，保留协议原调用号和项目目录。实际命令输出进度由 live-metadata-sink 限至 4096 字节，可直接比较当前预览，避免为文字维护摘要。重放须能独立还原当前状态。检查错误、图片、权限及已有工具回归。不改工具执行、授权、数据、队列策略、界面与发布。
+
+- 90CLbT 第一版测试直接二次 updatePart，没有通过 Session.appendToolProgress 追加独立进度，改为生产路径。U6ytSN 实测两个问题。连接第二项直接 in_progress，第一项 Done 后又收到 Working，第二项只见 Almost finished 在 Done 后抵达。立即横查 Session.updatePartImpl、appendToolProgressBundle、Database.effect、Bus.publishOwnedInTransaction / publish、编辑器单序订阅、任务及恢复。进度入事务出箱后异步交付，部分终态却在事务外直接发布，存在独立的时序问题。本轮等每次真实通知再发布下一次，隔离身份缺陷。优先在下一轮独立复现共享时序并处理，禁止把等待写进产品或视为已修复。
+
+- 1aeliA 等到每项真实协议应答后，第一项完整而第二项先出现两次 in_progress，漏掉开始和 Working，第一项完成后才补发 pending。证实调用编号重复有独立影响。session.sql 中真实唯一键为工具请求部件编号，实时和重放共用该身份，每次加载有独立开场。
+
+- 修后两个会话均先收到 pending、in_progress 和 Working。第一项完成后第二项取得 Almost finished 并完成。重放各自为 pending 和 Done，原 call_1 保留。以请求部件编号保存活跃工具的最新预览，删除双份完成、错误、计划及图片转换和输出摘要，生产净减 177 行。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/sota-harness-batch-sandbox-profile.test.ts -t "ACP isolates interleaved|ACP binds live and replayed tool images|ACP diff helper|ACP Permission queue presents|ACP keeps the selected model variant|ACP registered commands" 6 项 30 断言通过。合并测试中重复的用户与助手写入后 test/acp-prompt-terminal.test.ts -t "ACP isolates interleaved|ACP binds live and replayed tool images" 2 项 5 断言通过。两文件类型、文档、架构、路由、租约和差异通过。第 193 轮已在上游 4ffc6e897。此结果只证明交错身份与历史回放，不宣称无需等待通知时的先后顺序正确。

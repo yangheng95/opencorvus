@@ -1199,6 +1199,88 @@ test("ACP replays original text encodings and byte resources through load, resum
   }
 }, 60_000)
 
+async function startToolReply(sessionID: string, text: string) {
+  const cwd = Instance.directory
+  const now = Date.now()
+  const user = await Session.updateMessage({
+    id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "coding",
+    model: { providerID: "acp-terminal", modelID: "normal" }, time: { created: now },
+  })
+  await Session.updatePart({
+    id: Identifier.ascending("part"), sessionID, messageID: user.id, type: "text", text,
+  })
+  const assistant = await Session.updateMessage({
+    id: Identifier.ascending("message"), sessionID, role: "assistant", author: "coding", agent: "coding",
+    parentID: user.id, providerID: "acp-terminal", modelID: "normal", path: { cwd, root: cwd },
+    time: { created: now + 1 }, cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+  })
+  if (assistant.role !== "assistant") throw new Error("Expected the tool's assistant message")
+  return { assistant, now }
+}
+
+test("ACP isolates interleaved tool progress when sessions reuse a provider call ID", async () => {
+  const callID = "call_1"
+  let delivered = Promise.withResolvers<void>()
+  await using env = await environment({
+    sessionUpdate({ update }) {
+      if (update.sessionUpdate === "tool_call_update" && update.toolCallId === callID) delivered.resolve()
+    },
+  })
+  async function receive(write: Promise<unknown>) {
+    await write
+    await withTimeout(delivered.promise, 15_000, "current tool notification")
+    delivered = Promise.withResolvers<void>()
+  }
+  const cwd = env.project.path
+  const sessions = [await env.create("normal"), await env.create("normal")]
+  await Instance.provide({ directory: cwd, fn: async () => {
+    async function start(sessionID: string) {
+      const { assistant: reply, now } = await startToolReply(sessionID, "Check progress.")
+      const tool = {
+        id: Identifier.ascending("part"), sessionID, messageID: reply.id, type: "tool" as const, tool: "bash", callID,
+      }
+      const input = { command: "echo progress" }
+      const time = { start: now + 2 }
+      await receive(Session.updatePart({ ...tool, state: { status: "running", input, time } }))
+      const progress = (output: string) => receive(Session.appendToolProgress({
+        sessionID, messageID: reply.id, partID: tool.id, metadata: { output },
+      }))
+      await progress("Working")
+      return {
+        progress,
+        async finish() {
+          await receive(Session.updatePart({
+            ...tool,
+            state: { status: "completed", title: "Done", input, metadata: {}, output: "Done", time: { ...time, end: now + 3 } },
+          }))
+          await Session.updateMessage({ ...reply, finish: "stop", time: { ...reply.time, completed: now + 4 } })
+        },
+      }
+    }
+    const first = await start(sessions[0]!)
+    const second = await start(sessions[1]!)
+    await first.finish()
+    await second.progress("Almost finished")
+    await second.finish()
+  } })
+  const states = (id: string, offset = 0) => env.updates.slice(offset).flatMap(({ sessionId, update }) => {
+    if (sessionId !== id || (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update")) return []
+    if (update.toolCallId !== callID) return []
+    const first = update.content?.[0]
+    return [first?.type === "content" && first.content.type === "text" ? first.content.text : update.status]
+  })
+  expect(sessions.map(id => states(id))).toEqual([
+    ["pending", "in_progress", "Working", "Done"],
+    ["pending", "in_progress", "Working", "Almost finished", "Done"],
+  ])
+  for (const sessionId of sessions) {
+    const cursor = env.updates.length
+    await env.client.loadSession({ cwd, sessionId, mcpServers: [] })
+    expect(states(sessionId, cursor)).toEqual(["pending", "Done"])
+  }
+}, 120_000)
+
 test("ACP binds live and replayed tool images to the owning session directory", async () => {
   const callID = "read-image-attachment"
   const completed = Promise.withResolvers<SessionNotification>()
@@ -1214,20 +1296,7 @@ test("ACP binds live and replayed tool images to the owning session directory", 
   const sessionID = await env.create("normal")
   const data = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAK0lEQVR4nO3NQQkAAAgEMGOZ90pZxxQ+hMH+q86cKoFAIBAIBAKBQJAnwQI3XMRbDMx7WQAAAABJRU5ErkJggg=="
   const file = await Instance.provide({ directory: cwd, fn: async () => {
-    const now = Date.now()
-    const user = await Session.updateMessage({
-      id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "coding",
-      model: { providerID: "acp-terminal", modelID: "normal" }, time: { created: now },
-    })
-    await Session.updatePart({
-      id: Identifier.ascending("part"), sessionID, messageID: user.id, type: "text", text: "Read chart.png",
-    })
-    const assistant = await Session.updateMessage({
-      id: Identifier.ascending("message"), sessionID, role: "assistant", author: "coding", agent: "coding",
-      parentID: user.id, providerID: "acp-terminal", modelID: "normal", path: { cwd, root: cwd },
-      time: { created: now + 1 }, cost: 0,
-      tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-    })
+    const { assistant, now } = await startToolReply(sessionID, "Read chart.png")
     const ref = await AttachmentStore.write(Instance.project.id, Buffer.from(data, "base64"), "image/png", "chart.png")
     await Session.updatePart({
       id: Identifier.ascending("part"), sessionID, messageID: assistant.id, type: "tool", tool: "read", callID,
@@ -1240,7 +1309,6 @@ test("ACP binds live and replayed tool images to the owning session directory", 
         time: { start: now + 2, end: now + 3 },
       },
     })
-    if (assistant.role !== "assistant") throw new Error("Expected the tool's assistant message")
     await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: now + 4 } })
     return ref
   } })
