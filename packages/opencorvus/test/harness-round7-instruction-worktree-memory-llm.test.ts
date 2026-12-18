@@ -139,38 +139,40 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
 
   test("parallel session prefixes share a cold instruction request through capacity pressure", async () => {
     await using project = await memoryDirectory()
-    const received = Promise.withResolvers<void>()
-    const release = Promise.withResolvers<void>()
-    const server = Bun.serve({
-      hostname: "127.0.0.1", port: 0,
-      async fetch() {
-        received.resolve()
-        await release.promise
-        return new Response("FIRST_RULE")
-      },
-    })
-    try {
-      await Instance.provide({ directory: project.path, fn: async () => {
-        const url = `http://127.0.0.1:${server.port}/rules`
-        await Config.updateProjectPatch({ instructions: [url] })
-        const ids: string[] = []
-        for (let i = 0; i < 257; i++) {
-          ids.push((await Session.create({ kind: "assistant", title: "Project rules " + i })).id)
+    const rule = path.join(project.path, "AGENTS.md")
+    await fs.writeFile(rule, "FIRST_RULE")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const ids: string[] = []
+      for (let i = 0; i < 257; i++) {
+        ids.push((await Session.create({ kind: "assistant", title: "Project rules " + i })).id)
+      }
+      const received = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const read = Filesystem.readText
+      using reads = spyOn(Filesystem, "readText").mockImplementation(async file => {
+        const content = await read(file)
+        if (file === rule && content === "FIRST_RULE") {
+          received.resolve()
+          await release.promise
         }
-        const first = InstructionPrompt.sessionSystem(ids[0]!)
+        return content
+      })
+      const first = InstructionPrompt.sessionSystem(ids[0]!)
+      try {
         await Promise.race([received.promise, first])
-        await Config.updateProjectPatch({ instructions: [] })
+        await fs.writeFile(rule, "NEXT_RULE")
         const siblings = ids.slice(1).map(id => InstructionPrompt.sessionSystem(id))
         const joined = InstructionPrompt.sessionSystem(ids[0]!)
         release.resolve()
-        const [prefix, repeated] = await Promise.all([first, joined, ...siblings])
-        expect(prefix).toEqual([`Instructions from: ${url}\nFIRST_RULE`])
+        const [prefix, repeated, ...others] = await Promise.all([first, joined, ...siblings])
+        expect(prefix).toEqual([`Instructions from: ${rule}\nFIRST_RULE`])
         expect(repeated).toEqual(prefix)
-      } })
-    } finally {
-      release.resolve()
-      await server.stop(true)
-    }
+        expect(others).toEqual(siblings.map(() => [`Instructions from: ${rule}\nNEXT_RULE`]))
+        expect(reads.mock.calls.filter(([file]) => file === rule)).toHaveLength(ids.length)
+      } finally {
+        release.resolve()
+      }
+    } })
   }, 90_000)
 
   test("R7-1b: InstructionPrompt.sessionSystem deduplicates concurrent cold loads, refreshes LRU recency, and drops stale loads cleared mid-flight", async () => {

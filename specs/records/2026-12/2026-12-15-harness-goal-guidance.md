@@ -2156,3 +2156,12 @@
 - 扩大验证。首次直接在 fs.stat 对象上观察未拦截模块静态导入，实际调用路径中的 Filesystem.normalizePath 在确认文件类型后执行，并在 Windows 用真实路径取大小写。改在该函数透传观察，修前两份文件各解析三次，修后各一次。聚焦扩展 11 项中 10 项通过，容量压力下单个冷启动网络指令在 5 秒截止时失败，两个文件类型、文档及其余检查通过。定位该测试的真实服务接收、配置修改、同批请求登记和释放时序，不扩大生产截止时间。
 
 - 实测时序。独立重跑 257 个会话的本地服务，收到首请求在 7321 毫秒，配置重载结束 8523，释放 8527，服务返回 8531。该次成功，测试把配置重载串在真实远程 5 秒截止内并消耗了其中 1202 毫秒；最早失败时没有分段计时，不能据此断言具体卡住时长。移除计时后按原条件重跑整个选择，监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm、harness-logic-coherence-and-subtraction、harness-round15-provider-instruction-skill-delegate-composition-cache-prompt 筛 `instruction imports keep|parallel observations share physical|concurrent scoped reads|read delivers each scoped rule|parallel reads share scoped claims|disabled project discovery|InstructionPrompt enforces exact directory|InstructionPrompt discovers candidate files|a failed instruction batch|parallel session prefixes share` 11 项 321 断言通过。新问题转下一轮隔离，不以一次复跑为结论。生产远端截止未变。
+
+## 第二百一十七轮 Recall 与方案，分离指令容量压力与远程超时
+
+- 继续用户要求处理回归暴露的问题与 216 轮 7be6743ba。未委托。重读第七轮冷加载与清除、异步缓存、指令快照、配置写入、网络请求与清理、03-control。全仓查 parallel session prefixes、AsyncLruCache、sessionSystem、clearSession、fetchRemoteInstruction、writeProjectPatch、settleProjectRuntimeTransition 和现有网络回归。原条件已重跑通过，保留前一轮的失败和实测时间。
+- 257 个冷会话的目标是证明缓存达到容量时，首个未完成读取仍能让同会话再次加入。原验证却要求真实远程请求等待项目配置重载和登记，配置重载含落盘、候选校验和运行态更新。测试人为让服务何时响应依赖完全无关的配置工作。前次失败只确定网络截止已触发，不能把经过的 5 秒全部算给配置。真实网络并发、清除中的响应、缓存新旧版本、失败后清理与重试仍有独立实测，不改变生产时限或验收时限。
+- 改用隔离工程真实规则文件、257 个真实会话和首次读完原文后暂缓交付的观测点。修改磁盘原文后，登记余下冷会话并重新加入首个请求，随后释放。检查两个首会话结果、其余每个会话的不同新正文和实际文件读取总量。无需原测试的临时网络服务或运行时改配置，保留同文件独立的真实网络验收。仅动本测试，不改生产缓存、配置、协议、权限或运行器。
+
+- 回验。第一次读取真实 AGENTS.md 已得到 FIRST_RULE 时写入 NEXT_RULE，然后以 256 个其他会话形成冷加载压力，同会话再次加入仍取得首版，其余 256 个会话全部取得新正文，实际读盘 257 次。独立远程验收继续经过真实本地网络，验证并发首请求一次、飞行中清除后新版本、300 个兄弟会话的热项保留、失败后关闭与重试。未修改生产时限。
+- 监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm 筛选 `parallel session prefixes|R7-1b|a failed instruction batch|instruction imports keep|parallel observations share physical`，6 项 40 断言通过。类型、路由、文档、架构、租约和差异通过。推送 050f8a62b 时上游前进到 72884271c，已再次获取合并核验，包含第 213 轮；本轮继续精确提交推送。
