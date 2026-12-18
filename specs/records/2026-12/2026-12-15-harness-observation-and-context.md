@@ -2754,3 +2754,15 @@
 - VgBrG2 已在通知内读到真实持有行。抛错后只记下 captured，释放钩子未运行，必须由测试清理退出。正常代次 cal_g0Ve7mdjD00WujoaihWE 给启动者发出 true、false 两次身份，再给第二个观察者 false。已有本地回滚封装在生命周期安装周围，通知恰在封装外。把通知纳入同一接纳；同步回滚与正常结束共享本地释放和回执结算，保留异常原件及清理错误，使通知内已取得的结束等待也能结算。原有未接管的持久持有者不因附加观察者抛错被释放。利用当前异步捕获作用域记录已通知信号，保留出现不同代次时原本的检查，不新增全局登记。
 
 - 修后正式运行器 session/prompt-owner-capture 全部 7 项 40 断言，含取得持久行后拒绝通知、通知内先取消再拒绝、已有等待结算、附加拒绝不影响原持有者及并行会话。algorithm-batch-one 筛 prompt ownership termination 为 9 项 30 断言。session/prompt-cancellation-occurrence 12 项 36 断言，execution-cancellation-lifecycle 筛 exact standby/mission disposition 和 standalone delegation preserves the exact user 3 项 7 断言。mission-execution-wake-occurrence 筛 persists one opened boundary 与 typed closure outcome 2 项 12 断言。server/session-diff-stream 的完成、中断、恢复 3 项 43 断言，server/session-inbox-routes 的同输入和待机回收 4 项 40 断言。共 40 项 208 断言，两文件类型、文档、架构、路由、租约与范围差异通过。321ea2974 与 85cae92a0 均已核实位于上游 4ffc6e897。下轮审阅独立消息登记与目录错配的收尾。
+
+## 第 217 轮　消息归属只随本次执行存活
+
+### Recall
+
+- 延续总 Recall、d6d0fd25f、第 207 至 210 轮，读 03-control、02-data、12 月 14 日 round17 的反向索引、753280819、e8a1adc71、子代理回执与任务执行者终态。全仓查 messageOwnersBySession、messageOwner、bindMessageOwner、latestMessageID、hasGeneration、hasOwnedPromptInAnyDirectory、SessionPromptState.release/finish、releaseLocalResources、terminatePromptResources、existingStateEntryByAbort、verifyPromptGenerationOwner、promptGenerationOwnerForMessage 和实际调用、测试。无委托。
+- 持有者已有按项目目录与会话定位的当前代次、精确中止信号与反向索引。独立消息表又按会话记录每个已生成消息的相同信号和末次编号。在另一目录调用释放或已退出代次晚到时，没有对应 match 的分支仍清掉独立表。消费方既有主循环终结未完成回复和权限延续，也有任务、使命、子代理、编排器与生命周期核验。尚未在用户库观测到目录错配，不把受控复现当成已有用户事故。
+- 使用双项目真实会话与持久回复，在本代存活期间以另一项目目录发送迟到释放，检查原记录、对新回复的绑定及子代理代次核验，随后验证实际释放、重开与接管。若复现，把消息集合和末次消息并入唯一代次，使用已有反向索引；不改变公共回执、工作树、删除准入、跨进程持有者与持久格式。同一核验函数用于工作者和子代理。复验正常、错误、取消、重试、并行与待机，无界面或发布。
+
+- ZwD2yV 第一份回复成功且已待机。第二项目按自己的目录执行释放后，SessionPromptOwner.current 的代次与原先相同，SubagentRuntime.verifyPromptGenerationOwner 却从真实信号变为 undefined。旧登记还会让第二次绑定抛出缺少消息表的错误。把消息编号集合与末次编号直接放在该代次上，不为每个消息保存同一信号，实际结束自然回收。hasGeneration 直接使用已有的跨目录在场判断。任务执行者当前逐字重复了子代理的代次核验与错误，改为传入相同的状态读取权威，保留现有异步加载边界。
+
+- 正式运行器 session/prompt-owner-capture 8 项 47 断言，第一份和后继回复归属同一真实持有者，末次消息准确更新。execution-cancellation-lifecycle 筛 standby、mission disposition 及 standalone user 为 3 项 7 断言；runtime/subagent-runtime 筛 spawn, resume, and fork、verifyPromptGenerationOwner 为 2 项 34 断言。agent-runner-fresh-session-authority 正常、修复与替换 3 项 59 断言。harness-round17-turn-budget-invocation-stream-attachment-state-authority 筛 R17-6 为 1 项 9 断言。session/inbox-activity 筛 a competing drain、a closing generation、following a waking steer 共 3 项 29 断言。合计 20 项 185 断言，四文件类型、文档、架构、路由、租约与范围差异通过。生产代码净减 10 行。下一轮复核控制流同一工具多次更新的语义与重复读取。

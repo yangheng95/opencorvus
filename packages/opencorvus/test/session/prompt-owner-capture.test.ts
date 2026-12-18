@@ -5,6 +5,10 @@ import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { currentRuntimeProcessOccurrence } from "../../src/runtime/process-occurrence"
 import { Session } from "../../src/session"
+import { SessionLoop } from "../../src/session/loop"
+import { SubagentRuntime } from "../../src/runtime/subagent-runtime"
+import { memoryProject } from "../fixture/memory"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { SessionControl } from "../../src/session/control"
 import { SessionPrompt } from "../../src/session/prompt"
 import { SessionPromptOwner } from "../../src/session/prompt/owner"
@@ -20,6 +24,47 @@ afterEach(async () => {
   await Instance.disposeAll()
   await resetDatabase()
 })
+
+test("a late release for another directory preserves the live reply receipts through standby", async () => {
+  await using project = await memoryProject("reply-owner")
+  await using other = await memoryProject("reply-peer")
+  const model = { providerID: "local-ownership", modelID: "session-prompt-owner-model" }
+  const provider = startControlledStreamingProvider({ autoRelease: true })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: "Ownership after release" })
+      const ask = (text: string) => SessionPrompt.prompt({
+        sessionID, author: "user", agent: "chat", model, parts: [{ type: "text", text }],
+      })
+      const receipt = (finalMessageID: string) =>
+        SubagentRuntime.verifyPromptGenerationOwner({ sessionID, finalMessageID, authority: SessionPrompt })
+      const parked = Promise.withResolvers<string>()
+      using standby = SessionLoop.TestHooks.installStandbyObserver(id => parked.resolve(id))
+      try {
+        const first = await ask("Check the draft.")
+        expect(await withTimeout(parked.promise, 10_000, "first reply standby")).toBe(sessionID)
+        const owner = SessionPrompt.promptOwner(sessionID)
+        if (!owner) throw new Error("Expected a standby owner")
+        const generation = SessionPromptOwner.current(sessionID)!.generation
+        await Instance.provideProjectIdentity({ directory: other.path, fn: () =>
+          SessionPromptState.release(sessionID, other.path) })
+        expect(SessionPromptOwner.current(sessionID)?.generation).toBe(generation)
+        expect(receipt(first.info.id)).toBe(owner)
+        const second = await ask("Check the revision.")
+        expect(receipt(first.info.id)).toBe(owner)
+        expect(receipt(second.info.id)).toBe(owner)
+        expect(SessionPromptState.latestMessageID(sessionID, owner)).toBe(second.info.id)
+        expect((await Session.messages({ sessionID })).filter(row => row.info.role === "assistant")
+          .map(row => row.info.id)).toEqual([first.info.id, second.info.id])
+      } finally {
+        await SessionPrompt.release(sessionID, directory)
+      }
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 90_000)
 
 test.each(["capture", "cancellation"])("a rejected owner notification during %s releases the generation for retry", async phase => {
   await using project = await tmpdir({ git: true })

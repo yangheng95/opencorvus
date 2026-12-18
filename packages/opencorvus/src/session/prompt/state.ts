@@ -60,6 +60,8 @@ export namespace SessionPromptState {
     string,
     {
       abort: AbortController
+      messageIDs: Set<string>
+      latestMessageID?: string
       callbacks: {
         resolve(input: Message.WithParts): void
         reject(reason?: any): void
@@ -116,7 +118,6 @@ export namespace SessionPromptState {
   }
   const cancellationReceipts = new Map<string, CancellationReceipt>()
   let processSettlementGate: symbol | undefined
-  const messageOwnersBySession = new Map<string, { owners: Map<string, AbortSignal>; latestMessageID?: string }>()
   const taskRootIngressOwners = new Map<
     string,
     {
@@ -257,7 +258,6 @@ export namespace SessionPromptState {
         releaseLocalResources(sessionID, match, cause, errors)
         delete s[sessionID]
         if (sessionDirectoryIndex.get(sessionID) === key) sessionDirectoryIndex.delete(sessionID)
-        messageOwnersBySession.delete(sessionID)
       }
       deleteDirectoryIfEmpty(key, s)
       try {
@@ -283,6 +283,7 @@ export namespace SessionPromptState {
     const now = Date.now()
     s[sessionID] = {
       abort: controller,
+      messageIDs: new Set(),
       callbacks: [],
       finished: finished.finished,
       finish: finished.finish,
@@ -300,7 +301,6 @@ export namespace SessionPromptState {
       },
     }
     sessionDirectoryIndex.set(sessionID, key)
-    messageOwnersBySession.set(sessionID, { owners: new Map() })
     const match = s[sessionID]!
     try {
       SessionStatus.beginPromptGeneration(sessionID, controller.signal)
@@ -401,22 +401,17 @@ export namespace SessionPromptState {
   export function bindMessageOwner(sessionID: string, messageID: string, owner: AbortSignal): void {
     const active = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
     if (!active) throw new Error(`Session ${sessionID} cannot bind message ${messageID} to an inactive prompt owner`)
-    const messageOwners = messageOwnersBySession.get(sessionID)
-    if (!messageOwners) throw new Error(`Session ${sessionID} prompt message-owner registry is missing`)
-    messageOwners.owners.set(messageID, owner)
-    messageOwners.latestMessageID = messageID
+    active.messageIDs.add(messageID)
+    active.latestMessageID = messageID
   }
 
   export function messageOwner(sessionID: string, messageID: string): AbortSignal | undefined {
-    return messageOwnersBySession.get(sessionID)?.owners.get(messageID)
+    const active = existingStateEntryBySessionID(sessionID)?.promptState[sessionID]
+    return active?.messageIDs.has(messageID) ? active.abort.signal : undefined
   }
 
   export function latestMessageID(sessionID: string, owner: AbortSignal): string | undefined {
-    const messageOwners = messageOwnersBySession.get(sessionID)
-    if (!messageOwners) return undefined
-    return messageOwners.latestMessageID && messageOwners.owners.get(messageOwners.latestMessageID) === owner
-      ? messageOwners.latestMessageID
-      : undefined
+    return existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]?.latestMessageID
   }
 
   export function touch(sessionID: string, directory?: string): void {
@@ -828,9 +823,7 @@ export namespace SessionPromptState {
     return entry?.abort.signal
   }
 
-  export function hasGeneration(sessionID: string): boolean {
-    return messageOwnersBySession.has(sessionID)
-  }
+  export const hasGeneration = hasOwnedPromptInAnyDirectory
 
   export function waitForFinish(sessionID: string, directory?: string): Promise<void> {
     const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
@@ -1132,7 +1125,7 @@ export namespace SessionPromptState {
       const entry = existingStateEntryBySessionID(sessionID)
       return {
         promptOwners: entry?.promptState[sessionID] ? 1 : 0,
-        messageOwnerRegistries: messageOwnersBySession.has(sessionID) ? 1 : 0,
+        messageOwnerRegistries: entry?.promptState[sessionID]?.messageIDs ? 1 : 0,
         startReservations:
           (promptStartReservations.has(sessionID) ? 1 : 0) + (promptSettlementReservations.has(sessionID) ? 1 : 0),
         cancellationReceipts: cancellationReceipts.has(sessionID) ? 1 : 0,
@@ -1269,7 +1262,6 @@ export namespace SessionPromptState {
       if (sessionDirectoryIndex.get(input.sessionID) === key) sessionDirectoryIndex.delete(input.sessionID)
       deleteDirectoryIfEmpty(key, promptState)
     }
-    messageOwnersBySession.delete(input.sessionID)
     const terminalError = settleRelease(input.sessionID, match, errors, worktreeReleaseError)
     if (terminalError) throw terminalError
     if (through && key) return { directory: key, through }

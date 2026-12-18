@@ -368,13 +368,11 @@ function promptGenerationOwnerForMessage(input: {
   message: Message.WithParts | undefined
 }): AbortSignal | undefined {
   if (!input.message) return undefined
-  const owner = SessionPromptState.messageOwner(input.sessionID, input.message.info.id)
-  if (!owner && SessionPromptState.hasGeneration(input.sessionID)) {
-    throw new Error(
-      `Session ${input.sessionID} final message ${input.message.info.id} has no prompt generation receipt`,
-    )
-  }
-  return owner
+  return SubagentRuntime.verifyPromptGenerationOwner({
+    sessionID: input.sessionID,
+    finalMessageID: input.message.info.id,
+    authority: SessionPromptState,
+  })
 }
 
 async function completeProjectedWorkerTurn<C>(input: {
