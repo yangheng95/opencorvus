@@ -18,7 +18,8 @@ import { executionLifecycleOrderKey, SessionStatus, sessionLifecycleOrderKey } f
 import { readSessionTerminalReceipt } from "@/session/terminal-receipt"
 import { Log } from "@/util/log"
 import { Database, and, eq, sql } from "@/storage/db"
-import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable, type SessionKind } from "@/session/session.sql"
+import { MessageTable, PartTable, SessionTable, ToolPartRequestTable, type SessionKind } from "@/session/session.sql"
+import { toolProgressSuperseded } from "@/session/tool-part-facts"
 import {
   taskIDForLineage,
   taskIDForSession,
@@ -802,18 +803,7 @@ function messageEventSuperseded(
   return Database.use((db) => {
     const current = db.select().from(MessageTable).where(eq(MessageTable.id, messageID)).get()
     if (!current) return false
-    if (current.session_id === sourceSessionID) {
-      // Request, progress and outcome have independent durable deliveries.
-      // A late running snapshot would replace the result in both the live
-      // stream and Task replay. Only this request's own outcome settles it.
-      if (type !== Message.Event.PartUpdated.type || part?.type !== "tool" ||
-        (part.state as Message.ToolPart["state"] | undefined)?.status !== "running") return false
-      return !!db.select({ id: ToolPartOutcomeTable.id })
-        .from(ToolPartRequestTable)
-        .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
-        .where(and(eq(ToolPartRequestTable.message_id, messageID), eq(ToolPartRequestTable.id, String(part.id))))
-        .get()
-    }
+    if (current.session_id === sourceSessionID) return toolProgressSuperseded({ type, properties })
     const invalid = () =>
       new Error(`bridge: message ${messageID} has no exact durable Move covering ${type}/${occurrenceID ?? "unowned"}`)
     if (

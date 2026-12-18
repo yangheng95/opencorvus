@@ -1,4 +1,4 @@
-import { Database, inArray, sql } from "@/storage/db"
+import { Database, and, eq, inArray, sql } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { isDeepStrictEqual } from "node:util"
 import { Message } from "./message"
@@ -16,6 +16,18 @@ import {
 } from "./session.sql"
 
 const TOOL_PART_QUERY_CHUNK_SIZE = 200
+
+/** A retried progress publication must not replace this request's committed outcome in a live stream. */
+export function toolProgressSuperseded(event: { type?: string; properties?: unknown } | undefined): boolean {
+  if (event?.type !== Message.Event.PartUpdated.type) return false
+  const part = (event.properties as { part?: Message.Part } | undefined)?.part
+  if (part?.type !== "tool" || part.state?.status !== "running") return false
+  return Database.use(db => !!db.select({ id: ToolPartOutcomeTable.id })
+    .from(ToolPartRequestTable)
+    .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
+    .where(and(eq(ToolPartRequestTable.message_id, part.messageID), eq(ToolPartRequestTable.id, part.id)))
+    .get())
+}
 
 export type ToolProgressFact = Pick<typeof ToolPartProgressTable.$inferSelect, "title" | "metadata" | "time_created">
 type LatestToolProgressSnapshot = Pick<ToolProgressFact, "title" | "metadata">

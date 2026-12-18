@@ -1,6 +1,7 @@
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { GlobalBus } from "@/bus/global"
+import { toolProgressSuperseded } from "@/session/tool-part-facts"
 import { NativeAgentInfoSchema } from "@/agent/native-agent-info"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { Global } from "@/global"
@@ -79,7 +80,7 @@ function errorMessage(error: unknown): string {
 
 type ProjectEventSSEInput = {
   directory?: string
-  payload?: { type?: string }
+  payload?: { type?: string; properties?: unknown }
 }
 
 export function createProjectEventSSEListener(input: {
@@ -92,6 +93,7 @@ export function createProjectEventSSEListener(input: {
   let writes: Promise<unknown> | undefined
   return (event) => {
     if (event.directory !== input.directory || !event.payload) return { status: "ignored" }
+    if (toolProgressSuperseded(event.payload)) return { status: "ignored" }
     const eventType = typeof event.payload.type === "string" ? event.payload.type : ""
     const data = JSON.stringify(event.payload)
     writes = writes ? writes.then(() => input.write(data)) : Promise.resolve(input.write(data))

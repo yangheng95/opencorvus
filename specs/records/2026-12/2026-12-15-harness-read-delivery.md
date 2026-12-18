@@ -2016,3 +2016,14 @@
 
 - 修后两个会话均先收到 pending、in_progress 和 Working。第一项完成后第二项取得 Almost finished 并完成。重放各自为 pending 和 Done，原 call_1 保留。以请求部件编号保存活跃工具的最新预览，删除双份完成、错误、计划及图片转换和输出摘要，生产净减 177 行。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/sota-harness-batch-sandbox-profile.test.ts -t "ACP isolates interleaved|ACP binds live and replayed tool images|ACP diff helper|ACP Permission queue presents|ACP keeps the selected model variant|ACP registered commands" 6 项 30 断言通过。合并测试中重复的用户与助手写入后 test/acp-prompt-terminal.test.ts -t "ACP isolates interleaved|ACP binds live and replayed tool images" 2 项 5 断言通过。两文件类型、文档、架构、路由、租约和差异通过。第 193 轮已在上游 4ffc6e897。此结果只证明交错身份与历史回放，不宣称无需等待通知时的先后顺序正确。
+
+## 第一百九十六轮 Recall 与计划，2026-12-18 持久进度迟到覆盖已完成工具
+
+- 续用户原目标、第 195 轮 U6ytSN 与 893056506。未委托。已读 02-data、03-control、04-extensions、第 54 轮、权限消息进程恢复、bus-durable-outbox、tool-failure-progress、server-project-event-sse-acceptance。全仓查 appendToolProgress / WithCommit、updatePartImpl、Bus.publish / publishOwnedInTransaction、Database.effect、executeDurableRow、GlobalBus、messageEventSuperseded、bridgePeerPart、项目事件和全局事件消费者、工具请求与结果表。
+- 上轮实际连接中 Done 后收到 Working。通用工具、显式会话命令、编排派发在工具进度即时事务内登记独立发件箱，提交后接受与实际完成不同步。直接 updatePart 的终态消息可先完成发布。相同现象可由重启、迟到订阅或重试触发。任务、任务组、会话及其子代理的协议桥已用同一请求的持久结果阻止晚到进度取得新顺序，项目事件流和全局事件流直接序列化，命令行与编辑器因此可能在终态后重回运行。服务端两类流共用全局发布，但不能丢弃订阅者的原始事实或阻塞工具等待网络。
+- 用真实服务、项目事件流与编辑器流，暂缓进度事务的自动投递，保存终态后恢复同一发件箱，加入同一消息的另一工具作为界限，核对两个完整序列、实际持久结果及投递完成。若复现，提取协议桥已经验证的按消息与部件查询结果的判断，两个实时流也按此判断。保持订阅接纳、时钟、账本、重启重试、普通事件、权限和项目归属。核验含失败、取消、并行与跨项目的持久及流式用例。无界面、授权、发布或结构变更。
+
+- iuTvmL 实际发件箱恢复后，原工具与后续工具已各有完成结果 Done，项目流仍在 completed 后追加 running，编辑器流也在 completed 后追加 in_progress。此时已包含 893056506。故与编号撞车无关。保留持久订阅者与原事件投递，只将已结算工具的运行态从当前实时状态投影中排除。
+
+- 修后两个流均按运行、完成、另一工具完成交付，持久结果均为 Done。只在运行态工具事件的当前投影使用已有的消息与部件索引查询，通用发件箱仍完成原投递。并行未结算的其他请求继续正常展示，成功、失败、停止、跨项目及重启保持原始事实。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/tool-failure-progress.test.ts test/bus-durable-outbox.test.ts test/server-project-event-sse-acceptance.test.ts test/session/permission-message-process-recovery.test.ts -t "a recovered tool progress|ACP isolates interleaved|ACP binds live and replayed tool images|late progress preserves|titleless progress advances|recovers the exact pending publications|recovers a Message source commit|project event SSE acceptance|Mission recovery retains" 10 项 46 断言通过，任务组重启唤醒 sctl_h4FCJDTHC8Z4dEHhfub。五文件类型、文档、架构、路由、租约和差异通过。下一轮继续验证未结算时落后的旧进度。

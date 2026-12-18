@@ -6,6 +6,7 @@ import { streamGlobalSSE } from "../sse"
 import z from "zod"
 import { BusEvent } from "@/bus/bus-event"
 import { GlobalBus } from "@/bus/global"
+import { toolProgressSuperseded } from "@/session/tool-part-facts"
 import { PublicationRead } from "@/bus/publication-read"
 import { Event as ServerEvent, globalEnvelope } from "../event"
 import { Instance } from "../../project/instance"
@@ -1563,6 +1564,7 @@ export const GlobalRoutes = lazy(() =>
             })
           }
           handler = bind((event: any) => {
+            if (toolProgressSuperseded(event.payload)) return
             void writeData(JSON.stringify(event))
           })
           try {

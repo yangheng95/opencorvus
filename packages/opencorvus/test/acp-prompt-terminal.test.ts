@@ -1219,6 +1219,68 @@ async function startToolReply(sessionID: string, text: string) {
   return { assistant, now }
 }
 
+test("a recovered tool progress delivery preserves the terminal result in project and ACP streams", async () => {
+  const delivered = Promise.withResolvers<void>()
+  await using env = await environment({
+    sessionUpdate({ update }) {
+      if (update.sessionUpdate === "tool_call_update" && update.toolCallId === "next" && update.status === "completed") {
+        delivered.resolve()
+      }
+    },
+  })
+  const directory = env.project.path
+  const sessionID = await env.create("normal")
+  const abort = new AbortController()
+  const stream = (await env.sdk.event.subscribe({ directory }, { signal: abort.signal })).stream
+  try {
+    expect((await withTimeout(stream.next(), 15_000, "project event connection")).value).toMatchObject({ type: "server.connected" })
+    await Instance.provide({ directory, fn: async () => {
+      const { assistant, now } = await startToolReply(sessionID, "Report both results.")
+      const request = {
+        id: Identifier.ascending("part"), sessionID, messageID: assistant.id,
+        type: "tool" as const, tool: "bash", callID: "original",
+      }
+      const input = { command: "echo complete" }
+      const time = { start: now + 2, end: now + 3 }
+      await Session.updatePart({ ...request, state: { status: "running", input, time: { start: time.start } } })
+      {
+        using deferred = Bus.TestHooks.suppressAutomaticDurableDrain()
+        const progress = await Session.appendToolProgress({
+          sessionID, messageID: assistant.id, partID: request.id, metadata: { output: "Working" },
+        })
+        expect(progress.persisted).toBe(true)
+      }
+      const state = { status: "completed" as const, title: "Result", input, metadata: {}, output: "Done", time }
+      await Session.updatePart({ ...request, state })
+      Bus.resumeDurablePublications()
+      await Bus.TestHooks.disposeOwnedState()
+      await Session.updatePart({ ...request, id: Identifier.ascending("part"), callID: "next", state })
+      await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: now + 4 } })
+    } })
+    const project: string[] = []
+    await withTimeout((async () => {
+      for await (const event of stream) {
+        if (event.type !== "message.part.updated") continue
+        const part = event.properties.part
+        if (part.type !== "tool" || part.sessionID !== sessionID) continue
+        project.push(`${part.callID}:${part.state.status}`)
+        if (part.callID === "next") return
+      }
+    })(), 15_000, "next project tool")
+    await withTimeout(delivered.promise, 15_000, "next ACP tool")
+    const editor = env.updates.flatMap(({ update }) => update.sessionUpdate === "tool_call_update"
+      ? [`${update.toolCallId}:${update.status}`] : [])
+    const [, reply] = await env.messages(sessionID)
+    expect(reply.parts).toMatchObject(["original", "next"].map(callID => ({ callID, state: { status: "completed", output: "Done" } })))
+    expect({ project, editor }).toEqual({
+      project: ["original:running", "original:completed", "next:completed"],
+      editor: ["original:in_progress", "original:completed", "next:completed"],
+    })
+  } finally {
+    abort.abort()
+  }
+}, 120_000)
+
 test("ACP isolates interleaved tool progress when sessions reuse a provider call ID", async () => {
   const callID = "call_1"
   let delivered = Promise.withResolvers<void>()
