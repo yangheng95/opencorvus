@@ -34,8 +34,8 @@ export interface IconProps {
   class?: string
   /** Hide from screen readers; most icons are decorative. */
   decorative?: boolean
-  /** Title for tooltip + aria-label fallback. */
-  title?: string
+  /** Accessible label when `decorative` is false; renders `aria-label` without an OS SVG `<title>` tooltip. */
+  ariaLabel?: string
 }
 
 export function Icon(props: IconProps): JSX.Element {
@@ -71,11 +71,9 @@ export function Icon(props: IconProps): JSX.Element {
           stroke-linecap="round"
           stroke-linejoin="round"
           aria-hidden={decorative() ? "true" : undefined}
+          aria-label={decorative() ? undefined : props.ariaLabel}
           role={decorative() ? undefined : "img"}
         >
-          <Show when={props.title}>
-            <title>{props.title}</title>
-          </Show>
           {resolvedCustomRecord()?.body(iconIDPrefix)}
         </svg>
       }
@@ -90,12 +88,9 @@ export function Icon(props: IconProps): JSX.Element {
             color="currentColor"
             strokeWidth={lucideStrokeWidth()}
             aria-hidden={decorative() ? "true" : undefined}
+            aria-label={decorative() ? undefined : props.ariaLabel}
             role={decorative() ? undefined : "img"}
-          >
-            <Show when={props.title}>
-              <title>{props.title}</title>
-            </Show>
-          </Lucide>
+          />
         )
       }}
     </Show>

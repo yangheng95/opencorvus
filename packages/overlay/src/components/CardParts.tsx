@@ -410,7 +410,7 @@ function ExecutionToolIdentity(props: {
           <Icon name={props.tool.icon} size="compact" />
         </span>
       </Show>
-      <span class="msg-transcript-disclosure__label msg-work-details__tool-name" title={props.tool.name}>{props.tool.label}</span>
+      <span class="msg-transcript-disclosure__label msg-work-details__tool-name">{props.tool.label}</span>
       <Show when={detail()}>
         <span class="msg-disclosure-dot" aria-hidden="true" />
         <span class="msg-work-details__tool-detail" data-tool={props.tool.name} data-status={props.tool.status}>{detail()}</span>
@@ -502,7 +502,6 @@ function ExecutionEventRun(props: PartCollectionProps) {
         data-ui="work-details-toggle"
         aria-expanded={expanded()}
         aria-label={summary()}
-        title={summary()}
         onClick={(event) => {
           if (!expanded()) pauseAutoScrollForReading(event.currentTarget, section)
           setCardExpanded(key(), !expanded())
@@ -559,10 +558,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
                     {(display) => (
                       <>
                         <Show when={props.parts.length > 1}>
-                          <div
-                            class="msg-work-details__event-header"
-                            title={toolIdentitySummary(display())}
-                          >
+                          <div class="msg-work-details__event-header">
                             <ExecutionToolIdentity tool={display()} commandCodeInStatus />
                             <span
                               class="msg-work-details__status"
@@ -577,7 +573,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
                                   name="status-completed"
                                   class="msg-tool-complete"
                                   size="compact"
-                                  title={t("task.status.completed")}
+                                  ariaLabel={t("task.status.completed")}
                                   decorative={false}
                                 />
                               </Show>

@@ -19,7 +19,7 @@ type Viewer = DocxScrollViewer | Omit<PptxViewer, "load"> | XlsxViewer
 
 function action(icon: IconName, label: string, press: () => void, disabled = false) {
   return <Button type="button" variant="ghost" size="icon" tone="neutral"
-    title={label} aria-label={label} disabled={disabled} onClick={press}>
+    aria-label={label} disabled={disabled} onClick={press}>
     <Icon name={icon} />
   </Button>
 }
@@ -312,7 +312,7 @@ export function OfficePreview(props: {
               <Show when={deck() && total() > 1}>
                 <Button type="button" size="icon" variant={overview() ? "outline" : "ghost"} tone="neutral"
                   aria-expanded={overview()} aria-label={t("artifact.presentation.overview")}
-                  title={t("artifact.presentation.overview")} onClick={() => setOverview(!overview())}>
+                  onClick={() => setOverview(!overview())}>
                   <Icon name="presentation" />
                 </Button>
               </Show>

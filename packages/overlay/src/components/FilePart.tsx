@@ -209,7 +209,6 @@ export function FilePart(props: {
       <Match when={isStoredAttachmentUrl(url()) && storedFilePresentation(props.part) === "document"}>
         <div class="msg-file-chip msg-document-chip">
           <Button type="button" variant="ghost" size="sm" tone="neutral"
-            title={t("file_editor.open_document", { name: label() })}
             aria-label={t("file_editor.open_document", { name: label() })}
             onClick={(event) => openAttachmentPreview({
               url: url(), label: label(), downloadFilename: props.part.filename, trigger: event.currentTarget,
@@ -260,7 +259,7 @@ export function FilePart(props: {
       </Match>
       <Match when={kind() === "video" && url()}>
         <div class="msg-video-wrap">
-          <span class="msg-file-chip__name" title={label()}>{label()}</span>
+          <span class="msg-file-chip__name">{label()}</span>
           <MediaPlayer kind="video" src={resolveResourceUrl(url())} label={label()} readingStateKey={props.mediaReadingStateKey} />
         </div>
       </Match>
@@ -270,7 +269,7 @@ export function FilePart(props: {
       </Match>
       <Match when={kind() === "audio" && url()}>
         <div class="msg-audio-wrap">
-          <span class="msg-file-chip__name" title={label()}>{label()}</span>
+          <span class="msg-file-chip__name">{label()}</span>
           <MediaPlayer kind="audio" src={resolveResourceUrl(url())} label={label()} readingStateKey={props.mediaReadingStateKey} />
         </div>
       </Match>
@@ -328,7 +327,7 @@ function FolderReference(props: { url: string; name: string; label: string; stor
   return (
     <>
       <div class="msg-file-chip msg-folder-reference">
-        <span class="msg-file-chip__name" title={props.label}>{props.label}</span>
+        <span class="msg-file-chip__name">{props.label}</span>
         <div class="msg-folder-reference__actions">
           <Button
             type="button"
@@ -399,7 +398,7 @@ function LocalTextReference(props: { url: string; name: string; label: string })
   return (
     <>
       <div class="msg-file-chip">
-        <span class="msg-file-chip__name" title={props.label}>{props.label}</span>
+        <span class="msg-file-chip__name">{props.label}</span>
         <Button
           type="button"
           variant="ghost"
@@ -431,7 +430,6 @@ function TextAttachment(props: { url: string; name: string; displayLabel?: strin
     <Disclosure.Root class="msg-text-attachment" variant="surface" open={expanded()} onOpenChange={setExpanded}>
       <Disclosure.Trigger
         indicatorPosition="end"
-        title={props.displayLabel ?? props.name}
         aria-label={t("chat.attachment.preview", { name: props.displayLabel ?? props.name })}
       >
         <span class="msg-text-attachment__type">{compactFileType(props.name, props.mime)}</span>
@@ -462,7 +460,6 @@ function PdfAttachment(props: { url: string; name: string; displayLabel?: string
       <Disclosure.Root class="msg-pdf-attachment" variant="surface" open={expanded()} onOpenChange={setExpanded}>
         <Disclosure.Trigger
           indicatorPosition="end"
-          title={props.displayLabel ?? props.name}
           aria-label={t("chat.attachment.preview", { name: props.displayLabel ?? props.name })}
         >
           <span class="msg-pdf-attachment__type">PDF</span>
@@ -552,7 +549,7 @@ function AuthedVideo(props: { url: string; name: string; displayLabel?: string; 
       <Show when={!objectUrl.loading && objectUrl()} fallback={<div role="status">{t("common.loading")}</div>}>
         {(resolved) => (
           <div class="msg-video-wrap">
-            <span class="msg-file-chip__name" title={props.displayLabel ?? props.name}>{props.displayLabel ?? props.name}</span>
+            <span class="msg-file-chip__name">{props.displayLabel ?? props.name}</span>
             <MediaPlayer kind="video" src={resolved()} label={props.displayLabel ?? props.name} readingStateKey={props.readingStateKey}>
               {props.mime ? <source src={resolved()} type={props.mime} /> : null}
             </MediaPlayer>
@@ -609,7 +606,7 @@ function AuthedAudio(props: { url: string; name: string; displayLabel?: string; 
       <Show when={!objectUrl.loading && objectUrl()} fallback={<div role="status">{t("common.loading")}</div>}>
         {(resolved) => (
           <div class="msg-audio-wrap">
-            <span class="msg-file-chip__name" title={props.displayLabel ?? props.name}>{props.displayLabel ?? props.name}</span>
+            <span class="msg-file-chip__name">{props.displayLabel ?? props.name}</span>
             <MediaPlayer kind="audio" src={resolved()} label={props.displayLabel ?? props.name} readingStateKey={props.readingStateKey}>
               {props.mime ? <source src={resolved()} type={props.mime} /> : null}
             </MediaPlayer>
@@ -653,7 +650,7 @@ function FallbackDownload(props: { url: string; name: string; displayLabel?: str
       <Icon name={fileIconName(props.name, props.mime)} size="compact" />
       <span class="msg-file-chip__name">{props.displayLabel ?? props.name}</span>
       <Show when={props.mime}>
-        <span class="msg-file-chip__mime" title={props.mime}>
+        <span class="msg-file-chip__mime">
           {compactFileType(props.name, props.mime)}
         </span>
       </Show>
@@ -702,7 +699,7 @@ function LoadError(props: {
     <Popover.Trigger as={Button} type="button"
       class={named() ? "msg-preview-error-trigger" : "composer-attachment-error-trigger"}
       variant="ghost" size={named() ? "sm" : "icon"} tone="danger" data-chrome="row-action"
-      title={previewError()} aria-label={previewError()}>
+      aria-label={previewError()}>
       <Icon name="error-reason" size="medium" />
       <Show when={named()}><span class="msg-file-chip__name">{props.name}</span></Show>
     </Popover.Trigger>

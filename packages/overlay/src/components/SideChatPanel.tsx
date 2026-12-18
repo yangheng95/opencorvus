@@ -1,4 +1,4 @@
-import { For, Show, batch, createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js"
+import { For, Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import { apiJson, captureApiAuthority, getServerUrl, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { boardStore } from "../store/board"
@@ -36,6 +36,7 @@ import type { SubagentConversationTranscript, SubagentTranscriptMessage } from "
 import { formatErrorDetails } from "../services/diagnostics"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { captureTranscriptActionFollow, pauseAutoScrollForReading, setupAutoScroll, type AutoScrollController } from "../utils/dom-utils"
+import { suppressMessageNativeTooltips } from "../utils/message-native-tooltip"
 import { captureConversationReadingAnchor, resolveConversationReadingTop } from "../utils/conversation-reading-anchor"
 import { assistantMessageFailure, conversationMessageHasDisplayContent, countPendingUserInputs, isCardBodyMessagePart, isMessageAbortedError } from "../utils/message-part"
 import { t } from "../utils/i18n"
@@ -168,6 +169,10 @@ export function SideChatPanel(props: {
     if (owner.controller.hasViewportResize() && !owner.controller.hasScrollInput()) return
     setSideChatReadingPosition(owner.key, { ...owner.controller.readingPosition(), anchor: captureConversationReadingAnchor(scroll, sideChatReadingPosition(owner.key)?.anchor) })
   }
+  onMount(() => {
+    const stopNativeTooltips = suppressMessageNativeTooltips(scroll)
+    onCleanup(stopNativeTooltips)
+  })
   onCleanup(() => {
     generation++
     listRead?.abort()

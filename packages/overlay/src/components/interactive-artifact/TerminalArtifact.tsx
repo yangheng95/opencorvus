@@ -191,7 +191,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     >
       <div class="msg-artifact-terminal__meta">
         <span>{props.payload.workingDirectory}</span>
-        <code title={props.payload.command}>{props.payload.command}</code>
+        <code>{props.payload.command}</code>
         <span data-exit-code={props.payload.exitCode}>
           {props.payload.exitCode === undefined
             ? t("artifact.terminal.exit_unknown")
@@ -216,7 +216,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
             search?.findNext(value, searchOptions(true))
           }}
         />
-        <Button variant="ghost" size="sm" tone="neutral" disabled={!query()} onClick={findPrevious} title={`${t("artifact.terminal.previous_match")} (Shift+Enter)`}>
+        <Button variant="ghost" size="sm" tone="neutral" disabled={!query()} onClick={findPrevious} aria-label={`${t("artifact.terminal.previous_match")} (Shift+Enter)`}>
           {t("artifact.terminal.previous_match")}
         </Button>
         <Button variant="ghost" size="sm" tone="neutral" disabled={!query()} onClick={findNext}>

@@ -144,7 +144,6 @@ function ToolDiffList(props: { items: ToolFileChange[]; status?: ToolDisplayStat
                   tone="accent"
                   data-ui="tool-diff-open-file"
                   data-file-path={item.openPath}
-                  title={item.openPath}
                 >
                   {item.displayPath}
                 </Button>
@@ -484,7 +483,7 @@ export function InlineToolPart(props: {
               <Show when={otherAttachments().gallery} fallback={<FilePart part={attachment} imageGroup={otherAttachments().items} />}>
                 <figure class="msg-tool-attachment">
                   <FilePart part={attachment} imageGroup={otherAttachments().items} presentation="thumbnail" displayLabel={attachment.displayLabel} />
-                  <figcaption title={attachment.displayLabel}>{attachment.displayLabel}</figcaption>
+                  <figcaption>{attachment.displayLabel}</figcaption>
                 </figure>
               </Show>
             )}
@@ -510,9 +509,9 @@ export function InlineToolPart(props: {
           <span class="tool-icon" aria-hidden="true">
             <Icon name={icon()} />
           </span>
-          <span class="tool-name" title={toolName()}>{display().label}</span>
+          <span class="tool-name">{display().label}</span>
           <Show when={detail()}>
-            <span class="tool-detail" title={detail()}>
+            <span class="tool-detail">
               {detail()}
             </span>
           </Show>
@@ -593,7 +592,6 @@ export function InlineToolPart(props: {
                       variant="outline"
                       size="sm"
                       tone="neutral"
-                      title={outputPath()}
                       disabled={opening() || fileEditorReserved()}
                       aria-busy={opening() || undefined}
                       onClick={() => void open()}
@@ -692,7 +690,7 @@ export function InlineToolPart(props: {
                       {(section) => (
                         <div class="msg-read-section">
                           <Show when={state().metadata.batchCount}>
-                            <div class="msg-read-section__name" title={section.path}>
+                            <div class="msg-read-section__name">
                               {section.displayLabel}
                               <Show when={section.kind === "missing"}>
                                 {" "}<Badge size="sm" tone="warn">{t("tool.read_missing_item")}</Badge>
@@ -779,7 +777,6 @@ export function InlineToolPart(props: {
                     variant="outline"
                     tone="neutral"
                     size="icon"
-                    title={failureClipboard.label()}
                     aria-label={failureClipboard.label()}
                     aria-disabled={failureClipboard.pending() || undefined}
                     aria-busy={failureClipboard.pending() || undefined}

@@ -31,7 +31,6 @@ function SubagentProgressCard(props: {
         type="button"
         class="subagent-progress-card__trigger"
         aria-label={t("subagent.progress.open", { agent: identity().label })}
-        title={identity().label}
         onClick={open}
       >
         <span class="subagent-progress-card__glyph" data-status={record().status} aria-hidden="true">

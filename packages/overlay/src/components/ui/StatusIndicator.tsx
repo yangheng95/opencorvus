@@ -24,7 +24,7 @@ export function StatusIndicator(props: StatusIndicatorProps): JSX.Element {
       data-appearance={local.appearance ?? "icon"}
       role={hidden() ? undefined : (indicatorProps.role ?? "img")}
       aria-label={hidden() ? undefined : (indicatorProps["aria-label"] ?? local.label)}
-      title={indicatorProps.title ?? local.label}
+      title={hidden() ? indicatorProps.title : (indicatorProps.title ?? local.label)}
     >
       {local.appearance === "dot" ? (
         <span class="oc-status-indicator__dot" aria-hidden="true" />

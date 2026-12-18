@@ -164,7 +164,6 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                   size="sm"
                   tone="neutral"
                   class="conversation-artifact-summary__file oc-file-row"
-                  title={`${filePathLabel(row.file)}\n${fileRowDetail(row)}`}
                   onClick={() => {
                     requestReviewFocus({
                       taskID: activeTaskID(),
@@ -185,7 +184,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                         <Show when={individualEdits(row)} fallback={
                           <ChangeLineStats additions={row.additions} deletions={row.deletions} isText={row.isText} />
                         }>
-                          {(label) => <span class="diff-dialog-stat" title={t("diff.original_changes_hint")}>{label()}</span>}
+                          {(label) => <span class="diff-dialog-stat">{label()}</span>}
                         </Show>
                       </span>
                     }

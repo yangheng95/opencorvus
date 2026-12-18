@@ -63,12 +63,12 @@ export function CodeArtifact(props: {
           </Show>
           <Show when={!showingPreview()}>
             <Button variant="ghost" size="sm" tone="neutral" disabled={!navigation()}
-              title={`${t("code_editor.find")} (Ctrl/Cmd+F)`}
+              aria-label={`${t("code_editor.find")} (Ctrl/Cmd+F)`}
               onClick={() => navigation()?.find()}>
               {t("code_editor.find")}
             </Button>
             <Button variant="ghost" size="sm" tone="neutral" disabled={!navigation()}
-              title={`${t("code_editor.go_to_line")} (Ctrl/Cmd+Alt+G)`}
+              aria-label={`${t("code_editor.go_to_line")} (Ctrl/Cmd+Alt+G)`}
               onClick={() => navigation()?.goToLine()}>
               {t("code_editor.go_to_line")}
             </Button>

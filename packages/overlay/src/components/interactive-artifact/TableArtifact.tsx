@@ -157,7 +157,7 @@ export function TableArtifact(props: TableArtifactProps) {
           size="sm"
           tone="neutral"
           disabled={!filter() && sorting().length === 0 && pageIndex() === 0}
-          title={t("artifact.table.reset_view_hint")}
+          aria-label={t("artifact.table.reset_view_hint")}
           onClick={() => setDisplay({
             query: "", tableSorting: [], tablePageIndex: 0,
           })}

@@ -55,8 +55,8 @@ function syncPopupLocale(popup: maplibregl.Popup | undefined, label: string): vo
   if (coordinates) coordinates.textContent = t("artifact.map.coordinates")
   const close = element.querySelector<HTMLButtonElement>(".maplibregl-popup-close-button")
   if (close) {
-    close.title = t("artifact.map.close_details")
-    close.setAttribute("aria-label", close.title)
+    close.removeAttribute("title")
+    close.setAttribute("aria-label", t("artifact.map.close_details"))
   }
 }
 
@@ -97,7 +97,7 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
     ] as const) {
       const element = map.getContainer().querySelector<HTMLElement>(selector)
       if (!element) continue
-      element.title = label
+      element.removeAttribute("title")
       element.setAttribute("aria-label", label)
     }
     markers.forEach((marker, index) => {
@@ -292,7 +292,6 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
                 type="button"
                 class="msg-artifact-map-legend-item"
                 aria-label={t("artifact.map.inspect_feature", { name: lineLabel(feature, index()) })}
-                title={t("artifact.map.inspect_feature", { name: lineLabel(feature, index()) })}
                 onClick={(event) => openLineDetails(feature, event.currentTarget)}
               >
                 <span class="msg-artifact-map-legend-swatch" aria-hidden="true" />

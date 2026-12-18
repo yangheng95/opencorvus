@@ -310,7 +310,7 @@ export function InteractionCard(props: InteractionCardProps) {
                         size="sm"
                         tone="neutral"
                         aria-describedby={questionID()}
-                        title={t("interaction.clear_answer_title")}
+                        aria-label={t("interaction.clear_answer_title")}
                         disabled={busy() || (getSelected(qIdx()).length === 0 && !customText()[qIdx()])}
                         onClick={() => {
                           clearAnswer(qIdx())
@@ -433,7 +433,6 @@ export function InteractionCard(props: InteractionCardProps) {
                 tone="accent"
                 data-action="answer"
                 disabled={busy() || automaticExpired()}
-                title={t("interaction.answer_title")}
                 onClick={submitAnswers}
               >
                 {t("interaction.answer")}
@@ -445,7 +444,6 @@ export function InteractionCard(props: InteractionCardProps) {
                 tone="neutral"
                 data-action="skip"
                 disabled={busy() || automaticExpired()}
-                title={t("interaction.skip_title")}
                 onClick={reject}
               >
                 {t("interaction.skip")}
@@ -462,7 +460,6 @@ export function InteractionCard(props: InteractionCardProps) {
                 tone={index() === 0 ? "accent" : "neutral"}
                 data-action={decision}
                 disabled={busy()}
-                title={t(`interaction.${decision}_title`)}
                 onClick={() => resolvePermission(decision)}
               >
                 {t(`interaction.${decision}`)}
@@ -476,7 +473,6 @@ export function InteractionCard(props: InteractionCardProps) {
             tone="danger"
             data-action="reject"
             disabled={busy()}
-            title={t("interaction.reject_title")}
             onClick={reject}
           >
             {t("interaction.reject")}

@@ -173,7 +173,6 @@ export function ArtifactActions(props: {
         disabled={props.disabled}
         aria-disabled={Boolean(operation()) || props.disabled || undefined}
         aria-busy={Boolean(operation()) || undefined}
-        title={props.copyLabel || t("artifact.actions.copy")}
         aria-label={props.copyLabel || t("artifact.actions.copy")}
         onClick={() => void copy()}
       >
@@ -189,7 +188,6 @@ export function ArtifactActions(props: {
           disabled={props.disabled}
           aria-disabled={Boolean(operation()) || props.disabled || undefined}
           aria-busy={Boolean(operation()) || undefined}
-          title={t("artifact.actions.download")}
           aria-label={t("artifact.actions.download")}
         >
           <Icon name={operation() ? "loading" : currentFeedback()?.kind === "download-started" ? "check" : "download"} size="compact" />

@@ -223,7 +223,6 @@ export function OperatorSteerTrigger(props: { controller: OperatorSteerControlle
         data-ui="agent-reply-disclosure"
         aria-expanded={props.controller.open()}
         aria-label={t("card.agent_reply_toggle")}
-        title={t("card.agent_reply_toggle")}
         onClick={(event) => {
           event.stopPropagation()
           props.controller.setOpen((value) => !value)
@@ -272,7 +271,6 @@ export function OperatorSteerForm(props: { controller: OperatorSteerController }
               data-ui="agent-reply-send"
               disabled={!props.controller.canSend()}
               aria-label={props.controller.sending() ? t("card.agent_reply_sending") : t("card.agent_reply_send")}
-              title={props.controller.sending() ? t("card.agent_reply_sending") : t("card.agent_reply_send")}
             >
               <Icon name="send" />
               <span>
@@ -301,7 +299,6 @@ export function OperatorSteerForm(props: { controller: OperatorSteerController }
                 data-chrome="icon-action"
                 onClick={() => props.controller.setError("")}
                 aria-label={t("common.clear")}
-                title={t("common.clear")}
               >
                 <Icon name="close" />
               </Button>

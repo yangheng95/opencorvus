@@ -684,7 +684,6 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
               size="mini"
               tone="neutral"
               aria-pressed={displayMode() === "inline"}
-              title={t("artifact.mcp_app.inline")}
               aria-label={t("artifact.mcp_app.inline")}
               onClick={() => void applyDisplayMode("inline")}
             >
@@ -696,7 +695,6 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
               tone="neutral"
               aria-pressed={displayMode() === "fullscreen"}
               disabled={!availableModes().includes("fullscreen")}
-              title={t("artifact.mcp_app.fullscreen")}
               aria-label={t("artifact.mcp_app.fullscreen")}
               onClick={() => void applyDisplayMode("fullscreen")}
             >
@@ -708,7 +706,6 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
               tone="neutral"
               aria-pressed={displayMode() === "pip"}
               disabled={!availableModes().includes("pip")}
-              title={t("artifact.mcp_app.pip")}
               aria-label={t("artifact.mcp_app.pip")}
               onClick={() => void applyDisplayMode("pip")}
             >

@@ -107,10 +107,7 @@ export function CardDurationChip(props: { node: CardNode }) {
             </time>
           )}
         </Show>
-        <span
-          class="card__duration"
-          title={props.node.kind === "tool" ? undefined : t("card.duration_tooltip", { value: durationText() })}
-        >
+        <span class="card__duration">
           {durationText()}
         </span>
       </>
@@ -155,28 +152,6 @@ export function CardHeaderChrome(props: {
     const cost = usage.costUSD ?? 0
     return cost > 0 ? formatCostUSD(cost) : ""
   }
-  const usageTip = () => {
-    const usage = props.node.usage
-    if (!usage) return ""
-    const parts: string[] = []
-    if ((usage.inputTokens ?? 0) > 0) {
-      parts.push(t("card.usage_input_tokens", { value: usage.inputTokens.toLocaleString(localeTag()) }))
-    }
-    if ((usage.outputTokens ?? 0) > 0) {
-      parts.push(t("card.usage_output_tokens", { value: usage.outputTokens.toLocaleString(localeTag()) }))
-    }
-    if ((usage.totalTokens ?? 0) > 0) {
-      parts.push(t("card.usage_total_tokens", { value: usage.totalTokens.toLocaleString(localeTag()) }))
-    }
-    if ((usage.costUSD ?? 0) > 0) {
-      parts.push(t("card.usage_cost", { value: formatCostUSD(usage.costUSD!) }))
-    }
-    return parts.length > 0 ? t("card.usage_tooltip", { detail: parts.join(t("card.meta_separator")) }) : ""
-  }
-  const contextTokensTip = () =>
-    t(props.node.contextTokensEstimated ? "card.context_tokens_tooltip_estimated" : "card.context_tokens_tooltip", {
-      value: (props.node.contextTokens as number).toLocaleString(localeTag()),
-    })
   const contextTokensLabel = () =>
     hasContextTokens()
       ? `~${formatTokenCount(props.node.contextTokens as number, localeTag())} ${t("usage.table_tokens")}${
@@ -216,7 +191,6 @@ export function CardHeaderChrome(props: {
               tone="neutral"
               data-chrome="icon-action"
               data-ui="card-metadata-summary"
-              title={metadataSummaryLabel()}
               aria-label={metadataSummaryLabel()}
               onClick={stopMetaClick}
             >
@@ -236,14 +210,13 @@ export function CardHeaderChrome(props: {
                       class="card-metadata-tooltip__row"
                       data-kind="context"
                       data-estimated={props.node.contextTokensEstimated ? "true" : undefined}
-                      title={contextTokensTip()}
                     >
                       <dt>{t("card.metadata_context")}</dt>
                       <dd>{contextTokensLabel()}</dd>
                     </div>
                   </Show>
                   <Show when={hasUsage()}>
-                    <div class="card-metadata-tooltip__row" data-kind="usage" title={usageTip()}>
+                    <div class="card-metadata-tooltip__row" data-kind="usage">
                       <dt>{t("card.metadata_usage")}</dt>
                       <dd>{usageLabel()}</dd>
                     </div>

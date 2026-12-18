@@ -131,7 +131,6 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
             data-chrome="icon-action"
             data-ui="conversation-turn-copy"
             data-state={copyState()}
-            title={t(copyState() === "copied" ? "chat.message_copied" : "chat.message_copy")}
             aria-label={t(copyState() === "copied" ? "chat.message_copied" : "chat.message_copy")}
             onClick={() => void copyTurn()}
           >
@@ -148,7 +147,6 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
             data-ui="conversation-turn-fork"
             data-fork-mode={props.forkTurnMode}
             disabled={forking()}
-            title={forkLabel()}
             aria-label={forkLabel()}
             onClick={() => void forkTurn()}
           >
@@ -165,7 +163,6 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
             data-chrome="icon-action"
             data-ui="conversation-turn-guidance"
             aria-expanded={props.agentSteerOpen}
-            title={t("card.agent_reply_toggle")}
             aria-label={t("card.agent_reply_toggle")}
             onClick={() => props.onAgentSteerToggle?.()}
           >
@@ -185,7 +182,6 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
               tone="neutral"
               class="conversation-turn-control__usage-trigger"
               data-ui="conversation-turn-usage-trigger"
-              title={t("chat.turn_usage_aria", { value: usageTriggerAriaValue() })}
               aria-label={t("chat.turn_usage_aria", { value: usageTriggerAriaValue() })}
             >
               <Icon name="usage-metrics" />
@@ -257,7 +253,7 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
         <time
           class="conversation-turn-control__time"
           dateTime={new Date(props.node.time).toISOString()}
-          title={fullStampWithRelative(props.node.time)}
+          aria-label={fullStampWithRelative(props.node.time)}
         >
           {compactDetailStamp(props.node.time)}
         </time>

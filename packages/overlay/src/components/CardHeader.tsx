@@ -77,11 +77,11 @@ export function CardHeader(props: {
       </Show>
       <span class="card__main">
         <span class="card__title-row">
-          <span class="card__title" title={rawToolTitle() ? props.node.title : undefined}>
+          <span class="card__title">
             {rawToolTitle() ? describeToolPart(props.node.toolPart)?.label : cardTitleText(props.node.title)}
           </span>
           <Show when={props.node.subtitle}>
-            <span class="card__subtitle" title={props.node.kind === "tool" ? undefined : props.node.subtitle}>
+            <span class="card__subtitle">
               {props.node.subtitle}
             </span>
           </Show>

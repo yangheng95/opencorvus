@@ -2300,11 +2300,9 @@ document.addEventListener(
       btn.dataset.copied = "true"
       const prev = btn.getAttribute("aria-label") || ""
       btn.setAttribute("aria-label", text)
-      btn.title = text
       setTimeout(() => {
         delete btn.dataset.copied
         btn.setAttribute("aria-label", prev || t("markdown.copy_code"))
-        btn.title = prev || t("markdown.copy_code")
       }, 1400)
     }
     // The HTML parser has already restored the raw attribute value.
@@ -3221,8 +3219,8 @@ function OverlayRoot() {
                 ? t("mission.title")
                 : primaryCenterPanel() === "chat" || isConversationSource()
                   ? conversationSourceExperience() === "work" || composerIntent().productPillar === "work"
-                    ? t("work_ledger.kind.work")
-                    : t("chat.panel_title")
+                    ? t("chat.composer_mode_work")
+                    : t("chat.composer_mode_code")
                   : t("task.panel_title"))
       }}
       conversationItem={selectedItem}

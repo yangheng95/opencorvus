@@ -132,7 +132,7 @@ function TraceEventRow(props: { event: TraceEvent; defaultOpen?: boolean }) {
         <span class="trace-event-ts">{formatTime(props.event.ts)}</span>
         <span class="trace-event-kind">{eventHeadline(props.event)}</span>
         <Show when={props.event.sessionID}>
-          <span class="trace-event-sid" title={props.event.sessionID}>
+          <span class="trace-event-sid">
             {String(props.event.sessionID).slice(-8)}
           </span>
         </Show>
@@ -272,14 +272,13 @@ export function TracePanel(props: TracePanelProps) {
               onClick={copyTrace}
               disabled={!hasTarget() || (events().length === 0 && !data())}
               data-state={copyState()}
-              title={
+              aria-label={
                 copyState() === "ok"
                   ? t("common.copied")
                   : copyState() === "err"
                     ? t("trace.copy_failed")
                     : t("trace.copy_json")
               }
-              aria-label={t("trace.copy_json")}
             >
               <Icon name={copyState() === "ok" ? "check" : copyState() === "err" ? "cancel" : "copy"} />
             </Button>
@@ -290,7 +289,6 @@ export function TracePanel(props: TracePanelProps) {
               tone="neutral"
               data-ui="trace-refresh"
               onClick={refresh}
-              title={t("trace.refresh_title")}
               aria-label={t("trace.refresh_title")}
             >
               <Icon name="refresh" />
@@ -303,7 +301,6 @@ export function TracePanel(props: TracePanelProps) {
                 tone="neutral"
                 data-ui="trace-close"
                 onClick={() => props.onClose?.()}
-                title={t("trace.close_title")}
                 aria-label={t("trace.close_title")}
               >
                 <Icon name="close" />

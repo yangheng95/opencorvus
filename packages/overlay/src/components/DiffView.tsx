@@ -210,16 +210,16 @@ export function ChangeLineStats(props: { additions: number | null; deletions: nu
       fallback={
         <span
           class="diff-dialog-stat"
-          title={props.isText === false ? t("diff.non_text") : t(props.aggregate ? "files.total_counts_unavailable" : "diff.counts_unavailable_detail")}
+          aria-label={props.isText === false ? t("diff.non_text") : t(props.aggregate ? "files.total_counts_unavailable" : "diff.counts_unavailable_detail")}
         >
           {props.isText === false ? t("diff.non_text_short") : t(props.aggregate ? "diff.total_counts_unavailable" : "diff.counts_unavailable")}
         </span>
       }
     >
-      <span class="diff-dialog-stat" data-tone="add" title={addedLabel()} aria-label={addedLabel()}>
+      <span class="diff-dialog-stat" data-tone="add" aria-label={addedLabel()}>
         {props.labelled ? addedLabel() : `+${number(props.additions)}`}
       </span>
-      <span class="diff-dialog-stat" data-tone="del" title={deletedLabel()} aria-label={deletedLabel()}>
+      <span class="diff-dialog-stat" data-tone="del" aria-label={deletedLabel()}>
         {props.labelled ? deletedLabel() : `-${number(props.deletions)}`}
       </span>
     </Show>
@@ -416,7 +416,7 @@ export function TextDiffView(props: {
       onKeyDown={handleFind}>
       <div class="diff-text-comparison__toolbar">
         <Button type="button" variant="outline" size="sm" tone="neutral" onClick={openReader}
-          title={`${t("diff.find_version_text")} (Ctrl/Cmd+F)`}>
+          aria-label={`${t("diff.find_version_text")} (Ctrl/Cmd+F)`}>
           <Icon name="search" size="compact" decorative />
           {t("diff.find_version_text")}
         </Button>
@@ -426,8 +426,8 @@ export function TextDiffView(props: {
           <Show when={props.showLineHeader && hasChanges()}>
             <div class="diff-row diff-columns">
               <div class="diff-gutter" aria-hidden="true" />
-              <div class="diff-num" title={t("diff.before_line_hint")}>{t("diff.before_line")}</div>
-              <div class="diff-num" title={t("diff.after_line_hint")}>{t("diff.after_line")}</div>
+              <div class="diff-num" aria-label={t("diff.before_line_hint")}>{t("diff.before_line")}</div>
+              <div class="diff-num" aria-label={t("diff.after_line_hint")}>{t("diff.after_line")}</div>
               <div class="diff-code diff-columns__legend">
                 <span data-tone="del">− {t("files.status.deleted")}</span>
                 <span data-tone="add">+ {t("files.status.added")}</span>

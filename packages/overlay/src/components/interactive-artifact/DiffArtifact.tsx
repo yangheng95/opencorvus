@@ -187,7 +187,6 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
           <span>{props.payload.originalLabel ?? t("artifact.diff.original")}</span>
           <Button type="button" variant="ghost" tone="neutral" size="sm"
             aria-label={`${t("code_editor.find")}: ${editorLabel("original")}`}
-            title={`${t("code_editor.find")}: ${editorLabel("original")}`}
             onClick={() => find("original")}>
             {t("code_editor.find")}
           </Button>
@@ -196,7 +195,6 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
           <span>{props.payload.modifiedLabel ?? t("artifact.diff.modified")}</span>
           <Button type="button" variant="ghost" tone="neutral" size="sm"
             aria-label={`${t("code_editor.find")}: ${editorLabel("modified")}`}
-            title={`${t("code_editor.find")}: ${editorLabel("modified")}`}
             onClick={() => find("modified")}>
             {t("code_editor.find")}
           </Button>

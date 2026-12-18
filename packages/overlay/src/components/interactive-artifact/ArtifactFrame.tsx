@@ -104,7 +104,6 @@ export function ArtifactFrame(props: {
             <h3 class="msg-artifact__title oc-section-heading">
               <Show when={!immersive() && original()} fallback={props.title}>{(file) =>
                 <Button class="msg-artifact__open-document" type="button" variant="ghost" size="sm" tone="neutral"
-                  title={t("file_editor.open_document", { name: file().filename })}
                   aria-label={t("file_editor.open_document", { name: file().filename })}
                   onClick={(event) => openAttachmentPreview({
                     url: file().url, label: file().filename, downloadFilename: file().filename, trigger: event.currentTarget,
@@ -141,7 +140,6 @@ export function ArtifactFrame(props: {
                 tone="neutral"
                 aria-label={immersiveLabel()}
                 aria-expanded={immersive()}
-                title={immersiveLabel()}
                 onClick={() => void toggleImmersive()}
               >
                 <Icon name={immersive() ? "restore" : "maximize"} size="compact" />

@@ -152,7 +152,7 @@ function wrapCodeBlock(rawText: string, language: string, highlightedHtml: strin
     `<div class="md-code" data-lang="${escapeAttr(language)}">`,
     `<div class="md-code-toolbar">`,
     `<span class="md-code-lang">${escapeHtml(langLabel)}</span>`,
-    `<button type="button" class="oc-button md-code-copy" data-variant="ghost" data-size="icon" data-tone="neutral" data-chrome="icon-action" data-ui="markdown-code-copy" data-md-copy="${dataSource}" title="${copyLabel}" aria-label="${copyLabel}">`,
+    `<button type="button" class="oc-button md-code-copy" data-variant="ghost" data-size="icon" data-tone="neutral" data-chrome="icon-action" data-ui="markdown-code-copy" data-md-copy="${dataSource}" aria-label="${copyLabel}">`,
     iconHtml("copy", "compact"),
     `</button>`,
     `</div>`,
@@ -161,8 +161,8 @@ function wrapCodeBlock(rawText: string, language: string, highlightedHtml: strin
   ].join("")
 }
 
-function attachmentLink(href: string, label: string, title = "") {
-  return `<a href="#"${title} data-api-resource-url="${escapeAttr(href)}">${label}</a>`
+function attachmentLink(href: string, label: string) {
+  return `<a href="#" data-api-resource-url="${escapeAttr(href)}">${label}</a>`
 }
 
 marked.use({
@@ -190,10 +190,10 @@ marked.use({
       name: "growingAttachment",
       renderer(token) {
         if (!token.image) {
-          return `<span class="md-growing-link" aria-busy="true" title="${escapeAttr(token.raw)}">${escapeHtml(token.text || t("common.loading"))}</span>`
+          return `<span class="md-growing-link" aria-busy="true">${escapeHtml(token.text || t("common.loading"))}</span>`
         }
         const label = token.text || t("image_preview.title")
-        return `<span class="md-document-image" title="${escapeAttr(token.raw)}"><span class="md-document-image-loading" role="status">${escapeHtml(label)} · ${escapeHtml(t("common.loading"))}</span></span>`
+        return `<span class="md-document-image"><span class="md-document-image-loading" role="status">${escapeHtml(label)} · ${escapeHtml(t("common.loading"))}</span></span>`
       },
     },
     {
@@ -273,23 +273,20 @@ marked.use({
       const projectFile = markdownProjectFileReference(token.href)
       if (projectFile) {
         const attributes = fileReferenceHtmlAttributes(PROJECT_FILE_REFERENCE_PATH_ATTRIBUTE, projectFile, escapeAttr)
-        const title = token.title ? ` title="${escapeAttr(token.title)}"` : ""
-        return `<a href="#"${attributes} ${MARKDOWN_FILE_HREF_ATTRIBUTE}="${escapeAttr(token.href)}"${title}>${label}</a>`
+        return `<a href="#"${attributes} ${MARKDOWN_FILE_HREF_ATTRIBUTE}="${escapeAttr(token.href)}">${label}</a>`
       }
       const href = safeMarkdownHref(token.href)
       if (!href) return label
-      const title = token.title ? ` title="${escapeAttr(token.title)}"` : ""
-      if (parseAttachmentResourceUrl(href)) return attachmentLink(href, label, title)
+      if (parseAttachmentResourceUrl(href)) return attachmentLink(href, label)
       const external = isHttpUrl(href) ? ` target="_blank" rel="noopener noreferrer"` : ""
-      return `<a href="${escapeAttr(href)}"${title}${external}${browserPreviewAttrs(href)}>${label}</a>`
+      return `<a href="${escapeAttr(href)}"${external}${browserPreviewAttrs(href)}>${label}</a>`
     },
-    image({ href, title, text }: { href: string; title?: string | null; text: string }) {
+    image({ href, text }: { href: string; title?: string | null; text: string }) {
       const src = safeMarkdownImageSrc(href)
       if (!src) return escapeHtml(text || href || "")
-      const titleAttr = title ? ` title="${escapeAttr(title)}"` : ""
       const alt = escapeAttr(text || "")
       const triggerAttrs = imagePreviewTriggerHtmlAttributes({ src, alt: text || "" }, escapeAttr)
-      return `<button ${triggerAttrs}><img class="md-img" src="${escapeAttr(src)}" alt="${alt}"${titleAttr} loading="lazy"></button>`
+      return `<button ${triggerAttrs}><img class="md-img" src="${escapeAttr(src)}" alt="${alt}" loading="lazy"></button>`
     },
   },
 })

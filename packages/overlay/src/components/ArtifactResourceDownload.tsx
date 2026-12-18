@@ -71,7 +71,6 @@ export function ArtifactResourceDownload(props: { taskID: string; locator: Artif
       size="icon"
       disabled={Boolean(operation())}
       aria-label={`${t("chat.artifacts.download")}: ${props.filename}`}
-      title={t("chat.artifacts.download")}
       onClick={() => void download()}
     >
       <Icon name={operation() ? "refresh" : "download"} size="compact" />

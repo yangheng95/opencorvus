@@ -9,6 +9,7 @@ import { conversationSessionStore } from "../store/conversation-session"
 import { t } from "../utils/i18n"
 import { topLevelCardIDForCard } from "../utils/card-tree"
 import { setupAutoScroll, transcriptReadingOffset, type AutoScrollController } from "../utils/dom-utils"
+import { suppressMessageNativeTooltips } from "../utils/message-native-tooltip"
 import { captureConversationReadingAnchor, conversationReadingAnchorOwner, resolveConversationReadingTop } from "../utils/conversation-reading-anchor"
 import { taskActivityStatusOrIdleLabel } from "../utils/status-labels"
 import { StoreCardNode } from "./StoreCardNode"
@@ -919,6 +920,7 @@ export function Conversation(props: {
     mounted = true
     bindReader()
     const stopReadingCapture = registerMainReadingCapture(rememberReadingPosition)
+    const stopNativeTooltips = suppressMessageNativeTooltips(el)
     syncComposerClearance()
     const composerObserver = new ResizeObserver(composerClearanceOnFrame.schedule)
     composerObserver.observe(composerMount)
@@ -1015,6 +1017,7 @@ export function Conversation(props: {
       rememberReadingPosition()
       mounted = false
       stopReadingCapture()
+      stopNativeTooltips()
       resumeReadingOnFrame.cancel()
       reader = undefined
       scrollController?.cleanup()

@@ -66,17 +66,17 @@ function ChatBubbleIdentity(props: { node: CardNode; compact?: boolean }) {
           status={props.node.status}
           class="chat-bubble__head-avatar"
         />
-        <span class="chat-bubble__title" title={participant()}>
+        <span class="chat-bubble__title">
           {identityLabel()}
         </span>
       </Show>
       <Show when={props.node.steered}>
-        <Badge tone="accent" size="sm" title={t("chat.steered_hint")}>
+        <Badge tone="accent" size="sm" aria-label={`${t("chat.steered_badge")}. ${t("chat.steered_hint")}`}>
           {t("chat.steered_badge")}
         </Badge>
       </Show>
       <Show when={pendingInputCount() > 0}>
-        <Badge tone="muted" size="sm" title={t("chat.pending_input_hint")}
+        <Badge tone="muted" size="sm"
           aria-label={`${pendingInputLabel()}. ${t("chat.pending_input_hint")}`}>
           {pendingInputLabel()}
         </Badge>

@@ -48,7 +48,6 @@ export function CardOverflowMenu(props: CardOverflowMenuProps) {
             tone="neutral"
             data-chrome="icon-action"
             data-ui="card-overflow-menu-trigger"
-            title={t("card.more_actions")}
             aria-label={t("card.more_actions")}
             onClick={(event: MouseEvent) => event.stopPropagation()}
           >

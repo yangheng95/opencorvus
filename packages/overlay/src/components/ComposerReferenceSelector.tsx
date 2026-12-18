@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, Show, type JSX } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import type { VisibleComposerReferences } from "@opencorvus-ai/transport-protocol"
 import { captureApiAuthority } from "../services/api"
 import type { ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome, ExpertSquadOption } from "../services/expert-squad"
@@ -11,12 +11,11 @@ import { t } from "../utils/i18n"
 import { expertSquadDescription } from "../utils/expert-squad-description"
 import { missionSkillDescription } from "../utils/mission-skill-description"
 import { Button } from "./ui/Button"
-import { Icon } from "./ui/Icon"
+import { Icon, type IconName } from "./ui/Icon"
 import { ListboxItem, ListboxRoot, ListboxSection } from "./ui/Listbox"
 import { Popover } from "./ui/Popover"
 import { SearchField } from "./ui/SearchField"
 import { Badge } from "./ui/Badge"
-import { Disclosure } from "./ui/Disclosure"
 import type { Disclosure as DisclosureState } from "../solid/disclosure"
 import { ComposerReferenceFeedback } from "./ComposerReferenceFeedback"
 import { ExpertSquadMarketSearchFeedback } from "./ExpertSquadMarketSearchFeedback"
@@ -68,7 +67,7 @@ export type ComposerReferenceOrigin = keyof typeof READ_ONLY_REFERENCE_COPY
 export interface ComposerReferenceSelectorProps {
   disclosure: DisclosureState
   contextLabel?: string
-  controls?: JSX.Element
+  contextIcon?: IconName
   text: string
   onTextChange?: (text: string) => void
   skills: readonly ComposerReferenceSkillOption[]
@@ -96,7 +95,6 @@ export interface ComposerReferenceSelectorProps {
 export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps) {
   const { open, set: setOpen } = props.disclosure
   const [query, setQuery] = createSignal("")
-  const [referencesOpen, setReferencesOpen] = createSignal(false)
   const [anchorRef, setAnchorRef] = createSignal<HTMLElement>()
   let searchInputRef: HTMLInputElement | undefined
   let listboxElement: HTMLUListElement | undefined
@@ -297,7 +295,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
       props.onExpertSquadQuery?.("", props.launchReferences.expertSquadIDs)
       return
     }
-    if (!props.readOnly) setReferencesOpen(selectedCount() > 0)
+    if (!props.readOnly) queueMicrotask(() => searchInputRef?.focus())
   }
 
   function applyListboxSelection(keys: Set<string>): void {
@@ -412,7 +410,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
           title={triggerLabel()}
           aria-label={triggerLabel()}
         >
-          <Icon name={props.activePackage ? "expert-squad" : "expert-squad-catalog"} size="compact" />
+          <Icon name={props.activePackage ? "expert-squad" : (props.contextIcon ?? "expert-squad-catalog")} size="compact" />
           <span class="composer-reference-trigger-label">{triggerLabel()}</span>
           <Show when={!props.readOnly && selectedCount() > 0}>
             <span class="composer-reference-trigger-count">{selectedCount()}</span>
@@ -425,9 +423,6 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
           class="composer-reference-popover"
           data-editable={props.readOnly ? undefined : "true"}
         >
-          <Show when={props.controls}>
-            <div class="composer-reference-controls">{props.controls}</div>
-          </Show>
           <Show when={props.readOnly}>
             <ComposerReferenceFeedback
               error={props.catalogError}
@@ -438,9 +433,9 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
             <div class="composer-reference-popover-heading">
               <div class="composer-reference-heading-line">
                 <span class="oc-section-heading">
-                  {t(props.readOnly ? "chat.references.context_title" : "chat.references.title")}
+                  {t("chat.references.context_title")}
                 </span>
-                <Show when={props.readOnly && props.contextLabel}>
+                <Show when={props.contextLabel}>
                   <span class="composer-reference-context">{props.contextLabel}</span>
                 </Show>
               </div>
@@ -488,23 +483,16 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
               </Show>
             }
           >
-            <p class="composer-intent-description">{t("chat.references.optional_hint")}</p>
-            <Disclosure.Root
-              class="composer-optional-references"
-              open={referencesOpen()}
-              onOpenChange={(next) => {
-                setReferencesOpen(next)
-                if (next) queueMicrotask(() => searchInputRef?.focus())
-              }}
-            >
-              <Disclosure.Trigger>
-                {t("chat.references.title")}
+            <div class="composer-reference-popover-heading">
+              <div class="composer-reference-heading-line">
+                <span class="oc-section-heading">{t("chat.references.title")}</span>
                 <Show when={selectedCount() > 0}>
                   <Badge size="sm">{selectedCount()}</Badge>
                 </Show>
-              </Disclosure.Trigger>
-              <Disclosure.Content>
-                <div class="composer-reference-search">
+              </div>
+              <span>{t("chat.references.optional_hint")}</span>
+            </div>
+            <div class="composer-reference-search">
                   <SearchField
                     clearable
                     value={query()}
@@ -676,8 +664,6 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
                     </span>
                   </Button>
                 </div>
-              </Disclosure.Content>
-            </Disclosure.Root>
           </Show>
         </Popover.Content>
       </Popover.Portal>

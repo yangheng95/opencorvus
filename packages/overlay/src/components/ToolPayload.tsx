@@ -367,7 +367,6 @@ export function ToolPayload(props: {
             tone="neutral"
             size="mini"
             aria-label={formatLabel()}
-            title={formatLabel()}
             aria-controls={contentVisible() ? `${id}-content` : undefined}
             onClick={() => {
               setToolPayloadDisplayState(props.stateKey, { raw: !raw(), ...(props.collapsed ? { expanded: true } : {}) })
@@ -381,7 +380,6 @@ export function ToolPayload(props: {
           tone="neutral"
           size="mini"
           aria-label={expansionLabel()}
-          title={expansionLabel()}
           aria-expanded={expanded()}
           aria-controls={contentVisible() ? `${id}-content` : undefined}
           onClick={() => setToolPayloadDisplayState(props.stateKey, { expanded: !expanded() })}
@@ -392,7 +390,6 @@ export function ToolPayload(props: {
           variant="outline"
           tone="neutral"
           size="icon"
-          title={clipboard.label()}
           aria-label={clipboard.label()}
           aria-disabled={clipboard.pending() || undefined}
           aria-busy={clipboard.pending() || undefined}

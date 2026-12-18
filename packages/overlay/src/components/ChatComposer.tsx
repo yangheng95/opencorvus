@@ -55,11 +55,10 @@ import {
   type VisibleComposerReferences,
   visibleComposerReferences,
 } from "@opencorvus-ai/transport-protocol"
-import { Icon } from "./ui/Icon"
+import { Icon, type IconName } from "./ui/Icon"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
-import { SelectControl } from "./ui/SelectControl"
 import { duplicateAttachmentLabel, FilePart } from "./FilePart"
 import {
   clampComposerTextareaHeight,
@@ -137,7 +136,7 @@ import {
   COMPOSER_FOLDER_ATTACHMENT_LIMIT,
   DIRECTORY_REFERENCE_MIME,
 } from "@opencorvus-ai/transport-protocol"
-import type { ComposerIntent, ConversationTarget, ProductPillar } from "@opencorvus-ai/transport-protocol"
+import type { ComposerIntent, ProductPillar } from "@opencorvus-ai/transport-protocol"
 import type { WorkLedgerKind } from "../services/work-ledger"
 
 // ── Types ──
@@ -165,11 +164,16 @@ function sameAttachmentReferences(left: readonly ChatAttachment[], right: readon
 
 export type { ExpertSquadOption } from "../services/expert-squad"
 
-interface ComposerIntentOption<T extends string> {
-  value: T
+type ComposerLaunchMode = "work" | "code" | "mission"
+
+interface ComposerLaunchModeOption {
+  value: ComposerLaunchMode
   label: string
   description: string
-  icon: "terminal" | "work" | "message" | "mission"
+  icon: "work" | "terminal" | "mission"
+  featured?: boolean
+  badge?: string
+  hint?: string
 }
 
 export interface ComposerSkillOption {
@@ -1621,7 +1625,13 @@ export function ChatComposer(props: ChatComposerProps) {
     return t("chat.send_label")
   }
   const sendLabel = sendAriaLabel
-  const productPillarOptions = createMemo<ComposerIntentOption<ProductPillar>[]>(() => [
+  const launchModeOptions = createMemo<ComposerLaunchModeOption[]>(() => [
+    {
+      value: "work",
+      label: t("chat.composer_mode_work"),
+      description: t("chat.composer_mode_work_description"),
+      icon: "work",
+    },
     {
       value: "code",
       label: t("chat.composer_mode_code"),
@@ -1629,116 +1639,70 @@ export function ChatComposer(props: ChatComposerProps) {
       icon: "terminal",
     },
     {
-      value: "work",
-      label: t("chat.composer_mode_work"),
-      description: t("chat.composer_mode_work_description"),
-      icon: "work",
-    },
-  ])
-  const conversationTargetOptions = createMemo<ComposerIntentOption<ConversationTarget>[]>(() => [
-    {
-      value: "chat",
-      label: t("chat.composer_target_chat"),
-      description: t("chat.composer_target_chat_description"),
-      icon: "message",
-    },
-    {
       value: "mission",
       label: t("chat.composer_target_mission"),
       description: t("chat.composer_target_mission_description"),
       icon: "mission",
+      featured: true,
+      badge: t("chat.composer_mode_mission_badge"),
+      hint: t("chat.composer_mode_mission_hint"),
     },
   ])
-  const selectedProductPillar = createMemo(
-    () => productPillarOptions().find((option) => option.value === props.composerIntent.productPillar) ?? null,
-  )
-  const selectedConversationTarget = createMemo(
-    () =>
-      conversationTargetOptions().find((option) => option.value === props.composerIntent.conversationTarget) ?? null,
-  )
-  const renderIntentValue = <T extends string>(option: ComposerIntentOption<T> | null) => (
-    <Show when={option}>
-      {(value) => (
-        <span class="composer-mode-option">
-          <Icon name={value().icon} size="compact" />
-          <span class="composer-mode-option-label">{value().label}</span>
-        </span>
-      )}
-    </Show>
-  )
-  const renderIntentOption = <T extends string>(option: ComposerIntentOption<T>) => (
-    <span class="composer-mode-option composer-mode-menu-option">
-      <span class="composer-picker-option-icon" aria-hidden="true">
-        <Icon name={option.icon} size="compact" />
-      </span>
-      <span class="composer-intent-option-copy">
-        <span class="composer-picker-option-label">{option.label}</span>
-        <span class="composer-intent-description">{option.description}</span>
-      </span>
-    </span>
+  const selectedLaunchMode = createMemo<ComposerLaunchMode>(() =>
+    props.composerIntent.conversationTarget === "mission"
+      ? "mission"
+      : props.composerIntent.productPillar === "work"
+        ? "work"
+        : "code",
   )
 
-  const renderIntentControls = () => (
-    <div class="composer-intent-selects" data-ui="composer-intent-selects">
-      <div class="composer-intent-field">
-        <span class="oc-section-heading">{t("chat.composer_product_pillar_label")}</span>
-        <SelectControl<ComposerIntentOption<ProductPillar>>
-          class="composer-intent-select"
-          variant="composer"
-          options={productPillarOptions()}
-          value={selectedProductPillar()}
-          onChange={(option) =>
-            option && props.onComposerIntentChange({ ...props.composerIntent, productPillar: option.value })
-          }
-          optionValue="value"
-          optionTextValue="label"
-          disallowEmptySelection
-          disabled={!composerEnabled() || busy()}
-          ariaLabel={t("chat.composer_product_pillar_aria_label")}
-          triggerDataUI="composer-product-pillar-select"
-          triggerTitle={selectedProductPillar()?.label}
-          renderValue={renderIntentValue}
-          renderOptionLabel={renderIntentOption}
-          renderOptionTooltip={(option) => <span>{option.description}</span>}
-        />
-        <span class="composer-intent-description">{selectedProductPillar()?.description}</span>
-      </div>
-      <div class="composer-intent-field">
-        <span class="oc-section-heading">{t("chat.composer_target_label")}</span>
-        <SelectControl<ComposerIntentOption<ConversationTarget>>
-          class="composer-intent-select"
-          variant="composer"
-          options={conversationTargetOptions()}
-          value={selectedConversationTarget()}
-          onChange={(option) =>
-            option && props.onComposerIntentChange({ ...props.composerIntent, conversationTarget: option.value })
-          }
-          optionValue="value"
-          optionTextValue="label"
-          disallowEmptySelection
-          disabled={!composerEnabled() || busy()}
-          ariaLabel={t("chat.composer_target_aria_label")}
-          triggerDataUI="composer-conversation-target-select"
-          triggerTitle={selectedConversationTarget()?.label}
-          renderValue={renderIntentValue}
-          renderOptionLabel={renderIntentOption}
-          renderOptionTooltip={(option) => <span>{option.description}</span>}
-        />
-        <span class="composer-intent-description">{selectedConversationTarget()?.description}</span>
-      </div>
-    </div>
-  )
+  function selectLaunchMode(mode: ComposerLaunchMode): void {
+    if (!composerEnabled() || busy()) return
+    const next: ComposerIntent =
+      mode === "mission"
+        ? { productPillar: props.composerIntent.productPillar, conversationTarget: "mission" }
+        : { productPillar: mode, conversationTarget: "chat" }
+    if (
+      next.productPillar === props.composerIntent.productPillar &&
+      next.conversationTarget === props.composerIntent.conversationTarget
+    ) {
+      return
+    }
+    props.onComposerIntentChange(next)
+  }
+
+  function handleLaunchModeKeyDown(event: KeyboardEvent, index: number): void {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const options = launchModeOptions()
+    let nextIndex: number | undefined
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIndex = (index + 1) % options.length
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") nextIndex = (index - 1 + options.length) % options.length
+    else if (event.key === "Home") nextIndex = 0
+    else if (event.key === "End") nextIndex = options.length - 1
+    if (nextIndex === undefined) return
+    event.preventDefault()
+    const targetOption = options[nextIndex]
+    if (!targetOption) return
+    selectLaunchMode(targetOption.value)
+    const group = (event.currentTarget as HTMLElement | null)?.closest('[role="radiogroup"]')
+    group?.querySelector<HTMLButtonElement>(`[data-mode="${targetOption.value}"]`)?.focus()
+  }
+
   const toolbarContextLabel = () => {
+    if (!props.conversationActive) return undefined
     const context = composerContext()
     if (!context) return undefined
-    const target = t({
-      task: "work_ledger.kind.task",
-      mission: "chat.composer_target_mission",
-      chat: "chat.composer_target_chat",
-    }[context.kind])
-    if (!context.productPillar) return target
-    const pillar = t(context.productPillar === "work" ? "chat.composer_mode_work" : "chat.composer_mode_code")
-    return [pillar, target].join(t("card.meta_separator"))
+    if (context.kind === "mission") return t("chat.composer_target_mission")
+    if (context.kind === "task") return t("work_ledger.kind.task")
+    return t(context.productPillar === "work" ? "chat.composer_mode_work" : "chat.composer_mode_code")
+  }
+  const toolbarContextIcon = (): IconName | undefined => {
+    if (!props.conversationActive) return undefined
+    const context = composerContext()
+    if (!context) return undefined
+    if (context.kind === "mission") return "mission"
+    if (context.kind === "task") return "tasks"
+    return context.productPillar === "work" ? "work" : "terminal"
   }
   const renderToolbarOptions = () => (
     <div class="composer-toolbar-options" data-presentation={toolbarLayout() === "overflow" ? "menu" : toolbarLayout()}>
@@ -1767,7 +1731,7 @@ export function ChatComposer(props: ChatComposerProps) {
         activePackage={props.launchContext.origin === "task-request" ? props.activeExpertSquadPackage : null}
         referenceOrigin={props.launchContext.origin}
         contextLabel={toolbarContextLabel()}
-        controls={props.conversationActive ? undefined : renderIntentControls()}
+        contextIcon={toolbarContextIcon()}
         disabled={!props.conversationActive && (!composerEnabled() || busy())}
       />
       <ComposerPermissionControl disclosure={permissions} disabled={!composerEnabled()} />
@@ -1930,6 +1894,59 @@ export function ChatComposer(props: ChatComposerProps) {
             disabled={!composerEnabled()}
           />
         )}
+      </Show>
+
+      <Show when={!props.conversationActive}>
+        <div
+          class="composer-launch-modes"
+          role="radiogroup"
+          aria-label={t("chat.composer_mode_aria_label")}
+          data-ui="composer-launch-modes"
+          data-selected-mode={selectedLaunchMode()}
+        >
+          <For each={launchModeOptions()}>
+            {(option, index) => {
+              const selected = () => selectedLaunchMode() === option.value
+              const missionNudge = () => Boolean(option.featured && !selected() && composerEnabled() && !busy())
+              return (
+                <Tooltip.Root openDelay={180} placement="top" gutter={8} fitViewport>
+                  <Tooltip.Trigger
+                    as="button"
+                    type="button"
+                    role="radio"
+                    class="composer-launch-mode"
+                    data-ui={`composer-mode-${option.value}`}
+                    data-mode={option.value}
+                    data-selected={selected() ? "true" : "false"}
+                    data-nudge={missionNudge() ? "true" : undefined}
+                    aria-checked={selected()}
+                    tabIndex={selected() ? 0 : -1}
+                    disabled={!composerEnabled() || busy()}
+                    onClick={() => selectLaunchMode(option.value)}
+                    onKeyDown={(event: KeyboardEvent) => handleLaunchModeKeyDown(event, index())}
+                  >
+                    <Show when={option.featured}>
+                      <span class="composer-launch-mode__beacon" aria-hidden="true" />
+                    </Show>
+                    <span class="composer-launch-mode__icon" aria-hidden="true">
+                      <Icon name={option.icon} size="compact" />
+                    </span>
+                    <span class="composer-launch-mode__label">{option.label}</span>
+                    <Show when={option.badge}>
+                      {(badge) => <span class="composer-launch-mode__badge">{badge()}</span>}
+                    </Show>
+                  </Tooltip.Trigger>
+                  <Tooltip.Portal>
+                    <Tooltip.Content class="composer-launch-mode-tooltip">
+                      <strong>{option.label}</strong>
+                      <span>{option.hint ?? option.description}</span>
+                    </Tooltip.Content>
+                  </Tooltip.Portal>
+                </Tooltip.Root>
+              )
+            }}
+          </For>
+        </div>
       </Show>
 
       <form

@@ -619,7 +619,7 @@ function WorkLedgerRowView(props: {
 
   function stopKindLabel(current: WorkLedgerItemRow): string {
     if (current.kind === "mission") return t("work_ledger.kind.mission")
-    if (current.kind === "chat") return t("work_ledger.kind.chat")
+    if (current.kind === "chat") return conversationExperienceLabel(current.experience)
     return t("work_ledger.kind.task")
   }
 

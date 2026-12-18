@@ -179,7 +179,6 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                           class="conversation-artifact-summary__artifact conversation-artifact-summary__declared-output"
                           data-output-kind={output.kind}
                           data-selected={open() ? "true" : undefined}
-                          title={title}
                           aria-expanded={open()}
                           onClick={() => {
                             setConversationArtifactDisplayState(stateKey(), {
@@ -211,7 +210,6 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                           variant="ghost"
                           tone="neutral"
                           size="icon"
-                          title={clipboard.label()}
                           aria-label={clipboard.label()}
                           aria-disabled={clipboard.pending() || undefined}
                           aria-busy={clipboard.pending() || undefined}
@@ -307,7 +305,6 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                           data-artifact-source={entry.source}
                           data-artifact-id={identity}
                           data-selected={open() ? "true" : undefined}
-                          title={title()}
                           aria-expanded={open()}
                           onClick={() => {
                             setConversationArtifactDisplayState(stateKey(), {

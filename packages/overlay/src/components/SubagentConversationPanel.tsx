@@ -6,11 +6,13 @@ import {
   createSignal,
   on,
   onCleanup,
+  onMount,
   untrack,
   type Accessor,
 } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import { boardStore, selectedTaskDirectory } from "../store/board"
+import { suppressMessageNativeTooltips } from "../utils/message-native-tooltip"
 import { useNowTick } from "../services/clock"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import {
@@ -204,6 +206,11 @@ function SubagentConversationScroll(props: {
     ),
   )
 
+  onMount(() => {
+    if (!scrollElement) return
+    const stopNativeTooltips = suppressMessageNativeTooltips(scrollElement)
+    onCleanup(stopNativeTooltips)
+  })
   onCleanup(saveReadingPosition)
 
   return (

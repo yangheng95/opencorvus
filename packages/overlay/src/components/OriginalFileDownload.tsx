@@ -139,7 +139,6 @@ export function OriginalFileDownload(props: {
               type="button" class={props.primary || props.compact ? undefined : "msg-file-download"}
               variant={props.primary ? "solid" : props.compact ? "ghost" : "outline"}
               size={props.compact ? "icon" : "sm"} tone={props.primary ? "accent" : "neutral"}
-              title={props.compact ? t(failure() ? "file.retry_download" : "file.download") : undefined}
               aria-disabled={Boolean(operation()) || undefined}
               aria-busy={Boolean(operation()) || undefined}
               aria-label={failure()

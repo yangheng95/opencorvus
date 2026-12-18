@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [输入区三选一模式（Work / Code / Mission）、Mission 重点闪烁引导与消息原生提示禁用方案](2026-12-18-composer-modes-mission-cue-and-message-tooltips.md)
+
 - [macOS 文件树原生依赖与终端命令授权](2026-12-18-macos-file-tree-and-shell-approval.md)
 
 - [OpenCorvus 0.2.4 正式版发布](2026-12-18-release-0.2.4.md)

@@ -199,7 +199,6 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
                       size="sm"
                       tone="neutral"
                       disabled={!navigation()}
-                      title={`${t("code_editor.find")} (Ctrl/Cmd+F)`}
                       aria-label={`${t("code_editor.find")}: ${props.label}`}
                       onClick={() => navigation()?.find()}
                     >
@@ -211,7 +210,6 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
                       size="sm"
                       tone="neutral"
                       disabled={!navigation()}
-                      title={`${t("code_editor.go_to_line")} (Ctrl/Cmd+Alt+G)`}
                       aria-label={`${t("code_editor.go_to_line")}: ${props.label}`}
                       onClick={() => navigation()?.goToLine()}
                     >

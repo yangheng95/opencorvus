@@ -235,7 +235,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
           size="sm"
           tone="neutral"
           disabled={!matchingIDs().size}
-          title={`${t("artifact.network.previous_node")} (Shift+Enter)`}
+          aria-label={`${t("artifact.network.previous_node")} (Shift+Enter)`}
           onClick={() => navigateNode(-1)}
         >
           {t("artifact.network.previous_node")}
@@ -245,7 +245,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
           size="sm"
           tone="neutral"
           disabled={!matchingIDs().size}
-          title={`${t("artifact.network.next_node")} (Enter)`}
+          aria-label={`${t("artifact.network.next_node")} (Enter)`}
           onClick={() => navigateNode(1)}
         >
           {t("artifact.network.next_node")}

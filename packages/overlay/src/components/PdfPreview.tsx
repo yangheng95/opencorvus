@@ -23,7 +23,7 @@ function PdfAction(props: Omit<ButtonProps, "variant" | "size" | "tone" | "child
   const [local, action] = splitProps(props, ["icon", "label", "title"])
   return (
     <Button type="button" variant="ghost" size="icon" tone="neutral" {...action}
-      aria-label={local.label} title={local.title ?? local.label}>
+      aria-label={local.label}>
       <Icon name={local.icon} />
     </Button>
   )
@@ -865,7 +865,7 @@ export function PdfPreview(props: {
                 {t("artifact.file.fit_width")}
               </Button>
               <Button variant={zoomIntent() === "page" ? "solid" : "ghost"} size="sm" tone="neutral" aria-pressed={zoomIntent() === "page"}
-                title={t("artifact.file.fit_page_keyboard_hint")}
+                aria-label={t("artifact.file.fit_page_keyboard_hint")}
                 onClick={() => changeZoom("page")}>
                 {t("artifact.file.fit_page")}
               </Button>

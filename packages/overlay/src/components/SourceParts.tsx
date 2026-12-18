@@ -222,7 +222,7 @@ function SourceTooltipContent(props: { source: ConversationSourcePart; attachmen
           </div>
         )}
       </Show>
-      <span title={[props.source.publishedAt, props.source.provider].filter(Boolean).join(" · ") || undefined}>
+      <span>
         {[props.source.author, sourcePublishedDate(props.source.publishedAt), sourceProviderLabel(props.source.provider)].filter(Boolean).join(" · ")}
       </span>
     </Tooltip.Content>
@@ -460,7 +460,7 @@ function SavedSourceImage(props: { source: ConversationSourcePart; tool: ToolPar
   return (
     <>
       <Button type="button" class="msg-source-excerpt-open" variant="ghost" size="mini" tone="neutral"
-        title={label()} aria-label={label()} aria-disabled={pending() || undefined} aria-busy={pending() || undefined}
+        aria-label={label()} aria-disabled={pending() || undefined} aria-busy={pending() || undefined}
         onClick={event => {
           event.stopPropagation()
           void open(event.currentTarget)
@@ -543,7 +543,6 @@ function SourceEntry(props: { source: ConversationSourcePart; tool?: ToolPart; i
             variant="ghost"
             size="mini"
             tone="neutral"
-            title={t("chat.source_open_excerpt", { source: displayLabel() })}
             aria-label={t("chat.source_open_excerpt", { source: displayLabel() })}
             onClick={(event) => {
               event.stopPropagation()
@@ -628,7 +627,6 @@ function SourceEntry(props: { source: ConversationSourcePart; tool?: ToolPart; i
             variant="ghost"
             size="icon"
             tone="neutral"
-            title={clipboard.label()}
             aria-label={clipboard.label()}
             aria-disabled={clipboard.pending() || undefined}
             aria-busy={clipboard.pending() || undefined}

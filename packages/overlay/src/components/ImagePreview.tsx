@@ -132,8 +132,7 @@ export function PreviewableImage(props: {
       data-image-preview-alt={delegatedPreview() ? alt() : undefined}
       data-image-preview-filename={delegatedPreview() ? props.filename : undefined}
       data-image-failed={failed() ? "true" : undefined}
-      title={failed() ? t("image_preview.load_failed") : trigger().label}
-      aria-label={trigger().label}
+      aria-label={failed() ? t("image_preview.load_failed") : trigger().label}
       onClick={handlePreviewOpen}
     >
       <img
