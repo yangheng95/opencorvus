@@ -8,6 +8,7 @@ import { Log } from "@/util/log"
 
 export interface BackgroundProcessSnapshot {
   id: string
+  commandID?: string
   sessionID: string
   pid: number | null
   command: string

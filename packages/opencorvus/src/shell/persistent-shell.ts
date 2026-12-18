@@ -25,6 +25,7 @@ const STANDALONE_STATE_KEY = "__standalone_persistent_shell_registry__"
 export interface PersistentShellSnapshot {
   readonly sessionID: string
   readonly shellID: string
+  readonly commandID?: string
   readonly pid: number | null
   readonly shell: string
   readonly cwd: string
@@ -44,7 +45,6 @@ export interface PersistentShellBackgroundSettledEvent {
   readonly sessionID: string
   readonly shellID: string
   readonly commandID: string
-  readonly command: string
   readonly commandCount: number
   readonly termination?: "timeout"
   readonly closed: boolean
@@ -59,6 +59,7 @@ type BackgroundSettlementHandler = (event: PersistentShellBackgroundSettledEvent
 type FrameStop = { kind: "timeout" | "exit" } | { kind: "abort"; reason: unknown }
 
 export interface PersistentShellExecuteResult {
+  readonly commandID?: string
   readonly stdout: string
   readonly stderr: string
   readonly exitCode: number | null
@@ -113,7 +114,7 @@ interface ManagedPersistentShell {
   busy: boolean
   closed: boolean
   lastExitCode: number | null
-  lastCommand: { text: string; startedAt: number; termination?: "timeout"; collect?: () => void }
+  lastCommand: { text: string; startedAt: number; commandID?: string; termination?: "timeout"; collect?: () => void }
   readonly output: ProcessOutput
   idleTimer?: ReturnType<typeof setTimeout>
   activeFrame?: ActiveFrameHandler
@@ -275,6 +276,7 @@ function toShellProcessSnapshot(entry: ManagedPersistentShell): BackgroundProces
     sessionID: entry.sessionID,
     pid: entry.supervisor.pid ?? null,
     command: entry.lastCommand.text,
+    commandID: entry.lastCommand.commandID,
     description: `persistent shell ${entry.shellID}`,
     cwd: entry.cwd,
     tty: false,
@@ -692,7 +694,7 @@ function startFrameOnEntry(
 
   const immediate = new Promise<PersistentShellExecuteResult>((resolve, reject) => {
     let settled = false
-    let callerReturned = false
+    const command = entry.lastCommand
     let cancelTimeout: (() => void) | undefined
     let detachTimer: ReturnType<typeof setTimeout> | undefined
     const expireAfter = (ms: number) => armDeadlineTimer(Date.now() + ms, () => finalize({ kind: "timeout" }), true)
@@ -709,13 +711,14 @@ function startFrameOnEntry(
     }
 
     const detachToBackground = (handoff: NonNullable<FrameInput["handoff"]>) => {
-      if (settled || callerReturned) return
-      callerReturned = true
+      if (settled || command.commandID) return
+      command.commandID = randomUUID()
       if (handoff.yielded) cancelTimeout = expireAfter(handoff.leaseMs)
       activeOutputObserver = undefined
       input.abort.removeEventListener("abort", onAbort)
       resolve({
         stdout: snapshotEmittedStream("stdout"),
+        commandID: command.commandID,
         stderr: snapshotEmittedStream("stderr"),
         exitCode: null,
         cwd: entry.cwd,
@@ -749,16 +752,14 @@ function startFrameOnEntry(
           entry.lastUsedAt = Date.now()
           entry.lastExitCode = parsedExitCode
           entry.commandCount += 1
-          if (!closing && stop?.kind === "timeout") entry.lastCommand.termination = stop.kind
-          if (callerReturned) {
+          if (!closing && stop?.kind === "timeout") command.termination = stop.kind
+          if (command.commandID) {
             if (!closing && (!stop || stop.kind === "timeout" || stop.kind === "exit") && input.onBackgroundSettled) {
-              const command = entry.lastCommand
               const outputTail = entry.output.notificationTail(outputStart)
               const settledEvent: PersistentShellBackgroundSettledEvent = {
                 sessionID: entry.sessionID,
                 shellID: entry.shellID,
-                commandID: randomUUID(),
-                command: input.command,
+                commandID: command.commandID,
                 commandCount: entry.commandCount,
                 termination: command.termination,
                 closed: entry.closed,
@@ -776,7 +777,6 @@ function startFrameOnEntry(
             }
             return
           }
-          callerReturned = true
           if (stop?.kind === "error") {
             reject(stop.error)
             return
@@ -1020,6 +1020,7 @@ function shellSnapshot(entry: ManagedPersistentShell): PersistentShellSnapshot {
   return {
     sessionID: entry.sessionID,
     shellID: entry.shellID,
+    commandID: entry.lastCommand.commandID,
     pid: entry.supervisor.pid ?? null,
     shell: entry.shell,
     cwd: entry.cwd,

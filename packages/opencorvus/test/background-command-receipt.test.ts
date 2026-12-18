@@ -640,6 +640,75 @@ test("a user quoting a process receipt still receives the lost handle after reop
   })
 }, 120_000)
 
+test.each(["launch", "list", "output"])("a delivered worker exit leaves only independently lost shells after %s", async observation => {
+  await using project = await memoryDirectory()
+  await withProcessProvider(project.path, async (provider, calls) => {
+    calls.push(
+      { id: "idle", name: "bash", arguments: {
+        shell_id: "idle", command: "echo ready", description: "Open the second shell",
+      } },
+      { id: "report", name: "bash", arguments: {
+        shell_id: "report", command: waitForReleaseCommand(Shell.preferred()) + "; echo ReportReady; exit 7",
+        description: "Check the report", yield_time_ms: 100,
+      } },
+    )
+    if (observation !== "launch") calls.push({
+      id: "observe", name: "process",
+      arguments: observation === "list" ? { action: "list" } : { action: "output", process_id: "shell:report" },
+    })
+    const resumeIndex = calls.length + 1
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const { sessionID } = await context()
+      const port = SessionHarnessDriver.open(sessionID)
+      try {
+        await port.submit({ type: "user_turn", text: "Open the shells and check the report.", model: processModel, wait: true })
+        expect(await PersistentShellRegistry.stop(sessionID, "idle")).toBe("idle")
+        await fs.writeFile(path.join(project.path, "release.flag"), "release")
+        const deadline = AbortSignal.timeout(60_000)
+        while (!provider.promptRequests()[resumeIndex]) {
+          deadline.throwIfAborted()
+          await Bun.sleep(25)
+        }
+        await Array.fromAsync(port.events({ follow: true, stopWhenIdle: true, signal: deadline }))
+        const history = await Session.messages({ sessionID })
+        const wake = history.find(row => row.info.author === "process")!
+        if (wake.info.role !== "user") throw new Error("Expected the process receipt")
+        const receipt = wake.info.extra?.backgroundWakeup
+        expect(receipt).toMatchObject({ shellID: "report", commandID: expect.any(String), closed: true, exitCode: 7 })
+        const launch = history.flatMap(row => row.parts).find(part => part.type === "tool" && part.callID === "report")
+        expect(launch).toMatchObject({ state: { metadata: { commandID: receipt.commandID } } })
+        const updates = wake.parts.flatMap(part => {
+          if (part.type !== "text") return []
+          const snapshot = SessionRuntimeContext.readEphemeralHandlesSnapshot(part.metadata)
+          return snapshot ? [{ text: part.text, lost: JSON.parse(snapshot).lostShells }] : []
+        })
+        expect(updates.map(update => update.lost)).toEqual([["idle"]])
+        const request = JSON.stringify(provider.promptRequests()[resumeIndex]!.body)
+        expect(request).toContain(JSON.stringify(updates[0]!.text).slice(1, -1))
+        expect(request).toContain("ReportReady")
+        if (observation === "launch") {
+          await fs.unlink(path.join(project.path, "release.flag"))
+          calls[provider.promptRequests().length] = { ...calls[1]!, id: "successor" }
+          await port.submit({ type: "user_turn", text: "Restart the report.", model: processModel, wait: true })
+          const successor = (await Session.messages({ sessionID })).find(row =>
+            row.parts.some(part => part.type === "tool" && part.callID === "successor"),
+          )!
+          expect(await PersistentShellRegistry.stop(sessionID, "report")).toBe("report")
+          // Replay the two persisted messages with the old receipt delivered late.
+          const replay = SessionRuntimeContext.ephemeralHandlesUpdate({
+            messages: [successor, wake], liveProcesses: [], liveShells: PersistentShellRegistry.list(sessionID),
+            resolveSubagents: () => [],
+          })
+          expect(replay && JSON.parse(replay.snapshot).lostShells).toEqual(["report"])
+        }
+      } finally {
+        await PersistentShellRegistry.disposeSession(sessionID)
+      }
+    } })
+  })
+}, 120_000)
+
 test("a background exit resumes the originating model variant on the wire", async () => {
   await using project = await memoryDirectory()
   await withProcessProvider(project.path, async (provider, calls) => {

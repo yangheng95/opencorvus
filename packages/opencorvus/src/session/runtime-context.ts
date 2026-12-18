@@ -710,6 +710,10 @@ export namespace SessionRuntimeContext {
     if (user.author === "process" && receipt?.kind === "process" && typeof receipt.processID === "string") {
       return { kind: "process", processID: receipt.processID } as const
     }
+    if (user.author === "process" && receipt?.kind === "persistent_shell" && receipt.closed === true &&
+        typeof receipt.shellID === "string" && typeof receipt.commandID === "string" && receipt.commandID) {
+      return { kind: "persistent_shell", shellID: receipt.shellID, commandID: receipt.commandID } as const
+    }
   }
 
   /**
@@ -730,7 +734,8 @@ export namespace SessionRuntimeContext {
     resolveSubagents: (referenced: ReadonlySet<string>) => readonly LiveEphemeralSubagentSummary[]
   }): { snapshot: string; text: string } | undefined {
     const expectedProcesses = new Set<string>()
-    const expectedShells = new Set<string>()
+    // A delayed close only settles the command observed before this handoff.
+    const expectedShells = new Map<string, unknown>()
     const expectedRunningSubagents = new Set<string>()
     const deliveredHandoffs = new Set<string>()
     const observeRunning = (id: string) => {
@@ -752,6 +757,8 @@ export namespace SessionRuntimeContext {
           deliveredHandoffs.add(wakeMeta.childSessionID)
         } else if (wakeMeta?.kind === "process") {
           expectedProcesses.delete(wakeMeta.processID)
+        } else if (wakeMeta?.kind === "persistent_shell" && expectedShells.get(wakeMeta.shellID) === wakeMeta.commandID) {
+          expectedShells.delete(wakeMeta.shellID)
         }
       }
       for (const part of msg.parts) {
@@ -780,7 +787,8 @@ export namespace SessionRuntimeContext {
               for (const id of live) {
                 if (typeof id !== "string") continue
                 if (target === expectedRunningSubagents) observeRunning(id)
-                else target.add(id)
+                else if (target === expectedShells) expectedShells.set(id, undefined)
+                else expectedProcesses.add(id)
               }
             }
           }
@@ -797,7 +805,7 @@ export namespace SessionRuntimeContext {
           } else if (part.tool === "bash") {
             const shellID = typeof meta.shell_id === "string" ? meta.shell_id.trim() : ""
             const processID = typeof meta.process_id === "string" ? meta.process_id.trim() : ""
-            if (shellID) expectedShells.add(shellID)
+            if (shellID) expectedShells.set(shellID, meta.commandID)
             else if (meta.background === true && processID && typeof meta.exit !== "number" && !shellTermination(meta)) {
               expectedProcesses.add(processID)
             }
@@ -809,16 +817,16 @@ export namespace SessionRuntimeContext {
               if (process?.status === "running" && typeof process.id === "string") expectedProcesses.add(process.id)
             }
             for (const shell of meta.persistentShells) {
-              if (typeof shell?.shellID === "string") expectedShells.add(shell.shellID)
+              if (typeof shell?.shellID === "string") expectedShells.set(shell.shellID, shell.commandID)
             }
           } else {
-            const snapshot = meta.snapshot as { id?: unknown; status?: unknown } | undefined
+            const snapshot = meta.snapshot as { id?: unknown; status?: unknown; commandID?: unknown } | undefined
             if (typeof snapshot?.id !== "string") continue
             if (snapshot.id.startsWith("shell:")) {
               // An exited command leaves its persistent shell idle.
               const id = snapshot.id.slice("shell:".length)
               if (snapshot.status === "stopped") expectedShells.delete(id)
-              else if (snapshot.status === "running" || snapshot.status === "exited") expectedShells.add(id)
+              else if (snapshot.status === "running" || snapshot.status === "exited") expectedShells.set(id, snapshot.commandID)
             } else if (snapshot.status === "running") expectedProcesses.add(snapshot.id)
             else if (snapshot.status === "exited" || snapshot.status === "stopped") expectedProcesses.delete(snapshot.id)
           }
@@ -877,7 +885,7 @@ export namespace SessionRuntimeContext {
       }
     }
     const lostProcesses = [...expectedProcesses].sort()
-    const lostShells = [...expectedShells].sort()
+    const lostShells = [...expectedShells.keys()].sort()
     const lostSubagents = [...expectedRunningSubagents].filter(id => !deliveredHandoffs.has(id)).sort()
 
     if (
@@ -903,7 +911,7 @@ export namespace SessionRuntimeContext {
     const lines: string[] = ["<ephemeral_handles_update>"]
     if (lostProcesses.length > 0 || lostShells.length > 0 || lostSubagents.length > 0) {
       lines.push(
-        "In-memory runtime handles from earlier in this session are no longer active (host process restarted or idle lease expired):",
+        "In-memory runtime handles from earlier in this session are no longer active:",
       )
       if (lostProcesses.length > 0) {
         lines.push(`- Terminated background processes (do not poll via process): ${lostProcesses.join(", ")}`)

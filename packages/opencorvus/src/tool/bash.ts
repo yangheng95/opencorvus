@@ -693,6 +693,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               ...(termination && { termination }),
               pid,
               process_id: processRef,
+              ...(res.commandID && { commandID: res.commandID }),
               background: res.backgrounded,
               yielded: res.yielded,
               tty: false,

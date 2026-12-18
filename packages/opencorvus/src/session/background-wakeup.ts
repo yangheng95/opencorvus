@@ -213,8 +213,10 @@ export namespace BackgroundWakeup {
           ...(preview ? [`Recent output tail:\n${preview}`] : []),
           !event.isCurrent()
             ? "This handle no longer identifies the completed command."
-            : shell && !event.closed
-              ? `Call process(action="output", process_id="${processID}") if you need earlier retained output, or continue running commands on shell_id="${event.shellID}".`
+            : shell
+              ? event.closed
+                ? `Call process(action="output", process_id="${processID}") to read retained output. This shell closed. Reusing its name starts a new shell.`
+                : `Call process(action="output", process_id="${processID}") if you need earlier retained output, or continue running commands on shell_id="${event.shellID}".`
               : `Call process(action="output", process_id="${processID}") if you need full retained output.`,
           "</background_process_settled>",
         ]
@@ -225,7 +227,8 @@ export namespace BackgroundWakeup {
           metadata: {
             backgroundWakeup: {
               ...(shell
-                ? { kind: "persistent_shell", shellID: event.shellID, commandCount: event.commandCount }
+                ? { kind: "persistent_shell", shellID: event.shellID, commandCount: event.commandCount,
+                    commandID: event.commandID, closed: event.closed }
                 : { kind: "process" }),
               processID, exitCode,
               ...(termination && { termination }),

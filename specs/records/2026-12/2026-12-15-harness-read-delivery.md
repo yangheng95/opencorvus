@@ -2296,3 +2296,13 @@
 
 - kJV9cM 新回归经通用入口直接报 CARGO 缺少绝对路径。修复后同一入口 test/test-runner-runtime-isolation.test.ts 筛 the isolated check can run，真实 cargo 和 rustc 输出版本，两个工具目录均在本次进程的 toolchain 下，1 项 6 断言。另以仅系统目录的 PATH 去除显式工具路径后，通用命令入口执行绝对路径的 Bun --version 返回 1.4.3、退出 0。监督器为已准备的本地二进制。
 - 原样复测上轮四文件，通用入口未手工提供编译器，13 项 48 断言通过。bun run test test/test-process-supervisor-publication.test.ts test/test-runner-runtime-isolation.test.ts 标准入口 3 项 61 断言通过，编译器真实运行、复用现有监督器、身份与环境隔离一致。五文件类型、文档、架构、路由、控制租约与范围检查通过。不同隔离目录的 Cargo 依赖缓存仍有重编译成本，本次标准入口编译 27.39 秒，未调整隔离边界或跳过编译。后续回到命令关闭后的真实上下文与恢复。
+
+## 第二百二十轮 Recall 与计划，2026-12-18 终端退出通知与主循环恢复判定
+
+- 延续总 Recall、70beed6ff、574787b2b 与 08ece2567。复读 03-control 的唤醒、关闭、重开和上下文合同，读历史恢复与压缩测试、session/loop、runtime-context、context-diagnostics、background-wakeup、inbox、shell/persistent-shell、bash 和 process。全仓查 ephemeralHandlesUpdate、backgroundHandoff、persistent_shell、commandID、commandCount、lostShells、stoppedPersistentShellID、shell_id、关闭和同名重置。无委托。
+- 持久工作进程自行退出或租期届满，原命令的回执可以正常交付。主循环却只从子代理与普通进程通知中对账，可能仍把已明确关停的终端列为主机重启或空闲回收造成的丢失。仅按 shellID 去掉提示会误伤同名新终端，计数可在重置后复用。必须区分命令完成而工作进程仍可输入、已经关闭而仍能读页、另一个同名工作进程和恢复后真正的未知句柄。
+- 横查主循环、主动与自动压缩、聊天、任务、使命、子会话、同一项目与多工作树。各次交接以原会话、命令和真实发信人确定；使命沿用主动开启事件，任务不新增收件箱通道；只读回放、撤回、重开、同名串行及异名并行沿用原顺序。历史分叉和用户引用跳过通知对账。先让模型实际启动两台终端，分别独立回收和自行退出。查持久消息与下一次流式请求，只有前者需要额外说明。若复现，提前到交接时分配原有通知命令编号，令真实调用、输出或列表和关闭通知共用同一身份，按观察顺序核对；保持未证实的旧观察、普通退出和后继终端原有恢复语义。只用当前可扩展元数据，不修改表、持久协议、工具参数或界面。
+
+- Maa7BQ 红测。受控命令自行退出 7，process 作者的实际回执指向 report；同一消息持久化的 lostShells 却为 idle、report，idle 才是从登记独立消失的终端。全仓查 callerReturned 和 PersistentShellBackgroundSettledEvent.command。前者只描述已交接，可由命令编号直接表达，后者在结算通知中未消费，删除二者，保持工具原始输入与真实输出。已关闭的终端通知明确说明关闭事实。对于只证明失活的其他句柄，移除“主机重启或空闲租期到期”的无证据原因断言。
+
+- 用户暂停检查点。修复后监督器下 test/background-command-receipt.test.ts 筛 a delivered worker exit、a user quoting a process receipt、a background exit resumes、unclaimed shell commands、an expired .* lease wakes，13 项 106 断言通过。真实启动回执下只将 idle 发送为失活，ReportReady 仍在后续请求。之后扩展 list、output 及同名重启后迟到的历史回放，暂停时尚未执行扩展测试与本轮类型、文档检查。范围差异检查通过。仅保存已做修改，未把本轮算作完整验收。
