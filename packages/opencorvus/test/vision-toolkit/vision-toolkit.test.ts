@@ -391,6 +391,81 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
           candidatePixels: { x: 1152, y: 90, width: 109, height: 7 },
         },
       })
+      expect(scaled.nativeSamples).toMatchObject({
+        affectedReferencePixels: 448,
+        remainingRegions: scaled.remainingDiffRegions,
+      })
+      expect(scaled.nativeSamples.regions).toEqual(scaled.diffRegions)
+    } })
+  }, 60_000)
+
+  test("native samples cover both directions of a crossed resize and preserve the caller's originals", async () => {
+    const make = (width: number, height: number, rgba: string) => ({
+      width, height, data: Buffer.alloc(width * height * 4, Buffer.from(rgba, "hex")),
+    })
+    const samples = async (originalImage: ReturnType<typeof make>, renderedImage: ReturnType<typeof make>) => {
+      const report = await withVisualComparison(undefined, compare => compare({
+        originalImage, renderedImage, includeRegions: true,
+      }))
+      return report.regions?.nativeSamples
+    }
+    expect(await samples(make(32, 8, "23479680"), make(8, 32, "23479680"))).toEqual({
+      affectedReferencePixels: 0, regions: [], remainingRegions: null,
+    })
+    const reference = make(32, 8, "eeffaa00"), candidate = make(8, 32, "11665500")
+    reference.data.writeUInt32BE(0x12345601, 0)
+    candidate.data.writeUInt32BE(0x77777701, candidate.data.length - 4)
+    expect(await samples(reference, candidate)).toMatchObject({
+      affectedReferencePixels: 2,
+      regions: [{
+        changedPixels: 2,
+        pixels: { x: 0, y: 0, width: 31, height: 8 },
+        candidatePixels: { x: 0, y: 0, width: 8, height: 32 },
+      }],
+    })
+    expect(reference.data.readUInt32BE(0)).toBe(0x12345601)
+    expect(candidate.data.readUInt32BE(candidate.data.length - 4)).toBe(0x77777701)
+  }, 30_000)
+
+  test("native regions recover a faint candidate detail from both original read coordinates", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const tool = await VisionInspectTool.init(), reader = await ReadTool.init(), ctx = await createSessionToolContext()
+      const input = async (scale: number, rects: SyntheticRect[]) => {
+        const bytes = await createSyntheticPng({
+          width: 64 * scale, height: 32 * scale, background: [255, 255, 255, 255], rects,
+        })
+        return (await AttachmentStore.write(Instance.project.id, bytes, "image/png", "reference.png")).url
+      }
+      const filePath = await input(1, [])
+      const comparePath = await input(4, [
+        { x: 40, y: 8, width: 1, height: 1, rgba: [238, 238, 238, 255] },
+        { x: 43, y: 11, width: 1, height: 1, rgba: [255, 255, 255, 128] },
+      ])
+      const inspect = async (threshold: number) =>
+        JSON.parse((await tool.execute({ action: "diff", filePath, comparePath, threshold }, ctx)).output)
+      const report = await inspect(1)
+      expect(report).toMatchObject({ mismatchedPixels: 0, exactChanges: null, nativeSamples: {
+        affectedReferencePixels: 1, remainingRegions: null,
+        regions: [{
+          changedPixels: 1, pixels: { x: 10, y: 2, width: 1, height: 1 },
+          candidatePixels: { x: 40, y: 8, width: 4, height: 4 },
+        }],
+      } })
+      expect((await inspect(0)).nativeSamples).toEqual(report.nativeSamples)
+      const [region] = report.nativeSamples.regions
+      const files = [region.candidatePixels, region.normalized1000].map(imageRegion => ({
+        ...report.snapshots[1].read, imageRegion,
+      }))
+      const read = await reader.execute(reader.parameters.parse({ files }), ctx)
+      expect(read.attachments).toHaveLength(2)
+      for (const attachment of read.attachments!) {
+        const address = AttachmentStore.nameFromUrl(attachment.url)!
+        const bytes = await AttachmentStore.read(Instance.project.id, address.name)
+        const data = await getSharp()(bytes).ensureAlpha().raw().toBuffer()
+        const values = Array.from({ length: data.length / 4 }, (_, i) => data.readUInt32BE(i * 4))
+        expect(values).toEqual(expect.arrayContaining([0xeeeeeeff, 0xffffff80]))
+      }
     } })
   }, 60_000)
 

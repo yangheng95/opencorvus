@@ -19,7 +19,7 @@ export interface ComparisonInput {
   original: Uint8Array<ArrayBuffer>
   rendered: Uint8Array<ArrayBuffer>
   threshold: number
-  regionTarget?: { width: number; height: number }
+  regionTarget?: { width: number; height: number; pixels: Uint8Array<ArrayBuffer> }
 }
 
 export interface ComparisonResult {

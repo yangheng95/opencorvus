@@ -155,9 +155,45 @@ function summarize(image: ImageSize, candidate: ImageSize, cells: Cells, samples
   return { listed, remaining: { count, changedPixels, bounds } }
 }
 
-// Scan the worker's own two aligned, transferred samples before returning the
-// heatmap. Only equal-size originals can supply exact, unresampled colors.
-export function summarizeDiffRegions(image: ImageSize & Samples, candidate: ImageSize, diff: Uint8Array) {
+type NativeImage = ImageSize & { pixels: Uint8Array }
+
+// Sample both ways. A reference center can fall between thin candidate marks,
+// and a candidate center can likewise miss a thin mark in the reference.
+// A shared flag counts the affected reference position once for all its pairs.
+function nativeRows(image: ImageSize & Samples, reference: Uint32Array, candidate: NativeImage) {
+  const { width, height, original } = image
+  const { width: w, height: h, pixels } = candidate
+  const native = new Uint32Array(pixels.buffer, pixels.byteOffset, w * h)
+  const toCandidate = Uint32Array.from({ length: width }, (_, x) => Math.floor((x + 0.5) * w / width))
+  const toReference = Uint32Array.from({ length: w }, (_, x) => Math.floor((x + 0.5) * width / w))
+  const flags = new Uint8Array(width)
+  const differs = (i: number, j: number) =>
+    reference[i] !== native[j] && (original[i * 4 + 3] !== 0 || pixels[j * 4 + 3] !== 0)
+
+  return (y: number) => {
+    const row = y * width
+    const nearest = Math.floor((y + 0.5) * h / height) * w
+    for (let x = 0; x < width; x++) {
+      flags[x] = differs(row + x, nearest + toCandidate[x]!) ? 1 : 0
+    }
+    // Candidate centers in [y, y+1) project to this row. Every candidate
+    // pixel is visited once, even when the two aspect ratios are far apart.
+    const end = Math.ceil((y + 1) * h / height - 0.5)
+    for (let cy = Math.ceil(y * h / height - 0.5); cy < end; cy++) {
+      const offset = cy * w
+      for (let cx = 0; cx < w; cx++) {
+        const x = toReference[cx]!
+        if (differs(row + x, offset + cx)) flags[x] = 1
+      }
+    }
+    return flags
+  }
+}
+
+// Red marks always describe the aligned heatmap. The second set of cells
+// holds unmarked exact changes at equal sizes, or native sample locations
+// independent of the heatmap when the images have different resolutions.
+export function summarizeDiffRegions(image: ImageSize & Samples, candidate: NativeImage, diff: Uint8Array) {
   const { width, height } = image
   const sameSize = width === candidate.width && height === candidate.height
   const { original, rendered } = image
@@ -165,53 +201,64 @@ export function summarizeDiffRegions(image: ImageSize & Samples, candidate: Imag
   const b = new Uint32Array(rendered.buffer, rendered.byteOffset, width * height)
   const heatmap = new Uint32Array(diff.buffer, diff.byteOffset, width * height)
   const marked = createCells(image)
-  let unmarked: Cells | undefined
-  let changedPixels = 0, alphaChangedPixels = 0, unmarkedPixels = 0
+  const sampleRow = sameSize ? undefined : nativeRows(image, a, candidate)
+  let additional: Cells | undefined
+  let markedPixels = 0, alphaChangedPixels = 0, additionalPixels = 0
   for (let y = 0; y < height; y++) {
+    const native = sampleRow?.(y)
     const offset = y * width
     const row = Math.floor(y / DIFF_CLUSTER_CELL_PX) * marked.cols
     // Accumulate each cell's row locally, including sparse and interleaved marks.
     for (let start = 0, cell = row; start < width; start += DIFF_CLUSTER_CELL_PX, cell++) {
       const end = Math.min(start + DIFF_CLUSTER_CELL_PX, width)
       let hits = 0, first = 0, last = 0
-      let subtle = 0, firstSubtle = 0, lastSubtle = 0
+      let extra = 0, firstExtra = 0, lastExtra = 0
       for (let x = start; x < end; x++) {
         const i = offset + x
-        if (a[i] === b[i]) continue
         if (sameSize) {
+          if (a[i] === b[i]) continue
           const p = i * 4 + 3
           if (original[p] === 0 && rendered[p] === 0) continue
           if (original[p] !== rendered[p]) alphaChangedPixels++
         }
         // Pixelmatch opaque red [255, 0, 0, 255] is the same word on either byte order.
-        if (heatmap[i] === 0xff0000ff) {
+        const red = heatmap[i] === 0xff0000ff
+        if (red) {
           if (hits++ === 0) first = x
           last = x
-        } else if (sameSize) {
-          if (subtle++ === 0) firstSubtle = x
-          lastSubtle = x
+        }
+        if (native ? native[x] : !red) {
+          if (extra++ === 0) firstExtra = x
+          lastExtra = x
         }
       }
-      changedPixels += hits + subtle
+      markedPixels += hits
       if (hits) marked.addRow(cell, y, first, last, hits)
-      if (subtle) {
-        unmarked ??= createCells(image)
-        unmarked.addRow(cell, y, firstSubtle, lastSubtle, subtle)
-        unmarkedPixels += subtle
+      if (extra) {
+        additional ??= createCells(image)
+        additional.addRow(cell, y, firstExtra, lastExtra, extra)
+        additionalPixels += extra
       }
     }
   }
 
   const visible = summarize(image, candidate, marked, sameSize ? image : undefined)
-  const other = unmarked && summarize(image, candidate, unmarked, image)
+  const other = additional && summarize(image, candidate, additional, sameSize ? image : undefined)
   return {
     diffRegionCount: visible.listed.length + (visible.remaining?.count ?? 0),
     diffRegions: visible.listed,
     remainingDiffRegions: visible.remaining,
     exactChanges: sameSize ? {
-      changedPixels, alphaChangedPixels, unmarkedPixels,
+      changedPixels: markedPixels + additionalPixels, alphaChangedPixels, unmarkedPixels: additionalPixels,
       unmarkedRegions: other?.listed ?? [],
       remainingUnmarkedRegions: other?.remaining ?? null,
     } : null,
+    ...(!sameSize && {
+      nativeSamples: {
+        affectedReferencePixels: additionalPixels,
+        regions: other?.listed ?? [],
+        remainingRegions: other?.remaining ?? null,
+      },
+    }),
   }
 }

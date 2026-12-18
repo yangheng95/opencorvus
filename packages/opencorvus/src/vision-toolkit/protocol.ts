@@ -73,7 +73,7 @@ export const VisionInspectParamsSchema = z
       .min(0)
       .max(1)
       .optional()
-      .describe("Perceptual heatmap tolerance 0..1 for `diff` (default 0.1). Same-size exactChanges is independent of this threshold."),
+      .describe("Perceptual heatmap tolerance 0..1 for `diff` (default 0.1). Both exactChanges and nativeSamples are independent of this threshold."),
   })
   .strict()
 
