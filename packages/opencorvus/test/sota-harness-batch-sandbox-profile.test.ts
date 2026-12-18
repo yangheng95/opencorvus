@@ -3,7 +3,6 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
-import { extractAcpEditDiffContent } from "@/acp/agent"
 import {
   ActivatedCapability,
   CAPABILITY_REVEAL_MAX_ACTIVE_REFS,
@@ -142,7 +141,7 @@ describe("SOTA Harness Alignment: Batch Read/Glob, 64-Slot Capability Reveal, Sa
     }
   }, 30_000)
 
-  test("Wave 1B: GlobTool batch `patterns` matches multiple patterns in one Ripgrep traversal and ACP diff helper projects multi-hunk edits", async () => {
+  test("Wave 1B: GlobTool batch `patterns` matches multiple patterns in one Ripgrep traversal", async () => {
     await using project = await memoryProject("sota-batch-glob-acp")
     await Instance.provide({
       directory: project.path,
@@ -184,40 +183,6 @@ describe("SOTA Harness Alignment: Batch Read/Glob, 64-Slot Capability Reveal, Sa
         await expect(
           glob.execute({ pattern: "pkg/**/*.ts", patterns: ["pkg/**/*.json"] }, ctx),
         ).rejects.toThrow(/Provide either `pattern` or `patterns`, not both/)
-
-        // ACP diff helper projects completed filediff and pending multi-hunk `edits[]`.
-        const pendingDiff = extractAcpEditDiffContent({
-          input: {
-            filePath: "src/service.ts",
-            edits: [
-              { oldString: "const a = 1", newString: "const a = 2" },
-              { oldString: "const b = 3", newString: "const b = 4" },
-            ],
-          },
-        })
-        expect(pendingDiff).toEqual({
-          type: "diff",
-          path: "src/service.ts",
-          oldText: "const a = 1\n...\nconst b = 3",
-          newText: "const a = 2\n...\nconst b = 4",
-        })
-
-        const completedDiff = extractAcpEditDiffContent({
-          input: { filePath: "src/service.ts", edits: [{ oldString: "a", newString: "b" }] },
-          metadata: {
-            filediff: {
-              file: "src/service.ts",
-              before: "full before content",
-              after: "full after content",
-            },
-          },
-        })
-        expect(completedDiff).toEqual({
-          type: "diff",
-          path: "src/service.ts",
-          oldText: "full before content",
-          newText: "full after content",
-        })
       },
     })
   }, 30_000)
@@ -276,14 +241,10 @@ describe("SOTA Harness Alignment: Batch Read/Glob, 64-Slot Capability Reveal, Sa
   })
 
   test("Wave 3: Sandbox.resolvePolicy aligns default network access with permissionMode and PersistentShellRegistry preserves `unset` + shell state", async () => {
-    const macBackend = {
-      backend: "seatbelt" as const,
-      platform: "darwin" as const,
-      available: true,
-      executable: "/usr/bin/sandbox-exec",
-      kernelFilesystemIsolation: true,
-      networkIsolation: true,
-    }
+    const macBackend = Sandbox.detectBackend({
+      platform: "darwin",
+      existsSync: file => file === "/usr/bin/sandbox-exec",
+    })
 
     // 1. Default workspace-write mode locks outbound network regardless of permission_mode.
     const defaultWorkspacePolicy = Sandbox.resolvePolicy("/repo/app", {

@@ -2049,3 +2049,16 @@
 
 - 修后从工作线程经过 ToolLiveMetadataSink、Session.appendToolProgress 和真实协议，实时及重新加载都以 execute 和 in_progress 交付已持久化的输出，终态为真实结果 37。分类在工具通知中只解析一次，权限和工具共用同一分类；生产净减 7 行。第 196 轮已确认推送至 b79c1e86f。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/run-script-result-integrity.test.ts test/tool-failure-progress.test.ts -t "ACP delivers committed script|ACP isolates interleaved|a recovered tool progress|ACP Permission queue presents|script logs preserve blank|script log limits preserve|a failed script keeps|late progress preserves" 10 项 49 断言通过。两文件类型、文档、架构、路由、租约和差异通过。继续追查文件修改工具的实际比较内容。
+
+## 第一百九十九轮 Recall 与计划，2026-12-18 编辑器文件差异必须对应已提交版本
+
+- 续用户目标与 5280cf78b，未委托。已读 04-extensions、工具元数据、执行变更历史、[ACP 文件差异契约](https://agentclientprotocol.com/protocol/v1/tool-calls#content)、本机协议类型、tool/text-change、Message.observedFileChanges、transport-protocol、工具注册和存储回放。全仓查 extractAcpEditDiffContent、toolTextEvidence、apply_patch / patch、filediff、metadata.files、before / after、excerpt 和工具分类。协议要求绝对路径、新文件的原内容为 null，提交结果使用真实修改后内容。
+- 生产注册 apply_patch，编辑器只把 patch 分类为编辑，遗漏多文件比较。旧提取器仅在终态调用却优先采用输入路径，缺少完整比较时还会把拟提交的片段连起来作为文件，或把附件和节选解释为空文件。唯一声称处理 pending 的调用在混合测试中，生产从未走过，其他工具回归独立。删除输入拼接和只测此路径的断言，保留原 glob 验收并把完成比较迁到真实协议。
+- 用实际 ApplyPatchTool 在隔离项目提交多份文件，核对磁盘、用户会话工具原件、实时及重放内容。若复现，按真实工具名和记录路径使用现有文字证据，完整比较逐个映射，新增用 null，移动采用实际目标。节选及附件继续展示工具正文，不能由输入杜撰完整版本。保留错误类别、输出、权限、协议和持久结构。后续检查大文件、失败前已提交的操作和脚本内写入。不改界面与发布。
+
+- H9FQOY 真实 cal_g0Ve7vV1F00O8WkcOrWD 在磁盘和历史均有 first.txt 与 second.txt 两份完整内容，但实时和回放只交付工具文字并错归类，缺少逐文件差异。1 项失败。
+
+- 真实补丁等 7 项已通过，三文件类型检查另在同一混合用例的第 3 组发现 5 个 TS2741。Sandbox 后端声明需要 detail，手抄的 macBackend 遗漏当前字段。全仓核对 Sandbox.detectBackend 与 os-sandbox 现有用例，改用已有探测器及同一预设文件存在事实，删除这份测试中重复的手抄后端，重跑该组。生产沙箱、平台和权限不变。
+
+- 修后实时和回放各为 edit、真实结果文本以及两份按写入顺序的差异，路径为实际绝对路径、原内容 null、新内容逐字对应磁盘。删除 62 行旧端点猜测和已不服务生产的 pending 测试，使用 Message.observedFileChanges 和协议的 toolTextEvidence，生产净减 40 行。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/sota-harness-batch-sandbox-profile.test.ts test/tool-failure-progress.test.ts -t "ACP projects each committed|ACP delivers committed script|ACP isolates interleaved|ACP binds live and replayed tool images|Wave 1B: GlobTool|a failed script keeps committed" 7 项 38 断言通过。改用后端探测后 test/sota-harness-batch-sandbox-profile.test.ts -t "Wave 1B: GlobTool|Wave 3: Sandbox" 2 项 19 断言，三文件类型零诊断。文档、架构、路由、租约、差异通过。接续检查已提交文件发生后续错误时的编辑器交付。

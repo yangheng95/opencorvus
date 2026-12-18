@@ -28,6 +28,7 @@ import { AttachmentStore } from "@/storage/attachment-store"
 import { readModelImageDimensions } from "@/session/model-image-input"
 import { Database } from "@/storage/db"
 import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
+import { ApplyPatchTool } from "@/tool/apply_patch"
 import { RunScriptTool } from "@/tool/run-script"
 import { Tool } from "@/tool/tool"
 import { withTimeout } from "@/util/await-with-timeout"
@@ -1296,6 +1297,58 @@ test.each(["terminal", "advanced"])("a recovered tool progress delivery preserve
   } finally {
     abort.abort()
   }
+}, 120_000)
+
+test("ACP projects each committed patch file with its absolute path in live updates and history", async () => {
+  const callID = Identifier.ascending("call")
+  const done = Promise.withResolvers<void>()
+  await using env = await environment({ sessionUpdate({ update }) {
+    if (update.sessionUpdate === "tool_call_update" && update.toolCallId === callID && update.status === "completed") {
+      done.resolve()
+    }
+  } })
+  const directory = env.project.path
+  const sessionID = await env.create("normal")
+  const files = ["first.txt", "second.txt"]
+  const input = { patchText: [
+    "*** Begin Patch", "*** Add File: first.txt", "+First report", "*** Add File: second.txt", "+Second report", "*** End Patch",
+  ].join("\n") }
+  await Instance.provide({ directory, fn: async () => {
+    const { assistant, now } = await startToolReply(sessionID, "Write both reports.")
+    const tool = { id: Identifier.ascending("part"), sessionID, messageID: assistant.id, type: "tool" as const, tool: "apply_patch", callID }
+    const time = { start: now + 2 }
+    await Session.updatePart({ ...tool, state: { status: "running", input, time } })
+    const result = await (await ApplyPatchTool.init()).execute(input, {
+      sessionID, messageID: assistant.id, callID, agent: "coding", messages: [], abort: new AbortController().signal,
+      metadata: () => {},
+      executionAuthority: await resolveSessionExecutionAuthority({
+        sessionID, projectID: Instance.project.id, expected: { kind: "conversation" },
+      }),
+      executionSurface: Tool.executionSurface(["apply_patch"], []),
+    })
+    await Session.updatePart({ ...tool, state: {
+      status: "completed", input, title: result.title, metadata: result.metadata, output: result.output,
+      time: { ...time, end: Date.now() },
+    } })
+    await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: Date.now() } })
+  } })
+  await withTimeout(done.promise, 15_000, "committed patch update")
+  const paths = files.map(file => path.join(directory, file))
+  const contents = await Promise.all(paths.map(file => fs.readFile(file, "utf8")))
+  expect(contents.map(text => text.trim())).toEqual(["First report", "Second report"])
+  const [, reply] = await env.messages(sessionID)
+  expect(reply.parts).toMatchObject([{ callID, state: {
+    status: "completed", metadata: { files: paths.map((filePath, index) => ({ filePath, after: contents[index] })) },
+  } }])
+  const cursor = env.updates.length
+  await env.client.loadSession({ sessionId: sessionID, cwd: directory, mcpServers: [] })
+  const completed = (events: SessionNotification[]) => events.find(({ update }) =>
+    update.sessionUpdate === "tool_call_update" && update.toolCallId === callID && update.status === "completed")?.update
+  const expected = { kind: "edit", content: [
+    { type: "content" },
+    ...paths.map((file, index) => ({ type: "diff", path: file, oldText: null, newText: contents[index] })),
+  ] }
+  expect([completed(env.updates.slice(0, cursor)), completed(env.updates.slice(cursor))]).toMatchObject([expected, expected])
 }, 120_000)
 
 test("ACP delivers committed script output during execution and on session reload", async () => {

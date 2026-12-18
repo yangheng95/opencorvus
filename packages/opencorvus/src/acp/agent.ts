@@ -32,7 +32,8 @@ import { Log } from "../util/log"
 import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { mediaInputModality } from "@opencorvus-ai/util/mime"
-import { posix } from "node:path"
+import { isAbsolute, posix } from "node:path"
+import { toolTextEvidence } from "@opencorvus-ai/transport-protocol"
 import { pathToFileURL } from "node:url"
 import { ACPSessionManager } from "./session"
 import { acpCompactionResponse, acpPromptResponse } from "./prompt-response"
@@ -155,68 +156,27 @@ function decodeAcpSessionListCursor(cursor: string): AcpSessionListCursor {
   return { updated, sessionID }
 }
 
-export function extractAcpEditDiffContent(state: {
-  readonly input?: unknown
-  readonly metadata?: unknown
-}): Extract<ToolCallContent, { type: "diff" }> {
-  const rawInput = state.input
-  const input: Record<string, unknown> =
-    rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? (rawInput as Record<string, unknown>) : {}
-  const rawMeta = state.metadata
-  const meta: Record<string, unknown> =
-    rawMeta && typeof rawMeta === "object" && !Array.isArray(rawMeta) ? (rawMeta as Record<string, unknown>) : {}
-  const rawFilediff = meta["filediff"]
-  const filediff: Record<string, unknown> | undefined =
-    rawFilediff && typeof rawFilediff === "object" && !Array.isArray(rawFilediff)
-      ? (rawFilediff as Record<string, unknown>)
-      : undefined
-
-  const filePath =
-    typeof input["filePath"] === "string"
-      ? input["filePath"]
-      : typeof filediff?.["file"] === "string"
-        ? (filediff["file"] as string)
-        : ""
-
-  if (filediff && typeof filediff["before"] === "string" && typeof filediff["after"] === "string") {
-    return {
+function committedEditDiffs(part: ToolPart): ToolCallContent[] {
+  if (part.state.status !== "completed") return []
+  const metadata = part.state.metadata
+  const changes = Message.observedFileChanges(part) ?? []
+  const rows = part.tool === "edit" || part.tool === "write" ? [metadata.filediff] : metadata.files
+  if (!Array.isArray(rows)) return []
+  const result: ToolCallContent[] = []
+  for (const change of changes) {
+    const path = change.movePath ?? change.filePath
+    const row = rows[change.fileIndex]
+    if (!isAbsolute(path) || !row || typeof row !== "object") continue
+    const evidence = toolTextEvidence(row)
+    if (evidence?.kind !== "text") continue
+    result.push({
       type: "diff",
-      path: filePath,
-      oldText: filediff["before"],
-      newText: filediff["after"],
-    }
+      path,
+      oldText: change.status === "added" ? null : evidence.before,
+      newText: evidence.after,
+    })
   }
-
-  if (Array.isArray(input["edits"]) && input["edits"].length > 0) {
-    const oldBlocks: string[] = []
-    const newBlocks: string[] = []
-    for (const entry of input["edits"]) {
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue
-      const hunk = entry as Record<string, unknown>
-      if (typeof hunk["oldString"] === "string") oldBlocks.push(hunk["oldString"])
-      if (typeof hunk["newString"] === "string") newBlocks.push(hunk["newString"])
-    }
-    return {
-      type: "diff",
-      path: filePath,
-      oldText: oldBlocks.join("\n...\n"),
-      newText: newBlocks.join("\n...\n"),
-    }
-  }
-
-  const oldText = typeof input["oldString"] === "string" ? input["oldString"] : ""
-  const newText =
-    typeof input["newString"] === "string"
-      ? input["newString"]
-      : typeof input["content"] === "string"
-        ? input["content"]
-        : ""
-  return {
-    type: "diff",
-    path: filePath,
-    oldText,
-    newText,
-  }
+  return result
 }
 
 function attachmentSourceUri(sdk: OpenCorvusClient, url: string): string {
@@ -1043,7 +1003,7 @@ export namespace ACP {
           ]
           content.push(...(await toolImageAttachmentContent(this.sdk, directory, part.state.attachments)))
 
-          if (kind === "edit") content.push(extractAcpEditDiffContent(part.state))
+          content.push(...committedEditDiffs(part))
 
           if (
             part.tool === "todo" &&
@@ -1561,7 +1521,7 @@ export namespace ACP {
         return "fetch"
 
       case "edit":
-      case "patch":
+      case "apply_patch":
       case "write":
         return "edit"
 
