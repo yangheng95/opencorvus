@@ -637,6 +637,8 @@ export namespace AttachmentStore {
     }
   }
 
+  export type ReadAdmission = { tryAcquire(): boolean; acquire(): Promise<void> }
+
   /**
    * Resolve and validate a caller-carried canonical attachment reference.
    * URL ownership, metadata, and the underlying blob must all agree before a
@@ -648,6 +650,7 @@ export namespace AttachmentStore {
     mime?: string
     maxBytes?: number
     signal?: AbortSignal
+    admission?: ReadAdmission
   }): Promise<{ reference: Reference; bytes: Buffer }> {
     input.signal?.throwIfAborted()
     const located = nameFromUrl(input.url)
@@ -657,7 +660,7 @@ export namespace AttachmentStore {
     }
     const abs = resolveAbsolute(located.projectID, located.name)
     if (!abs) throw new Error(`attachment ${located.projectID}/${located.name} is not resolvable`)
-    return await withAttachmentPairLock(abs, async () => {
+    const read = async () => {
       const reference = await readReferenceUnlocked(located.projectID, located.name, abs)
       const handle = await fs.open(abs, "r")
       let bytes: Buffer
@@ -683,7 +686,15 @@ export namespace AttachmentStore {
         throw new Error(`attachment MIME does not match canonical metadata: ${input.url}`)
       }
       return { reference, bytes }
-    }, input.signal)
+    }
+    // A file already locked by a writer must not consume a read slot.
+    // Conversely, never keep the file locked while waiting for a slot.
+    const { admission, signal } = input
+    if (!admission) return withAttachmentPairLock(abs, read, signal)
+    const ready = await withAttachmentPairLock(abs, async () => admission.tryAcquire() ? read() : undefined, signal)
+    if (ready) return ready
+    await admission.acquire()
+    return withAttachmentPairLock(abs, read, signal)
   }
 
   export async function requireReference(input: Parameters<typeof readVerifiedReference>[0]): Promise<Reference> {

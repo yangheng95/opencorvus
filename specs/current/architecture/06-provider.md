@@ -861,6 +861,19 @@ order owns the error. Assembly preserves interleaved text, file positions,
 labels, source notes and protocol metadata regardless of completion order.
 Manually indexed files retain their index presentation.
 
+Within one tool result or direct input message, a separate limit bounds
+new originals from byte allocation through preparation of their final
+payloads. Its width is the larger of the three-item replay window and
+the per-batch decoder limit. Inline inputs enter before Base64 decoding.
+A canonical reader first waits for the file lock without taking a slot.
+If the slot is busy, it drops the lock, waits for a slot and reacquires
+the lock before reading any metadata or bytes. Only verification holds
+the file lock. Shared reads use one slot. Encoded results and the bounded
+cache of repeated originals have independent lifetimes. Tool images are
+grouped by verified media type and content, with full-frame diagnostics
+taking precedence across distinct addresses. First occurrence determines
+the transport position even when a later image finishes earlier.
+
 New model image preparations acquire a batch permit and then a process permit
 before opening the decoder. The process limit is the smaller of available
 parallelism and ten. A batch can hold up to half that limit, rounded up.

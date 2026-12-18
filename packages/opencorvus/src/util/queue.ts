@@ -146,9 +146,14 @@ export class FifoPermitPool {
     this.drain()
   }
 
-  async acquire(signal?: AbortSignal): Promise<() => void> {
+  tryAcquire(signal?: AbortSignal): (() => void) | undefined {
     signal?.throwIfAborted()
     if (this.active < this.limit && this.waiters.length === 0) return this.grant()
+  }
+
+  async acquire(signal?: AbortSignal): Promise<() => void> {
+    const immediate = this.tryAcquire(signal)
+    if (immediate) return immediate
     return new Promise<() => void>((resolve, reject) => {
       const waiter: PermitWaiter = { resolve, reject, signal }
       waiter.onAbort = () => {

@@ -7,6 +7,7 @@ import { ProviderTransform } from "../src/provider/transform"
 import { Message } from "../src/session/message"
 import { RequestBudget } from "../src/session/request-budget"
 import { MODEL_IMAGE_INPUT_PIXEL_BUDGET, prepareModelImageInput, prepareModelToolImage } from "../src/session/model-image-input"
+import { PROJECTION_INPUT_LIMIT } from "../src/session/model-image-projection"
 import { MAX_TEXT_DECODE_BYTES } from "../src/session/text-mime"
 import { Instance } from "../src/project/instance"
 import { AttachmentStore } from "../src/storage/attachment-store"
@@ -501,6 +502,13 @@ describe("tool-result attachment provider projection", () => {
       expect(projected.toolResults.get(part.id)!.result.output).toMatchObject({
         type: "content", value: [{ type: "text", text: expect.stringContaining('2 "heatmap.png" -> image 1') }, image],
       })
+      const inline = { filename: "draft.png", url: `data:image/png;base64,${image.data}`, mime: ref.mime }
+      const mixed = await Message.toolResultToModelOutput({
+        attachments: [inline, ref], metadata: { visionAttachmentIndexes: [1] },
+      }, openAIModel, "run_script")
+      expect(mixed).toMatchObject({
+        type: "content", value: [{ type: "text", text: expect.stringContaining('1 "draft.png" -> image 1') }, image],
+      })
       expect(await Message.toolResultToModelOutput(raw, openAIModel, "read")).toEqual(normal)
     } })
   }, 30_000)
@@ -736,6 +744,58 @@ describe("tool-result attachment provider projection", () => {
     } })
   }, 30_000)
 
+  test("wide results bound active originals and keep queued files accessible to independent readers", async () => {
+    await using project = await memoryProject("wide-tool-images")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const projectID = Instance.project.id
+      const entries = await Promise.all(Array.from({ length: PROJECTION_INPUT_LIMIT + 3 }, async (_, i) => {
+        const bytes = await sharp({ create: {
+          width: 24, height: 16, channels: 3, background: { r: 32 + i, g: 66, b: 139 },
+        } }).png().toBuffer()
+        const ref = await AttachmentStore.write(projectID, bytes, "image/png", `art-${i}.png`)
+        return { ref, name: AttachmentStore.nameFromUrl(ref.url)!.name, data: bytes.toString("base64") }
+      }))
+      const refs = entries.map(entry => entry.ref)
+      const expected = entries.map(entry => entry.data)
+      const previous = AttachmentStore.TestHooks.afterVerifiedBlobStat
+      for (const mode of ["live", "direct"] as const) {
+        const entered = new Set<string>()
+        const full = Promise.withResolvers<void>()
+        const resume = Promise.withResolvers<void>()
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = async ({ name }) => {
+          entered.add(name)
+          if (entered.size === PROJECTION_INPUT_LIMIT) full.resolve()
+          await resume.promise
+        }
+        const pending = mode === "live"
+          ? Message.toolResultToModelOutput({ attachments: refs }, openAIModel)
+          : ProviderTransform.message([{ role: "user", content: refs.map(ref => ({
+              type: "file" as const, data: ref.url, mediaType: ref.mime,
+            })) }], openAIModel)
+        try {
+          await withTimeout(full.promise, 5_000, "active image reads")
+          for (const { name, ref } of entries) {
+            if (entered.has(name)) continue
+            const observed = await AttachmentStore.readReference(projectID, name, AbortSignal.timeout(5_000))
+            expect(observed.url).toBe(ref.url)
+          }
+          expect(entered.size).toBe(PROJECTION_INPUT_LIMIT)
+        } finally {
+          resume.resolve()
+          await pending.finally(() => { AttachmentStore.TestHooks.afterVerifiedBlobStat = previous })
+        }
+        const output = await pending
+        if (Array.isArray(output)) {
+          expect(output[0]?.content).toMatchObject(expected.map(data => ({ type: "file", data })))
+        } else {
+          expect(output).toMatchObject({ type: "content", value: [
+            { type: "text" }, ...expected.map(data => ({ type: "image-data", data })),
+          ] })
+        }
+      }
+    } })
+  }, 30_000)
+
   test("corrupt original ends sibling lock waits across repeated history, live results and direct files", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
@@ -752,16 +812,24 @@ describe("tool-result attachment provider projection", () => {
       const owner = new AbortController()
       const history = imageHistory([locked, other, locked].map(ref => ({ ref, filename: ref.filename! })))
       const replay = () => Message.toModelProjection(history, openAIModel, { signal: owner.signal })
-      const unlock = await acquireProcessLock(pathOf(locked), { realpath: false })
+      const blocked = [locked]
+      while (blocked.length < PROJECTION_INPUT_LIMIT) {
+        const data = await sharp({ create: {
+          width: 32 + blocked.length, height: 24, channels: 3, background: "#226699",
+        } }).png().toBuffer()
+        blocked.push(await AttachmentStore.write(projectID, data, "image/png", `busy-${blocked.length}.png`))
+      }
+      const releases: Array<() => Promise<void>> = []
       try {
-        const refs = [locked, other]
+        for (const ref of blocked) releases.push(await acquireProcessLock(pathOf(ref), { realpath: false }))
+        const refs = [...blocked, other]
         const failure = `attachment blob digest does not match canonical metadata: ${other.url}`
         await expect(withTimeout(replay(), 5_000, "historical images")).rejects.toThrow(failure)
         const sessionID = Identifier.ascending("session"), messageID = Identifier.ascending("message")
         const user = Message.toModelMessages([{
           info: { id: messageID, sessionID, role: "user", author: "user", agent: "coding", time: { created: 1 },
             model: { providerID: openAIModel.providerID, modelID: openAIModel.id } },
-          parts: refs.map(({ url, mime, filename }) => ({
+          parts: [locked, other].map(({ url, mime, filename }) => ({
             type: "file" as const, id: Identifier.ascending("part"), sessionID, messageID, url, mime, filename,
           })),
         }], openAIModel)
@@ -773,7 +841,7 @@ describe("tool-result attachment provider projection", () => {
         })) }], openAIModel, owner.signal)
         await expect(withTimeout(direct, 5_000, "direct images")).rejects.toThrow(failure)
       } finally {
-        await unlock()
+        await Promise.all(releases.map(release => release()))
       }
       await AttachmentStore.write(projectID, original, other.mime, other.filename)
       const { toolResults } = await replay()

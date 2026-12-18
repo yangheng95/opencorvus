@@ -8,7 +8,7 @@ import type { ProviderModel } from "./model-schema"
 import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { iife } from "@/util/iife"
 import { Flag } from "@/flag/flag"
-import { createImageProjection, verifiedOriginal } from "@/session/model-image-projection"
+import { type AdmitInput, createImageProjection, projectInputs, verifiedOriginal } from "@/session/model-image-projection"
 import { ModelImagePreparationError, prepareModelImageInput } from "@/session/model-image-input"
 import { assertValidDataUrlBase64, decodeDataUrlBase64Bytes, decodeRawBase64Payload } from "@/session/text-mime"
 import { normalizeVendorMessages } from "./vendor-messages"
@@ -450,7 +450,7 @@ export namespace ProviderTransform {
     return undefined
   }
 
-  type FilePreparation = () => Promise<{ part: unknown; note?: string }>
+  type FilePreparation = (admit?: AdmitInput) => Promise<{ part: unknown; note?: string }>
 
   function planLocalFile(part: unknown, projection: ReturnType<typeof createImageProjection>): FilePreparation | undefined {
     if (!part || typeof part !== "object" || Array.isArray(part)) return
@@ -479,7 +479,10 @@ export namespace ProviderTransform {
     for (const field of ["data", "url"] as const) {
       const value = record[field]
       if (typeof value === "string" && value.startsWith("data:")) {
-        return () => materialize(field, decodeDataUrlBase64Bytes(value, `ProviderTransform file.${field} ${inline}`))
+        return async admit => {
+          await admit?.acquire()
+          return materialize(field, decodeDataUrlBase64Bytes(value, `ProviderTransform file.${field} ${inline}`))
+        }
       }
     }
     for (const field of ["data", "url"] as const) {
@@ -488,13 +491,16 @@ export namespace ProviderTransform {
       if (attachmentNameFromUrl(value)) {
         const file = { url: value, mime }
         projection.observe(file)
-        return async () => {
-          const { reference, bytes } = await verifiedOriginal(file, projection.forAttachment(file), signal)
+        return async admit => {
+          const { reference, bytes } = await verifiedOriginal(file, projection.forAttachment(file), signal, admit)
           return materialize(field, bytes, reference.url)
         }
       }
       if (field === "data" && !/^https?:\/\//i.test(value)) {
-        return () => materialize(field, decodeRawBase64Payload(value, `ProviderTransform file.data ${inline}`))
+        return async admit => {
+          await admit?.acquire()
+          return materialize(field, decodeRawBase64Payload(value, `ProviderTransform file.data ${inline}`))
+        }
       }
     }
   }
@@ -518,17 +524,15 @@ export namespace ProviderTransform {
     const out = msgs.slice()
     for (const { index, parts, plans } of groups) {
       projection.batch.signal.throwIfAborted()
-      const resolved = await projection.batch.join(
-        plans.map(async (prepare, i) => {
-          if (!prepare) return { part: parts[i], note: undefined }
-          try {
-            return await prepare()
-          } catch (error) {
-            if (!(error instanceof ModelImagePreparationError)) throw error
-            return { part: { type: "text", text: error.message }, note: undefined }
-          }
-        }),
-      )
+      const resolved = await projectInputs(projection.batch, plans, async (prepare, i, admit) => {
+        if (!prepare) return { part: parts[i], note: undefined }
+        try {
+          return await prepare(admit)
+        } catch (error) {
+          if (!(error instanceof ModelImagePreparationError)) throw error
+          return { part: { type: "text", text: error.message }, note: undefined }
+        }
+      })
       const content: unknown[] = []
       for (const next of resolved) {
         content.push(next.part)

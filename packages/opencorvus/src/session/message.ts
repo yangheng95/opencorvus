@@ -3,7 +3,9 @@ import { BusEvent } from "@/bus/bus-event"
 import { createHash } from "node:crypto"
 import { AsyncLruCache } from "@/util/lru-cache"
 import { cancellableBatch } from "@/util/queue"
-import { createImageProjection, verifiedOriginal, type VerifiedOriginal } from "./model-image-projection"
+import {
+  type AdmitInput, createImageProjection, projectInputs, REPLAY_ATTACHMENT_WINDOW, verifiedOriginal, type VerifiedOriginal,
+} from "./model-image-projection"
 import z from "zod"
 import {
   attachmentNameFromUrl,
@@ -1039,14 +1041,11 @@ export namespace Message {
     return match[1]
   }
 
-  // A wide tool result keeps its own batch. Other files and results share
-  // a bounded window across the original message order.
-  const REPLAY_ATTACHMENT_WINDOW = 3
-
   const resolveToolResultAttachment = async (
     attachment: ToolResultAttachment,
     load?: AsyncLruCache<string, VerifiedOriginal>["load"],
     signal?: AbortSignal,
+    admit?: AdmitInput,
   ): Promise<ResolvedToolResultAttachment> => {
     signal?.throwIfAborted()
     if (!attachment.mime.trim()) {
@@ -1060,6 +1059,7 @@ export namespace Message {
           `Tool-result attachment ${attachment.filename ?? "inline attachment"} declares MIME ${attachment.mime} but its data URL declares ${encodedMime}`,
         )
       }
+      await admit?.acquire()
       const bytes = decodeDataUrlBase64Bytes(
         attachment.url,
         `Message.toModelOutput tool-result attachment ${attachment.filename ?? attachment.mime}`,
@@ -1083,7 +1083,7 @@ export namespace Message {
     }
 
     try {
-      const { reference, bytes } = await verifiedOriginal(attachment, load, signal)
+      const { reference, bytes } = await verifiedOriginal(attachment, load, signal, admit)
       return {
         mime: reference.mime,
         bytes,
@@ -1160,40 +1160,83 @@ export namespace Message {
       ? { providerOptions: { [MCP_TOOL_RESULT_METADATA_FIELD]: mcpResult } }
       : {}
     const rawAttachments = outputObject.attachments ?? []
-    // Live calls share reads within this batch. History can also share
-    // repeated image reads across the results of this single projection.
-    const originals = rawAttachments.length > 1 ? new AsyncLruCache<string, VerifiedOriginal>(rawAttachments.length) : undefined
+    // All occurrences register their read before the first physical load.
+    // Only repeat images spanning a replay need to outlive that read.
+    const originals = rawAttachments.length > 1 ? new AsyncLruCache<string, VerifiedOriginal>(0) : undefined
     const batchLoad = originals?.load.bind(originals)
     const batch = replay?.batch ?? cancellableBatch()
-    const verified = await batch.join(rawAttachments.map(async (value, index) => ({
-      ...await resolveToolResultAttachment(value, replay?.forAttachment(value) ?? batchLoad, batch.signal),
-      ordinal: index + 1,
-      indexText: attachmentIndexText({ ...value, type: "file" }),
-    })))
-    batch.signal.throwIfAborted()
-    const resolvedAttachments = verified.filter((attachment) => !attachment.indexText)
-    const textAttachments = resolvedAttachments.filter(isTextAttachment)
-    const binaryAttachments = resolvedAttachments.filter((attachment) => !isTextAttachment(attachment))
-    const decodedAttachmentText = textAttachments
-      .map((attachment) =>
-        [
-          `[Tool-result text attachment: ${attachment.filename ?? attachment.safeReference}; mime=${attachment.mime}; ref=${attachment.safeReference}; sha256=${attachment.sha256}; bytes=${attachment.byteLength}]`,
-          decodeTextBytes(attachment.bytes, attachment.mime),
-        ].join("\n"),
-      )
-      .join("\n\n")
     const { ProviderTransform } = await import("@/provider/transform")
-    const transports = binaryAttachments.map((attachment) => ({
-      attachment,
-      transport: ProviderTransform.toolResultAttachmentTransport(model, attachment.mime),
-    }))
-    const unsupportedTextRows = transports.flatMap(({ attachment, transport }) =>
-      transport.contentType === "unsupported"
-        ? [
-            `- ${attachment.mime}; ref=${attachment.safeReference}; sha256=${attachment.sha256}; bytes=${attachment.byteLength}; reason=${transport.reason}`,
-          ]
-        : [],
-    )
+    const bindings = tool && rawAttachments.length ? toolImageBindings(tool, rawAttachments, outputObject.metadata, partID) : undefined
+    const frameURLs = new Set<string>()
+    for (const index of bindings?.fullFrames ?? []) frameURLs.add(rawAttachments[index]!.url)
+
+    type EncodedImage = {
+      parts: ToolResultAttachmentContentPart[]
+      geometry?: string
+      failure?: ModelImagePreparationError
+    }
+    const images = new Map<string, { frame: boolean; output: Promise<EncodedImage> }>()
+    async function encodeImage(attachment: ResolvedToolResultAttachment, frame: boolean): Promise<EncodedImage> {
+      try {
+        const prepared = await prepareToolImage(attachment, frame, batch.signal)
+        batch.signal.throwIfAborted()
+        return {
+          parts: prepared.map(image => ({
+            type: "image-data",
+            mediaType: image.mime,
+            data: replay ? replay.encode(image.bytes) : image.bytes.toString("base64"),
+          })),
+          geometry: prepared[0]?.note,
+        }
+      } catch (error) {
+        if (!(error instanceof ModelImagePreparationError)) throw error
+        return { parts: [], failure: error }
+      }
+    }
+
+    // Finish each input while it owns the byte budget. Keep only the final
+    // payload and its position, never the batch of verified original buffers.
+    const verified = await projectInputs(batch, rawAttachments, async (value, index, admit) => {
+      const attachment = await resolveToolResultAttachment(value, replay?.forAttachment(value) ?? batchLoad, batch.signal, admit)
+      batch.signal.throwIfAborted()
+      const { mime, filename, safeReference, sha256, byteLength, bytes } = attachment
+      const indexText = attachmentIndexText({ ...value, type: "file" })
+      if (indexText) return { indexText, safeReference }
+      if (isTextAttachment(attachment)) {
+        return { text: [
+          `[Tool-result text attachment: ${filename ?? safeReference}; mime=${mime}; ref=${safeReference}; sha256=${sha256}; bytes=${byteLength}]`,
+          decodeTextBytes(bytes, mime),
+        ].join("\n") }
+      }
+      const transport = ProviderTransform.toolResultAttachmentTransport(model, mime)
+      if (transport.contentType === "unsupported") {
+        return { unsupported: `- ${mime}; ref=${safeReference}; sha256=${sha256}; bytes=${byteLength}; reason=${transport.reason}` }
+      }
+      if (transport.contentType === "file-data") {
+        return { file: {
+          type: "file-data" as const,
+          mediaType: baseMediaType(mime),
+          data: bytes.toString("base64"),
+          ...(filename ? { filename } : {}),
+        } }
+      }
+
+      // Distinct addresses (including inline data) can verify as the same
+      // original. A diagnostic always supplies its full canvas, even if an
+      // ordinary read at another address was prepared first.
+      const key = JSON.stringify([mime, sha256])
+      const frame = frameURLs.has(value.url)
+      let job = images.get(key)
+      if (!job || (frame && !job.frame)) {
+        job = { frame, output: encodeImage(attachment, frame) }
+        images.set(key, job)
+      }
+      await job.output
+      return { image: { key, mime, filename, safeReference, ordinal: index + 1 } }
+    })
+    batch.signal.throwIfAborted()
+    const decodedAttachmentText = verified.flatMap(item => item.text ? [item.text] : []).join("\n\n")
+    const unsupportedTextRows = verified.flatMap(item => item.unsupported ? [item.unsupported] : [])
     const unsupportedText =
       unsupportedTextRows.length > 0
         ? [
@@ -1202,75 +1245,24 @@ export namespace Message {
           ].join("\n")
         : ""
 
-    // Every occurrence has passed verification. Within this result only,
-    // address identical original image bytes by their first transport slot.
-    const bindings = tool && rawAttachments.length ? toolImageBindings(tool, rawAttachments, outputObject.metadata, partID) : undefined
-    const imageKey = (attachment: ResolvedToolResultAttachment) => JSON.stringify([attachment.mime, attachment.sha256])
-    // Preserve coordinates even when an ordinary read of these same bytes
-    // took the first transport slot before a selection or diagnostic.
-    const frames = new Set<string>()
-    for (const index of bindings?.fullFrames ?? []) frames.add(imageKey(verified[index]!))
-    const firstImage = new Map<string, number>()
-    const encodedAttachments = await batch.join(
-      transports.map(
-        async ({ attachment, transport }, index): Promise<{
-          parts: ToolResultAttachmentContentPart[]
-          geometry?: string
-          aliasOf?: number
-          failure?: ModelImagePreparationError
-        }> => {
-          if (transport.contentType === "unsupported") return { parts: [] }
-          if (transport.contentType === "file-data") {
-            return {
-              parts: [{
-                type: "file-data",
-                mediaType: baseMediaType(attachment.mime),
-                data: attachment.bytes.toString("base64"),
-                ...(attachment.filename ? { filename: attachment.filename } : {}),
-              }],
-            }
-          }
-          const key = imageKey(attachment)
-          const aliasOf = firstImage.get(key)
-          if (aliasOf !== undefined) return { parts: [], aliasOf }
-          firstImage.set(key, index)
-          let images: PreparedImages
-          try {
-            images = await prepareToolImage(attachment, frames.has(key), batch.signal)
-          } catch (error) {
-            if (!(error instanceof ModelImagePreparationError)) throw error
-            return { parts: [], failure: error }
-          }
-          // A prepared image can be shared with other projections. Only
-          // this consumer's encoding belongs to its cancellation scope.
-          batch.signal.throwIfAborted()
-          return {
-            parts: images.map((image) => ({
-              type: "image-data",
-              mediaType: image.mime,
-              data: replay ? replay.encode(image.bytes) : image.bytes.toString("base64"),
-            })),
-            geometry: images[0]?.note,
-          }
-        },
-      ),
-    )
-    const attachmentParts = encodedAttachments.flatMap((entry) => entry.parts)
-    // A failed image contributes zero pixels, a long one can contribute
-    // several panels, and image-data carries no filename. Bind positions
-    // after encoding, outside the cache shared by reordered replays.
+    // Only input order assigns transport positions. A failed image contributes
+    // zero pixels and a long one can contribute several panels.
+    const attachmentParts: ToolResultAttachmentContentPart[] = []
     const imageNotes: string[] = []
-    const ranges: string[] = []
+    const ranges = new Map<string, string>()
     let nextImage = 1
-    for (const [index, entry] of encodedAttachments.entries()) {
-      const { attachment, transport } = transports[index]!
-      if (transport.contentType !== "image-data") continue
-      const first = entry.aliasOf ?? index
-      const image = encodedAttachments[first]!
-      if (first === index) {
+    for (const item of verified) {
+      if (item.file) attachmentParts.push(item.file)
+      const attachment = item.image
+      if (!attachment) continue
+      const image = await images.get(attachment.key)!.output
+      let range = ranges.get(attachment.key)
+      if (!range) {
         const count = image.parts.length
-        ranges[first] = count === 0 ? "unavailable" : count === 1 ? `image ${nextImage}` : `images ${nextImage}-${nextImage + count - 1}`
+        range = count === 0 ? "unavailable" : count === 1 ? `image ${nextImage}` : `images ${nextImage}-${nextImage + count - 1}`
         nextImage += count
+        ranges.set(attachment.key, range)
+        attachmentParts.push(...image.parts)
       }
       // A single image in a mixed file read still needs its verified
       // locator when a subsequent tool embeds the original.
@@ -1281,7 +1273,7 @@ export namespace Message {
         const location = bindings?.locations[attachment.ordinal - 1]
         const occurrence = location ? `; read/write: ${location.locator}` : ""
         const original = location?.originalLocator ? `; original: ${location.originalLocator}` : ""
-        imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${ranges[first]}${ref}${geometry}${occurrence}${original}`)
+        imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${range}${ref}${geometry}${occurrence}${original}`)
       }
       if (image.failure) {
         const source = attachment.filename ?? attachment.safeReference
