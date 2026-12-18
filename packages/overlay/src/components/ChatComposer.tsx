@@ -90,7 +90,6 @@ import {
   sessionInboxEdits,
   sessionInboxHasPending,
   sessionInboxView,
-  setBusyEnterBehavior,
   type SessionInboxLane,
 } from "../store/session-inbox"
 import { appStore } from "../store/app"
@@ -171,9 +170,6 @@ interface ComposerLaunchModeOption {
   label: string
   description: string
   icon: "work" | "terminal" | "mission"
-  featured?: boolean
-  badge?: string
-  hint?: string
 }
 
 export interface ComposerSkillOption {
@@ -707,7 +703,9 @@ export function ChatComposer(props: ChatComposerProps) {
     // Keep the current anchor until dismissal, even during a transient resize.
     const folded = toolbarLayout() === "overflow"
     const keepInline = !folded && (references.open() || permissions.open() || models.open())
-    const next = width < 400 && !keepInline ? "overflow" : width < 480 ? "icons" : "full"
+    const overflowBreakpoint = props.conversationActive ? 400 : 460
+    const iconsBreakpoint = props.conversationActive ? 480 : 580
+    const next = width < overflowBreakpoint && !keepInline ? "overflow" : width < iconsBreakpoint ? "icons" : "full"
     const relocated = (next === "overflow") !== folded
     const restoreFocus =
       relocated && (toolbarRef.contains(document.activeElement) || overflowContent?.contains(document.activeElement))
@@ -1643,9 +1641,6 @@ export function ChatComposer(props: ChatComposerProps) {
       label: t("chat.composer_target_mission"),
       description: t("chat.composer_target_mission_description"),
       icon: "mission",
-      featured: true,
-      badge: t("chat.composer_mode_mission_badge"),
-      hint: t("chat.composer_mode_mission_hint"),
     },
   ])
   const selectedLaunchMode = createMemo<ComposerLaunchMode>(() =>
@@ -1706,6 +1701,50 @@ export function ChatComposer(props: ChatComposerProps) {
   }
   const renderToolbarOptions = () => (
     <div class="composer-toolbar-options" data-presentation={toolbarLayout() === "overflow" ? "menu" : toolbarLayout()}>
+      <Show when={!props.conversationActive}>
+        <div
+          class="composer-launch-modes"
+          role="radiogroup"
+          aria-label={t("chat.composer_mode_aria_label")}
+          data-ui="composer-launch-modes"
+          data-selected-mode={selectedLaunchMode()}
+        >
+          <For each={launchModeOptions()}>
+            {(option, index) => {
+              const selected = () => selectedLaunchMode() === option.value
+              return (
+                <Tooltip.Root openDelay={180} placement="top" gutter={8} fitViewport>
+                  <Tooltip.Trigger
+                    as="button"
+                    type="button"
+                    role="radio"
+                    class="composer-launch-mode"
+                    data-ui={`composer-mode-${option.value}`}
+                    data-mode={option.value}
+                    data-selected={selected() ? "true" : "false"}
+                    aria-checked={selected()}
+                    tabIndex={selected() ? 0 : -1}
+                    disabled={!composerEnabled() || busy()}
+                    onClick={() => selectLaunchMode(option.value)}
+                    onKeyDown={(event: KeyboardEvent) => handleLaunchModeKeyDown(event, index())}
+                  >
+                    <span class="composer-launch-mode__icon" aria-hidden="true">
+                      <Icon name={option.icon} size="compact" />
+                    </span>
+                    <span class="composer-launch-mode__label">{option.label}</span>
+                  </Tooltip.Trigger>
+                  <Tooltip.Portal>
+                    <Tooltip.Content class="composer-launch-mode-tooltip">
+                      <strong>{option.label}</strong>
+                      <span>{option.description}</span>
+                    </Tooltip.Content>
+                  </Tooltip.Portal>
+                </Tooltip.Root>
+              )
+            }}
+          </For>
+        </div>
+      </Show>
       <ComposerReferenceSelector
         disclosure={references}
         text={props.conversationActive ? "" : text()}
@@ -1894,59 +1933,6 @@ export function ChatComposer(props: ChatComposerProps) {
             disabled={!composerEnabled()}
           />
         )}
-      </Show>
-
-      <Show when={!props.conversationActive}>
-        <div
-          class="composer-launch-modes"
-          role="radiogroup"
-          aria-label={t("chat.composer_mode_aria_label")}
-          data-ui="composer-launch-modes"
-          data-selected-mode={selectedLaunchMode()}
-        >
-          <For each={launchModeOptions()}>
-            {(option, index) => {
-              const selected = () => selectedLaunchMode() === option.value
-              const missionNudge = () => Boolean(option.featured && !selected() && composerEnabled() && !busy())
-              return (
-                <Tooltip.Root openDelay={180} placement="top" gutter={8} fitViewport>
-                  <Tooltip.Trigger
-                    as="button"
-                    type="button"
-                    role="radio"
-                    class="composer-launch-mode"
-                    data-ui={`composer-mode-${option.value}`}
-                    data-mode={option.value}
-                    data-selected={selected() ? "true" : "false"}
-                    data-nudge={missionNudge() ? "true" : undefined}
-                    aria-checked={selected()}
-                    tabIndex={selected() ? 0 : -1}
-                    disabled={!composerEnabled() || busy()}
-                    onClick={() => selectLaunchMode(option.value)}
-                    onKeyDown={(event: KeyboardEvent) => handleLaunchModeKeyDown(event, index())}
-                  >
-                    <Show when={option.featured}>
-                      <span class="composer-launch-mode__beacon" aria-hidden="true" />
-                    </Show>
-                    <span class="composer-launch-mode__icon" aria-hidden="true">
-                      <Icon name={option.icon} size="compact" />
-                    </span>
-                    <span class="composer-launch-mode__label">{option.label}</span>
-                    <Show when={option.badge}>
-                      {(badge) => <span class="composer-launch-mode__badge">{badge()}</span>}
-                    </Show>
-                  </Tooltip.Trigger>
-                  <Tooltip.Portal>
-                    <Tooltip.Content class="composer-launch-mode-tooltip">
-                      <strong>{option.label}</strong>
-                      <span>{option.hint ?? option.description}</span>
-                    </Tooltip.Content>
-                  </Tooltip.Portal>
-                </Tooltip.Root>
-              )
-            }}
-          </For>
-        </div>
       </Show>
 
       <form
@@ -2160,40 +2146,6 @@ export function ChatComposer(props: ChatComposerProps) {
             </Show>
           </div>
           <div class="chat-compose-meta-right">
-            <Show when={busyQueueModeActive()}>
-              <Tooltip.Root openDelay={160} placement="top" gutter={8} fitViewport>
-                <Tooltip.Trigger
-                  as={Button}
-                  type="button"
-                  variant="ghost"
-                  size="mini"
-                  tone={busyEnterBehavior() === "steer" ? "accent" : "neutral"}
-                  class="composer-busy-mode-toggle"
-                  data-ui="composer-busy-mode-toggle"
-                  data-behavior={busyEnterBehavior()}
-                  aria-label={t(
-                    busyEnterBehavior() === "steer"
-                      ? "chat.busy_mode_steer_aria"
-                      : "chat.busy_mode_queue_aria",
-                  )}
-                  onClick={() => setBusyEnterBehavior(busyEnterBehavior() === "queue" ? "steer" : "queue")}
-                >
-                  <Icon name={busyEnterBehavior() === "steer" ? "arrow-up-right" : "inbox"} size="compact" />
-                  <span>
-                    {t(busyEnterBehavior() === "steer" ? "chat.busy_mode_steer" : "chat.busy_mode_queue")}
-                  </span>
-                </Tooltip.Trigger>
-                <Tooltip.Portal>
-                  <Tooltip.Content>
-                    {t(
-                      busyEnterBehavior() === "steer"
-                        ? "chat.busy_mode_steer_hint"
-                        : "chat.busy_mode_queue_hint",
-                    )}
-                  </Tooltip.Content>
-                </Tooltip.Portal>
-              </Tooltip.Root>
-            </Show>
             <Show when={busy() && !stopMode()}>
               <Tooltip.Root openDelay={160} placement="top" gutter={8} fitViewport disabled={!stopDescription()}>
                 <Tooltip.Trigger

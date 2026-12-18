@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [输入区精简模式按钮（Work / Code / Mission 回归左下角）、工作模式持久化防跳变与隐藏右下角 Queue 标识方案](records/2026-12/2026-12-18-composer-compact-modes-cache-and-hide-queue-pill.md)
+
 - [OpenCorvus 右侧栏（Right Dock）对标 SOTA 深度分析与完整重构方案](records/2026-12/2026-12-18-right-dock-sota-refactor.md)
 
 - [Right Dock Gap Closure, File Explorer Git Status Badges, and Audit Hardening](records/2026-12/2026-12-18-right-dock-gap-closure-and-explorer-git-status.md)

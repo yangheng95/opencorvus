@@ -3,7 +3,12 @@ import { isNativeCommand, isOverlayPersistedSettings } from "@opencorvus-ai/tran
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import type { HostTransport } from "../src/services/host-transport"
 import { mergeBrowserOverlaySettings } from "../src/services/overlay-settings-storage"
-import { projectComposerIntent, rememberProjectComposerIntent } from "../src/services/project-composer-preferences"
+import {
+  projectComposerIntent,
+  readCachedComposerIntent,
+  rememberProjectComposerIntent,
+  resetCachedComposerIntentsForTest,
+} from "../src/services/project-composer-preferences"
 import {
   bootstrapOverlaySettings,
   DEFAULT_SETTINGS,
@@ -16,6 +21,7 @@ let persisted = bootstrapOverlaySettings(DEFAULT_SETTINGS)
 let failNextSave = false
 
 beforeEach(async () => {
+  resetCachedComposerIntentsForTest()
   persisted = bootstrapOverlaySettings(DEFAULT_SETTINGS)
   failNextSave = false
   __setHostTransportForTest({
@@ -134,5 +140,39 @@ test("restores the confirmed project preference when persistence reports an erro
   expect(projectComposerIntent(settingsStore.serverUrl, "C:/Projects/Alpha")).toEqual({
     productPillar: "work",
     conversationTarget: "chat",
+  })
+})
+
+test("caches global and last-chosen mode across empty directory, unseen projects, and cold reload", async () => {
+  const serverUrl = settingsStore.serverUrl
+  await rememberProjectComposerIntent("", { productPillar: "code", conversationTarget: "chat" })
+  expect(projectComposerIntent(serverUrl, "")).toEqual({
+    productPillar: "code",
+    conversationTarget: "chat",
+  })
+  expect(projectComposerIntent(serverUrl, "C:/Projects/Unseen")).toEqual({
+    productPillar: "code",
+    conversationTarget: "chat",
+  })
+  expect(readCachedComposerIntent(serverUrl + "/")).toEqual({
+    productPillar: "code",
+    conversationTarget: "chat",
+  })
+
+  // Switching to mission in a specific project updates the cache so new projects and New Chat keep Mission,
+  // while another project's explicit saved preference still takes precedence.
+  await rememberProjectComposerIntent("C:/Projects/Alpha", { productPillar: "work", conversationTarget: "chat" })
+  await rememberProjectComposerIntent("C:/Projects/Beta", { productPillar: "code", conversationTarget: "mission" })
+  expect(projectComposerIntent(serverUrl, "C:/Projects/Alpha")).toEqual({
+    productPillar: "work",
+    conversationTarget: "chat",
+  })
+  expect(projectComposerIntent(serverUrl, "")).toEqual({
+    productPillar: "code",
+    conversationTarget: "mission",
+  })
+  expect(projectComposerIntent(serverUrl, "C:/Projects/BrandNew")).toEqual({
+    productPillar: "code",
+    conversationTarget: "mission",
   })
 })

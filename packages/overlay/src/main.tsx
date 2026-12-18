@@ -28,7 +28,6 @@ import { GoalsBoardPanel, RequirementsBoardPanel } from "./components/Board"
 import { currentConversationDeliveries, ProjectDeliveriesPanel } from "./components/ProjectDeliveries"
 import { ChatComposer, type ChatComposerProps, type ComposerStopAction } from "./components/ChatComposer"
 import {
-  DEFAULT_COMPOSER_INTENT,
   conversationExperienceFromProductPillar,
   productPillarFromConversationExperience,
   resolveComposerIntentRoute,
@@ -612,7 +611,10 @@ function requestSideChat(quotation?: Quotation, prompt?: string, sourceDraft?: S
   showRightDockForExplicitAction()
   openRightDockSingleton("side-chat")
 }
-const [primaryCenterPanel, setPrimaryCenterPanel] = createSignal<PrimaryCenterPanel>("chat")
+const initialComposerIntent = projectComposerIntent(settingsStore.serverUrl, activeDirectory())
+const [primaryCenterPanel, setPrimaryCenterPanel] = createSignal<PrimaryCenterPanel>(
+  initialComposerIntent.conversationTarget === "mission" ? "mission" : "chat",
+)
 const [primaryWorkspaceSurface, setPrimaryWorkspaceSurface] = createSignal<PrimaryWorkspaceSurface>("conversation")
 const [workLedgerListRefreshToken, setWorkLedgerListRefreshToken] = createSignal(0)
 const [missionBoardRefreshToken, setMissionBoardRefreshToken] = createSignal(0)
@@ -630,13 +632,19 @@ const [missionLauncherSubmitting, setMissionLauncherSubmitting] = createSignal(f
 const [expertSquadLauncherSubmitting, setExpertSquadLauncherSubmitting] = createSignal(false)
 const [acceptedComposerSubmissionRevision, setAcceptedComposerSubmissionRevision] = createSignal(0)
 disposers.push(subscribeWorkLedgerChanges(handleWorkLedgerStreamEvent))
-const [composerIntent, setComposerIntent] = createSignal<ComposerIntent>(DEFAULT_COMPOSER_INTENT)
+const [composerIntent, setComposerIntent] = createSignal<ComposerIntent>(initialComposerIntent)
 
 createEffect(() => {
   const directory = activeDirectory()
   const intent = projectComposerIntent(settingsStore.serverUrl, directory)
-  if (directory && !boardStore.selectedSource) {
-    setComposerIntent(intent)
+  if (!boardStore.selectedSource) {
+    const current = untrack(composerIntent)
+    if (
+      current.productPillar !== intent.productPillar ||
+      current.conversationTarget !== intent.conversationTarget
+    ) {
+      setComposerIntent(intent)
+    }
     setPrimaryCenterPanel(intent.conversationTarget === "mission" ? "mission" : "chat")
   }
 })
@@ -3343,7 +3351,7 @@ function OverlayRoot() {
       }
       composerDraftKey={panelComposerDraftKey()}
       hasStagedAttachments={messageStore.chatAttachments.length > 0}
-      onNewChat={() => openGlobalComposer(DEFAULT_COMPOSER_INTENT)}
+      onNewChat={() => openGlobalComposer(projectComposerIntent(settingsStore.serverUrl, activeDirectory()))}
       onStartGoal={async (input, context) => {
         const authority = context.authority
         assertApiAuthorityCurrent(authority)
@@ -3504,7 +3512,7 @@ function OverlayRoot() {
           onDownloadTask={downloadWorkLedgerTask}
           onRenameTask={renameWorkLedgerTask}
           onArchiveTask={archiveWorkLedgerTask}
-          onCreateGlobalChat={() => openGlobalComposer(DEFAULT_COMPOSER_INTENT)}
+          onCreateGlobalChat={() => openGlobalComposer(projectComposerIntent(settingsStore.serverUrl, activeDirectory()))}
           onCreateChat={selectWorkLedgerProject}
           onOpenProjectDirectory={openWorkLedgerProjectDirectory}
           onRenameProject={renameWorkLedgerProject}

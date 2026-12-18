@@ -291,12 +291,3 @@
   white-space: nowrap;
   padding-right: var(--ui-gap-xs);
 }
-
-/* Composer busy-mode pill in the composer footer right toolbar */
-.composer-busy-mode-toggle.oc-button {
-  gap: var(--ui-gap-3xs);
-  padding-inline: var(--ui-gap-md);
-  font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-medium);
-  white-space: nowrap;
-}
