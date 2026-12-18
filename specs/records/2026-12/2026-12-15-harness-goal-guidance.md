@@ -2504,3 +2504,12 @@
 
 - 回验。同一持久交接分别执行清单、搜索、带计量的内容读取、项目整理选择与遗忘。修前摘要、正文和全局偏好均解码 5 次，修后分别为 5、3、0 次。计数、引用、路径、正文、用量 1 和删除回执正确。去掉重复的完整记录及其转换，摘要与证据列共用列表映射，项目内容身份与返回值共用同份证据，生产文件净减 31 行。
 - 监督器下 bun test --timeout 180000 ./test/memory/cross-session-rollout-memory.test.ts -t "handoff discovery, evidence reads|records noop watermark|reads a full page of ranked|a dense first rollout|consolidates session rollouts|shares Global USER_MEMORY|changing the consolidation limit|memory policy discovery"，8 项 100 断言通过。两文件类型、路由、文档、架构、租约和范围差异通过。复审发现搜索在使用次数参与最终评分前已经截断候选，下一轮验证小页与大页结果是否一致。
+
+## 第二百五十五轮 Recall 与方案，交接搜索首条随返回数量变化
+
+- 延续用户与 253、254 轮，未委托。复读 project-memory、跨会话交接、全文检索、工具与只读上下文预取。全仓查 SessionRolloutMemory.search、memoryFtsQuery、queryHits、bm25RankToScore、usageBoost、rollout_search、预取与路由。语义记忆和会话历史有各自的评分，不共用交接的使用次数和全词优先规则。项目、删除、可见性、原文及位置必须一起保持。
+- 现状先按全文相关性取 limit 行，后在内存把使用次数计入分数并重新排序。取首条可能丢掉综合分最高项。多词只在完整命中不足时补充部分命中，最后混排又可能把部分命中放到首位。相同输入仅改变返回数量会改变模型优先阅读的交接。其余限制与搜索和清单上限保持原值。
+- 在同一项目用持久化全文索引对照标题重复命中和高使用交接，验证单词及多词按 1、2 个结果的稳定顺序。真实数据库驱动 SQLite 3.53.4 已核对 exp(0) 为 1、ln(2) 为 0.6931471805599453。成立后把已有全文权重、使用加分及四位精度收拢到限量前一次计分，保留全词优先、部分补足，按更新时间及会话编号确定同分次序。复查跨项目、汉字、符号、引用位置和语句数。无新索引、迁移、持久化或权限变更。
+
+- 回验。标题多次命中但未用的审计交接与使用 12 次的普通交接同库。修前查询 handoff 时一条返回审计、两条却把常用项放第一。audit handoff 限一条正确，扩为两条却把部分命中排在完整命中前。调整后单词两种长度均优先常用项，多词均优先审计。使用次数、全文相关性和四位精度在数据库中一次评分，保留两层顺序。标题、正文、中文和符号位置仍正确。
+- 监督器下 bun test --timeout 180000 ./test/memory/cross-session-rollout-memory.test.ts -t "short and long handoff searches|reads a full page of ranked|records noop watermark|handoff discovery, evidence reads|consolidates session rollouts|shares Global USER_MEMORY"，6 项 56 断言通过。两文件类型、路由、文档、架构、租约和范围差异通过。已核对当前运行库的数学函数，其他打包平台此轮未实机复测。下一轮核实两层命中查询之间的并发可见性。

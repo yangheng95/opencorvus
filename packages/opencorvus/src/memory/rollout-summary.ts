@@ -315,11 +315,6 @@ function usableRolloutInputTokens(model: Provider.Model): number {
   return Math.max(4_000, Math.min(MAX_ROLLOUT_INPUT_TOKENS, seventyPercent))
 }
 
-function bm25RankToScore(rank: number): number {
-  const value = Math.abs(rank)
-  return 1 / (1 + Math.exp(-(value - 1) * 1.5))
-}
-
 export namespace SessionRolloutMemory {
   export interface RolloutListItem {
     sessionID: string
@@ -587,7 +582,11 @@ export namespace SessionRolloutMemory {
       const queryHits = (matchExpr: string) =>
         db.select({
           row: evidenceColumns,
-          rank: sql<number>`bm25(memory_rollout_fts, 1.0, 0.0, 0.0, 2.0)`.as("hit_rank"),
+          // Apply the same relevance and usage score before limiting each match tier.
+          score: sql<number>`round(
+            0.85 / (1 + exp((1 - abs(bm25(memory_rollout_fts, 1.0, 0.0, 0.0, 2.0))) * 1.5))
+            + min(0.15, ln(1.0 + ${summary.usage_count}) * 0.04), 4
+          )`.as("hit_score"),
           highlightedBody: sql<string>`highlight(memory_rollout_fts, 0, ${markers.start}, ${markers.end})`,
         })
           .from(summary)
@@ -596,7 +595,7 @@ export namespace SessionRolloutMemory {
             sql`memory_rollout_fts MATCH ${matchExpr}`,
             visibleInProject(projectID),
           ))
-          .orderBy(({ rank }) => [rank, desc(summary.usage_count), desc(summary.time_updated)])
+          .orderBy(({ score }) => [desc(score), desc(summary.time_updated), asc(summary.session_id)])
           .limit(limit)
           .all()
 
@@ -611,7 +610,7 @@ export namespace SessionRolloutMemory {
         }
       }
       const results: RolloutSearchHit[] = []
-      for (const { row, rank, highlightedBody } of hits) {
+      for (const { row, score, highlightedBody } of hits) {
         const record = toListItem(row)
         let excerpt = record.handoffSummary
         let matchOffset = 0
@@ -625,8 +624,6 @@ export namespace SessionRolloutMemory {
             excerpt = record.handoffSummary
           }
         }
-        const usageBoost = Math.min(0.15, Math.log1p(record.usageCount) * 0.04)
-        const score = Math.min(1, Number((bm25RankToScore(rank) * 0.85 + usageBoost).toFixed(4)))
         results.push({
           ...record,
           score,
@@ -634,7 +631,7 @@ export namespace SessionRolloutMemory {
           matchOffset,
         })
       }
-      results.sort((left, right) => right.score - left.score || right.timeUpdated - left.timeUpdated)
+      // Partial matches fill spare slots after the full matches, even on larger pages.
       return { query: sanitizedQuery, results }
     })
   }

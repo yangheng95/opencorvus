@@ -934,6 +934,27 @@ describe("Codex V2 progressive cross-session memory", () => {
     }
   }, 90_000)
 
+  test("short and long handoff searches agree on the best full match before partial matches", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const exact = await Session.create({ kind: "assistant", title: "Audit handoff handoff handoff" })
+      const frequent = await Session.create({ kind: "assistant", title: "Invoice review" })
+      persistReview(exact)
+      persistReview(frequent, 12)
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      const page = (query: string, limit: number) => SessionRolloutMemory.search(exact.projectID, { query, limit })
+        .results.map(hit => hit.sessionID)
+      expect({
+        first: page("handoff", 1), both: page("handoff", 2),
+        allTerms: page("audit handoff", 1), expanded: page("audit handoff", 2),
+      }).toEqual({
+        first: [frequent.id], both: [frequent.id, exact.id],
+        allTerms: [exact.id], expanded: [exact.id, frequent.id],
+      })
+    } })
+  }, 60_000)
+
   test("reads a full page of ranked handoffs and indexed evidence in one statement", async () => {
     await using project = await memoryProject()
     await Instance.provide({
