@@ -662,10 +662,8 @@ async function installedMarketIDs() {
   const config = await Config.getGlobal()
   const result = new Set<string>()
   for (const configured of config.skills?.paths ?? []) {
-    const expanded = configured.startsWith("~/") ? path.join(Global.Path.home, configured.slice(2)) : configured
-    if (!path.isAbsolute(expanded)) continue
-    const dir = path.normalize(expanded)
-    if (!Filesystem.contains(SkillManager.managedRoot(), dir) || !(await Filesystem.isDir(dir))) continue
+    const dir = resolveGlobalConfiguredPath(configured)
+    if (!dir || !Filesystem.contains(SkillManager.managedRoot(), dir) || !(await Filesystem.isDir(dir))) continue
     const manifest = await readManifest(dir, SkillManager.managedRoot())
     if (manifest?.kind === "market" && manifest.market_id) result.add(manifest.market_id)
   }
@@ -673,7 +671,7 @@ async function installedMarketIDs() {
 }
 
 function resolveGlobalConfiguredPath(configured: string) {
-  const expanded = configured.startsWith("~/") ? path.join(Global.Path.home, configured.slice(2)) : configured
+  const expanded = Filesystem.expandHomePrefix(configured, Global.Path.home)
   return path.isAbsolute(expanded) ? path.normalize(expanded) : undefined
 }
 
@@ -681,10 +679,8 @@ async function configuredGlobalSkillDefinition(name: string, target: string) {
   if (Skill.hasBuiltin(name)) return "builtin"
   const config = await Config.getGlobal()
   for (const configured of config.skills?.paths ?? []) {
-    const expanded = configured.startsWith("~/") ? path.join(Global.Path.home, configured.slice(2)) : configured
-    if (!path.isAbsolute(expanded)) continue
-    const dir = path.normalize(expanded)
-    if (path.resolve(dir) === path.resolve(target) || !(await Filesystem.isDir(dir))) continue
+    const dir = resolveGlobalConfiguredPath(configured)
+    if (!dir || path.resolve(dir) === path.resolve(target) || !(await Filesystem.isDir(dir))) continue
     const definitions = await validateSkillDirectory(dir)
     const existing = definitions.find((definition) => definition.name === name)
     if (existing) return dir
@@ -693,7 +689,7 @@ async function configuredGlobalSkillDefinition(name: string, target: string) {
 }
 
 function resolveSource(value: string) {
-  const expanded = value.startsWith("~/") ? path.join(Global.Path.home, value.slice(2)) : value
+  const expanded = Filesystem.expandHomePrefix(value, Global.Path.home)
   return path.isAbsolute(expanded) ? expanded : path.resolve(Instance.directory, expanded)
 }
 

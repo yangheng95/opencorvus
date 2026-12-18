@@ -152,6 +152,41 @@ test.each(["project", "global", "file"])("warmed Skill and role catalogs follow 
   } })
 })
 
+test.each(["~\\", "~/"])("configured Skill paths use the active home across catalog reads (%s)", async prefix => {
+  await using project = await memoryProject()
+  const previous = {
+    OPENCORVUS_TEST_HOME: process.env.OPENCORVUS_TEST_HOME,
+    OPENCORVUS_DISABLE_EXTERNAL_SKILLS: process.env.OPENCORVUS_DISABLE_EXTERNAL_SKILLS,
+  }
+  const name = "review-invoices"
+  const pathSetting = prefix + name
+  const raw = JSON.stringify({ ...baseline, skills: { paths: [pathSetting] } })
+  await fs.writeFile(globalFile, raw)
+  await skill(path.join(project.path, "~"), name)
+  try {
+    process.env.OPENCORVUS_DISABLE_EXTERNAL_SKILLS = "1"
+    await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+      for (const folder of ["first", "second"]) {
+        const home = path.join(project.path, folder)
+        const source = await skill(home, name)
+        const location = path.join(source, "SKILL.md")
+        process.env.OPENCORVUS_TEST_HOME = home
+        const current = await Skill.get(name)
+        const candidate = await Skill.snapshotForConfig(await Config.getGlobal())
+        const installed = (await SkillManager.installed()).find(entry => entry.name === name)
+        expect([current?.location, candidate.skills[name]?.location, installed?.location]).toEqual([location, location, location])
+        expect(installed).toMatchObject({ name, source_type: "config_path", source })
+      }
+      expect(await fs.readFile(globalFile, "utf8")).toBe(raw)
+    } })
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+})
+
 test("installed Skill source and policy use one global read when a peer changes both", async () => {
   await using project = await memoryProject()
   const name = "switched-global"

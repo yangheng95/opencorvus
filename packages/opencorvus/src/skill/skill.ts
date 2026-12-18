@@ -1,6 +1,5 @@
 import z from "zod"
 import path from "path"
-import os from "os"
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import { rm } from "node:fs/promises"
@@ -470,7 +469,8 @@ export namespace Skill {
   function catalogSources(config: Config.Info, discovery = ConfigPaths.discovery()) {
     const external = !Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS
     return {
-      skills: config.skills,
+      paths: config.skills?.paths?.map(value => Filesystem.expandHomePrefix(value, Global.Path.home)),
+      urls: config.skills?.urls,
       discovery,
       external,
       externalHomes: external
@@ -695,8 +695,7 @@ export namespace Skill {
     }
 
     // Scan additional skill paths from config
-    for (const skillPath of config.skills?.paths ?? []) {
-      const expanded = skillPath.startsWith("~/") ? path.join(os.homedir(), skillPath.slice(2)) : skillPath
+    for (const expanded of config.paths ?? []) {
       const resolved = path.isAbsolute(expanded)
         ? expanded
         : path.join(projectScope?.directory ?? Global.Path.config, expanded)
@@ -733,7 +732,7 @@ export namespace Skill {
     }
 
     // Download and load skills from URLs
-    for (const url of config.skills?.urls ?? []) {
+    for (const url of config.urls ?? []) {
       let list: string[]
       try {
         list = await SkillReadDiagnostics.phase("skill.remote", () =>

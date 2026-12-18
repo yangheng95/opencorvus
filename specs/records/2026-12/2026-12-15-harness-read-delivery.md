@@ -1766,3 +1766,12 @@
 
 - aDdDT6 原命令成功但保存地址为工作目录下 %7E/invoice.txt，预期为 personal/invoice.txt。抽取文件系统已用的目录前缀解析，外部配置继续自行去空白和处理单独波浪号，目录规则、配置路径与静态命令用当前 Global.Path.home。Windows 上两种分隔符均命中指定目录，在库附件名保留用户拼写。真实请求正文使用 personal 下发票，全局前缀含对应规则和递归导入的单位。生产净减 13 行。
 - packages/opencorvus 监督器下 bun test --timeout 90000 test/server/session-command-idempotency.test.ts test/harness-logic-coherence-and-subtraction.test.ts test/harness-round7-instruction-worktree-memory-llm.test.ts -t "command files and instruction|a replayed command keeps|disabled project discovery|instruction imports keep|InstructionPrompt enforces" 与 test/skill/external-skill-discovery.test.ts test/mcp/mcp-discovery.test.ts -t "discovers .agents|projects global Codex|statically scans Claude"，共 10 项 75 断言通过，覆盖目录级规则、命令重放、外部技能与静态发现。五文件类型、文档、架构、路由、租约和差异通过。同期 parts.ts 事务重构已由 d2e606cee 独立提交。上游 baad299a1 已含第 168 轮。下一轮检查原生技能配置路径。
+
+## 第一百七十二轮 Recall 与计划，2026-12-18 技能来源的同名路径
+
+- 续原要求和 9c7c2569b。已读 04-extensions、05-config、外部发现规格、37bb5a9f0、6c47a13b4、29dc3fa4f、Config.Skills、配置合并及候选校验、扫描与已安装目录投影、技能安装、移除与替换恢复、测试隔离和来源用例。全仓检索 skills.paths、expandHomePath、expandHomePrefix、resolveGlobalConfiguredPath、resolveSource、catalogSources 与目录读取。无委托。
+- 显式技能路径在扫描时固定使用进程主目录，管理器和托管候选校验分别按运行主目录解释，均只认正斜杠。若工作区存在字面名为波浪号的目录，则反斜杠写法可能激活错误定义。原生路径的展开在目录缓存键生成之后，关闭自动外部发现时切换主目录也可能继续使用旧内容。技能来源、许可标识、管理列表和模型读取应指向同一目录。
+- 用隔离配置、两个主目录和同名项目目录，比较真实运行时、候选及已安装信息和配置原文。复现后在目录来源快照生成时展开显式路径，管理器相同的三处绝对目录判断收敛至已有函数，其他消费者共享上轮前缀原语。保持全局与项目相对基准、原始配置、外部开关、技能策略、安装及移除的所有权。无用户目录写入、联网安装、权限变更、调度、存储迁移、界面或发布。
+
+- 7kLpCJ、Ajkwto 两次复现。反斜杠写法在运行目录、候选、安装清单中都取到项目内字面 ~ 的同名 SKILL.md，正斜杠写法三处均未找到指定隔离主目录的技能。现在关闭外部扫描也会在来源快照中保留展开后的显式配置路径，主目录切换两次，三处准确跟随，安装来源类型为 config_path，磁盘原文保持。托管路径校验、安装与移除共用路径原语，重复绝对路径过滤收敛，生产净减 7 行。
+- packages/opencorvus 监督器下 bun test --timeout 90000 test/config-candidate-skill-catalog.test.ts 和 test/skill-local-source-validation.test.ts test/skill-replacement-config-scope.test.ts，共 25 项 73 断言，含本地目录和链接、配置候选、暖目录切换、不同提交点中断后按现有用户变更恢复。四文件类型、文档、架构、路由、租约与差异通过。重取并合并确认 48875d703 已含 9c7c2569b。复审发现技能过期仅在加载时判断，后续核对暖目录与实际工具请求。

@@ -3063,9 +3063,7 @@ export namespace Config {
     const { SkillManager } = await import("@/skill/manager")
     const managedSkillRoot = SkillManager.managedRoot()
     for (const configuredPath of effectiveGlobal.skills?.paths ?? []) {
-      const expanded = configuredPath.startsWith("~/")
-        ? path.join(Global.Path.home, configuredPath.slice(2))
-        : configuredPath
+      const expanded = Filesystem.expandHomePrefix(configuredPath, Global.Path.home)
       const resolved = path.isAbsolute(expanded) ? expanded : path.resolve(Global.Path.config, expanded)
       if (Filesystem.contains(managedSkillRoot, resolved) && !(await Filesystem.isDir(resolved))) {
         throw new ConfigCandidateValidationError({
