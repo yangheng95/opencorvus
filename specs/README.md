@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [OpenCorvus Harness 全量常见 UX Checklist 与 `openai/gpt-6.1-sol` 逐项实测排查记录](records/2026-12/2026-12-18-harness-ux-checklist-and-sol61-audit.md)
+
 - [对话文档、网页、附件与 Artifact 统一右侧栏（Right Dock）完整打开方案](records/2026-12/2026-12-18-unified-right-dock-opener.md)
 
 - [macOS 对话文件链接下载报错与 `Cannot find module 'koffi'` 根因修复及举一反三治理方案](records/2026-12/2026-12-18-macos-download-csp-and-koffi-realpath.md)

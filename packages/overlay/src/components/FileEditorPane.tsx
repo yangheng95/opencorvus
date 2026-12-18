@@ -146,10 +146,13 @@ function canEdit(content: FileContent | null | undefined): boolean {
 function textPreviewKind(filePath: string, mimeType?: string) {
   const format = delimitedTextFormat(mimeType)
   if (format) return format
+  const trimmed = filePath.trim()
+  if (/\.csv$/i.test(trimmed)) return "csv"
+  if (/\.tsv$/i.test(trimmed)) return "tsv"
   const mime = mimeType?.split(";")[0]?.trim().toLowerCase()
-  if (mime === "text/html" || /\.html?$/i.test(filePath.trim())) return "html"
-  if (mime === "image/svg+xml" || /\.svg$/i.test(filePath.trim())) return "svg"
-  if (mime === "application/json" || /\.json$/i.test(filePath.trim())) return "json"
+  if (mime === "text/html" || /\.html?$/i.test(trimmed)) return "html"
+  if (mime === "image/svg+xml" || /\.svg$/i.test(trimmed)) return "svg"
+  if (mime === "application/json" || /\.json$/i.test(trimmed)) return "json"
   if (extToLang(filePath) === "markdown") return "markdown"
 }
 
@@ -1763,12 +1766,14 @@ export function FileEditorPane(props: {
                       }
                     >
                       <Match when={tableFormat()}>{(format) => (
-                        <WorkspaceTablePreview
-                          title={fileTitleLabel()}
-                          draft={draft()}
-                          format={format()}
-                          stateKey={JSON.stringify(["workspace-table", identityOf(contentTarget()), content()?.revision, draftRevision])}
-                        />
+                        <Suspense fallback={<div class="file-editor-empty"><p>{t("common.loading")}</p></div>}>
+                          <WorkspaceTablePreview
+                            title={fileTitleLabel()}
+                            draft={draft()}
+                            format={format()}
+                            stateKey={JSON.stringify(["workspace-table", identityOf(contentTarget()), content()?.revision, draftRevision])}
+                          />
+                        </Suspense>
                       )}</Match>
                       <Match when={jsonPreviewPayload()}>{(payload) => (
                         <Suspense fallback={<div class="file-editor-empty"><p>{t("common.loading")}</p></div>}>
