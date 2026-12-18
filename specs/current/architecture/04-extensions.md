@@ -94,7 +94,9 @@ CPU 中断保护。两个独立启动器均在编译时嵌入同一份运行时�
 - **默认纯观察模式（`allow_mutations` 省略或为 `false`）**。只读脚本保持 `isWorkspaceReadOnlyBuiltin === true`，免除前置 Git 快照和额外确认。仅桥接当前执行面允许的只读内置工具、双模式工具的只读动作、已激活且显式声明 `annotations.readOnlyHint === true` 的只读 MCP 工具与只读扩展工具。
 - 内置工具的脚本访问级别以 `tool-manifest.ts` 的 `ptcAccess` 为准。执行面提供 `run_script` 时，面向模型的内置工具定义标明仅可顶层调用和脚本内需要 `allow_mutations: true` 的例外，并按最终描述计入工具预算。加载技能以及产生顶层来源回执的 `artifact_search`、`artifact_read` 保持直接调用。
 - **显式受控变更模式（`allow_mutations: true`）**：对标完整 PTC（Programmatic Tool Calling，程序化工具调用）编排，`isWorkspaceReadOnlyBuiltin` 返回 `false` 并作为序列化本地写工具自动触发按需前置 Git `Snapshot.track()`，在当前 `ToolExecutionSurface` 已授权边界内额外解锁 `apply_patch`、`edit`、`write`、`todo` 写入、`memory` 写入、浏览器交互（`browser_session` 全动作、`browser_act`、`browser_eval`）、桌面交互（`computer_session` 全动作、`computer_act`）、工作产物构建与校验（`work_artifact_author`、`work_artifact_validate`）以及已激活的非只读 MCP 工具与 ExtensionHost 扩展工具（只读调用在脚本内可并发扇出，写操作按调用序 FIFO（First-In, First-Out，先进先出）串行提交，且每次桥接调用均逐一穿过 `executionSurface` 角色能力校验、`PermissionAuthority.authorizeAndExecute`、`Sandbox.assertFileWriteAllowed` 与前后置插件钩子，只读子代理无法借此越权）。
-两种模式均提供非枚举的 `tools.call(name, args)` 动态分发、`tools.available()` 简表以及 `tools.schema(name)` / `tools.describe(name)` JSON Schema 运行时参数自省。调用者线程保持服务、取消与定时器响应；取消/超时终止计算线程并等待其实际退出，
+两种模式均提供非枚举的 `tools.call(name, args)` 动态分发、`tools.available()` 简表以及 `tools.schema(name)` / `tools.describe(name)` JSON Schema 运行时参数自省。
+日志与返回值中的 `tools` 序列化为同一份可见简表。异步传递和序列化在沙箱内完成。与上述方法、`then` 或 `toJSON` 同名的工具通过 `tools.call(name, args)` 显式调用。
+调用者线程保持服务、取消与定时器响应；取消/超时终止计算线程并等待其实际退出，
 正常路径先释放虚拟机并交付完整结果，再等待线程退出。已发起的宿主调用也必须结算后才释放工具所有者。
 脚本调用内置工具时，先核对执行面，再用调用者模型与原始工具定义按直接调用的规则还原参数。
 服务进程在打开数据库和发布监听前，通过 `builtInGlobalTools` 一次加载内置工具定义，供所有项目共用。

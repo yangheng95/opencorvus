@@ -2275,3 +2275,12 @@
 
 - 回验。原扫描漏掉实测偏移 176、200、239 的三条真实声明。micromark 的代码范围止于示例的闭合反引号，转义只覆盖反斜杠与反引号。原主循环的第二次流式请求只交付目录原文，漏掉 guide.md 与其引用。命令回放存了第二次引用的 ./ 前缀。删除重复前置排除后，位置、完整规则、首次拼写、持久化附件及实际单次请求全部符合。引号内示例和转义 @ 仍由 Markdown 语法处理。
 - 监督器下 bun test --timeout 180000，harness-logic-coherence-and-subtraction、server/session-command-idempotency、harness-round7-instruction-worktree-memory-llm 筛选 `Markdown file declarations|Pillar 3 & E2E|a replayed command keeps one expanded input|dotted declarations retain|disabled project discovery|command file arguments|command files and instruction imports|instruction imports keep|parallel observations share physical|read delivers each scoped rule|a static command keeps` 13 项 105 断言通过。三文件类型、路由、文档、架构、租约、范围差异通过。
+
+## 第二百三十轮 Recall 与方案，脚本序列化工具表产生额外宿主调用
+
+- 继续用户要求与 220 至 223 轮。未委托。复读 04-extensions、12 月 13 日动态脚本设计、执行面、工作线程引导、脚本预算、权限与现有真实工具自省测试。全仓查 tools.available、tools.describe、tools.schema、tools.call、RESERVED_TOOL_HELPERS、toJSON、then、__formatArg、__callTool、脚本日志和返回值。两个 `run_script` 模式都在各自隔离的 QuickJS 中执行，宿主按真实消息计数。
+- 工具表代理将大部分缺失属性作为工具函数返回。记录和返回工具表时 JSON 序列化会读取并执行 toJSON，可能凭空增加工具调用并把结果变成空对象。代理特判 then 只作用于未声明属性，如果实际可见扩展使用同名，普通异步传值也会把它解释为 Promise 的继续方法。已声明工具列表还在工作线程与沙箱重复构造，同一组内置方法的登记和保留名表分别维护。
+- 用实际工作线程验证日志、嵌套结果、等待工具表和显式工具调用，核对本地序列化简表、真实读取、调用次数、重名扩展和允许面。若复现，工具表序列化直接提供同一份可见简表，特殊属性保留给语言本身，同名工具继续通过明示的动态入口调用。收敛到一处方法定义和一份冻结描述，保留工具顺序、缺失或拒绝的诊断、单次脚本预算和并行读写，不增加调用路由、审批或持久化格式。
+
+- 回验。原脚本仅一次真实读取，日志与返回各触发了一次未声明的 toJSON 调用，元数据计为 3 次。挂载 then 后正常 Promise.resolve(tools) 另报未结算 worker_result。改为简表共用同一取值函数，在单一属性定义处保留运行时方法，移除重复保留名单和第二遍完整描述复制。修后同一脚本显示实际授权的 read 简表与文件原文 37，rpcCalls 为 1。真实扩展表通过异步传递，显式调用 then、toJSON、describe 三项返回各自内容，rpcCalls 为 3。同步 04-extensions，未重写历史工具统计。
+- 监督器下 bun test --timeout 180000，run-script-result-integrity、tool/observed-file-revision、harness-intuitiveness-subtraction 筛选 `logging and returning the script tool table|scripts can pass the tool table|script lists and calls|frozen read-only bridge|exposes tools.schema|streamed tool declaration and script schema|script.*call budget|parallel and subsequent scripts|outstanding|script corrects its request|script tools consume the active|script logs preserve|script completion delivers` 17 项 60 断言通过。两文件类型、路由、文档、架构、租约及范围差异通过。

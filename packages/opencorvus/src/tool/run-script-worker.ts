@@ -822,68 +822,35 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
     });
   }
 
-  const __rawDescriptors = ${JSON.stringify(descriptors)};
+  const __fullDescriptors = __deepFreeze(${JSON.stringify(descriptors)});
   const __availableDescriptors = Object.freeze(
-    __rawDescriptors.map((entry) => Object.freeze({ name: entry.name, source: entry.source }))
-  );
-  const __fullDescriptors = __deepFreeze(
-    __rawDescriptors.map((entry) => ({
-      name: entry.name,
-      source: entry.source,
-      writable: Boolean(entry.writable),
-      description: entry.description || "",
-      inputSchema: entry.inputSchema || null,
-    }))
+    __fullDescriptors.map(({ name, source }) => Object.freeze({ name, source }))
   );
   const __descriptorByName = new Map();
-  for (let i = 0; i < __fullDescriptors.length; i++) {
-    __descriptorByName.set(__fullDescriptors[i].name, __fullDescriptors[i]);
+  const available = () => __availableDescriptors;
+  // Promise resolution and JSON serialization inspect these properties implicitly.
+  // A tool with the same name remains available through tools.call(name, args).
+  const __toolsObj = Object.defineProperties({}, {
+    then: { value: undefined },
+    toJSON: { value: available },
+    available: { value: available },
+    call: { value: (name, args) => __callTool(String(name), args) },
+    describe: { value: (name) => name === undefined ? __fullDescriptors : __descriptorByName.get(String(name)) ?? null },
+    schema: { value: (name) => __descriptorByName.get(String(name))?.inputSchema ?? null },
+  });
+  for (const descriptor of __fullDescriptors) {
+    const name = descriptor.name;
+    __descriptorByName.set(name, descriptor);
+    if (Object.hasOwn(__toolsObj, name)) continue;
+    Object.defineProperty(__toolsObj, name, { enumerable: true, value: (args) => __callTool(name, args) });
   }
-
-  const __RESERVED_TOOL_HELPERS = new Set(["call", "available", "schema", "describe"]);
-  const __toolsObj = {};
-  for (let i = 0; i < __availableDescriptors.length; i++) {
-    const toolName = __availableDescriptors[i].name;
-    if (__RESERVED_TOOL_HELPERS.has(toolName)) continue;
-    __toolsObj[toolName] = (args) => __callTool(toolName, args);
-  }
-  Object.defineProperty(__toolsObj, "call", {
-    value: (name, args) => __callTool(String(name), args),
-    enumerable: false,
-    writable: false,
-    configurable: false,
-  });
-  Object.defineProperty(__toolsObj, "available", {
-    value: () => __availableDescriptors,
-    enumerable: false,
-    writable: false,
-    configurable: false,
-  });
-  Object.defineProperty(__toolsObj, "describe", {
-    value: (name) => {
-      if (name === undefined) return __fullDescriptors;
-      return __descriptorByName.get(String(name)) || null;
-    },
-    enumerable: false,
-    writable: false,
-    configurable: false,
-  });
-  Object.defineProperty(__toolsObj, "schema", {
-    value: (name) => {
-      const found = __descriptorByName.get(String(name));
-      return found ? found.inputSchema : null;
-    },
-    enumerable: false,
-    writable: false,
-    configurable: false,
-  });
   Object.freeze(__toolsObj);
   const tools = new Proxy(__toolsObj, {
     get(target, prop, receiver) {
       if (Reflect.has(target, prop)) {
         return Reflect.get(target, prop, receiver);
       }
-      if (typeof prop === "string" && prop !== "then") {
+      if (typeof prop === "string") {
         return (args) => __callTool(prop, args);
       }
       return undefined;

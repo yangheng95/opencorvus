@@ -38,6 +38,42 @@ async function inProject(check: (tool: Awaited<ReturnType<typeof RunScriptTool.i
   } })
 }
 
+test("logging and returning the script tool table share the available list and one real read", async () => {
+  await inProject(async (tool, ctx) => {
+    await fs.writeFile(path.join(Instance.directory, "amount.txt"), "37")
+    const result = await tool.execute({
+      code: `console.log(tools)
+        const amount = await tools.read({filePath:"amount.txt"})
+        return { tools, value: amount.textPages[0] }`,
+    }, ctx)
+    const tools = [{ name: "read", source: "builtin" }]
+    expect(result.metadata).toMatchObject({ rpcCalls: 1 })
+    expect(result.output).toBe("Stdout:\n" + JSON.stringify(tools) + "\n\nResult:\n" +
+      JSON.stringify({ tools, value: "37" }, null, 2))
+  })
+})
+
+test("scripts can pass the tool table through a promise and explicitly call names used by the runtime", async () => {
+  await inProject(async (tool, ctx) => {
+    const names = ["then", "toJSON", "describe"]
+    const executionSurface = Tool.executionSurface(["run_script", ...names], [])
+    bindSurfaceTools(executionSurface, names.map(name => ({
+      name, source: "extension" as const, readonly: true,
+      async invoke() { return { title: name, output: "called " + name, metadata: {} } },
+    })))
+    const result = await tool.execute({
+      code: `const table = await Promise.resolve(tools)
+        const calls = await Promise.all(table.available().map(entry => table.call(entry.name, {})))
+        return [table, calls.map(call => call.output)]`,
+      timeout_ms: 5000,
+    }, { ...ctx, executionSurface })
+    expect(result.metadata).toMatchObject({ rpcCalls: 3 })
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([
+      names.map(name => ({ name, source: "extension" })), names.map(name => "called " + name),
+    ])
+  })
+})
+
 test("script lists and calls the selected tools under the current message switches", async () => {
   await inProject(async (tool, ctx) => {
     const toolIDs = ["read", "glob", "run_script"]
