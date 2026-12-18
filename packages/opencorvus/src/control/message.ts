@@ -7,7 +7,7 @@ import { SessionPrompt } from "@/session/prompt"
 import { Identifier } from "@/id/id"
 import { MessageStore } from "@/session/message-store"
 import { MessageTable } from "@/session/session.sql"
-import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
+import { Database, NotFoundError, and, eq, or, sql } from "@/storage/db"
 import { EngineTaskTable } from "@/engine"
 import { ControlMessageInput, ControlMessageResult, PanelMessageStreamEvent } from "./message-schema"
 import { ControlPromptContext, withControlPromptContext } from "./prompt"
@@ -44,19 +44,21 @@ export namespace ControlMessage {
   /** Read the exact completed turn authored by this original request. This
    * shares the normal result projection and never starts a prompt or a Tool. */
   export async function recover(input: { projectID: string; causation: Bus.Causation }) {
-    const sources = Database.use((db) =>
-      db
-        .select()
-        .from(BusPublicationOutboxTable)
-        .where(
-          and(
-            eq(BusPublicationOutboxTable.project_id, input.projectID),
-            sql`json_extract(${BusPublicationOutboxTable.causation}, '$.source') = ${input.causation.source}`,
-            sql`json_extract(${BusPublicationOutboxTable.causation}, '$.occurrenceID') = ${input.causation.occurrenceID}`,
-          ),
-        )
-        .all(),
-    )
+    const events = BusPublicationOutboxTable
+    const sources = Database.use(db => db
+      .select({ event_type: events.event_type, properties: events.properties })
+      .from(events)
+      .where(and(
+        eq(events.project_id, input.projectID),
+        sql`json_extract(${events.causation}, '$.source') = ${input.causation.source}`,
+        sql`json_extract(${events.causation}, '$.occurrenceID') = ${input.causation.occurrenceID}`,
+        or(
+          eq(events.event_type, Session.Event.Created.type),
+          and(eq(events.event_type, Message.Event.Created.type), sql`json_extract(${events.properties}, '$.info.role') = 'user'`),
+          and(eq(events.event_type, Message.Event.Updated.type), sql`json_extract(${events.properties}, '$.info.time.completed') IS NOT NULL`),
+        ),
+      ))
+      .all())
     const users = new Map<string, Message.User>()
     for (const source of sources) {
       if (source.event_type !== Message.Event.Created.type) continue
@@ -85,12 +87,7 @@ export namespace ControlMessage {
       },
     )
     if (!session || session.kind !== originalSession.kind) return
-    const user = await MessageStore.get({ sessionID: originalUser.sessionID, messageID: originalUser.id }).catch(
-      (error) => {
-        if (error instanceof NotFoundError) return
-        throw error
-      },
-    )
+    const [user] = MessageStore.matching({ sessionID: session.id, messageIDs: [originalUser.id], partIDs: [] })
     if (user?.info.role !== "user" || user.info.agent !== "control" || user.info.author !== "user") return
     const turnMessages = controlReplies(session.id, originalUser.id)
     const completed = turnMessages.filter((message) => isCompletedReplyToUserMessage(message, originalUser.id))

@@ -2730,3 +2730,15 @@
 - X1YV4f 两组都在三次默认分叉中执行了六次真实编号查询。普通分支按 8、9、10 递增。源编号 9007199254740992 的两个并发分支和重开后嵌套分支却都落回源编号。改用标准任意精度整数比较与加一，仅在函数内计算，存储与返回仍是原格式标题字符串。删除首次扫描，由已有写事务在持久化前唯一决定默认编号。
 
 - 修后 session/fork-atomic-transcript 完整 8 项 33 断言。两个不同项目使用相同且含转义符的基名，另一个项目的大号不影响本项目；一次普通、一次委派并发分叉及重开嵌套分叉，三份默认标题共三次分配。普通编号依次 8、9、10，大号依次 9007199254740993、9007199254740994、9007199254740995，显式 Pinned 原样保存。session/sota-session-fork 筛 creates an independent root conversation、worktree provisions、throughMessageID, messageID 共 3 项 14 断言，runtime/subagent-runtime 筛 withdrawal during、spawn, resume, and fork 共 4 项 37 断言。合计 15 项 84 断言，三文件类型、文档、架构、路由、租约及范围差异通过。12cd419c4 已确认进入上游 b9f56d4ea。仍按原项目标题规则扫描匹配项，本轮只消除重复读取，不改变存储。
+
+## 第 215 轮　控制恢复读取的事件和消息正文
+
+### Recall
+
+- 承接第 210、211 轮及 85cae92a0，沿用总 Recall。读 02-data、03-control、控制因果恢复、ChannelIngress 恢复、bus.sql、publication-read、MessageStore 与当前控制回复测试。全仓检索 ControlMessage.recover、BusPublicationOutboxTable 的 event_type、properties、causation、Message.Event.Created、Updated、Session.Event.Created、MessageStore.get、matching、loadPartRows、mapFromDriverValue 与 channel 源投影。无委托。
+- 线上与恢复现按同一原输入选择助手，但恢复先按项目、因果来源与执行编号取所有发布的完整列，再在进程内选取创建会话、原输入与最终助手更新。原用户校验调用 get，实际只需要角色、作者和代理。长请求、流式部件和工具负载可能造成额外解码。需测真实载荷，保留异常、缺失、重复、跨项目与重开语义。通道的按页原始查询仍必须读全类型，不收窄其使用范围。
+- 观测现有原始请求的一次实际查询和部件归属，按真实格式增加长用户输入及回复内容。若证实，数据库先限定必要事件与列，保持原输入的精确会话身份、接纳与终态校验，去掉读原用户全部部件。复跑真实流式、重开、并行与原任务使命权限回归。仅收窄投影，不改表结构、历史、外部协议或界面。
+
+- FpdJy1 单次恢复正确返回最终回执，但出站事件解码 8 个，含 session.updated、两次 message.part.updated、助手创建和用户更新。部件同时加载了用户 msg_g0Ve7kwKr00zGecFd8e2 与回复 msg_g0Ve7kwKr01Txa8xPzfR。只选会话创建、用户消息创建与有完成时间的消息更新的事件类别和原始属性，保留对原始来源和终态冲突的全部具体校验。原用户采用已有的按消息编号限定且部件选择为空的读取。
+
+- 修后正式运行器 channel-ingress-recovery 筛 a streamed Control query、Control recovery reads、a real older process、a superseded original writer、Project deletion retains、a live original process、ordinary replay observes、a direct Task activity 8 项 36 断言。mission-public-session-authority 筛 serializes Mission authority from reusable 1 项 7 断言。共 9 项 43 断言。实测恢复只解码 message.created、message.updated、session.created 三份来源属性，部件只读取本次回复的消息编号。真实任务查询流式回复的重开回执仍一致。两文件类型、文档、架构、路由、租约和范围差异通过。仍需按项目判断因果编号，本轮未改变查询索引和持久化格式。17b5fd2b5 已确认推送到上游。下一轮核对接纳通知抛错和同代重复捕获。

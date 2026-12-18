@@ -23,7 +23,7 @@ import { Session } from "@/session"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionLoop } from "@/session/loop"
 import { SessionPromptOwner } from "@/session/prompt/owner"
-import { SessionTable } from "@/session/session.sql"
+import { PartTable, SessionTable } from "@/session/session.sql"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
@@ -830,7 +830,10 @@ describe("Channel original effect recovery", () => {
               model: { providerID: "test", modelID: "control-projection" },
               time: { created: Date.now() },
             },
-            parts: [],
+            parts: [{
+              type: "text", id: Identifier.ascending("part"), sessionID: session.id, messageID: userID,
+              text: "Review this chapter. ".repeat(8_192),
+            }],
           })
           const reply: Message.Assistant = {
             id: replyID,
@@ -847,7 +850,9 @@ describe("Channel original effect recovery", () => {
             finish: "stop",
             time: { created: Date.now(), completed: Date.now() },
           }
-          await Session.persistMessage({ info: reply, parts: [] })
+          await Session.persistMessage({ info: reply, parts: [{
+            type: "text", id: Identifier.ascending("part"), sessionID: session.id, messageID: reply.id, text: "Reviewed.",
+          }] })
         })
         const later = Identifier.ascending("message")
         await Session.persistMessage({
@@ -880,11 +885,21 @@ describe("Channel original effect recovery", () => {
           },
           parts: [],
         })
+        await Database.awaitEffectIdle(10_000)
+        using events = spyOn(BusPublicationOutboxTable.event_type, "mapFromDriverValue")
+        using parts = spyOn(PartTable.message_id, "mapFromDriverValue")
         await expect(ControlMessage.recover({ projectID: Instance.project.id, causation })).resolves.toEqual({
           kind: "panel_response",
           message_id: replyID,
           control_session_id: session.id,
           tool_result_refs: [],
+        })
+        expect({
+          publications: events.mock.calls.map(([type]) => type).sort(),
+          partOwners: parts.mock.calls.map(([id]) => id),
+        }).toEqual({
+          publications: ["message.created", "message.updated", "session.created"],
+          partOwners: [replyID],
         })
       },
     })
