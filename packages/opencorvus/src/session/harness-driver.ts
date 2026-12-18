@@ -206,7 +206,7 @@ export namespace SessionHarnessDriver {
                   signal: reservation.signal,
                   fn: () => SessionPrompt.withPromptOwnerCapture(
                     sessionID,
-                    cancellation.captureOwner,
+                    cancellation.captureSubmittedTurn,
                     () => SessionPrompt.loop({
                       sessionID, reply_to_message_id: messageID, peer_wait_signal: reservation.signal,
                     }),

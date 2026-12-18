@@ -114,7 +114,8 @@ export namespace SessionInboxRunner {
             while (!reservation.signal.aborted) {
               const result = await SessionPrompt.withPromptOwnerCapture(
                 sessionID,
-                (owner) => {
+                (owner, started) => {
+                  if (!started) return
                   cancellationBridge.captureOwner(owner)
                   // Submissions before the first owner arrived belong to this run.
                   through = 0

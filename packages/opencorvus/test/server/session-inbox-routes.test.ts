@@ -26,6 +26,7 @@ import { Message } from "@/session/message"
 import { SessionProcessor } from "@/session/processor"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionPromptState } from "@/session/prompt/state"
 import { SessionWake } from "@/session/wake"
 import { Database } from "@/storage/db"
 import { awaitWithAbort } from "@/util/abort"
@@ -61,7 +62,6 @@ function mockProviderModel(): ProviderType.Model {
 
 function installInboxTurn(session: Session.Info) {
   const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
-  const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
   const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
     message: createInput.assistantMessage,
     process: withPreparedProcessorStep(async () => {
@@ -78,7 +78,7 @@ function installInboxTurn(session: Session.Info) {
       return "stop" as const
     }),
   })) as any)
-  return { modelSpy, defaultSpy, processorSpy }
+  return { modelSpy, processorSpy }
 }
 
 function createApp() {
@@ -94,6 +94,56 @@ afterEach(async () => {
 })
 
 describe("Session inbox HTTP and SSE routes", () => {
+  test.each(["attached", "settled"])("cancelling the %s wake preserves the same input's executing owner", async which => {
+    await using project = await memoryProject("wake-owner")
+    const directory = project.path
+    const model = { providerID: "wake-ownership", modelID: "review" }
+    const provider = startControlledStreamingProvider()
+    const parked = Promise.withResolvers<string>()
+    using standby = SessionLoop.TestHooks.installStandbyObserver(id => parked.resolve(id))
+    const limit = AbortSignal.timeout(60_000)
+    let sessionID = ""
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      const messageID = await provideInitializedProjectExecution({ directory, fn: async () => {
+        sessionID = (await Session.create({ kind: "assistant", title: "Wake ownership" })).id
+        return (await SessionPrompt.prompt({
+          sessionID, author: "user", agent: "chat", model, noReply: true, parts: [{ type: "text", text: "Check the invoice." }],
+        })).info.id
+      } })
+      const caller = new AbortController()
+      const target = { sessionID, directory, messageID }
+      const original = SessionWake.resumePersistedWakeWithReceipt({ ...target, signal: caller.signal })
+      await awaitWithAbort(original.activation, limit)
+      while (!provider.promptRequests().length) await awaitWithAbort(Bun.sleep(10), limit)
+      const owner = SessionPromptOwner.current(sessionID)!
+      if (which === "attached") {
+        const peer = new AbortController()
+        const replay = SessionWake.resumePersistedWakeWithReceipt({ ...target, signal: peer.signal })
+        await awaitWithAbort(replay.activation, limit)
+        peer.abort(new Error("Stop observing this invoice"))
+        expect(await awaitWithAbort(replay.completion, AbortSignal.timeout(5_000))).toMatchObject({
+          ok: false, cancellation: { reason: "Stop observing this invoice" },
+        })
+        expect(SessionPromptState.attachedReplyTargets(sessionID, directory)).toEqual([messageID])
+      }
+      provider.promptRequests()[0]!.release()
+      expect(await awaitWithAbort(original.completion, limit)).toEqual({ ok: true })
+      expect(await awaitWithAbort(parked.promise, limit)).toBe(sessionID)
+      if (which === "settled") caller.abort(new Error("Caller finished"))
+      expect(SessionPromptState.promptPhase(sessionID, directory)).toBe("open")
+      expect(SessionPromptOwner.current(sessionID)).toMatchObject({ generation: owner.generation, active_input_message_id: null })
+      expect((await Session.messages({ sessionID })).map(row => row.info)).toMatchObject([
+        { id: messageID, role: "user" }, { role: "assistant", finish: "stop", parentID: messageID },
+      ])
+      expect(provider.promptRequests()).toHaveLength(1)
+    } finally {
+      for (const request of provider.requests) request.release()
+      if (sessionID) await SessionPrompt.release(sessionID, directory)
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
   test.each(["assistant", "mission"] as const)("%s wake releases the project at standby and answers after eviction", async kind => {
     await using project = await memoryProject("standby-wake")
     await using other = await memoryProject("standby-peer")
@@ -136,8 +186,11 @@ describe("Session inbox HTTP and SSE routes", () => {
         sessionID, messageID, directory,
       }))
       expect(await Promise.all(replays.map(replay => replay.completion))).toEqual([{ ok: true }, { ok: true }])
-      expect((await Promise.all(replays.map(replay => replay.activation))).map(fact => "owner" in fact && fact.owner))
-        .toEqual([SessionPrompt.promptOwner(sessionID), SessionPrompt.promptOwner(sessionID)])
+      const activeOwner = SessionPrompt.promptOwner(sessionID)
+      if (!activeOwner) throw new Error("Expected the original standby owner")
+      for (const fact of await Promise.all(replays.map(replay => replay.activation))) {
+        expect("owner" in fact && fact.owner).toBe(activeOwner)
+      }
       const otherID = await Instance.provideProjectIdentity({ directory: other.path, fn: () => Instance.project.id })
       const result = await Instance.converge({ maximumRetained: 1 })
       expect(result.disposed).toEqual([directory])
@@ -419,7 +472,7 @@ describe("Session inbox HTTP and SSE routes", () => {
           model: testModel,
           parts: [{ type: "text", text: "Report its ID" }],
         }
-        const { modelSpy, defaultSpy, processorSpy } = installInboxTurn(session)
+        const { modelSpy, processorSpy } = installInboxTurn(session)
         try {
           const response = await app.request(operation === "append" ? url : `${url}/${operation === "resume" ? "resume" : first.item.id}`, {
             method: operation === "send_now" ? "PATCH" : "POST",
@@ -471,7 +524,6 @@ describe("Session inbox HTTP and SSE routes", () => {
           }
         } finally {
           modelSpy.mockRestore()
-          defaultSpy.mockRestore()
           processorSpy.mockRestore()
         }
       },
@@ -706,7 +758,7 @@ describe("Session inbox HTTP and SSE routes", () => {
           expect(rmAgain.status).toBe(409)
 
           // 6. Verify send_now dispatches parked item B through a real mocked turn.
-          const { modelSpy, defaultSpy, processorSpy } = installInboxTurn(session)
+          const { modelSpy, processorSpy } = installInboxTurn(session)
 
           try {
             const sendNowRes = await app.request(`/session/${session.id}/inbox/${itemB}`, {
@@ -728,7 +780,6 @@ describe("Session inbox HTTP and SSE routes", () => {
             expect(transcript.some((m) => m.info.role === "assistant" && m.info.finish === "stop")).toBe(true)
           } finally {
             modelSpy.mockRestore()
-            defaultSpy.mockRestore()
             processorSpy.mockRestore()
           }
 

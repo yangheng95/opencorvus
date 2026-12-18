@@ -2613,3 +2613,21 @@
 - Bo4yhe 在项目关闭通过 runInstanceBackgroundWork 的真实撤回信号开始后发布 session.error。日志 02:22:20 开始投递、02:22:25 观察等待超时后原工作才释放、处置才开始，随后发生第二次实例处置。原顺序为 draining、disposed，中间未得到 delivered。生产持久发布会额外登记在原租约活动上，不能靠结束请求消除该等待。按已有同项目生命周期的处理原则，错误仍用一个全局订阅，持有宿主上下文时直接交给同一写入函数；其它情况保留跨实例有序交接。同步删除仅重复验证相同类型的集合。
 
 - 修后正式运行器 session-error-bridge 5 项 7 断言，含普通及持久的处置期间错误和工作树宿主；server/global-chat-start 筛 accepts one visible streamed Chat turn 原验收 1 项 7 断言；persistent-instance-publication 筛 relay 为 1 项 2 断言；bus-durable-outbox 筛跨项目持久订阅、恢复与关闭 4 项 22 断言；instance-background-work 筛嵌套启动、全局关闭和交还 4 项 5 断言；runtime-execution-settlement 筛 terminal protocol evidence、settles a durable Session wake loop 为 2 项 4 断言。共 17 项 47 断言，两文件类型、文档、架构、路由、租约与范围差异通过。临时全局聊天探针已全部移除，目录生命周期与超时均未改动。首次超时未取得进程栈，不能断言其唯一原因；数据库投递缺口、真实租约来源与可重复等待路径相符。
+
+## 第 207 轮　同一输入的本地等待者与晚到取消
+
+### Recall
+
+- 承接总 Recall 与 11b772d76。读 03-control 的调用者、停机与跨进程取消、12 月 15 日 goal-guidance 第 61、62、81 轮及 read-delivery、ad4fdd6ce、50cfbb618、117fb46bd，核对会话执行、收件箱和停机测试。全仓检索 bindWakeCancellation、cancelFromCaller、cancelOwned、captureOwner、publishPromptOwnerCapture、enterLoop、attach、peer_wait_signal、firstResult、session_wake_loop、SessionStatus.executionOccurrence、waitForOwnedFinish 以及 wakeWithReceipt 和恢复、直接、队列调用。无委托。
+- 进入本地已有执行时回调已标明 startedOwner=false。当前唤醒对新建和附加都使用同样取消桥，同编号可以通过现有输入编号检查。跨进程等待有单独等待信号，本地附加只等待 firstResult。原执行者答复后在独立项目租约之外保留进程停机预留，但原调用者信号也可能持续到待机终止。实际同编号中断、回调残留与答复后取消影响待测。
+- 在真实流式模型请求期间向同一持有者追加同一输入的第二个唤醒，撤回后检查第二份完成、原请求回复、等待者及落库；原请求结束后的撤回单独核对待机代次与新输入。若复现，区分本轮执行权与仅观察，调用者信号只终结自己应负责的部分，进程停机、显式会话停止、队列、跨进程和任务使命的按代次中止保留。多项目及重启以真实持久事实复验。不增加新队列、权限、结构、模型调用方式、界面或发布。
+
+- 6VrcrM 同一模型请求期间附加等待者收到自己的取消原因，但剩余等待目标从预期的原输入降到空。隔离日志对 msg_g0Ve7L1Pk00mU38Bww5B 同时记下两条 wake loop cancelled。第二项已成功回复并收到待机通知，旧调用者随后中止，promptPhase 从 open 变为 closing。沿用捕获时已有的 startedOwner 标识，只给启动者绑定执行取消；本地附加和跨进程等待沿用同一等待信号，退出只清理本次回调。回复结算时释放调用方事件监听，保留进程停机预留到物理执行结束。
+
+- 新增两项及原先驱逐重答、使命停止六项已通过。类型回归发现同文件既有三处诊断。全仓检索 defaultSpy、Provider.defaultModel、installInboxTurn 和 resolveConfiguredModelRef，provider.ts 1365、agent/model.ts 与 12 月 13 日项目记忆记录已明确删除旧接口，路由三种开队与即时发送均有真实输入或队列模型。移除无效拦截和对应恢复，改按信号引用逐项核验两份激活。另一个 session/session-inbox 文件五处同源过期拦截纳入下一轮队列复审。
+
+- 扩展回归 U6fryZ 暴露初改退化，撤回等待时同时撤销了新提交输入的执行登记。02:38:47 第一份 msg_g0Ve7MyWX00yjpCJguuE 已 stop，第二份 msg_g0Ve7MymS009Gnv9g8IX 指向正确输入但只有 created。第二次请求进入处理后等不到释放，首个附加后台用例清理超时，下一项撞到项目处置。读 SessionInboxRunner.trackTurn、SessionHarnessDriver.submit、RuntimeExecutionSettlement 与第 62 轮原实测，确认同步调用者有独立的 awaitWithAbort，后台登记还承担第二条输入交付期间的执行责任。调整方案，已提交新轮次交给本地持有者时即解绑原调用者，登记随真实回复释放。独立观察已有输入的唤醒保留自身取消信号。收件箱只在首次取得执行权时处理归属。补验第二条已开始后撤回原等待者的时点、登记和双回复。
+
+- 最终正式运行器 server/session-inbox-routes 筛 preserves the same input、wake releases the project、Mission stopped before ownership、opens the stopped queue、supports enqueue 为 10 项 102 断言，harness-round2-kv-cache-budget-and-lifecycle 筛 settles the active request on、a waiting submission cancels、closing execution admission 为 9 项 47 断言。修订前后同一版等待逻辑的其他验证为 server/session-diff-stream 筛 a peer reply settles the exact wake 3 项 43 断言，runtime-execution-settlement 筛答复和停机 2 项 5 断言，mission-execution-wake-occurrence 筛 persists one opened boundary 1 项 11 断言，session/prompt-cancellation-occurrence 全部 10 项 26 断言。合计去重 35 项 234 断言。原超时两项和新加的第二条流式请求期间撤回均保持两份 stop，附加同输入只产生一份真实请求。七文件类型零诊断，文档、架构、路由、租约与范围检查通过。全程使用隔离服务。下一轮追查 enterLoop 内物理复用等待的信号和队列验收断点。
+
+- 提交遇 10:44:47 的空索引锁，等待后时间与长度不变，三次系统资源查询均为零持有者，独占读取成功，暂存为空，确认只剩普通推送与其传输进程后在原目录保留为 index.lock.orphan-20261218-104447。未操作其他进程或替换索引。

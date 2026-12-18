@@ -1382,6 +1382,7 @@ export namespace SessionLoop {
         sessionID,
         directory,
         resumeExisting: resume_existing === true,
+        waitSignal: input.peer_wait_signal,
         inboxWake,
         resultMode,
         replyToMessageID: input.reply_to_message_id,

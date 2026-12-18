@@ -252,8 +252,10 @@ export namespace SessionWake {
       reservation, sessionID: input.sessionID, messageID: input.messageID,
       directory: input.directory, signal: input.signal, surface: "session-wake-loop",
     })
-    const activated = (fact: WakeActivation) => {
-      if ("owner" in fact) cancellation.captureOwner(fact.owner)
+    // The process reservation survives standby, but the caller owns only this reply.
+    void reply.promise.then(cancellation.detachCaller)
+    const activated = (fact: WakeActivation, startedOwner = false) => {
+      if (startedOwner && "owner" in fact) cancellation.captureOwner(fact.owner)
       activation.resolve(fact)
     }
     const operation = Promise.resolve().then(async () => {
@@ -293,7 +295,7 @@ export namespace SessionWake {
 
   async function executeWakeLoop(input: PersistedWake & {
     signal: AbortSignal
-    activated: (fact: WakeActivation) => void
+    activated: (fact: WakeActivation, startedOwner?: boolean) => void
     replySettled: (result: WakeCompletion) => void
   }): Promise<void> {
     const owner = await runWithInitializedIndependentProject({
@@ -316,7 +318,7 @@ export namespace SessionWake {
             if (localOwner) return
             localOwner = owner
             startedOwner = started
-            input.activated({ owner })
+            input.activated({ owner }, started)
           },
           () =>
             SessionPrompt.loop({

@@ -445,6 +445,7 @@ export namespace SessionPromptState {
     resultMode: ResultMode = "reply",
     replyToMessageID?: string,
     summaryControlID?: string,
+    waitSignal?: AbortSignal,
   ): Promise<Message.WithParts> {
     const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
     if (!match) {
@@ -459,8 +460,14 @@ export namespace SessionPromptState {
       return Promise.reject(match.cancellation)
     }
     touch(sessionID, directory)
-    return new Promise<Message.WithParts>((resolve, reject) => {
-      match.callbacks.push({ resolve, reject, resultMode, replyToMessageID, summaryControlID })
+    const { promise, resolve, reject } = Promise.withResolvers<Message.WithParts>()
+    const callback = { resolve, reject, resultMode, replyToMessageID, summaryControlID }
+    match.callbacks.push(callback)
+    if (!waitSignal) return promise
+    return awaitWithAbort(promise, waitSignal).finally(() => {
+      if (!waitSignal.aborted) return
+      const index = match.callbacks.indexOf(callback)
+      if (index >= 0) match.callbacks.splice(index, 1)
     })
   }
 
@@ -491,6 +498,7 @@ export namespace SessionPromptState {
     sessionID: string
     directory: string
     resumeExisting: boolean
+    waitSignal?: AbortSignal
     inboxWake?: SessionPromptOwner.InboxWake
     resultMode: ResultMode
     replyToMessageID?: string
@@ -544,6 +552,7 @@ export namespace SessionPromptState {
             input.resultMode,
             input.replyToMessageID,
             input.summaryControlID,
+            admission.type === "local" ? input.waitSignal : undefined,
           ),
         }
       }
@@ -1092,8 +1101,8 @@ export namespace SessionPromptState {
     }
     reservation.onCancel(cancelOwner)
     function cancelFromCaller() {
-      // Attaching a reply waiter does not grant it authority over another input on the same loop.
-      const current = SessionStatus.executionOccurrence(sessionID)
+      // The original driver may already be processing the next input.
+      const current = owner && SessionStatus.executionOccurrence(sessionID)
       if (input.messageID && current?.owner && current.owner === promptOwner(sessionID) &&
         current.inputMessageID !== input.messageID) return
       const reason = signal?.reason
@@ -1105,13 +1114,21 @@ export namespace SessionPromptState {
     }
     if (signal?.aborted) cancelFromCaller()
     else signal?.addEventListener("abort", cancelFromCaller, { once: true })
+    const detachCaller = () => signal?.removeEventListener("abort", cancelFromCaller)
+    function captureOwner(current: AbortSignal) {
+      owner = current
+      if (reservation.signal.aborted) cancelOwner(reservation.signal.reason)
+    }
     return {
-      captureOwner(current: AbortSignal) {
-        owner = current
-        if (reservation.signal.aborted) cancelOwner(reservation.signal.reason)
+      detachCaller,
+      captureOwner,
+      captureSubmittedTurn(current: AbortSignal, startedOwner: boolean) {
+        // A handed-off input is still tracked until delivery. Its caller waits independently.
+        if (startedOwner) captureOwner(current)
+        else if (!owner) detachCaller()
       },
       finish() {
-        signal?.removeEventListener("abort", cancelFromCaller)
+        detachCaller()
         if (owner?.aborted) return waitForOwnedFinish(sessionID, directory, owner)
       },
     }

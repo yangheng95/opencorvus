@@ -721,7 +721,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     }
   }, 60_000)
 
-  test.each(["caller", "shutdown", "attached caller", "attached waiter", "empty caller", "blank shutdown"] as const)("SessionHarnessDriver wait:false settles the active request on %s cancellation", async source => {
+  test.each(["caller", "shutdown", "attached caller", "attached waiter", "active handoff", "empty caller", "blank shutdown"] as const)("SessionHarnessDriver wait:false settles the active request on %s cancellation", async source => {
     await using project = await memoryDirectory()
     const model = { providerID: "local-r2-drain", modelID: "session-prompt-owner-model" }
     const provider = startControlledStreamingProvider()
@@ -749,17 +749,24 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
             const message = `Controlled ${source} cancellation`
             const caller = source === "caller" || source === "empty caller"
             const reason = source === "empty caller" ? new Error() : source === "blank shutdown" ? "  " : new Error(message)
-            if (source === "attached caller" || source === "attached waiter") {
+            if (source === "attached caller" || source === "attached waiter" || source === "active handoff") {
               const attached = new AbortController()
               const secondID = Identifier.ascending("message")
-              const wait = source === "attached waiter"
+              const wait = source !== "attached caller"
               const second = port.submit({
                 type: "user_turn", text: "Continue after the first reply", messageID: secondID, model, wait,
               }, { signal: attached.signal })
               if (!wait) expect((await second).detail?.messageID).toBe(secondID)
               await waitFor(() => SessionPromptState.attachedReplyTargets(session.id).includes(secondID))
+              if (source === "active handoff") {
+                provider.promptRequests()[0]!.release()
+                await waitFor(() => provider.promptRequests()[1], 30_000)
+              }
               attached.abort(reason)
               if (wait) await expect(withTimeout(second, 5_000, "withdraw attached wait")).rejects.toBe(reason)
+              if (source === "active handoff") {
+                expect(SessionPromptState.attachedReplyTargets(session.id)).toEqual([secondID])
+              }
               const release = setInterval(() => {
                 for (const request of provider.promptRequests()) request.release()
               }, 20)
