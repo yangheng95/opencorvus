@@ -430,14 +430,16 @@ test("local file context groups preserve exact public text order and streaming i
     expect(saved.parts).toMatchObject([
       { type: "text", text: literal },
       { ...context, text: label({ filePath: textPath, offset: 2, limit: 2 }) },
-      { ...context, text: expect.stringContaining("2: Recorded valve A42.\n3: East wing only.") },
+      context,
       { type: "file", url: textURL.href, mime: "text/plain" },
       { ...context, text: label({ filePath: folderPath }) },
-      { ...context, text: expect.stringContaining("<entries>\nmemo.txt\n") },
+      context,
       { type: "file", url: folderURL, mime: LOCAL_DIRECTORY_REFERENCE_MIME },
       { ...context, text: label({ filePath: binaryPath }) },
       { type: "file", filename: "owned recording.wav", mime: "audio/wav" },
     ])
+    expect(Message.TextPart.parse(saved.parts[2]).text).toContain("2: Recorded valve A42.\n3: East wing only.")
+    expect(Message.TextPart.parse(saved.parts[5]).text).toContain("<entries>\nmemo.txt\n")
     const markers = saved.parts.flatMap((part) => part.type === "text" && part.kind === "context"
       ? [LocalFileContextMetadataSchema.parse(part.metadata?.[LOCAL_FILE_CONTEXT_METADATA_KEY])]
       : [],
@@ -453,9 +455,13 @@ test("local file context groups preserve exact public text order and streaming i
     expect(new Set(markers.map((item) => item.captureID)).size).toBe(3)
     const request = provider.promptRequests().at(-1)!.body as { messages: { role: string; content: unknown }[] }
     const streamed = request.messages.filter((message) => message.role === "user").at(-1)
-    expect(streamed?.content).toEqual(saved.parts.flatMap((part) =>
-      part.type === "text" ? [{ type: "text", text: part.text }] : [],
-    ))
+    expect(streamed?.content).toEqual([
+      ...saved.parts.flatMap(part => part.type === "text" ? [{ type: "text", text: part.text }] : []),
+      {
+        type: "text",
+        text: `[Attached audio/wav] "owned recording.wav"; read/write: attachment:${saved.parts[8]!.id}/file/0 (original reference only; this model does not support audio input)`,
+      },
+    ])
   })
 }, 30_000)
 

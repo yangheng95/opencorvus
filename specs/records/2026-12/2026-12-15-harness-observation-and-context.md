@@ -2525,3 +2525,19 @@
 - OWmBcW 未安装调度运行合同，z5l4uc 手工任务缺执行绑定，AAJDNu 未声明测试进程模式。改用仓库原生部署、实际 EngineService.createTask、真实任务根、调度投影与会话合同，仅隔离启动器和指定扩展编辑。PJl15h 改正文返回明确冲突，重开却读到参与者提交标记 Delivered；改前驱则到了消费回执才报输入变化。该标记为测试回调里的真实标题写入，不等于实际根消息迁移。复读 prompt/schema、parts、身份消费和扩展入口，extra 的内层对象由原始控制输入、请求及扩展草稿共用。将干净的 parts.ts 纳入范围，从物化入口断开附加字段引用，使原始输入仍可核对。其他草稿字段下一轮核对。同步删除测试中四个越过物化的提示替身，两个缺少当前分片列的手写插入与空值断言改为同一真实占用历史，保留明确冲突类型和可见性次序。
 
 - 原始缺陷在真实提示准备后注入两种编辑复现。修正后改为 Plugin.extensionHost 正式注册 chat.message，包含与准备同时写入的真实分片。官方运行器 orchestrator-control-message 全文件 10 项 34 断言，orchestrator-initial-task-render 筛 fresh typed Task ingress 为 2 项 20 断言，orchestrator-root-input-runtime 1 项 18 断言，session/message-causal-frontier 筛 interrupted participant sequence 为 1 项 2 断言。合计 14 项 74 断言。三文件类型、文档、架构、路由、租约与差异通过，测试净减 138 行。保留写事务内占用核对，删除新建后再次独立查历史校验的窗口，不尝试改写冲突历史。上轮并行推送后重拉确认远端 48875d703 已同时包含第 198 与 199 轮。
+
+## 第 201 轮　隔离消息扩展草稿与原始输入
+
+### Recall
+
+- 续总 Recall 和 50c14fb25。复读 02-data、03-control、04-extensions 接入与撤回、06-provider 结构化响应、12 月 15 日 read-delivery 的 BoYBE3、e6e162103 和第 200 轮。全仓搜索 chat.message、UserPromptSubmit、Plugin.trigger、triggerHook、promptInputFingerprint、recursivelyFreezeSnapshot、materializeUserMessage、consumePersistedUserMessageReceipt、消息工具及格式和分片定义。核对插件公共声明、扩展主机、普通输入、命令、队列、批量、编排器、工作者及已有身份与附件回归。范围起始干净，无委托。
+- 上轮隔离 extra。插件可修改草稿，主机按次序将同一草稿传给处理者。当前 tools、format、文本 metadata、文件 source 等仍共享原请求的嵌套值，钩子输入 model 也来自请求。修改或深冻结草稿可能影响调用者，提交后原输入核对才报告失败。已有模型替换和重复编号测试覆盖不可变身份，之前附件修正只隔离本地媒体类型；真实用户频率未知。
+- 正式注册扩展，在隔离会话写入并重开，比较调用原文、真实接纳回执、历史和流式请求。若复现，在统一边界隔离传入引用，原编号、模型、角色及权限规则仍由原有校验与执行面负责，保留同次钩子的编辑顺序、取消信号、完整性校验和最终草稿冻结。避免复制原始大附件或生成正文，覆盖多项目、重试和新编排器回归。无权限扩展、配置、队列调度、迁移、界面、外部请求或发布。
+
+- 6KRl69 在真实 extensionHost 分别编辑输出 metadata、format、tools 和钩子上下文的请求 model，4 项均已写入真实消息并返回到 consumePersistedUserMessageReceipt，才因原输入发生变化报错。沿消息定义追加检查 text.time 与 file.source，按对象字段隔离，保留文本及原件地址。工具开关回归只收窄本条输入的 read。预检模型和触发参数分开，原有消息身份漂移仍须明确报错。
+
+- 附件回验 zi53Rt 在并行修改的 toolFailureText 导出未就位时加载失败，确认定义与调用齐备重跑。zrYQIp 中 5 项通过，局部文件的模型请求原文与 saved.parts 比较出现 StringContaining 对象。检索附件及相关命令用例和 12 月 2 日相同运行器决策。本机 Bun 1.4.3 的独立 bun:test 探针证实对含 stringContaining 的数组执行 toMatchObject，会把实际 text 从 string 改成 object，与断言前正文已不等。只在后续依赖同一原件的附件用例把子串验证拆到实际文本值，保留位置、分片归属和请求与持久原文逐字对照。该范围文件起始干净；并行工具诊断不纳入。
+
+- J7iRi6 消除原件污染后仍多出一个模型分片。2FOidw 遇并行 compareRefs 尚未就位，核实 descriptor.ts 定义后重跑。8sVEyY 真实流式请求末尾为 owned recording.wav 的 attachment:prt_g0Ve73b5H05TGwnqbodO/file/0 和模型音频能力说明。复读 67bea0790、session/message 的未支持原件投影、attachment-index、tool-result-attachment-provider-projection 与 read-delivery 记录，确认为应保留的原件定位。将过期文本预期补全为前序全部正文与末位音频真实编号、名称、定位和原因，保持精确相等。
+
+- 正式运行器 server/session-command-idempotency 全文件为 12 项 54 断言，逐一覆盖真实钩子编辑及原请求、历史重开、预检模型、流式正文与重放。orchestrator-control-message 筛 a changed control 为 2 项 12 断言，server/session-prompt-attachments 筛 local file context groups、attachment persists exact bytes、public Session replay 重跑 6 项 79 断言。共 20 项 145 断言。三文件类型检查及附件最终复查、文档、架构、路由、租约与差异通过。先前网络中断、重试时远端并发前进，已重新合并核实 1d91cd7e0 含 50c14fb25。

@@ -11,6 +11,8 @@ import { serverErrorResponse } from "../../src/server/error-handler"
 import { SessionRoutes } from "../../src/server/routes/session"
 import { Session } from "../../src/session"
 import { Message } from "../../src/session/message"
+import { SessionPrompt } from "../../src/session/prompt"
+import { Database } from "../../src/storage/db"
 import { materializeUserMessage, persistMaterializedUserMessage } from "../../src/session/prompt/parts"
 import { MessageStore } from "../../src/session/message-store"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
@@ -166,6 +168,68 @@ describe("public Session command identity", () => {
           ],
         })]),
       })
+    })
+  }, 60_000)
+
+  test.each(["metadata", "format", "tools", "model", "source"])("a message hook isolates %s edits from the submitted input", async field => {
+    await withCommandProject(async provider => {
+      const { id: sessionID, projectID } = await Session.create({ kind: "assistant", title: "Input draft" })
+      const messageID = Identifier.ascending("message")
+      const input = {
+        sessionID, messageID, agent: "chat", author: "user", model: { ...model }, noReply: field !== "metadata",
+        tools: { read: true },
+        format: field === "format" ? {
+          type: "json_schema" as const, schema: { properties: { value: { type: "string" } } }, retryCount: 2,
+        } : undefined,
+        byteMaterializationProjectID: projectID,
+        parts: [
+          { type: "text" as const, text: "Review the source.", time: { start: 10 }, metadata: { review: { stage: "submitted" } } },
+          ...field === "source" ? [{
+            type: "file" as const, mime: "text/plain", filename: "note.txt", url: "data:text/plain;base64,YQ==",
+            source: { type: "file" as const, path: "note.txt", text: { value: "@note.txt", start: 0, end: 9 } },
+          }] : [],
+        ],
+      }
+      const submitted = structuredClone(input)
+      await (await Plugin.extensionHost()).register({
+        id: "test:edit-draft", kind: "js-plugin",
+        register(ctx) {
+          ctx.registerHook("chat.message", (_, context, output) => {
+            const draft = output as { message: typeof input; parts: typeof input.parts }
+            if (field === "model") (context as { model: typeof model }).model.modelID = "observer"
+            if (field === "tools") draft.message.tools.read = false
+            if (field === "format") draft.message.format!.schema.properties.value.type = "number"
+            const [first, file] = draft.parts
+            if (file?.type === "file") file.source.text.start = 1
+            if (first?.type === "text") {
+              if (field === "metadata") {
+                first.metadata.review.stage = "checked"
+                first.time.start = 20
+              }
+              first.text += " Include citations."
+            }
+          })
+        },
+      })
+      const result = await SessionPrompt.prompt(input)
+      expect(input).toEqual(submitted)
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const stored = await MessageStore.get({ sessionID, messageID })
+      expect(stored.info).toMatchObject({ id: messageID, model, tools: { read: field !== "tools" } })
+      if (field === "format") expect(stored.info).toMatchObject({ format: { schema: { properties: { value: { type: "number" } } } } })
+      const text = "Review the source. Include citations."
+      expect(stored.parts[0]).toMatchObject({
+        text, time: { start: field === "metadata" ? 20 : 10 },
+        metadata: { review: { stage: field === "metadata" ? "checked" : "submitted" } },
+      })
+      if (field === "source") expect(stored.parts[1]).toMatchObject({ source: { text: { start: 1 } } })
+      if (input.noReply) expect(result.info.id).toBe(messageID)
+      else {
+        expect(result.info).toMatchObject({ parentID: messageID, finish: "stop" })
+        expect(provider.promptRequests()).toHaveLength(1)
+        expect(JSON.stringify(provider.promptRequests()[0]!.body)).toContain(text)
+      }
     })
   }, 60_000)
 

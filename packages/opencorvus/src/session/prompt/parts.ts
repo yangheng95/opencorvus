@@ -397,22 +397,27 @@ export async function materializeUserMessage(
     time: {
       created: Date.now(),
     },
-    tools: input.tools,
+    // Mutable hook drafts must not share nested state with the request used for the receipt.
+    tools: input.tools && { ...input.tools },
     agent: agentID,
     model,
     includeMcpTools: input.includeMcpTools,
-    format: input.format,
+    format: input.format && structuredClone(input.format),
     variant,
-    // Extensions may edit the draft. Keep the caller's nested ingress and receipt identities intact.
     extra: input.extra && structuredClone(input.extra),
   }
   using _ = defer(() => InstructionPrompt.clear(messageID))
 
   type Draft<T> = T extends Message.Part ? Omit<T, "id"> & { id?: string } : never
-  const assign = (part: Draft<Message.Part>): Message.Part => ({
-    ...part,
-    id: part.id ?? Identifier.ascending("part"),
-  })
+  const assign = (part: Draft<Message.Part>): Message.Part => {
+    const draft = { ...part, id: part.id ?? Identifier.ascending("part") }
+    if (draft.type === "text") {
+      if (draft.time) draft.time = { ...draft.time }
+      if (draft.metadata) draft.metadata = structuredClone(draft.metadata)
+    }
+    if (draft.type === "file" && draft.source) draft.source = structuredClone(draft.source)
+    return draft
+  }
 
   // The first failed part ends its siblings' lock waits. Keep the message
   // claim until publications that already own their locks have settled.
@@ -648,7 +653,7 @@ export async function materializeUserMessage(
       sessionID: input.sessionID,
       abortSignal: signal,
       agent: input.agent,
-      model: input.model,
+      model: input.model && { ...input.model },
       messageID: input.messageID,
       variant: input.variant,
     },
