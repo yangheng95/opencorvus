@@ -305,6 +305,33 @@ test("exact inspected regions isolate a fine mark on the oriented source and val
   } })
 }, 60_000)
 
+test("magnified oriented crops replicate straight color and alpha even at the model pixel limit", async () => {
+  await using project = await memoryProject("read-alpha-zoom")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const reader = await ReadTool.init()
+    const projectID = Instance.project.id
+    const a = [43, 83, 150, 128], b = [43, 80, 150, 1], c = [154, 221, 31, 0], d = [9, 66, 197, 254]
+    const bytes = await sharp(Buffer.from([...a, ...b, ...c, ...d, ...a, ...b]), { raw: { width: 2, height: 3, channels: 4 } })
+      .withMetadata({ orientation: 6, density: 144 }).png().toBuffer()
+    const ref = await AttachmentStore.write(projectID, bytes, "image/png", "swatches.png")
+    const result = await reader.execute({ files: [
+      { filePath: ref.url, imageRegion: { x: 1, y: 0, width: 2, height: 2, zoom: 2 } },
+      { filePath: ref.url, imageRegion: { x: 0, y: 1, width: 3, height: 1, zoom: 8000 } },
+    ] }, await context())
+    const [crop, strip] = await Promise.all(result.attachments!.map(async ({ url }) =>
+      sharp((await AttachmentStore.readVerifiedReference({ projectID, url })).bytes)))
+    expect(await crop!.metadata()).toMatchObject({ width: 4, height: 4, density: 144 })
+    expect(await crop!.raw().toBuffer()).toEqual(Buffer.from([
+      c, c, a, a, c, c, a, a,
+      d, d, b, b, d, d, b, b,
+    ].flat()))
+    expect(await strip!.metadata()).toMatchObject({ width: 1774, height: 591 })
+    const edge = await strip!.extract({ left: 591, top: 590, width: 2, height: 1 }).raw().toBuffer()
+    expect(edge).toEqual(Buffer.from([...b, ...d]))
+  } })
+}, 60_000)
+
 test("explicit regions follow inspected binary sources through same-path changes and mixed reads", async () => {
   await using project = await memoryProject("binary-image-regions")
   await Instance.provide({ directory: project.path, fn: async () => {

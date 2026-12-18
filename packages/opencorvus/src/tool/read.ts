@@ -377,7 +377,7 @@ async function openRegionImage(bytes: Buffer) {
   try {
     const image = sharp(bytes, { failOn: "error", pages: 1 })
     const meta = await image.metadata()
-    if (isRasterFormat(meta.format)) return { image, ...meta.autoOrient }
+    if (isRasterFormat(meta.format)) return { sharp, image, ...meta.autoOrient, hasAlpha: meta.hasAlpha, density: meta.density }
   } catch (cause) {
     throw new Error("imageRegion requires a raster image file.", { cause })
   }
@@ -404,21 +404,48 @@ function regionPixels(region: ImageRegion, sourceWidth: number, sourceHeight: nu
   return { sourceWidth, sourceHeight, left, top, width, height }
 }
 
+// Sharp premultiplies alpha even for nearest-neighbour resize. Copy whole
+// straight RGBA pixels so magnification cannot quantize the original colors.
+function magnifyRgba(data: Buffer, width: number, height: number, target: { width: number; height: number }) {
+  const source = new Uint32Array(data.buffer, data.byteOffset, width * height)
+  const output = new Uint32Array(target.width * target.height)
+  const columns = Uint32Array.from({ length: target.width }, (_, x) => Math.floor(x * width / target.width))
+  let previous = -1
+  for (let y = 0; y < target.height; y++) {
+    const row = Math.floor(y * height / target.height) * width
+    const start = y * target.width
+    if (row === previous) {
+      output.copyWithin(start, start - target.width, start)
+    } else {
+      for (let x = 0; x < target.width; x++) output[start + x] = source[row + columns[x]!]!
+    }
+    previous = row
+  }
+  return Buffer.from(output.buffer)
+}
+
 async function renderImageRegion(
   ctx: Tool.Context,
-  image: Awaited<ReturnType<typeof openRegionImage>>["image"],
+  input: Awaited<ReturnType<typeof openRegionImage>>,
   pixels: ReturnType<typeof regionPixels>,
   zoom: number,
 ) {
   ctx.abort.throwIfAborted()
   const { left, top, width, height } = pixels
   const target = modelImageInputTargetDimensions({ width: width * zoom, height: height * zoom })
-  const view = image.autoOrient().extract({ left, top, width, height })
+  let view = input.image.autoOrient().extract({ left, top, width, height })
   if (target.width !== width || target.height !== height) {
-    view.resize(target.width, target.height, {
-      fit: "fill",
-      kernel: target.width >= width && target.height >= height ? "nearest" : "lanczos3",
-    })
+    const enlarging = target.width >= width && target.height >= height
+    if (enlarging && input.hasAlpha) {
+      const data = await view.toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" }).toBuffer()
+      ctx.abort.throwIfAborted()
+      view = input.sharp(magnifyRgba(data, width, height, target), {
+        raw: { width: target.width, height: target.height, channels: 4 },
+      })
+      if (input.density !== undefined && input.density >= 1 && input.density <= 100_000) view.withDensity(input.density)
+    } else {
+      view.resize(target.width, target.height, { fit: "fill", kernel: enlarging ? "nearest" : "lanczos3" })
+    }
   }
   const { data, info } = await view.png().toBuffer({ resolveWithObject: true })
   ctx.abort.throwIfAborted()
@@ -448,7 +475,7 @@ async function readImageRegion(
   const key = JSON.stringify([pixels.left, pixels.top, pixels.width, pixels.height, zoom])
   const cached = group?.views.get(key)
   const view = cached ?? await renderImageRegion(
-    ctx, "image" in input ? input.image : (await openRegionImage(bytes)).image, pixels, zoom,
+    ctx, "image" in input ? input : await openRegionImage(bytes), pixels, zoom,
   )
   const source = await snapshot()
   const { box } = view
