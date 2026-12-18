@@ -1,4 +1,5 @@
 import z from "zod"
+import { numericInput } from "@/util/fn"
 
 /**
  * Pure, transport-agnostic and business-domain-agnostic bidirectional Harness
@@ -434,10 +435,7 @@ export function createHarnessLiveEventStream(source: HarnessLiveEventSource, opt
 const streamBound = z.number().int().nonnegative()
 
 // Reject empty or repeated text arguments before numeric coercion can turn them into valid cursors.
-export const HarnessStreamQueryBoundSchema = z.preprocess(
-  (raw) => typeof raw === "string" && raw.trim() ? Number(raw) : raw,
-  streamBound,
-)
+export const HarnessStreamQueryBoundSchema = numericInput(streamBound)
 
 function harnessStreamBound(field: string, value: number) {
   if (!streamBound.safeParse(value).success) throw new RangeError(`${field} must be a nonnegative safe integer`)

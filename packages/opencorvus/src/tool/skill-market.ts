@@ -9,8 +9,7 @@ const Parameters = z.discriminatedUnion("action", [
   z
     .object({
       action: z.literal("search"),
-      query: z.string().trim().min(2).max(120),
-      limit: z.coerce.number().int().min(1).max(20).default(10),
+      ...SkillManager.MarketSearchInput.shape,
     })
     .strict(),
   z.object({ action: z.literal("inspect"), id: z.string().min(1) }).strict(),

@@ -5,6 +5,7 @@ import { Identifier } from "../src/id/id"
 import { PermissionPolicyRules } from "../src/permission/policy-rules"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
+import type { Message } from "../src/session/message"
 import { SessionCompaction } from "../src/session/compaction"
 import { MessageTable, PartTable } from "../src/session/session.sql"
 import { SessionStatus } from "../src/session/status"
@@ -36,24 +37,25 @@ describe("Harness Round 13: Indexed SessionSummary, Bounded SessionStatus LRU, C
           const msgID = Identifier.ascending("message")
           const created = now + offsetMs
           Database.immediateTransaction((db) => {
+            const data: Omit<Message.Assistant, "id" | "sessionID"> = {
+              role: "assistant",
+              parentID: Identifier.ascending("message"),
+              modelID: "m",
+              providerID: "p",
+              author: "coding",
+              agent: "coding",
+              path: { cwd: project.path, root: project.path },
+              cost: 0,
+              tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              time: { created },
+            }
             db.insert(MessageTable)
               .values({
                 id: msgID,
                 session_id: sessionID,
                 time_created: created,
                 time_updated: created,
-                data: {
-                  role: "assistant",
-                  parentID: Identifier.ascending("message"),
-                  modelID: "m",
-                  providerID: "p",
-                  mode: "coding",
-                  agent: "coding",
-                  path: { cwd: project.path, root: project.path },
-                  cost: 0,
-                  tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-                  time: { created },
-                },
+                data,
               })
               .run()
             parts.forEach((data, idx) => {
@@ -137,18 +139,20 @@ describe("Harness Round 13: Indexed SessionSummary, Bounded SessionStatus LRU, C
           const id = Identifier.ascending("message")
           const created = Date.now() + offsetMs
           Database.immediateTransaction((db) => {
+            const data: Omit<Message.User, "id" | "sessionID"> = {
+              role: "user",
+              author: "user",
+              agent: "coding",
+              model: { providerID: "p", modelID: "m" },
+              time: { created },
+            }
             db.insert(MessageTable)
               .values({
                 id,
                 session_id: sessionID,
                 time_created: created,
                 time_updated: created,
-                data: {
-                  role: "user",
-                  agent: "coding",
-                  model: { providerID: "p", modelID: "m" },
-                  time: { created },
-                },
+                data,
               })
               .run()
           })
@@ -238,7 +242,8 @@ describe("Harness Round 13: Indexed SessionSummary, Bounded SessionStatus LRU, C
   test("R13-4: WebFetchTool & WebSearchTool coerce numeric strings and reuse TurndownService cleanly across repeated HTML fetches", async () => {
     const coercedFetch = WebFetchParameters.parse({ url: "https://example.com", timeout: "15" })
     expect(coercedFetch.timeout).toBe(15)
-    expect(WebFetchParameters.safeParse({ url: "https://example.com", timeout: "0" }).success).toBe(false)
+    expect(WebFetchParameters.safeParse({ url: "https://example.com", timeout: "0" }).error?.issues)
+      .toMatchObject([{ code: "too_small", path: ["timeout"], minimum: 0, inclusive: false }])
 
     const websearch = await WebSearchTool.init()
     const coercedSearch = websearch.parameters.parse({ query: "opencorvus", numResults: "12" })

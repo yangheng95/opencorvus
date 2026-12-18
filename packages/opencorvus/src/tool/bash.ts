@@ -1,4 +1,5 @@
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { Tool } from "./tool"
 import path from "path"
 import DESCRIPTION from "./bash.txt"
@@ -233,18 +234,14 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       .replaceAll("${defaultBackgroundLease}", String(DEFAULT_BASH_BACKGROUND_LEASE_MS)),
     parameters: z.object({
       command: z.string().describe("Command to run"),
-      timeout: z.coerce.number().describe("Timeout ms").optional(),
+      timeout: numericInput(z.number().describe("Timeout ms")).optional(),
       workdir: z.string().describe(`Working dir (default ${Instance.directory})`).optional(),
       description: z.string().describe("5-10 word summary"),
       background: z.boolean().describe("Run in background (manage via `process`)").optional(),
-      leaseTimeout: z.coerce.number().describe("Background lease ms (default 3600000)").optional(),
-      yield_time_ms: z.coerce
-        .number()
-        .int()
-        .min(100)
-        .max(300_000)
-        .describe("Inline wait ms (100-300000) before background handoff")
-        .optional(),
+      leaseTimeout: numericInput(z.number().describe("Background lease ms (default 3600000)")).optional(),
+      yield_time_ms: numericInput(
+        z.number().int().min(100).max(300_000).describe("Inline wait ms (100-300000) before background handoff"),
+      ).optional(),
       shell_id: z
         .string()
         .trim()
@@ -268,8 +265,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       tty: z.boolean().describe(declared.supportsTty
         ? "Allocate PTY for REPLs/TUIs"
         : "Use pipes (false) in Windows read-only mode").optional(),
-      cols: z.coerce.number().int().min(20).max(500).describe("PTY cols (default 120)").optional(),
-      rows: z.coerce.number().int().min(5).max(200).describe("PTY rows (default 40)").optional(),
+      cols: numericInput(z.number().int().min(20).max(500).describe("PTY cols (default 120)")).optional(),
+      rows: numericInput(z.number().int().min(5).max(200).describe("PTY rows (default 40)")).optional(),
     }),
     async execute(params, ctx) {
       ctx.abort.throwIfAborted()

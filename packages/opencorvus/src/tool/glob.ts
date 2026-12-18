@@ -1,4 +1,5 @@
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import path from "path"
 import { Tool } from "./tool"
 import { collectSearchFiles, searchPage } from "./search-page"
@@ -15,31 +16,16 @@ export const GLOB_MAX_SCAN_FILES = 5_000
 export const GlobTool = Tool.define("glob", {
   description: DESCRIPTION,
   parameters: z.object({
-    pattern: z
-      .string()
-      .optional()
-      .describe("Single glob pattern (provide `pattern` or `patterns`)"),
-    patterns: z
-      .array(z.string().min(1))
-      .min(1)
-      .max(16)
-      .optional()
-      .describe("1..16 glob patterns in one traversal (provide `pattern` or `patterns`)"),
+    pattern: z.string().optional(),
+    patterns: z.array(z.string().min(1)).min(1).max(16).optional(),
     path: z
       .string()
       .optional()
       .describe("Directory to search; omit to use the current workspace directory."),
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(MAX_GLOB_RESULT_LIMIT)
+    limit: numericInput(z.number().int().min(1).max(MAX_GLOB_RESULT_LIMIT))
       .optional()
       .describe(`Max matches to return (default ${DEFAULT_GLOB_RESULT_LIMIT}, max ${MAX_GLOB_RESULT_LIMIT})`),
-    offset: z.coerce
-      .number()
-      .int()
-      .min(0)
+    offset: numericInput(z.number().int().min(0))
       .optional()
       .describe("0-based result offset for pagination (default 0)"),
   }),

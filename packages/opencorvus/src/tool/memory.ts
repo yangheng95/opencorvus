@@ -1,4 +1,5 @@
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { Memory } from "@/memory"
 import { SessionMemory } from "@/memory/session-memory"
 import { ProjectMemory } from "@/memory/project-memory"
@@ -29,14 +30,14 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("project_read"),
-      recoveryListOffset: z.coerce.number().int().nonnegative().optional(),
+      recoveryListOffset: numericInput(z.number().int().nonnegative()).optional(),
       recoveryOccurrenceID: z.string().min(1).optional(),
-      offset: z.coerce.number().int().nonnegative().optional(),
-      limit: z.coerce.number().int().min(1).max(4000).optional(),
+      offset: numericInput(z.number().int().nonnegative()).optional(),
+      limit: numericInput(z.number().int().min(1).max(4000)).optional(),
     }),
     z.object({
       action: z.literal("rollout_list"),
-      limit: z.coerce.number().int().min(1).max(100).optional(),
+      limit: numericInput(z.number().int().min(1).max(100)).optional(),
     }),
     RolloutSearchInput,
     RolloutReadInput,
@@ -47,8 +48,8 @@ export const MemoryTool = Tool.define("memory", {
     z.object({
       action: z.literal("search"),
       query: z.string(),
-      maxResults: z.coerce.number().int().min(1).max(50).optional(),
-      minScore: z.coerce.number().min(0).max(1).optional(),
+      maxResults: numericInput(z.number().int().min(1).max(50)).optional(),
+      minScore: numericInput(z.number().min(0).max(1)).optional(),
     }),
     z.object({
       action: z.enum(["get", "delete"]),
@@ -65,8 +66,8 @@ export const MemoryTool = Tool.define("memory", {
     z.object({
       action: z.literal("history_search"),
       query: z.string().min(1),
-      maxResults: z.coerce.number().int().min(1).max(20).optional(),
-      contextWindow: z.coerce.number().int().min(0).max(3).optional(),
+      maxResults: numericInput(z.number().int().min(1).max(20)).optional(),
+      contextWindow: numericInput(z.number().int().min(0).max(3)).optional(),
       sessionID: historySessionFilter,
       excludeCurrentSession: z.boolean().optional(),
       includeArchived: z.boolean().optional(),
@@ -75,13 +76,13 @@ export const MemoryTool = Tool.define("memory", {
       action: z.literal("history_context"),
       messageID: z.string().min(1).describe("An exact project message ID alone locates its owning session and attachmentRefs."),
       sessionID: historySessionFilter,
-      targetOffset: z.coerce.number().int().optional(),
-      attachmentOffset: z.coerce.number().int().nonnegative().optional().describe(
+      targetOffset: numericInput(z.number().int()).optional(),
+      attachmentOffset: numericInput(z.number().int().nonnegative()).optional().describe(
         "Continue attachmentRefs with nextAttachmentOffset.",
       ),
-      before: z.coerce.number().int().min(0).max(10).optional(),
-      after: z.coerce.number().int().min(0).max(10).optional(),
-      maxCharsPerMessage: z.coerce.number().int().min(200).max(4000).optional(),
+      before: numericInput(z.number().int().min(0).max(10)).optional(),
+      after: numericInput(z.number().int().min(0).max(10)).optional(),
+      maxCharsPerMessage: numericInput(z.number().int().min(200).max(4000)).optional(),
     }),
   ]),
   async execute(params, ctx) {

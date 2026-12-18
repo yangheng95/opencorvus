@@ -17,6 +17,7 @@ import type { JSONSchema7 } from "@ai-sdk/provider"
 import { jsonSchema, tool } from "ai"
 import { createHash } from "node:crypto"
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { Tool } from "./tool"
 import { resolveCoreProjectedTaskToolExecutionScope } from "./task-tool-execution-scope"
 
@@ -101,13 +102,10 @@ const EvidenceRead = z
     message_id: z.string().min(1),
     part_id: z.string().min(1),
     field: z.enum(["text", "input", "output", "failure"]),
-    offset: z.coerce.number().int().min(0).default(0),
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(EVIDENCE_OUTPUT_MAX_CHARS_PER_CALL)
-      .default(EVIDENCE_OUTPUT_DEFAULT_CHARS)
+    offset: numericInput(z.number().int().min(0).default(0)),
+    limit: numericInput(
+      z.number().int().min(1).max(EVIDENCE_OUTPUT_MAX_CHARS_PER_CALL).default(EVIDENCE_OUTPUT_DEFAULT_CHARS),
+    )
       .describe(
         `Requested character budget for this chunk; omission consumes ${EVIDENCE_OUTPUT_DEFAULT_CHARS} of the ${EVIDENCE_OUTPUT_MAX_CHARS_PER_CALL}-character aggregate call budget.`,
       ),

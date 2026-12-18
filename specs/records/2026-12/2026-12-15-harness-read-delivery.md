@@ -2216,3 +2216,20 @@
 
 - 修后在实际回复前追加一份含原进程号的句柄丢失通知，持久化问题仍为普通用户所写，受控流式请求收到同一通知，诊断准确计入两次用户输入。已验证真实后台进程退出、使命重开、两个项目并行、同步领取及延迟子代理交接和恢复。无额外消息通道，删除了旧正则猜测和嵌套路径。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/background-command-receipt.test.ts test/session/context-composition-diagnostics.test.ts test/harness-wave2-remediation.test.ts test/tool/delegate-agent-isolation-and-lifecycle.test.ts -t "a user quoting a process|a delayed handoff preserves|a background exit resumes|a reopened mission receives|partitions system|reopened tool diagnostics|Wave2-P0-1: background|ephemeralHandlesUpdate|two Projects own parallel background|older live and settled children"，11 项 123 断言。三文件类型、文档、架构、路由、租约及差异通过。下一轮核对模型工具参数的数值转换是否与游标和等待契约一致。
+
+## 第二百一十四轮 Recall 与计划，2026-12-18 工具参数把布尔值、空值和数组当作数值
+
+- 续用户要求与 08ece2567，未委托。读 03-control、04-extensions、06-provider、既有第 7、9、12、13、14、15 轮工具数字字符串契约、Tool.define、surface-resolver、tool-input-norm、脚本执行桥、相关参数定义和 Harness 流边界。全仓查 z.coerce.number（含跨行）、z.preprocess、normalizeToolInput、数值参数与同类检查器。16 个通用及专业工具文件有 46 处，还包括上下文工具、能力检索、面板消息、图像参数和技能市场实际搜索入口。常规工具与工作流复用同一输入约束；服务器查询、消息总线及外部渠道的其他协议独立，本轮不扩大。已有命令行与流式事件查询先限定非空字符串。工具侧对基本数值的约束保持不变，不把原本只允许数字的字段放宽。
+- 本地 Zod 实测旧整数定义将 null、false、空串、true、空数组和单项数字字符串数组转为 0、0、0、1、0、1；游标可回到开头、等待可立即返回、页长可变一。普通输入归一只解封最外层对象，实际执行使用解析值。数字字符串是明确支持的输入。对比当前工具链的输入和输出声明，非空字符串预处理后仍可保持 integer 类型及原范围。技能市场存在两份相同搜索限量规则，收拢至 Manager 已导出的 SearchInput。
+- 先经实际工具定义、流式命令和回执证明触发，再让上述数值转换共用既有流边界的语义，只将非空数值字符串交给数字模式，保留默认值、上下界、描述、真实数字和既有按字段错误路径。验证读、进程、委派、任务证据、记忆、脚本和声明；未连接外部服务、未调用购买、安装或市场服务。无执行策略、持久格式、界面、授权和发布改动。
+
+- o941pq 受控流式请求读取真实运行中的后台进程。bad_page 游标 false 被当作 0 成功读页，正确游标 "0" 和停止调用也成功。实际 ProcessTool 参数解析对 false 没有给出预期的 invalid_type，2 项红测。修复范围为模型工具及共用输入，ExpertSquadCatalogSearchQuerySchema 仅服务网页查询，排除。
+
+- 回归续计划。Z2Tkkq 初轮十项中八项通过，旧 R4-5 限定 read 结构长度小于 1500，现值 3252；EP132E 复核 R5-5 限 glob 小于 650，现值 748。复读各轮原记录、63939c962 精确像素区域与 a843995ff 分页、045f12628 搜索分页与 867114a5e 通配符规则。先在隔离测试中直接对比 08ece2567 原始定义和当前实际执行器生成的完整声明，再处理过期断言。仅用于比对的旧定义保留在本次临时进程的独立临时模块，用后精确清理，不进生产和提交。若当前约束一致，改验真实参数、数字上下界、分页、单批读取与图像区域原契约，不放宽无依据长度数字。按现行消息作者与执行目录合同修复涉及测试的过期类型并重跑。
+
+- 比对旧版与当前版执行器实际生成的声明（临时模块与测试均已清除），ReadTool 3252、GlobTool 748、BashTool 1573、ProcessTool 1550、DelegateAgentTool 1764，五者逐结构等价。读取与命令的 describe 包装改变了字段顺序，拟把说明放在数字定义内保持前缀顺序。旧 read 用例还把单目标的 asAttachment 传给批量读取，原字符限制早于图像区域契约；改用实际声明验证完整单目标和批量对象。glob.txt 已说明 pattern、patterns 及分页，删去重复说明，保留目录、界限及原紧凑性验收。参与文件的旧助手、用户、工具权限、格式器返回与来源分支也按当前类型修复；不更改这些生产者。
+
+- 17 项与 11 项执行验收通过后，api:routes-check 发现 read_task_dispatch_evidence 的 limit 及 offset 声明丢了默认值。用同一 Zod 输入/输出导出复现，原因是对带预处理的管道在外层设 default，输入侧导出会省略它。另三处上下文搜索及技能市场搜索同构。将六处默认规则放回数字定义内，以实际请求声明和路由检查验收，禁止修改发布物来掩盖漂移。三处测试的直接数据库插入另遇 Omit<Message.Info> 只携带联合类型公共字段，改为按真实角色明确消息数据类型，不改表或线上读写。
+
+- 回验。对 08ece2567 原定义在相同运行时比较，调整说明顺序后 read、glob、bash、process、delegate_agent、list、webfetch、search_code 八份声明逐字节一致，随后仅单独精简 glob 重复说明。实际流式请求 bad_page 持久化为 error，下一次请求明确指出 cursor，first_page 用 "0" 读到 BACKGROUND_READY，finish_job 成功。额外覆盖空串、空白、列表、布尔、空值、数字零及字段路径。
+- 从 packages/opencorvus 用 run-with-inactivity.ts 下 bun test --timeout 180000，筛 background-command-receipt 的 process corrects a boolean、R4-2/5/6、R5-1/5、R7-4、R8-4、R9-4、R12-1/5/6、R13-1/2/4、R14-1、R15-6 共 17 项 218 断言。再筛 search-code-bounded-execution 的 counts dense、pages across、past the final、a final Task，session-event-log 的 both ports 和 malformed numeric，selected report projection、reports effective budgets、evidence cursors、Mission reads a failed child、inspection reads keep 共 11 项 142 断言。29 个文件类型零诊断，文档 391 操作、20 份架构索引、接口清单和控制租约均通过。read.ts 仅提交参数和导入，保留并行图像工作。后续查后台持久终端租期和命令终态。

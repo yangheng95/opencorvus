@@ -35,7 +35,7 @@ function toolContext(sessionID: string, tools: string[]): Tool.Context {
     abort: new AbortController().signal,
     messages: [],
     metadata() {},
-    executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID },
+    executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID, directory: Instance.directory },
     executionSurface: Tool.executionSurface(tools, []),
   }
 }
@@ -80,7 +80,8 @@ describe("Harness Round 5: SearchCode Native Type, Glob True-Newest, Write Rollb
           expect(result.output).toContain(`${marker}_1`)
           expect(result.output).toContain(`${marker}_2`)
           expect(result.output).toContain(`${marker}_3`)
-          expect(result.sources?.map((s) => path.basename(s.path)).sort()).toEqual(["app.ts", "app.ts", "view.tsx"])
+          expect(result.sources?.flatMap(s => s.type === "source-file" ? [path.basename(s.path)] : []).sort())
+            .toEqual(["app.ts", "app.ts", "view.tsx"])
 
           // First spawn is the single native --type-add search (zero --files enumeration pass).
           const rgCalls = runSpy.mock.calls.filter(([, opts]) => opts?.owner === "search-code")

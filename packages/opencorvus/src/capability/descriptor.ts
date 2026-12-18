@@ -1,4 +1,5 @@
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 import { CapabilityKind, CapabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
 
@@ -274,7 +275,7 @@ export const CapabilitySearchInput = z
       .default([]),
     product_pillar: z.enum(["code", "work"]).optional(),
     auto_reveal: z.boolean().optional().describe("For queries without exact_refs, true also activates fuzzy matches and false only browses. Default is exact names only."),
-    limit: z.coerce.number().int().min(1).max(CAPABILITY_SEARCH_MAX_ITEMS).optional(),
+    limit: numericInput(z.number().int().min(1).max(CAPABILITY_SEARCH_MAX_ITEMS)).optional(),
   })
   .strict()
   .superRefine((input, context) => {

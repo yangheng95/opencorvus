@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import z from "zod"
+import { numericInput } from "@/util/fn"
 
 export namespace SkillMarket {
   export const ID = "skills-sh" as const
@@ -53,7 +54,7 @@ export namespace SkillMarket {
   export const SearchInput = z
     .object({
       query: z.string().trim().min(2).max(120),
-      limit: z.coerce.number().int().min(1).max(20).default(10),
+      limit: numericInput(z.number().int().min(1).max(20).default(10)),
     })
     .strict()
 

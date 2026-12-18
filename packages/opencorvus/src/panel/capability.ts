@@ -1,4 +1,5 @@
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { ProductPillarSchema } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
 import { AcceptanceSpecSchema } from "@/acceptance/types"
 import { CheckConfig } from "@/engine/check-config"
@@ -323,10 +324,7 @@ const PanelCapabilityRegistry = list(
             sessionID: z.string().min(1).describe("Exact Session ID belonging to this Task."),
             messageID: z.string().min(1).describe("Exact Message ID belonging to this Task Session."),
             text_part_id: z.string().min(1).optional().describe("Exact text Part ID returned in next_messages."),
-            byte_offset: z.coerce
-              .number()
-              .int()
-              .min(0)
+            byte_offset: numericInput(z.number().int().min(0))
               .optional()
               .describe(
                 "UTF-8 offset. Omit it or use 0 for an initial Message identity; a positive continuation offset requires the exact text_part_id returned in next_messages.",
@@ -338,11 +336,7 @@ const PanelCapabilityRegistry = list(
         .describe(
           "One to eight exact Task participant Message identities or Host-returned continuations, each Message listed once.",
         ),
-      max_bytes: z.coerce
-        .number()
-        .int()
-        .min(1)
-        .max(30_000)
+      max_bytes: numericInput(z.number().int().min(1).max(30_000))
         .optional()
         .describe("Aggregate UTF-8 text byte window for this batch call; defaults to 30,000."),
     },

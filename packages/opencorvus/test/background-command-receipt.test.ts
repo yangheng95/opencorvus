@@ -1161,6 +1161,44 @@ test("a queued persistent command reports the published deadline to the next mod
   })
 }, 90_000)
 
+test("process corrects a boolean cursor on the next streamed request and accepts a decimal string", async () => {
+  await using project = await memoryDirectory()
+  await writeRunning(project.path)
+  await withProcessProvider(project.path, async (provider, calls) => {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const ctx = await context()
+      try {
+        const started = await (await BashTool.init()).execute({
+          command: command("running.cjs"), description: "Check output pages", background: true,
+        }, ctx)
+        const process_id = started.metadata.process_id!
+        const ready = await (await ProcessTool.init()).execute({ action: "output", process_id, wait_ms: 10_000 }, ctx)
+        expect(ready.output).toContain("BACKGROUND_READY")
+        calls.push(
+          { id: "bad_page", name: "process", arguments: { action: "output", process_id, cursor: false } },
+          { id: "first_page", name: "process", arguments: { action: "output", process_id, cursor: "0" } },
+          { id: "finish_job", name: "process", arguments: { action: "stop", process_id } },
+        )
+        await SessionHarnessDriver.open(ctx.sessionID).submit({
+          type: "user_turn", text: "Read the beginning of the job output, then stop it.",
+          agent: "coding", model: processModel, wait: true,
+        })
+        const history = await Session.messages({ sessionID: ctx.sessionID })
+        const results = history.flatMap(message => message.parts.filter(part => part.type === "tool"))
+        expect(results.map(part => [part.callID, part.state.status])).toEqual([
+          ["bad_page", "error"], ["first_page", "completed"], ["finish_job", "completed"],
+        ])
+        expect(results[1]?.state).toMatchObject({ output: expect.stringContaining("BACKGROUND_READY") })
+        const second = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+        expect(second.messages.findLast(m => m.role === "tool")?.content).toContain("cursor")
+      } finally {
+        await BackgroundProcessRegistry.disposeSession(ctx.sessionID)
+      }
+    } })
+  })
+}, 120_000)
+
 test("a skipped live list delivers usable output polling instructions to the next model step", async () => {
   await using project = await memoryDirectory()
   await writeRunning(project.path)

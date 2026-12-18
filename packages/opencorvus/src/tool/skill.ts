@@ -2,6 +2,7 @@ import path from "path"
 import * as fs from "node:fs/promises"
 import { pathToFileURL } from "url"
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { Tool } from "./tool"
 import { Skill } from "../skill"
 import { Ripgrep } from "../file/ripgrep"
@@ -99,9 +100,9 @@ const SkillParameters = z.union([
   z.strictObject({
     file: z.string().trim().min(1).describe("Relative supporting-file path"),
     name: skillName,
-    offset: z.coerce.number().int().min(1).optional().describe("1-based start line"),
-    column: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional().describe("1-based UTF-16 column"),
-    limit: z.coerce.number().int().min(1).max(DEFAULT_TEXT_FILE_LIMIT).optional().describe("Max text lines"),
+    offset: numericInput(z.number().int().min(1)).optional().describe("1-based start line"),
+    column: numericInput(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).optional().describe("1-based UTF-16 column"),
+    limit: numericInput(z.number().int().min(1).max(DEFAULT_TEXT_FILE_LIMIT)).optional().describe("Max text lines"),
   }),
   z.strictObject({
     query: z.string().optional().describe(`Fuzzy search. Omit to list. Top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}.`),

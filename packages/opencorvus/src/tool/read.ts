@@ -1,4 +1,5 @@
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { ReadToolResultFacts, attachmentDownloadUrl } from "@opencorvus-ai/transport-protocol"
 import * as path from "path"
@@ -218,15 +219,9 @@ const imageRegion = z.union([
 const ReadFileEntry = z.strictObject({
   filePath: z.string().describe("File or dir path"),
   imageRegion,
-  offset: z.coerce.number().int().min(1).describe("1-based start line/entry").optional(),
-  column: z.coerce
-    .number()
-    .int()
-    .positive()
-    .max(Number.MAX_SAFE_INTEGER)
-    .describe("1-based UTF-16 column")
-    .optional(),
-  limit: z.coerce.number().int().min(1).describe("Max lines/entries").optional(),
+  offset: numericInput(z.number().int().min(1).describe("1-based start line/entry")).optional(),
+  column: numericInput(z.number().int().positive().max(Number.MAX_SAFE_INTEGER).describe("1-based UTF-16 column")).optional(),
+  limit: numericInput(z.number().int().min(1).describe("Max lines/entries")).optional(),
 })
 
 const ReadToolParameters = z.union([

@@ -45,6 +45,7 @@ import {
   WORK_ARTIFACT_VALIDATE_TOOL_ID,
 } from "@/work/harness"
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { createToolWaitDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import { LIVE_OUTPUT_PREVIEW_BYTES } from "./live-metadata-sink"
 import { Tool } from "./tool"
@@ -84,11 +85,7 @@ const DelegateAgentParameters = z
       .boolean()
       .optional()
       .describe("Spawn or resume and return session_id immediately. Access and workspace stay the same."),
-    wait_ms: z.coerce
-      .number()
-      .int()
-      .min(0)
-      .max(MAX_SUBAGENT_WAIT_MS)
+    wait_ms: numericInput(z.number().int().min(0).max(MAX_SUBAGENT_WAIT_MS))
       .optional()
       .describe(`Only for wait, in ms (default ${DEFAULT_SUBAGENT_WAIT_MS}, max ${MAX_SUBAGENT_WAIT_MS})`),
     model: z

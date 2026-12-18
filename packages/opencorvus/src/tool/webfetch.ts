@@ -1,4 +1,5 @@
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { MIMEType } from "node:util"
 import sniffEncoding from "html-encoding-sniffer"
 import { labelToName, legacyHookDecode } from "@exodus/bytes/encoding.js"
@@ -81,7 +82,7 @@ export const WebFetchParameters = z.object({
     .enum(["text", "markdown", "html"])
     .default("markdown")
     .describe("Output format: markdown (default), text, or html"),
-  timeout: z.coerce.number().finite().positive().describe("Timeout seconds (max 120)").optional(),
+  timeout: numericInput(z.number().finite().positive().describe("Timeout seconds (max 120)")).optional(),
 })
 
 export const WebFetchTool = Tool.define("webfetch", {

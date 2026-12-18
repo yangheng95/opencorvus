@@ -768,13 +768,12 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
     }
   }, 30_000)
 
-  test("R7-4: MemoryTool coerces numeric string inputs via z.coerce.number(), keeps schema compact, and redacts inline base64 on write", async () => {
+  test("R7-4: MemoryTool accepts numeric strings, keeps schema compact, and redacts inline base64 on write", async () => {
     await using project = await memoryProject("r7-memory-tool")
     const tool = await MemoryTool.init()
     const schemaChars = JSON.stringify(asSchema(tool.parameters).jsonSchema).length
     expect(schemaChars).toBeLessThan(3_900)
 
-    // Verify z.coerce.number() accepts string-encoded numbers across search/history branches.
     const parsedSearch = tool.parameters.parse({
       action: "search",
       query: "architecture",

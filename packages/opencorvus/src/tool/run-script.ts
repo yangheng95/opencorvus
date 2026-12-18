@@ -4,6 +4,7 @@ import { Worker } from "node:worker_threads"
 import { workerURL } from "@/runtime/compiled-binary"
 import { scriptInputJsonSchema } from "@/provider/tool-execution-input"
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { CapabilityRules } from "@/capability/rules"
 import type { Message } from "@/session/message"
 import { inspectedImagePaths, readInputPaths, returnedReadPaths } from "@/session/tool-input-norm"
@@ -154,11 +155,7 @@ const RunScriptParams = z.object({
     .boolean()
     .optional()
     .describe("Default false (read-only); true enables workspace/memory/todo mutations"),
-  timeout_ms: z.coerce
-    .number()
-    .int()
-    .min(500)
-    .max(MAX_TIMEOUT_MS)
+  timeout_ms: numericInput(z.number().int().min(500).max(MAX_TIMEOUT_MS))
     .optional()
     .describe("Timeout ms (default 30000, max 120000)"),
   description: z.string().min(1).max(200).optional().describe("Short script summary"),

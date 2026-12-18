@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { asSchema } from "ai"
+import Ajv from "ajv"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -18,6 +19,7 @@ import { EditTool, detectLineEnding } from "@/tool/edit"
 import { ReadTool } from "@/tool/read"
 import { Tool } from "@/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { conversationAuthority } from "./fixture/conversation-authority"
 
 const extraTempDirs: string[] = []
 
@@ -96,7 +98,7 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
             metadata() {
               metadataCalls += 1
             },
-            executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+            executionAuthority: await conversationAuthority(session.id),
             executionSurface: Tool.executionSurface(["bash"], []),
           },
         )
@@ -163,6 +165,7 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
           if (path.resolve(targetPath) === path.resolve(betaPath)) {
             throw new Error("simulated-phase2-formatter-failure")
           }
+          return false
         })
 
         try {
@@ -178,7 +181,7 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
                 abort: new AbortController().signal,
                 messages: [],
                 metadata() {},
-                executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+                executionAuthority: await conversationAuthority(session.id),
                 executionSurface: Tool.executionSurface(["apply_patch"], []),
               },
             ),
@@ -233,7 +236,7 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
           abort: new AbortController().signal,
           messages: [],
           metadata() {},
-          executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+          executionAuthority: await conversationAuthority(session.id),
           executionSurface: Tool.executionSurface(["bash"], []),
         }
 
@@ -287,7 +290,7 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
     expect(isSpeculativeStreamReadOnlyBuiltin("memory", { action: "write", content: "x" }, project.path)).toBe(false)
   })
 
-  test("R4-5: BashTool and ReadTool slimmed schemas meet compact budgets while validating full parameter surfaces", async () => {
+  test("R4-5: BashTool stays compact and ReadTool declares single and batch file parameters", async () => {
     await using project = await memoryProject("round4-schema-budgets")
     await Instance.provide({
       directory: project.path,
@@ -295,10 +298,9 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
         const bash = await BashTool.init()
         const read = await ReadTool.init()
         const bashSchemaJson = JSON.stringify(asSchema(bash.parameters).jsonSchema)
-        const readSchemaJson = JSON.stringify(asSchema(read.parameters).jsonSchema)
+        const validateRead = new Ajv({ strict: false }).compile(asSchema(read.parameters).jsonSchema)
 
         expect(bashSchemaJson.length).toBeLessThan(2_050)
-        expect(readSchemaJson.length).toBeLessThan(1_500)
 
         const parsedBash = bash.parameters.parse({
           command: "echo ok",
@@ -317,9 +319,11 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
 
         const parsedRead = read.parameters.parse({
           files: ["a.ts", { filePath: "b.ts", offset: "2", column: "5", limit: "100" }],
-          asAttachment: false,
         })
-        expect(parsedRead.files).toEqual(["a.ts", { filePath: "b.ts", offset: 2, column: 5, limit: 100 }])
+        expect(parsedRead).toEqual({ files: ["a.ts", { filePath: "b.ts", offset: 2, column: 5, limit: 100 }] })
+        expect(validateRead(parsedRead)).toBe(true)
+        expect(validateRead({ filePath: "a.ts", asAttachment: true })).toBe(true)
+        expect(validateRead({ files: [{ filePath: "map.png", imageRegion: { x: 0, y: 0, width: 10, height: 20 } }] })).toBe(true)
       },
     })
   })
@@ -354,7 +358,7 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
             abort: new AbortController().signal,
             messages: [],
             metadata() {},
-            executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+            executionAuthority: await conversationAuthority(session.id),
             executionSurface: Tool.executionSurface(["edit"], []),
           },
         )

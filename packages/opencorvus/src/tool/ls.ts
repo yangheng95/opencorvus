@@ -1,4 +1,5 @@
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { Tool } from "./tool"
 import * as path from "path"
 import DESCRIPTION from "./ls.txt"
@@ -132,14 +133,10 @@ export const ListTool = Tool.define("list", {
   parameters: z.object({
     path: z.string().describe("Directory path (default workspace root)").optional(),
     ignore: z.array(z.string()).describe("Extra ignore globs").optional(),
-    depth: z.coerce.number().int().min(1).max(20).describe("Max directory tree depth (optional)").optional(),
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(MAX_LIMIT)
-      .describe(`Max files to render (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT})`)
-      .optional(),
+    depth: numericInput(z.number().int().min(1).max(20).describe("Max directory tree depth (optional)")).optional(),
+    limit: numericInput(
+      z.number().int().min(1).max(MAX_LIMIT).describe(`Max files to render (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT})`),
+    ).optional(),
   }),
   async execute(params, ctx) {
     const rawPath =

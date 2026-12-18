@@ -1,4 +1,5 @@
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { Tool } from "./tool"
 import DESCRIPTION from "./websearch.txt"
 import {
@@ -13,7 +14,7 @@ export const WebSearchTool = Tool.define("websearch", async () => {
     description: DESCRIPTION,
     parameters: z.object({
       query: z.string().describe("Web search query"),
-      numResults: z.coerce.number().int().min(1).max(50).optional().describe("Result count (1-50, default 8)"),
+      numResults: numericInput(z.number().int().min(1).max(50)).optional().describe("Result count (1-50, default 8)"),
     }),
     async execute(params, ctx) {
 

@@ -1,5 +1,6 @@
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
+import { numericInput } from "@/util/fn"
 
 export const VISION_TOOLKIT_TOOL_IDS = ["vision_inspect"] as const
 export type VisionToolkitToolID = (typeof VISION_TOOLKIT_TOOL_IDS)[number]
@@ -54,24 +55,13 @@ export const VisionInspectParamsSchema = z
       .min(1)
       .optional()
       .describe("Candidate raster image path or attachment locator (required when `action` is `diff`)."),
-    maxColors: z.coerce
-      .number()
-      .int()
-      .min(3)
-      .max(MAX_VISION_COLORS)
+    maxColors: numericInput(z.number().int().min(3).max(MAX_VISION_COLORS))
       .optional()
       .describe(`Max distinct visible RGB colors by frequency for \`inspect\` (3..${MAX_VISION_COLORS}, default 8).`),
-    gridDivisions: z.coerce
-      .number()
-      .int()
-      .min(4)
-      .max(20)
+    gridDivisions: numericInput(z.number().int().min(4).max(20))
       .optional()
       .describe("Grid divisions per axis for `grid` (4..20, default 10 -> step 100 in 0..1000 coords)."),
-    threshold: z.coerce
-      .number()
-      .min(0)
-      .max(1)
+    threshold: numericInput(z.number().min(0).max(1))
       .optional()
       .describe("Perceptual heatmap tolerance 0..1 for `diff` (default 0.1). Both exactChanges and nativeSamples are independent of this threshold."),
   })

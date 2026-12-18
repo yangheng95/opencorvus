@@ -1,4 +1,5 @@
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { Tool } from "./tool"
 import { searchPage } from "./search-page"
 import { Filesystem } from "../util/filesystem"
@@ -61,28 +62,17 @@ export const SearchCodeTool = Tool.define("search_code", {
     include: z.string().optional().describe('File pattern to include in the search (e.g. "*.js", "*.{ts,tsx}")'),
     fixed_strings: z.boolean().optional().describe("Treat `pattern` as a literal string instead of a regex (`-F`)"),
     case_insensitive: z.boolean().optional().describe("Perform case-insensitive matching (`-i`)"),
-    context_lines: z.coerce
-      .number()
-      .int()
-      .min(0)
-      .max(MAX_CONTEXT_LINES)
+    context_lines: numericInput(z.number().int().min(0).max(MAX_CONTEXT_LINES))
       .optional()
       .describe(`Surrounding context lines before and after each match (0..${MAX_CONTEXT_LINES})`),
     output_mode: z
       .enum(["content", "files_with_matches", "count"])
       .optional()
       .describe('Result format: "content" (default matching lines), "files_with_matches", or "count"'),
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(MAX_SEARCH_LIMIT)
+    limit: numericInput(z.number().int().min(1).max(MAX_SEARCH_LIMIT))
       .optional()
       .describe(`Maximum items to return per page (default ${DEFAULT_SEARCH_LIMIT}, max ${MAX_SEARCH_LIMIT})`),
-    offset: z.coerce
-      .number()
-      .int()
-      .min(0)
+    offset: numericInput(z.number().int().min(0))
       .optional()
       .describe("0-based item offset for pagination (default 0)"),
   }),

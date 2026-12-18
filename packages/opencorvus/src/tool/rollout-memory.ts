@@ -1,17 +1,18 @@
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { SessionRolloutMemory } from "@/memory/rollout-summary"
 
 export const RolloutSearchInput = z.object({
   action: z.literal("rollout_search"),
   query: z.string().min(1),
-  maxResults: z.coerce.number().int().min(1).max(50).optional(),
+  maxResults: numericInput(z.number().int().min(1).max(50)).optional(),
 })
 
 export const RolloutReadInput = z.object({
   action: z.literal("rollout_read"),
   sessionId: z.string().min(1).describe("Session ID, rollout:<sessionID>, or rollout slug from Project MEMORY.MD"),
-  offset: z.coerce.number().int().nonnegative().optional().describe("Continue at the returned nextOffset."),
-  limit: z.coerce.number().int().min(200).max(20_000).optional(),
+  offset: numericInput(z.number().int().nonnegative()).optional().describe("Continue at the returned nextOffset."),
+  limit: numericInput(z.number().int().min(200).max(20_000)).optional(),
 })
 
 export function rolloutMemoryResult(

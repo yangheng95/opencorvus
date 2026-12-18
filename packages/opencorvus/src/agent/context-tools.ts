@@ -11,6 +11,7 @@
  */
 import { tool } from "ai"
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { createCodebaseToolFactory } from "@/engine/codebase-tools"
 import { Memory } from "@/memory"
 import { RolloutReadInput, RolloutSearchInput, rolloutMemoryResult } from "@/tool/rollout-memory"
@@ -45,14 +46,14 @@ export function createAgentContextToolFactory(taskWorkDir?: string, onMaterializ
         z.object({
           action: z.literal("search"),
           query: z.string().describe(Memory.searchQueryDescription),
-          maxResults: z.coerce.number().int().min(1).max(50).default(8).describe("Max results (1-50)"),
-          minScore: z.coerce.number().min(0).max(1).default(0.1).describe("Min relevance score (0-1)"),
+          maxResults: numericInput(z.number().int().min(1).max(50).default(8)).describe("Max results (1-50)"),
+          minScore: numericInput(z.number().min(0).max(1).default(0.1)).describe("Min relevance score (0-1)"),
         }),
         z.object({
           action: z.literal("get"),
           fileId: z.string().describe("Memory file ID from memory search results"),
         }),
-        RolloutSearchInput.extend({ maxResults: z.coerce.number().int().min(1).max(20).default(5) }),
+        RolloutSearchInput.extend({ maxResults: numericInput(z.number().int().min(1).max(20).default(5)) }),
         RolloutReadInput,
       ]),
       execute: async (params) => {

@@ -1,5 +1,6 @@
 import path from "node:path"
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { Tool } from "./tool"
 import { createToolWaitDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import { Truncate } from "./truncation"
@@ -72,8 +73,8 @@ interface ProcessToolMetadata {
   truncated?: boolean
 }
 
-const waitMs = z.coerce.number().int().min(0).max(PROCESS_WAIT_MAX_MS).optional()
-const maxChars = z.coerce.number().int().min(MIN_PROCESS_PAGE_CHARS).max(MAX_PROCESS_PAGE_CHARS).optional()
+const waitMs = numericInput(z.number().int().min(0).max(PROCESS_WAIT_MAX_MS)).optional()
+const maxChars = numericInput(z.number().int().min(MIN_PROCESS_PAGE_CHARS).max(MAX_PROCESS_PAGE_CHARS)).optional()
 const followOutput =
   'Use action="output" with the process_id you want to follow. Pass the last next_cursor as cursor. ' +
   `At the end of the stream, wait_ms waits up to ${PROCESS_WAIT_MAX_MS} ms for new output.`
@@ -88,7 +89,7 @@ const ProcessParams = z.discriminatedUnion("action", [
     .object({
       action: z.literal("output"),
       process_id: z.union([z.string().min(1), z.number().int().positive()]),
-      cursor: z.coerce.number().int().nonnegative().optional(),
+      cursor: numericInput(z.number().int().nonnegative()).optional(),
       max_chars: maxChars,
       wait_ms: waitMs.describe(`Wait at the end of output (prefer 15000-${PROCESS_WAIT_MAX_MS} ms)`),
     })

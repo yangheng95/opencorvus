@@ -9,6 +9,7 @@ import { Identifier } from "../src/id/id"
 import { LspManager } from "../src/lsp/manager"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
+import type { Message } from "../src/session/message"
 import { SessionEventLog } from "../src/session/event-log"
 import { MessageStore } from "../src/session/message-store"
 import { SessionObservationMicroCompactor } from "../src/session/observation-micro-compaction"
@@ -30,6 +31,7 @@ import { DelegateAgentTool } from "../src/tool/delegate-agent"
 import { ProcessTool } from "../src/tool/process"
 import { Tool } from "../src/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { conversationAuthority } from "./fixture/conversation-authority"
 import { historicalObservationPolicy } from "./fixture/observation-pruning"
 
 afterEach(async () => {
@@ -54,24 +56,25 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
             const msgID = ["msg_\uE000", "msg_\u{10000}"][index] ?? Identifier.ascending("message")
             messageIDs.push(msgID)
             const timeCreated = index < 2 ? now : now + index * 10
+            const data: Omit<Message.Assistant, "id" | "sessionID"> = {
+              role: "assistant",
+              parentID: Identifier.ascending("message"),
+              modelID: "m",
+              providerID: "p",
+              author: "coding",
+              agent: "coding",
+              path: { cwd: project.path, root: project.path },
+              cost: 0,
+              tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              time: { created: timeCreated },
+            }
             db.insert(MessageTable)
               .values({
                 id: msgID,
                 session_id: session.id,
                 time_created: timeCreated,
                 time_updated: timeCreated,
-                data: {
-                  role: "assistant",
-                  parentID: Identifier.ascending("message"),
-                  modelID: "m",
-                  providerID: "p",
-                  mode: "coding",
-                  agent: "coding",
-                  path: { cwd: project.path, root: project.path },
-                  cost: 0,
-                  tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-                  time: { created: timeCreated },
-                },
+                data,
               })
               .run()
 
@@ -437,7 +440,7 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
           abort: new AbortController().signal,
           messages: [],
           metadata() {},
-          executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+          executionAuthority: await conversationAuthority(session.id),
           executionSurface: Tool.executionSurface(["code_intel"], []),
         })
         expect(hoverRes.output).toContain("inline_binary_omitted(kind=data_url")
@@ -456,7 +459,7 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
             abort: controller.signal,
             messages: [],
             metadata() {},
-            executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+            executionAuthority: await conversationAuthority(session.id),
             executionSurface: Tool.executionSurface(["code_intel"], []),
           },
         )
@@ -506,6 +509,12 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
           wait_ms: "1500",
         })
         expect(parsedProcOut).toMatchObject({ action: "output", cursor: 128, max_chars: 2048, wait_ms: 1500 })
+        for (const cursor of [false, true, null, "", "  ", [], ["1"]]) {
+          const result = proc.parameters.safeParse({ action: "output", process_id: "bg_1", cursor })
+          expect(result.error?.issues).toMatchObject([{ code: "invalid_type", path: ["cursor"] }])
+        }
+        expect(proc.parameters.parse({ action: "output", process_id: "bg_1", cursor: 0, wait_ms: "0" }))
+          .toMatchObject({ cursor: 0, wait_ms: 0 })
 
         const parsedProcIn = proc.parameters.parse({
           action: "input",
@@ -523,9 +532,13 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
           wait_ms: "15000",
         })
         expect(parsedDelegate.wait_ms).toBe(15000)
+        const wait = delegate.parameters.safeParse({ action: "wait", session_id: "ses_child", wait_ms: false })
+        expect(wait.error?.issues).toMatchObject([{ code: "invalid_type", path: ["wait_ms"] }])
 
         const parsedCap = CapabilitySearchInput.parse({ queries: ["read"], limit: "3" })
         expect(parsedCap.limit).toBe(3)
+        const cap = CapabilitySearchInput.safeParse({ queries: ["read"], limit: [2] })
+        expect(cap.error?.issues).toMatchObject([{ code: "invalid_type", path: ["limit"] }])
       },
     })
   })

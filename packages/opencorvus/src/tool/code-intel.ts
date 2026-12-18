@@ -1,5 +1,6 @@
 import path from "node:path"
 import z from "zod"
+import { numericInput } from "@/util/fn"
 import { LspManager } from "@/lsp/manager"
 import { Instance } from "@/project/instance"
 import { Filesystem } from "@/util/filesystem"
@@ -125,8 +126,8 @@ const CodeIntelParams = z.object({
     .min(1)
     .optional()
     .describe("Target source file path (optional for workspace_symbols)"),
-  line: z.coerce.number().int().positive().optional().describe("1-based line (definition/references/hover)"),
-  character: z.coerce.number().int().positive().optional().describe("1-based column (definition/references/hover)"),
+  line: numericInput(z.number().int().positive()).optional().describe("1-based line (definition/references/hover)"),
+  character: numericInput(z.number().int().positive()).optional().describe("1-based column (definition/references/hover)"),
   query: z.string().optional().describe("Symbol query for workspace_symbols"),
 })
 
