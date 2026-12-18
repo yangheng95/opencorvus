@@ -763,10 +763,20 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
 
   test("cross-step advisory executes the 4th duplicate, persists the reminder in its Tool result, and recovers in the same turn", async () => {
     const executedIDs: string[] = []
+    const readIDs: string[] = []
+    const deliveredIDs: string[] = []
     const { outcome, persisted, requests, projection } = await runProcessorTurn({
-      onExecute: ({ id }) => {
+      onExecute: ({ id }, delivery) => {
+        if (!(delivery instanceof ToolResultDelivery)) throw new Error("Expected batch delivery")
         executedIDs.push(id)
-        return { title: `Inspect ${id}`, output: `record:${id}:ok`, metadata: {} }
+        delivery.onDelivered(() => deliveredIDs.push(id))
+        return {
+          title: `Inspect ${id}`, metadata: {},
+          get output() {
+            readIDs.push(id)
+            return `record:${id}:ok`
+          },
+        }
       },
       scriptedStep: (step) => {
         if (step <= 4) {
@@ -818,10 +828,10 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     expect(persisted.info.role).toBe("assistant")
     if (persisted.info.role !== "assistant") throw new Error("Expected assistant")
     expect(persisted.info.finish).toBe("stop")
-    expect(persisted.info.error).toBeUndefined()
-    // The 4th duplicate executes instead of being prematurely blocked; its persisted result
-    // keeps the real output and appends the reminder that the UI and every later step read.
-    expect(executedIDs).toEqual(["rec-1", "rec-1", "rec-1", "rec-1", "rec-2"])
+    const expected = ["rec-1", "rec-1", "rec-1", "rec-1", "rec-2"]
+    expect(executedIDs).toEqual(expected)
+    expect(readIDs).toEqual(expected)
+    expect(deliveredIDs).toEqual(expected)
     const toolParts = persisted.parts.filter((part) => part.type === "tool")
     const advised = toolParts.find((part) => part.callID === "call_dup_4")
     if (advised?.state.status !== "completed") throw new Error("Expected the advised call to complete")

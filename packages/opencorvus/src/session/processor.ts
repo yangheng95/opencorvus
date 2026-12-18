@@ -64,7 +64,7 @@ import { cloneToolInputForPersistence } from "@/tool/result-attachment-materiali
 import { Instance } from "@/project/instance"
 import { isSpeculativeStreamReadOnlyBuiltin, isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { persistMessageSources } from "./source-persistence"
-import { type CanonicalToolResult, normalizeToolResult, SESSION_TOOL_NOTICE, visibleToolResult } from "./tool-result-normalization"
+import { type CanonicalToolResult, normalizeToolResult, SESSION_TOOL_NOTICE } from "./tool-result-normalization"
 import { reconcileToolRequestFact, toolRequestData } from "./tool-part-facts"
 import { recoverCompletedToolResult } from "./tool-result-recovery"
 import { canonicalDigestSource, canonicalJSONValue, canonicalWireSha256, sha256Text } from "@/util/canonical-digest"
@@ -2479,11 +2479,6 @@ export namespace SessionProcessor {
                     }
                     const control = selfCommitted ? await commit() : await contextCommit.run(commit)
                     applyToolResultControl(control)
-                    if (!notices.length) return undefined
-                    const persistedOutput = visibleToolResult(output.output, persistedMetadata).output
-                    return rawOutput && typeof rawOutput === "object"
-                      ? { ...(rawOutput as Record<string, unknown>), output: persistedOutput }
-                      : persistedOutput
                   },
                   onError: async (call, error) => {
                     const feedback = repeatFailure(guardDecisions.get(call), error)
