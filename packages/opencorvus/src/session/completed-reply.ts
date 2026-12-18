@@ -254,11 +254,11 @@ export function recordOperatorInputStop(
 }
 
 /** The target check also isolates copied or imported event history. */
-function inputStopCondition(sessionID: SQL, messageID: SQL) {
+function inputStopCondition(sessionID: SQL, messageIDs: SQL) {
   const event = SessionEventTable
   return and(
     eq(event.session_id, sessionID),
-    eq(event.ref_id, messageID),
+    sql`${event.ref_id} IN (${messageIDs})`,
     eq(event.kind, "session_control"),
     sql`json_extract(${event.payload}, '$.control_kind') = ${OPERATOR_INPUT_STOP}`,
     sql`json_extract(${event.payload}, '$.origin.targetSessionID') = ${sessionID}`,
@@ -269,12 +269,31 @@ export function operatorInputStoppedSql(sessionID: SQL, messageID: SQL) {
   return sql`EXISTS (SELECT 1 FROM ${SessionEventTable} WHERE ${inputStopCondition(sessionID, messageID)})`
 }
 
-export function operatorInputStop(sessionID: string, messageID: string) {
-  const row = Database.use(db => db.select({ payload: SessionEventTable.payload }).from(SessionEventTable)
-    .where(inputStopCondition(sql`${sessionID}`, sql`${messageID}`)).limit(1).get())
-  if (!row) return
-  const origin = ExecutionCancellationOrigin.safeParse(row.payload.origin)
+function inputStops(db: Database.TxOrDb, sessionID: string, refs: SQL) {
+  const event = SessionEventTable
+  return db.select({ id: event.ref_id, payload: event.payload }).from(event)
+    .where(inputStopCondition(sql`${sessionID}`, refs))
+}
+
+function operatorStopOrigin(sessionID: string, value: unknown) {
+  const origin = ExecutionCancellationOrigin.safeParse(value)
   if (origin.success && isOperatorSessionStop(origin.data, sessionID)) return origin.data
+}
+
+export function operatorInputStop(sessionID: string, messageID: string) {
+  const row = Database.use(db => inputStops(db, sessionID, sql`${messageID}`).limit(1).get())
+  return row && operatorStopOrigin(sessionID, row.payload.origin)
+}
+
+export function operatorStoppedInputIDs(sessionID: string, messageIDs: readonly string[]) {
+  const stops = new Set<string>()
+  if (!messageIDs.length) return stops
+  const refs = sql`SELECT value FROM json_each(${JSON.stringify(messageIDs)})`
+  const rows = Database.use(db => inputStops(db, sessionID, refs).all())
+  for (const { id, payload } of rows) {
+    if (operatorStopOrigin(sessionID, payload.origin)) stops.add(id)
+  }
+  return stops
 }
 
 export function inputStopError(origin: ExecutionCancellationOrigin) {

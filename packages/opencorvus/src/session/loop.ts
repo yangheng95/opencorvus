@@ -111,6 +111,7 @@ import {
   isCompletedReplyToUserMessage,
   isSettledReplyToUserMessage,
   operatorInputStop,
+  operatorStoppedInputIDs,
   settledRecoveryReplyExistsInTransaction,
   throwIfOperatorStoppedInput,
 } from "./completed-reply"
@@ -1621,9 +1622,13 @@ export namespace SessionLoop {
           const runActiveTurn = async (): Promise<ActiveTurnOutcome> => {
             const toolLoop = SessionProcessor.createToolLoopState(sessionID)
             const surfaceCache = createTurnToolSurfaceCache()
-            const retiredInput = (user: Message.User) =>
-              completedControllerFrontier(user) !== undefined || isPriorConversationWake(session, user) ||
-              !!operatorInputStop(sessionID, user.id)
+            const retiredInputs = (users: readonly Message.User[]) => {
+              const retired = operatorStoppedInputIDs(sessionID, users.map(user => user.id))
+              for (const user of users) {
+                if (completedControllerFrontier(user) !== undefined || isPriorConversationWake(session, user)) retired.add(user.id)
+              }
+              return retired
+            }
             let acceptedInputMessageIDs: readonly string[] | undefined
             let activeOwnerGeneration: string | undefined
             let activeRunRuntimeContractTurn = false
@@ -1639,7 +1644,7 @@ export namespace SessionLoop {
                 const attachedTargets = new Set(attachedReplyTargets(sessionID, directory))
                 const { visible: msgs, deliver } = partitionPendingDelivery(
                   durableMessages, attachedTargets,
-                  acceptedInputMessageIDs ?? pendingToolInputs(inputHistory, durableMessages, retiredInput),
+                  acceptedInputMessageIDs ?? pendingToolInputs(inputHistory, durableMessages, retiredInputs),
                 )
                 const promptOwner = state(directory)[sessionID]
                 if (promptOwner?.abort.signal !== abort) throw new SessionPromptLoopFinishedError(sessionID)
@@ -1916,7 +1921,7 @@ export namespace SessionLoop {
                 }
                 acceptedInputMessageIDs ??= continuationInputs(lastUser)
                 // Retain older completed inputs in history, outside this reply's acceptance set.
-                acceptedInputMessageIDs ??= currentUnacceptedInputBatch(inputHistory, lastUser, deliver, retiredInput)
+                acceptedInputMessageIDs ??= currentUnacceptedInputBatch(inputHistory, lastUser, deliver, retiredInputs)
 
                 return {
                   kind: "execute",

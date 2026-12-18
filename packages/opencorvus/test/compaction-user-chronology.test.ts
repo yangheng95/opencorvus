@@ -177,6 +177,56 @@ test("a genuinely subsequent user remains after the completed checkpoint", async
   })
 })
 
+test("reply admission reads operator stops once per batch after reopening", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const provider = startControlledStreamingProvider({ autoRelease: true })
+  try {
+    await writeControlledProject(directory, target, provider.apiURL)
+    const measure = async (size: number) => {
+      const { sessionID, stopped, accepted } = await Instance.provide({ directory, fn: async () => {
+        const { id } = await Session.create({ kind: "assistant", title: "Batch receipts" })
+        const history = await CompactionPolicyCase.history({ target, project: directory })
+        const stopped = await history.user(id, "Withdraw this request.")
+        {
+          using owner = holdPromptOwner(id)
+          Database.immediateTransaction(db => recordOperatorInputStop(db, id, stopped.id, owner.generation, {
+            actor: "user", source: "session.abort", surface: "api", targetSessionID: id,
+            requestID: "withdraw", reason: "Withdraw the first request.",
+          }))
+        }
+        const accepted: string[] = []
+        for (let i = 0; i < size; i++) accepted.push((await history.user(id, `Check invoice ${i}.`)).id)
+        return { sessionID: id, stopped: stopped.id, accepted }
+      } })
+      await Instance.disposeAll()
+      Database.close()
+      return Instance.provide({ directory, fn: async () => {
+        try {
+          expect(operatorInputStop(sessionID, stopped)?.requestID).toBe("withdraw")
+          using statements = spyOn(Database.Client().$client, "prepare")
+          const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: accepted.at(-1)! })
+          const reads = statements.mock.calls.filter(([sql]) => /^select /i.test(sql) && sql.includes("$.control_kind")).length
+          const stored = (await Session.messages({ sessionID })).at(-1)!
+          expect(stored.info).toMatchObject({
+            id: reply.info.id, role: "assistant", parentID: accepted.at(-1), acceptedInputMessageIDs: accepted, finish: "stop",
+          })
+          return reads
+        } finally {
+          await SessionPromptState.release(sessionID, directory)
+        }
+      } })
+    }
+    const small = await measure(3)
+    const large = await measure(17)
+    expect(small).toBeGreaterThan(0)
+    expect(large).toBe(small)
+    expect(provider.promptRequests().map(r => (r.body as { stream: boolean }).stream)).toEqual([true, true])
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 120_000)
+
 test("a reopened checkpoint merges long queues on both sides in linear passes", async () => {
   await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {

@@ -168,11 +168,13 @@ export function failedAcceptedInputBatch(
   }
 }
 
+type RetiredInputs = (users: readonly Message.User[]) => ReadonlySet<string>
+
 /** Hold queued arrivals behind the open step while corrections join its batch. */
 export function pendingToolInputs(
   inputHistory: readonly Message.WithParts[],
   messages: readonly Message.WithParts[],
-  retired: (user: Message.User) => boolean,
+  retired: RetiredInputs,
 ) {
   const owner = inputHistory.findLast(row =>
     row.info.role === "assistant" || (!Message.isPendingInput(row) && row.info.deliveryLane !== "next_step"),
@@ -180,27 +182,27 @@ export function pendingToolInputs(
   const step = unfinishedToolStep(owner)
   if (!step || !inputHistory.some(Message.isPendingInput)) return
   const parent = messages.findLast(row => row.info.id === step.parentID)?.info
-  if (parent?.role === "user" && !retired(parent)) return Message.acceptedInputMessageIDs(step)
+  if (parent?.role === "user" && !retired([parent]).has(parent.id)) return Message.acceptedInputMessageIDs(step)
 }
 
 export function currentUnacceptedInputBatch(
   msgs: Message.WithParts[],
   lastUser: Message.User,
   deliver: readonly Message.WithParts[],
-  alreadySettled?: (input: Message.User) => boolean,
+  retired?: RetiredInputs,
 ): readonly string[] {
   const newestAssistantIndex = msgs.findLastIndex(message => message.info.role === "assistant")
   const previous = unfinishedToolStep(msgs[newestAssistantIndex])
   const currentIDs = new Set(deliver.map(message => message.info.id))
-  const ids = msgs
-    .filter(
-      (message, index): message is Message.WithParts & { info: Message.User } =>
-        message.info.role === "user" &&
-        message.info.copySources === undefined &&
-        (Message.isPendingInput(message) ? currentIDs.has(message.info.id) : index > newestAssistantIndex) &&
-        (message.info.id === lastUser.id || !alreadySettled?.(message.info)),
-    )
-    .map((message) => message.info.id)
+  const candidates: Message.User[] = []
+  for (const [index, message] of msgs.entries()) {
+    const user = message.info
+    if (user.role !== "user" || user.copySources) continue
+    if (Message.isPendingInput(message) ? currentIDs.has(user.id) : index > newestAssistantIndex) candidates.push(user)
+  }
+  const prior = candidates.filter(user => user.id !== lastUser.id)
+  const skipped = prior.length ? retired?.(prior) : undefined
+  const ids = candidates.filter(user => !skipped?.has(user.id)).map(user => user.id)
   // A next-step correction continues the pending reply. Reconstruct its
   // entire input batch from the persisted tool step, including after re-entry.
   if (previous && (ids.length === 0 ? previous.parentID === lastUser.id : lastUser.deliveryLane === "next_step")) {
