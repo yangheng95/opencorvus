@@ -2935,3 +2935,16 @@
 - ZM9Rzg 用当前时点减 60 秒的激活与 10 秒真实租约复现。两个控制均在已经到期约 50 秒后接受旧持有者快照，分别返回 consumed、failed。未人为占用用户数据库，按真实过期行复现进入事务后同样的时间差。只把租约身份交给控制库，写锁内读完请求再取校验时间；重放最初的过期快照也必须拒绝。共享租约函数自身仍使用调用事务认可的时间。并行的 InstructionPrompt 变更与本轮无关。
 
 - 修后 session/compaction-standby-wake 筛 an expired .* attempt yields、standby resumes from pending、maintenance wait resumes 为 12 项 68 断言。旧身份在接管前与接管后均收到 ControlLeaseFenceLostError，新尝试结论与持有者重开后准确。compaction-recovery-boundary 筛 a rolled-back terminal receipt、compaction failure survives a second failure、a published checkpoint settles its original control 为 9 项 64 断言，session/session-event-log 筛 settlement and its competing retry、control retains the exact terminal result 为 4 项 20 断言。共 25 项 152 断言。四文件类型、文档、架构、路由、租约及范围差异通过。并行指令提交最终为 cd76267bd，核实调用方时间移除仍归本次提交。下一轮转到独立续租入口的过期校验。
+
+## 第 231 轮　跨入口续租的真实写入时点
+
+### Recall
+
+- 承接总 Recall 和 0523ab192。查 02-data、task-control-plane 的物理租约与授予序号、控制租约声明与触发器、engine/control-lease、构建清理、分发准入、任务根与任务取消、会话压缩和 Shell、使命保留、关闭和进程恢复、总线、权限执行、事件触发和自动化。全仓查 renewControlLease、renewControlLeaseInTransaction、RenewControlLeaseInput、renewTaskRootIngressLease、renewBuildObservationCleanupActivation、effectFence、engine_control_activation_lease_grant、授权历史、租约检查器和固定时点测试。无委托。
+- 独立续租入口接收写锁外算好的 now 与 expiresAt，旧心跳可能在等待期间跨越过期点；任务根、任务取消、自动化直接调用事务版本，也有提前取时。总线分两次取时，任务根、派发和自动化另行推导本地过期值。过期持有者、历史授予、并发接管与独立目标是否正确待查。
+- 用真实数据库行与授予历史重放延迟心跳、当前租约、后继接管与重开。若复现，续租调用方只传原目标、确切身份与原有时长，统一在写事务内取时校验和生成新到期值，有本地到期边界的路径直接接收实际结果。保留同事务的项目准入检查、自动化前沿、每次授予及原时长。既有历史时点用例按真实写入时点核对。检查实际任务、使命、普通会话、并发、作用域与失效重试。此次只处理续租，不改激活、释放、业务超时、界面、存储格式或历史行；后续核对时钟回拨时能否意外缩短有效期。
+
+- d37Kn9 旧时间心跳成功返回。GYibr8 再读持久行，租约 cal_g0Ve8J3CT0055njTSsjk 到期时间从 1797575317608 变为 1797575427609，在已经过期的情况下把旧身份延长 110001 毫秒。所有独立调用只需原时长。事务内续租返回本次实际生效的到期值，任务取消去掉只包一层的写事务，派发与任务根在失败后按届时的剩余时间判断是否仍可重试。测试固定时点改用实际激活与授予记录验证 20000 毫秒时长。
+
+- 首次类型检查另查出构建清理中 options.renewLease 间接调用遗漏。全仓复搜函数值引用，修复后重复构建接管用例并检查生产和测试 17 个文件，均零诊断。control-lease-settlement 8 项 37 断言，旧快照过期时到期值保持，交接、重开与授予准确。build-terminal-fact-publication 筛 lease-renewal loss aborts、dispatch-admission-fence、session/compaction-standby-wake 筛 an expired .* attempt yields 与 standby resumes from pending 合计 5 项 19 断言。
+- scheduler-claim-and-fire-identity 筛 same-millisecond lease ordering 与 a busy Session retains 为 2 项 10 断言；permission-two-mode 筛 explicit lease handback、an open callback must still own 为 2 项 13 断言。mission-acceptance-extension 筛 lostActivation=true 与 mission-process-recovery-driver 筛 the production close route takes over 共 2 项 32 断言。execution-cancellation-lifecycle 筛 Orchestrator records the exact user 与 mission 为 2 项 4 断言，server/session-shell-idempotency 筛 a terminal fence loss publishes、a shell claim executes once 为 2 项 12 断言，bus-writer-cross-process 为 1 项 32 断言。合计去重 24 项 159 断言，生产净减 24 行。迁移、文档、架构、路由、租约和范围差异通过。下一轮对照不可变授予记录核对时钟回拨下已归还的租约。

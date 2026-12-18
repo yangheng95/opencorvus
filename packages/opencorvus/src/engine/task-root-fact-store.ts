@@ -499,11 +499,9 @@ export function renewTaskRootIngressLease(input: {
   ingressID: string
   activationID: string
   ownerOccurrenceID: string
-  now: number
-  expiresAt: number
-}): void {
-  if (input.expiresAt <= input.now) throw new Error("Task-root lease renewal must extend into the future")
-  Database.immediateTransaction((db) => {
+  leaseMilliseconds: number
+}): number {
+  return Database.immediateTransaction((db) => {
     const ingress = db
       .select({ projectID: EngineTaskTable.project_id })
       .from(EngineTaskRootIngressTable)
@@ -514,18 +512,17 @@ export function renewTaskRootIngressLease(input: {
     Project.assertDurableAdmissionOpen(db, ingress.projectID)
     const fence = assertTaskRootActivationLeaseFenceInTransaction(db, {
       activationID: input.activationID,
-      now: input.now,
+      now: Date.now(),
     })
     if (fence.ingressID !== input.ingressID || fence.ownerOccurrenceID !== input.ownerOccurrenceID) {
       throw new Error(`Task-root activation fence rejected lease renewal ${input.activationID}`)
     }
-    renewControlLeaseInTransaction(db, {
+    return renewControlLeaseInTransaction(db, {
       target: "task_root_ingress",
       targetID: input.ingressID,
       leaseID: input.activationID,
       ownerOccurrenceID: input.ownerOccurrenceID,
-      now: input.now,
-      expiresAt: input.expiresAt,
+      leaseMilliseconds: input.leaseMilliseconds,
     })
   })
 }

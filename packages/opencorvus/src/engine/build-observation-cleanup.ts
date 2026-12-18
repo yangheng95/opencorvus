@@ -129,15 +129,13 @@ export function beginBuildObservationCleanup(input: {
 export function renewBuildObservationCleanupActivation(
   observationID: string,
   activation: BuildObservationCleanupActivation,
-  now = Date.now(),
 ): void {
   renewControlLease({
     target: "build_cleanup",
     targetID: observationID,
     leaseID: activation.leaseID,
     ownerOccurrenceID: activation.ownerOccurrenceID,
-    now,
-    expiresAt: now + 120_000,
+    leaseMilliseconds: 120_000,
   })
 }
 
@@ -244,14 +242,13 @@ export async function settleBuildObservationCleanup(input: {
       return
     }
     try {
-      const now = Date.now()
-      ;(options?.renewLease ?? renewControlLease)({
+      const renew = options?.renewLease ?? renewControlLease
+      renew({
         target: "build_cleanup",
         targetID: id,
         leaseID: acquired.lease.id,
         ownerOccurrenceID,
-        now,
-        expiresAt: now + leaseMilliseconds,
+        leaseMilliseconds,
       })
     } catch (error) {
       renewalFailure = error

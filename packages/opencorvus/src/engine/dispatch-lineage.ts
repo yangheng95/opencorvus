@@ -72,19 +72,16 @@ export function holdDispatchAdmission(owner: DispatchAdmissionOwner): Disposable
   const fence = new AbortController()
   const renewal = setInterval(() => {
     if (closed) return
-    const now = Date.now()
     try {
-      renewControlLease({
+      expiresAt = renewControlLease({
         target: "dispatch_admission",
         targetID: owner.lineageArtifactID,
         leaseID: owner.leaseID,
         ownerOccurrenceID: owner.ownerOccurrenceID,
-        now,
-        expiresAt: now + dispatchAdmissionLeaseMilliseconds,
+        leaseMilliseconds: dispatchAdmissionLeaseMilliseconds,
       })
-      expiresAt = now + dispatchAdmissionLeaseMilliseconds
     } catch (error) {
-      if (!(error instanceof ControlLeaseFenceLostError) && now < expiresAt) return
+      if (!(error instanceof ControlLeaseFenceLostError) && Date.now() < expiresAt) return
       closed = true
       clearInterval(renewal)
       fence.abort(error)

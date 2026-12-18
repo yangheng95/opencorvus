@@ -268,7 +268,7 @@ import {
   acquireControlLeaseInTransaction,
   assertControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
-  renewControlLeaseInTransaction,
+  renewControlLease,
 } from "@/engine/control-lease"
 import { Identifier } from "@/id/id"
 import {
@@ -874,17 +874,13 @@ async function acquireCancellationConvergence(taskID: string, requestEventID: st
       const renew = () => {
         if (leaseFence.signal.aborted) return
         try {
-          const renewedAt = Date.now()
-          Database.immediateTransaction((db) =>
-            renewControlLeaseInTransaction(db, {
-              target: "lifecycle",
-              targetID: claimed.requestEventID,
-              leaseID: claimed.activationID,
-              ownerOccurrenceID: claimed.ownerOccurrenceID,
-              now: renewedAt,
-              expiresAt: renewedAt + CANCELLATION_CONVERGENCE_LEASE_MS,
-            }),
-          )
+          renewControlLease({
+            target: "lifecycle",
+            targetID: claimed.requestEventID,
+            leaseID: claimed.activationID,
+            ownerOccurrenceID: claimed.ownerOccurrenceID,
+            leaseMilliseconds: CANCELLATION_CONVERGENCE_LEASE_MS,
+          })
         } catch (error) {
           leaseFence.abort(error)
         }

@@ -1075,18 +1075,15 @@ async function activate(input: {
     // Provider Turn and burning a semantic attempt against a budget of 3.
     let currentExpiry = acquired.expiresAt
     const renewal = setInterval(() => {
-      const renewalNow = Date.now()
       try {
-        renewTaskRootIngressLease({
+        currentExpiry = renewTaskRootIngressLease({
           ingressID: ingress.id,
           activationID: acquired.activationID,
           ownerOccurrenceID: ownerID,
-          now: renewalNow,
-          expiresAt: renewalNow + leaseMilliseconds,
+          leaseMilliseconds,
         })
-        currentExpiry = renewalNow + leaseMilliseconds
       } catch (error) {
-        if (renewalNow + leaseRenewalMilliseconds < currentExpiry) {
+        if (Date.now() + leaseRenewalMilliseconds < currentExpiry) {
           log.warn("Task-root lease renewal failed; retrying before expiry", {
             taskID: input.taskID,
             ingressID: ingress.id,

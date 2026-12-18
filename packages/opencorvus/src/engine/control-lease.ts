@@ -248,15 +248,17 @@ export interface RenewControlLeaseInput {
   targetID: string
   leaseID: string
   ownerOccurrenceID: string
-  now: number
-  expiresAt: number
+  leaseMilliseconds: number
 }
 
-export function renewControlLeaseInTransaction(db: Database.TxOrDb, input: RenewControlLeaseInput): void {
-  if (input.expiresAt <= input.now) throw new Error("Control lease renewal must extend into the future")
-  const current = assertControlLeaseInTransaction(db, input)
-  const updated = db.update(EngineControlActivationLeaseTable).set({ expires_at: input.expiresAt })
-    .where(and(eq(EngineControlActivationLeaseTable.id, input.leaseID), eq(EngineControlActivationLeaseTable.expires_at, current.expires_at), gt(EngineControlActivationLeaseTable.expires_at, input.now)))
+export function renewControlLeaseInTransaction(db: Database.TxOrDb, input: RenewControlLeaseInput): number {
+  // A heartbeat may wait for another writer past the deadline of the original grant.
+  const now = Date.now()
+  const current = assertControlLeaseInTransaction(db, { ...input, now })
+  const expiresAt = now + input.leaseMilliseconds
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) throw new Error("Control lease renewal must extend into the future")
+  const updated = db.update(EngineControlActivationLeaseTable).set({ expires_at: expiresAt })
+    .where(and(eq(EngineControlActivationLeaseTable.id, input.leaseID), eq(EngineControlActivationLeaseTable.expires_at, current.expires_at), gt(EngineControlActivationLeaseTable.expires_at, now)))
     .returning({ id: EngineControlActivationLeaseTable.id }).get()
   if (!updated) throw new ControlLeaseFenceLostError(`Control lease renewal lost fence ${input.leaseID}`)
   const latestGrant = db
@@ -269,11 +271,12 @@ export function renewControlLeaseInTransaction(db: Database.TxOrDb, input: Renew
   db.insert(EngineControlActivationLeaseGrantTable).values({
     lease_id: input.leaseID,
     ordinal: (latestGrant?.ordinal ?? 0) + 1,
-    expires_at: input.expiresAt,
-    time_created: input.now,
+    expires_at: expiresAt,
+    time_created: now,
   }).run()
+  return expiresAt
 }
 
-export function renewControlLease(input: RenewControlLeaseInput): void {
-  Database.immediateTransaction((db) => renewControlLeaseInTransaction(db, input))
+export function renewControlLease(input: RenewControlLeaseInput): number {
+  return Database.immediateTransaction((db) => renewControlLeaseInTransaction(db, input))
 }

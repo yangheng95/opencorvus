@@ -3103,20 +3103,17 @@ export namespace AutomationService {
   }
 
   function renew(id: string, owner: string): boolean {
-    const now = Date.now()
     return Database.immediateTransaction((db) => {
       const lease = currentControlLeaseInTransaction(db, "automation", id)
-      if (!lease || lease.owner_occurrence_id !== owner || lease.expires_at <= now) return false
+      if (!lease || lease.owner_occurrence_id !== owner || lease.expires_at <= Date.now()) return false
       const frontier = currentAutomationFireFrontierInTransaction(db, id)
       if (!frontier) return false
-      const expiresAt = now + LEASE_MS
-      renewControlLeaseInTransaction(db, {
+      const expiresAt = renewControlLeaseInTransaction(db, {
         target: "automation",
         targetID: id,
         leaseID: lease.id,
         ownerOccurrenceID: owner,
-        now,
-        expiresAt,
+        leaseMilliseconds: LEASE_MS,
       })
       deferAutomationFireFrontierInTransaction(db, {
         definitionID: id,

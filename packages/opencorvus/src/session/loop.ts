@@ -252,8 +252,7 @@ export namespace SessionLoop {
     const leaseAbort = new AbortController()
     const heartbeat = setInterval(() => {
       try {
-        const now = Date.now()
-        renewControlLease({ ...attempt, now, expiresAt: now + leaseMilliseconds })
+        renewControlLease({ ...attempt, leaseMilliseconds })
       } catch (error) {
         leaseAbort.abort(error)
       }

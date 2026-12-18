@@ -971,8 +971,7 @@ export namespace Bus {
             targetID: deliveryID,
             leaseID: lease.lease.id,
             ownerOccurrenceID: ownerID,
-            now: Date.now(),
-            expiresAt: Date.now() + 30_000,
+            leaseMilliseconds: 30_000,
           })
         } catch (error) {
           // A lost fence means another runtime took this lease; the receipt

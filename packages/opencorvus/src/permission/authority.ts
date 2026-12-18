@@ -345,9 +345,13 @@ export namespace PermissionAuthority {
     targetID: string
   }
 
-  function effectFence(lease: EffectLease, now = Date.now()) {
+  function effectIdentity(lease: EffectLease) {
     return { target: "effect" as const, targetID: lease.targetID, leaseID: lease.id,
-      ownerOccurrenceID: lease.ownerOccurrenceID, now }
+      ownerOccurrenceID: lease.ownerOccurrenceID }
+  }
+
+  function effectFence(lease: EffectLease) {
+    return { ...effectIdentity(lease), now: Date.now() }
   }
 
   function readEffectLease(db: Database.TxOrDb, attempt: string) {
@@ -409,8 +413,7 @@ export namespace PermissionAuthority {
         return
       }
       try {
-        const now = Date.now()
-        renewControlLease({ ...effectFence(lease, now), expiresAt: now + 120_000 })
+        renewControlLease({ ...effectIdentity(lease), leaseMilliseconds: 120_000 })
       } catch (error) {
         renewalFailure ??= error
         clearInterval(heartbeat)

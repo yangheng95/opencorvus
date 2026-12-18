@@ -158,14 +158,12 @@ export async function recoverMissionProcessSession(
       return
     }
     try {
-      const now = Date.now()
       renewControlLease({
         target: "lifecycle",
         targetID,
         leaseID: acquired.lease.id,
         ownerOccurrenceID,
-        now,
-        expiresAt: now + RECOVERY_LEASE_MS,
+        leaseMilliseconds: RECOVERY_LEASE_MS,
       })
     } catch (error) {
       clearInterval(renewal)

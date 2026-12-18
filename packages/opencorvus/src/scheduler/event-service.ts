@@ -1236,8 +1236,7 @@ export namespace EventService {
       targetID: fireID,
       leaseID: lease.id,
       ownerOccurrenceID: ownerID,
-      now,
-      expiresAt: now + FIRE_LEASE_MS,
+      leaseMilliseconds: FIRE_LEASE_MS,
     })
     return true
   }

@@ -8,16 +8,51 @@ import {
   releaseControlLease,
   releaseControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
+  renewControlLease,
   renewControlLeaseInTransaction,
 } from "../src/engine/control-lease"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
-import { Database } from "../src/storage/db"
+import { Database, eq } from "../src/storage/db"
+import { EngineControlActivationLeaseGrantTable as Grant } from "../src/engine/engine.sql"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(resetMemoryDatabase)
 
 describe("control lease settlement", () => {
+  test("a heartbeat delayed past expiry leaves the original grant intact for a successor", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const target = { target: "session_control" as const, targetID: Identifier.ascending("session_control") }
+      const previous = acquireControlLease({
+        ...target, ownerOccurrenceID: "earlier-session", now: Date.now() - 60_000, leaseMilliseconds: 10_000,
+      }).lease
+      const delayed = {
+        ...target, leaseID: previous.id, ownerOccurrenceID: previous.owner_occurrence_id,
+        now: previous.time_activated + 1, expiresAt: previous.time_activated + 120_001, leaseMilliseconds: 120_000,
+      }
+      let rejected: unknown
+      try {
+        renewControlLease(delayed)
+      } catch (error) {
+        rejected = error
+      }
+      expect(Database.use(db => currentControlLeaseInTransaction(db, target.target, target.targetID))).toEqual(previous)
+      expect(rejected).toBeInstanceOf(ControlLeaseFenceLostError)
+      const next = acquireControlLease({
+        ...target, ownerOccurrenceID: "later-session", now: Date.now(), leaseMilliseconds: 120_000,
+      })
+      expect(next).toMatchObject({ acquired: true, lease: { owner_occurrence_id: "later-session" } })
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      expect(() => renewControlLease(delayed)).toThrow(ControlLeaseFenceLostError)
+      expect(Database.use(db => db.select().from(Grant).where(eq(Grant.lease_id, previous.id)).all())).toEqual([{
+        lease_id: previous.id, ordinal: 1, time_created: previous.time_activated, expires_at: previous.expires_at,
+      }])
+      expect(Database.use(db => currentControlLeaseInTransaction(db, target.target, target.targetID))).toEqual(next.lease)
+    } })
+  })
+
   test("one transaction carries an exact domain activation through acquire, renewal, assertion and settlement", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -25,7 +60,7 @@ describe("control lease settlement", () => {
       fn: async () => {
         const targetID = Identifier.ascending("call")
         const activationID = Identifier.ascending("activity")
-        const now = 2_000_000
+        const now = Date.now()
         const lifecycle = Database.immediateTransaction((db) => {
           const acquired = acquireControlLeaseInTransaction(db, {
             target: "task_root_ingress",
@@ -36,14 +71,16 @@ describe("control lease settlement", () => {
             leaseID: activationID,
           })
           if (!acquired.acquired) throw new Error("Expected the domain activation to acquire its lease")
-          renewControlLeaseInTransaction(db, {
+          const deadline = renewControlLeaseInTransaction(db, {
             target: "task_root_ingress",
             targetID,
             leaseID: activationID,
             ownerOccurrenceID: "domain-activation-owner",
-            now: now + 100,
-            expiresAt: now + 20_000,
+            leaseMilliseconds: 20_000,
           })
+          const grant = db.select().from(Grant).where(eq(Grant.lease_id, activationID)).all().find(row => row.ordinal === 2)!
+          expect(grant.expires_at).toBe(grant.time_created + 20_000)
+          expect(deadline).toBe(grant.expires_at)
           const asserted = assertControlLeaseInTransaction(db, {
             target: "task_root_ingress",
             targetID,
@@ -58,12 +95,12 @@ describe("control lease settlement", () => {
             ownerOccurrenceID: "domain-activation-owner",
             now: now + 300,
           })
-          return { acquired: acquired.lease, asserted, released }
+          return { acquired: acquired.lease, asserted, released, deadline }
         })
 
         expect(lifecycle).toMatchObject({
           acquired: { id: activationID, owner_occurrence_id: "domain-activation-owner" },
-          asserted: { id: activationID, expires_at: now + 20_000 },
+          asserted: { id: activationID, expires_at: lifecycle.deadline },
           released: true,
         })
         expect(Database.use((db) => currentControlLeaseInTransaction(db, "task_root_ingress", targetID))).toMatchObject(

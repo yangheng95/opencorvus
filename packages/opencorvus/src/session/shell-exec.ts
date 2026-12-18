@@ -467,14 +467,12 @@ export namespace SessionShell {
     const leaseAbort = new AbortController()
     const heartbeat = setInterval(() => {
       try {
-        const now = Date.now()
         renewControlLease({
           target: "session_shell",
           targetID: part.id,
           leaseID: ownership.leaseID,
           ownerOccurrenceID: ownership.leaseOwnerOccurrenceID,
-          now,
-          expiresAt: now + SHELL_LEASE_MILLISECONDS,
+          leaseMilliseconds: SHELL_LEASE_MILLISECONDS,
         })
       } catch (error) {
         leaseAbort.abort(error)

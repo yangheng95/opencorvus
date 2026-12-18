@@ -251,14 +251,12 @@ export async function resumeMissionDeleteRetention(input: {
       return
     }
     try {
-      const now = Date.now()
       renewControlLease({
         target: "lifecycle",
         targetID,
         leaseID: acquired.lease.id,
         ownerOccurrenceID,
-        now,
-        expiresAt: now + leaseMilliseconds,
+        leaseMilliseconds,
       })
     } catch (error) {
       renewalFailure = error
