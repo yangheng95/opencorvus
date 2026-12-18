@@ -937,21 +937,26 @@ export namespace PermissionAuthority {
   function requiresExplicitSandboxEscalationApproval(
     descriptor: Pick<InvocationPermissionDescriptor, "providerKind" | "toolName" | "scope">,
     sessionMode: Mode,
-    currentConfig?: Config.Info,
+    currentConfig: Config.Info,
+    rule: InvocationPolicy["rule"],
   ): boolean {
     if (!isSandboxEscalationDescriptor(descriptor)) return false
-    if (sessionMode === "ask") return true
-    let workspaceRoot = process.cwd()
-    try {
-      workspaceRoot = Instance.directory
-    } catch {
-      // Fallback when evaluated outside an active Instance context.
-    }
-    const effectiveSandbox = Sandbox.resolvePolicy(workspaceRoot, {
-      config: currentConfig?.sandbox,
-      securityPreset: currentConfig?.security_preset,
+    if (sessionMode === "ask" || rule.decision === "ask") return true
+    const sandbox = Sandbox.resolvePolicy(Instance.directory, {
+      config: currentConfig.sandbox,
+      securityPreset: currentConfig.security_preset,
     })
-    return effectiveSandbox.mode === "read-only" || effectiveSandbox.mode === "workspace-write"
+    // A single host command also lifts network and path restrictions. A default
+    // mode alone does not imply that all of those limits came from defaults.
+    if (
+      (sandbox.networkSource === "explicit" && !sandbox.allowNetwork) ||
+      sandbox.allowedDomains.length ||
+      sandbox.requireKernelIsolation ||
+      sandbox.protectedWorkspaceSubpaths?.length ||
+      sandbox.deniedSensitiveSubpaths?.length
+    ) return true
+    if (sandbox.mode === "full-access") return false
+    return sessionMode !== "full_access" || sandbox.modeSource === "explicit" || currentConfig.security_preset === "auto"
   }
 
   /**
@@ -1251,7 +1256,15 @@ export namespace PermissionAuthority {
       return run()
     }
     const policy = await policyForSession(input, currentConfig)
-    const escalationRequiresApproval = requiresExplicitSandboxEscalationApproval(descriptor, policy.mode, currentConfig)
+    const ruleOutcome = currentConfig.permission_rules
+      ? await PermissionPolicyRules.evaluatePermissionRules(currentConfig.permission_rules, {
+          toolName: descriptor.toolName,
+          args: input.args,
+          scope: descriptor.scope,
+          workspaceRoot: Instance.directory,
+        })
+      : { decision: "none" as const }
+    const escalationRequiresApproval = requiresExplicitSandboxEscalationApproval(descriptor, policy.mode, currentConfig, ruleOutcome)
     const effectiveMode: Mode = escalationRequiresApproval ? "ask" : policy.mode
     const effectiveRevision =
       effectiveMode === policy.mode
@@ -1297,15 +1310,6 @@ export namespace PermissionAuthority {
       }
       throw new StaleContinuationError(expectedRequestID, "The Tool identity or input changed after restart")
     }
-    const ruleOutcome = currentConfig.permission_rules
-      ? await PermissionPolicyRules.evaluatePermissionRules(currentConfig.permission_rules, {
-          toolName: request.toolName,
-          args: input.args,
-          scope: request.scope,
-          workspaceRoot: Instance.directory,
-        })
-      : { decision: "none" as const }
-
     const invocationPolicy: InvocationPolicy = {
       rule: ruleOutcome,
       escalationRequiresApproval,

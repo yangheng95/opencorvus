@@ -542,6 +542,7 @@ export function PermissionsSettingsGroup() {
                                 messageID: operation.owner?.message_id,
                                 callID: operation.owner?.tool_call_id,
                                 toolName: operation.owner?.tool_name,
+                                scope: operation.owner?.scope,
                               }} />
                             </div>
                           </Show>

@@ -49,6 +49,7 @@ export function PermissionRequestContent(props: { interaction: InteractionData; 
       messageID: payload()?.tool?.messageID,
       callID: payload()?.tool?.callID,
       toolName: payload()?.toolName,
+      scope: payload()?.scope,
     }} />
   )
   const Heading = () => (

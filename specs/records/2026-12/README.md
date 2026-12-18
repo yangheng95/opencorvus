@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [macOS 文件树原生依赖与终端命令授权](2026-12-18-macos-file-tree-and-shell-approval.md)
+
 - [OpenCorvus 0.2.4 正式版发布](2026-12-18-release-0.2.4.md)
 
 - [下一句预测盲评数据与换位判分](../../artifacts/2026-12-18-composer-blind-evaluation.json)

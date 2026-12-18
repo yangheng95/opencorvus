@@ -13,10 +13,19 @@ export type PermissionOperationSource = {
   messageID?: string | null
   callID?: string | null
   toolName?: string | null
+  scope?: Record<string, unknown> | null
 }
 
 /** Approval and retained history read the same original Tool input. */
 export function PermissionOperation(props: { source: PermissionOperationSource }) {
+  const escalationReason = () => {
+    const { scope, toolName } = props.source
+    if (toolName !== "bash" || scope?.provider_kind !== "builtin") return
+    const resource = scope.resource as Record<string, unknown> | undefined
+    if (resource?.sandbox_permissions === "require_escalated" && typeof resource.justification === "string") {
+      return resource.justification
+    }
+  }
   const [operation, { refetch }] = createResource(
     () => props.source,
     async (source) => {
@@ -44,6 +53,14 @@ export function PermissionOperation(props: { source: PermissionOperationSource }
   )
   return (
     <div class="permission-request__operation">
+      <Show when={escalationReason()}>
+        {(reason) => (
+          <div class="permission-request__hint">
+            <div class="permission-request__label">{t("permission.escalation_reason")}</div>
+            <pre tabIndex={0} aria-label={t("permission.escalation_reason")}>{reason()}</pre>
+          </div>
+        )}
+      </Show>
       <div class="permission-request__label">{t("permission.requested_operation")}</div>
       <Show when={!operation.loading} fallback={<p role="status">{t("common.loading")}</p>}>
         <Show when={!operation.error} fallback={

@@ -165,11 +165,10 @@ export function artifactRuntimeNodeModules(target: ArtifactNodeRuntimeTarget): A
     { name: "@lydell/node-pty", runtimeDependencies: [nodePtyNativePackageName(target)] },
     { name: "sharp", runtimeDependencies: sharpNativePackageNames(target) },
     { name: "@parcel/watcher", runtimeDependencies: [parcelWatcherNativePackageName(target)] },
+    // Physical file identity uses libc realpath on POSIX and kernel32 on Windows.
+    { name: "koffi", runtimeDependencies: [`@koromix/koffi-${target.os}-${target.arch}`] },
   ]
   const cuaRuntimeDependencies = cuaDriverRuntimePackageNames(target)
-  if (target.os === "win32") {
-    modules.push({ name: "koffi", runtimeDependencies: [`@koromix/koffi-win32-${target.arch}`] })
-  }
   if (cuaRuntimeDependencies.length > 0) {
     modules.push({ name: "@trycua/cua-driver", runtimeDependencies: cuaRuntimeDependencies })
   }

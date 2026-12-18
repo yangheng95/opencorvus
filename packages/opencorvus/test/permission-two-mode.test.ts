@@ -689,6 +689,46 @@ describe("two-mode permission authority", () => {
     } })
   }, 30_000)
 
+  test.each([
+    { policy: "default", patch: {}, actor: "full-access-policy" },
+    { policy: "full preset", patch: { security_preset: "full-access" }, actor: "full-access-policy" },
+    { policy: "read-only", patch: { sandbox: { mode: "read-only" } }, actor: "test-operator" },
+    { policy: "workspace", patch: { sandbox: { mode: "workspace-write" } }, actor: "test-operator" },
+    { policy: "network", patch: { sandbox: { allow_network: false } }, actor: "test-operator" },
+    { policy: "domains", patch: { sandbox: { allowed_domains: ["example.com"] } }, actor: "test-operator" },
+    { policy: "kernel", patch: { sandbox: { require_kernel_isolation: true } }, actor: "test-operator" },
+    { policy: "protected", patch: { sandbox: { protected_workspace_subpaths: ["vault"] } }, actor: "test-operator" },
+    { policy: "sensitive", patch: { sandbox: { denied_sensitive_subpaths: ["secret"] } }, actor: "test-operator" },
+    { policy: "auto preset", patch: { security_preset: "auto", sandbox: { allow_network: true } }, actor: "test-operator" },
+    { policy: "rule", patch: { permission_rules: { ask: ["Bash"] } }, actor: "test-operator" },
+  ])("Full access records the correct single-command escalation decision for $policy", async ({ patch, actor }) => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ ...patch, permission_mode: "full_access" })
+      const session = await Session.create({ kind: "assistant", title: "Single command" })
+      const args = {
+        command: "echo approved", description: "Print marker",
+        sandbox_permissions: "require_escalated", justification: "Check one host command",
+      }
+      const stop = autoApproveAsked()
+      try {
+        const result = await PermissionAuthority.authorizeAndExecute({
+          ...invocation(session.id, "escalation", args), toolName: "bash",
+        }, async () => "admitted")
+        expect(result).toBe("admitted")
+        const history = await PermissionAuthority.history()
+        expect(history.find(row => row.event_type === "requested")).toMatchObject({
+          mode: actor === "test-operator" ? "ask" : "full_access",
+          scope: { resource: { sandbox_permissions: args.sandbox_permissions, justification: args.justification } },
+        })
+        expect(history.filter(row => row.event_type === "allowed_once").map(row => row.actor_id)).toEqual([actor])
+        Database.use(validateCurrentPermissionLedger)
+      } finally {
+        stop()
+      }
+    } })
+  }, 30_000)
+
   test("uses Full access when permission mode is omitted", async () => {
     expect(Config.Info.parse({}).permission_mode).toBe("full_access")
     await using project = await memoryProject()
