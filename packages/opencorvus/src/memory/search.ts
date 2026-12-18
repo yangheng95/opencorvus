@@ -163,7 +163,7 @@ export namespace MemorySearch {
     const coverageColumn = input.passageExcerpts && !fileResults
       ? sql`, NOT EXISTS (
           SELECT 1 FROM memory_chunk sibling
-          WHERE sibling.file_id = mc.file_id AND sibling.project_id = mc.project_id AND sibling.id <> mc.id
+          WHERE sibling.file_id = mc.file_id AND likely(sibling.project_id = mc.project_id) AND sibling.id <> mc.id
         ) AS only_chunk`
       : sql``
     type Hit = Omit<MemorySearchResult, "scope" | "key" | "onlyChunk"> & {

@@ -96,6 +96,11 @@ export namespace Memory {
     return chunks.length > 0 ? chunks : [markdown.trim()]
   }
 
+  // Within one file the project usually matches. Prefer the narrower file index.
+  function chunksInFile(fileId: string, projectId: string) {
+    return and(eq(MemoryChunkTable.file_id, fileId), sql`likely(${eq(MemoryChunkTable.project_id, projectId)})`)
+  }
+
   function ftsInsert(db: Database.TxOrDb, chunkId: string, projectId: string, content: string, title: string) {
     db.run(
       sql`INSERT INTO memory_fts (content, chunk_id, project_id, title) VALUES (${memoryIndexTextV1(content)}, ${chunkId}, ${projectId}, ${memoryIndexTextV1(title)})`,
@@ -111,7 +116,7 @@ export namespace Memory {
       const chunkIds = db
         .select({ id: MemoryChunkTable.id })
         .from(MemoryChunkTable)
-        .where(and(eq(MemoryChunkTable.file_id, fileId), eq(MemoryChunkTable.project_id, projectId)))
+        .where(chunksInFile(fileId, projectId))
         .all()
       for (const { id } of chunkIds) ftsDeleteInProject(db, id, projectId)
     } catch (err) {
@@ -386,7 +391,7 @@ export namespace Memory {
       }
       ftsDeleteByFileInProject(db, fileId, projectId)
       db.delete(MemoryChunkTable)
-        .where(and(eq(MemoryChunkTable.file_id, fileId), eq(MemoryChunkTable.project_id, projectId)))
+        .where(chunksInFile(fileId, projectId))
         .run()
       for (const text of texts) {
         const id = Identifier.ascending("memchunk")
@@ -654,7 +659,7 @@ export namespace Memory {
       const chunks = db
         .select()
         .from(MemoryChunkTable)
-        .where(and(eq(MemoryChunkTable.file_id, input.fileId), eq(MemoryChunkTable.project_id, input.projectId)))
+        .where(chunksInFile(input.fileId, input.projectId))
         .orderBy(asc(MemoryChunkTable.id))
         .all()
         .map((row) => ({
@@ -687,7 +692,7 @@ export namespace Memory {
       }
       ftsDeleteByFileInProject(db, input.fileId, input.projectId)
       db.delete(MemoryChunkTable)
-        .where(and(eq(MemoryChunkTable.file_id, input.fileId), eq(MemoryChunkTable.project_id, input.projectId)))
+        .where(chunksInFile(input.fileId, input.projectId))
         .run()
       db.delete(MemoryFileTable)
         .where(and(eq(MemoryFileTable.id, input.fileId), eq(MemoryFileTable.project_id, input.projectId)))

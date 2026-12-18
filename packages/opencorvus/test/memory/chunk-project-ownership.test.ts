@@ -1,8 +1,8 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { Memory } from "../../src/memory"
 import { ProjectMemory, ProtectedProjectMemoryError } from "../../src/memory/project-memory"
 import { Instance } from "../../src/project/instance"
-import { NotFoundError } from "../../src/storage/db"
+import { Database, NotFoundError, sql } from "../../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -175,3 +175,23 @@ test("the production writeFile path updates the same keyed file and current full
     },
   })
 })
+
+test("memory previews check the matched file for sibling passages", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectId = Instance.project.id
+    const scope = { projectId, source: "user", title: "Inspection" } as const
+    const query = "signedintake"
+    const single = Memory.writeFile({ ...scope, content: query })
+    const multi = Memory.writeFile({ ...scope, content: `## Record\n${query}\n\n## Copies\nFiled` })
+    await Database.awaitEffectIdle(30_000)
+    Database.close()
+    const db = Database.Client()
+    using observed = spyOn(db, "all")
+    const hits = Memory.search({ projectId, query, passageExcerpts: true })
+    expect(new Map(hits.map(hit => [hit.fileId, hit.onlyChunk]))).toEqual(new Map([[single.id, true], [multi.id, false]]))
+    const statement = observed.mock.calls[0]![0]
+    const plan = db.all<{ detail: string }>(sql`EXPLAIN QUERY PLAN ${statement}`)
+    expect(plan.map(row => row.detail)).toContainEqual(expect.stringContaining("memory_chunk_file_idx"))
+  } })
+}, 60_000)

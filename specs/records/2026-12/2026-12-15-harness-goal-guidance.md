@@ -2558,3 +2558,12 @@
 
 - 回验。九条同词记录重开，八条高频草稿与一条低频高置信原件。旧版阈值 0.2、取 1 条时文件和片段均空，取 2 或 9 条有原件，自动召回取 1 也空。修后三档及自动召回都取到原件，增加 210 段高频内容亦一致。两档权重比值、恰等阈值、同分新旧顺序与相隔 60 天权重比 0.25 通过。生产文件净减 76 行。短页仍须计算匹配列分数；真实查询计划确认全文虚表、主键和限量后高亮，两种取 1 均只回传一条正文。计划另暴露 only_chunk 的相邻片段核对选了 memory_chunk_project_idx，下一轮扩查。
 - 监督器下 bun test --timeout 180000 ./test/memory/search-ranking.test.ts ./test/memory/search-filter-order.test.ts ./test/memory/search-han-text.test.ts ./test/memory/search-title.test.ts ./test/memory/chunk-project-ownership.test.ts 共 33 项 129 断言通过。两文件类型、文档、架构、租约与范围差异通过。并行的数字参数默认值契约已同步，重跑 bun run api:routes-check，37 文件六规则通过，258–259 轮路由问题一并复核。
+
+## 第二百六十一轮 Recall 与方案，记忆单文件分片读取与替换按项目遍历
+
+- 延续用户与 260 轮复审，未委托。读 project-memory、数据层、12 月 12 日按文件读取的确认记录、项目归属、分片替换与预览回归。全仓查 MemoryChunkTable 的 file_id、project_id 组合、memory_chunk 的原生查询、两个索引、only_chunk、readFileInProject、writeChunks、deleteFileInProject、ftsDeleteByFileInProject、projectSessionTreeSql 及 [SQLite likely](https://sqlite.org/lang_corefunc.html#likely)。未涉及会话执行状态。整理器按多文件集合删除与逐文件等值查找基数不同，不改批处理。
+- 同一文件的分片还须同项目。查询器在没有统计信息的新库对两个等值索引选用项目列，逐命中的覆盖判断最坏每条都查看整个项目。变更检测已有独立分组方案，未覆盖单文件取文、替换和删除。两个索引都在基线，无需新增。文件与项目完整校验、分片顺序及其他项目可见性必须不变。
+- 复测真实查询计划和落库内容，按实际命中范围收拢重复条件。复用仓库 likely 表达同文件下项目通常相同，引导选择文件列并保留判断，覆盖读、改、删、原件覆盖标志与跨项目。同步记录逐片删除全文索引的开销供下一轮。无界面、授权、数据格式或公开接口调整。
+
+- 回验。重开后的 EXPLAIN QUERY PLAN 原先在 sibling、原文读取、替换与删除前的两次取编号和两次删分片均用 memory_chunk_project_idx。保留项目等值检查且复用 likely 后六处均为 memory_chunk_file_idx，原文次序仍按分片编号。保留执行计划和单段、多段覆盖结果验收，其余临时探针已移除。同步观察到替换两段再删一段累计三次 SCAN memory_fts VIRTUAL TABLE INDEX 0，下一轮处理。
+- 监督器下 bun test --timeout 180000 ./test/memory/chunk-project-ownership.test.ts ./test/memory/search-han-text.test.ts ./test/memory/search-title.test.ts ./test/memory/stable-key-contract.test.ts ./test/memory/task-brief-memory.test.ts 共 31 项 133 断言通过。覆盖真实任务简报和工具，原件覆盖、保护写入、跨项目、稳定键及标题更新。三文件类型、路由、文档、架构、租约及范围差异通过。
