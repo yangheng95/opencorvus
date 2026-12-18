@@ -88,6 +88,37 @@ export namespace SessionControl {
     })
   }
 
+  function writeTerminal(
+    db: Database.TxOrDb,
+    record: Record,
+    kind: "consumed" | "failed",
+    now: number,
+    payload: { [key: string]: unknown } | null,
+  ) {
+    const receipt = db.insert(Receipt).values({
+      id: Identifier.deterministic("session_control", `terminal\0${record.id}`),
+      control_id: record.id,
+      kind,
+      payload,
+      time_created: now,
+    }).returning().get()
+    applyTerminal(record, receipt)
+  }
+
+  function publishTransition(db: Database.TxOrDb, record: Record) {
+    SessionEventLog.appendInTransaction(db, {
+      sessionID: record.sessionID,
+      kind: "session_control",
+      refID: record.id,
+      payload: {
+        control_id: record.id,
+        control_kind: record.kind,
+        action: record.status === "pending" ? "created" : record.status,
+      },
+      timeCreated: record.time.updated,
+    })
+  }
+
   export function createInTransaction(db: Database.TxOrDb, rawInput: CreateInput): Record {
     const input = CreateInput.parse(rawInput)
     const failedError = input.status === "failed" ? input.payload.error : undefined
@@ -130,29 +161,9 @@ export namespace SessionControl {
     }
     const record = fromRequest(created)
     if (input.status && input.status !== "pending") {
-      const terminal = db.insert(Receipt)
-        .values({
-          id: Identifier.deterministic("session_control", `terminal\0${id}`),
-          control_id: id,
-          kind: input.status,
-          payload: input.status === "failed" ? { error: failedError } : null,
-          time_created: now,
-        })
-        .returning()
-        .get()
-      applyTerminal(record, terminal)
+      writeTerminal(db, record, input.status, now, input.status === "failed" ? { error: failedError } : null)
     }
-    SessionEventLog.appendInTransaction(db, {
-      sessionID: input.sessionID,
-      kind: "session_control",
-      refID: id,
-      payload: {
-        control_id: id,
-        control_kind: input.kind,
-        action: input.status && input.status !== "pending" ? input.status : "created",
-      },
-      timeCreated: now,
-    })
+    publishTransition(db, record)
     return record
   }
 
@@ -214,73 +225,29 @@ export namespace SessionControl {
     lease?: SettlementLease
   }): Record | undefined {
     return Database.immediateTransaction((db) => {
-      const current = read(db, eq(Request.id, input.id), eq(Request.session_id, input.sessionID))[0]
-      if (current?.status !== "pending") {
-        // Somebody else already settled this control. This caller is no longer
-        // its executor and must not keep holding the lease while it reports the
-        // conflict.
-        if (input.lease)
-          releaseControlLeaseInTransaction(db, {
-            target: "session_control",
-            targetID: input.id,
-            leaseID: input.lease.leaseID,
-            ownerOccurrenceID: input.lease.ownerOccurrenceID,
-            now: input.lease.now,
-          })
+      const current = read(db, eq(Request.id, input.id), eq(Request.session_id, input.sessionID), pendingReceipt)[0]
+      const lease = input.lease && { ...input.lease, target: "session_control" as const, targetID: input.id }
+      if (!current) {
+        // A competing settlement still retires this caller's attempt.
+        if (lease) releaseControlLeaseInTransaction(db, lease)
         return undefined
       }
-      if (input.lease)
-        assertControlLeaseInTransaction(db, {
-          target: "session_control",
-          targetID: input.id,
-          leaseID: input.lease.leaseID,
-          ownerOccurrenceID: input.lease.ownerOccurrenceID,
-          now: input.lease.now,
-        })
+      if (lease) assertControlLeaseInTransaction(db, lease)
       const now = Math.max(Date.now(), current.time.created + 1, current.time.updated + 1)
       if (input.kind === "consumed" && input.payload !== undefined) {
-        db.insert(Receipt)
-          .values({
-            id: Identifier.ascending("session_control"),
-            control_id: input.id,
-            kind: "amended",
-            payload: PersistedPayload.parse(input.payload),
-            time_created: now,
-          })
-          .run()
-      }
-      const payload = input.kind === "failed" ? (input.payload ?? {}) : null
-      db.insert(Receipt)
-        .values({
-          id: Identifier.deterministic("session_control", `terminal\0${input.id}`),
+        const revision = db.insert(Receipt).values({
+          id: Identifier.ascending("session_control"),
           control_id: input.id,
-          kind: input.kind,
-          payload,
+          kind: "amended",
+          payload: PersistedPayload.parse(input.payload),
           time_created: now,
-        })
-        .run()
-      // Terminal is terminal: this control never runs again, so its execution
-      // owner ends with the event that settled it.
-      if (input.lease)
-        releaseControlLeaseInTransaction(db, {
-          target: "session_control",
-          targetID: input.id,
-          leaseID: input.lease.leaseID,
-          ownerOccurrenceID: input.lease.ownerOccurrenceID,
-          now: input.lease.now,
-        })
-      SessionEventLog.appendInTransaction(db, {
-        sessionID: input.sessionID,
-        kind: "session_control",
-        refID: input.id,
-        payload: {
-          control_id: input.id,
-          control_kind: current.kind,
-          action: input.kind,
-        },
-        timeCreated: now,
-      })
-      return read(db, eq(Request.id, input.id))[0]
+        }).returning({ payload: Receipt.payload }).get()
+        current.payload = PersistedPayload.parse(revision.payload)
+      }
+      writeTerminal(db, current, input.kind, now, input.kind === "failed" ? (input.payload ?? {}) : null)
+      if (lease) releaseControlLeaseInTransaction(db, lease)
+      publishTransition(db, current)
+      return current
     })
   }
 }

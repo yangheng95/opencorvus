@@ -463,6 +463,34 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
     } })
   }, 60_000)
 
+  test.each(["consumed", "failed"] as const)("a %s settlement and its competing retry read the request once and deliver one terminal", async status => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Terminal retry" })
+      const payload = { source_user_message_id: Identifier.ascending("message"), focus: "x".repeat(64 * 1024) }
+      const { id } = SessionControl.create({ sessionID, kind: "manual_summarize", payload })
+      const summary = Identifier.ascending("message")
+      const result = { ...payload, result_summary_message_id: summary }
+      const settle = (kind: string) => kind === "consumed"
+        ? SessionControl.consume({ sessionID, id, payload: result })
+        : SessionControl.fail({ sessionID, id, error: "Interrupted" })
+      const finish = () => {
+        using requests = spyOn(SessionControlRecordTable.payload, "mapFromDriverValue")
+        const receipt = SessionControl.Record.parse(settle(status))
+        settle(status === "consumed" ? "failed" : "consumed")
+        return { receipt, reads: requests.mock.calls.map(([raw]) => String(raw).length) }
+      }
+      const { receipt, reads } = finish()
+      expect(receipt).toMatchObject({ id, sessionID, status, payload: status === "consumed" ? result : { ...payload, error: "Interrupted" } })
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      expect(SessionControl.get(id)).toEqual(receipt)
+      expect(SessionEventLog.list(sessionID, { kinds: ["session_control"] }).map(event => event.payload.action))
+        .toEqual(["created", status])
+      expect(reads).toEqual([JSON.stringify(payload).length])
+    } })
+  }, 60_000)
+
   test("pending control details decode one effective payload across replacement history", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

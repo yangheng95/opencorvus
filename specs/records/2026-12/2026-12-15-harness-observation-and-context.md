@@ -2899,3 +2899,15 @@
 - nnRQuY 的查询结果符合预期，临时执行计划探针未关闭语句，测试库回写时 SQLITE_LOCKED。改用显式 prepare 和 finally 中 finalize 后同一命令 2 项 3 断言通过。执行计划用 session_control_session_idx、session_control_event_terminal_idx、修订主键及 session_control_event_control_idx，时间并列的编号和最终请求排序使用临时排序树。已移除诊断并安排重跑。
 
 - 移除探针后 session/session-event-log 筛 pending control details decode、control retains the exact terminal result、reopening out-of-order control、pending, list and get、compaction replay returns、an already consumed wake 为 7 项 37 断言，实际驱动解码 16→1、984140→70 字符。session/compaction-standby-wake 筛 standby resumes from pending、maintenance wait resumes 为 10 项 56 断言。compaction-integrity 筛 a port, its lazy streams 为 1 项 13 断言，compaction-task-runtime 筛 through foreign-control compaction 为 1 项 18 断言。合计 19 项 124 断言。两文件类型、文档、架构、路由、租约和范围差异通过。生产代码行数持平，去掉进程内按编号分组与搜索。接续检查终态写入和冲突重试的重复读取。
+
+## 第 228 轮　控制终态写入、重放和重复读取
+
+### Recall
+
+- 承接总 Recall、33cf16a32 和第 227 轮。读 02-data、03-control、control、session.sql、事件日志、主循环、会话接纳、自动压缩、手动摘要、控制租约、重放与跨进程测试。全仓查 SessionControl.consume、fail、createInTransaction、applyTerminal、releaseControlLeaseInTransaction、SessionControlEventTable、result_summary_message_id 及同义结算。无委托。
+- 每次结算在写锁内取完整状态，落库唯一终态并追加事件后又读取同一个请求。已结算的重试也会解码所有有效正文。创建即终态和后续结算各拼一份确定编号回执与会话事件，租约清退在两个分支重复。需要验证实际读取次数、返回结果和重开结果是否一致，并保留初次请求的原文校验与修订语义。
+- 由真实写入和重试观察解码、终态、同一编号、关闭重开与事件数。若复现，只选当前仍待办的原请求，复用同一事务写回的真实修订和终态，删除尾部整体读取，合并确定终态与事件写入和相同租约参数。并发输家仍仅释放精确持有的租约，失败必须回滚，横查任务、使命、会话、后继代次、跨项目恢复和已有失败语义，不改表结构、外部协议或模型请求。
+
+- eWK3VE 先结算后按相反结论竞争重试，成功路线读取 65600、65655、65655 字符，失败路线三次 65600。两条重开后原结论均正确。收紧到仅待办理的原会话控制，在事务内从返回的修订载荷与终态构成回执，复用创建时与结算时的终态写入和事件发布。复用精确租约参数，检查、释放和事件通知次序保持。
+
+- session/session-event-log 筛 settlement and its competing retry、pending control details decode、control retains the exact terminal result、reopening out-of-order control、pending, list and get、compaction replay returns、an already consumed wake 共 9 项 45 断言。请求列解码 3→1，修订与终态仍取实际写回值，竞争重试后重开各还原原结论和一条终态事件。session/compaction-standby-wake 筛 standby resumes from pending、maintenance wait resumes 为 10 项 56 断言。server/session-prompt-cross-process-owner 筛 a first summarize with no compactable material、a standby peer receives the exact failed summarize control terminal 为 2 项 7 断言。合计 21 项 108 断言，生产净减 33 行。类型、文档、架构、路由、租约和范围差异通过。下轮查终态写入异常后的独立租约收尾。
