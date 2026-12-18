@@ -363,9 +363,16 @@ export function recordedReadSnapshots(
     const evidence = recordedReadEvidence(part.tool, snapshot)
     if (!evidence || !Number.isSafeInteger(snapshot.index) || snapshot.index < 0) return
     const { source, detail, region } = evidence
-    const { index, filePath, attachmentIndex, tool, profile } = snapshot
+    const { index, attachmentIndex, tool, profile } = snapshot
     const delivered = Number.isSafeInteger(attachmentIndex) && attachmentIndex >= 0 &&
       state.attachments?.[attachmentIndex]?.url === (detail ?? source).url
+    const original = attachmentLocator(part.id, source.url, "original", index)
+    const media = delivered ? locations[attachmentIndex] : undefined
+    const bound = original !== undefined && (detail ? media?.originalLocator : media?.locator) === original
+    // A script can read an attachment by address or occurrence. Share the
+    // exact bound original before indexing literal paths for other rows.
+    const filePath = bound && (snapshot.filePath === original || snapshot.filePath === source.url)
+      ? undefined : snapshot.filePath
     const path = paths.get(filePath)
     if (!path && typeof filePath === "string") {
       const reference = { filePathFromFileIndex: index }
@@ -377,8 +384,7 @@ export function recordedReadSnapshots(
     if (tool === "vision_inspect") item.tool = tool
     if (delivered) item.attachmentIndex = attachmentIndex
     if (detail || !delivered) {
-      const original = attachmentLocator(part.id, source.url, "original", index)
-      if (!delivered || locations[attachmentIndex]?.originalLocator !== original) item.original = original
+      if (!bound) item.original = original
       item.read = explicitSnapshotRead(part.id, index, evidence)
     }
     if (region && delivered) item.imageRegion = region
