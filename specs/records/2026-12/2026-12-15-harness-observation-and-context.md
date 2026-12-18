@@ -2631,3 +2631,19 @@
 - 最终正式运行器 server/session-inbox-routes 筛 preserves the same input、wake releases the project、Mission stopped before ownership、opens the stopped queue、supports enqueue 为 10 项 102 断言，harness-round2-kv-cache-budget-and-lifecycle 筛 settles the active request on、a waiting submission cancels、closing execution admission 为 9 项 47 断言。修订前后同一版等待逻辑的其他验证为 server/session-diff-stream 筛 a peer reply settles the exact wake 3 项 43 断言，runtime-execution-settlement 筛答复和停机 2 项 5 断言，mission-execution-wake-occurrence 筛 persists one opened boundary 1 项 11 断言，session/prompt-cancellation-occurrence 全部 10 项 26 断言。合计去重 35 项 234 断言。原超时两项和新加的第二条流式请求期间撤回均保持两份 stop，附加同输入只产生一份真实请求。七文件类型零诊断，文档、架构、路由、租约与范围检查通过。全程使用隔离服务。下一轮追查 enterLoop 内物理复用等待的信号和队列验收断点。
 
 - 提交遇 10:44:47 的空索引锁，等待后时间与长度不变，三次系统资源查询均为零持有者，独占读取成功，暂存为空，确认只剩普通推送与其传输进程后在原目录保留为 index.lock.orphan-20261218-104447。未操作其他进程或替换索引。
+
+## 第 208 轮　结束交接期间的请求撤回与收件箱
+
+### Recall
+
+- 沿用总 Recall，承接第 207 轮提交 2dab95ff6、同输入观察及交付登记。读 03-control 的取消与结算、12 月 15 日 goal-guidance 第 62 和 82 轮、96f5252ae、7ba41cf0c、c8c384c78 及算法清理、收件箱与取消轮次测试。全仓查 enterLoop、reusable、beginTermination、clearCancellationReceipt、settlementRequired、peer_wait_signal、withPromptOwnerCapture、attach、promptOwner、drainInbox、session_wake_loop、SessionPromptOwner.beginInboxClose 和默认模型接口。无委托。
+- 直接提交、持久唤醒、普通提示和等待引用同一主循环。进入前和跨进程等待检查信号，但本地正常终态和中止回执在 enterLoop 内部分别等 match.reusable、receipt.reusable。期间调用者撤回，既可能占住项目租约，也可能在重新接纳前失去撤回。进程清理、任务子树和使命关闭必须保留原输入和代次的资源、终态责任。收件箱按代次交接且有自己的启动前确认，保留清理重试可由下一次启动接管。跨项目、重启及并行的触发范围待测。
+- 先在真实会话和持有者行上分别冻结正常结束与撤回结束，核对等待原因、原占用、持久关闭位与后继接纳。若复现，复用已有可中止等待并收敛接纳循环内重复检查与回调安装。保持同一回复与停机协议。修复收件箱同文件五处已删除默认模型调用造成的十个类型诊断，使用当前显式模型和落库正向验收。核对遗留待交付、目标与接纳顺序，复验真实流式请求、队列、失败清理、跨进程与多项目。无持久格式、配置、界面或发布变更。
+
+- ROCwt6 两项都收到两秒等待超时，未收到 Withdraw the replacement，原执行释放后才能收尾。SessionInboxRunner 持有进程级预留，原 drainInbox 只在进入前和取得新执行权前确认中止，等释放时没有带入信号。全仓复查 drainInbox 唯一生产调用、两处交接测试与 wakeReleased、abortSession、SessionPromptOwner.current、claimPromptSettlementReservation，向同一等待入口传现有预留信号。保留原代次的回执清理与重试，不提前交付给新请求。收件箱 park 原运行 1 项 4 断言通过但五处过期替身来自测试注入，删除并重跑。
+
+- 新撤回两项、双项目停机、原输入及并行取消均通过。FJojwY 首次公开停止的日志从 02:53:53 建立会话到 02:54:23 首次请求和清理同秒，02:54:25 返回 500，错误是全局处置过程中进入实例，先独立复跑原文件，不调整超时。Nj3E2G 在终态首次订阅失败后本地得到 idle。全仓复查 clearReleasedActivity、finishPromptGeneration、readSessionTerminalReceipt、latestSessionRows、getExecution、terminateOwnedSessionPromptInScope 与 e33da3ed8，物理释放后不应保留流式活性。只读数据库 ses_-zULsYfPYzzv3unPpRUO 的 msg_g0Ve7RKaa004qwrTRCF0 事件按 session 聚合键存储，序号 1 是 terminal、aborted、focused owned cancellation，与 02:56:05 的发布失败同时成立。修正过期的 streaming 断言，直接核对本地状态与真实终态回执，保留首次失败、阻塞交接、重试成功的检查。
+
+- 同文件类型复核发现两处失败注入吞掉实际 releaseManagedWorktreeSessionOwner 的 ReleaseReceipt，另有从未改变的 durableOwnerRecorded 变量及其自证断言，实际分支只是装配同一份已取得的 ownerlessProof。核对 WorktreeOwnershipCriticalSection.Proof、ownerlessCriticalSectionProof、Ownership.Worktree.proveOwnerless、releaseSessionOwner 和实际调用，直接返回原释放回执，复用该证明并以失败后实际重试删除的结果验收。只改本次运行的后端用例，生产所有权与磁盘操作不变。
+
+- 修后按原时限正式运行器 session/prompt-cancellation-occurrence 12 项 36 断言，原公开停止 4.83 秒通过。session/session-inbox 16 项 118 断言，session/prompt-owner-capture 4 项 27 断言，session/inbox-activity 筛 competing drain、closing generation、interrupt covers accepted、withdrawing a wake、early clear、peer queue replacement 6 项 31 断言。algorithm-batch-one 筛 reports durable ownership while acquisition、readmits a Session prompt、publishes the exact owned cancellation、holds replacement admission、retries the exact managed-worktree 5 项 26 断言。continuous-goal 筛 resuming an operator-stopped goal、replacing a queued goal 2 项 28 断言，server/session-diff-stream 三种精确跨进程回复 3 项 43 断言，server/session-inbox-routes 原输入与待机重答 4 项 40 断言。共 52 项 349 断言，八文件类型、文档、架构、路由、租约及差异通过。生产代码净减 14 行。第 207 轮 2dab95ff6 首次推送期间上游从 b80fcfb0f 前进至 c1d3e60b3，需同本轮重新合并复核。FJojwY 02:53:53.154 至 02:54:23.135 的具体耗时来源未证实，下轮按发布、实例与服务初始化拆查。

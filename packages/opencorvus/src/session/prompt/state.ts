@@ -511,63 +511,48 @@ export namespace SessionPromptState {
       }
     | { existingOwner: SessionPromptOwner.Authority }
   > {
+    const { sessionID, directory, waitSignal } = input
     while (true) {
-      const match = existingStateEntryForSession(input.sessionID, input.directory).promptState?.[input.sessionID]
+      waitSignal?.throwIfAborted()
+      const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
       if (match?.terminating) {
-        await match.reusable
+        await awaitWithAbort(match.reusable, waitSignal)
         continue
       }
-      const receipt = cancellationReceipts.get(input.sessionID)
-      if (
-        receipt?.directory === directoryKey(input.directory) &&
-        !(!input.resumeExisting && hasAdoptableRetainedCleanup(receipt))
-      ) {
-        // A retained-cleanup receipt must reach start(), which adopts it and
-        // re-attempts the release; waiting on it here would park this entry
-        // until a background retry happens to succeed.
-        await receipt.reusable
-        continue
+      const receipt = cancellationReceipts.get(sessionID)
+      if (receipt?.directory !== directoryKey(directory)) break
+      // A fresh start can adopt retained cleanup and retry it immediately.
+      if (!input.resumeExisting && hasAdoptableRetainedCleanup(receipt)) break
+      await awaitWithAbort(receipt.reusable, waitSignal)
+    }
+
+    let abort: AbortSignal | undefined
+    if (input.resumeExisting) {
+      abort = resume(sessionID, directory)
+    } else {
+      const admission = admitStart(sessionID, directory, input.inboxWake)
+      if (admission.type === "peer" || (input.inboxWake && admission.type === "local")) {
+        return { existingOwner: admission.authority }
       }
-      if (!input.resumeExisting) {
-        const admission = admitStart(input.sessionID, input.directory, input.inboxWake)
-        if (admission.type === "peer" || (input.inboxWake && admission.type === "local")) {
-          return { existingOwner: admission.authority }
-        }
-        // A local attachment skips acquire(). Check its own wake before
-        // acknowledging activation, without rebinding the owner's lifecycle.
-        const preflight = captureFor(input.sessionID)?.preflight
-        if (admission.type === "local" && preflight) {
+      if (admission.type === "owner") abort = admission.abort
+      else {
+        // Local attachments skip acquire(). Verify this wake against the same generation.
+        const preflight = captureFor(sessionID)?.preflight
+        if (preflight) {
           Database.immediateTransaction(db => {
-            SessionPromptOwner.requireGenerationInTransaction(db, input.sessionID, admission.authority.generation)
+            SessionPromptOwner.requireGenerationInTransaction(db, sessionID, admission.authority.generation)
             preflight(db)
           })
         }
-        const abort = admission.type === "owner" ? admission.abort : undefined
-        return {
-          abort,
-          startedOwner: admission.type === "owner",
-          firstResult: attach(
-            input.sessionID,
-            input.directory,
-            input.resultMode,
-            input.replyToMessageID,
-            input.summaryControlID,
-            admission.type === "local" ? input.waitSignal : undefined,
-          ),
-        }
       }
-      const abort = resume(input.sessionID, input.directory)
-      return {
-        abort,
-        startedOwner: false,
-        firstResult: attach(
-          input.sessionID,
-          input.directory,
-          input.resultMode,
-          input.replyToMessageID,
-          input.summaryControlID,
-        ),
-      }
+    }
+    return {
+      abort,
+      startedOwner: !input.resumeExisting && abort !== undefined,
+      firstResult: attach(
+        sessionID, directory, input.resultMode, input.replyToMessageID, input.summaryControlID,
+        abort ? undefined : waitSignal,
+      ),
     }
   }
 

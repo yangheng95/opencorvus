@@ -12,6 +12,7 @@ import { ProtocolStore } from "@/protocol/store"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionStatus } from "@/session/status"
 import { publishSessionStatus } from "@/session/status-publication"
@@ -295,6 +296,53 @@ for (const route of ["session", "coding/work/session"]) {
     })
   }, 30_000)
 }
+
+test.each(["closing", "cancelled"])("a replacement can withdraw while the %s owner is still releasing", async phase => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const owned = await ownedInput({ type: "idle" }, false)
+      const { id: sessionID, directory } = owned.session
+      const generation = SessionPromptOwner.current(sessionID)!.generation
+      if (phase === "closing") {
+        SessionPromptState.beginTermination(sessionID, owned.owner, directory)
+      } else {
+        SessionPromptState.cancelOwned(sessionID, directory, owned.owner, {
+          origin: createExecutionCancellationOrigin({
+            actor: "runtime", source: "runtime.prompt_owner", surface: "session",
+            targetSessionID: sessionID, reason: "Close this generation",
+          }),
+        })
+      }
+      const caller = new AbortController()
+      const waiting = SessionPromptState.enterLoop({
+        sessionID, directory, resumeExisting: false, resultMode: "reply", waitSignal: caller.signal,
+      })
+      const reason = new Error("Withdraw the replacement")
+      caller.abort(reason)
+      try {
+        await expect(withTimeout(waiting, 2_000, "withdraw replacement")).rejects.toBe(reason)
+        expect(SessionPromptOwner.current(sessionID)).toMatchObject({ generation, inbox_closing: true })
+      } finally {
+        await owned.complete()
+        const entry = await waiting.catch(() => undefined)
+        if (entry && "firstResult" in entry) {
+          void entry.firstResult.catch(() => undefined)
+          await SessionPromptState.release(sessionID)
+        }
+      }
+      const successor = SessionPromptState.start(sessionID, directory)
+      try {
+        expect(successor).toBeInstanceOf(AbortSignal)
+        expect(SessionPromptOwner.current(sessionID)).toMatchObject({ inbox_closing: false })
+        expect(inputFact(sessionID, owned.input.id)).toMatchObject({ status: { type: "idle" } })
+      } finally {
+        await SessionPromptState.release(sessionID)
+      }
+    },
+  })
+}, 30_000)
 
 test("a caller signal retains the original receipt's physical completion and idle history", async () => {
   await using project = await memoryProject()

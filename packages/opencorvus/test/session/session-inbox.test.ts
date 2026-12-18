@@ -11,6 +11,7 @@ import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { SessionLoop } from "@/session/loop"
 import { holdPromptOwner } from "../fixture/session-prompt-owner"
+import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionProcessor } from "@/session/processor"
 import { SessionInboxEventTable } from "@/session/session.sql"
@@ -201,9 +202,8 @@ describe("SessionInbox durable reducer and operations", () => {
         const afterRemove = SessionInbox.remove({ sessionID: session.id, itemID: withAttachment.item.id })
         expect(afterRemove.view.nextTurn.map((item) => item.id)).toEqual([second.item.id, first.item.id])
 
-        // Continuous goal frontier defers while human inbox items are pending.
         const goalOwner = resolveGoalOwner({ kind: "chat", id: session.id })
-        expect(goalContinuationFrontier(goalOwner)).toBeUndefined()
+        expect(SessionInbox.hasPending([session.id], { includeClaim: true })).toBe(true)
 
         // A steer left at a new turn boundary needs its own reply.
         const steer = SessionInbox.enqueue({
@@ -231,6 +231,7 @@ describe("SessionInbox durable reducer and operations", () => {
         expect(cleared.removedCount).toBe(3)
         expect(cleared.view.nextTurn).toEqual([])
         expect(cleared.view.parked).toBe(false)
+        expect(goalContinuationFrontier(goalOwner)).toBe("start")
       },
     })
   })
@@ -248,7 +249,6 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
         const release = Promise.withResolvers<void>()
         const inputs: string[] = []
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
-        const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
         const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((input: any) => ({
           message: input.assistantMessage,
           process: withPreparedProcessorStep(async ({ abort }) => {
@@ -374,7 +374,6 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
         } finally {
           release.resolve()
           modelSpy.mockRestore()
-          defaultSpy.mockRestore()
           processorSpy.mockRestore()
         }
       },
@@ -419,7 +418,6 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Dual-lane live loop" })
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
-        const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
 
         let callCount = 0
         const observedTurns: Array<{ step: number; userText: string; deliveryLane?: string }> = []
@@ -593,7 +591,6 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           releaseTurn1()
           releaseTurn3()
           modelSpy.mockRestore()
-          defaultSpy.mockRestore()
           processorSpy.mockRestore()
         }
       },
@@ -607,7 +604,6 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Queued handoff activity continuity" })
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
-        const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
 
         let callCount = 0
         let releaseTurn1!: () => void
@@ -684,7 +680,6 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           unsubscribe()
           releaseTurn1()
           modelSpy.mockRestore()
-          defaultSpy.mockRestore()
           processorSpy.mockRestore()
         }
       },
@@ -698,7 +693,6 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Pending delivery follow-up" })
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
-        const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
 
         let callCount = 0
         let releaseTurn1!: () => void
@@ -766,6 +760,7 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
             await Bun.sleep(10)
           }
 
+          const pending = MessageStore.pendingInputCount(session.id)
           releaseTurn1()
           const [turn1Reply, turn2Reply] = await Promise.all([turn1Promise, turn2Promise])
           await SessionPrompt.waitForFinish(session.id, session.directory)
@@ -775,13 +770,13 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           expect(turn2Reply.info.role === "assistant" && turn2Reply.info.acceptedInputMessageIDs).toEqual([turn2ID])
           expect(activityDuringAccept).toEqual(["active", "active"])
 
-          const persistedTurn2 = (await Session.messages({ sessionID: session.id })).find((m) => m.info.id === turn2ID)
-          expect(persistedTurn2?.info.role === "user" && persistedTurn2.info.pendingDelivery).toBeUndefined()
+          expect([pending, MessageStore.pendingInputCount(session.id)]).toEqual([1, 0])
+          expect((await Session.messages({ sessionID: session.id })).at(-1)?.info)
+            .toMatchObject({ role: "assistant", id: turn2Reply.info.id, finish: "stop", acceptedInputMessageIDs: [turn2ID] })
           expect(resolveSessionActivityStatus(session.id)).toBe("idle")
         } finally {
           releaseTurn1()
           modelSpy.mockRestore()
-          defaultSpy.mockRestore()
           processorSpy.mockRestore()
         }
       },
@@ -795,7 +790,6 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Continue-mode handoff continuity" })
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
-        const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
 
         let callCount = 0
         let releaseTurn1!: () => void
@@ -896,7 +890,6 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           releaseTurn1()
           await SessionPrompt.release(session.id, session.directory)
           modelSpy.mockRestore()
-          defaultSpy.mockRestore()
           processorSpy.mockRestore()
         }
       },

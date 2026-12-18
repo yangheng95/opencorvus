@@ -282,8 +282,17 @@ test("a competing drain hands off to the exact local owner and a fresh owner tak
       const input = SessionInbox.enqueue({ sessionID, parts: [{ type: "text", text: "pending" }] })
       const owner = SessionPromptState.start(sessionID, project.path)!
       try {
-        expect(await SessionPrompt.drainInbox(sessionID, () => input.view.revision)).toBe("handed_off")
+        const revision = () => input.view.revision
+        expect(await SessionPrompt.drainInbox(sessionID, revision)).toBe("handed_off")
         expect(SessionPromptState.promptOwner(sessionID)).toBe(owner)
+        SessionPromptState.beginTermination(sessionID, owner, session.directory)
+        const caller = new AbortController()
+        const waiting = SessionPrompt.drainInbox(sessionID, revision, { signal: caller.signal })
+        await Bun.sleep(0)
+        const reason = new Error("Withdraw the competing drain")
+        caller.abort(reason)
+        await expect(withTimeout(waiting, 2_000, "withdraw competing drain")).rejects.toBe(reason)
+        expect(SessionInbox.view(sessionID).nextTurn).toEqual([input.item])
       } finally {
         await SessionPromptState.finish(sessionID, owner, project.path)
       }

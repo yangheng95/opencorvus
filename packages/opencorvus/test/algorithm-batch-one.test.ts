@@ -5,6 +5,7 @@ import { WorktreeOwnershipCriticalSection } from "../src/worktree/ownership-crit
 import { SessionPromptState } from "../src/session/prompt/state"
 import { SessionPromptOwner } from "../src/session/prompt/owner"
 import { SessionStatus } from "../src/session/status"
+import { readSessionTerminalReceipt } from "../src/session/terminal-receipt"
 import { ProjectGitLock } from "../src/worktree/git-lock"
 import { Ownership } from "../src/engine/ownership"
 import fs, { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
@@ -320,19 +321,21 @@ describe("worktree ownership critical section", () => {
     })
     expect(ownerless).toEqual({ status: "removed", value: "removed" })
 
-    let durableOwnerRecorded = true
     await assert.rejects(
       WorktreeOwnershipCriticalSection.remove({
         directory,
-        proveOwnerless: () =>
-          durableOwnerRecorded ? WorktreeOwnershipCriticalSection.ownerless(ownerlessProof.evidence) : ownerlessProof,
+        proveOwnerless: () => ownerlessProof,
         remove: async () => {
           throw new Error("physical removal failed")
         },
       }),
       /physical removal failed/,
     )
-    expect(durableOwnerRecorded).toBe(true)
+    expect(await WorktreeOwnershipCriticalSection.remove({
+      directory,
+      proveOwnerless: () => ownerlessProof,
+      remove: async () => "retried",
+    })).toEqual({ status: "removed", value: "retried" })
   })
 
   test("keeps one physical ownership key while an aliased child moves from absent to present", async () => {
@@ -1505,7 +1508,7 @@ describe("prompt ownership termination", () => {
           async (authority) => {
             attempts += 1
             if (attempts === 1) throw new Error("injected transient managed owner release failure")
-            await releaseOwner(authority)
+            return releaseOwner(authority)
           },
         )
         try {
@@ -1564,7 +1567,7 @@ describe("prompt ownership termination", () => {
           async (authority) => {
             attempts += 1
             if (deterministicFailure) throw new Error("injected deterministic managed owner release failure")
-            await releaseOwner(authority)
+            return releaseOwner(authority)
           },
         )
         try {
@@ -1798,7 +1801,9 @@ describe("prompt ownership termination", () => {
           } finally {
             stopFailure()
           }
-          expect(SessionStatus.getExecution(session.id, input.id)).toEqual({ type: "streaming" })
+          expect(SessionStatus.getExecution(session.id, input.id)).toEqual({ type: "idle" })
+          const terminal = { type: "terminal", reason: "aborted", error: "focused owned cancellation" } as const
+          expect(readSessionTerminalReceipt(session.id, input.id)?.status).toEqual(terminal)
           expect(SessionPromptState.TestHooks.promptResourceSnapshot(session.id)).toEqual({
             promptOwners: 0,
             messageOwnerRegistries: 0,
@@ -1814,12 +1819,9 @@ describe("prompt ownership termination", () => {
             }),
           ).toBe(true)
           const next = await nextEntry
+          if ("existingOwner" in next) throw new Error("Expected the successor to own the session")
           expect(next.startedOwner).toBe(true)
-          expect(SessionStatus.getExecution(session.id, input.id)).toEqual({
-            type: "terminal",
-            reason: "aborted",
-            error: "focused owned cancellation",
-          })
+          expect(SessionStatus.getExecution(session.id, input.id)).toEqual(terminal)
           const nextResult = next.firstResult.then(
             () => undefined,
             (error) => error,

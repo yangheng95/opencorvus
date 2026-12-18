@@ -1306,7 +1306,7 @@ export namespace SessionLoop {
     summary_source_message_id: Identifier.schema("message").optional(),
     summary_control_id: Identifier.schema("session_control").optional(),
     retry_failed_reply: z.boolean().optional(),
-    // A caller may leave a peer wait without cancelling the peer's execution.
+    // A caller may leave admission or a reply wait without cancelling another execution.
     peer_wait_signal: z.instanceof(AbortSignal).optional(),
   })
 
@@ -1358,8 +1358,10 @@ export namespace SessionLoop {
   export const loop = fn(LoopInput, (input) => runLoop(input))
 
   /** Queue drivers need one owner to execute the work, not a reply attachment. */
-  export function drainInbox(sessionID: string, inboxWake: SessionPromptOwner.InboxWake, resumeFrom?: string) {
-    return runLoop({ sessionID, resume_mission_from: resumeFrom }, inboxWake)
+  export function drainInbox(
+    sessionID: string, inboxWake: SessionPromptOwner.InboxWake, options?: { signal: AbortSignal; resumeFrom?: string },
+  ) {
+    return runLoop({ sessionID, resume_mission_from: options?.resumeFrom, peer_wait_signal: options?.signal }, inboxWake)
   }
 
   type LoopRequest = z.infer<typeof LoopInput>
@@ -1377,7 +1379,6 @@ export namespace SessionLoop {
 
     let admitted: Exclude<Awaited<ReturnType<typeof enterLoop>>, { existingOwner: SessionPromptOwner.Authority }>
     while (true) {
-      input.peer_wait_signal?.throwIfAborted()
       const candidate = await enterLoop({
         sessionID,
         directory,

@@ -121,7 +121,7 @@ export namespace SessionInboxRunner {
                   through = 0
                   turn.retryThrough = undefined
                 },
-                () => SessionPrompt.drainInbox(sessionID, inboxWake, resumeFrom),
+                () => SessionPrompt.drainInbox(sessionID, inboxWake, { resumeFrom, signal: reservation.signal }),
                 () => reservation.signal.throwIfAborted(),
               )
               if (result === "handed_off") return
