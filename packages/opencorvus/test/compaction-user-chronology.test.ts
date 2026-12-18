@@ -472,10 +472,12 @@ test.each([
             session: await Session.get(sessionID), target: "next_step",
             ownerGeneration: owner.generation, abort: new AbortController().signal,
           })
-          expect(admitted?.messages.map(row => row.info)).toMatchObject(
+          expect(admitted).toBe(true)
+          const steering = (await Session.messages({ sessionID })).slice(-items.length)
+          expect(steering.map(row => row.info)).toMatchObject(
             items.map(sessionInboxItemID => ({ deliveryLane: "next_step", extra: { sessionInboxItemID } })),
           )
-          ids.push(...admitted!.messages.map(row => row.info.id))
+          ids.push(...steering.map(row => row.info.id))
         }
         queued ??= await queue()
         if (stopped) {

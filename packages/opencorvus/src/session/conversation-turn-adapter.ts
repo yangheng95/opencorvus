@@ -58,14 +58,13 @@ export async function tryAdmitNextTurnInbox(input: {
   ) {
     return false
   }
-  const admittedBatch = await claimAndAdmitSessionInbox({
+  return claimAndAdmitSessionInbox({
     session: input.session,
     target: "next_turn",
     resumeMissionFrom: input.resumeMissionFrom,
     ownerGeneration: input.ownerGeneration,
     abort: input.abort,
   })
-  return Boolean(admittedBatch)
 }
 
 export async function tryAdmitNextStepInbox(input: {
@@ -83,13 +82,12 @@ export async function tryAdmitNextStepInbox(input: {
   ) {
     return false
   }
-  const steeredBatch = await claimAndAdmitSessionInbox({
+  return claimAndAdmitSessionInbox({
     session: input.session,
     target: "next_step",
     ownerGeneration: input.ownerGeneration,
     abort: input.abort,
   })
-  return Boolean(steeredBatch)
 }
 
 export async function settleInboxOnLoopExit(input: {

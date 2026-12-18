@@ -9,10 +9,8 @@ import { requireMissionSession } from "@/mission/session"
 import { Database } from "@/storage/db"
 import { Session } from "./index"
 import { SessionInbox } from "./inbox"
-import type { Message } from "./message"
 import {
   claimPreparedUserMessageRuntime,
-  consumePersistedUserMessageReceipt,
   materializeUserMessage,
   persistMaterializedUserMessageBatchInTransaction,
   prepareUserMessage,
@@ -21,11 +19,6 @@ import {
 import type { PromptInput } from "./prompt/schema"
 import { SessionPromptOwner } from "./prompt/owner"
 import { SessionPromptState } from "./prompt/state"
-
-export interface AdmittedInboxBatch {
-  readonly claim: SessionInbox.ActiveClaim
-  readonly messages: readonly Message.WithParts[]
-}
 
 function entryToPromptInput(session: Pick<Session.Info, "id" | "projectID">, entry: SessionInbox.Entry): PromptInput {
   return {
@@ -85,16 +78,16 @@ export async function claimAndAdmitSessionInbox(input: {
   target: SessionInbox.Lane
   ownerGeneration: string
   abort: AbortSignal
-}): Promise<AdmittedInboxBatch | undefined> {
+}): Promise<boolean> {
   const { session, abort } = input
-  if (abort.aborted) return undefined
+  if (abort.aborted) return false
   const claimed = SessionInbox.claim({
     sessionID: session.id,
     target: input.target,
     ownerGeneration: input.ownerGeneration,
     resumeMissionFrom: input.resumeMissionFrom,
   })
-  if (!claimed) return undefined
+  if (!claimed) return false
   const { claim } = claimed
   let committed = false
   try {
@@ -117,13 +110,12 @@ export async function claimAndAdmitSessionInbox(input: {
     }
 
     abort.throwIfAborted()
-    const persisted = Database.immediateTransaction((db) => {
+    Database.immediateTransaction((db) => {
       SessionPromptOwner.requireGenerationInTransaction(db, session.id, claim.ownerGeneration)
       if (session.kind === "mission" && !reopen && currentMissionExecutionClosureInTransaction(db, session.id)?.state !== "opened") {
         throw new Error(`Mission ${session.id} closed before inbox admission`)
       }
-      const admittedMessageIDs: string[] = []
-      const handles = persistMaterializedUserMessageBatchInTransaction(materialized, index => {
+      persistMaterializedUserMessageBatchInTransaction(materialized, index => {
         const entry = claim.items[index]!
         const wake = index === 0 ? reopen : undefined
         return {
@@ -131,29 +123,18 @@ export async function claimAndAdmitSessionInbox(input: {
           skipPendingDelivery: true,
           controls: wake?.controls,
           preflightBundle: wake?.admission.preflightBundle,
-          commitBundle: (message, parts) => {
-            wake?.admission.commitBundle(message, parts)
-            admittedMessageIDs.push(message.id)
-          },
+          commitBundle: wake?.admission.commitBundle,
         }
       })
       SessionInbox.markAdmittedInTransaction(db, {
         sessionID: session.id,
         claimID: claim.claimID,
-        admittedMessageIDs,
+        admittedMessageIDs: materialized.map(message => message.info.id),
       })
-      return handles
     })
     committed = true
     if (reopen) SessionPromptState.bindPromptOwnerLifecycle(session.id, abort, reopen.admission.ownerLifecycle)
-
-    const messages: Message.WithParts[] = []
-    for (let index = 0; index < persisted.length; index++) {
-      const receipt = await persisted[index]!.complete()
-      messages.push(consumePersistedUserMessageReceipt(promptInputs[index]!, receipt))
-    }
-
-    return { claim, messages }
+    return true
   } catch (error) {
     if (!committed) {
       SessionInbox.returnClaim({

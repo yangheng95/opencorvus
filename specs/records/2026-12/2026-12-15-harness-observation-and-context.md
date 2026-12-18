@@ -2501,3 +2501,15 @@
 - JXmm1V 以已有输入为基准，三条真实写路径均返回 activity update interrupted。重开后普通历史由 1 变 2，成组由 1 变 3，收件箱 inb_g0Ve6v2vT00sB5LLK5Cm 在应交还的下一轮位置实际为空。落点选物化消息写入的提交回调与批次外层事务，复用标题更新本身对活动时间的写入；工作者描述和首输入仍一起提交。
 
 - 修后官方运行器 session/inbox-activity 筛 retries the original input、owner change during preparation、interrupt returns、steering、reopen 为 6 项 33 断言，重开只见原历史，三路按原编号交还或重试。session/message-causal-frontier 4 项 13 断言（含双进程），session/opening-intent-title 13 项 26 断言，task-rewind-fact 4 项 58 断言，mission-process-recovery 5 项 15 断言，orchestrator-root-input-runtime 1 项 18 断言，orchestrator-streamed-dispatch-settlement 筛 streamed authority transaction rollback 为 2 项 25 断言。共 35 项 188 断言。核对八文件类型、文档、架构、路由、租约及差异。生产净减 25 行。复审发现收件箱两条生产路径只读取接纳布尔值，逐条回读仍可能中断已提交的接纳，单独复现。
+
+## 第 199 轮　收件箱接纳与下一次真实读取
+
+### Recall
+
+- 承接总 Recall 和 d2e606cee，baad299a1 普通推送成功。读 03-control 双车道与崩溃恢复、12 月 11 日队列、首批评审、前轮和第 194 至 196 轮。全仓搜 claimAndAdmitSessionInbox、AdmittedInboxBatch、tryAdmitNextTurnInbox、tryAdmitNextStepInbox、markAdmittedInTransaction、persistNoReplySequence、MessageStore.get 和提交回读。检查运行器与受控流式模型、接纳附件、交接和压缩时序回归。四个范围文件起始干净，无委托。
+- 下一轮的启动、待机恢复、回复结束与步内的工具返回、流结束分支都只需接纳结果。两层都把已提交的每条输入重新读取并包装成回执再丢弃。异常发生时持有者仍可能终止当轮，已提交的 admitted 与规范消息既不能交还也不能自动当作新的请求。重开由持久历史接管，实际中断频率未知。任务工作者、编排器、直接输入与使命进程恢复的显式回执不在这条返回路径。
+- 用真实 Harness 提交，限定刚接纳输入的当次即时回读故障，核对真实请求内容、持久消息和回复父级。若复现，去掉两条队列入口丢弃的正文回读与中间批次对象，沿用现有唯一事务、首条使命重开与生命周期绑定，直接返回接纳事实。取消、持有代次变化、停止、交还和跨项目边界保持原有契约，跨重开与压缩测试用持久消息核验顺序和身份。无额外缓存、补发、迁移、界面、外部模型或发布。
+
+- 0NWmQS 正式运行器 session/inbox-activity 筛 committed inbox message reaches。观察实际 markAdmittedInTransaction 编号，仅在下一次微任务前对该编号的 MessageStore.get 注入一次读故障，实际启动与排空后历史只有 user，缺少对应 assistant。与 03-control 规定的已提交输入相符，故不能反向交还。保留真实的后续历史读取，去掉紧邻提交的中间回读。
+
+- 修后 session/inbox-activity 筛 committed inbox message reaches、following a waking steer、owner change during preparation、retries the original input、interrupt returns、early stop preserves、closing generation 为 9 项 68 断言；compaction-user-chronology 筛 steer then queue、queue then steer、stop before transfer、stop after transfer、reopened inbox wake 为 9 项 66 断言；server/session-inbox-routes 筛 opens the stopped queue、stopped Mission with a queued handoff、Mission stopped before ownership 为 8 项 63 断言。合计 26 项 197 断言。测试替身初次类型检查缺少 fn 的 schema 与 force，使用同一校验原语后单独复跑新用例 1 项 6 断言通过。实际请求只有一次且含提交文字，回复父级与 admitted 身份相同。五文件类型、文档、架构、路由、租约和差异通过。生产净减 21 行。

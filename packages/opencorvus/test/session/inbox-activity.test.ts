@@ -5,6 +5,7 @@ import { Database, eq } from "@/storage/db"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { acquireProcessLock } from "@/util/process-lock"
 import { withTimeout } from "@/util/await-with-timeout"
+import { fn } from "@/util/fn"
 import { ProviderUsageEventTable } from "@/usage/usage.sql"
 import { SessionInboxEventTable, SessionInboxItemTable } from "@/session/session.sql"
 import { Bus } from "@/bus"
@@ -19,6 +20,7 @@ import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
 import { claimAndAdmitSessionInbox } from "@/session/inbox-admission"
 import { SessionPrompt } from "@/session/prompt"
+import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { holdPromptOwner } from "../fixture/session-prompt-owner"
@@ -196,6 +198,37 @@ test("a rejected send preserves both lanes until the selected input can really b
     expect(provider.promptRequests()).toHaveLength(2)
   })
 }, 90_000)
+
+test("the committed inbox message reaches the model when immediate receipt reads are interrupted", async () => {
+  await withInboxModel(async (model, provider) => {
+    const { id: sessionID } = await Session.create({ kind: "assistant", title: "Invoice review" })
+    const port = SessionHarnessDriver.open(sessionID)
+    const mark = SessionInbox.markAdmittedInTransaction
+    const get = MessageStore.get
+    let admitted: readonly string[] = []
+    let duringHandoff = false
+    using observe = spyOn(SessionInbox, "markAdmittedInTransaction").mockImplementation((db, input) => {
+      mark(db, input)
+      admitted = input.admittedMessageIDs
+      duringHandoff = true
+      queueMicrotask(() => { duringHandoff = false })
+    })
+    using fault = spyOn(MessageStore, "get").mockImplementation(fn(get.schema, async ref => {
+      if (duringHandoff && admitted.includes(ref.messageID)) throw new Error("Immediate receipt read interrupted")
+      return get.force(ref)
+    }))
+    const text = "Review invoice 9372 for the closing ledger."
+    const queued = await port.submit({ type: "steer", lane: "next_turn", text, wakeup: true, model })
+    await SessionInboxRunner.waitForDrainForTest(sessionID)
+    const history = await Session.messages({ sessionID })
+    expect(history.map(({ info }) => info.role)).toEqual(["user", "assistant"])
+    expect(admitted).toEqual([history[0]!.info.id])
+    expect(history[0]!.info).toMatchObject({ extra: { sessionInboxItemID: queued.detail?.itemID } })
+    expect(history[1]!.info).toMatchObject({ parentID: admitted[0], finish: "stop" })
+    expect(provider.promptRequests()).toHaveLength(1)
+    expect(JSON.stringify(provider.promptRequests()[0])).toContain(text)
+  })
+}, 60_000)
 
 test("following a waking steer covers startup and standby through the final assistant event", async () => {
   await withInboxModel(async (model, provider) => {
@@ -408,10 +441,11 @@ test.each(["prompt", "sequence", "inbox"])("%s retries the original input after 
       if (path === "prompt") return [await SessionPrompt.prompt(entries[0]!)]
       if (path === "sequence") return SessionPrompt.persistNoReplySequence(entries.map(input => ({ input })))
       using owner = holdPromptOwner(sessionID)
-      const batch = await claimAndAdmitSessionInbox({
+      const admitted = await claimAndAdmitSessionInbox({
         session, target, ownerGeneration: owner.generation, abort: new AbortController().signal,
       })
-      return batch!.messages
+      expect(admitted).toBe(true)
+      return (await Session.messages({ sessionID })).slice(1)
     }
 
     await Database.awaitEffectIdle(10_000)
@@ -454,16 +488,14 @@ test("an owner change during preparation returns the original batch for the succ
       .toThrow(SessionPromptOwner.GenerationLostError)
     expect(SessionInbox.state(sessionID).nextTurn.map((item) => item.id)).toEqual(ids)
 
-    const admitted: string[] = []
     for (const id of ids) {
       const result = await claimAndAdmitSessionInbox({
         session, target: "next_turn", ownerGeneration: successor.generation, abort: new AbortController().signal,
       })
-      expect(result?.claim.items.map((item) => item.id)).toEqual([id])
-      admitted.push(result!.messages[0]!.info.id)
+      expect(result).toBe(true)
+      expect((await Session.messages({ sessionID })).at(-1)?.info).toMatchObject({ extra: { sessionInboxItemID: id } })
     }
     const messages = await Session.messages({ sessionID })
-    expect(messages.map((item) => item.info.id)).toEqual(admitted)
     expect(messages.map((item) => item.info.role === "user" && item.info.extra?.sessionInboxItemID)).toEqual(ids)
   })
 })
@@ -507,7 +539,8 @@ test("interrupt returns an attachment batch while its first file is locked, then
       const result = await claimAndAdmitSessionInbox({
         session, target: "next_turn", ownerGeneration: successor.generation, abort: new AbortController().signal,
       })
-      expect(result?.claim.items.map(item => item.id)).toEqual([id])
+      expect(result).toBe(true)
+      expect((await Session.messages({ sessionID })).at(-1)?.info).toMatchObject({ extra: { sessionInboxItemID: id } })
     }
     const messages = await Session.messages({ sessionID })
     expect(messages.map(message => message.parts)).toMatchObject([files, files.slice(1)])
