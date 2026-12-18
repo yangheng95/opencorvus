@@ -901,8 +901,11 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   该矩形覆盖同一几何区域，变化数量仍按参考图采样计数。
   normalized1000 供 read.imageRegion 使用，仅在两张图上向外取整后都能
   覆盖相应矩形时才收紧边界。千分精度不足时允许多覆盖邻接像素。
+  同类变化点在横纵坐标差均不超过 32 像素时相连，按传递连通关系聚类。32×32 网格
+  限定相邻点的搜索范围。对角相邻单元必须有一对实际变化点同时满足两轴距离。
   `diffRegionCount` 记录全部变化簇数量。按变化量递减列出最多 12 个 `diffRegions`，
-  并列时按网格扫描顺序。`remainingDiffRegions` 在完整列出时为 null，否则包含
+  并列时按各簇首个实际变化点从上到下、从左到右排列。
+  `remainingDiffRegions` 在完整列出时为 null，否则包含
   其余簇的 `count`、`changedPixels` 和联合外接矩形 `bounds`。该范围可通过
   `bounds.normalized1000` 回读，可能包含间隙或已列出的簇，变化量只计未列出的部分。
   `mismatchedPixels` 与 `diffRegions` 只统计 pixelmatch 热图的红色标记。感知阈值、

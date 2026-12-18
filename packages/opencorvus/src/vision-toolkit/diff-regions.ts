@@ -13,6 +13,11 @@ function createCells({ width, height }: ImageSize) {
   const cellMaxX = new Int32Array(cols * rows).fill(-1)
   const cellMaxY = new Int32Array(cols * rows).fill(-1)
   const cellFirst = new Int32Array(cols * rows)
+  // Keep only the extreme hits of each row for diagonal neighbor queries.
+  // Offsets start at zero at the facing edge. Empty rows lie out of reach.
+  const rowsPerGrid = cols * rows * DIFF_CLUSTER_CELL_PX
+  const fromLeft = new Uint8Array(rowsPerGrid).fill(DIFF_CLUSTER_CELL_PX)
+  const fromRight = new Uint8Array(rowsPerGrid).fill(DIFF_CLUSTER_CELL_PX)
 
   function addRow(cell: number, y: number, first: number, last: number, count: number) {
     if (!cellCounts[cell]) {
@@ -23,8 +28,31 @@ function createCells({ width, height }: ImageSize) {
     if (first < cellMinX[cell]!) cellMinX[cell] = first
     if (last > cellMaxX[cell]!) cellMaxX[cell] = last
     cellMaxY[cell] = y
+    const i = cell * DIFF_CLUSTER_CELL_PX + y % DIFF_CLUSTER_CELL_PX
+    fromLeft[i] = first % DIFF_CLUSTER_CELL_PX
+    fromRight[i] = DIFF_CLUSTER_CELL_PX - 1 - last % DIFF_CLUSTER_CELL_PX
   }
-  return { addRow, cols, rows, cellCounts, cellFirst, cellMinX, cellMinY, cellMaxX, cellMaxY }
+
+  function connected(a: number, b: number, dr: number, dc: number) {
+    if (cellMinX[a]! - cellMaxX[b]! > DIFF_CLUSTER_CELL_PX || cellMinX[b]! - cellMaxX[a]! > DIFF_CLUSTER_CELL_PX ||
+        cellMinY[a]! - cellMaxY[b]! > DIFF_CLUSTER_CELL_PX || cellMinY[b]! - cellMaxY[a]! > DIFF_CLUSTER_CELL_PX) return false
+    // In one row or column of cells the other axis is already within range.
+    if (!dr || !dc) return true
+
+    // For an upper-cell row r, only lower-cell rows 0..r can be within
+    // vertical reach. Compare their nearest hit with this row's facing edge.
+    const upper = Math.min(a, b) * DIFF_CLUSTER_CELL_PX
+    const lower = Math.max(a, b) * DIFF_CLUSTER_CELL_PX
+    const upperEdge = dr === dc ? fromRight : fromLeft
+    const lowerEdge = dr === dc ? fromLeft : fromRight
+    let nearest = DIFF_CLUSTER_CELL_PX
+    for (let r = 0; r < DIFF_CLUSTER_CELL_PX; r++) {
+      nearest = Math.min(nearest, lowerEdge[lower + r]!)
+      if (upperEdge[upper + r]! + 1 + nearest <= DIFF_CLUSTER_CELL_PX) return true
+    }
+    return false
+  }
+  return { addRow, connected, cols, rows, cellCounts, cellFirst, cellMinX, cellMinY, cellMaxX, cellMaxY }
 }
 
 type Cells = ReturnType<typeof createCells>
@@ -67,7 +95,7 @@ function clusterDiffRegions({ width, height }: ImageSize, cells: Cells) {
           const nc = cc + dc
           if (nc < 0 || nc >= cols) continue
           const next = nr * cols + nc
-          if (!visited[next] && cellCounts[next]! > 0) {
+          if (!visited[next] && cellCounts[next]! > 0 && cells.connected(curr, next, dr, dc)) {
             visited[next] = 1
             queue.push(next)
           }
@@ -86,7 +114,7 @@ function clusterDiffRegions({ width, height }: ImageSize, cells: Cells) {
     }
   }
 
-  return regions.sort((a, b) => b.changedPixels - a.changedPixels)
+  return regions.sort((a, b) => b.changedPixels - a.changedPixels || a.first - b.first)
 }
 
 type Samples = { original: Uint8Array; rendered: Uint8Array }

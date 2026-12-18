@@ -28,7 +28,7 @@ import { Tool } from "../../src/tool/tool"
 import { acquireProcessLock } from "../../src/util/process-lock"
 import { withTimeout } from "../../src/util/await-with-timeout"
 import { VISION_TOOLKIT_EXTENSION_ID, VisionToolkitExtension } from "../../src/vision-toolkit/extension"
-import { VISION_TOOLKIT_TOOL_IDS, VisionToolkitError } from "../../src/vision-toolkit/protocol"
+import { type DiffRegionEntry, VISION_TOOLKIT_TOOL_IDS, VisionToolkitError } from "../../src/vision-toolkit/protocol"
 import { VisionInspectTool } from "../../src/vision-toolkit/tools"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -291,17 +291,54 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       expect((await compare([spot], 0)).exactChanges).toMatchObject({
         changedPixels: 303, alphaChangedPixels: 72, unmarkedPixels: 72,
       })
-      const diagonal = await compare([shade, clear, { ...spot, x: 255, y: 45 }])
+      const diagonal = await compare([shade, clear, { ...spot, x: 244, y: 16 }])
       expect(diagonal.diffRegions).toMatchObject([{
         changedPixels: 2,
-        pixels: { x: 212, y: 45, width: 44, height: 4 },
-        sample: { x: 255, y: 45, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#147BC1FF" },
+        pixels: { x: 212, y: 16, width: 33, height: 33 },
+        sample: { x: 244, y: 16, referenceRGBA: "#FFFFFFFF", candidateRGBA: "#147BC1FF" },
       }])
+      const separated = await compare([shade, clear, { ...spot, x: 255, y: 45 }])
+      expect(separated.diffRegions.map((r: DiffRegionEntry) => r.pixels)).toEqual([
+        { x: 255, y: 45, width: 1, height: 1 }, { x: 212, y: 48, width: 1, height: 1 },
+      ])
       expect((await compare([shade, spot, { ...clear, rgba: [19, 20, 21, 0] }])).exactChanges).toEqual({
         changedPixels: 0, alphaChangedPixels: 0, unmarkedPixels: 0, unmarkedRegions: [], remainingUnmarkedRegions: null,
       })
     } })
   }, 60_000)
+
+  test("translated samples keep the same regions, real diagonal links and reading order", async () => {
+    const width = 291, height = 151
+    const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
+    for (const shift of [0, 1, 15, 31]) {
+      const renderedImage = { width, height, data: Buffer.from(originalImage.data) }
+      const add = (x: number, y: number, gray = 0) => {
+        renderedImage.data.set([gray, gray, gray, 255], 4 * ((y + shift) * width + x + shift))
+      }
+      // The first pair's bounding box approaches (60,60) but neither point does.
+      add(31, 0)
+      add(0, 31)
+      add(60, 60)
+      add(111, 50)
+      // Only successive links of this chain fit the two-axis distance.
+      add(159, 12)
+      add(191, 44)
+      add(223, 76)
+      for (const start of [10, 74, 138, 202]) {
+        for (let x = start; x < start + 22; x++) add(x, 119, 250)
+      }
+      const { regions } = await withVisualComparison(undefined, compare =>
+        compare({ originalImage, renderedImage, includeRegions: true }))
+      const box = (x: number, y: number, width: number, height: number) => ({ x: x + shift, y: y + shift, width, height })
+      expect(regions?.diffRegions.map(r => [r.changedPixels, r.pixels])).toEqual([
+        [3, box(159, 12, 65, 65)], [2, box(0, 0, 32, 32)],
+        [1, box(111, 50, 1, 1)], [1, box(60, 60, 1, 1)],
+      ])
+      expect(regions?.exactChanges?.unmarkedRegions.map(r => r.pixels)).toEqual([
+        box(10, 119, 22, 1), box(74, 119, 22, 1), box(138, 119, 22, 1), box(202, 119, 22, 1),
+      ])
+    }
+  })
 
   test("regional summaries count all components and retain stable top entries at the reporting limit", async () => {
     await using project = await memoryProject()
