@@ -462,10 +462,10 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     })
   })
 
-  test.each(["transcript", "prefix", "fork", "fork-text", "fork-quoted", "fork-large", "fork-restricted", "switch", "permission"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
+  test.each(["transcript", "prefix", "memory", "memory-disabled", "fork", "fork-text", "fork-quoted", "fork-large", "fork-restricted", "switch", "permission"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
     const requests: any[] = []
     const withPrefix = mode !== "transcript"
-    const reusePrefix = mode === "prefix" || mode === "fork"
+    const reusePrefix = mode === "prefix" || mode === "fork" || mode === "memory"
     const fork = mode === "fork" || mode.startsWith("fork-")
     const summaryText = "Verified single-step summary: region switched to eu-west; continue read-only checks."
     // Quotes alone no longer expand the transcript. Dense tags still can
@@ -530,13 +530,21 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           const model = await Provider.getModel(target.providerID, target.modelID)
           const anchor = await persistUser(session.id, "Initial requirement: audit eu-central staging cluster.")
           if (withPrefix) {
+            const memory = mode === "memory" || mode === "memory-disabled" ? {
+              key: SystemPrompt.projectMemoryWindow({
+                sessionID: session.id, projectID: session.projectID, config: await Config.get(),
+              })!.key,
+              text: "## Global USER_MEMORY.MD\n\nList follow-up tasks first.",
+            } : undefined
             const stream = await LLM.stream({
               sessionID: session.id,
               user: anchor.info,
               agentID: "chat",
               agent: sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat")),
               model,
-              system: [mode === "fork-large" ? "Keep audit evidence. ".repeat(2500) : "Keep audit evidence."],
+              system: [mode === "fork-large" ? "Keep audit evidence. ".repeat(2500) : "Keep audit evidence.",
+                ...(memory ? [memory.text] : [])],
+              projectMemorySource: memory,
               messages: await Message.toModelMessages([{ info: anchor.info, parts: [anchor.part] }], model),
               tools: {
                 read: tool({ description: "Read audit evidence.", inputSchema: z.object({ filePath: z.string() }) }),
@@ -548,6 +556,10 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             expect(SystemPrompt.activePrefix(session.id)?.system0).toBe(requests[0].messages[0].content)
             expect(requests[0].tools.map((item: any) => item.function.name)).toEqual(["read"])
             expect(Object.keys(SystemPrompt.activePrefix(session.id)!.tools)).toEqual(["read"])
+            if (memory) expect(SystemPrompt.activePrefix(session.id)?.projectMemoryRange?.length).toBe(memory.text.length)
+            if (mode === "memory-disabled") {
+              await Config.updateProjectPatch({ experimental: { memory: { global_enabled: false } } })
+            }
           }
           const reply = await persistAssistant(session.id, anchor.info.id, project.path, firstReply)
           let anchorID = anchor.info.id

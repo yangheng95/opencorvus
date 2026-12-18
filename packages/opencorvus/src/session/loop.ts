@@ -566,8 +566,7 @@ export namespace SessionLoop {
     config?: Config.Info
   }) {
     const config = input.config ?? await EffectiveConfig.effective({ sessionID: input.sessionID })
-    const policy = config.experimental?.memory
-    const window = input.memoryToolAvailable && policy?.enabled !== false && policy?.auto_inject !== false
+    const window = input.memoryToolAvailable
       ? SystemPrompt.projectMemoryWindow({ projectID: input.projectID, sessionID: input.sessionID, config })
       : undefined
     const projectMemory = await MemoryInjection.sessionPromptSection({

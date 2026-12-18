@@ -973,8 +973,11 @@ retains its original compaction semantics. The next eligible admission
 automatically adds the index even for identical prefix text. A missing,
 ambiguous, replaced or out-of-bounds section requires fresh assembly.
 Only the indexed text can be reused under the
-[Project memory contract](project-memory.md). Tool definitions, permissions
-and the other system blocks are assembled from the current request.
+[Project memory contract](project-memory.md). Compaction may reuse a prefix
+with a nonempty indexed memory section only when the current memory window
+matches the recorded key. Otherwise it prices and sends the independent
+transcript. Tool definitions, permissions and the other system blocks are
+assembled from the current request.
 
 The Codex Responses transport uses the frozen `ProviderRequestContext` bound to the individual fetch options object. Session headers identify the conversation. The first successful `x-codex-turn-state` value is local to the account, API model, Session, executing agent and triggering input occurrence. A retry or tool continuation may reuse it within that turn. A client error invalidates only the state it actually sent. Late responses cannot write to a replacement entry. Requests without a known account and matching caller context run independently. The bounded map lives in the credential loader and starts empty after restart. Prompt caching has its own prefix and accounting rules.
 

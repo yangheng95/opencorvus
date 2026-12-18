@@ -2468,3 +2468,12 @@
 
 - 回验。隔离库经真实受控流式整理生成 18 条全局偏好，记录首次允许注入的前缀，分别在内存中和关库重开后读。修前禁用和降至 100 两个条件均复用了全部偏好。修后此空项目在禁用时为空，低额度时提示 global budget 100，原额度 1500 时返回首次原文。全局设置与额度由同一函数计算。窗口键仍是原有字符串字段，历史载荷与版本未改写。并行续租改动由原任务 6332bf633 单独提交。
 - 监督器下 bun test --timeout 180000，memory/cross-session-rollout-memory、kv-cache-prefix-architecture、harness-round7-instruction-worktree-memory-llm 筛选 `global memory policy changes|shares Global USER_MEMORY|freezes project-memory inside|MemoryInjection.sessionPromptSection uses true` 4 项 303 断言通过。四文件类型、路由、文档、架构、租约和范围差异通过。下一轮独立核对直接复用系统前缀的压缩请求。
+
+## 第二百五十一轮 Recall 与方案，压缩请求直接带回旧记忆窗口
+
+- 延续用户与 250 轮，未委托。复读 06-provider、project-memory、03-control、同前缀与分叉、权限收窄、检查点、记忆预算验收。全仓查 activePrefix、projectMemoryRange、projectMemoryWindow、project_memory_range、prefixToolsAllowed、prefixContext、LLM.stream、SessionCompaction.process、快照读取与上下文诊断。生产主循环手动与自动压缩都传原快照，Task、Mission、聊天及子代理共用，超限时独立转录。
+- 前轮解决普通请求的窗口匹配。压缩直接带上旧 system0 和原工具，检查模型、预算与工具权限，未核实已索引的记忆段是否仍满足注入条件。索引落库时带窗口键，现有读者仅拿到位置与长度。仅靠配置变更时清进程缓存不能覆盖已持久化快照。没有记忆索引或段为空的历史快照按原契约处理，不匹配的非空段不应在新请求里复用。
+- 扩展真实流式高用量压缩。由模型首请求记录实际前缀及已知记忆来源，清理进程状态后按相同设置与全局禁用分别压缩，核对真实第二次请求、当前系统指令、工具表与完整检查点。复现后共用现有窗口判断，失配按原有独立转录计价与发送，保留此前历史及工具权限检查。复验普通、继承、预算和权限收窄、重开及模块依赖，无新状态、配置、持久化格式、授权或页面变化。
+
+- 回验。首个流式请求记录了全局偏好与 read 声明，清除进程状态后关闭全局记忆。修前压缩仍发送第一版审核规则和 read，修后按转录路径发送第二版规则、纠正内容和完整附件索引。保持启用时仍精确复用第一版、原有工具表和禁用调用的设置。沿用原有窗口键，由窗口入口统一核准自动注入。历史未索引内容不猜测边界，此轮只修正索引明确的非空段。
+- 监督器下 bun test --timeout 180000，session/compaction-single-step、memory/cross-session-rollout-memory、kv-cache-prefix-architecture 筛选 `accepted high-usage compaction.*\((memory|memory-disabled|prefix|fork|permission|switch)\)|global memory policy changes|freezes project-memory inside` 8 项 147 断言通过，覆盖冷热压缩、分叉、工具开关、权限与记忆重开。四文件类型、路由、文档、架构、租约与范围差异通过。提交后另验模块依赖。

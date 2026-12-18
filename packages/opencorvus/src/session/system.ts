@@ -57,6 +57,7 @@ export namespace SystemPrompt {
     /** Wire-only tool definitions (without `.execute` closures) matching the live turn Byte-0 prefix. */
     readonly tools: Record<string, AITool>
     readonly projectMemoryRange?: {
+      readonly key: string
       readonly start: number
       readonly length: number
     }
@@ -85,9 +86,11 @@ export namespace SystemPrompt {
 
   export function projectMemoryWindow(input: { sessionID: string; projectID: string; config: Config.Info }) {
     const { sessionID, projectID, config } = input
+    const policy = config.experimental?.memory
+    if (policy?.enabled === false || policy?.auto_inject === false) return
     const checkpoint = SessionEventLog.latestSeq(sessionID, "compaction_checkpoint")
     const key = JSON.stringify([
-      sessionID, projectID, checkpoint, config.experimental?.memory?.token_budget ?? null,
+      sessionID, projectID, checkpoint, policy?.token_budget ?? null,
       MemoryInjection.globalInjectionBudget(config),
     ])
     return {
@@ -214,7 +217,7 @@ export namespace SystemPrompt {
       system0: payload.system0,
       ...(payload.inherited_from_session_id ? { inherited: true } : {}),
       tools: deserializeWireTools(payload.tools),
-      ...(range ? { projectMemoryRange: { start: range.start, length: range.length } } : {}),
+      ...(range ? { projectMemoryRange: range } : {}),
     }
   }
 

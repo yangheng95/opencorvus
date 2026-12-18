@@ -15,7 +15,7 @@ import { Token } from "../util/token"
 import { Log } from "../util/log"
 import { SessionProcessor } from "./processor"
 import { LLM } from "./llm"
-import type { SystemPrompt } from "./system"
+import { SystemPrompt } from "./system"
 import { CapabilityRules } from "@/capability/rules"
 import { visibleExecutionToolIDs } from "@/tool/execution-surface"
 import { collectLLMText, LLMActivityAbortedError } from "@/llm/activity"
@@ -1612,7 +1612,11 @@ export namespace SessionCompaction {
         prefixContext.modelID === model.id &&
         prefixContext.system0.trim().length > 0 &&
         selected.head.length > 0 &&
-        prefixToolsAllowed(prefixContext, runtimeAgent, userMessage, session)
+        prefixToolsAllowed(prefixContext, runtimeAgent, userMessage, session) &&
+        (!prefixContext.projectMemoryRange?.length ||
+          prefixContext.projectMemoryRange.key === SystemPrompt.projectMemoryWindow({
+            sessionID: session.id, projectID: session.projectID, config,
+          })?.key)
       ) {
         const anchorMessages =
           dispatchAnchorMessage && selected.head[0]?.info.id !== dispatchAnchorMessage.info.id
