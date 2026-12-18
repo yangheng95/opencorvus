@@ -205,6 +205,42 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
     } })
   }, 60_000)
 
+  test("an unexpected watch close recovers active and later subscribers through the next peer commits", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Before close" })
+      await Database.awaitEffectIdle(10_000)
+      using watches = spyOn(fs, "watch")
+      using active = new DisposableStack()
+      const first = Promise.withResolvers<string>()
+      const retained = Promise.withResolvers<string>()
+      const later = Promise.withResolvers<string>()
+      const readTitle = () => Database.use(db => db.select({ title: SessionTable.title }).from(SessionTable)
+        .where(eq(SessionTable.id, session.id)).get()!.title)
+      active.defer(SessionWakeHub.subscribeExternalDatabase(() => {
+        const title = readTitle()
+        if (title === "During restart") first.resolve(title)
+        if (title === "After restart") retained.resolve(title)
+      }))
+      const index = watches.mock.calls.findIndex(([file]) => file === path.dirname(Database.Path()))
+      const acquired = watches.mock.results[index]
+      if (acquired?.type !== "return") throw new Error("Expected the test database's own directory watch")
+      const peer = new SQLite(Database.Path(), { readwrite: true })
+      try {
+        acquired.value.close()
+        peer.run("UPDATE session SET title = 'During restart' WHERE id = ?", [session.id])
+        expect(await withTimeout(first.promise, 5_000, "commit during watcher restart")).toBe("During restart")
+        active.defer(SessionWakeHub.subscribeExternalDatabase(() => later.resolve(readTitle())))
+        peer.run("UPDATE session SET title = 'After restart' WHERE id = ?", [session.id])
+        expect(await withTimeout(Promise.all([retained.promise, later.promise]), 5_000, "shared replacement")).toEqual([
+          "After restart", "After restart",
+        ])
+      } finally {
+        peer.close()
+      }
+    } })
+  }, 60_000)
+
   test("a watch opened from another runtime root follows the physical database through reopen", async () => {
     await using project = await memoryProject()
     const session = await Instance.provide({ directory: project.path, fn: () =>

@@ -231,7 +231,7 @@ function notifyWake(sessionID: string, batch: readonly SessionEventRecord[]): vo
   }
 }
 
-const externalWatches = new Map<string, { watcher: fs.FSWatcher; listeners: Set<() => void> }>()
+const externalWatches = new Map<string, ReturnType<typeof watchDatabase>>()
 
 function readDataVersion(filename: string) {
   try {
@@ -248,8 +248,10 @@ function watchDatabase(filename: string) {
   const listeners = new Set<() => void>()
   const base = path.basename(filename)
   let last = readDataVersion(filename)
-  const watcher = fs.watch(path.dirname(filename), { persistent: false }, (_, file) => {
-    if (!listeners.size || (file && !String(file).startsWith(base))) return
+  let watcher: fs.FSWatcher | undefined
+
+  function check() {
+    if (!listeners.size) return
     const next = readDataVersion(filename)
     if (!next || (next.epoch === last?.epoch && next.version === last.version)) return
     last = next
@@ -261,9 +263,34 @@ function watchDatabase(filename: string) {
         log.warn("external database wake listener failed", { error })
       }
     }
-  })
-  watcher.on("error", error => log.warn("external database watch failed", { error }))
-  return { watcher, listeners }
+  }
+
+  function start(recovering = false) {
+    if (watcher) return
+    try {
+      const current = fs.watch(path.dirname(filename), { persistent: false }, (_, file) => {
+        if (watcher !== current || (file && !String(file).startsWith(base))) return
+        recovering = false
+        check()
+      })
+      watcher = current
+      current.on("error", error => {
+        log.warn("external database watch failed", { error })
+        current.close()
+      })
+      current.once("close", () => {
+        if (watcher !== current) return
+        watcher = undefined
+        if (!listeners.size) return
+        // Avoid a tight loop if even the replacement fails before seeing a file event.
+        if (!recovering) start(true)
+        check()
+      })
+    } catch (error) {
+      log.warn("external database watch unavailable", { error })
+    }
+  }
+  return { listeners, start, close: () => watcher?.close() }
 }
 
 function mapRow(row: typeof SessionEventTable.$inferSelect): SessionEventRecord {
@@ -1393,22 +1420,15 @@ export namespace SessionEventLog {
   export function subscribeExternalDatabaseWake(listener: () => void): () => void {
     const filename = Database.Client().$client.filename
     if (!filename || filename === ":memory:") return () => {}
-    let watch = externalWatches.get(filename)
-    if (!watch) {
-      try {
-        watch = Database.runOutsideContext(() => runOutsideInstanceContext(() => watchDatabase(filename)))
-      } catch (error) {
-        log.warn("external database watch unavailable", { error })
-        return () => {}
-      }
-      externalWatches.set(filename, watch)
-    }
+    const watch = externalWatches.get(filename) ?? watchDatabase(filename)
+    externalWatches.set(filename, watch)
+    Database.runOutsideContext(() => runOutsideInstanceContext(watch.start))
     const wake = Database.runOutsideContext(() => AsyncLocalStorage.bind(listener))
     watch.listeners.add(wake)
     return () => {
       if (!watch.listeners.delete(wake) || watch.listeners.size) return
       externalWatches.delete(filename)
-      watch.watcher.close()
+      watch.close()
     }
   }
 }

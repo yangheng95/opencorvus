@@ -2847,3 +2847,15 @@
 - 9zJOSW 初版在通知前结束两个项目租约，读取项目身份触发已有保护，修正为两项目同时保持活动。hiFda3 由独立连接一次提交两条不同标题，左右观察者按各自项目读到 Left 与 Right，第三个观察者已重复撤销；实测注册 3 个目录监听与 3 次版本基线读取。按已打开物理文件名共享一处监听，用连接代次和 data_version 识别变化。不在第一个项目或事务中保留共享监听；每个订阅独立绑定上下文和撤销。复用原有 SQLite（嵌入式数据库）提交事实，文件事件只触发既有的权威重查。本地批次通知已由 8a1364994 交付，不改。
 
 - session/session-event-log 筛 multiple project observers、a watch opened、both following ports、both ports page、aborting during live delivery、standby observes the committed input 去重共 6 项 47 断言。实际注册监听、初始版本读取均 3→1，全部离开后重新订阅累计 2 个监听；在不同运行根注册后关闭并重开连接，观察到新连接的 Reopened。server/session-diff-stream 筛 a peer memory notice、active Task replay directs、a peer.s inbox edits、an open Session stream follows、two .* observers receive 为 7 项 59 断言。session/permission-message-process-recovery 筛 Mission recovery retains 为 1 项 8 断言，session/permission-message-recovery 筛 an independent process can settle pending approvals 为 1 项 7 断言。session/inbox-activity 筛 a peer queue replacement、queue events, wakeups、following a waking steer 为 3 项 27 断言。合计 18 项 148 断言，两文件类型零诊断，文档、架构、路由、租约与范围差异通过。时间线修改已独立提交于 288081a15。默认模块检查只检查提交，将按新提交再核查。下一轮复核共享监听异常退场后能否再次接收外部提交。
+
+## 第 224 轮　共享目录监听提前关闭的恢复
+
+### Recall
+
+- 承接总 Recall 和 c6ea64d34。重读 02-data、03-control、13 日统一唤醒、第 223 轮调用点，查 event-log、wake-hub、file/watcher、权限等待、工作台账和跨进程测试。全仓查 fs.watch、on/once 的 error 与 close、createNativeSubscription、subscribeExternalDatabaseWake、subscribeExternalDatabase、DB 关闭和实例生命周期。无委托。
+- 现有共享表仅在最后一个业务订阅退出时移除。实际目录监听意外提前结束时，后继订阅可能复用一个已经关闭的监听。旧版每人开一个监听会失去原订阅，上一轮合并后还可能影响以后的会话。异常事件目前只写日志。不能把数据库重开、连接主动停止、底层监听结束、操作系统暂时无法提供新监听当作同一种状态。
+- 在隔离测试中仅提前关闭本测试刚登记的真实目录监听，模拟底层提前结束；不操作用户进程。直接读取独立写入方的新提交，检查原等待者与后继等待者、移除最后一人、重新连接及关闭窗口内的提交。以真实订阅和事件证据为准。若成立，保留同一组活动订阅，在旧监听退场后恢复并重查已提交版本，避免关闭时再启动、失效回调污染新订阅或错误重试自旋。按前轮横查主循环、命令、任务、使命、会话、子代理、权限、事件流与多项目，正常与终态仍按各自持久事实收敛。无接口、配置、迁移或界面调整。
+
+- c6ea64d34 的指定提交模块检查通过。M3Ij1Q 中关闭测试自建的目录监听后，独立连接更新为 During restart，原订阅 5 秒超时。根因是监听对象寿命短于共享订阅表，已有条目的再次注册也直接复用失效句柄。改为按订阅组持有可重新取得的监听，最后一人退出先清组再关闭。提前关闭且仍有订阅时重新登记并立即核对窗口内的版本变化。替换监听在任何有效文件通知之前再次失败时停止连续自启，后续订阅可再次取得监听，避免资源故障导致空转。
+
+- 修后 session/session-event-log 筛 an unexpected watch close、multiple project observers、a watch opened、both following ports 共 4 项 11 断言，原订阅取得 During restart，原订阅与新订阅随后都读到 After restart。server/session-diff-stream 筛 two .* observers receive、a peer memory notice 共 4 项 33 断言。session/permission-message-recovery 筛 an independent process can settle pending approvals 为 1 项 7 断言。session/inbox-activity 筛 a peer queue replacement、queue events, wakeups、following a waking steer 共 3 项 27 断言。共 12 项 78 断言。两文件类型、文档、架构、路由、租约和范围差异通过。未模拟长期拒绝创建监听的系统故障。并行摘要投影不在本次范围。后续查待机控制请求的完整读取。
