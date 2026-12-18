@@ -524,8 +524,8 @@ export namespace SubagentRuntime {
 
   /** Spawns a fresh child session and starts its bounded subagent turn. */
   export async function spawn(input: SubagentSpawnInput): Promise<SubagentRunHandle> {
-    input.signal?.throwIfAborted()
     const child = await Session.createNext({
+      signal: input.signal,
       kind: input.kind ?? "assistant",
       parentID: input.parentID,
       directory: input.directory,
@@ -550,6 +550,7 @@ export namespace SubagentRuntime {
     input.signal?.throwIfAborted()
     const forked = await Session.fork({
       sessionID: input.sourceSessionID,
+      signal: input.signal,
       ...(input.messageID !== undefined ? { messageID: input.messageID } : {}),
       ...(input.throughMessageID !== undefined ? { throughMessageID: input.throughMessageID } : {}),
       purpose: input.purpose ?? "subagent",

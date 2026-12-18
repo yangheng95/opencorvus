@@ -360,6 +360,7 @@ export namespace SessionHarnessDriver {
           case "fork": {
             const forked = await Session.fork({
               sessionID,
+              signal: options?.signal,
               ...(op.messageID ? { messageID: op.messageID } : {}),
               ...(op.throughMessageID ? { throughMessageID: op.throughMessageID } : {}),
               ...(op.purpose ? { purpose: op.purpose } : {}),

@@ -2694,3 +2694,15 @@
 
 - 正式运行器 channel-ingress-recovery 筛 a second Control stream、a streamed Control query、Control recovery reads、Project deletion retains 共 5 项 22 断言。准备开始即撤回、先注册的监听阻止事件继续传播均已覆盖。两份实际用户原文按顺序落库，第一份 stop，第二份正常 stop 或对应 Next input 的 MessageAbortedError。相同物理代次在第二份执行中拒绝并发第三次提交。提取已有两处受控请求等待，保留真实请求。
 - tool/delegate-agent-isolation-and-lifecycle 筛 competing resumes commit、background resume retains 4 项 16 断言。server/session-diff-stream 筛 two .* observers receive the committed peer text 3 项 27 断言。mission-public-session-authority 筛 serializes Mission authority from reusable Panel 1 项 7 断言。共 13 项 72 断言，三处任务文件及并行修订的 session/message 类型、文档、架构、路由、租约和范围差异通过。第 210 轮上次推送钩子因并行工作中 session/message.ts 在异步闭包里读取联合类型未收窄的 metadata 被拦，现已见原作者收窄并重查，按合并后范围重推中。发现创建新会话前的信号检查时点另查。
+
+## 第 212 轮　新会话准备期间撤回
+
+### Recall
+
+- 承接总 Recall 与 12cd419c4，复读 03-control、02-data、6da51ddd7、baad299a1、12 月 15 日 goal-guidance 第 60 轮、Session 创建与父链检查、控制模型选择、任务子会话、子代理运行器及作用域回归。全仓检索 Session.create、create.schema、prepareNext、createNext、persistPreparedNextInTransaction、Session.fork、Session.setPermission、ControlMessage.handleStream、resolveSession、resolveAgentModelRef、SubagentRuntime.spawn/resume/fork、createHandle、throwIfAborted、assertSessionCreationAllowed。无委托。
+- 首次控制流只在模型解析与会话创建后看中断。新委派在进入创建前检查，createNext 等待准备和父链核验后直接提交，调用者可在等待期间离开。已有子代理回归覆盖预中止，尚不证明中途撤回。任务编排另有同一写入器内的查重，普通重用与修改权限、复制分叉各自写入，需按实际提交点分别核对。新会话多余落库可能在重启后进入用户清单。作用域覆盖原用户输入、会话创建事件、项目隔离、任务与使命子链、重试和并行。
+- 先复现调用立即返回未完成的请求后同步撤回，检查实际会话行与重新打开后的唯一有效重试、子代理句柄与持久输入。若复现，把信号随创建意图传至真实提交点，保留提交后的历史与原取消返回契约，复用已有事务。分叉含工作树和历史复制，先确认是否共用提交点，再按事实处理。信号不进公开路由、持久字段、配置或模型。无界面或发布变更。
+
+- 3bAJ7C 的 spawn 和 fork 均在调用后立即中止，Session.children 分别多出 ses_-zULsLGdAzzfQrZIBO5f、ses_-zULsLEHezzZLDxDG48s。0rRcQp 的控制流中止后，关闭并重开数据库仍读出 ses_-zULsL69azzCMoNS4VW8 和有效重试两个会话。三条最终都调用 persistPreparedNextInTransaction，分别经过异步解析、父链与快照准备。检查所有调用、公开创建和分叉路由、命令行、HarnessDriver、panel 的 create_session / fork_session、重绕与子代理调用。已有信号的入口把原信号传到同一事务校验，控制流在解析前和获得会话前也检查。没有调用方信号的命令行、重绕、任务写入接口不新造取消源。子代理恢复权限是同步写入，另查实际边界。分叉在开始复制前复核，已创建的工作树沿用既有失败清理；该清理会吞掉删除错误，继续单独审阅。公开 Session.create 的校验结构不引入运行期对象，分叉路由只读取已有公开字段。
+
+- 修后正式运行器 runtime/subagent-runtime 筛 withdrawal during、spawn, resume, and fork 共 4 项 37 断言，含直接 Harness 分叉撤回、子代理新建与分叉撤回及已有真实子代理流式接纳。channel-ingress-recovery 筛 a withdrawn Control opening、a second Control stream、a streamed Control query 共 4 项 19 断言，重开数据库只有重试创建的一份会话、一对消息和一次模型请求。mission-public-session-authority 3 项 44 断言，session/fork-atomic-transcript 4 项 19 断言，session/sota-session-fork 筛 a full fork retains、throughMessageID, messageID、worktree provisions 4 项 20 断言，harness-intuitiveness-subtraction 筛 a fork requested from a sibling、file reads follow the exact message boundary 2 项 12 断言。合计 21 项 151 断言。七文件类型、文档、架构、路由、租约及范围差异通过。没有对已提交的会话做事后删除。下一轮查工作树准备失败时丢失清理错误。

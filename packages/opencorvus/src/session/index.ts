@@ -494,6 +494,7 @@ export namespace Session {
       messageID: Identifier.schema("message").optional(),
       throughMessageID: Identifier.schema("message").optional(),
       purpose: SessionForkPurpose.optional(),
+      signal: z.instanceof(AbortSignal).optional(),
       directory: z.string().min(1).optional(),
       isolation: ForkIsolationMode.optional(),
       settledOnly: z.boolean().optional(),
@@ -514,6 +515,7 @@ export namespace Session {
         throw new Error("Cannot open a side chat in an isolated worktree")
       }
       const { taskIDForSession } = await import("@/engine/task-session-lineage")
+      input.signal?.throwIfAborted()
       const assertCopyOwnership = (source: Info) => {
         if (side) {
           const archived = source.time.archived !== undefined
@@ -627,7 +629,10 @@ export namespace Session {
         const { Worktree } = await import("@/worktree")
         createdWorktree = await Instance.provide({
           directory: original.directory,
-          fn: () => Worktree.create({ name: `fork-${Slug.create()}` }),
+          fn: () => {
+            input.signal?.throwIfAborted()
+            return Worktree.create({ name: `fork-${Slug.create()}` })
+          },
         })
       }
 
@@ -880,7 +885,7 @@ export namespace Session {
               fork: forkLineage,
             }
           }
-          const session = persistPreparedNextInTransaction(db, prepared)
+          const session = persistPreparedNextInTransaction(db, prepared, input.signal)
 
           SessionEventLog.appendInTransaction(db, {
             sessionID: session.id,
@@ -1142,7 +1147,9 @@ export namespace Session {
    * This is the sole physical insert/event authority; domain find-or-create
    * operations may reserve a writer and call it without opening a second
    * transaction around their identity read. */
-  export function persistPreparedNextInTransaction(db: Database.TxOrDb, result: Info): Info {
+  export function persistPreparedNextInTransaction(db: Database.TxOrDb, result: Info, signal?: AbortSignal): Info {
+    // Preparation can yield during lineage checks or while creating an isolated worktree.
+    signal?.throwIfAborted()
     Project.assertDirectoryOwnerAdmissionOpen(db, result.projectID, result.directory)
     assertSessionDeletionAdmissionInTransaction(db, result.id)
     if (result.parentID) assertSessionDeletionAdmissionInTransaction(db, result.parentID)
@@ -1159,12 +1166,13 @@ export namespace Session {
   }
 
   export async function createNext(
-    input: Parameters<typeof prepareNext>[0],
+    input: PrepareNextInput & { signal?: AbortSignal },
     existing?: (db: Database.TxOrDb) => Info | undefined,
   ) {
+    input.signal?.throwIfAborted()
     const prepared = await prepareNext(input)
     const created = Database.immediateTransaction(db =>
-      existing?.(db) ?? persistPreparedNextInTransaction(db, prepared),
+      existing?.(db) ?? persistPreparedNextInTransaction(db, prepared, input.signal),
     )
     if (created !== prepared) return created
     void dispatchLifecycleHook({

@@ -23,6 +23,7 @@ import { Session } from "@/session"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionLoop } from "@/session/loop"
 import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionTable } from "@/session/session.sql"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
@@ -644,6 +645,41 @@ describe("Channel original effect recovery", () => {
       },
     })
   })
+
+  test("a withdrawn Control opening leaves the retry as the first durable conversation", async () => {
+    await using project = await memoryProject()
+    const model = { providerID: "control-opening", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      const accepted = await Instance.provide({ directory: project.path, fn: async () => {
+        const submit = (text: string, caller: AbortController) => ControlMessage.handleStream({
+          surface: "panel", text, model: model.providerID + "/" + model.modelID,
+        }, () => {}, { signal: caller.signal })
+        const cancelled = new AbortController()
+        const opening = submit("Withdraw this request", cancelled)
+        cancelled.abort()
+        await opening
+        const result = await submit("Review the invoice", new AbortController())
+        if (!result) throw new Error("Expected the retry to complete")
+        await SessionPrompt.release(result.control_session_id, project.path)
+        return { projectID: Instance.project.id, result }
+      } })
+      await Instance.disposeAll()
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const conversations = Database.use(db => db.select({ id: SessionTable.id, kind: SessionTable.kind })
+        .from(SessionTable).where(eq(SessionTable.project_id, accepted.projectID)).all())
+      expect(conversations).toEqual([{ id: accepted.result.control_session_id, kind: "assistant" }])
+      const history = await Session.messages({ sessionID: accepted.result.control_session_id })
+      expect(history.map(row => row.info)).toMatchObject([
+        { role: "user" }, { role: "assistant", id: accepted.result.message_id, finish: "stop" },
+      ])
+      expect(provider.promptRequests()).toHaveLength(1)
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test.each(["reply", "disconnect"])("a second Control stream reuses standby through %s", async action => {
     await using project = await memoryProject()

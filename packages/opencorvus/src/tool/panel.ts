@@ -2007,7 +2007,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         }
       }
       case "create_session": {
-        const session = await Session.create({ kind: "assistant" })
+        const session = await Session.createNext({ kind: "assistant", directory: Instance.directory, signal: ctx.abort })
         return {
           title: "Session created",
           output: JSON.stringify({
@@ -2036,6 +2036,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         }
         const session = await Session.fork({
           sessionID: params.sessionID,
+          signal: ctx.abort,
           ...(params.throughMessageID ? { throughMessageID: params.throughMessageID } : {}),
           ...(messageID ? { messageID } : {}),
           ...(params.isolation ? { isolation: params.isolation } : {}),

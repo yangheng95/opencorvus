@@ -444,6 +444,34 @@ describe("SubagentRuntime unified seam", () => {
     }
   }, 60_000)
 
+  test.each(["spawn", "fork", "harness fork"])("withdrawal during %s preparation preserves the retry's child identity", async operation => {
+    await using project = await memoryProject()
+    const directory = project.path
+    await Instance.provide({ directory, fn: async () => {
+      const parent = await Session.create({ kind: "assistant", title: "Parent review" })
+      const caller = new AbortController()
+      const reason = new Error("Withdraw before creating the child")
+      const turn = {
+        agent: "coding", model: { providerID: "test", modelID: "review" },
+        promptText: "Review the invoice.", signal: caller.signal, title: "Withdrawn",
+        fallbackCancellation: { actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: reason.message },
+      } as const
+      const opening = operation === "harness fork"
+        ? SessionHarnessDriver.open(parent.id).submit({ type: "fork", purpose: "subagent" }, { signal: caller.signal })
+        : operation === "spawn"
+          ? SubagentRuntime.spawn({ ...turn, parentID: parent.id, directory })
+          : SubagentRuntime.fork({ ...turn, sourceSessionID: parent.id })
+      caller.abort(reason)
+      const outcome = await opening.then(async handle => {
+        if ("completion" in handle) await handle.completion.catch(() => undefined)
+        return handle
+      }, error => error)
+      const retry = await Session.createNext({ kind: "assistant", parentID: parent.id, directory, title: "Accepted" })
+      expect((await Session.children(parent.id)).map(row => row.id)).toEqual([retry.id])
+      expect(outcome).toBe(reason)
+    } })
+  }, 30_000)
+
   test("spawn, resume, and fork return their own persisted inputs and real child replies", async () => {
     await using project = await memoryProject()
     const directory = project.path

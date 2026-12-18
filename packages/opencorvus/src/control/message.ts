@@ -160,9 +160,6 @@ async function run(
     input: payload,
     stream: !!onEvent,
   })
-  const reusableControl = await resolveReusableSession(input)
-  const model = await resolveModel(input.model)
-
   let control: ControlSession | undefined
   let promptOwner: AbortSignal | undefined
   let abortSettle: Promise<boolean> | undefined
@@ -171,7 +168,11 @@ async function run(
   const unsubs: (() => void)[] = []
 
   try {
-    control = await resolveSession(input, reusableControl)
+    signal?.throwIfAborted()
+    const reusableControl = await resolveReusableSession(input)
+    const model = await resolveModel(input.model)
+    signal?.throwIfAborted()
+    control = await resolveSession(input, reusableControl, signal)
     const controlSession = control
     if (signal?.aborted) return { type: "aborted" } satisfies RunResult
     if (signal) SessionPromptState.assertLocalPromptIdle(controlSession.info.id)
@@ -363,11 +364,14 @@ async function resolveReusableSession(input: z.infer<typeof ControlMessageInput>
 async function resolveSession(
   input: z.infer<typeof ControlMessageInput>,
   reusable: ControlSession | undefined,
+  signal?: AbortSignal,
 ): Promise<ControlSession> {
   if (reusable) return reusable
   const parentID = input.taskID ? taskScope(input.taskID)?.sessionID : undefined
-  const info = await Session.create({
+  const info = await Session.createNext({
     kind: "assistant",
+    directory: Instance.directory,
+    signal,
     title: `Panel control (${input.surface})`,
     ...(parentID ? { parentID } : {}),
   })
