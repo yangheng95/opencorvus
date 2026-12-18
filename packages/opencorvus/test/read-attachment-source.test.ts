@@ -679,6 +679,81 @@ test("a batch publishes each verified crop once and preserves every source, name
   } })
 }, 60_000)
 
+test("different crops reuse verified pixels within one batch and follow a replacement at the same path", async () => {
+  await using project = await memoryProject("multiple-region-versions")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const projectID = Instance.project.id, ctx = await context(), reader = await ReadTool.init()
+    const filePath = "sample.png", file = path.join(project.path, filePath)
+    const picture = async (width: number, blue: number) => {
+      const data = Buffer.alloc(width * 64 * 3)
+      for (let y = 0; y < 64; y++) for (let x = 0; x < width; x++) data.set([x, y, blue], 3 * (y * width + x))
+      return sharp(data, { raw: { width, height: 64, channels: 3 } }).png().toBuffer()
+    }
+    const original = await picture(60, 99), replacement = await picture(96, 181)
+    const archive = await AttachmentStore.write(projectID, original, "image/png", filePath)
+    await fs.writeFile(file, original)
+    // The fifth crop fits only after the replacement. The last one uses
+    // the archived bytes outside the window shared by the earlier crops.
+    const files = [0, 1, 2, 3, 4].map(i => ({
+      filePath, imageRegion: { x: 15 * i, y: 5 * i, width: 13, height: 7, zoom: 1 + i % 2 },
+    }))
+    files.push({ filePath: archive.url, imageRegion: { x: 3, y: 41, width: 9, height: 6, zoom: 1 } })
+    const write = AttachmentStore.write
+    let crops = 0
+    using publish = spyOn(AttachmentStore, "write").mockImplementation(async (id, data, mime, filename, signal) => {
+      const result = await write(id, data, mime, filename, signal)
+      if (result.filename?.includes(".region-") && ++crops === 4) await fs.writeFile(file, replacement)
+      return result
+    })
+    using orient = spyOn(sharp.prototype, "autoOrient")
+    using extract = spyOn(sharp.prototype, "extract")
+    const result = await reader.execute({ files }, ctx)
+    expect(orient).toHaveBeenCalledTimes(4)
+    expect(extract.mock.calls[1]?.[0]).toEqual({ left: 15, top: 5, width: 43, height: 17 })
+    expect(result.attachments).toHaveLength(6)
+    for (const [i, entry] of files.entries()) {
+      const ref = result.attachments![i]!
+      const single = await reader.execute({ ...entry, filePath: i === 4 ? filePath : archive.url }, ctx)
+      expect(ref).toEqual(single.attachments![0]!)
+      const image = await AttachmentStore.readVerifiedReference({ projectID, url: ref.url })
+      const rgb = await sharp(image.bytes).extract({ left: 0, top: 0, width: 1, height: 1 }).raw().toBuffer()
+      expect([...rgb]).toEqual([entry.imageRegion.x, entry.imageRegion.y, i === 4 ? 181 : 99])
+    }
+  } })
+}, 60_000)
+
+test("a cancelled read releases its decoded window for the next batch", async () => {
+  await using project = await memoryProject("region-cancel")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const reader = await ReadTool.init(), ctx = await context()
+    // Two such windows exceed the shared byte budget, one fits.
+    const bytes = await sharp({ create: { width: 2400, height: 2000, channels: 3, background: "#336699" } }).png().toBuffer()
+    const source = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "sheet.png")
+    const files = ([[400, 300], [0, 0], [2384, 1984]] as const).map(([x, y]) => ({
+      filePath: source.url, imageRegion: { x, y, width: 16, height: 16 },
+    }))
+    const stop = new AbortController(), reason = new Error("Stopped after the second crop")
+    const write = AttachmentStore.write
+    let published = 0
+    using observe = spyOn(AttachmentStore, "write").mockImplementation(async (id, data, mime, filename, signal) => {
+      const result = await write(id, data, mime, filename, signal)
+      if (++published === 2) stop.abort(reason)
+      return result
+    })
+    await expect(reader.execute({ files }, { ...ctx, abort: stop.signal })).rejects.toBe(reason)
+    using orient = spyOn(sharp.prototype, "autoOrient")
+    const retry = await reader.execute({ files }, ctx)
+    expect(orient).toHaveBeenCalledTimes(2)
+    expect(retry.metadata).toMatchObject({ snapshots: [
+      { index: 0, imageRegion: { left: 400, top: 300 } },
+      { index: 1, imageRegion: { left: 0, top: 0 } },
+      { index: 2, imageRegion: { left: 2384, top: 1984 } },
+    ] })
+  } })
+}, 60_000)
+
 test("batch crops share capped output across aliases and read fresh bytes after a workspace edit", async () => {
   await using project = await memoryProject("workspace-region-versions")
   await Instance.provide({ directory: project.path, fn: async () => {

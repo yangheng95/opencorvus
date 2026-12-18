@@ -20,6 +20,7 @@ import { MAX_MODEL_IMAGE_INPUT_DIMENSION, modelImageInputTargetDimensions } from
 import { IMAGE_REGION_SCALE, isRasterFormat, rasterSourceKind, regionEndPixel, regionStartPixel } from "../util/image-region"
 import { redactInlinePayloads } from "../util/inline-base64"
 import { AsyncLruCache } from "../util/lru-cache"
+import { MAX_PREPARED_IMAGE_BYTES } from "../util/prepared-image-cache"
 import {
   DEFAULT_TEXT_FILE_LIMIT,
   MAX_TEXT_FILE_PAGE_BYTES,
@@ -368,7 +369,7 @@ function checkImageRegion(input: {
     throw new Error("imageRegion requires x1 < x2 and y1 < y2 on the oriented image.")
 }
 
-type RegionInfo = { width: number; height: number; hasAlpha: boolean; density?: number }
+type RegionInfo = { width: number; height: number; hasAlpha: boolean; density?: number; plain: boolean }
 
 async function openRegionImage(bytes: Buffer, known?: RegionInfo) {
   const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
@@ -377,7 +378,10 @@ async function openRegionImage(bytes: Buffer, known?: RegionInfo) {
     if (known) return { sharp, image, info: known }
     const meta = await image.metadata()
     if (isRasterFormat(meta.format)) {
-      const info = { ...meta.autoOrient, hasAlpha: meta.hasAlpha, density: meta.density }
+      const info = {
+        ...meta.autoOrient, hasAlpha: meta.hasAlpha, density: meta.density,
+        plain: !meta.density && meta.space === "srgb" && meta.depth === "uchar" && !meta.hasProfile,
+      }
       return { sharp, image, info }
     }
   } catch (cause) {
@@ -391,20 +395,27 @@ function regionFilename(source: AttachmentStore.Reference, box: { left: number; 
   return `${stem}.region-${box.left}-${box.top}-${box.width}x${box.height}.png`
 }
 
-function regionPixels(region: ImageRegion, sourceWidth: number, sourceHeight: number) {
-  if ("x" in region) {
-    const { x: left, y: top, width, height } = region
-    if (width > sourceWidth - left || height > sourceHeight - top) {
-      throw new Error(`imageRegion pixel rectangle (${left},${top}) ${width}x${height} exceeds the ${sourceWidth}x${sourceHeight} oriented image.`)
-    }
-    return { sourceWidth, sourceHeight, left, top, width, height }
+function planRegion(region: ImageRegion, info: RegionInfo) {
+  const { width: sourceWidth, height: sourceHeight } = info
+  const left = "x" in region ? region.x : regionStartPixel(sourceWidth, region.x1)
+  const top = "y" in region ? region.y : regionStartPixel(sourceHeight, region.y1)
+  const width = "width" in region ? region.width : regionEndPixel(sourceWidth, region.x2) - left
+  const height = "height" in region ? region.height : regionEndPixel(sourceHeight, region.y2) - top
+  if (width > sourceWidth - left || height > sourceHeight - top) {
+    return { error: `imageRegion pixel rectangle (${left},${top}) ${width}x${height} exceeds the ${sourceWidth}x${sourceHeight} oriented image.` }
   }
-  const left = regionStartPixel(sourceWidth, region.x1)
-  const top = regionStartPixel(sourceHeight, region.y1)
-  const width = regionEndPixel(sourceWidth, region.x2) - left
-  const height = regionEndPixel(sourceHeight, region.y2) - top
-  return { sourceWidth, sourceHeight, left, top, width, height }
+  const zoom = region.zoom ?? 1
+  const target = modelImageInputTargetDimensions({ width: width * zoom, height: height * zoom })
+  const resize = target.width !== width || target.height !== height
+  const enlarge = resize && target.width >= width && target.height >= height
+  // Zoom consumes oriented sRGB. Native-size crops can use raw pixels only
+  // when this preserves the encoder's original color and density information.
+  const reusable = enlarge || (!resize && info.plain)
+  const key = JSON.stringify([left, top, width, height, target.width, target.height])
+  return { pixels: { sourceWidth, sourceHeight, left, top, width, height }, target, resize, enlarge, reusable, key }
 }
+
+type RegionPlan = Extract<ReturnType<typeof planRegion>, { key: string }>
 
 // Multiply before dividing so exact boundaries stay aligned when the model
 // budget caps zoom. Copy straight RGBA to avoid premultiplying translucent colors.
@@ -426,17 +437,78 @@ function magnifyRgba(data: Buffer, width: number, height: number, target: { widt
   return Buffer.from(output.buffer)
 }
 
+type RegionGroup = {
+  info: RegionInfo
+  views: Map<string, PublishedRegion>
+  decoded?: { left: number; top: number; width: number; height: number; data: Buffer; channels: 1 | 2 | 3 | 4 }
+}
+
+// Charge before decoding a shared window. Concurrent batches share only the
+// byte ceiling, never any file data. Reads do not wait for other batches.
+let activeRegionBytes = 0
+class RegionBatch {
+  readonly groups = new Map<string, RegionGroup>()
+  private bytes = 0
+
+  reserve({ width, height }: { width: number; height: number }) {
+    const size = width * height * 4
+    if (size > MAX_PREPARED_IMAGE_BYTES - activeRegionBytes) return false
+    activeRegionBytes += size
+    this.bytes += size
+    return true
+  }
+
+  [Symbol.dispose]() {
+    this.groups.clear()
+    activeRegionBytes -= this.bytes
+    this.bytes = 0
+  }
+}
+
+function sharedWindow(plan: RegionPlan, group: RegionGroup, later: ImageRegion[]) {
+  let { left, top, width, height } = plan.pixels
+  let right = left + width, bottom = top + height
+  let more = false
+  for (const region of later) {
+    // A later read may see different bytes or dimensions. It validates its
+    // own window when it runs, never against this speculative extent.
+    const next = planRegion(region, group.info)
+    if (!next.reusable || next.key === plan.key || group.views.has(next.key)) continue
+    left = Math.min(left, next.pixels.left)
+    top = Math.min(top, next.pixels.top)
+    right = Math.max(right, next.pixels.left + next.pixels.width)
+    bottom = Math.max(bottom, next.pixels.top + next.pixels.height)
+    more = true
+  }
+  if (more) return { left, top, width: right - left, height: bottom - top }
+}
+
 async function renderImageRegion(
   ctx: Tool.Context,
   input: Awaited<ReturnType<typeof openRegionImage>>,
-  pixels: ReturnType<typeof regionPixels>,
-  target: ReturnType<typeof modelImageInputTargetDimensions>,
+  plan: RegionPlan,
+  reuse?: { batch: RegionBatch; group: RegionGroup; later: ImageRegion[] },
 ) {
   ctx.abort.throwIfAborted()
+  const { pixels, target, resize, enlarge } = plan
   const { left, top, width, height } = pixels
-  let view = input.image.autoOrient().extract({ left, top, width, height })
-  if (target.width !== width || target.height !== height) {
-    if (target.width >= width && target.height >= height) {
+  if (reuse && !reuse.group.decoded) {
+    const bounds = sharedWindow(plan, reuse.group, reuse.later)
+    if (bounds && reuse.batch.reserve(bounds)) {
+      const { data, info } = await input.image.autoOrient().extract(bounds).toColourspace("srgb")
+        .raw({ depth: "uchar" }).toBuffer({ resolveWithObject: true })
+      ctx.abort.throwIfAborted()
+      reuse.group.decoded = { ...bounds, data, channels: info.channels }
+    }
+  }
+  const saved = reuse?.group.decoded
+  const x = left - (saved?.left ?? 0), y = top - (saved?.top ?? 0)
+  let view = saved && x >= 0 && y >= 0 && x + width <= saved.width && y + height <= saved.height
+    ? input.sharp(saved.data, { raw: { width: saved.width, height: saved.height, channels: saved.channels } })
+      .extract({ left: x, top: y, width, height })
+    : input.image.autoOrient().extract({ left, top, width, height })
+  if (resize) {
+    if (enlarge) {
       const data = await view.toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" }).toBuffer()
       ctx.abort.throwIfAborted()
       view = input.sharp(magnifyRgba(data, width, height, target), {
@@ -459,26 +531,23 @@ type PublishedRegion = {
   detail: AttachmentStore.Reference
 }
 
-type RegionBatch = Map<string, { info: RegionInfo; views: Map<string, PublishedRegion> }>
-
 async function readImageRegion(
   ctx: Tool.Context,
   snapshot: () => Promise<AttachmentStore.Reference>,
   bytes: Buffer,
   region: ImageRegion,
-  batch?: { regions: RegionBatch; sha: string },
+  batch?: { regions: RegionBatch; sha: string; later: ImageRegion[] },
 ) {
-  // Different coordinate systems and zoom requests can produce the same
-  // bounded crop. Only keep metadata and published references in the batch.
-  const group = batch?.regions.get(batch.sha)
+  // Retain pixels only after a second distinct view of verified content.
+  const group = batch?.regions.groups.get(batch.sha)
   const input = group ?? await openRegionImage(bytes)
-  const pixels = regionPixels(region, input.info.width, input.info.height)
-  const zoom = region.zoom ?? 1
-  const target = modelImageInputTargetDimensions({ width: pixels.width * zoom, height: pixels.height * zoom })
-  const key = JSON.stringify([pixels.left, pixels.top, pixels.width, pixels.height, target.width, target.height])
+  const plan = planRegion(region, input.info)
+  if (!plan.pixels) throw new Error(plan.error)
+  const { key } = plan
   const cached = group?.views.get(key)
   const view = cached ?? await renderImageRegion(
-    ctx, "image" in input ? input : await openRegionImage(bytes, input.info), pixels, target,
+    ctx, "image" in input ? input : await openRegionImage(bytes, input.info), plan,
+    plan.reusable && group && batch ? { batch: batch.regions, group, later: batch.later } : undefined,
   )
   const source = await snapshot()
   const { box } = view
@@ -490,7 +559,7 @@ async function readImageRegion(
   if (batch && !cached) {
     const views = group?.views ?? new Map<string, PublishedRegion>()
     views.set(key, { box, detail })
-    if (!group) batch.regions.set(batch.sha, { info: input.info, views })
+    if (!group) batch.regions.groups.set(batch.sha, { info: input.info, views })
   }
   return {
     ...regionReceipt(box, source.url),
@@ -506,6 +575,7 @@ async function readSnapshot(ctx: Tool.Context, input: {
   size: number
   original?: AttachmentStore.Reference
   regions?: RegionBatch
+  laterRegions?: ImageRegion[]
   imageRegion?: ImageRegion
   column?: number
   asAttachment?: boolean
@@ -536,7 +606,10 @@ async function readSnapshot(ctx: Tool.Context, input: {
     : AttachmentStore.write(projectID, bytes, mime, filename, ctx.abort)
   if (input.imageRegion) {
     const batch = input.regions
-      ? { regions: input.regions, sha: original?.sha ?? AttachmentStore.describe(projectID, bytes, mime, filename).reference.sha }
+      ? {
+        regions: input.regions, later: input.laterRegions ?? [],
+        sha: original?.sha ?? AttachmentStore.describe(projectID, bytes, mime, filename).reference.sha,
+      }
       : undefined
     return readImageRegion(ctx, snapshot, bytes, input.imageRegion, batch)
   }
@@ -578,7 +651,7 @@ export const ReadTool = Tool.define("read", {
       )[] = []
       const observations: { key: string; revision: string }[] = []
       const missing: { index: number; path: string }[] = []
-      const regions: RegionBatch | undefined = entries.filter(entry => entry.imageRegion).length > 1 ? new Map() : undefined
+      using regions = entries.filter(entry => entry.imageRegion).length > 1 ? new RegionBatch() : undefined
       const snapshots: Array<{ index: number; attachmentIndex?: number; source: AttachmentStore.Reference; profile?: string }> = []
       const attachments: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[] = []
       let firstTitle = ""
@@ -605,6 +678,9 @@ export const ReadTool = Tool.define("read", {
 
         const snapshot = await readSnapshot(ctx, {
           files: entryFiles, filepath, size: stat.size, original, regions, column: entry.column, imageRegion: entry.imageRegion,
+          // A path is a reuse hint only. The next entry reads and verifies its own bytes.
+          laterRegions: regions && entry.imageRegion && entries.slice(idx + 1).flatMap(next =>
+            next.imageRegion && next.filePath === entry.filePath ? [next.imageRegion] : []),
         })
         if (snapshot) {
           // Text, directory and Office entries do not consume a media slot.
