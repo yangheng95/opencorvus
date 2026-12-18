@@ -198,11 +198,11 @@ describe("public Session command identity", () => {
       await writeFile(path.join(Instance.directory, "notes"), "Other project notes.\n")
       await writeFile(path.join(Instance.directory, filename), contents + "\n")
       await writeFile(path.join(Instance.directory, "sample.txt"), "Example file.\n")
-      const preface = "> ~~~txt\n> @sample.txt\n> ~~~\n\nExample \\@sample.txt. One unmatched ` marker. "
+      const preface = "> ~~~txt\n> @sample.txt\n> ~~~\n\nExample \\@sample.txt. Read `"
       await Config.updateProjectPatch({
         command: {
           "replay-probe": {
-            template: preface + "Read @notes..$1 and revisit @./notes..$1 now. Reviewer <$2>. Size <$3>. Proof <$4>. Note <$5>. Details <$6>. Entire <$ARGUMENTS>.",
+            template: preface + "@notes..$1 and revisit @./notes..$1 now. Reviewer <$2>. Size <$3>. Proof <$4>. Note <$5>. Details <$6>. Entire <$ARGUMENTS>.",
             agent: "chat",
           },
         },
@@ -211,7 +211,7 @@ describe("public Session command identity", () => {
       const messageID = Identifier.ascending("message")
       const details = "Keep $$ and $& with $ARGUMENTS"
       const argumentsText = `"${argument}" O'Reilly 6" [Image 2] '' ${details}`
-      const expanded = preface + `Read @${filename} and revisit @./${filename} now. Reviewer <O'Reilly>. Size <6">. Proof <[Image 2]>. Note <>. Details <${details}>. Entire <${argumentsText}>.`
+      const expanded = preface + `@${filename} and revisit @./${filename} now. Reviewer <O'Reilly>. Size <6">. Proof <[Image 2]>. Note <>. Details <${details}>. Entire <${argumentsText}>.`
       const commandText = expanded + "\nInclude line numbers."
       const deliveredText = commandText + "\nCite the source."
       const seen: string[] = []

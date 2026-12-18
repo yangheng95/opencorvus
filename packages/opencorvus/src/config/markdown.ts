@@ -7,7 +7,7 @@ import { parseFrontmatter, stringifyFrontmatter } from "../util/frontmatter"
 export namespace ConfigMarkdown {
   // Dots inside names belong to the path. A trailing period is punctuation
   // unless the final path component is itself "." or "..".
-  export const FILE_REGEX = /(?<![\w`])@((?:[^\s`,]*[\\/])?\.{1,2}(?=[\s`,]|$)|[^\s`,]*[^\s`,.])/g
+  export const FILE_REGEX = /(?<!\w)@((?:[^\s`,]*[\\/])?\.{1,2}(?=[\s`,]|$)|[^\s`,]*[^\s`,.])/g
 
   export function files(template: string) {
     const references = Array.from(template.matchAll(FILE_REGEX))

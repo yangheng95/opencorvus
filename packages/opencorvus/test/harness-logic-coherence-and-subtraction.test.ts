@@ -250,10 +250,11 @@ describe("Harness Logic Coherence and Subtraction", () => {
       "",
       "~~~md", "~~~more", "@still-code.md", "~~~~",
       "",
-      "A lone @ and an unmatched ` marker before @guide.md",
+      "Closed `@example.md`@after.md and escaped \\`@direct.md",
+      "A lone @ and an unmatched `@guide.md then @last.md",
       String.raw`A literal \@example.md, a reference \\@actual.md and a literal \\\@policy.md`,
     ].join("\r\n")
-    const expected = ["first.md", "second.md", "guide.md", "actual.md"]
+    const expected = ["first.md", "second.md", "after.md", "direct.md", "guide.md", "last.md", "actual.md"]
     expect(ConfigMarkdown.files(text).map(match => [match[1], match.index]))
       .toEqual(expected.map(name => [name, text.indexOf("@" + name)]))
   })
@@ -289,7 +290,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
     const sharedPath = path.join(project.path, "shared..policy.md")
     await fs.writeFile(subdirAgentsPath, [
       "# Feature A", "SUBDIR_SENTINEL_RULE: Always check feature-a invariants.",
-      "~~~md", "~~~example", "@sample.md", "~~~", "One unmatched ` before @guide.md", "",
+      "~~~md", "~~~example", "@sample.md", "~~~", "One unmatched `@guide.md", "",
     ].join("\n"))
     await fs.writeFile(path.join(subdir, "sample.md"), "Example text only.\n")
     await fs.writeFile(guidePath, "Verify the input totals before reporting.\nSee @../../shared..policy.md.\n")

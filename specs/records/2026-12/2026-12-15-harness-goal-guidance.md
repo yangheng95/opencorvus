@@ -2266,3 +2266,12 @@
 
 - 回验。32 项同目录、祖先一项、相邻分支一项和重复一项原先共触发 35 次目录范围计算。沿现有批次集合跳过同目录并在已遍历的祖先停止，实际只核对 west/daily 和 east 两个分支。父目录和两个子目录按首次输入顺序交付。项目禁用、边界、重试、脚本汇总及并发观察保持原行为。
 - 监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm、harness-logic-coherence-and-subtraction、harness-convergence-intuitiveness-overhaul、run-script-result-integrity、harness-round15-provider-instruction-skill-delegate-composition-cache-prompt 筛选 `batched file observations walk|read delivers scoped rules once|read delivers each scoped rule|parallel observations share physical|concurrent scoped reads|parallel reads share scoped claims|disabled project discovery|InstructionPrompt enforces exact directory|InstructionPrompt discovers candidate files|script completion delivers scoped|a failed script leaves scoped|instruction imports keep` 13 项 335 断言通过。两文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百二十九轮 Recall 与方案，代码范围之外紧邻反引号的声明
+
+- 延续用户要求，未委托。读 04-extensions、本月 harness-read-delivery 代码范围、转义和路径段决策、a9bc708c8、8ffeabea9、ba98f8fa8 以及近期命令参数和附件去重。全仓查 ConfigMarkdown.files、FILE_REGEX、characterEscape、codeText、readInstructionSource、readStaticTemplate、原始命令回放和流式规则读取。文档明确未配对的行内反引号为普通文本。
+- 共享扫描器先用正则筛选再按 micromark 的真实代码范围过滤。早期前置条件仍把紧邻反引号之后的 @ 一律排除，造成未配对、已转义和已结束代码后的声明在语法分析前就丢失。既有未配对用例中两者隔有单词，未验证紧邻情形。影响目录递归和静态命令文件首个拼写，不能靠改变正文或补发第二条消息纠正。
+- 先以位置、新旧声明组合、实际文件、持久化命令重放和下一次流式工具请求验证。成立则去掉重复判定，让已有语法事件负责代码和转义，保留单词中的 @、路径点号、引用顺序、原始坐标及文本、项目边界和权限。不改配置或数据结构、网络请求与命令执行方式。
+
+- 回验。原扫描漏掉实测偏移 176、200、239 的三条真实声明。micromark 的代码范围止于示例的闭合反引号，转义只覆盖反斜杠与反引号。原主循环的第二次流式请求只交付目录原文，漏掉 guide.md 与其引用。命令回放存了第二次引用的 ./ 前缀。删除重复前置排除后，位置、完整规则、首次拼写、持久化附件及实际单次请求全部符合。引号内示例和转义 @ 仍由 Markdown 语法处理。
+- 监督器下 bun test --timeout 180000，harness-logic-coherence-and-subtraction、server/session-command-idempotency、harness-round7-instruction-worktree-memory-llm 筛选 `Markdown file declarations|Pillar 3 & E2E|a replayed command keeps one expanded input|dotted declarations retain|disabled project discovery|command file arguments|command files and instruction imports|instruction imports keep|parallel observations share physical|read delivers each scoped rule|a static command keeps` 13 项 105 断言通过。三文件类型、路由、文档、架构、租约、范围差异通过。
