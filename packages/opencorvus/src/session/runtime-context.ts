@@ -730,6 +730,11 @@ export namespace SessionRuntimeContext {
     const expectedProcesses = new Set<string>()
     const expectedShells = new Set<string>()
     const expectedRunningSubagents = new Set<string>()
+    const deliveredHandoffs = new Set<string>()
+    const observeRunning = (id: string) => {
+      deliveredHandoffs.delete(id)
+      expectedRunningSubagents.add(id)
+    }
     let hasCompactionSummary = false
 
     for (const msg of input.messages) {
@@ -743,7 +748,8 @@ export namespace SessionRuntimeContext {
           | Record<string, unknown>
           | undefined
         if (wakeMeta?.kind === "subagent" && typeof wakeMeta.childSessionID === "string") {
-          expectedRunningSubagents.delete(wakeMeta.childSessionID)
+          // This handoff may predate a resume of the same child. Resolve the current run.
+          deliveredHandoffs.add(wakeMeta.childSessionID)
         } else if (wakeMeta?.kind === "process" && typeof wakeMeta.processID === "string") {
           expectedProcesses.delete(wakeMeta.processID)
         }
@@ -771,7 +777,11 @@ export namespace SessionRuntimeContext {
               for (const id of lost) if (typeof id === "string") target.delete(id)
             }
             if (Array.isArray(live)) {
-              for (const id of live) if (typeof id === "string") target.add(id)
+              for (const id of live) {
+                if (typeof id !== "string") continue
+                if (target === expectedRunningSubagents) observeRunning(id)
+                else target.add(id)
+              }
             }
           }
           continue
@@ -815,7 +825,7 @@ export namespace SessionRuntimeContext {
         } else if (part.tool === "delegate_agent") {
           // Only background launches return a live single-child receipt.
           if (typeof meta.childSessionID === "string") {
-            if (meta.background === true) expectedRunningSubagents.add(meta.childSessionID)
+            if (meta.background === true) observeRunning(meta.childSessionID)
             else expectedRunningSubagents.delete(meta.childSessionID)
             continue
           }
@@ -828,7 +838,7 @@ export namespace SessionRuntimeContext {
           // so only the children named by this receipt change state.
           for (const run of receipt.subagents) {
             if (typeof run?.sessionID !== "string") continue
-            if (run.status === "running") expectedRunningSubagents.add(run.sessionID)
+            if (run.status === "running") observeRunning(run.sessionID)
             else if (run.status === "completed" || run.status === "error" || run.status === "aborted") {
               expectedRunningSubagents.delete(run.sessionID)
             }
@@ -849,7 +859,7 @@ export namespace SessionRuntimeContext {
     const lostSubagents = [...expectedRunningSubagents]
       .filter((id) => {
         const live = liveSubagentByID.get(id)
-        return !live || live.status === "aborted"
+        return live ? live.status === "aborted" : !deliveredHandoffs.has(id)
       })
       .sort()
 

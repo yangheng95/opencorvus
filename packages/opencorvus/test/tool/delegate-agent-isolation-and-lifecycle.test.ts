@@ -20,6 +20,9 @@ import { SessionControl } from "@/session/control"
 import { SessionEventLog } from "@/session/event-log"
 import { EngineService } from "@/task-api"
 import { SessionInbox } from "@/session/inbox"
+import { claimAndAdmitSessionInbox } from "@/session/inbox-admission"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { Database } from "@/storage/db"
 import { SessionLoop } from "@/session/loop"
 import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
@@ -1145,6 +1148,86 @@ test.each([
     await stream.close()
   }
 }, 240_000)
+
+test("a delayed handoff preserves the interrupted resume in the reopened parent's next request", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  using review = controlledReview()
+  await writeProviderConfig(directory, review.provider.server.port!)
+  const { parentID, childID } = await Instance.provide({ directory, fn: async () => {
+    const session = await Session.create({ kind: "assistant", title: "Delayed handoff" })
+    const parentID = session.id
+    const model = await Provider.getModel("local-p1", "coder")
+    const target = { providerID: model.providerID, modelID: model.id }
+    const origin = await SessionPrompt.prompt({
+      sessionID: parentID, agent: "coding", author: "user", model: target, noReply: true,
+      parts: [{ type: "text", text: "Review both receipts." }],
+    })
+    const delegate = await DelegateAgentTool.init()
+    const ctx = () => makeDelegateCtx(parentID, directory, model, Identifier.ascending("call"))
+    const owner = SessionPromptState.start(parentID, directory)
+    if (!owner) throw new Error("Expected a parent owner")
+    try {
+      const first = await delegate.execute({ background: true, instruction: "Check the train receipt." }, {
+        ...ctx(), messageID: origin.info.id,
+      })
+      const childID = JSON.parse(first.output).session_id as string
+      ;(await review.request(0)).release()
+      const limit = AbortSignal.timeout(30_000)
+      while (!SessionInbox.state(parentID).nextTurn.length) {
+        limit.throwIfAborted()
+        await Bun.sleep(15)
+      }
+      const completed = SubagentRuntime.getManagedRun(parentID, childID)!
+      expect(completed.status).toBe("completed")
+      const input = { action: "resume" as const, session_id: childID, background: true, instruction: "Check the hotel receipt." }
+      const { messageID, callID, ...context } = ctx()
+      const start = Date.now()
+      const second = await delegate.execute(input, { ...context, messageID, callID })
+      await review.request(1)
+      await Session.persistMessage({
+        info: {
+          id: messageID, sessionID: parentID, parentID: origin.info.id, role: "assistant", author: "coding",
+          agent: "coding", ...target, finish: "stop", time: { created: start, completed: Date.now() },
+          path: { cwd: directory, root: directory }, cost: 0,
+          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+        parts: [{
+          id: Identifier.ascending("part"), sessionID: parentID, messageID, callID, type: "tool", tool: "delegate_agent",
+          state: { status: "completed", input, output: second.output, title: second.title, metadata: second.metadata, time: { start, end: Date.now() } },
+        }],
+      })
+      expect(await claimAndAdmitSessionInbox({
+        session, target: "next_turn", ownerGeneration: SessionPromptOwner.current(parentID)!.generation, abort: owner,
+      })).toBe(true)
+      const wake = (await Session.messages({ sessionID: parentID })).at(-1)!
+      expect(wake.info).toMatchObject({ role: "user", extra: {
+        backgroundWakeup: { kind: "subagent", childSessionID: childID, finalMessageID: completed.finalMessageID },
+      } })
+      await SubagentRuntime.cancelManagedRun({ parentSessionID: parentID, sessionID: childID })
+      return { parentID, childID }
+    } finally {
+      await SessionPromptState.finish(parentID, owner, directory)
+    }
+  } })
+  await Instance.disposeAll()
+  Database.close()
+  await Instance.provide({ directory, fn: async () => {
+    expect(SubagentRuntime.getManagedRun(parentID, childID)).toMatchObject({ status: "aborted" })
+    const response = SessionPrompt.prompt({
+      sessionID: parentID, agent: "coding", author: "user", model: { providerID: "local-p1", modelID: "coder" },
+      parts: [{ type: "text", text: "Which review was interrupted?" }],
+    })
+    const sent = await review.request(2)
+    sent.release()
+    await response
+    const latest = (await Session.messages({ sessionID: parentID })).findLast(row => row.info.role === "user")!
+    const notice = latest.parts.find(p => p.type === "text" && SessionRuntimeContext.readEphemeralHandlesSnapshot(p.metadata))
+    if (notice?.type !== "text") throw new Error("Expected the interrupted resume to reach the parent")
+    expect(JSON.parse(SessionRuntimeContext.readEphemeralHandlesSnapshot(notice.metadata)!).lostSubagents).toEqual([childID])
+    expect(JSON.stringify(sent.body)).toContain(JSON.stringify(notice.text).slice(1, -1))
+  } })
+}, 120_000)
 
 test("older live and settled children keep their exact status beyond the recent history window", async () => {
   await using project = await memoryDirectory()
