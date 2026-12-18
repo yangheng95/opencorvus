@@ -659,6 +659,30 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
     expect(compactionCat!.tokens).toBeGreaterThan(100)
   })
 
+  test("reopened diagnostics use the admitted memory range even when instruction text quotes a memory tag", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID, projectID } = await Session.create({ kind: "assistant", title: "Memory accounting" })
+      const window = SystemPrompt.projectMemoryWindow({ sessionID, projectID, config: Config.Info.parse({}) })!
+      const section = "<project_memory>Use the repository glossary for translated terms.</project_memory>"
+      const prefix = {
+        system0: `Compare the following example.\n${section}`, tools: {}, providerID: "local", modelID: "review",
+      }
+      SystemPrompt.recordActivePrefix(sessionID, prefix, { key: window.key, text: section })
+      const injected = (await SessionContextDiagnostics.inspect(sessionID)).composition
+      expect(window.read()).toBe(section)
+      expect(injected.systemDetail.memoryTokens).toBeGreaterThan(0)
+      SystemPrompt.recordActivePrefix(sessionID, prefix, { key: window.key, text: null })
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const quoted = (await SessionContextDiagnostics.inspect(sessionID)).composition
+      expect(window.read()).toBeNull()
+      expect(SystemPrompt.activePrefix(sessionID)?.projectMemoryRange).toMatchObject({ key: window.key, start: 0, length: 0 })
+      expect(quoted.totalTokens).toBe(injected.totalTokens)
+      expect(quoted.systemDetail.coreTokens).toBe(quoted.totalTokens)
+    } })
+  })
+
   test("reopened tool diagnostics separate active schemas and calls from process and app context", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

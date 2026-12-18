@@ -368,11 +368,6 @@ export function apportionIntegerTokens(targetTotal: number, weights: readonly nu
   return floors
 }
 
-interface TextInterval {
-  readonly start: number
-  readonly end: number
-}
-
 function partitionSystem0Slices(input: {
   system0: string
   skillStableSection?: string
@@ -383,44 +378,18 @@ function partitionSystem0Slices(input: {
   skillText: string
 } {
   const { system0 } = input
-  if (!system0) {
-    return { coreText: "", memoryText: "", skillText: "" }
-  }
-  const section = input.skillStableSection
-  const start = section ? system0.indexOf(section) : -1
-  const skillInterval = section && start >= 0 ? { start, end: start + section.length } : undefined
-
-  let memoryInterval: TextInterval | undefined
-  if (
-    input.memoryRange &&
-    input.memoryRange.length > 0 &&
-    input.memoryRange.start >= 0 &&
-    input.memoryRange.start + input.memoryRange.length <= system0.length
-  ) {
-    const start = input.memoryRange.start
-    const end = start + input.memoryRange.length
-    if (!skillInterval || end <= skillInterval.start || start >= skillInterval.end) {
-      memoryInterval = { start, end }
-    }
-  }
-  if (!memoryInterval) {
-    const memOpen = system0.indexOf("<project_memory")
-    const memClose = memOpen >= 0 ? system0.indexOf("</project_memory>", memOpen) : -1
-    if (memOpen >= 0 && memClose >= 0) {
-      const end = memClose + "</project_memory>".length
-      if (!skillInterval || end <= skillInterval.start || memOpen >= skillInterval.end) {
-        memoryInterval = { start: memOpen, end }
-      }
-    }
-  }
-
   const tagged: Array<{ start: number; end: number; kind: "skill" | "memory" }> = []
-  if (skillInterval && skillInterval.end > skillInterval.start) {
-    tagged.push({ ...skillInterval, kind: "skill" })
+  const section = input.skillStableSection
+  const skillStart = section ? system0.indexOf(section) : -1
+  if (section && skillStart >= 0) tagged.push({ start: skillStart, end: skillStart + section.length, kind: "skill" })
+  const range = input.memoryRange
+  if (range && range.length > 0 && range.start >= 0) {
+    const end = range.start + range.length
+    if (end <= system0.length && tagged.every(seg => end <= seg.start || range.start >= seg.end)) {
+      tagged.push({ start: range.start, end, kind: "memory" })
+    }
   }
-  if (memoryInterval && memoryInterval.end > memoryInterval.start) {
-    tagged.push({ ...memoryInterval, kind: "memory" })
-  }
+  if (!tagged.length) return { coreText: system0, memoryText: "", skillText: "" }
   tagged.sort((a, b) => a.start - b.start)
 
   let cursor = 0

@@ -2184,3 +2184,13 @@
 
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/conversation/capability-and-live-skills.test.ts test/session/context-composition-diagnostics.test.ts -t "SessionContextDiagnostics active context|reads settle after first commit|reads settle after rollback|previously delivered catalog|preserves byte-identical system|partitions system"，13 项 152 断言。另以 test/session/context-composition-diagnostics.test.ts -t "partitions system|inspect\(\) aggregates child|reopened tool diagnostics" 验证不同角色及继承、诊断分桶与重开，3 项 74 断言。更新窗口标识后再次检查三文件类型，0 项诊断。文档、架构、路由、租约和差异通过。生产文件删除 83 行、增加 13 行。未验证或修改独立浮窗的历史加载比例文案。
 - 复审发现同一系统切片还用下划线标签猜测项目记忆，可能把规则中的示例当作注入。下一轮核对已持久化的准确区间以及明确为空的窗口。
+
+## 第二百一十一轮 Recall 与计划，2026-12-18 指令引用的记忆示例被算成真实注入
+
+- 续用户要求和 3704e0554，未委托。读 06-provider、project-memory、12 月 16 日上下文构成、80e497921、508d56a7f、会话前缀与压缩测试。全仓查 projectMemoryRange、project_memory_range、projectMemoryWindow、recordActivePrefix、projectMemorySource、project-memory 包装、下划线标签、memoryTokens、TextInterval 和 partitionSystem0Slices。与本轮有关的历史前缀记录均沿用真实内容，来源只在唯一定位后才写区间；零长度表示明确为空。诊断的额外字符串匹配可在区间明确为空、未记录或未定位时把普通指令中的示例误分类。此前测试只提供过完整索引。
+- 在同一隔离会话中通过生产记录入口写同一段系统文本，切换实际记忆区域和空来源，关闭重开。逐次核对窗口读值、实际记录和核心指令与记忆分类。若复现，删除下划线文本推断和重复中间区间，只按可信、有效且不重叠的范围切片。校验已记录的真实内容仍归记忆、空来源的全文仍归核心指令，复验前缀、压缩与上下文总和。不改加载、持久格式、模型请求、权限、控制、界面和发布。
+
+- 5pQAmN 红测，实际保存相同的系统前缀，窗口从具体文本切换为空。重开后读窗返回 null，区间明确为 0、0，原诊断仍由标记分类，全文 28 词元只分给核心 8 词元。
+
+- 修后原文和总量均保持一致，明确空窗口全文 28 词元归核心，正长度注入仍归项目记忆。去掉对示例的关键字推断、重复区间对象及空切片重组，保留边界与互斥检查。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/session/context-composition-diagnostics.test.ts test/session/compaction-single-step.test.ts test/memory/cross-session-rollout-memory.test.ts -t "reopened diagnostics use|partitions system|inspect\(\) aggregates child|accepted high-usage compaction.*\((memory|memory-disabled|prefix)\)|global memory policy changes"，7 项 145 断言。两文件类型、文档、架构、路由、租约和差异通过。复审看到历史裁剪按码点记账，工具正文长度按 16 位编码单元记账，下一轮核对同一字段跨消息是否一致。
