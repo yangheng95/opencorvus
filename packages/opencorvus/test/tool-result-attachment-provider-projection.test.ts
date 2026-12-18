@@ -549,7 +549,7 @@ describe("tool-result attachment provider projection", () => {
               { type: "image-data", mediaType: shared.mime },
             ],
           })
-          expect(checks).toEqual([draft, shared].map(ref => AttachmentStore.nameFromUrl(ref.url)!.name))
+          expect(checks.toSorted()).toEqual([draft, shared].map(ref => AttachmentStore.nameFromUrl(ref.url)!.name).sort())
         }
         const conflict = { ...files[2]!, mime: "image/jpeg" }
         await expect(Message.toModelProjection([{ ...input, parts: [files[0]!, conflict] }], openAIModel))
@@ -587,10 +587,25 @@ describe("tool-result attachment provider projection", () => {
           }
         }
         expect(checks).toEqual([name, name])
+        const direct = names.map(filename => ({
+          role: "user" as const, content: [{ type: "file" as const, filename, mediaType: ref.mime, data: ref.url }],
+        }))
+        for (const messages of [direct, direct.toReversed()]) {
+          checks.length = 0
+          const projected = await ProviderTransform.message(messages, openAIModel)
+          expect(projected.map(m => m.content)).toEqual(messages.map(m => [
+            { ...m.content[0]!, data: bytes.toString("base64") },
+          ]))
+          expect(checks).toEqual([name])
+        }
+        await expect(ProviderTransform.message([...direct, {
+          role: "user", content: [{ ...direct[0]!.content[0]!, mediaType: "image/jpeg" }],
+        }], openAIModel)).rejects.toThrow("attachment MIME does not match canonical metadata")
         const damaged = Buffer.from(bytes)
         damaged[0] = 0
         await fs.writeFile(AttachmentStore.resolveAbsolute(Instance.project.id, name)!, damaged)
         await expect(Message.toModelProjection(history, openAIModel)).rejects.toThrow("attachment blob digest does not match canonical metadata")
+        await expect(ProviderTransform.message(direct, openAIModel)).rejects.toThrow("attachment blob digest does not match canonical metadata")
       } finally {
         AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
       }
@@ -646,6 +661,52 @@ describe("tool-result attachment provider projection", () => {
     } })
   }, 60_000)
 
+  test("typed user files finish out of order and keep interleaved text, image notes and their tail", async () => {
+    await using project = await memoryProject("interleaved-user-files")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const sessionID = Identifier.ascending("session"), messageID = Identifier.ascending("message")
+      const text = (value: string) => ({
+        type: "text" as const, id: Identifier.ascending("part"), sessionID, messageID, text: value,
+      })
+      const files = await Promise.all(["#1a438e", "#133451", "#633409"].map(async (background, i) => {
+        const bytes = await sharp({ create: { width: 42, height: 13, channels: 3, background } }).png().toBuffer()
+        const filename = "section-" + i + ".png"
+        const { url, mime } = await AttachmentStore.write(Instance.project.id, bytes, "image/png", filename)
+        return { type: "file" as const, id: Identifier.ascending("part"), messageID, sessionID, url, mime, filename }
+      }))
+      const input: Message.WithParts = {
+        info: { id: messageID, sessionID, role: "user", author: "user", agent: "coding", time: { created: 1 },
+          model: { providerID: openAIModel.providerID, modelID: openAIModel.id } },
+        parts: [...files.flatMap((part, i) => [text("section " + i), part]), text("finish")],
+      }
+      const names = files.map(f => AttachmentStore.nameFromUrl(f.url)!.name)
+      const release = Promise.withResolvers<void>()
+      const previous = AttachmentStore.TestHooks.afterVerifiedBlobStat
+      const completed: string[] = []
+      try {
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = async ({ name }) => {
+          if (name === names[0]) await withTimeout(release.promise, 10000, "concurrent user files")
+          completed.push(name)
+          if (name === names[2]) release.resolve()
+        }
+        const projection = await Message.toModelProjection([input], openAIModel)
+        expect(completed.filter(name => name !== names[1])).toEqual([names[2], names[0]])
+        expect(projection.lastUserID).toBe(messageID)
+        expect(projection.messages[0]?.content).toMatchObject([
+          ...files.flatMap((file, i) => [
+            { type: "text", text: "section " + i },
+            { type: "file", mediaType: file.mime, filename: file.filename },
+            { type: "text", text: expect.stringContaining("attachment:" + file.id + "/file/0") },
+          ]),
+          { type: "text", text: "finish" },
+        ])
+      } finally {
+        release.resolve()
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
+      }
+    } })
+  }, 30_000)
+
   test("corrupt original ends sibling lock waits across repeated history, live results and direct files", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
@@ -667,6 +728,15 @@ describe("tool-result attachment provider projection", () => {
         const refs = [locked, other]
         const failure = `attachment blob digest does not match canonical metadata: ${other.url}`
         await expect(withTimeout(replay(), 5_000, "historical images")).rejects.toThrow(failure)
+        const sessionID = Identifier.ascending("session"), messageID = Identifier.ascending("message")
+        const user = Message.toModelMessages([{
+          info: { id: messageID, sessionID, role: "user", author: "user", agent: "coding", time: { created: 1 },
+            model: { providerID: openAIModel.providerID, modelID: openAIModel.id } },
+          parts: refs.map(({ url, mime, filename }) => ({
+            type: "file" as const, id: Identifier.ascending("part"), sessionID, messageID, url, mime, filename,
+          })),
+        }], openAIModel)
+        await expect(withTimeout(user, 5_000, "typed user images")).rejects.toThrow(failure)
         await expect(withTimeout(Message.toolResultToModelOutput({ attachments: refs }, openAIModel),
           5_000, "live images")).rejects.toThrow(failure)
         const direct = ProviderTransform.message([{ role: "user", content: refs.map(ref => ({

@@ -835,20 +835,23 @@ to that input or tool result. Its peers keep their original order. Replaying a
 damaged image must leave the rest of the conversation usable. Attachment store
 verification, data URL validation and model input limits keep their own errors.
 
-Each history projection reads and verifies the canonical bytes and metadata
-together. Typed user images and completed tool results within that projection
-share verified image reads per project, canonical address and declared media
-type, including repetitions across the two roles. Only repeated
-images enter this request-local cache, capped at 64 entries and 32 MiB.
-Each new projection verifies the originals again. Live tool calls share
-reads only within their own result.
+Each projection registers the selected image occurrences before reading
+canonical bytes and metadata together. In history replay, typed user images
+and completed tool results share verified reads per project, canonical address
+and declared media type across both roles. Direct provider file conversion
+shares reads across messages within one call and processes each message as
+its own group. Only repeated canonical images enter the projection's verified
+original cache, capped at 64 entries and 32 MiB. Each new projection verifies
+the originals again. Identical prepared buffers share a Base64 string within
+that projection. Live tool calls share reads only within their own result.
 
-History replay prepares completed results in order, grouping independent
-results up to three attachments at a time. A larger result keeps its own
-batch. Each group settles before the next starts, and the earliest failed
-result in history owns the error. Identical prepared image buffers share a
-Base64 string only within this projection. Each result retains its own
-image positions, file labels, and protocol metadata.
+History replay groups independent typed user files and completed results in
+transcript order, up to three attachments at a time. A larger result keeps
+its own batch. Each group settles before the next starts. A verification
+failure cancels sibling waits and the earliest substantive failure in input
+order owns the error. Assembly preserves interleaved text, file positions,
+labels, source notes and protocol metadata regardless of completion order.
+Manually indexed files retain their index presentation.
 
 New model image preparations acquire a batch permit and then a process permit
 before opening the decoder. The process limit is the smaller of available

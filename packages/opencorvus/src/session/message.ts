@@ -1,11 +1,9 @@
 import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { BusEvent } from "@/bus/bus-event"
 import { createHash } from "node:crypto"
-import { createPreparedImageCache } from "@/util/prepared-image-cache"
-import { lazy } from "@/util/lazy"
 import { AsyncLruCache } from "@/util/lru-cache"
 import { cancellableBatch } from "@/util/queue"
-import type { AttachmentStore } from "@/storage/attachment-store"
+import { createImageProjection, verifiedOriginal, type VerifiedOriginal } from "./model-image-projection"
 import z from "zod"
 import {
   attachmentNameFromUrl,
@@ -34,7 +32,6 @@ import { safeStringify } from "@/util/log-safety"
 import { transportErrorFacts } from "@/util/stream-activity"
 import type { Provider } from "@/provider/provider"
 import { decodeDataUrlBase64Bytes, decodeTextBytes } from "./text-mime"
-import { ProjectInstanceContext } from "@/project/instance-context"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
@@ -1041,59 +1038,9 @@ export namespace Message {
     return match[1]
   }
 
-  type VerifiedOriginal = Awaited<ReturnType<typeof AttachmentStore.readVerifiedReference>>
-
-  // Bound work across results. A single large result already has its own
-  // attachment batch and must never multiply that batch by another one.
+  // A wide tool result keeps its own batch. Other files and results share
+  // a bounded window across the original message order.
   const REPLAY_ATTACHMENT_WINDOW = 3
-
-  // A user image can be needed before a later tool result has been assembled.
-  // Inspect history only on the first stored image, retaining only repeat reads.
-  function projectionImages(history: WithParts[], userImages: boolean, signal?: AbortSignal) {
-    const repeated = lazy(() => {
-      const seen = new Map<string, boolean>()
-      function observe({ url, mime }: ToolResultAttachment) {
-        if (mediaInputModality(mime) === "image" && attachmentNameFromUrl(url)) seen.set(url, seen.has(url))
-      }
-      for (const { info, parts } of history) {
-        for (const part of parts) {
-          if (info.role === "user") {
-            if (userImages && part.type === "file" && !part.presentation) observe(part)
-          } else if (part.type === "tool" && part.state.status === "completed" && part.metadata?.origin !== "mcp-app") {
-            for (const attachment of part.state.attachments ?? []) observe(attachment)
-          }
-        }
-      }
-      return seen
-    })
-    const load = createPreparedImageCache<VerifiedOriginal>("tool", (original) => original.bytes.length)
-    const encoded = new WeakMap<Buffer, string>()
-    return {
-      batch: cancellableBatch(signal),
-      forAttachment({ url, mime }: ToolResultAttachment) {
-        return mediaInputModality(mime) === "image" && attachmentNameFromUrl(url) && repeated().get(url) ? load : undefined
-      },
-      encode(bytes: Buffer) {
-        const present = encoded.get(bytes)
-        if (present !== undefined) return present
-        const data = bytes.toString("base64")
-        encoded.set(bytes, data)
-        return data
-      },
-    }
-  }
-
-  async function verifiedOriginal(
-    { url, mime }: ToolResultAttachment,
-    load?: AsyncLruCache<string, VerifiedOriginal>["load"],
-    signal?: AbortSignal,
-  ) {
-    signal?.throwIfAborted()
-    const { AttachmentStore } = await import("@/storage/attachment-store")
-    const projectID = ProjectInstanceContext.use().project.id
-    const verify = () => AttachmentStore.readVerifiedReference({ projectID, url, mime, signal })
-    return load ? load(JSON.stringify([projectID, url, mime]), verify) : verify()
-  }
 
   const resolveToolResultAttachment = async (
     attachment: ToolResultAttachment,
@@ -1190,7 +1137,7 @@ export namespace Message {
     args: unknown,
     model: Provider.Model,
     tool: string | undefined,
-    replay?: ReturnType<typeof projectionImages>,
+    replay?: ReturnType<typeof createImageProjection>,
     partID?: string,
   ) {
     const output = unwrapToolModelOutputArgs(args)
@@ -1395,7 +1342,7 @@ export namespace Message {
     const toolSources = new Map<string, ToolPart[]>()
     const sourceKey = (name: string, callID: string) => JSON.stringify([name, callID])
     const coveredDiagnostics = CompactionCoverage.coveredDiagnostics(input)
-    const replay = projectionImages(input, model.capabilities.input.image, signal)
+    const replay = createImageProjection(signal)
 
     // Persisted file parts have one source: a canonical AttachmentStore URL.
     // Bytes are read on demand and converted to the AI SDK (Artificial
@@ -1412,15 +1359,15 @@ export namespace Message {
           `Persisted file part ${part.filename ?? part.mime} must use a canonical AttachmentStore URL; received ${part.url}`,
         )
       }
-      const { reference, bytes } = await verifiedOriginal(part, replay.forAttachment(part), signal)
-      signal?.throwIfAborted()
+      const { reference, bytes } = await verifiedOriginal(part, replay.forAttachment(part), replay.batch.signal)
+      replay.batch.signal.throwIfAborted()
       const prepared = await prepareModelImageInput({
         mime: part.mime,
         bytes,
         source: part.filename ?? part.url,
         verifiedURL: reference.url,
-      }, signal)
-      signal?.throwIfAborted()
+      }, replay.batch.signal)
+      replay.batch.signal.throwIfAborted()
       const mime = baseMediaType(prepared.mime)
       return {
         url: `data:${mime};base64,${replay.encode(prepared.bytes)}`,
@@ -1432,6 +1379,7 @@ export namespace Message {
     // The SDK awaits toModelOutput serially. Prepare independent historical
     // results first, leaving ordering and error conversion to the SDK.
     const pending: { width: number; prepare: () => Promise<void> }[] = []
+    const userSegments = new Map<UIMessage, UIMessage["parts"][]>()
     const toModelOutput = ({ output }: { output: ToolResultPart["output"] }) => output
 
     for (const msg of input) {
@@ -1445,6 +1393,7 @@ export namespace Message {
           role: "user",
           parts: [],
         }
+        const segments: UIMessage["parts"][] = []
         for (const { part, index } of indexedUserParts(msg.parts)) {
           if (part.type === "text")
             userMessage.parts.push({
@@ -1484,22 +1433,32 @@ export namespace Message {
             userMessage.parts.push({ type: "text", text: `${note} (original reference only; ${reason})` })
             continue
           }
-          const file = await modelBoundFilePart(part).catch((error: unknown) => {
-            if (!(error instanceof ModelImagePreparationError)) throw error
-            return error
+          // End the current segment with this file and its note. Later text
+          // starts the next segment even if the reads finish in reverse order.
+          replay.observe(part)
+          const segment = userMessage.parts
+          segments.push(segment)
+          userMessage.parts = []
+          pending.push({
+            width: 1,
+            async prepare() {
+              const file = await modelBoundFilePart(part).catch((error: unknown) => {
+                if (!(error instanceof ModelImagePreparationError)) throw error
+                return error
+              })
+              if (!(file instanceof ModelImagePreparationError)) {
+                segment.push({ type: "file", url: file.url, mediaType: file.mime, filename: part.filename })
+              }
+              const note = typedFileNote(part, file instanceof ModelImagePreparationError ? file.message : file.note)
+              if (note) segment.push({ type: "text", text: note })
+            },
           })
-          if (!(file instanceof ModelImagePreparationError)) {
-            userMessage.parts.push({
-              type: "file",
-              url: file.url,
-              mediaType: file.mime,
-              filename: part.filename,
-            })
-          }
-          const note = typedFileNote(part, file instanceof ModelImagePreparationError ? file.message : file.note)
-          if (note) userMessage.parts.push({ type: "text", text: note })
         }
-        if (userMessage.parts.length) {
+        if (segments.length) {
+          segments.push(userMessage.parts)
+          userSegments.set(userMessage, segments)
+        }
+        if (segments.length || userMessage.parts.length) {
           lastUserID = msg.info.id
           result.push(userMessage)
         }
@@ -1594,6 +1553,7 @@ export namespace Message {
                 ...(differentModel ? {} : { callProviderMetadata: part.metadata }),
               }
               if (attachments.length || mcpToolResultMetadata(metadata)) {
+                for (const attachment of attachments) replay.observe(attachment)
                 pending.push({
                   width: Math.max(1, attachments.length),
                   async prepare() {
@@ -1660,6 +1620,7 @@ export namespace Message {
       start = end
     }
     signal?.throwIfAborted()
+    for (const [message, segments] of userSegments) message.parts = segments.flat()
     const tools = Object.fromEntries(Array.from(toolNames).map((toolName) => [toolName, { toModelOutput }]))
 
     // Reasoning blocks intentionally pass through unchanged. An earlier

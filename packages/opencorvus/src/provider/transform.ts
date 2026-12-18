@@ -1,16 +1,14 @@
 import type { ModelMessage } from "ai"
 import type { ToolResultOutput } from "@ai-sdk/provider-utils"
-import { MCP_TOOL_RESULT_METADATA_FIELD, mcpToolResultMetadata } from "@opencorvus-ai/transport-protocol"
+import { attachmentNameFromUrl, MCP_TOOL_RESULT_METADATA_FIELD, mcpToolResultMetadata } from "@opencorvus-ai/transport-protocol"
 import { mergeDeep, unique } from "remeda"
 import type { JSONSchema7 } from "@ai-sdk/provider"
 import type { JSONSchema } from "zod/v4/core"
 import type { ProviderModel } from "./model-schema"
 import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { iife } from "@/util/iife"
-import { cancellableBatch } from "@/util/queue"
 import { Flag } from "@/flag/flag"
-import { AttachmentStore } from "@/storage/attachment-store"
-import { ProjectInstanceContext } from "@/project/instance-context"
+import { createImageProjection, verifiedOriginal } from "@/session/model-image-projection"
 import { ModelImagePreparationError, prepareModelImageInput } from "@/session/model-image-input"
 import { assertValidDataUrlBase64, decodeDataUrlBase64Bytes, decodeRawBase64Payload } from "@/session/text-mime"
 import { normalizeVendorMessages } from "./vendor-messages"
@@ -452,24 +450,27 @@ export namespace ProviderTransform {
     return undefined
   }
 
-  async function inlineLocalFilePart(part: unknown, signal?: AbortSignal): Promise<{ part: unknown; note?: string }> {
-    if (!part || typeof part !== "object" || Array.isArray(part)) return { part }
+  type FilePreparation = () => Promise<{ part: unknown; note?: string }>
+
+  function planLocalFile(part: unknown, projection: ReturnType<typeof createImageProjection>): FilePreparation | undefined {
+    if (!part || typeof part !== "object" || Array.isArray(part)) return
     const record = part as Record<string, unknown>
-    if (record.type !== "file") return { part }
+    if (record.type !== "file") return
     const mime = filePartMime(record)
-    if (!mime) return { part }
+    if (!mime) return
+    const { signal } = projection.batch
     const mediaType = mediaInputModality(mime) ? baseMediaType(mime) : mime
 
     // Data fields carry raw base64. URL fields carry a complete data URL.
     // Keep the media type and bytes from the same preparation operation.
     const source = typeof record.filename === "string" ? record.filename : undefined
     async function materialize(field: "data" | "url", bytes: Buffer, verifiedURL?: string) {
-      signal?.throwIfAborted()
+      signal.throwIfAborted()
       const prepared = await prepareModelImageInput({
         mime: mediaType, bytes, source: source ?? verifiedURL ?? "inline file data URL", verifiedURL,
       }, signal)
-      signal?.throwIfAborted()
-      const payload = prepared.bytes.toString("base64")
+      signal.throwIfAborted()
+      const payload = projection.encode(prepared.bytes)
       const value = field === "data" ? payload : `data:${prepared.mime};base64,${payload}`
       return { part: { ...record, [field]: value, mediaType: prepared.mime }, note: prepared.note }
     }
@@ -478,32 +479,29 @@ export namespace ProviderTransform {
     for (const field of ["data", "url"] as const) {
       const value = record[field]
       if (typeof value === "string" && value.startsWith("data:")) {
-        const bytes = decodeDataUrlBase64Bytes(value, `ProviderTransform file.${field} ${inline}`)
-        return materialize(field, bytes)
+        return () => materialize(field, decodeDataUrlBase64Bytes(value, `ProviderTransform file.${field} ${inline}`))
       }
     }
     for (const field of ["data", "url"] as const) {
       const value = record[field]
       if (typeof value !== "string" || !value) continue
-      if (AttachmentStore.nameFromUrl(value)) {
-        const { reference, bytes } = await AttachmentStore.readVerifiedReference({
-          projectID: ProjectInstanceContext.use().project.id,
-          url: value,
-          mime,
-          signal,
-        })
-        return materialize(field, bytes, reference.url)
+      if (attachmentNameFromUrl(value)) {
+        const file = { url: value, mime }
+        projection.observe(file)
+        return async () => {
+          const { reference, bytes } = await verifiedOriginal(file, projection.forAttachment(file), signal)
+          return materialize(field, bytes, reference.url)
+        }
       }
       if (field === "data" && !/^https?:\/\//i.test(value)) {
-        const bytes = decodeRawBase64Payload(value, `ProviderTransform file.data ${inline}`)
-        return materialize(field, bytes)
+        return () => materialize(field, decodeRawBase64Payload(value, `ProviderTransform file.data ${inline}`))
       }
     }
-    return { part }
   }
 
   async function inlineLocalAttachments(msgs: ModelMessage[], signal?: AbortSignal): Promise<ModelMessage[]> {
-    let out = msgs
+    let projection: ReturnType<typeof createImageProjection> | undefined
+    const groups: { index: number; parts: readonly unknown[]; plans: (FilePreparation | undefined)[] }[] = []
     for (const [index, msg] of msgs.entries()) {
       if (
         !Array.isArray(msg.content) ||
@@ -512,29 +510,31 @@ export namespace ProviderTransform {
         continue
       }
       signal?.throwIfAborted()
-      const batch = cancellableBatch(signal)
-      const resolved = await batch.join(
-        msg.content.map(async (part) => {
-          if (!part || typeof part !== "object" || (part as { type?: unknown }).type !== "file") {
-            return { part, note: undefined as string | undefined }
-          }
-          return inlineLocalFilePart(part, batch.signal).catch((error: unknown) => {
+      const images = projection ??= createImageProjection(signal)
+      const plans = msg.content.map(part => planLocalFile(part, images))
+      if (plans.some(Boolean)) groups.push({ index, parts: msg.content, plans })
+    }
+    if (!projection || !groups.length) return msgs
+    const out = msgs.slice()
+    for (const { index, parts, plans } of groups) {
+      projection.batch.signal.throwIfAborted()
+      const resolved = await projection.batch.join(
+        plans.map(async (prepare, i) => {
+          if (!prepare) return { part: parts[i], note: undefined }
+          try {
+            return await prepare()
+          } catch (error) {
             if (!(error instanceof ModelImagePreparationError)) throw error
             return { part: { type: "text", text: error.message }, note: undefined }
-          })
+          }
         }),
       )
       const content: unknown[] = []
-      let changed = false
-      for (let i = 0; i < resolved.length; i += 1) {
-        const next = resolved[i]!
-        changed ||= next.part !== msg.content[i] || typeof next.note === "string"
+      for (const next of resolved) {
         content.push(next.part)
         if (next.note) content.push({ type: "text", text: next.note })
       }
-      if (!changed) continue
-      if (out === msgs) out = msgs.slice()
-      out[index] = { ...msg, content } as ModelMessage
+      out[index] = { ...msgs[index]!, content } as ModelMessage
     }
     return out
   }
