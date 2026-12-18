@@ -2664,3 +2664,20 @@
 - 新增连续请求用例已经两次成功且一次登记。同文件原先用不具备 preconnect 的空函数强转为网络客户端，类型检查报错。按 run-client.ts 真实参数来源，复用真实进程内客户端给既有目录传递验收。
 
 - 计时探针已全部移除。正式运行器 cli/run-client 4 项 8 断言，session/prompt-cancellation-occurrence 筛 public abort retains settled input history、abort completes its admitted input 4 项 12 断言，server/session-inbox-routes 筛 preserves the same input、opens the stopped queue 5 项 32 断言。server/stream-socket-runtime 2 项 24 断言，server/process-sleep-recovery 1 项 24 断言。共 16 项 100 断言。覆盖真实监听、复用、八小时跨时恢复、三项目、取消后收尾与使命。四文件类型、文档、架构、路由、租约与范围差异通过。应用入口净减 10 行，不声称消除了不可重复的 30 秒停顿。第 207 轮 2dab95ff6 已核实为远端 8a88878f7 祖先，88be61ecd 正在推送。
+
+## 第 210 轮　控制请求的工具事件与落库引用归属
+
+### Recall
+
+- 延续总 Recall 与 48c4baabf，复读 03-control 第 263 至 271 行、1c1343c7c、af96c8e08、控制上下文、通道恢复、控制工具权限与受控流式测试。全仓检索 ControlMessage.handle、handleStream、recover、ControlMessageInput、tool_result_refs、PanelMessageStreamEvent、buildResult、turnMessages、Message.acceptsInputMessage、assistantAcceptsInputSql、MessageStore.matching、occurrenceToolParts、completedReplyToUserMessage、Message.Event.PartUpdated、withControlPromptContext、withCausation、panel_query_task 和会话原始输入持久化。未委托。
+- 通道、网关、面板分别进入相同的处理函数，流式订阅只按会话过滤，在线结果以运行前后两份全历史差集推断本轮，恢复从全部消息里过滤接受原输入的助手消息。普通会话可复用，任务范围取子会话，使命权限由公共会话入口负责。进程内控制上下文防止同一会话同时启动两次控制请求，但不能证明迟到的持久写入和工具事件属于当前输入。完成工具的结构化结果可影响任务编号、操作与附件，错绑会直接改变外部可见结果。具体错绑待测。
+- 在现有后端恢复测试中使用实际受控流式调用和只读的项目任务查询，分开记录同一会话内迟到的另一轮持久工具结果、流式事件、当前工具调用、最终回执与重读。核对串并行、项目、失败、取消、归档与多步。若复现，沿用真实输入编号、已接纳输入集合及既有持久化查询，统一在线与重开范围并删除全量历史差集，不新建索引、并行状态或协议。后端隔离执行，不操作界面或外部服务。
+
+- 前三次测试夹具触发排序身份与完成后追加工具的校验。改用独立消息、部件标识与当前写入顺序，未改生产校验。rrYrot 的实际控制请求在 03:22:06 完成两次流式处理并进入待机，03:22:36 触发调用超时后清理，原等待者未收回复。先补读主循环、partitionPendingDelivery、collectLoopState、acceptedInputMessageIDs、attachedReplyTargets、flushCallbacks、beginStandby、SessionStatus、readReplyForAdmission、compactedHistory、permission-continuation、队列两通道、任务根与使命生命周期及 d0971f163、83a8d3978、4181b3513。按共享交付核查接纳轮次与最新消息不同的情况，记录待机时数据库与等待者，再处理控制结果。用例清理会移除数据库，需在释放前记录。
+
+- ZHOU4g 复现。落库顺序是 msg_g0Ve7Ygkg00JZiKxRv9Z 的用户输入、tool-calls、msg_g0Ve7YiML00cpqlWDphg 的 stop，随后是第二份输入和对应 stop。按完成时间第一份反而晚 111 毫秒。待机时仍只等待第一份输入，控制流式事件同时有 panel_query_task 与另一条消息的 panel_query_task_artifacts。重复验证了进程内一个持有者、持久接纳集合和回调匹配三个不同事实。实际控制查询经受控模型流与工具执行，交错写入使用隔离持久化接口，未声称两个控制上下文可同时接管会话。
+- 复查 bindMessageOwner、latestMessageID、executionOccurrence、collectLoopState、flushCallbacks、rejectAttachedCallbacks 及 currentUnacceptedInputBatch。每次模型接纳已绑定准确助手消息。转到别的输入前，用已有本次历史核对同代次上一步实际回复和原输入的一致性，先向其目标交付，下一输入独立接纳。保留工具中间步、重试、压缩与同批接纳；正常同输入路径不增数据库读取。收敛完成与拒绝回调的重复双遍筛选。控制流式和最终引用串轮单独核验。
+
+- 主循环修正后 nonWtT 已经拿到实际最终回复 msg_g0Ve7ZYUR00aBw3DHJRB。恢复只有 current-query，在线响应同时包含 late-query，kind 从 panel_response 变成 progress，task_id 错指 other-task，流式工具也多报了 panel_query_task_artifacts。现象与设计猜想一致。本次让控制请求调用现有消息编号分配器，把明确编号传给真实输入写入。用共享接纳条件约束在线与恢复的助手集合，流式事件按会话与消息主键同条件核验，删除两次全历史读取与按时序推算。保留精确来源核验与多个已完成回复的冲突契约。类型检查另暴露同文件交互结果字面量泛化、归档前记录以 unknown 暂存；按 ChannelDirectResult 和真实查询返回值收窄，复跑原题答复和项目重建。
+
+- 修后 channel-ingress-recovery 筛 a streamed Control query、Control recovery reads、a real Question reply、Project deletion retains 共 4 项 18 断言。新用例关闭项目实例、等待持久效果并关闭数据库，重开后恢复结果与直接返回完全相同，只有 current-query 的真实引用，流式工具集合仅 panel_query_task，模型请求数为 2。session-pending-delivery 18 项 38 断言，session/execution-occurrence-lifecycle 7 项 14 断言。session/inbox-activity 筛 closing generation、competing drain、following a waking steer、interrupt clears the in-flight batch 4 项 33 断言。mission-public-session-authority 3 项 44 断言，session-loop-tool-authority-integration 筛 directly executes the consolidated Task query、restores a persisted turn decision 2 项 6 断言。harness-round2-kv-cache-budget-and-lifecycle 筛 waiting submission、attached caller/waiter、active handoff 4 项 18 断言；server/session-inbox-routes 筛 preserves the same input、a Mission stopped before ownership 4 项 33 断言。合计 46 项 204 断言。四文件类型、文档、架构、路由、租约及差异通过。临时待机探针已删。88be61ecd、48c4baabf 已通过完整钩子且确认上游包含。下轮核对 ControlMessage 的待机复用与断开归属。

@@ -1,3 +1,4 @@
+import { partition } from "remeda"
 import { Instance } from "../../project/instance"
 import { Log } from "../../util/log"
 import { Filesystem } from "../../util/filesystem"
@@ -1319,8 +1320,8 @@ export namespace SessionPromptState {
     s.timeUpdated = Date.now()
     const matches = (callback: (typeof s.callbacks)[number]) =>
       callbackMatchesResult(callback, result, resultMode, summaryControlID)
-    const matching = s.callbacks.filter(matches)
-    s.callbacks = s.callbacks.filter((callback) => !matches(callback))
+    const [matching, remaining] = partition(s.callbacks, matches)
+    s.callbacks = remaining
     for (const callback of matching) callback.resolve(result)
     return matching.length
   }
@@ -1339,8 +1340,8 @@ export namespace SessionPromptState {
       callback.resultMode === resultMode &&
       callback.replyToMessageID === replyToMessageID &&
       callback.summaryControlID === summaryControlID
-    const matching = s.callbacks.filter(matches)
-    s.callbacks = s.callbacks.filter((callback) => !matches(callback))
+    const [matching, remaining] = partition(s.callbacks, matches)
+    s.callbacks = remaining
     for (const callback of matching) callback.reject(error)
     return matching.length
   }

@@ -1730,6 +1730,18 @@ export namespace SessionLoop {
                   if (stopped) throw inputStopError(stopped)
                 }
                 const { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens } = turn
+                const previousOccurrence = SessionStatus.executionOccurrence(sessionID)
+                // A later input can settle before the step that was already streaming.
+                // Deliver that exact step before the newer reply can send this loop to standby.
+                if (acceptedInputMessageIDs && previousOccurrence?.owner === abort && previousOccurrence.inputMessageID !== lastUser.id) {
+                  const stepID = SessionPromptState.latestMessageID(sessionID, abort)
+                  const earlier = stepID && inputHistory.findLast(message => message.info.id === stepID)
+                  if (earlier && isCompletedReplyToUserMessage(earlier, previousOccurrence.inputMessageID)) {
+                    flushCallbacks(sessionID, earlier, directory, "reply")
+                    acceptedInputMessageIDs = undefined
+                    surfaceCache.clear()
+                  }
+                }
                 assertOrchestratorWakeInputBinding({
                   sessionID,
                   runRuntimeContractTurn,
@@ -1811,7 +1823,6 @@ export namespace SessionLoop {
                   return { kind: "break", result: { type: "standby", waitForWake } }
                 }
 
-                const previousOccurrence = SessionStatus.executionOccurrence(sessionID)
                 if (
                   previousOccurrence?.owner === abort &&
                   previousOccurrence.inputMessageID !== lastUser.id &&

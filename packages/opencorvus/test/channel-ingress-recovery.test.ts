@@ -20,6 +20,8 @@ import { Project } from "@/project/project"
 import { deleteProject } from "@/project/delete"
 import { Question } from "@/question"
 import { Session } from "@/session"
+import { SessionPrompt } from "@/session/prompt"
+import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
 import { withTimeout } from "@/util/await-with-timeout"
@@ -279,7 +281,7 @@ describe("Channel original effect recovery", () => {
           causation: { source: "channel.ingress", occurrenceID: accepted.id },
         })
         const result = {
-          kind: "interaction",
+          kind: "interaction" as const,
           message: "Answer recorded.",
           task_id: taskID,
           interaction_id: interaction.id,
@@ -624,6 +626,88 @@ describe("Channel original effect recovery", () => {
     })
   })
 
+  test("a streamed Control query and its recovered receipt follow the exact input across late writes", async () => {
+    await using project = await memoryProject()
+    const model = { providerID: "local-control", modelID: "session-prompt-owner-model" }
+    const callID = "current-query"
+    const provider = startControlledStreamingProvider({
+      promptToolCalls: [{ id: callID, name: "panel_query_task", arguments: {} }],
+    })
+    const causation = { source: "channel.ingress", occurrenceID: Identifier.ascending("call") }
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      const live = await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Bus.withCausation(causation, () => Session.create({ kind: "assistant", title: "Control query" }))
+        const sessionID = session.id
+        const events: string[] = []
+        const controller = new AbortController()
+        const run = Bus.withCausation(causation, () => ControlMessage.handleStream({
+          surface: "panel", sessionID, text: "List current tasks.", model: model.providerID + "/" + model.modelID,
+        }, event => {
+          if (event.type === "tool") events.push(event.tool)
+        }, { signal: controller.signal }))
+        try {
+          const followup = async () => {
+            while (provider.promptRequests().length < 2) {
+              controller.signal.throwIfAborted()
+              provider.promptRequests()[0]?.release()
+              await Bun.sleep(20)
+            }
+          }
+          await withTimeout(Promise.race([
+            followup(),
+            run.then(() => { throw new Error("Control finished before the tool follow-up") }),
+          ]), 45_000, "control tool follow-up")
+          const query = (await Session.messages({ sessionID })).find(message =>
+            message.parts.some(part => part.type === "tool" && part.callID === callID))
+          if (query?.info.role !== "assistant") throw new Error("Expected the actual query owner")
+          const tool = query.parts.find(part => part.type === "tool" && part.callID === callID)
+          if (tool?.type !== "tool" || tool.state.status !== "completed") throw new Error("Expected a completed query")
+          // A different input's result arrives while the final request is streaming.
+          const created = Date.now()
+          const other = await Session.updateMessage({
+            id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "control", model,
+            time: { created },
+          })
+          const prior = await Session.updateMessage({
+            ...query.info, orderKey: undefined, id: Identifier.ascending("message"), parentID: other.id, acceptedInputMessageIDs: [other.id],
+            time: { created: created + 1 }, finish: undefined,
+          })
+          await Session.updatePart({
+            type: "tool", sessionID, id: Identifier.ascending("part"), messageID: prior.id, callID: "late-query",
+            tool: "panel_query_task_artifacts",
+            state: { ...tool.state, output: JSON.stringify({ kind: "progress", task_id: "other-task" }) },
+          })
+          if (prior.role !== "assistant") throw new Error("Expected the concurrent assistant")
+          await Session.updateMessage({ ...prior, finish: "stop", time: { ...prior.time, completed: Date.now() } })
+          provider.promptRequests()[1]!.release()
+          const result = await withTimeout(run, 30_000, "control reply")
+          expect(result?.tool_result_refs).toEqual([{
+            session_id: sessionID, message_id: query.info.id, part_id: tool.id, call_id: callID, tool_name: tool.tool,
+          }])
+          expect([...new Set(events)]).toEqual([tool.tool])
+          return result
+        } finally {
+          controller.abort()
+          for (const request of provider.requests) request.release()
+          await run.catch(() => undefined)
+          await SessionPrompt.release(sessionID, session.directory)
+        }
+      } })
+      await Instance.disposeAll()
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const recovered = await Instance.provide({
+        directory: project.path,
+        fn: () => ControlMessage.recover({ projectID: Instance.project.id, causation }),
+      })
+      expect(recovered).toEqual(live)
+      expect(provider.promptRequests()).toHaveLength(2)
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
   test("Control recovery reads the exact persisted completed turn through the shared result projection", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -710,15 +794,16 @@ describe("Channel original effect recovery", () => {
   test("Project deletion retains Channel facts and a recreated generation owns fresh requests", async () => {
     await using project = await memoryProject()
     const input = { ...channel, text: "status", request_id: "old-project-request", allow_create: false }
-    let owner!: NonNullable<ReturnType<typeof Project.occurrence>>
-    let original: unknown, outcome: unknown
-    await Instance.provide({
+    const { owner, original, outcome } = await Instance.provide({
       directory: project.path,
       fn: async () => {
-        owner = Project.occurrence(Instance.project.id)!
+        const owner = Project.occurrence(Instance.project.id)!
         await ChannelIngress.message(input)
-        original = Database.use((db) => db.select().from(ChannelIngressAcceptedTable).all())
-        outcome = Database.use((db) => db.select().from(ChannelIngressOutcomeTable).all())
+        return Database.readSnapshot(db => ({
+          owner,
+          original: db.select().from(ChannelIngressAcceptedTable).all(),
+          outcome: db.select().from(ChannelIngressOutcomeTable).all(),
+        }))
       },
     })
     const deletion = await deleteProject(owner.project, {

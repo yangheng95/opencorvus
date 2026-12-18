@@ -4,7 +4,9 @@ import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { Message } from "@/session"
 import { SessionPrompt } from "@/session/prompt"
+import { Identifier } from "@/id/id"
 import { MessageStore } from "@/session/message-store"
+import { MessageTable } from "@/session/session.sql"
 import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { EngineTaskTable } from "@/engine"
 import { ControlMessageInput, ControlMessageResult, PanelMessageStreamEvent } from "./message-schema"
@@ -17,7 +19,7 @@ import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation
 import { ProjectMemory } from "@/memory/project-memory"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
-import { isCompletedReplyToUserMessage } from "@/session/completed-reply"
+import { assistantAcceptsInputSql, isCompletedReplyToUserMessage } from "@/session/completed-reply"
 import { rawToolResultOutput } from "@/session/tool-result-normalization"
 
 const log = Log.create({ service: "control-message" })
@@ -28,6 +30,14 @@ type SessionInfo = Awaited<ReturnType<typeof Session.create>>
 type ControlSession = {
   info: SessionInfo
   created: boolean
+}
+
+function acceptsInput(inputID: string) {
+  return assistantAcceptsInputSql({ data: sql`${MessageTable.data}`, userMessageID: sql`${inputID}` })
+}
+
+function controlReplies(sessionID: string, inputID: string) {
+  return MessageStore.matching({ sessionID, condition: acceptsInput(inputID) })
 }
 
 export namespace ControlMessage {
@@ -82,11 +92,7 @@ export namespace ControlMessage {
       },
     )
     if (user?.info.role !== "user" || user.info.agent !== "control" || user.info.author !== "user") return
-    const turnMessages = (await Session.messages({ sessionID: session.id })).filter(
-      (message) =>
-        message.info.id === originalUser.id ||
-        (message.info.role === "assistant" && Message.acceptsInputMessage(message.info, originalUser.id)),
-    )
+    const turnMessages = controlReplies(session.id, originalUser.id)
     const completed = turnMessages.filter((message) => isCompletedReplyToUserMessage(message, originalUser.id))
     if (completed.length === 0) return
     if (completed.length !== 1)
@@ -118,7 +124,7 @@ export namespace ControlMessage {
           `Control request ${input.causation.occurrenceID} completed publication conflicts with its original reply`,
         )
     }
-    return buildResult({ control: { info: session, created: true }, finalMessage, turnMessages })
+    return buildResult(finalMessage, turnMessages)
   }
 
   export async function assertPublicSessionAuthority(raw: z.input<typeof ControlMessageInput>): Promise<void> {
@@ -198,15 +204,17 @@ async function run(
       stream: !!onEvent,
     })
 
+    const inputID = Identifier.ascending("message")
     if (onEvent) {
       unsubs.push(
         Bus.subscribe(Message.Event.PartUpdated, (event) => {
           if (streamOptions?.signal.aborted) return
-          const part = event.properties.part as Record<string, unknown>
-          if (part.sessionID !== control?.info.id) return
-          if (part.type === "tool") {
-            onEvent(PanelMessageStreamEvent.parse({ type: "tool", tool: part.tool }))
-          }
+          const part = event.properties.part
+          if (part.type !== "tool" || part.sessionID !== controlSession.info.id) return
+          const owned = Database.use(db => db.select({ id: MessageTable.id }).from(MessageTable).where(and(
+            eq(MessageTable.id, part.messageID), eq(MessageTable.session_id, part.sessionID), acceptsInput(inputID),
+          )).get())
+          if (owned) onEvent(PanelMessageStreamEvent.parse({ type: "tool", tool: part.tool }))
         }),
       )
       onEvent(PanelMessageStreamEvent.parse({ type: "start" }))
@@ -215,14 +223,12 @@ async function run(
     const agent = "control"
     const parts = buildUserParts(input)
     const promptContext = controlPromptContextForMessage(input)
-    const existingMessageIDs = new Set(
-      (await Session.messages({ sessionID: controlSession.info.id })).map((message) => message.info.id),
-    )
 
     const executePrompt = () =>
       withControlPromptContext(controlSession.info.id, promptContext, () =>
         SessionPrompt.prompt({
           sessionID: controlSession.info.id,
+          messageID: inputID,
           author: "user",
           agent,
           model,
@@ -248,14 +254,7 @@ async function run(
     }
     const providerError = assistantErrorText(result)
     if (providerError) throw new Error(providerError)
-    const turnMessages = (await Session.messages({ sessionID: controlSession.info.id })).filter(
-      (message) => !existingMessageIDs.has(message.info.id),
-    )
-    const output = buildResult({
-      control: controlSession,
-      finalMessage: result,
-      turnMessages,
-    })
+    const output = buildResult(result, controlReplies(controlSession.info.id, inputID))
     log.info("panel request completed", {
       input: payload,
       panel_session_id: controlSession.info.id,
@@ -387,14 +386,10 @@ const PanelToolObservation = z
   })
   .strip()
 
-function buildResult(input: {
-  control: ControlSession
-  finalMessage: Message.WithParts
-  turnMessages: Message.WithParts[]
-}): z.infer<typeof ControlMessageResult> {
+function buildResult(finalMessage: Message.WithParts, turnMessages: Message.WithParts[]): z.infer<typeof ControlMessageResult> {
   const toolResultRefs: z.infer<typeof ControlMessageResult>["tool_result_refs"] = []
   let observation: z.infer<typeof PanelToolObservation> | undefined
-  for (const message of input.turnMessages) {
+  for (const message of turnMessages) {
     for (const part of message.parts) {
       if (part.type !== "tool" || !part.tool.startsWith("panel_") || part.state.status !== "completed") continue
       toolResultRefs.push({
@@ -419,8 +414,8 @@ function buildResult(input: {
 
   return ControlMessageResult.parse({
     kind: observation?.kind ?? "panel_response",
-    message_id: input.finalMessage.info.id,
-    control_session_id: input.control.info.id,
+    message_id: finalMessage.info.id,
+    control_session_id: finalMessage.info.sessionID,
     tool_result_refs: toolResultRefs,
     ...(observation?.task_id ? { task_id: observation.task_id } : {}),
     ...(observation?.interaction_id ? { interaction_id: observation.interaction_id } : {}),
