@@ -522,6 +522,13 @@ test("retains full stdout, structured result and stderr in their original sectio
   })
 })
 
+test("an explicit null result keeps its place between script logs", async () => {
+  await inProject(async (tool, ctx) => {
+    const result = await tool.execute({ code: 'console.log("search"); console.warn("done"); return null' }, ctx)
+    expect(result.output).toBe("Stdout:\nsearch\n\nResult:\nnull\n\nStderr:\ndone")
+  })
+})
+
 test("returns the explicit successful empty-result contract", async () => {
   await inProject(async (tool, ctx) => {
     const result = await tool.execute({ code: "return undefined;" }, ctx)

@@ -2210,3 +2210,12 @@
 
 - 回验。真实线程抛对象与定时回调均只报 Error，参数与结果序列化只报 [object Object]。本机受控流式会话中实际写入成功，inspect 落为失败，independent 完成。旧记录只剩 Error: next operation failed。去掉第二套参数错误字符串转换，在沙箱内区分原生错误与普通抛值后，四条路径均包含 PAGE_RANGE 和页码 7，写入后真实失败记录、未解决条目及交接请求保有同一完整对象。原生错误保持句柄交付，内存错误和大栈仍由工作线程处理。本轮解决可序列化对象，未给不可序列化的脚本值承诺无损表示。
 - 监督器下 bun test --timeout 180000，run-script-result-integrity、session/compaction-file-observations、run-script-thread 筛选 `structured script errors keep|compaction hands off observed tool results after a script failure|outstanding|script-authored|execution timeout|unsettled deadlocked|script logs|script log limits|original syntax error|QuickJS sandbox memory|caller.s exact stop|a script corrects|structured result in the authoritative|failed scripts publish|script.*call budget|a failed script leaves scoped` 24 项 54 断言通过。三文件类型、路由、文档、架构、租约、范围差异通过。
+
+## 第二百二十三轮 Recall 与方案，显式 null 返回值被当作空输出
+
+- 继续修复用户指定的真实执行体验问题，未委托。读 04-extensions、脚本结果完整性与工作线程迁移、222 轮、成功渲染、消息存储及下一步工具输出。全仓查 script completed with no output、hasResult、parsedValue、frame.data.value、SandboxOutcome、resolveEmpty、resolveJson、空返回及压缩交接。git show 5777ac490^ 中旧进程写帧用 value === undefined ? null : value，宿主据此过滤 null。5777ac490 引入独立 empty 和 json 结果，保留了早期的过滤条件。现有成功空结果测试明确返回 undefined。
+- 当前协议只有 undefined 走 empty，合法的 JSON（JavaScript Object Notation，数据交换格式）null 可来自找不到的记录或已读完的分页游标。宿主仍吞掉该值，有日志时只显示日志，安静时说没有输出。与用户显式返回 false、零、空串和对象中的 null 不一致。工作线程已单独编码成功类型，宿主应仅按类型决定是否渲染。保持原字符串展示、既有日志区段、成功元数据、错误和取消，不推断或改写旧记录。无调度、权限、版本、界面和存储格式变化。
+- 在实际工作线程与本地受控流式会话中验证显式 null、含日志、合法空返回、真实写入、下一次模型请求及压缩交接。复现后删除旧判断，复核读取结果、调用上限、大结果恢复和空结果契约。
+
+- 回验。原线程实际返回 null 时日志只有 Stdout 和 Stderr，受控会话的独立成功调用原文为 (script completed with no output)，undefined 正常进入空结果。删除多余判断后两段日志之间有 Result 和 null，数据库成功正文和下一次模型请求均为该结果，另一脚本的真实失败和写入证据仍进入压缩交接。
+- 监督器下 bun test --timeout 180000，run-script-result-integrity、session/compaction-file-observations 筛选 `an explicit null result|compaction hands off observed tool results after a script|explicit successful empty-result|outstanding read receipts|retains a complete structured result|script logs preserve|full stdout|script.*call budget|structured script errors keep|script reads keep numbered|script snapshots keep` 16 项 46 断言通过。三文件类型、路由、文档、架构、租约和范围差异通过。

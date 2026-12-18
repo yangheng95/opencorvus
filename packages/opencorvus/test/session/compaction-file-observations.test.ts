@@ -489,7 +489,7 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
         ...(mode === "mixed read" ? [
           { id: "next", name: "read", arguments: { filePath: "requested.txt", offset: 2 } },
         ] : []),
-        ...(mode === "script failure" ? [{ id: "independent", name: "run_script", arguments: { code: "return 17" } }] : []),
+        ...(mode === "script failure" ? [{ id: "independent", name: "run_script", arguments: { code: "return null" } }] : []),
       ],
     })
     try {
@@ -544,6 +544,13 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
             status: mode === "script failure" ? "error" : "completed",
             metadata: { files: [{ filePath: saved, type: "add" }] },
           } })
+        }
+
+        if (mode === "script failure") {
+          const next = history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "independent")
+          expect(next).toMatchObject({ state: { status: "completed", output: "Result:\nnull" } })
+          const wire = provider.promptRequests().at(-1)!.body as { messages: { tool_call_id?: string; content: string }[] }
+          expect(wire.messages.find(message => message.tool_call_id === "independent")?.content).toContain("Result:\nnull")
         }
 
         // Zod installs the bound parse method on first access.

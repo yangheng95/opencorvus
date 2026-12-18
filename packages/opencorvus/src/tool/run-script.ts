@@ -571,10 +571,8 @@ export const RunScriptTool = Tool.define("run_script", {
     if (stdoutSection) sections.push(stdoutSection)
     if (outcome.kind === "json") {
       const parsedValue: unknown = JSON.parse(outcome.raw)
-      if (parsedValue !== null) {
-        const rendered = typeof parsedValue === "string" ? parsedValue : JSON.stringify(parsedValue, null, 2)
-        sections.push(`Result:\n${redactInlinePayloads(rendered)}`)
-      }
+      const rendered = typeof parsedValue === "string" ? parsedValue : JSON.stringify(parsedValue, null, 2)
+      sections.push(`Result:\n${redactInlinePayloads(rendered)}`)
     }
     if (stderrSection) sections.push(stderrSection)
     if (sections.length === 0) {
