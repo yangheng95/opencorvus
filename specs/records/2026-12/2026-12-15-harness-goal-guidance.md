@@ -2101,3 +2101,12 @@
 
 - 回验。创建后换成可选用量未赋值的同一输入重试，聊天与使命均返回错误 conflict；把测试顺序移至先重试暂停，关闭数据库后两类属主也都错误返回更新冲突。把重放查找、持久化字段比较及对应目标投影合并至 replayedDecision。现在重试原生创建和更新均返回相同的已暂停修订；同一编号显式设为 3 轮返回 conflict，新编号沿用旧修订返回 revision_conflict。只在已命中请求时整理经过验证的字段，正常写入无新增读取。
 - 监督器下 bun test --timeout 180000，continuous-goal 与 continuous-goal-independent 筛选 `long provider call IDs replay|real HTTP mutation|goal writes and retries|recovery follows the latest goal|Chat creation|public route and native Tool|explicit blocking wins|retained owner deletion|public routes resolve Project|replacing a queued goal|concurrent goal delivery|one exact continuation`，18 项 171 断言通过。两文件类型零诊断，路由、文档、架构、租约和范围差异通过。另查到同一属主内创建和更新当前只查各自操作的请求号，下一轮按 continuous-goal 的一次请求对应一次提交契约实测。
+
+## 第二百一十一轮 Recall 与方案，同一个请求号只绑定一次目标变更
+
+- 延续用户及第 210 轮 c1d3e60b3。未委托。核对 continuous-goal 第 32–39、446–457 行关于属主、请求绑定、提交重放和预期修订的契约，03-control、162–164、209–210 轮。查阅 662e1d8d4 前的历史决策，旧遍历也先按事件种类过滤。全仓搜索 requestID、created/updated、replayedDecision、owner-control、goal-controller、存储追加、工具部件身份、公开创建更新路由、重放与冲突测试。第 208 轮已上游，209 和 210 轮精确提交推送中。并行提交造成首次读取 HEAD 未取得基线，重新检查分支、提交及干净范围后按解析好的提交号保存了差异。
+- 同一属主上的创建与更新共用目标请求编号和严格输入契约，原查询在查编号前筛掉另一类变更。若同一编号被重用于另一动作，可能在创建后意外暂停，也可能在完成后意外开启新目标。前置修订检查只能保护过期更新，不能阻止复用已提交动作的请求号。先通过真实公开路由双向验证，并在变更后读取同一属主，检查原目标、状态与修订。
+- 以该目标属主聚合中的首个变更提交作为该请求的事实，在原有即时事务内共同查询两种变更，继续按完整输入区分重试和冲突，续轮及用量不参与。不同属主仍有独立编号空间。已有历史事实不删除或重写；若旧记录已有跨动作重复编号，只有最早的请求可以精确重放，后一个不同提交按冲突处理。复验 Chat、Task、Mission、并行准入、旧目标、重启、项目隔离、工具重放和真实预算边界，保持权限、原错误及交付形态。
+
+- 回验。真实路由用创建编号提交暂停，三种属主各收到 200；单独反向复现，先完成再用完成编号新建，三种属主同样各收到 200。现在按属主与两类决策首个编号统一检查，六次均返回 409 和 ContinuousGoalError 的 conflict。每次读回原有整个公开状态，包含目标与修订编号，分别保持 active 与 complete。同输入重放、不同编号的正常暂停完成、过期修订错误仍按原契约执行。
+- 监督器下 bun test --timeout 180000，continuous-goal 和 continuous-goal-independent 筛选 `real HTTP mutation|goal writes and retries|long provider call IDs replay|Chat creation|recovery follows the latest goal|replacing a queued goal|concurrent goal delivery|different Projects retain|nested sessions charge|late descendant settlement|reopening preserves cancellation|public routes resolve Project`，19 项 200 断言，两个文件类型、路由、文档、架构、租约与范围差异通过。后续检查属主枚举对已结束历史正文的重复解码。

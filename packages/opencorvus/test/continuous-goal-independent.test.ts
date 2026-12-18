@@ -217,6 +217,10 @@ describe("independent continuous goal persistence and authority audit", () => {
             status: "paused",
             reason: "User requested pause",
           }
+          const reused = await goalRequest(app, owner, "PATCH", { ...update, requestID: input.requestID })
+          expect(reused.status).toBe(409)
+          expect(await reused.json()).toMatchObject({ name: "ContinuousGoalError", data: { code: "conflict" } })
+          expect(await (await goalRequest(app, owner, "GET")).json()).toEqual(goal)
           const paused = await goalRequest(app, owner, "PATCH", update)
           expect(paused.status).toBe(200)
           const current = await paused.json()
@@ -226,6 +230,18 @@ describe("independent continuous goal persistence and authority audit", () => {
           expect(stale.status).toBe(409)
           expect(await stale.json()).toMatchObject({ name: "ContinuousGoalError", data: { code: "revision_conflict" } })
           expect(await (await goalRequest(app, owner, "GET")).json()).toEqual(current)
+          const finish = {
+            ...update, requestID: "http-close", expectedRevision: current.revision,
+            status: "complete", reason: "Verified the submitted document",
+          }
+          const completed = await goalRequest(app, owner, "PATCH", finish)
+          expect(completed.status).toBe(200)
+          const final = await completed.json()
+          expect(final).toMatchObject({ id: goal.id, status: "complete" })
+          const replacement = await goalRequest(app, owner, "POST", { ...input, requestID: finish.requestID })
+          expect(replacement.status).toBe(409)
+          expect(await replacement.json()).toMatchObject({ name: "ContinuousGoalError", data: { code: "conflict" } })
+          expect(await (await goalRequest(app, owner, "GET")).json()).toEqual(final)
         },
       })
     })

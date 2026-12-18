@@ -163,11 +163,13 @@ function replayedDecision(
   input: z.infer<typeof ContinuousGoalCreate> | z.infer<typeof ContinuousGoalUpdate>,
 ) {
   const e = ProtocolEventTable
-  const update = "goalID" in input
+  // A request identifies one decision for this owner, across both mutation routes.
   const replay = db.select({ id: e.id, payload: e.payload }).from(e).where(and(
-    ownedEvents(owner), eq(e.type, update ? UPDATED : CREATED), eq(sql`json_extract(${e.payload}, '$.request_id')`, input.requestID),
+    ownedEvents(owner), inArray(e.type, [CREATED, UPDATED]),
+    eq(sql`json_extract(${e.payload}, '$.request_id')`, input.requestID),
   )).orderBy(asc(e.seq)).limit(1).get()
   if (!replay) return
+  const update = "goalID" in input
   // Validated goal inputs are flat. An unset optional budget has no JSON field.
   const persisted = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined))
   if (!isDeepStrictEqual(replay.payload?.input, persisted)) {
