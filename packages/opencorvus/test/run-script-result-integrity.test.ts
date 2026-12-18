@@ -678,6 +678,18 @@ test("successful scripts retain outstanding read receipts with and without a ret
   })
 })
 
+test.each([
+  ["promise", "throw issue"],
+  ["timer", "await new Promise(() => setTimeout(() => { throw issue }, 0))"],
+  ["input", "await tools.read({ toJSON() { throw issue } })"],
+  ["result", "return { toJSON() { throw issue } }"],
+])("structured script errors keep the remediation fields from the %s", async (_, body) => {
+  await inProject(async (tool, ctx) => {
+    const code = `const issue = { code: "PAGE_RANGE", page: 7 }; ${body}`
+    await expect(tool.execute({ code }, ctx)).rejects.toThrow('{"code":"PAGE_RANGE","page":7}')
+  })
+})
+
 test("preserves a script-authored failure as a tool execution error", async () => {
   await inProject(async (tool, ctx) => {
     await expect(tool.execute({ code: 'throw new Error("source-contract-failure");' }, ctx))

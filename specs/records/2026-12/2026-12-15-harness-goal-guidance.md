@@ -2201,3 +2201,12 @@
 
 - 回验。旧工作线程在已发出一次扩展调用时，脚本直接抛出 page unavailable 和返回函数都被报成 PTC run_script timed out after 5000ms。修后分别交付原始脚本错误与 worker_result 诊断，等待中的扩展读到真实文件并记录对应的中止原因，随后宿主才返回。正常有值和空返回都带回先发起的 record.txt 读取。删除额外回复映射和逐调用的 Promise 链，端口按唯一编号直接交付。虚拟机先清理，只有成功结果等待剩余回执。宿主仍负责物理结算，未将异步调用移出当前轮次。
 - 监督器下 bun test --timeout 180000，run-script-result-integrity 与 run-script-thread 共 55 项 167 断言通过，含多项目、并发、读写、错误、主动停止和预算。tool-failure-progress、background-command-receipt、harness-round6-runscript-edit-lsp-truncate-budget-diag-lru 筛选 `a failed script keeps committed originals|process script waits through a quiet interval|R6-1: RunScriptTool` 4 项 40 断言通过，含会话重新打开、分叉与导入、实际后台进程及慢调用超时。两文件类型、路由、文档、架构、租约、差异通过。
+
+## 第二百二十二轮 Recall 与方案，脚本自行抛出的诊断到压缩交接
+
+- 承接用户要求及第 199、220、221 轮，未委托。重读 04-extensions、QuickJS 工作线程与失败分类、harness-read-delivery 第八轮、工具失败模型正文及压缩账本。全仓查 formatQuickJSErrorHandle、dumpQuickJSError、__formatArg、__formatError、__host.reject、fireTimer、script_error、toolFailureModelText、unresolvedByKey、脚本异常和独立成功的回归。已读本地 quickjs-emscripten-core 0.32.0 的 dump 实现，普通对象可还原为结构化数据，工作线程却把每个对象当成原生异常，仅读 name、message、stack。沙箱内参数与返回值序列化报错另有一套 String 转换。
+- 内层工具回传已修复，脚本抛普通对象或异步回调报错仍可能丢失字段。失败主文进入工具记录、下一次请求与压缩前 240 个代码单元，账本无法重建上游已丢失的纠正信息。复用沙箱当前日志的对象表示，统一可序列化抛值的处理，保持原生错误、内存上限、调用栈和不可序列化结果分类。只交付实际诊断，不由宿主推断业务字段。
+- 先让真实脚本在写入文件后抛带编号和页码的错误对象，紧接独立成功脚本，核对数据库、压缩账本与真实本地流式交接。另测工作线程直接抛出、定时回调和参数或结果转换报错，回验大错误、预算、语法、内存、停止和日志。仅变更错误正文生成，保留先前写入、授权、线程结算和恢复语义，不改持久化结构、工具协议、角色、界面或模型配置。
+
+- 回验。真实线程抛对象与定时回调均只报 Error，参数与结果序列化只报 [object Object]。本机受控流式会话中实际写入成功，inspect 落为失败，independent 完成。旧记录只剩 Error: next operation failed。去掉第二套参数错误字符串转换，在沙箱内区分原生错误与普通抛值后，四条路径均包含 PAGE_RANGE 和页码 7，写入后真实失败记录、未解决条目及交接请求保有同一完整对象。原生错误保持句柄交付，内存错误和大栈仍由工作线程处理。本轮解决可序列化对象，未给不可序列化的脚本值承诺无损表示。
+- 监督器下 bun test --timeout 180000，run-script-result-integrity、session/compaction-file-observations、run-script-thread 筛选 `structured script errors keep|compaction hands off observed tool results after a script failure|outstanding|script-authored|execution timeout|unsettled deadlocked|script logs|script log limits|original syntax error|QuickJS sandbox memory|caller.s exact stop|a script corrects|structured result in the authoritative|failed scripts publish|script.*call budget|a failed script leaves scoped` 24 项 54 断言通过。三文件类型、路由、文档、架构、租约、范围差异通过。

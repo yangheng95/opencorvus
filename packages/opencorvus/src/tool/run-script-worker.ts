@@ -739,7 +739,9 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
     if (typeof value === "string") return value;
     if (value instanceof Error) {
       const header = (value.name || "Error") + (value.message ? ": " + value.message : "");
-      return value.stack ? (value.stack.startsWith(header) ? value.stack : header + "\\n" + value.stack) : header;
+      const stack = typeof value.stack === "string" ? value.stack : "";
+      if (!stack) return header;
+      return stack.startsWith(header) ? stack : header + "\\n" + stack;
     }
     if (typeof value === "object" && value !== null) {
       try {
@@ -757,16 +759,9 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
     return out.join(" ");
   }
 
-  function __formatError(err) {
-    if (err instanceof Error) {
-      const name = err.name || "Error";
-      const msg = err.message || "";
-      const header = msg ? name + ": " + msg : name;
-      const stack = typeof err.stack === "string" ? err.stack.trimEnd() : "";
-      if (!stack) return header;
-      return stack.startsWith(header) ? stack : header + "\\n" + stack;
-    }
-    return String(err);
+  function rejectScript(err) {
+    // Preserve native error handles for stack and out-of-memory reporting.
+    __host.reject(err instanceof Error ? err : __formatArg(err));
   }
 
   globalThis.console = Object.freeze({
@@ -815,7 +810,7 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
       try {
         argsJson = JSON.stringify(args === undefined ? {} : args);
       } catch (err) {
-        reject(new Error("Tool '" + name + "' arguments must be JSON-serializable: " + __formatError(err)));
+        reject(new Error("Tool '" + name + "' arguments must be JSON-serializable: " + __formatArg(err)));
         return;
       }
       if (argsJson === undefined) {
@@ -917,7 +912,7 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
         }
         entry.resolve(result);
       } catch (err) {
-        entry.reject(new Error("Failed to decode host tool response: " + __formatError(err)));
+        entry.reject(new Error("Failed to decode host tool response: " + __formatArg(err)));
       }
       return;
     }
@@ -928,7 +923,11 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
     const callback = __timers.get(id);
     if (!callback) return;
     __timers.delete(id);
-    callback();
+    try {
+      callback();
+    } catch (err) {
+      rejectScript(err);
+    }
   }
 
   function runUserFn(userFn) {
@@ -943,7 +942,7 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
         try {
           serialized = JSON.stringify(value);
         } catch (err) {
-          __host.unserializable(__formatError(err));
+          __host.unserializable(__formatArg(err));
           return;
         }
         if (serialized === undefined) {
@@ -952,9 +951,7 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
         }
         __host.resolveJson(serialized);
       },
-      (err) => {
-        __host.reject(err);
-      },
+      rejectScript,
     );
     return promise;
   }

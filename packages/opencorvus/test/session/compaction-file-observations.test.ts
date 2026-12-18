@@ -472,7 +472,7 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
             allow_mutations: true,
             code: `${mode === "repeated write" ? `await tools.apply_patch({patchText:${JSON.stringify(patch)}})` : ""}
               await tools.write({filePath:"saved.txt",content:"recorded"})
-              ${mode === "script failure" ? 'throw new Error("next operation failed")' : "return 7"}`,
+              ${mode === "script failure" ? 'throw { message: "next operation failed", code: "PAGE_RANGE", page: 7 }' : "return 7"}`,
           } }
     const provider = startControlledStreamingProvider({
       autoRelease: true,
@@ -585,7 +585,9 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
             const calls = history.flatMap(message => message.parts)
               .flatMap(part => part.type === "tool" ? [[part.tool, part.callID, part.state.status]] : [])
             expect(calls).toEqual([["run_script", "inspect", "error"], ["run_script", "independent", "completed"]])
-            expect(ledger.unresolvedErrors[0]?.detail).toContain("next operation failed")
+            const diagnostic = '{"message":"next operation failed","code":"PAGE_RANGE","page":7}'
+            expect(call).toMatchObject({ state: { failure: { message: expect.stringContaining(diagnostic) } } })
+            expect(ledger.unresolvedErrors[0]?.detail).toContain(diagnostic)
             expect(prompt).toContain(`- run_script (inspect): ${ledger.unresolvedErrors[0]!.detail}`)
           }
         }
