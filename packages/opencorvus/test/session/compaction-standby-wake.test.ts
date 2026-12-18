@@ -346,7 +346,7 @@ test("a failed connection close settles the wake and remains reserved for a clea
 })
 
 for (const kind of ["assistant", "mission", "orchestrator"] as const) {
-  for (const status of ["consumed", "failed", "released"] as const) {
+  for (const status of ["consumed", "failed", "released", "clock-rollback"] as const) {
     test(`${kind} maintenance wait resumes from the exact ${status} control before its lease deadline`, async () => {
       await using project = await memoryProject()
       await Instance.provide({
@@ -388,7 +388,8 @@ for (const kind of ["assistant", "mission", "orchestrator"] as const) {
             kind: "manual_summarize",
             payload: { source_user_message_id: source.id },
           })
-          const queued = status === "released" ? enqueue() : undefined
+          const released = status === "released" || status === "clock-rollback"
+          const queued = released ? enqueue() : undefined
           const lease = {
             leaseID: acquisition.lease.id,
             ownerOccurrenceID: acquisition.lease.owner_occurrence_id,
@@ -409,6 +410,7 @@ for (const kind of ["assistant", "mission", "orchestrator"] as const) {
             const second = queued ?? enqueue()
             expect(SessionControl.pending(session.id).map(item => item.id)).toEqual([control.id, second.id])
             await Bun.sleep(20)
+            const releasedAt = status === "clock-rollback" ? acquisition.lease.expires_at - 1 : Date.now()
             if (status === "consumed")
               SessionControl.consume({ id: control.id, sessionID: session.id, lease })
             else if (status === "failed")
@@ -418,27 +420,26 @@ for (const kind of ["assistant", "mission", "orchestrator"] as const) {
                 error: "Exact foreign owner failure",
                 lease,
               })
-            else releaseControlLease({ target: "session_control", targetID: control.id, ...lease, now: Date.now() })
+            else releaseControlLease({ target: "session_control", targetID: control.id, ...lease, now: releasedAt })
             observations.push(status)
             const result = await Promise.race([
               waiting,
               Bun.sleep(1500).then(() => {
-                throw Error("The terminal control must resume maintenance on its durable poll")
+                throw Error("Maintenance must resume on settlement or handback")
               }),
             ])
             expect(result).toMatchObject({
               id: control.id,
               sessionID: session.id,
-              status: status === "released" ? "pending" : status,
+              status: released ? "pending" : status,
             })
-            expect(currentControlLease("session_control", control.id)).toMatchObject({
-              id: lease.leaseID,
-              expires_at: expect.any(Number),
-            })
-            expect(currentControlLease("session_control", control.id)!.expires_at).toBeLessThanOrEqual(Date.now())
+            const current = currentControlLease("session_control", control.id)!
+            expect(current.id).toBe(lease.leaseID)
+            if (released) expect(current.expires_at).toBe(releasedAt)
+            else expect(current.expires_at).toBeLessThanOrEqual(Date.now())
             expect(observations).toEqual(["pending", status, "resumed"])
             expect(SessionControl.pending(session.id).map(item => item.id)).toEqual(
-              status === "released" ? [control.id, second.id] : [second.id],
+              released ? [control.id, second.id] : [second.id],
             )
           } finally {
             controller.abort()

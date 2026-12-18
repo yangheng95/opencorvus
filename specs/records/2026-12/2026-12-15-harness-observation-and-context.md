@@ -2962,3 +2962,15 @@
 - DFdFYp 的定时恢复失败，原测试直接写入远端租约行而没有授予。查 event-current-frontier 的历史头与远端提交、其他构造租约的用例及生产写入，正常激活始终写入授予。仅将该文件两处正常激活改走同事务的生产获取函数。明确用于不完整历史和损坏证据的测试不代改。原 ReleaseControlLeaseInput 在仓库只有本文件使用，精确身份和时点也供校验与续租，改用统一命名。
 
 - control-lease-settlement 12 项 52 断言，重开后四条回拨路径及原授予历史正确；session/compaction-standby-wake 筛 an expired .* attempt yields、maintenance wait resumes 为 11 项 66 断言，permission-two-mode 筛 explicit lease handback、an open callback must still own 为 2 项 13 断言，dispatch-admission-fence 1 项 2 断言。event-current-frontier 筛 post-commit recovery timer hands、selects one FIFO head 改用真实获取后 2 项 14 断言。scheduler-claim-and-fire-identity 筛 same-millisecond lease ordering、a busy Session retains 为 2 项 10 断言；mission-acceptance-extension 筛 lostActivation=true 为 1 项 31 断言。共 31 项 188 断言。三文件类型、迁移、文档、架构、路由、租约与范围差异通过。下一轮查会话等待者是否正确响应主动归还。
+
+## P233　压缩等待在时钟回拨时按已提交的归还继续
+
+### Recall
+
+- 接续总 Recall、P229 至 P232。用户要求修复 OpenCorvus 本身，不另做演示。复读 task-control-plane、02-data、03-control 的所有权与会话边界，搜索 waitingControlID、currentControlLease、currentLeaseAuthority、expires_at、subscribeControlLeaseRelease、maintenance wait resumes，核对 session/loop、wake-hub、control、engine/control-lease、待机和恢复测试，沿用包内 run-tests 入口。无委托。
+- 控制记录被另一个执行轮次领取时，助手、使命和编排器进入同一 waitForUserMessage。订阅按准确控制标识接收本进程交还或外部提交，首次、通知和重开均回查当前事实，取消和自然超时单独收尾。终态可单凭 pending 消失恢复，主动交还仍 pending，旧判定在本机时钟落后时可能吞掉通知，导致新的压缩和用户输入处理顺序异常。任务根、派发、使命接纳、权限、自动化、总线、协议、会话删除均另有投影或所有权判断，不能把原始历史读取一律替换；逐项验证。跨会话按 session 与控制标识隔离，串行控制不得越队。
+- 将真实授予的提前交还时刻设在当前观察者时间之后，复验持久化截止、后继和等待返回顺序。若复现，提取同一份有效性判断供获取、精确身份校验与等待读取，保留不可变历史、已到期路径、唤醒来源和计时机制。验证三种会话、失败与重试、接管及任务压缩。无模型调用、界面、存储格式、配置或发布变更。
+
+- 59hah8 的助手和编排等待超时，使命标识最初含空格未通过输入约束。改为 clock-rollback 后 BIshiZ 三类会话都先读到两条准确待办，交还后均在 1500 毫秒内未恢复。将生效判断提取到活跃租约查询及获取，复用同一条不可变授予与当前行，等待仍先核对精确待办。
+
+- session/compaction-standby-wake 筛 maintenance wait resumes、an expired .* attempt yields、standby resumes from pending 为 15 项 86 断言，三类会话保持精确交还时点与顺序。compaction-recovery-boundary 筛 a rolled-back terminal receipt、compaction failure survives a second failure、a published checkpoint settles its original control 为 9 项 64 断言，control-lease-settlement 全文件 12 项 52 断言，compaction-task-runtime 筛 through foreign-control compaction 真正进入任务入口、压缩与助手续行，1 项 18 断言。合计 37 项 220 断言。三文件类型、文档、架构、路由、租约与差异通过。下查任务入口、收尾、等待创建和接管。

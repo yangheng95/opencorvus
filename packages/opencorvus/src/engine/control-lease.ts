@@ -106,6 +106,20 @@ function currentLeaseAuthority(db: Database.TxOrDb, target: EngineControlActivat
   return { lease: row.lease, grant: row.grant, released: row.lease.expires_at < row.grant.expires_at }
 }
 
+function isActive(authority: NonNullable<ReturnType<typeof currentLeaseAuthority>>, now: number) {
+  return !authority.released && authority.lease.expires_at > now
+}
+
+export function activeControlLeaseInTransaction(
+  db: Database.TxOrDb,
+  target: EngineControlActivationTarget,
+  targetID: string,
+  now: number,
+) {
+  const current = currentLeaseAuthority(db, target, targetID)
+  if (current && isActive(current, now)) return current
+}
+
 export type ControlLeaseAcquisition = { acquired: true; lease: ControlLease } | { acquired: false; lease: ControlLease }
 
 export interface AcquireControlLeaseInput {
@@ -135,10 +149,10 @@ export function acquireControlLeaseInTransaction(
 ): ControlLeaseAcquisition {
   if (input.leaseMilliseconds <= 0) throw new Error("Control lease duration must be positive")
   const authority = currentLeaseAuthority(db, input.target, input.targetID)
-  const current = authority?.lease
-  if (current && !authority.released && current.expires_at > input.now && current.id !== input.supersedeLeaseID) {
-    return { acquired: false as const, lease: current }
+  if (authority && isActive(authority, input.now) && authority.lease.id !== input.supersedeLeaseID) {
+    return { acquired: false as const, lease: authority.lease }
   }
+  const current = authority?.lease
   const leaseID = input.leaseID === undefined ? Identifier.ascending("call") : input.leaseID.trim()
   if (!leaseID) throw new Error("Control lease identity must be non-empty")
   // Releasing or explicitly superseding a lease changes eligibility, not
@@ -175,9 +189,8 @@ export function currentControlLease(target: EngineControlActivationTarget, targe
 }
 
 function heldLease(db: Database.TxOrDb, input: ControlLeaseFence) {
-  const current = currentLeaseAuthority(db, input.target, input.targetID)
-  if (!current || current.released || current.lease.expires_at <= input.now ||
-    current.lease.id !== input.leaseID || current.lease.owner_occurrence_id !== input.ownerOccurrenceID) return
+  const current = activeControlLeaseInTransaction(db, input.target, input.targetID, input.now)
+  if (!current || current.lease.id !== input.leaseID || current.lease.owner_occurrence_id !== input.ownerOccurrenceID) return
   return current
 }
 

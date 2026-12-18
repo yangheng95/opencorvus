@@ -19,7 +19,7 @@ import { SessionInbox } from "./inbox"
 import { SessionWakeHub } from "./wake-hub"
 import {
   acquireControlLease,
-  currentControlLease,
+  activeControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
   renewControlLease,
 } from "@/engine/control-lease"
@@ -2112,7 +2112,7 @@ export namespace SessionLoop {
         // Later controls cannot pass the control holding this turn.
         if (waitingControlID !== undefined) {
           return !SessionControl.hasPending(sessionID, { id: waitingControlID }) ||
-            (currentControlLease("session_control", waitingControlID)?.expires_at ?? 0) <= Date.now()
+            !Database.use(db => activeControlLeaseInTransaction(db, "session_control", waitingControlID, Date.now()))
         }
         return MessageStore.hasPendingInput(sessionID) ||
           SessionInbox.shouldWakeFromStandby(sessionID, abort) ||
