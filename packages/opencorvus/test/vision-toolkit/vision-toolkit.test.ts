@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { Worker } from "node:worker_threads"
 import { ssim } from "ssim.js"
 import { PlatformCapabilitySetRegistry } from "../../src/agent/platform-capability-sets"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
@@ -25,6 +26,7 @@ import { ToolRegistry } from "../../src/tool/registry"
 import { SkillTool } from "../../src/tool/skill"
 import { Tool } from "../../src/tool/tool"
 import { acquireProcessLock } from "../../src/util/process-lock"
+import { withTimeout } from "../../src/util/await-with-timeout"
 import { VISION_TOOLKIT_EXTENSION_ID, VisionToolkitExtension } from "../../src/vision-toolkit/extension"
 import { VISION_TOOLKIT_TOOL_IDS, VisionToolkitError } from "../../src/vision-toolkit/protocol"
 import { VisionInspectTool } from "../../src/vision-toolkit/tools"
@@ -408,10 +410,10 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         id: Identifier.ascending("message"), sessionID: ctx.sessionID, role: "user", author: "user", agent: "coding",
         model: { providerID: "local", modelID: "vision" }, time: { created: Date.now() },
       })
-      const upload = async (filename: string) => {
+      const upload = async (filename: string, source = original) => {
         const file = await Session.updatePart({
           id: Identifier.ascending("part"), sessionID: ctx.sessionID, messageID: message.id, type: "file",
-          url: original.url, mime: original.mime, filename, presentation: "attachment-index",
+          url: source.url, mime: source.mime, filename, presentation: "attachment-index",
         })
         return `attachment:${file.id}/file/0`
       }
@@ -431,6 +433,14 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       expect(result.attachments?.map(item => item.filename)).toEqual([
         "draft.region-20-12-40x36.png", "final.region-20-12-40x36.png",
       ])
+      const broken = await AttachmentStore.write(Instance.project.id, bytes.subarray(0, 9), "image/png", "broken.png")
+      const names = ["draft-error.png", "final-error.png"]
+      const locators = await Promise.all(names.map(name => upload(name, broken)))
+      await Promise.all(locators.map(async (filePath, i) => {
+        await expect(vision.execute({ action: "inspect", filePath }, ctx)).rejects.toMatchObject({
+          name: "VisionToolkitError", code: "VISION_DECODE_FAILED", message: expect.stringContaining(names[i]!),
+        })
+      }))
     } })
   }, 60_000)
 
@@ -469,6 +479,70 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       const detail = AttachmentStore.nameFromUrl(single.attachments![0]!.url)!
       const decoded = await getSharp()(AttachmentStore.resolveAbsolute(Instance.project.id, detail.name)!).ensureAlpha().raw().toBuffer()
       expect(decoded.equals(await getSharp()(original).ensureAlpha().raw().toBuffer())).toBe(true)
+    } })
+  }, 60_000)
+
+  test("independent inspections share one queued measurement when the first reader cancels", async () => {
+    await using project = await memoryProject("shared-vision")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const tool = await VisionInspectTool.init()
+      const names = ["first.png", "light.png", "brand.png"]
+      const image = await createSyntheticPng({
+        width: 42, height: 17, background: [255, 255, 255, 255],
+        rects: [1, 2, 3].map(n => ({ x: n * 3, y: 1, width: n, height: 4, rgba: [250, 251, 250 + n, 255] })),
+      })
+      const contexts = await Promise.all(names.map(async name => {
+        await fs.writeFile(path.join(project.path, name), image)
+        return createSessionToolContext()
+      }))
+      const admitted = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      let occupied = 0
+      const holders = Array.from({ length: VISUAL_COMPARISON_CONCURRENCY }, () => withVisualComparison(undefined, () => {
+        if (++occupied === VISUAL_COMPARISON_CONCURRENCY) admitted.resolve()
+        return release.promise
+      }))
+      await admitted.promise
+      const controller = new AbortController()
+      const stopped = new Error("Stop just the first inspection")
+      const firstRead = Promise.withResolvers<void>(), allRead = Promise.withResolvers<void>()
+      const describe = AttachmentStore.describe
+      let reads = 0
+      using observed = spyOn(AttachmentStore, "describe").mockImplementation((...args) => {
+        const result = describe(...args)
+        if (result.reference.size === image.length) {
+          if (++reads === 1) firstRead.resolve()
+          if (reads === names.length) allRead.resolve()
+        }
+        return result
+      })
+      using posts = spyOn(Worker.prototype, "postMessage")
+      const inspect = (i: number, maxColors: number) => tool.execute({
+        action: "inspect", filePath: names[i]!, maxColors,
+      }, i === 0 ? { ...contexts[i]!, abort: controller.signal } : contexts[i]!)
+      const first = inspect(0, 4)
+      const pending = [first]
+      try {
+        await withTimeout(firstRead.promise, 10_000, "initial inspection")
+        const light = inspect(1, 3), brand = inspect(2, 4)
+        pending.push(light, brand)
+        await withTimeout(allRead.promise, 10_000, "all inspection owners")
+        controller.abort(stopped)
+        await expect(withTimeout(first, 10_000, "withdraw first owner")).rejects.toBe(stopped)
+        release.resolve()
+        const [left, right] = await Promise.all([light, brand])
+        expect(left.metadata).toMatchObject({ file: names[1], snapshots: [{ source: { filename: names[1] } }] })
+        expect(right.metadata).toMatchObject({ file: names[2], snapshots: [{ source: { filename: names[2] } }] })
+        expect(left.metadata.palette).toHaveLength(3)
+        expect(right.metadata.palette).toHaveLength(4)
+        Object.assign(left.metadata.background as object, { hex: "#123456" })
+        expect(right.metadata.background).toMatchObject({ hex: "#FFFFFF" })
+        // The worker takes ownership of the pixel buffer at dispatch.
+        expect(posts.mock.calls.filter(([input]) => input?.width === 42 && input.height === 17 && "pixels" in input)).toHaveLength(1)
+      } finally {
+        release.resolve()
+        await Promise.allSettled([...holders, ...pending])
+      }
     } })
   }, 60_000)
 

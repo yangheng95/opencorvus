@@ -11,6 +11,7 @@ import { executionFiles } from "@/tool/execution-files"
 import { assertExternalDirectory, isSessionOwnedToolOutputTarget } from "@/tool/external-directory"
 import { fileSource } from "@/tool/source"
 import { Tool } from "@/tool/tool"
+import { awaitWithAbort } from "@/util/abort"
 import { Filesystem } from "@/util/filesystem"
 import { inspectedImageRead, isRasterFormat, rasterSourceKind } from "@/util/image-region"
 import { LruCache } from "@/util/lru-cache"
@@ -46,32 +47,39 @@ export interface VisionToolExecutionResult {
   sources?: Message.SourcePayload[]
 }
 
-async function decodeRasterImage(bytes: Buffer, displayName: string, output: "rgba" | "png", signal: AbortSignal) {
+// Byte-identical inputs can have independent names even on a failed decode.
+class RasterFailure extends Error {
+  constructor(readonly forFile: (name: string) => VisionToolkitError) {
+    super("Raster decode failed")
+  }
+}
+
+async function decodeRasterImage(bytes: Buffer, output: "rgba" | "png", signal: AbortSignal) {
   const sharp = getSharp()
   try {
     const pipeline = sharp(bytes, { failOn: "error", pages: 1 })
     const meta = await pipeline.metadata()
     signal.throwIfAborted()
     if (!isRasterFormat(meta.format)) {
-      throw new VisionToolkitError(
+      throw new RasterFailure(displayName => new VisionToolkitError(
         "VISION_UNSUPPORTED_MEDIA",
         `vision_inspect requires a raster image. Use read to inspect the ${meta.format.toUpperCase()} document ${displayName}.`,
-      )
+      ))
     }
     const orientedWidth = meta.autoOrient?.width ?? meta.width ?? 0
     const orientedHeight = meta.autoOrient?.height ?? meta.height ?? 0
     if (orientedWidth <= 0 || orientedHeight <= 0) {
-      throw new VisionToolkitError("VISION_DECODE_FAILED", `Image ${displayName} reported invalid zero dimensions.`)
+      throw new RasterFailure(name => new VisionToolkitError("VISION_DECODE_FAILED", `Image ${name} reported invalid zero dimensions.`))
     }
     if (
       orientedWidth > MAX_VISION_IMAGE_DIMENSION ||
       orientedHeight > MAX_VISION_IMAGE_DIMENSION ||
       orientedWidth * orientedHeight > MAX_VISION_IMAGE_PIXELS
     ) {
-      throw new VisionToolkitError(
+      throw new RasterFailure(displayName => new VisionToolkitError(
         "VISION_IMAGE_TOO_LARGE",
         `Image ${displayName} (${orientedWidth}x${orientedHeight}) exceeds vision_inspect safety budget (${MAX_VISION_IMAGE_DIMENSION}px max edge, ${MAX_VISION_IMAGE_PIXELS} max pixels).`,
-      )
+      ))
     }
 
     pipeline.autoOrient()
@@ -84,12 +92,12 @@ async function decodeRasterImage(bytes: Buffer, displayName: string, output: "rg
     return { bytes: data, width: info.width, height: info.height, format: meta.format, hasAlpha: meta.hasAlpha }
   } catch (cause) {
     signal.throwIfAborted()
-    if (cause instanceof VisionToolkitError) throw cause
-    throw new VisionToolkitError(
+    if (cause instanceof RasterFailure) throw cause
+    throw new RasterFailure(displayName => new VisionToolkitError(
       "VISION_DECODE_FAILED",
       `Failed to decode raster image ${displayName}: ${cause instanceof Error ? cause.message : String(cause)}`,
       { cause },
-    )
+    ))
   }
 }
 
@@ -116,35 +124,67 @@ interface RasterInput {
 }
 
 function preparePng(input: RasterInput) {
-  return decodeRasterImage(input.bytes, input.location.displayName, "png", input.signal)
+  return decodeRasterImage(input.bytes, "png", input.signal)
 }
 
-function preparePixels(input: RasterInput) {
-  return decodeRasterImage(input.bytes, input.location.displayName, "rgba", input.signal)
+async function namedRaster<T>(input: RasterInput, prepare: (input: RasterInput) => Promise<T>) {
+  try {
+    return await prepare(input)
+  } catch (cause) {
+    input.signal.throwIfAborted()
+    if (cause instanceof RasterFailure) throw cause.forFile(input.location.displayName)
+    throw cause
+  }
 }
 
-async function measureImage(input: RasterInput) {
-  return withVisualInspection(input.signal, async inspect => {
-    const { width, height, format, hasAlpha, bytes } = await preparePixels(input)
+function measureImage(source: Buffer, signal: AbortSignal) {
+  return withVisualInspection(signal, async inspect => {
+    const { width, height, format, hasAlpha, bytes } = await decodeRasterImage(source, "rgba", signal)
     const analysis = await inspect({ width, height, data: bytes }, MAX_VISION_COLORS)
     return { width, height, format, hasAlpha, analysis }
   })
 }
 
-// Only bounded numeric reports are shared. A caller owns its decode error,
-// abort signal and any mutations to the returned tool metadata.
-const inspections = new LruCache<string, Awaited<ReturnType<typeof measureImage>>>(MAX_PREPARED_IMAGES.tool)
+type Inspection = Awaited<ReturnType<typeof measureImage>>
+const inspections = new LruCache<string, Inspection>(MAX_PREPARED_IMAGES.tool)
+const measuring = new Map<string, { owner: AbortController; result: Promise<Inspection>; readers: number }>()
 
 async function prepareInspection(input: RasterInput) {
+  input.signal.throwIfAborted()
   const { projectID, original, declaredMime } = input.location
   const sha = original?.sha ?? AttachmentStore.describe(projectID, input.bytes, declaredMime).reference.sha
   const key = JSON.stringify([projectID, sha])
   const cached = inspections.get(key)
   if (cached) return structuredClone(cached)
-  const report = await measureImage(input)
-  input.signal.throwIfAborted()
-  inspections.set(key, structuredClone(report))
-  return report
+
+  let job = measuring.get(key)
+  if (!job) {
+    const owner = new AbortController()
+    const result = measureImage(input.bytes, owner.signal).then(report => {
+      owner.signal.throwIfAborted()
+      inspections.set(key, report)
+      return report
+    }).finally(() => {
+      if (measuring.get(key)?.owner === owner) measuring.delete(key)
+    })
+    job = { owner, result, readers: 0 }
+    measuring.set(key, job)
+  }
+  job.readers++
+  try {
+    const report = await awaitWithAbort(job.result, input.signal)
+    input.signal.throwIfAborted()
+    return structuredClone(report)
+  } finally {
+    job.readers--
+    if (job.readers === 0 && measuring.get(key) === job) {
+      // A retry must not attach to a retiring worker. Only its last reader
+      // waits for physical cleanup, preserving the caller's own stop reason.
+      measuring.delete(key)
+      job.owner.abort(input.signal.reason)
+      await Promise.allSettled([job.result])
+    }
+  }
 }
 
 async function locateRaster(ctx: Tool.Context, rawPath: string) {
@@ -228,13 +268,13 @@ async function publishRaster(input: RasterInput) {
 async function loadRasterImage<T>(ctx: Tool.Context, rawPath: string, prepare: (input: RasterInput) => Promise<T>) {
   const location = await locateRaster(ctx, rawPath)
   const input = await readRaster(location, ctx.abort)
-  const image = await prepare(input)
+  const image = await namedRaster(input, prepare)
   return { ...image, ...await publishRaster(input) }
 }
 
 async function prepareComparisonImage(location: RasterLocation, signal: AbortSignal) {
   const input = await readRaster(location, signal)
-  const { bytes: data, width, height } = await preparePixels(input)
+  const { bytes: data, width, height } = await namedRaster(input, sample => decodeRasterImage(sample.bytes, "rgba", sample.signal))
   return { image: { data, width, height }, source: { input, width, height } }
 }
 
