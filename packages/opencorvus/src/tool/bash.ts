@@ -293,6 +293,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         )
       }
       const timeout = params.timeout ?? DEFAULT_TIMEOUT
+      const leaseMs = params.leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS
       // The foreground lease covers preparation and launch through completion
       // or handoff. A detached process then has its own independent lease.
       const handoffMs = params.background ? Math.min(timeout, BASH_BACKGROUND_READINESS_MAX_MS) : params.yield_time_ms
@@ -300,7 +301,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       const onBackgroundSettled = handoffMs === undefined || params.tty
         ? undefined
         : BackgroundWakeup.bindProcessSettlement(ctx, params.shell_id ? undefined : () => handedOffToBackground)
-      using deadline = !params.shell_id && handoffMs !== undefined
+      using deadline = handoffMs !== undefined
         ? createToolWaitDeadline(handoffMs, ctx.abort, timeout)
         : createToolExecutionDeadline({
             timeoutMs: Math.ceil(timeout + (params.shell_id ? 1_000 : 100)),
@@ -572,9 +573,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             reset: params.reset_shell === true || sandboxPolicyDrifted,
             command: localEnvironment.command,
             explicitWorkdir: params.workdir ? cwd : undefined,
-            timeoutMs: timeout,
-            yieldTimeMs: params.yield_time_ms,
-            background: params.background,
+            ...(handoffMs === undefined
+              ? { timeoutMs: timeout }
+              : { handoff: { afterMs: handoffMs, leaseMs, yielded: !params.background } }),
             abort: deadline.signal,
             onOutput: (stream, chunkText) => {
               const buf = Buffer.from(chunkText, "utf8")
@@ -648,6 +649,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             resultMetadata.push(
               `background process_id: ${processRef}`,
               `${status} in persistent shell (pid=${pid ?? "unknown"}, next_cursor=${res.nextCursor})`,
+              `background process lease timeout: ${leaseMs} ms`,
               `use the 'process' tool with action='output' (wait_ms, cursor=${res.nextCursor}) or action='stop' and process_id='${processRef}'`,
             )
           } else {
@@ -663,7 +665,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             resultMetadata.push(`persistent shell '${shellID}' exited and will recreate cleanly on next call`)
           } else if (stop?.kind === "timeout") {
             termination = "timeout"
-            resultMetadata.push(`bash tool terminated persistent shell '${shellID}' after exceeding timeout ${timeout} ms`)
+            const limit = params.background ? `background lease ${leaseMs} ms` : `timeout ${timeout} ms`
+            resultMetadata.push(`bash tool terminated persistent shell '${shellID}' after exceeding ${limit}`)
           } else if (stop?.kind === "abort") {
             termination = stop.reason === deadline.timeoutReason ? "timeout" : "cancelled"
             if (termination === "timeout") {

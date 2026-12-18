@@ -795,11 +795,11 @@ test.each(["evicted", "advanced", "reset"])("exit notification identifies an una
       const publish = Promise.withResolvers<() => void>()
       const notify = BackgroundWakeup.bindProcessSettlement(ctx)
       const worker = {
-        sessionID, shellID: "reports", timeoutMs: 60_000, abort: ctx.abort,
+        sessionID, shellID: "reports", abort: ctx.abort,
         spawnInput: { shell, cwd: project.path, env: process.env, spawn: ProcessSupervisor.spawnHostShell },
       }
       await PersistentShellRegistry.execute({
-        ...worker, command, yieldTimeMs: 100,
+        ...worker, command, handoff: { afterMs: 100, leaseMs: 60_000, yielded: true },
         onBackgroundSettled(event) {
           publish.resolve(() => notify(event))
           return undefined
@@ -807,7 +807,9 @@ test.each(["evicted", "advanced", "reset"])("exit notification identifies an una
       })
       await fs.writeFile(flag, "release")
       const deliver = await publish.promise
-      const next = await PersistentShellRegistry.execute({ ...worker, command: "echo Successor", reset: mode === "reset" })
+      const next = await PersistentShellRegistry.execute({
+        ...worker, command: "echo Successor", timeoutMs: 60_000, reset: mode === "reset",
+      })
       expect(next.stdout.trim()).toBe("Successor")
       id = "shell:reports"
       deliver()
@@ -1095,6 +1097,67 @@ test.each(["output", "input", "script"] as const)("process %s waits through a qu
     } })
   })
 }, 120_000)
+
+test("a persistent background lease expiring during readiness reaches the next streamed request", async () => {
+  await using project = await memoryDirectory()
+  const shell_id = "short-lease"
+  await withProcessProvider(project.path, async (provider, calls) => {
+    calls.push({ id: "short_lease", name: "bash", arguments: {
+      command: waitForReleaseCommand(Shell.preferred()), description: "Wait for release", shell_id,
+      background: true, timeout: 60_000, leaseTimeout: 300,
+    } })
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const { sessionID } = await context()
+      try {
+        await SessionHarnessDriver.open(sessionID).submit({
+          type: "user_turn", text: "Wait on the persistent shell for at most 300 ms in the background.",
+          agent: "coding", model: processModel, wait: true,
+        })
+        const parts = (await Session.messages({ sessionID })).flatMap(message => message.parts)
+        const receipt = parts.find(part => part.type === "tool" && part.callID === "short_lease")
+        expect(receipt).toMatchObject({ state: { status: "completed", metadata: {
+          stoppedPersistentShellID: shell_id, termination: "timeout", process_id: null, exit: null,
+        } } })
+        const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+        expect(next.messages.findLast(message => message.role === "tool")?.content).toContain("background lease 300 ms")
+      } finally {
+        await PersistentShellRegistry.disposeSession(sessionID)
+      }
+    } })
+  })
+}, 90_000)
+
+test.each([true, false])("a persistent command keeps its background lease after handoff (explicit=%s)", async background => {
+  await using project = await memoryDirectory()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await context()
+    const shell_id = "handoff"
+    const bash = await BashTool.init()
+    const description = "Wait for release"
+    try {
+      await bash.execute({ shell_id, description, command: "echo ready" }, ctx)
+      const worker = PersistentShellRegistry.find(ctx.sessionID, shell_id)!
+      const leaseTimeout = background ? 30_000 : 600
+      const result = await bash.execute({
+        command: waitForReleaseCommand(worker.shell), shell_id, description, leaseTimeout,
+        ...(background ? { background, timeout: 1_000 } : { yield_time_ms: 100, timeout: 60_000 }),
+      }, ctx)
+      const id = "shell:" + shell_id
+      expect(result.metadata).toMatchObject({ background: true, yielded: !background, process_id: id, pid: worker.pid })
+      if (background) await fs.writeFile(path.join(project.path, "release.flag"), "release")
+      const page = await PersistentShellRegistry.readOutput({
+        sessionID: ctx.sessionID, shellID: id, cursor: worker.retainedChars, waitMs: 5_000,
+      })
+      expect(page?.snapshot).toMatchObject(background
+        ? { id, status: "exited", exitCode: 0, canAcceptInput: true }
+        : { id, status: "stopped", exitCode: null, canAcceptInput: false })
+      expect(result.output).toContain(`background process lease timeout: ${leaseTimeout} ms`)
+    } finally {
+      await PersistentShellRegistry.disposeSession(ctx.sessionID)
+    }
+  } })
+}, 60_000)
 
 test("a queued persistent command reports the published deadline to the next model step", async () => {
   await using project = await memoryDirectory()

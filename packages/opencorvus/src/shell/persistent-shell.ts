@@ -4,7 +4,8 @@ import path from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { State } from "@/project/state"
-import { BASH_BACKGROUND_READINESS_MAX_MS, PROCESS_WAIT_MAX_MS } from "./timeout"
+import { armDeadlineTimer } from "./shell"
+import { DEFAULT_BASH_BACKGROUND_LEASE_MS, PROCESS_WAIT_MAX_MS } from "./timeout"
 import type { BackgroundProcessReadResult, BackgroundProcessSnapshot } from "./background-registry"
 import { collectProcessReceipt, MAX_RETAINED_SHELL_OUTPUT_CHARS, ProcessOutput, type ProcessReadOptions } from "./process-output"
 import { Filesystem } from "@/util/filesystem"
@@ -554,20 +555,21 @@ async function startPersistentShell(
   return entry
 }
 
+type FrameInput = {
+  command: string
+  explicitWorkdir?: string
+  abort: AbortSignal
+  onOutput?: (stream: "stdout" | "stderr", chunk: string) => void
+  onBackgroundSettled?: BackgroundSettlementHandler
+} & (
+  | { timeoutMs: number; handoff?: never }
+  | { handoff: { afterMs: number; leaseMs: number; yielded: boolean }; timeoutMs?: never }
+)
+
 function startFrameOnEntry(
   s: PersistentShellRegistryState,
   entry: ManagedPersistentShell,
-  input: {
-    command: string
-    explicitWorkdir?: string
-    timeoutMs: number
-    yieldTimeMs?: number
-    background?: boolean
-    eof?: boolean
-    abort: AbortSignal
-    onOutput?: (stream: "stdout" | "stderr", chunk: string) => void
-    onBackgroundSettled?: BackgroundSettlementHandler
-  },
+  input: FrameInput & { eof?: boolean },
 ): { immediate: Promise<PersistentShellExecuteResult>; frameDone: Promise<void> } {
   input.abort.throwIfAborted()
   if (entry.closed || !entry.supervisor.stdin || !entry.supervisor.stdin.writable) {
@@ -689,8 +691,9 @@ function startFrameOnEntry(
   const immediate = new Promise<PersistentShellExecuteResult>((resolve, reject) => {
     let settled = false
     let callerReturned = false
-    let timer: ReturnType<typeof setTimeout> | undefined
+    let cancelTimeout: (() => void) | undefined
     let detachTimer: ReturnType<typeof setTimeout> | undefined
+    const expireAfter = (ms: number) => armDeadlineTimer(Date.now() + ms, () => finalize({ kind: "timeout" }), true)
 
     const snapshotEmittedStream = (stream: "stdout" | "stderr"): string => {
       if (stream === "stdout") {
@@ -703,13 +706,10 @@ function startFrameOnEntry(
       return formatRetainedStream(stderrBuf.slice(0, emittedEndLocal), stderrDroppedBytes, "stderr")
     }
 
-    const detachToBackground = (wasYield: boolean) => {
+    const detachToBackground = (handoff: NonNullable<FrameInput["handoff"]>) => {
       if (settled || callerReturned) return
       callerReturned = true
-      if (detachTimer) {
-        clearTimeout(detachTimer)
-        detachTimer = undefined
-      }
+      if (handoff.yielded) cancelTimeout = expireAfter(handoff.leaseMs)
       activeOutputObserver = undefined
       input.abort.removeEventListener("abort", onAbort)
       resolve({
@@ -718,7 +718,7 @@ function startFrameOnEntry(
         exitCode: null,
         cwd: entry.cwd,
         ...worker,
-        yielded: wasYield,
+        yielded: handoff.yielded,
         backgrounded: true,
         nextCursor: entry.output.end,
       })
@@ -727,7 +727,7 @@ function startFrameOnEntry(
     const finalize = (stop?: FrameStop | { kind: "error"; error: unknown }) => {
       if (settled) return
       settled = true
-      if (timer) clearTimeout(timer)
+      cancelTimeout?.()
       if (detachTimer) clearTimeout(detachTimer)
       input.abort.removeEventListener("abort", onAbort)
       entry.activeFrame = undefined
@@ -900,17 +900,14 @@ function startFrameOnEntry(
 
     input.abort.addEventListener("abort", onAbort, { once: true })
 
-    timer = setTimeout(() => finalize({ kind: "timeout" }), input.timeoutMs)
-    timer.unref?.()
-
-    if (input.background === true) {
-      const readinessMs = Math.min(input.timeoutMs, input.yieldTimeMs ?? BASH_BACKGROUND_READINESS_MAX_MS)
-      detachTimer = setTimeout(() => detachToBackground(false), readinessMs)
+    const { handoff } = input
+    if (handoff) {
+      // Explicit background starts its lease now. A yield starts it only on handoff.
+      if (!handoff.yielded) cancelTimeout = expireAfter(handoff.leaseMs)
+      detachTimer = setTimeout(() => detachToBackground(handoff), handoff.afterMs)
       detachTimer.unref?.()
-    } else if (input.yieldTimeMs !== undefined) {
-      const waitMs = Math.min(input.timeoutMs, Math.max(1, input.yieldTimeMs))
-      detachTimer = setTimeout(() => detachToBackground(true), waitMs)
-      detachTimer.unref?.()
+    } else {
+      cancelTimeout = expireAfter(input.timeoutMs)
     }
 
     entry.supervisor.stdin!.write(wirePayload, "utf8", (err) => {
@@ -923,19 +920,11 @@ function startFrameOnEntry(
   return { immediate, frameDone }
 }
 
-async function execute(input: {
+async function execute(input: FrameInput & {
   sessionID: string
   shellID: string
   reset?: boolean
-  command: string
-  explicitWorkdir?: string
-  timeoutMs: number
-  yieldTimeMs?: number
-  background?: boolean
-  abort: AbortSignal
   spawnInput: PersistentShellSpawnInput
-  onOutput?: (stream: "stdout" | "stderr", chunk: string) => void
-  onBackgroundSettled?: BackgroundSettlementHandler
 }): Promise<PersistentShellExecuteResult> {
   input.abort.throwIfAborted()
   if (!isPersistentShellSupported(input.spawnInput.shell)) {
@@ -969,16 +958,7 @@ async function execute(input: {
       if (abort.aborted && activeEntry !== existing) {
         await destroyShellEntry(s, activeEntry, "cancelled during shell startup")
       }
-      const frame = startFrameOnEntry(s, activeEntry, {
-        command: input.command,
-        explicitWorkdir: input.explicitWorkdir,
-        timeoutMs: input.timeoutMs,
-        yieldTimeMs: input.yieldTimeMs,
-        background: input.background,
-        abort,
-        onOutput: input.onOutput,
-        onBackgroundSettled: input.onBackgroundSettled,
-      })
+      const frame = startFrameOnEntry(s, activeEntry, { ...input, abort })
       frame.immediate.then(resolve, reject)
       await frame.frameDone
     }, input.abort).catch(reject)
@@ -1093,8 +1073,11 @@ async function writeInput(input: Omit<ProcessReadOptions, "cursor"> & {
       }
       const frame = startFrameOnEntry(s, entry, {
         command: input.data.replace(/\r?\n$/, ""),
-        timeoutMs: DEFAULT_IDLE_LEASE_MS,
-        yieldTimeMs: Math.max(50, Math.min(input.waitMs ?? 1_000, PROCESS_WAIT_MAX_MS)),
+        handoff: {
+          afterMs: Math.max(50, Math.min(input.waitMs ?? 1_000, PROCESS_WAIT_MAX_MS)),
+          leaseMs: DEFAULT_BASH_BACKGROUND_LEASE_MS,
+          yielded: true,
+        },
         eof: input.eof,
         onBackgroundSettled: input.onBackgroundSettled,
         abort,

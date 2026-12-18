@@ -2233,3 +2233,15 @@
 
 - 回验。对 08ece2567 原定义在相同运行时比较，调整说明顺序后 read、glob、bash、process、delegate_agent、list、webfetch、search_code 八份声明逐字节一致，随后仅单独精简 glob 重复说明。实际流式请求 bad_page 持久化为 error，下一次请求明确指出 cursor，first_page 用 "0" 读到 BACKGROUND_READY，finish_job 成功。额外覆盖空串、空白、列表、布尔、空值、数字零及字段路径。
 - 从 packages/opencorvus 用 run-with-inactivity.ts 下 bun test --timeout 180000，筛 background-command-receipt 的 process corrects a boolean、R4-2/5/6、R5-1/5、R7-4、R8-4、R9-4、R12-1/5/6、R13-1/2/4、R14-1、R15-6 共 17 项 218 断言。再筛 search-code-bounded-execution 的 counts dense、pages across、past the final、a final Task，session-event-log 的 both ports 和 malformed numeric，selected report projection、reports effective budgets、evidence cursors、Mission reads a failed child、inspection reads keep 共 11 项 142 断言。29 个文件类型零诊断，文档 391 操作、20 份架构索引、接口清单和控制租约均通过。read.ts 仅提交参数和导入，保留并行图像工作。后续查后台持久终端租期和命令终态。
+
+## 第二百一十五轮 Recall 与计划，2026-12-18 持久终端后台租期被前台超时替代
+
+- 接续总 Recall 与 cd35146f7，专修 OpenCorvus，未委托。读 03-control 终端、唤醒、恢复与压缩、04-extensions 终端回收、12 月 14 日 P0-1、11/12 轮输入和 12 月 15 日预览记录、af17bdc07、ee2f311ae、b7121d18f。全仓查 leaseTimeout、yieldTimeMs、PersistentShellRegistry.execute/writeInput、armDeadlineTimer、bashDisableDefaultLease、BackgroundWakeup 和命令测试。Bash 公共声明允许前台 timeout、后台 leaseTimeout、显式后台及超时让出。管道与伪终端分别在后台登记时开启租期。仅预览工具内部可关闭默认租期，入口固定为非持久管道。
+- bash 的 shell_id 分支丢掉 leaseTimeout，startFrameOnEntry 只启动前台计时器，交接时既不切换也不解除。短租期可能拖到前台五分钟，长任务可能提前停止。显式后台遇较短 timeout 会先触发终止，同毫秒的交接甚至来不及返回。相同调用的启动与让出期限、后台运行、命令结束后留存空闲终端是三件事。process.input 排队启动独立命令，不能更改上一条的租期。
+- 横查全部生产入口。Task（任务）按胶囊启动，Mission（使命）和普通会话按实际权限启动，共用持久终端登记；同一项目和 Session（会话）内同名串行，异名、异会话、异项目独立。重置、策略变化、调用撤回、终端退役及重试沿原工作进程和命令分隔。登记在内存，重开按消息持久回执与实际存活状态报告失效句柄，不重跑命令。就绪前结束经同步回执交付，交接后命令完成按原始执行轮次与进程通知领取。另查到超时后无通知，持久终端排除所有 stop，管道与伪终端排除 stopped；后续轮次独立复现和修正，避免把显式停止、会话退役当作超时。超大定时值另有原生定时器边界，按共用时钟处理。
+- 先用隔离目录真实 bash/进程读页和受控流式消息验短租期与前台期限交叉。与已交付管道、伪终端保持一致，显式后台从命令启动计租，前台让出从交接计租；沿用现成的执行期限、定时器和串行释放，前台不交接仍按原期限。复用相同就绪时间计算，回执写明实际租期；核验行程中到期、就绪前到期、排队、撤回、重开、跨项目、终端回收。更新现有 03-control，不改权限、凭据、事件数据格式、页面、上线与发布。
+
+- ao1Z8Z 三例全红。落库 prt_g0Ve8aAdU00mNNqTQx65 的输入是 300 毫秒租期、60000 毫秒前台，输出仍让模型读取 shell:short-lease。1000 毫秒前台配 30000 毫秒显式后台未取得可用句柄；100 毫秒让出配 600 毫秒租期，等待 5000 毫秒后读页仍 running。已确认隔离进程清理。全仓只有 bash 及一处直接登记测试传持久后台参数，收拢为显式的交接信息或前台期限，由 bash 计算一次，process.input 使用自身等待和默认后台租期。
+
+- 修复后短租期同步交付 termination=timeout、空进程句柄及 stoppedPersistentShellID，下一次流式请求收到 “background lease 300 ms”；显式后台越过一秒前台期限后在原进程正常完成并保持可输入，前台让出后短租期读到 stopped 与关闭状态。删去执行层和指令帧重复输入、转抄参数和两套交接计时分支，生产净减 14 行。
+- 监督器下 bun test --timeout 180000 test/background-command-receipt.test.ts，筛 real task background、queued shell、retiring、persistent input、first stop cause、slow startup、background readiness、reopened mission、waiting reader、exit notification、两项新标题、queued persistent command、real background 租期及取消、two Projects、reopened process lists 和 process inbox，29 项 204 断言通过。另筛 unclaimed shell commands、concurrent persistent shell starts、a user quoting a process receipt，6 项 47 断言通过。含管道、伪终端和持久终端实跑，3 文件类型、文档、架构索引、路由、控制租约和范围检查通过。
