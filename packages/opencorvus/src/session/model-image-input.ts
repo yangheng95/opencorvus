@@ -131,6 +131,7 @@ interface ModelImageInput {
 }
 
 type PreparationMode = "single" | "tool" | "frame"
+type ImageLimits = { maxDimension: number; maxPixels: number }
 
 export async function prepareModelImageInput(input: ModelImageInput, signal?: AbortSignal): Promise<PreparedModelImageInput> {
   const parts = await prepareImageParts(input, "single", signal)
@@ -248,15 +249,16 @@ async function prepareImageParts(input: ModelImageInput, mode: PreparationMode, 
 async function encodeImageParts(
   input: ModelImageInput,
   mode: PreparationMode,
-  limits: { maxDimension: number; maxPixels: number },
+  limits: ImageLimits,
   owner?: AbortSignal,
 ) {
   // Only codec failures belong to one attachment. Storage integrity, request
   // limits and programming errors outside the decoder retain their contracts.
-  const normalized = await decodeModelImage(input, mode === "frame", owner).catch((cause) => {
+  const decodeFailure = (cause: unknown): never => {
     owner?.throwIfAborted()
     throw new ModelImagePreparationError(input.verifiedURL ?? input.source, input.mime, cause)
-  })
+  }
+  const normalized = await decodeModelImage(input, mode === "frame", limits, owner).catch(decodeFailure)
   const { bytes, dimensions, crop } = normalized
   const regions = mode !== "single"
     ? longImageRegions(dimensions, modelImageInputTargetDimensions({ ...dimensions, ...limits }).scale)
@@ -267,7 +269,7 @@ async function encodeImageParts(
   for (const region of regions.length ? regions : [undefined]) {
     owner?.throwIfAborted()
     const resized = await resizeForModelInputLimits({
-      bytes, ...limits, region, encode: normalized.encode,
+      bytes, ...limits, region, encode: normalized.encode, decodeFailure,
       dimensions: region ? { format: dimensions.format, width: region.width, height: region.height } : dimensions,
     })
     owner?.throwIfAborted()
@@ -385,7 +387,7 @@ function modelViewEncoder(
   return view => view.toFormat(format)
 }
 
-async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, owner?: AbortSignal) {
+async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, limits: ImageLimits, owner?: AbortSignal) {
   const pipeline = sharp(input.bytes, { failOn: "error", pages: 1 })
   const metadata = await pipeline.metadata()
   owner?.throwIfAborted()
@@ -398,6 +400,11 @@ async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, 
   const { width, height } = metadata.autoOrient
   const canTrim = !preserveFrame && width >= 3 && height >= 3
   const unchanged = { mime, encode, bytes: input.bytes, dimensions: { format, width, height }, converted: false, crop: undefined }
+  // When the final views must decode the original, avoid first encoding and
+  // discarding a full-size copy. Inputs sent unchanged still decode below.
+  if (supported && !orient && !canTrim && modelImageInputTargetDimensions({ width, height, ...limits }).scale < 1) {
+    return unchanged
+  }
   let checkOpacity = metadata.hasAlpha
   // Fully decode before reuse. Bound the temporary RGB(A) buffer by the
   // single-image budget and compare only in the original colour space.
@@ -449,13 +456,12 @@ async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, 
   }
 }
 
-async function resizeForModelInputLimits(input: {
+async function resizeForModelInputLimits(input: ImageLimits & {
   bytes: Buffer
   encode: ModelViewEncoder
+  decodeFailure: (cause: unknown) => never
   region?: ImageRegion
   dimensions: ImageDimensions
-  maxDimension: number
-  maxPixels: number
 }): Promise<{ bytes: Buffer; dimensions: ImageDimensions; resize: ModelImageResize } | undefined> {
   const target = modelImageInputTargetDimensions({
     width: input.dimensions.width,
@@ -467,7 +473,7 @@ async function resizeForModelInputLimits(input: {
   const pipeline = sharp(input.bytes, { failOn: "error" })
   if (input.region) pipeline.extract(input.region)
   pipeline.resize({ width: target.width, height: target.height, fit: "inside", withoutEnlargement: true })
-  const { data, info } = await input.encode(pipeline).toBuffer({ resolveWithObject: true })
+  const { data, info } = await input.encode(pipeline).toBuffer({ resolveWithObject: true }).catch(input.decodeFailure)
   const dimensions = readModelImageDimensions(data) ?? {
     format: input.dimensions.format,
     width: info.width,

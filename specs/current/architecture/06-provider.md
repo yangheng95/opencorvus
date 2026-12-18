@@ -830,6 +830,13 @@ pure-white margin. Such images can reuse their original bytes before any
 required resizing or panel extraction. Only the image codec performs crops.
 Temporary decoded pixels stay outside the prepared-image cache.
 
+When an upright image in a supported format needs neither margin removal
+nor conversion and its size requires a new view, the final resize or panel
+operations decode the original directly. A full-size intermediate encoding
+is unnecessary. An input sent unchanged still requires a full decode.
+Failure to decode any panel makes the whole image unavailable to that
+request. Only a complete set of views can enter the preparation cache.
+
 Color JPEGs that start with full chroma resolution (4:4:4 or 4:4:4:4)
 keep full color sampling when encoded for the model. The original decoded
 metadata determines sampling for crops, rotations, resizes and every panel.
