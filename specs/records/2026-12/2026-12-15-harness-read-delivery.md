@@ -2194,3 +2194,14 @@
 
 - 修后原文和总量均保持一致，明确空窗口全文 28 词元归核心，正长度注入仍归项目记忆。去掉对示例的关键字推断、重复区间对象及空切片重组，保留边界与互斥检查。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/session/context-composition-diagnostics.test.ts test/session/compaction-single-step.test.ts test/memory/cross-session-rollout-memory.test.ts -t "reopened diagnostics use|partitions system|inspect\(\) aggregates child|accepted high-usage compaction.*\((memory|memory-disabled|prefix)\)|global memory policy changes"，7 项 145 断言。两文件类型、文档、架构、路由、租约和差异通过。复审看到历史裁剪按码点记账，工具正文长度按 16 位编码单元记账，下一轮核对同一字段跨消息是否一致。
+
+## 第二百一十二轮 Recall 与计划，2026-12-18 裁剪输出统计混用了两种字符单位
+
+- 续用户要求与 737376025，未委托。读 12 月 11 日裁剪披露、14 日第六轮、16 日上下文构成、02-data 与 06-provider。查全仓 payloadChars、toolOutputChars、outputChars、charsAfter、countCodePoints、textWeightAndChars、project、toModelProjection、report、请求预算与既有多媒体回归。历史回执的 charsAfter 是首次被接受时模型路由的统一字符编码码点数，可能含解码后的附件。历史披露与评分保留这套口径。本轮仅看诊断中的工具正文，其用户、助手、输入及普通正文长度统一按 UTF-16（16 位统一字符编码转换格式）代码单元，活跃窗口另计附件的文件名、类型与媒体开销。
+- 旧逻辑把历史回执数值直接加到未裁剪字符串长度，导致输出明细、总数、占比及活跃分桶与模型可见文本不符，上一轮使用单字节文本只验证了归属。保留真实模型投影、回执与策略不变，将同一裁剪策略应用到实际正文，统计其投影文本长度；不把历史披露数字当作正文长度。报告内复用相同分片的一次投影，未裁剪的历史正文直接读长度，避免重扫正文或复制大输出。
+- 先在重开测试混用汉字、表情和普通工具结果，对照实际 Message.toModelProjection，再核对历史评分、总数、各工具明细和输入加输出的活跃占用。回验原第六轮、附件与分叉。仅调整只读诊断，无权限、模型、存储、界面、调度或发布改动。
+
+- ufd0N9 红测，首条结果按既有策略保留首尾各四组“甲🙂”，真实模型投影内容正确。与另一条普通结果合计 604 单元，诊断整体和 read 明细均仅 596，活跃输入加输出 650 而非 658。差值与八个保留表情的编码宽度相符。
+
+- 修后重开正式消息投影仍是四组汉字和表情、历史标记与四组尾文，汇总和 read 各为 604，活跃输入加输出为 658。一次报告中相同历史分片只投影一次，读取一次历史回执，普通输出仍直接使用原文；历史评分按码点计算。没有改变存量回执数值。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/session/tool-context-pruning.test.ts test/session/context-composition-diagnostics.test.ts test/session/sota-session-fork.test.ts test/harness-round6-runscript-edit-lsp-truncate-budget-diag-lru.test.ts -t "historical pruning follows|R6-6: SessionContextDiagnostics|KV cache continuity preserves|reopened tool diagnostics|partitions system|retains Unicode head|one shared text budget|an omitted middle|current receipts state|structured JSON remains|replay policy preserves"，14 项 86 断言。补充投影次数后 test/session/tool-context-pruning.test.ts -t "historical pruning follows" 重过 1 项 3 断言。类型、文档、架构、路由、租约及差异通过。下轮核对主循环的后台交接依据与诊断是否一致。

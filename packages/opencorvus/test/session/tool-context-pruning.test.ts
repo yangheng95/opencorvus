@@ -238,20 +238,20 @@ test("historical pruning follows the source assistant and diagnostics read the s
   await Instance.provide({ directory: project.path, fn: async () => {
     const { id: sessionID } = await Session.create({ kind: "assistant", title: "Observation history" })
     const user = await source(sessionID)
-    const first = await resultPart(sessionID, user.id, "a".repeat(400))
+    const first = await resultPart(sessionID, user.id, text)
     const original = "b".repeat(400)
     const second = await resultPart(sessionID, user.id, original)
-    const trimmed = "a".repeat(8) + markerForText + "a".repeat(8)
+    const charsAfter = Array.from(expected).length
     const receipt = ToolContextPruning.Receipt.parse({
       version: ToolContextPruning.CURRENT_VERSION, actor: "orchestrator", policy,
       providerID: model.providerID, modelID: model.id, sourceMessageID: first.info.id,
-      charsBefore: 400, charsAfter: trimmed.length, timeCreated: Date.now(), promptGeneration: user.id,
+      charsBefore: 400, charsAfter, timeCreated: Date.now(), promptGeneration: user.id,
     })
     SessionEventLog.append({
       sessionID, kind: "session_control", refID: `micro-compaction:${first.info.id}`,
       payload: {
         control_kind: ToolContextPruning.CONTROL_KIND,
-        part_count: 2, chars_saved: 2 * (400 - trimmed.length),
+        part_count: 2, chars_saved: 2 * (400 - charsAfter),
         receipts: { [first.part.id]: receipt, [second.part.id]: receipt },
       },
     })
@@ -260,22 +260,27 @@ test("historical pruning follows the source assistant and diagnostics read the s
     const projected = await Message.toModelProjection(await Session.messages({ sessionID }), model)
     const stats = SessionEventLog.evaluateHarnessScorecard(sessionID)
     expect(stats).toMatchObject({
-      microCompactionEvents: 1, microCompactionPartsMasked: 1, microCompactionCharsSaved: original.length - trimmed.length,
+      microCompactionEvents: 1, microCompactionPartsMasked: 1, microCompactionCharsSaved: 400 - charsAfter,
     })
     expect(SessionEventLog.evaluateHarnessScorecard(sessionID, SessionEventLog.list(sessionID))).toEqual(stats)
     using events = spyOn(SessionEventLog, "listAfterLatestKind")
+    using projections = spyOn(ToolContextPruning, "project")
     const report = await SessionContextDiagnostics.inspect(sessionID)
     const reads = events.mock.calls.filter(([, options]) => options.controlKind === ToolContextPruning.CONTROL_KIND)
     expect({
       first: projected.toolResults.get(first.part.id)?.result.output,
       second: projected.toolResults.get(second.part.id)?.result.output,
       chars: report.payloadChars.toolOutputChars,
-      reads: reads.length,
+      readChars: report.topToolsByOutputChars[0]?.outputChars,
+      active: report.composition.toolDetail.tools.find(entry => entry.tool === "read")?.chars,
+      reads: reads.length, projections: projections.mock.calls.length,
     }).toEqual({
-      first: { type: "text", value: trimmed },
+      first: { type: "text", value: expected },
       second: { type: "text", value: original },
-      chars: trimmed.length + original.length,
-      reads: 1,
+      chars: expected.length + original.length,
+      readChars: expected.length + original.length,
+      active: 2 * JSON.stringify({ filePath: "original.txt" }).length + expected.length + original.length,
+      reads: 1, projections: 1,
     })
   } })
 })

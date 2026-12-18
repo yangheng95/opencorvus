@@ -578,6 +578,7 @@ function cleanSubagentDisplayTitle(title: string, agentID: string): string {
 
 function buildContextComposition(input: {
   allMessagesCompactionCount: number
+  outputText: (part: Message.ToolPart, text: string) => string
   options?: ContextCompositionAnalysisInput
   fallbackMessages: readonly Message.WithParts[]
 }): SessionContextComposition {
@@ -839,21 +840,9 @@ function buildContextComposition(input: {
         let outputChars = 0
 
         if (part.state.status === "completed") {
-          if (part.contextPruning) {
-            const projected = ToolContextPruning.project(
-              { type: "text", value: part.state.output },
-              part.contextPruning.policy,
-              part.contextPruning.version,
-            )
-            const projectedText = projected.output.type === "text" ? projected.output.value : part.state.output
-            const outMeasure = textWeightAndChars(projectedText)
-            outputWeight += outMeasure.weight
-            outputChars += part.contextPruning.charsAfter
-          } else {
-            const outMeasure = textWeightAndChars(part.state.output)
-            outputWeight += outMeasure.weight
-            outputChars += outMeasure.chars
-          }
+          const outMeasure = textWeightAndChars(input.outputText(part, part.state.output))
+          outputWeight += outMeasure.weight
+          outputChars += outMeasure.chars
           for (const attachment of part.state.attachments ?? []) {
             outputWeight += RequestBudget.estimateMediaPartTokens(attachment as unknown as Record<string, unknown>)
             outputChars += (attachment.filename ?? attachment.mime).length
@@ -1277,6 +1266,20 @@ export function analyzeMessages(
   let previousAgent: string | undefined
   const byTool = new Map<string, { calls: number; errors: number; outputChars: number }>()
 
+  // Receipt sizes are original code-point counts. Both views measure the
+  // replayed text in the same UTF-16 units as other message bodies.
+  const pruned = new WeakMap<Message.ToolPart, string>()
+  function outputText(part: Message.ToolPart, text: string) {
+    const receipt = part.contextPruning
+    if (!receipt) return text
+    const prior = pruned.get(part)
+    if (prior !== undefined) return prior
+    const { output } = ToolContextPruning.project({ type: "text", value: text }, receipt.policy, receipt.version)
+    const projected = ToolContextPruning.textBlocks(output).join("")
+    pruned.set(part, projected)
+    return projected
+  }
+
   function recordStep(info: Message.Assistant, singleReq: Message.Assistant["tokens"]) {
     const stepCache = computeCacheHitRatePct(singleReq.input, singleReq.cache.read, singleReq.cache.write)
     // Summaries and missing usage break continuity even when the route stays the same.
@@ -1337,7 +1340,7 @@ export function analyzeMessages(
         const stats = byTool.get(part.tool) ?? { calls: 0, errors: 0, outputChars: 0 }
         stats.calls += 1
         if (part.state.status === "completed") {
-          const chars = part.contextPruning ? part.contextPruning.charsAfter : part.state.output.length
+          const chars = outputText(part, part.state.output).length
           toolOutputChars += chars
           stats.outputChars += chars
         }
@@ -1377,6 +1380,7 @@ export function analyzeMessages(
 
   const composition = buildContextComposition({
     allMessagesCompactionCount: compactionCount,
+    outputText,
     options: compositionOptions,
     fallbackMessages: messages,
   })
