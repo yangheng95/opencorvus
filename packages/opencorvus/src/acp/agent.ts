@@ -1604,21 +1604,18 @@ export namespace ACP {
 
     async prompt(params: PromptRequest) {
       const sessionID = params.sessionId
-      const session = this.sessionManager.get(sessionID)
-      const directory = session.cwd
-
-      const current = session.model
+      const { cwd: directory, model: current, variant, modeId } = this.sessionManager.get(sessionID)
       const model = current ?? (await defaultModel(this.config, directory, sessionID))
       if (!current) {
-        this.sessionManager.setModel(session.id, model)
+        this.sessionManager.setModel(sessionID, model)
       }
-      if (typeof session.modeId !== "string" || session.modeId.length === 0) {
+      if (typeof modeId !== "string" || modeId.length === 0) {
         throw new Error(`ACP session ${sessionID} has no initialized primary assistant mode`)
       }
       const primarySurface = await this.loadPrimarySurface(directory, sessionID)
       const agent = resolveAcpPrimaryMode({
         availableModes: primarySurface.availableModes,
-        currentModeID: session.modeId,
+        currentModeID: modeId,
         defaultModeID: primarySurface.defaultModeID,
       })
 
@@ -1716,19 +1713,17 @@ export namespace ACP {
 
       log.info("parts", { parts })
 
+      const selection = { sessionID, agent, directory, variant }
       if (!cmd) {
         const inputMessageID = Identifier.ascending("message")
         const response = await this.sdk.session.prompt({
-          sessionID,
+          ...selection,
           messageID: inputMessageID,
           model: {
             providerID: model.providerID,
             modelID: model.modelID,
           },
-          variant: this.sessionManager.getVariant(sessionID),
           parts,
-          agent,
-          directory,
         })
         await sendUsageUpdate(this.connection, this.sdk, sessionID, directory)
         return acpPromptResponse({ sessionID, inputMessageID, response })
@@ -1738,14 +1733,12 @@ export namespace ACP {
       if (commands.some(({ name }) => name === cmd.name)) {
         const inputMessageID = Identifier.ascending("message")
         const response = await this.sdk.session.command({
-          sessionID,
+          ...selection,
           messageID: inputMessageID,
           command: cmd.name,
           arguments: cmd.args,
           ...(parts.length ? { parts } : {}),
           model: model.providerID + "/" + model.modelID,
-          agent,
-          directory,
         })
         const invalidArguments = Command.ArgumentsError.Schema.safeParse(response.error)
         if (invalidArguments.success) {

@@ -38,6 +38,7 @@ afterEach(async () => {
 // Actual ACP JSON-RPC, product HTTP routes and Session/Provider processing.
 // The local streamed participant controls finish/error facts; this is not external-model or UI acceptance.
 async function environment(options: {
+  variants?: Record<string, { reasoningEffort: string }>
   requestPermission?: Client["requestPermission"]
   permissionMode?: "ask"
   deltas?: readonly ({ reasoning_content: string } | { content: string })[]
@@ -45,7 +46,13 @@ async function environment(options: {
 } = {}) {
   const project = await memoryProject()
   const requests: Array<{ model: string; stream: boolean }> = []
-  const modelInputs: Array<{ model: string; stream: boolean; messages: Array<{ role: string; content: string | Array<{ type: string; text?: string; image_url?: { url: string } }> }> }> = []
+  const modelInputs: Array<{
+    model: string
+    stream: boolean
+    reasoning_effort?: string
+    tools?: unknown[]
+    messages: Array<{ role: string; content: string | Array<{ type: string; text?: string; image_url?: { url: string } }> }>
+  }> = []
   const updates: SessionNotification[] = []
   const cancelStarted = Promise.withResolvers<void>()
   const cancelClosed = Promise.withResolvers<void>()
@@ -131,6 +138,7 @@ async function environment(options: {
               id,
               {
                 name: id,
+                ...(id === "normal" && options.variants ? { reasoning: true, variants: options.variants } : {}),
                 attachment: true,
                 modalities: { input: ["text", "image"], output: ["text"] },
                 limit: { context: 100000, output: 1000 },
@@ -512,6 +520,33 @@ test("ACP preserves separate outcomes in parallel Sessions across Projects", asy
     expect(final.info).toMatchObject({ sessionID, parentID: user.info.id, finish, path: { cwd: directory } })
   }
 }, 60_000)
+
+test("ACP keeps the selected model variant for ordinary prompts and registered commands", async () => {
+  await using env = await environment({
+    variants: { review: { reasoningEffort: "high" }, brief: { reasoningEffort: "low" } },
+  })
+  const sessionId = await env.create("normal/review")
+  const send = (text: string) => env.client.prompt({ sessionId, prompt: [{ type: "text", text }] })
+  expect(await send("Check the note.")).toMatchObject({ stopReason: "end_turn" })
+  expect(await send("/inspect Check the source.")).toMatchObject({ stopReason: "end_turn" })
+  await env.client.setSessionConfigOption({ sessionId, configId: "model", value: "acp-terminal/normal/brief" })
+  expect(await send("/review-note")).toMatchObject({ stopReason: "end_turn" })
+  const history = await env.messages(sessionId)
+  expect(history.map(({ info }) => [info.role, info.variant])).toEqual([
+    ["user", "review"], ["assistant", "review"],
+    ["user", "review"], ["assistant", "review"],
+    ["user", "brief"], ["assistant", "brief"],
+  ])
+  // The title and memory requests share the endpoint. Only the assistant receives the session tools.
+  const prompts = env.modelInputs.filter(body => body.tools?.length)
+  expect(prompts.map(body => [
+    body.messages.findLast(message => message.role === "user")?.content, body.reasoning_effort,
+  ])).toEqual([
+    ["Check the note.", "high"],
+    ["Check the source.", "high"],
+    ["Review the note.", "low"],
+  ])
+}, 120_000)
 
 test("ACP exposes a real HTTP missing-session error and an invalid command", async () => {
   await using env = await environment()

@@ -1959,3 +1959,14 @@
 
 - 修后真实读盘 9 次变为 2 次，均为 reports/daily.md，目录声明仍有 archive 和项目覆盖的 local。改写前 Draft $1.，随后实际入库和流式正文均为 Publish today.。点名外部命令仍按原路径规则枚举名字，未追加缓存或第二种路径推断。编辑器提交前另有完整目录预检，后续继续审查。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/server/session-command-idempotency.test.ts test/server/session-prompt-attachments.test.ts test/skill/external-skill-discovery.test.ts test/acp-prompt-terminal.test.ts -t "named commands read|static command keeps|a replayed init|project MCP discovery returns|project commands follow|projects global Codex|ACP announces command input hints|ACP exposes a real HTTP missing-session" 8 项 68 断言通过。两文件类型、文档、架构、路由、租约和差异通过。复审发现编辑器对普通提示发送推理档位，命令请求未带同一字段，下一轮核对实际请求。
+
+## 第一百九十一轮 Recall 与计划，2026-12-18 编辑器命令丢失所选推理档位
+
+- 续用户目标与 e3d543ff6。读 06-provider 的一次选择、04-extensions 的命令和编辑器、b2208c248、会话模型预检及实际模型解析用例。全仓查 Agent Client Protocol（ACP，智能体客户端协议）setSessionConfigOption / setVariant / getVariant、session.command、session.prompt、PublicSessionCommandInput、preflightUserMessageModel、命令与普通输入的命令行请求、协议测试和模型请求中的 reasoning_effort。未委托。
+- 编辑器已经保存并回报用户所选模型及变体。普通输入在准备完附件后读取变体，斜杠命令只发送模型。模型和档位因此可能属于不同选择，命令会退回角色默认值。服务端与命令行已支持显式变体。前次修复覆盖从服务端准入到执行的一次选择，未覆盖协议进入服务端前的遗漏。
+- 在正式编辑器连接、本机服务与流式模型中选择明确的两个推理档位，比较普通输入、项目命令和切换后的命令，检查公开历史、消息归属及实际请求。若复现，入口一次捕获模型、档位与角色，复用相同请求字段，保留命令模型的原有优先级、附件、公用错误和压缩专有契约。复核会话隔离和配置切换。无新增状态、调度变更、持久格式、界面、外部凭据、发布或协议字段变化。
+
+- cckwLN 真实协议三次 end_turn，公开会话历史首轮用户与回复均为 review，随后 /inspect 的两条消息变体均为空，改选 brief 后 /review-note 的两条消息仍为空。红测 1 项。
+
+- 修后用户和助手成对记录 review、review、brief。86Fyb0 首次模型断言混入同一端点的 4 条辅助请求。nzrgt4 用现有记忆分类去除记忆请求后，首轮仍有一次相同用户正文的无档位请求。查 session/prompt/title.ts 第 43 行和标题实测，标题请求共用开场正文但工具为空。改按带会话工具的真实请求逐条核验原文及强度，普通输入 high、/inspect high、/review-note low。未按所断言的档位筛选。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/agent/model-resolution.test.ts -t "ACP keeps the selected model variant|ACP session initialization uses|ACP registered commands|ACP exposes a real HTTP|keeps the model from role selection" 6 项 45 断言通过。两文件类型、调整后测试类型、文档、架构、路由、租约和差异通过。第 188 轮已在上游 c821e167f。下轮接续第 190 轮的编辑器目录预检及附件处理顺序。
