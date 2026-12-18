@@ -865,7 +865,9 @@ test.each(["evicted", "advanced", "reset"])("exit notification identifies an una
   })
 }, 120_000)
 
-test.each(["input", "deferred input", "reset", "unicode"])("unclaimed shell commands keep their own notifications across %s", async mode => {
+test.each([
+  "input", "deferred input", "reset", "unicode", "worker exit", "input exit", "active stop",
+])("unclaimed shell commands keep their own notifications across %s", async mode => {
   await using project = await memoryDirectory()
   await withProcessInbox(project.path, async (sessionID, call) => {
     const shell_id = "reports"
@@ -874,9 +876,10 @@ test.each(["input", "deferred input", "reset", "unicode"])("unclaimed shell comm
     const proc = await ProcessTool.init()
     const flag = path.join(project.path, "release.flag")
     const pending = () => SessionInbox.state(sessionID).nextTurn
+    const exiting = mode === "worker exit" || mode === "input exit"
     async function commandReport(text: string, reset_shell: boolean, count: number) {
-      const command = waitForReleaseCommand(Shell.preferred()) + "; echo " + text
-      if (mode === "deferred input" && count === 2) {
+      const command = waitForReleaseCommand(Shell.preferred()) + "; echo " + text + (exiting && count === 2 ? "; exit 7" : "")
+      if ((mode === "deferred input" || mode === "input exit") && count === 2) {
         const result = await proc.execute({ action: "input", process_id, input: command, wait_ms: 100 }, call())
         expect(result.metadata.snapshot).toMatchObject({ id: process_id, status: "running" })
       } else {
@@ -890,6 +893,16 @@ test.each(["input", "deferred input", "reset", "unicode"])("unclaimed shell comm
       while (pending().length < count && !limit.aborted) await Bun.sleep(25)
       await fs.rm(flag)
       return pending()
+    }
+    if (mode === "active stop") {
+      const active = await bash.execute({
+        shell_id, command: waitForReleaseCommand(Shell.preferred()), yield_time_ms: 100, description: "Wait for an explicit stop",
+      }, call())
+      expect(active.metadata).toMatchObject({ process_id, yielded: true })
+      const waiting = PersistentShellRegistry.readOutput({ sessionID, shellID: process_id, cursor: 0, waitMs: 15_000 })
+      const stopped = await proc.execute({ action: "stop", process_id }, call())
+      expect(stopped.metadata).toMatchObject({ stoppedPersistentShellID: shell_id })
+      expect((await waiting)?.snapshot).toMatchObject({ id: process_id, status: "stopped", canAcceptInput: false })
     }
     const [first] = await commandReport("FirstReport", false, 1)
     expect(first?.sourceKind).toBe("tool_context")
@@ -907,7 +920,9 @@ test.each(["input", "deferred input", "reset", "unicode"])("unclaimed shell comm
       {
         sourceKind: "tool_context",
         model: processModel, variant: "review",
-        metadata: { backgroundWakeup: { processID: process_id, exitCode: 0, commandCount: mode === "reset" ? 1 : mode === "input" ? 3 : 2 } },
+        metadata: { backgroundWakeup: {
+          processID: process_id, exitCode: exiting ? 7 : 0, commandCount: mode === "reset" ? 1 : mode === "input" ? 3 : 2,
+        } },
       },
     ])
     expect(notices.map(notice => notice.textPreview.split("Recent output tail: ")[1]?.split(" Call process(")[0]))
@@ -920,6 +935,7 @@ test.each(["input", "deferred input", "reset", "unicode"])("unclaimed shell comm
     } else {
       const output = await proc.execute({ action: "output", process_id }, ctx)
       expect(output.output).toContain(text)
+      if (exiting) expect(output.metadata.snapshot).toMatchObject({ status: "stopped", exitCode: 7, canAcceptInput: false })
     }
     expect(pending().map(item => item.id)).toEqual(notices.map(item => item.id))
     delivery.delivered()

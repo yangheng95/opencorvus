@@ -301,8 +301,6 @@ async function destroyShellEntry(
   if (!retainOutput && s.byKey.get(entry.key) === entry) s.byKey.delete(entry.key)
   if (entry.disposing) return entry.disposing
   entry.closed = true
-  // A retained frame wakes its readers after cleanup and receipt binding.
-  if (!retainOutput) entry.output.notify()
   if (entry.idleTimer) {
     clearTimeout(entry.idleTimer)
     entry.idleTimer = undefined
@@ -735,6 +733,9 @@ function startFrameOnEntry(
       if (detachTimer) clearTimeout(detachTimer)
       input.abort.removeEventListener("abort", onAbort)
       entry.activeFrame = undefined
+      // An exit observed during an existing stop or reset belongs to that
+      // operation. A command that exits its own worker still owes a receipt.
+      const closing = Boolean(entry.disposing)
 
       const finish = async () => {
         try {
@@ -748,9 +749,9 @@ function startFrameOnEntry(
           entry.lastUsedAt = Date.now()
           entry.lastExitCode = parsedExitCode
           entry.commandCount += 1
-          if (stop?.kind === "timeout") entry.lastCommand.termination = stop.kind
+          if (!closing && stop?.kind === "timeout") entry.lastCommand.termination = stop.kind
           if (callerReturned) {
-            if ((!stop || stop.kind === "timeout") && input.onBackgroundSettled) {
+            if (!closing && (!stop || stop.kind === "timeout" || stop.kind === "exit") && input.onBackgroundSettled) {
               const command = entry.lastCommand
               const outputTail = entry.output.notificationTail(outputStart)
               const settledEvent: PersistentShellBackgroundSettledEvent = {
@@ -794,6 +795,7 @@ function startFrameOnEntry(
             nextCursor: entry.output.end,
           })
         } finally {
+          // Readers waiting at the end need the settled page and its delivery callback.
           entry.output.notify()
           resolveFrameDone()
         }

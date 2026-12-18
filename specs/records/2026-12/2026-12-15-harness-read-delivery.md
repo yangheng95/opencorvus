@@ -2259,3 +2259,17 @@
 - 新增 an expired .* lease wakes 三项 21 断言，三条通知在读页确认后分别只留下对应用户后续请求，实际退出码与读页一致。额外监督器下 bun test --timeout 180000 test/preview-process-directory.test.ts test/session/compaction-file-observations.test.ts 筛 a build preview runs、a fork reads the source transcript、post-compaction shell delivery、compaction distinguishes a shell deadline，6 项 41 断言通过，含关闭默认租期、指定时长、延迟服务登记、重开与压缩。服务只在临时目录本机端口响应工作目录，不涉及浏览器或页面。7 文件类型、文档、架构、路由、租约与范围差异通过。
 
 - 最终重跑监督器下 bun test --timeout 180000 ./test/background-command-receipt.test.ts，整文件 65 项 478 断言通过，包含新三项。含失败清理后的真实退出、正常与延迟读取、任务与使命、撤回、跨项目、超容量、首次停止原因及变体恢复。复审发现持久工作进程自身执行 exit 也走 stop 分支，下一轮单独验证与主动停止的区别。
+
+## 第二百一十七轮 Recall 与计划，2026-12-18 持久工作进程自行结束后漏交退出结果
+
+- 续总 Recall、d3853d413 和 70beed6ff，沿用上轮 Codex 与 DeepSeek 工具结果对照。复核 03-control 终端与原始轮次、04-extensions、af17bdc07、ee2f311ae、4dd7a8989、b7121d18f。全仓查 onProcessExit、onProcessError、destroyShellEntry、activeFrame、FrameStop、命令标记和通知、shell_id、process.input、reset_shell、exit 7、stoppedPersistentShellID。读 Bash、持久命令两种解释器、监督器、读页与回执、收件箱、压缩和重开。无委托。
+- 真实命令直接 exit 时，工作进程来不及输出帧尾标记，监督器先刷出两路尾部，再从进程取得退出码并传入 finalize({kind:exit})。前台会返回原码和已关闭标识；后台只发布帧标记或超时，造成同一命令因交接时间不同而漏报。人工停止、重置、策略替换和会话回收也可能在进程退出后进入相同回调，不能简单接受所有 exit。登记已有 disposing 回收事实，需在本次 finish 自行发起资源清理之前区分。
+- 横查 Task、Mission、Session。任务与普通会话共用 bash 和 process.input 两入口及持久登记，使命仍绑定开启事件，收件箱按原项目、源消息和会话判断接纳。独立管道和伪终端的自然退出已有入口，不改。每个命令独立回执；同名串行、重置后计数重用、不同项目和会话并行均不得用计数代替身份。关闭后保留有界输出，重启从已交付的真实消息和有效句柄恢复，不凭缺失句柄生成退出码。异常回调无进程退出证据，排除于本次真实退出码契约。
+- 先在真实等待后由第二个命令自行结束进程。两入口均须在收件箱读到第二条的实际退出码与输出尾部，确认末页交付仅移除第二条；保留首条、同名重置、主动停止和退役语义。复用现有登记、回收和消息，无新协议、表、运行策略、界面和发布。
+
+- Hj42wQ 两入口均红。第二次命令保持原终端，等待文件后输出 SecondReport 并 exit 7。数据库等待十五秒仍只看到第一条通知 inb_g0Ve8ftX100MgZZyHMBf 或 inb_g0Ve8fy33001T7MOW8vP。另复核交付顺序，主动停止在 destroyShellEntry 先通知读者，清理中的 busy 状态可能被正在等待读页的调用带走。加真实主动停止、已有读者以及同名重启核验，保留主动停止优先的收件箱语义。
+
+- tooAVF 停止真实等待中的 shell:reports 后，调用方已获得 stoppedPersistentShellID，先前等候零字节输出页的读取却得到 running。前轮把 busy 收敛放到物理清理之后，暴露删除登记时仍提前发送的重复唤醒。全仓核对该登记唯一等候入口是 readOutput 的 waitAtEnd，仅 busy 且当前末尾才等待，正常附加输出已有通知，所有执行帧最终都经过 finish.finally。删掉登记移除时的提前唤醒，保留结束帧通知与调用方等待截止，按结束时已开始的回收区分主动停止和自行退出。
+
+- 监督器下 bun test --timeout 180000 test/background-command-receipt.test.ts，筛 unclaimed shell commands、a waiting reader、an expired .* lease wakes、exit notification identifies、retiring a、persistent input keeps、cancelling a queued shell、a running persistent command、a reopened mission、two Projects own parallel、a queued persistent command、reopened process lists、real task background。ZxJRTi 先打印 28 项 235 断言通过，但 220000 毫秒无输出后监督器判失败，物理及输出回收确认。原命令重新执行 28 项 235 断言通过，退出 0；同文件单筛 unclaimed shell commands 另 7 项 70 断言通过。两入口均交付本次尾部及退出码 7，保留第一次通知，主动停止后已等待读者收到 stopped，同名重开通知独立。两文件类型、文档、架构索引、路由、控制租约与范围检查通过。
+- 下一轮追查运行器。原始隔离运行的 dev.log 中持久终端状态清理各 21 次开始和完成，结束后外层 38104 的监督器 53464 仍存在，直接测试子进程 29576 已退出，监督器目录只有 helper、ready 和 request，尚未写出结算标记。超时后正常释放，未人工操作任何用户进程。具体延迟后代身份未知，原命令成功不能排除整树等待问题。
