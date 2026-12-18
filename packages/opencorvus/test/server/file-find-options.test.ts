@@ -75,4 +75,21 @@ test("GET /find supports explicit limit, caseSensitive, fixedStrings, and glob f
   })
   expect(braceGlob.status).toBe(200)
   expect(braceGlob.body.map((item: any) => item.path.text)).toEqual(["alpha.ts"])
+}, 60_000)
+
+test("GET /find supports wordRegexp whole-word matching", async () => {
+  await using project = await memoryProject("file-find-word-regexp")
+  await fs.writeFile(
+    path.join(project.path, "words.ts"),
+    ["const port = 8080", "const importPath = 'a'", "const report = port + 1"].join("\n") + "\n",
+  )
+
+  const wholeWord = await find(project.path, {
+    pattern: "port",
+    fixedStrings: "true",
+    wordRegexp: "true",
+    glob: "words.ts",
+  })
+  expect(wholeWord.status).toBe(200)
+  expect(wholeWord.body.map((item: any) => item.line_number)).toEqual([1, 3])
 }, 30_000)

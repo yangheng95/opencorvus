@@ -1,4 +1,4 @@
-import { batch, createEffect, createMemo, createResource, createSignal, createUniqueId, lazy, Match, on, onCleanup, Show, Suspense, Switch, untrack } from "solid-js"
+import { batch, createEffect, createMemo, createResource, createSignal, createUniqueId, For, lazy, Match, on, onCleanup, Show, Suspense, Switch, untrack } from "solid-js"
 import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
@@ -62,7 +62,8 @@ import { restoreFileDocumentPosition } from "../utils/file-reference"
 import { extToLang } from "../utils/markdown"
 import { StaticTextPart, type MarkdownNavigation, type MarkdownRenderedHandler } from "./TextPart"
 import { MarkdownOutline } from "./MarkdownOutline"
-import type { CodeEditorNavigation } from "./ui/CodeEditor"
+import type { CodeEditorNavigation, CodeEditorSelectionInfo } from "./ui/CodeEditor"
+import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { Icon } from "./ui/Icon"
 // CodeMirror and its Lezer grammars are only needed once a file is actually
 // open. This pane stays mounted to keep its state, so the editor itself is what
@@ -241,6 +242,7 @@ export function FileEditorPane(props: {
   tabID: string
   active: () => boolean
   onTextShortcutsChange: (shortcuts: FileEditorTextShortcuts | undefined) => void
+  onCloseTab?: () => Promise<boolean>
 }) {
   const tabTarget = () => fileTargetForTab(props.tabID)
   function ownsFileTarget(candidate: FileEditorTarget): boolean {
@@ -260,6 +262,7 @@ export function FileEditorPane(props: {
   const [downloading, setDownloading] = createSignal(false)
   const [textView, setTextView] = createSignal<"source" | "preview" | null>(null)
   const [editorNavigation, setEditorNavigation] = createSignal<CodeEditorNavigation>()
+  const [selectionInfo, setSelectionInfo] = createSignal<CodeEditorSelectionInfo | undefined>()
   const [error, setError] = createSignal<FileEditorFailure | null>(null)
   const [savedDraftCopyPath, setSavedDraftCopyPath] = createSignal<string>()
   const [loadFailure, setLoadFailure] = createSignal<{ error: unknown } | null>(null)
@@ -1276,7 +1279,7 @@ export function FileEditorPane(props: {
     const origin = document.activeElement
     const dock = origin?.closest<HTMLElement>("#rightDock")
     try {
-      const closed = await closeFileTab(props.tabID)
+      const closed = props.onCloseTab ? await props.onCloseTab() : await closeFileTab(props.tabID)
       if (closed && origin && dock) {
         requestAnimationFrame(() => {
           if (isApiAuthorityCurrent(authority)) restoreRightDockFocus(dock, origin)
@@ -1302,16 +1305,45 @@ export function FileEditorPane(props: {
     }
   }
 
-  function showContainingFolder(origin: HTMLButtonElement): void {
+  function showContainingFolder(origin: HTMLButtonElement, folderPath?: string): void {
     const file = folderTarget()
     if (!file || isBusy() || fileEditorReserved()) return
     requestFileExplorerFolder({
       directory: file.directory,
       authority: captureApiAuthority(),
       selectionEpoch: boardStore.selectEpoch,
-      path: parentProjectPath(file.path, file.directory),
+      path: folderPath !== undefined ? folderPath : parentProjectPath(file.path, file.directory),
       origin,
     })
+  }
+
+  const hasTextSelection = createMemo(() => textContent() && (selectionInfo()?.selectedChars ?? 0) > 0)
+
+  const breadcrumbSegments = createMemo(() => {
+    const loc = fileLocation()
+    if (!loc || !loc.includes("/")) return []
+    const parts = loc.split("/").filter(Boolean)
+    if (parts.length <= 1) return []
+    return parts.slice(0, -1).map((segment, index) => ({
+      label: segment,
+      path: parts.slice(0, index + 1).join("/"),
+    }))
+  })
+
+  function addSelectionOrFileToChat(): void {
+    const filePath = fileLocation() || path()
+    if (!filePath) return
+    const info = selectionInfo()
+    const formatted =
+      textContent() && info && info.selectedChars > 0
+        ? formatFileContextForChat({
+            path: filePath,
+            selectedText: info.selectedText,
+            startLine: info.startLine,
+            endLine: info.endLine,
+          })
+        : formatFileContextForChat({ path: filePath })
+    if (formatted) sendContextToChat(formatted)
   }
 
   const saveAndLeave = async () => {
@@ -1335,13 +1367,15 @@ export function FileEditorPane(props: {
       role={expanded() ? "dialog" : undefined}
       aria-label={expanded() ? fileTitle() : t("file_editor.title")}
       onKeyDown={(event) => {
-        if (
-          event.defaultPrevented ||
-          event.isComposing ||
-          event.shiftKey ||
-          !(event.ctrlKey || event.metaKey)
-        )
+        if (event.defaultPrevented || event.isComposing || !(event.ctrlKey || event.metaKey)) return
+        const key = event.key.toLowerCase()
+        if (event.shiftKey && !event.altKey && key === "l") {
+          event.preventDefault()
+          event.stopPropagation()
+          addSelectionOrFileToChat()
           return
+        }
+        if (event.shiftKey) return
         if (event.altKey) {
           if (handleGoToLineShortcut(event)) {
             event.preventDefault()
@@ -1349,7 +1383,6 @@ export function FileEditorPane(props: {
           }
           return
         }
-        const key = event.key.toLowerCase()
         if (key === "s") {
           event.preventDefault()
           void save()
@@ -1429,6 +1462,23 @@ export function FileEditorPane(props: {
                 <Icon name="folder-open" />
               </Button>
             </Show>
+            <Button
+              type="button"
+              variant={hasTextSelection() ? "outline" : "ghost"}
+              size={hasTextSelection() ? "sm" : "icon"}
+              tone={hasTextSelection() ? "accent" : "neutral"}
+              class="file-editor-add-to-chat"
+              data-ui="file-editor-add-to-chat"
+              disabled={!path() || fileEditorReserved()}
+              title={`${t(hasTextSelection() ? "file_editor.add_selection_to_chat" : "file_editor.reference_in_chat")} (Ctrl/Cmd+Shift+L)`}
+              aria-label={t(hasTextSelection() ? "file_editor.add_selection_to_chat" : "file_editor.reference_in_chat")}
+              onClick={addSelectionOrFileToChat}
+            >
+              <Icon name="quotation" size="compact" />
+              <Show when={hasTextSelection()}>
+                <span>{t("file_editor.add_to_chat_short")}</span>
+              </Show>
+            </Button>
             <Show when={textContent()}>
               <Button type="button" variant="ghost" size="icon" tone="neutral"
                 disabled={!textNavigationTarget()}
@@ -1541,7 +1591,37 @@ export function FileEditorPane(props: {
           <Show when={showFileLocation() || writable()}>
             <div class="file-editor-meta">
               <Show when={showFileLocation()}>
-                <span class="file-editor-title-path" title={filePathLabel(fullFileLocation())}>{filePathLabel(fileLocation())}</span>
+                <Show
+                  when={folderTarget() && breadcrumbSegments().length > 0}
+                  fallback={
+                    <span class="file-editor-title-path" title={filePathLabel(fullFileLocation())}>
+                      {filePathLabel(fileLocation())}
+                    </span>
+                  }
+                >
+                  <nav
+                    class="file-editor-breadcrumbs"
+                    data-ui="file-editor-breadcrumbs"
+                    aria-label={filePathLabel(fullFileLocation())}
+                  >
+                    <For each={breadcrumbSegments()}>
+                      {(segment) => (
+                        <>
+                          <button
+                            type="button"
+                            class="file-editor-breadcrumb-btn"
+                            title={t("file_editor.reveal_folder", { path: segment.path })}
+                            onClick={(event) => showContainingFolder(event.currentTarget, segment.path)}
+                          >
+                            {segment.label}
+                          </button>
+                          <span class="file-editor-breadcrumb-sep" aria-hidden="true">/</span>
+                        </>
+                      )}
+                    </For>
+                    <span class="file-editor-breadcrumb-leaf">{fileTitleLabel()}</span>
+                  </nav>
+                </Show>
               </Show>
               <Show when={writable()}>
                 <span class="file-editor-save-status" role="status" aria-atomic="true" data-dirty={dirty() && !saving() || undefined}>
@@ -1742,6 +1822,7 @@ export function FileEditorPane(props: {
                     ariaLabel={fileIdentityLabel()}
                     onValueChange={updateDraft}
                     onNavigationReady={setEditorNavigation}
+                    onSelectionInfoChange={setSelectionInfo}
                     onGoToLineShortcut={() => runTextNavigation("goToLine")}
                     readOnly={!writable() || fileEditorReserved()}
                   />

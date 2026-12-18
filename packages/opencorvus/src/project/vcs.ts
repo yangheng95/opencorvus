@@ -21,7 +21,9 @@ import { ProjectGitLock } from "@/worktree/git-lock"
 import { VcsBranchRefreshOwner } from "./vcs-branch-refresh"
 
 const log = Log.create({ service: "vcs" })
-const PATCH_CONTEXT_LINES = 2_147_483_647
+// Cap below INT_MAX/2 so git's xdiff (ctxlen * 2 on 32-bit LLP64 long) never
+// overflows signed int and fails to merge multi-hunk diffs into one full-file hunk.
+const PATCH_CONTEXT_LINES = 100_000_000
 const MAX_PATCH_BYTES = 10_000_000
 const MAX_TOTAL_PATCH_BYTES = 10_000_000
 const PATCH_LOAD_CONCURRENCY = 8
@@ -86,7 +88,7 @@ type DiffStat = {
 }
 
 function patchContext(options?: DiffOptions) {
-  return String(options?.context ?? PATCH_CONTEXT_LINES)
+  return String(Math.min(options?.context ?? PATCH_CONTEXT_LINES, PATCH_CONTEXT_LINES))
 }
 
 function normalizeGitPath(file: string) {

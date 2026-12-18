@@ -1,0 +1,81 @@
+import { describe, expect, test } from "bun:test"
+import {
+  appendToDraftText,
+  formatDiffContextForChat,
+  formatFileContextForChat,
+  formatTerminalContextForChat,
+  registerRightDockChatComposerBridge,
+  sendContextToChat,
+} from "../src/services/right-dock-chat-bridge"
+
+describe("right dock chat bridge", () => {
+  test("formats file references with and without selected code ranges", () => {
+    expect(formatFileContextForChat({ path: "src\\components\\App.tsx" })).toBe("`src/components/App.tsx`")
+
+    expect(
+      formatFileContextForChat({
+        path: "src/main.ts",
+        startLine: 12,
+        endLine: 15,
+      }),
+    ).toBe("`src/main.ts:L12-L15`")
+
+    expect(
+      formatFileContextForChat({
+        path: "src/main.ts",
+        startLine: 4,
+        endLine: 5,
+        selectedText: "const answer = 42\nreturn answer\n",
+      }),
+    ).toBe("`src/main.ts:4-5`\n```typescript\nconst answer = 42\nreturn answer\n```")
+  })
+
+  test("chooses a longer code fence when selected text contains triple backticks", () => {
+    const formatted = formatFileContextForChat({
+      path: "README.md",
+      startLine: 1,
+      selectedText: "```ts\nconsole.log(1)\n```",
+    })
+    expect(formatted).toBe("`README.md:1`\n````markdown\n```ts\nconsole.log(1)\n```\n````")
+  })
+
+  test("strips ANSI escapes and includes metadata when formatting terminal context", () => {
+    const formatted = formatTerminalContextForChat({
+      title: "PowerShell",
+      exitCode: 1,
+      fromSelection: true,
+      text: "\n\u001b[31mError:\u001b[0m tests failed   \r\n  at src/app.ts:12:4  \n\n",
+    })
+    expect(formatted).toBe("Terminal (PowerShell · exit 1):\n```text\nError: tests failed\n  at src/app.ts:12:4\n```")
+  })
+
+  test("formats compact unified diff context for AI review", () => {
+    const formatted = formatDiffContextForChat({
+      path: "src/math.ts",
+      status: "modified",
+      additions: 1,
+      deletions: 1,
+      before: "export const add = (a: number, b: number) => a - b\n",
+      after: "export const add = (a: number, b: number) => a + b\n",
+    })
+    expect(formatted).toContain("`src/math.ts` (modified, +1 -1)")
+    expect(formatted).toContain("```diff")
+    expect(formatted).toContain("-export const add = (a: number, b: number) => a - b")
+    expect(formatted).toContain("+export const add = (a: number, b: number) => a + b")
+  })
+
+  test("appends context cleanly onto empty and existing composer drafts and dispatches through the bridge", () => {
+    expect(appendToDraftText("", "`src/a.ts`")).toBe("`src/a.ts`\n")
+    expect(appendToDraftText("Please review:", "`src/a.ts`")).toBe("Please review:\n\n`src/a.ts`\n")
+    expect(appendToDraftText("Line 1\n", "`src/a.ts`")).toBe("Line 1\n\n`src/a.ts`\n")
+
+    const received: string[] = []
+    const unregister = registerRightDockChatComposerBridge((text) => received.push(text))
+    try {
+      expect(sendContextToChat("  `src/a.ts`  ")).toBe(true)
+      expect(received).toEqual(["`src/a.ts`"])
+    } finally {
+      unregister()
+    }
+  })
+})

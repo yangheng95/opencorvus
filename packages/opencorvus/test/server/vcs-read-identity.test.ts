@@ -71,6 +71,31 @@ test("cold VCS readers return exact independent Git facts with unavailable execu
   }
 }, 60_000)
 
+test("GET /vcs/diff merges multi-hunk full-context patches without duplicating lines", async () => {
+  await using project = await memoryProject("vcs-multi-hunk")
+  await configure(project.path, "MultiHunk", "multi-hunk")
+  const target = path.join(project.path, "multi.txt")
+  const initialLines = Array.from({ length: 20 }, (_, i) => `line-${i + 1}`)
+  await fs.writeFile(target, initialLines.join("\n") + "\n")
+  await git(project.path, ["add", "multi.txt"])
+  await git(project.path, ["commit", "-m", "add multi.txt"])
+
+  const updatedLines = [...initialLines]
+  updatedLines[2] = "line-3-edited"
+  updatedLines[10] = "line-11-edited"
+  updatedLines[17] = "line-18-edited"
+  await fs.writeFile(target, updatedLines.join("\n") + "\n")
+
+  const diff = await read(project.path, "/vcs/diff?mode=git")
+  expect(diff.status).toBe(200)
+  const entry = (diff.body as Array<{ file: string; patch?: string; additions: number; deletions: number }>).find(
+    (item) => item.file === "multi.txt",
+  )
+  expect(entry).toMatchObject({ file: "multi.txt", additions: 3, deletions: 3 })
+  const hunkHeaders = (entry?.patch ?? "").split(/\r?\n/).filter((line) => line.startsWith("@@ "))
+  expect(hunkHeaders).toEqual(["@@ -1,20 +1,20 @@"])
+}, 60_000)
+
 test("parallel Project VCS readers keep each exact repository branch", async () => {
   await using first = await memoryProject("vcs-reader-parallel-first")
   await using second = await memoryProject("vcs-reader-parallel-second")

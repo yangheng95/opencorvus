@@ -7,6 +7,7 @@ import {
   loadTerminalProfiles,
   parsePtyOutputEvent,
   removePtySession,
+  resolvePtyProcessExitCode,
   resizePtySession,
   runningTerminalTabCount,
   setTerminalTabState,
@@ -38,6 +39,13 @@ describe("pty service", () => {
     })
     expect(parsePtyOutputEvent("not-json")).toBeNull()
     expect(parsePtyOutputEvent(JSON.stringify({ type: "unknown" }))).toBeNull()
+  })
+
+  test("extracts real shell exit codes from PTY exit events rather than WebSocket close codes", () => {
+    expect(resolvePtyProcessExitCode({ code: 4405, reason: "PTY host exited with code 0" })).toBe(0)
+    expect(resolvePtyProcessExitCode({ code: 4405, reason: "PTY host exited with code 127" })).toBe(127)
+    expect(resolvePtyProcessExitCode({ code: 1000, reason: "PTY stream closed" })).toBe(0)
+    expect(resolvePtyProcessExitCode({ code: 4405, reason: "PTY host exited" })).toBeNull()
   })
 
   test("maps terminal profile icons and tracks running terminal tab counts", () => {

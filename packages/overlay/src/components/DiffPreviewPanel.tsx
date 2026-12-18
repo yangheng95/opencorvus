@@ -16,6 +16,7 @@ import {
 } from "../services/diff"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { fileEditorReserved, openFileReference } from "../services/file-workbench"
+import { formatDiffContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { boardStore } from "../store/board"
 import { Panel } from "./ui/Panel"
 import { Button } from "./ui/Button"
@@ -164,25 +165,53 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
             </span>
           )}
         </Show>
-        <Button
-          class="diff-preview-open-file"
-          type="button"
-          variant="outline"
-          size="sm"
-          tone="accent"
-          disabled={!props.currentFilePath || !props.directory.trim() || opening() || fileEditorReserved()}
-          aria-busy={opening() || undefined}
-          aria-label={
-            props.currentFilePath
-              ? `${t("diff.open_current_file")}: ${filePathLabel(props.currentFilePath)}`
-              : t("diff.open_current_file")
-          }
-          title={t("diff.open_current_file_hint")}
-          onClick={() => void openCurrentFile()}
-        >
-          <Icon name={opening() ? "loading" : fileIconName(props.currentFilePath)} />
-          {t("diff.open_current_file")}
-        </Button>
+        <div class="diff-preview-header-actions">
+          <Button
+            class="diff-preview-open-file"
+            type="button"
+            variant="outline"
+            size="sm"
+            tone="accent"
+            disabled={!props.currentFilePath || !props.directory.trim() || opening() || fileEditorReserved()}
+            aria-busy={opening() || undefined}
+            aria-label={
+              props.currentFilePath
+                ? `${t("diff.open_current_file")}: ${filePathLabel(props.currentFilePath)}`
+                : t("diff.open_current_file")
+            }
+            title={t("diff.open_current_file_hint")}
+            onClick={() => void openCurrentFile()}
+          >
+            <Icon name={opening() ? "loading" : fileIconName(props.currentFilePath)} />
+            {t("diff.open_current_file")}
+          </Button>
+          <Button
+            class="diff-preview-ask-ai"
+            type="button"
+            variant="outline"
+            size="sm"
+            tone="neutral"
+            data-ui="diff-preview-ask-ai"
+            disabled={!item()}
+            title={t("diff.ask_ai_hint")}
+            onClick={() => {
+              const current = item()
+              if (!current) return
+              const text = formatDiffContextForChat({
+                path: current.openPath || current.file,
+                status: current.status,
+                additions: current.additions,
+                deletions: current.deletions,
+                before: current.before,
+                after: current.after,
+              })
+              if (text) sendContextToChat(text)
+            }}
+          >
+            <Icon name="quotation" size="compact" />
+            {t("diff.ask_ai")}
+          </Button>
+        </div>
       </>
     )
   })

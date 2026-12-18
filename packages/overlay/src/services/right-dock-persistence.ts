@@ -1,0 +1,228 @@
+import { openBrowserRecord, type BrowserRecord } from "./browser-record-storage"
+import type { RightDockPanel, RightDockTab } from "../store/right-dock"
+import { projectDirectoryKey } from "../utils/project-directory"
+
+export type PersistedRightDockTab =
+  | { kind: "panel"; panel: Exclude<RightDockPanel, "file" | "browser" | "terminal" | "artifact" | "subagent" | "side-chat">; pinned?: boolean }
+  | { kind: "file"; path: string; sourceAbsolutePath?: string; pinned?: boolean }
+  | { kind: "browser"; url?: string; taskPreview?: true; pinned?: boolean }
+  | { kind: "terminal"; profileID?: string; ptyID?: string; title?: string; pinned?: boolean }
+
+export interface PersistedRightDockProjectState {
+  open: boolean
+  expanded: boolean
+  activeTabIndex: number
+  tabs: PersistedRightDockTab[]
+  updatedAt: number
+}
+
+export type PersistedRightDockRecords = Record<string, PersistedRightDockProjectState>
+
+const DB_NAME = "opencorvus-right-dock"
+const STORE_NAME = "state"
+const RECORD_KEY = "projects"
+const MAX_PERSISTED_PROJECTS = 40
+
+const RESTORABLE_SINGLETON_PANELS = new Set<string>([
+  "explorer",
+  "search",
+  "diff",
+  "deliveries",
+  "screenshots",
+  "requirements",
+  "goals",
+])
+
+let recordHandle: Promise<BrowserRecord<PersistedRightDockRecords>> | undefined
+
+function getStorageRecord(): Promise<BrowserRecord<PersistedRightDockRecords>> | null {
+  if (typeof indexedDB === "undefined") return null
+  if (!recordHandle) {
+    recordHandle = openBrowserRecord<PersistedRightDockRecords>({
+      name: DB_NAME,
+      store: STORE_NAME,
+      key: RECORD_KEY,
+      initialValue: () => ({}),
+      upgrade: { version: 1, migrate: (records) => parsePersistedRightDockRecords(records) },
+    })
+  }
+  return recordHandle
+}
+
+export function rightDockPersistenceProjectKey(serverUrl: string, directory: string): string {
+  const dir = directory.trim()
+  if (!dir) return ""
+  const base = serverUrl.trim().replace(/\/+$/, "") || "default"
+  return `${base}\u0000${projectDirectoryKey(dir)}`
+}
+
+export function serializeRightDockSnapshot(input: {
+  open: boolean
+  expanded: boolean
+  activeTabID: string | null
+  tabs: readonly RightDockTab[]
+  fileTargetForTab: (tabID: string) => { path: string; sourceAbsolutePath?: string; attachment?: unknown } | undefined
+  browserUrlForTab: (tabID: string) => string | undefined
+  terminalInfoForTab: (tabID: string) => { profileID?: string; ptyID?: string; title?: string } | undefined
+}): PersistedRightDockProjectState {
+  const tabs: PersistedRightDockTab[] = []
+  let activeTabIndex = -1
+
+  for (const tab of input.tabs) {
+    let persisted: PersistedRightDockTab | null = null
+    if (tab.panel === "file") {
+      const target = input.fileTargetForTab(tab.id)
+      if (target && !target.attachment && target.path) {
+        persisted = {
+          kind: "file",
+          path: target.path,
+          ...(target.sourceAbsolutePath ? { sourceAbsolutePath: target.sourceAbsolutePath } : {}),
+          ...(tab.pinned ? { pinned: true } : {}),
+        }
+      }
+    } else if (tab.panel === "browser") {
+      const url = input.browserUrlForTab(tab.id) || tab.initialUrl
+      persisted = {
+        kind: "browser",
+        ...(url ? { url } : {}),
+        ...(tab.taskPreview ? { taskPreview: true as const } : {}),
+        ...(tab.pinned ? { pinned: true } : {}),
+      }
+    } else if (tab.panel === "terminal") {
+      const info = input.terminalInfoForTab(tab.id)
+      const profileID = info?.profileID || tab.profileID
+      const ptyID = info?.ptyID || tab.ptyID
+      const title = info?.title || tab.title
+      persisted = {
+        kind: "terminal",
+        ...(profileID ? { profileID } : {}),
+        ...(ptyID ? { ptyID } : {}),
+        ...(title ? { title } : {}),
+        ...(tab.pinned ? { pinned: true } : {}),
+      }
+    } else if (RESTORABLE_SINGLETON_PANELS.has(tab.panel)) {
+      persisted = {
+        kind: "panel",
+        panel: tab.panel as Exclude<RightDockPanel, "file" | "browser" | "terminal" | "artifact" | "subagent" | "side-chat">,
+        ...(tab.pinned ? { pinned: true } : {}),
+      }
+    }
+
+    if (persisted) {
+      if (tab.id === input.activeTabID) activeTabIndex = tabs.length
+      tabs.push(persisted)
+    }
+  }
+
+  return {
+    open: input.open,
+    expanded: input.open && input.expanded,
+    activeTabIndex: activeTabIndex >= 0 ? activeTabIndex : tabs.length > 0 ? 0 : -1,
+    tabs,
+    updatedAt: Date.now(),
+  }
+}
+
+function parsePersistedTab(value: unknown): PersistedRightDockTab | null {
+  if (!value || typeof value !== "object") return null
+  const item = value as Record<string, unknown>
+  const pinned = item.pinned === true ? { pinned: true as const } : {}
+  if (item.kind === "panel" && typeof item.panel === "string" && RESTORABLE_SINGLETON_PANELS.has(item.panel)) {
+    return {
+      kind: "panel",
+      panel: item.panel as Exclude<RightDockPanel, "file" | "browser" | "terminal" | "artifact" | "subagent" | "side-chat">,
+      ...pinned,
+    }
+  }
+  if (item.kind === "file" && typeof item.path === "string" && item.path.trim()) {
+    return {
+      kind: "file",
+      path: item.path,
+      ...(typeof item.sourceAbsolutePath === "string" && item.sourceAbsolutePath.trim()
+        ? { sourceAbsolutePath: item.sourceAbsolutePath }
+        : {}),
+      ...pinned,
+    }
+  }
+  if (item.kind === "browser") {
+    return {
+      kind: "browser",
+      ...(typeof item.url === "string" && item.url.trim() ? { url: item.url.trim() } : {}),
+      ...(item.taskPreview === true ? { taskPreview: true as const } : {}),
+      ...pinned,
+    }
+  }
+  if (item.kind === "terminal") {
+    return {
+      kind: "terminal",
+      ...(typeof item.profileID === "string" && item.profileID.trim() ? { profileID: item.profileID.trim() } : {}),
+      ...(typeof item.ptyID === "string" && item.ptyID.trim() ? { ptyID: item.ptyID.trim() } : {}),
+      ...(typeof item.title === "string" && item.title.trim() ? { title: item.title.trim() } : {}),
+      ...pinned,
+    }
+  }
+  return null
+}
+
+export function parsePersistedRightDockProjectState(value: unknown): PersistedRightDockProjectState | null {
+  if (!value || typeof value !== "object") return null
+  const item = value as Record<string, unknown>
+  if (!Array.isArray(item.tabs)) return null
+  const tabs = item.tabs.map(parsePersistedTab).filter((tab): tab is PersistedRightDockTab => tab !== null)
+  const open = item.open === true
+  const expanded = open && item.expanded === true
+  const rawIndex = typeof item.activeTabIndex === "number" && Number.isInteger(item.activeTabIndex) ? item.activeTabIndex : -1
+  const activeTabIndex = rawIndex >= 0 && rawIndex < tabs.length ? rawIndex : tabs.length > 0 ? 0 : -1
+  const updatedAt = typeof item.updatedAt === "number" && Number.isFinite(item.updatedAt) ? item.updatedAt : 0
+  return { open, expanded, activeTabIndex, tabs, updatedAt }
+}
+
+export function parsePersistedRightDockRecords(raw: unknown): PersistedRightDockRecords {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {}
+  const entries: [string, PersistedRightDockProjectState][] = []
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!key) continue
+    const parsed = parsePersistedRightDockProjectState(value)
+    if (parsed) entries.push([key, parsed])
+  }
+  entries.sort((left, right) => right[1].updatedAt - left[1].updatedAt)
+  return Object.fromEntries(entries.slice(0, MAX_PERSISTED_PROJECTS))
+}
+
+export async function loadPersistedRightDockProjectState(
+  serverUrl: string,
+  directory: string,
+): Promise<PersistedRightDockProjectState | null> {
+  const key = rightDockPersistenceProjectKey(serverUrl, directory)
+  if (!key) return null
+  const handle = getStorageRecord()
+  if (!handle) return null
+  try {
+    const record = await handle
+    const all = parsePersistedRightDockRecords(await record.read())
+    return all[key] ?? null
+  } catch {
+    return null
+  }
+}
+
+export async function savePersistedRightDockProjectState(
+  serverUrl: string,
+  directory: string,
+  state: PersistedRightDockProjectState,
+): Promise<void> {
+  const key = rightDockPersistenceProjectKey(serverUrl, directory)
+  if (!key) return
+  const handle = getStorageRecord()
+  if (!handle) return
+  try {
+    const record = await handle
+    await record.write((existing) => {
+      const parsed = parsePersistedRightDockRecords(existing)
+      const next = parsePersistedRightDockRecords({ ...parsed, [key]: state })
+      return { records: next, value: undefined }
+    })
+  } catch {
+    // Storage failures (e.g. private browsing quota) must never break workbench actions.
+  }
+}

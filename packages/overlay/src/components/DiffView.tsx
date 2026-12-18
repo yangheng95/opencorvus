@@ -13,7 +13,16 @@ import { reportError } from "../services/diagnostics"
 import { openAttachmentPreview } from "../services/attachment-preview"
 import type { StoredAttachmentReference } from "../services/attachment-reference"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
-import { compareLineEndings, comparisonParts, splitComparisonLines } from "../utils/text-comparison"
+import { compareLineEndings } from "../utils/text-comparison"
+import {
+  buildRichDiffLines,
+  buildSplitDiffRows,
+  collapseRichDiffLines,
+  collapseSplitDiffRows,
+  type InlineDiffSegment,
+  type RichDiffLine,
+  type SplitDiffRow,
+} from "../utils/inline-diff"
 import type { ConversationDeferredToolState, ToolTextExcerpt } from "@opencorvus-ai/transport-protocol"
 import { Disclosure } from "./ui/Disclosure"
 import { OriginalFileDownload } from "./OriginalFileDownload"
@@ -83,83 +92,73 @@ export interface FileChange {
   excerpt?: ToolTextExcerpt
 }
 
-interface DiffLine {
-  kind: "context" | "add" | "del"
-  left: number | ""
-  right: number | ""
-  text: string
-}
-
-type DiffOp = DiffLine | { kind: "skip"; lines: DiffLine[] }
 const LONG_DIFF_RUN = 80
 
-function buildDiffOps(before: string, after: string): DiffLine[] | undefined {
-  const parts = comparisonParts(before, after)
-  if (!parts) return
-  const ops: DiffLine[] = []
-  let leftLine = 1
-  let rightLine = 1
-
-  for (const part of parts) {
-    const lines = splitComparisonLines(part.value)
-    if (part.added) {
-      for (const text of lines) {
-        ops.push({ kind: "add", left: "", right: rightLine, text })
-        rightLine += 1
-      }
-      continue
-    }
-    if (part.removed) {
-      for (const text of lines) {
-        ops.push({ kind: "del", left: leftLine, right: "", text })
-        leftLine += 1
-      }
-      continue
-    }
-    for (const text of lines) {
-      ops.push({ kind: "context", left: leftLine, right: rightLine, text })
-      leftLine += 1
-      rightLine += 1
-    }
-  }
-
-  return ops
-}
-
-function collapseDiffOps(ops: DiffLine[]): DiffOp[] {
-  const next: DiffOp[] = []
-  let index = 0
-  while (index < ops.length) {
-    const kind = ops[index].kind
-    let end = index
-    while (end < ops.length && ops[end].kind === kind) {
-      end += 1
-    }
-    const chunk = ops.slice(index, end)
-    if (chunk.length <= (kind === "context" ? 8 : LONG_DIFF_RUN)) {
-      next.push(...chunk)
-    } else {
-      next.push(...chunk.slice(0, 3))
-      next.push({ kind: "skip", lines: chunk.slice(3, -3) })
-      next.push(...chunk.slice(-3))
-    }
-    index = end
-  }
-  return next
-}
-
-function DiffLineRow(props: { line: DiffLine }) {
+function DiffCodeSegments(props: { line: RichDiffLine }) {
   return (
-    <div class="diff-row" data-kind={props.line.kind}>
+    <Show when={props.line.segments && props.line.segments.length > 0} fallback={props.line.text || " "}>
+      <For each={props.line.segments}>
+        {(segment: InlineDiffSegment) =>
+          segment.changed ? (
+            <mark class="diff-inline-mark" data-kind={props.line.kind}>
+              {segment.text}
+            </mark>
+          ) : (
+            segment.text
+          )
+        }
+      </For>
+    </Show>
+  )
+}
+
+function DiffLineRow(props: { line: RichDiffLine; activeHunk?: boolean }) {
+  return (
+    <div
+      class="diff-row"
+      data-kind={props.line.kind}
+      data-hunk={props.line.hunkIndex}
+      data-active-hunk={props.activeHunk ? "true" : undefined}
+    >
       <div class="diff-gutter">{props.line.kind === "add" ? "+" : props.line.kind === "del" ? "-" : " "}</div>
       <div class="diff-num">{props.line.left}</div>
       <div class="diff-num">{props.line.right}</div>
-      <div class="diff-code">{props.line.text || " "}</div>
+      <div class="diff-code">
+        <DiffCodeSegments line={props.line} />
+      </div>
     </div>
   )
 }
 
-function DiffContext(props: { lines: DiffLine[] }) {
+function SplitDiffRowView(props: { row: SplitDiffRow; activeHunk?: boolean }) {
+  const left = () => props.row.left
+  const right = () => props.row.right
+  return (
+    <div
+      class="diff-split-row"
+      data-kind={props.row.kind}
+      data-hunk={props.row.hunkIndex}
+      data-active-hunk={props.activeHunk ? "true" : undefined}
+    >
+      <div class="diff-split-cell" data-side="left" data-kind={left()?.kind ?? "empty"}>
+        <div class="diff-num">{left()?.left ?? ""}</div>
+        <div class="diff-gutter">{left()?.kind === "del" ? "-" : " "}</div>
+        <div class="diff-code">
+          <Show when={left()}>{(line) => <DiffCodeSegments line={line()} />}</Show>
+        </div>
+      </div>
+      <div class="diff-split-cell" data-side="right" data-kind={right()?.kind ?? "empty"}>
+        <div class="diff-num">{right()?.right ?? ""}</div>
+        <div class="diff-gutter">{right()?.kind === "add" ? "+" : " "}</div>
+        <div class="diff-code">
+          <Show when={right()}>{(line) => <DiffCodeSegments line={line()} />}</Show>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function DiffContext(props: { lines: RichDiffLine[] }) {
   const [expanded, setExpanded] = createSignal(false)
   const label = () => {
     const kind = props.lines[0].kind
@@ -185,6 +184,26 @@ function DiffContext(props: { lines: DiffLine[] }) {
               </VList>
             </div>
           </Show>
+        </Show>
+      </Disclosure.Content>
+    </Disclosure.Root>
+  )
+}
+
+function SplitDiffContext(props: { rows: SplitDiffRow[] }) {
+  const [expanded, setExpanded] = createSignal(false)
+  const label = () => {
+    const key = expanded() ? "diff.hide_unchanged" : "diff.show_unchanged"
+    return tc(key, props.rows.length, { count: props.rows.length.toLocaleString(localeTag()) })
+  }
+  return (
+    <Disclosure.Root class="diff-context" open={expanded()} onOpenChange={setExpanded}>
+      <Disclosure.Trigger class="diff-context__trigger">
+        <span>{label()}</span>
+      </Disclosure.Trigger>
+      <Disclosure.Content class="diff-context__lines">
+        <Show when={expanded()}>
+          <For each={props.rows}>{(row) => <SplitDiffRowView row={row} />}</For>
         </Show>
       </Disclosure.Content>
     </Disclosure.Root>
@@ -378,7 +397,10 @@ export function TextDiffView(props: {
   afterLabel?: string
   showLineHeader?: boolean
 }) {
+  let diffContainerEl: HTMLElement | undefined
   const [readerOpen, setReaderOpen] = createSignal(false)
+  const [viewMode, setViewMode] = createSignal<"unified" | "split">("unified")
+  const [activeHunkIndex, setActiveHunkIndex] = createSignal(-1)
   const [version, setVersion] = createSignal<"before" | "after">("after")
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
   const beforeLabel = () => props.beforeLabel ?? t("artifact.diff.original")
@@ -402,20 +424,96 @@ export function TextDiffView(props: {
   createEffect(on([readerOpen, navigation], ([open, current]) => {
     if (open && current) current.find()
   }))
-  createEffect(on(() => [props.before, props.after, props.path, props.beforePath], () => setReaderOpen(false), { defer: true }))
+  createEffect(on(() => [props.before, props.after, props.path, props.beforePath], () => {
+    setReaderOpen(false)
+    setActiveHunkIndex(-1)
+  }, { defer: true }))
   const endings = createMemo(() => compareLineEndings(props.before, props.after))
-  const ops = createMemo(() => {
-    if (endings()) return []
-    const lines = buildDiffOps(props.before, props.after)
-    return lines && collapseDiffOps(lines)
+  const richDiff = createMemo(() => {
+    if (endings()) return { lines: [] as RichDiffLine[], hunkCount: 0 }
+    return buildRichDiffLines(props.before, props.after)
   })
-  const hasChanges = createMemo(() => ops()?.some((op) => op.kind === "add" || op.kind === "del"))
+  const ops = createMemo(() => {
+    const built = richDiff()
+    return built ? collapseRichDiffLines(built.lines) : undefined
+  })
+  const splitOps = createMemo(() => {
+    const built = richDiff()
+    return built ? collapseSplitDiffRows(buildSplitDiffRows(built.lines)) : undefined
+  })
+  const hunkCount = createMemo(() => richDiff()?.hunkCount ?? 0)
+  const hasChanges = createMemo(() => hunkCount() > 0)
   const number = (line: number) => line.toLocaleString(localeTag())
+
+  const jumpToHunk = (delta: -1 | 1) => {
+    const total = hunkCount()
+    if (total === 0) return
+    const current = activeHunkIndex()
+    const next = current < 0 ? (delta > 0 ? 0 : total - 1) : (current + delta + total) % total
+    setActiveHunkIndex(next)
+    queueMicrotask(() => {
+      const target = diffContainerEl?.querySelector<HTMLElement>(`[data-hunk="${next}"]`)
+      target?.scrollIntoView({ block: "center", behavior: "smooth" })
+    })
+  }
+
   return (
-    <section class="diff-text-comparison" role="region" tabIndex={0} aria-label={comparisonLabel()}
+    <section
+      ref={(el) => {
+        diffContainerEl = el
+      }}
+      class="diff-text-comparison"
+      data-diff-layout={viewMode()}
+      role="region"
+      tabIndex={0}
+      aria-label={comparisonLabel()}
       aria-keyshortcuts="Control+f Meta+f"
-      onKeyDown={handleFind}>
+      onKeyDown={handleFind}
+    >
       <div class="diff-text-comparison__toolbar">
+        <Show when={hasChanges() && !endings()}>
+          <SegmentedControl<"unified" | "split">
+            size="sm"
+            value={viewMode()}
+            ariaLabel={t("diff.view_mode")}
+            options={[
+              { value: "unified", label: t("diff.mode.unified") },
+              { value: "split", label: t("diff.mode.split") },
+            ]}
+            onChange={setViewMode}
+          />
+          <div class="diff-hunk-nav">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              data-ui="diff-hunk-prev"
+              title={t("diff.prev_change")}
+              aria-label={t("diff.prev_change")}
+              onClick={() => jumpToHunk(-1)}
+            >
+              <Icon name="chevron-up" size="compact" />
+            </Button>
+            <span class="diff-hunk-nav__count" role="status">
+              {activeHunkIndex() >= 0
+                ? t("diff.hunk_position", { current: number(activeHunkIndex() + 1), total: number(hunkCount()) })
+                : t("diff.hunk_total", { total: number(hunkCount()) })}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              data-ui="diff-hunk-next"
+              title={t("diff.next_change")}
+              aria-label={t("diff.next_change")}
+              onClick={() => jumpToHunk(1)}
+            >
+              <Icon name="chevron-down" size="compact" />
+            </Button>
+          </div>
+        </Show>
         <Button type="button" variant="outline" size="sm" tone="neutral" onClick={openReader}
           aria-label={`${t("diff.find_version_text")} (Ctrl/Cmd+F)`}>
           <Icon name="search" size="compact" decorative />
@@ -424,27 +522,58 @@ export function TextDiffView(props: {
       </div>
       <Show when={endings()} fallback={
         <>
-          <Show when={props.showLineHeader && hasChanges()}>
-            <div class="diff-row diff-columns">
-              <div class="diff-gutter" aria-hidden="true" />
-              <div class="diff-num" aria-label={t("diff.before_line_hint")}>{t("diff.before_line")}</div>
-              <div class="diff-num" aria-label={t("diff.after_line_hint")}>{t("diff.after_line")}</div>
-              <div class="diff-code diff-columns__legend">
-                <span data-tone="del">− {t("files.status.deleted")}</span>
-                <span data-tone="add">+ {t("files.status.added")}</span>
-              </div>
-            </div>
-          </Show>
           <Show when={hasChanges()} fallback={
             <div class="diff-empty">
               <p class="empty-hint">{t(ops() ? "diff.empty_unchanged" : "diff.alignment_limit")}</p>
             </div>
           }>
-            <div class="diff-lines">
-              <For each={ops()}>
-                {(line) => (line.kind === "skip" ? <DiffContext lines={line.lines} /> : <DiffLineRow line={line} />)}
-              </For>
-            </div>
+            <Show
+              when={viewMode() === "split"}
+              fallback={
+                <>
+                  <Show when={props.showLineHeader}>
+                    <div class="diff-row diff-columns">
+                      <div class="diff-gutter" aria-hidden="true" />
+                      <div class="diff-num" aria-label={t("diff.before_line_hint")}>{t("diff.before_line")}</div>
+                      <div class="diff-num" aria-label={t("diff.after_line_hint")}>{t("diff.after_line")}</div>
+                      <div class="diff-code diff-columns__legend">
+                        <span data-tone="del">− {t("files.status.deleted")}</span>
+                        <span data-tone="add">+ {t("files.status.added")}</span>
+                      </div>
+                    </div>
+                  </Show>
+                  <div class="diff-lines">
+                    <For each={ops()}>
+                      {(line) =>
+                        line.kind === "skip" ? (
+                          <DiffContext lines={line.lines} />
+                        ) : (
+                          <DiffLineRow line={line} activeHunk={line.hunkIndex !== undefined && line.hunkIndex === activeHunkIndex()} />
+                        )
+                      }
+                    </For>
+                  </div>
+                </>
+              }
+            >
+              <Show when={props.showLineHeader}>
+                <div class="diff-split-header">
+                  <div class="diff-split-header__side" data-tone="del">− {beforeLabel()}</div>
+                  <div class="diff-split-header__side" data-tone="add">+ {afterLabel()}</div>
+                </div>
+              </Show>
+              <div class="diff-lines diff-lines--split">
+                <For each={splitOps()}>
+                  {(row) =>
+                    row.kind === "skip" ? (
+                      <SplitDiffContext rows={row.rows} />
+                    ) : (
+                      <SplitDiffRowView row={row} activeHunk={row.hunkIndex !== undefined && row.hunkIndex === activeHunkIndex()} />
+                    )
+                  }
+                </For>
+              </div>
+            </Show>
           </Show>
         </>
       }>

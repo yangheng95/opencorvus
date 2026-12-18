@@ -148,6 +148,7 @@ export function CommandPalette(props: {
   onOpenGoal?: () => void
   goalReadOnly?: boolean
   onOpenFiles?: () => void
+  onQuickOpenFile?: () => void
   onOpenRightDockPanel?: (panel: RightDockPanel) => void
   onOpenTerminal?: () => void
   onOpenSearch?: () => void
@@ -175,6 +176,21 @@ export function CommandPalette(props: {
 
   const commands = createMemo<Command[]>(() => {
     const cmds: Command[] = []
+
+    const quickOpenFile = props.onQuickOpenFile
+    if (quickOpenFile) {
+      cmds.push({
+        id: "workspace:quick-open",
+        label: t("quick_open.title"),
+        hint: t("quick_open.hint"),
+        shortcut: "Ctrl+P",
+        group: t("cmdk.group.commands"),
+        keywords: "quick open file jump go to file switcher 快速打开 跳转 文件",
+        icon: "file-code",
+        runAfterClose: true,
+        run: quickOpenFile,
+      })
+    }
 
     const openFiles = props.onOpenFiles
     if (openFiles) {

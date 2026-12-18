@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js"
 import { AppDialogHost } from "./AppDialogHost"
 import { CommandPalette } from "./CommandPalette"
+import { openQuickOpenDialog, QuickOpenDialog } from "./QuickOpenDialog"
 import { ConnectionBadge } from "./ConnectionBadge"
 import { ConfigDialogHost } from "./ConfigDialogHost"
 import { ConnectionBanner } from "./ConnectionBanner"
@@ -863,6 +864,11 @@ export function App(props: AppProps) {
                               aria-hidden={!boardStore.taskSwitching}
                               data-active={String(boardStore.taskSwitching)}
                             />
+                            <Show when={props.homeActive}>
+                              <div class="chat-home-dock-toggle" data-ui="chat-home-dock-toggle">
+                                <ChatHeaderRightDockToggle />
+                              </div>
+                            </Show>
                             <header class="chat-header oc-surface-header">
                               <div class="chat-header-main oc-surface-header__main">
                                 <span class="chat-title-icon" id="solidChatTitleIcon" aria-hidden="true">
@@ -1084,6 +1090,7 @@ export function App(props: AppProps) {
                   role="separator"
                   aria-orientation="vertical"
                   aria-label={t("workspace.resize_right_panel")}
+                  title={t("right_dock.resizer_hint")}
                   aria-controls="rightDock"
                   aria-hidden="true"
                   tabIndex={-1}
@@ -1130,6 +1137,7 @@ export function App(props: AppProps) {
           onOpenGoal={props.primarySurface() === "conversation" && (props.homeActive || props.conversationItem()) ? openGoalForm : undefined}
           goalReadOnly={goalReadOnly()}
           onOpenFiles={filesAvailable() ? openProjectFiles : undefined}
+          onQuickOpenFile={filesAvailable() ? openQuickOpenDialog : undefined}
           onOpenRightDockPanel={props.onOpenRightDockPanel}
           onOpenTerminal={activeDirectory().trim() ? props.onOpenTerminal : undefined}
           onOpenSearch={activeDirectory().trim() ? props.onOpenWorkspaceSearch : undefined}
@@ -1140,6 +1148,7 @@ export function App(props: AppProps) {
           onSelectTask={props.onSelectTask}
           onSelectChat={props.onSelectChat}
         />
+        <QuickOpenDialog />
       </div>
       <div id="appDialogHost">
         <AppDialogHost />

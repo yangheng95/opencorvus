@@ -1,0 +1,336 @@
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
+import { ApiAuthorityChangedError, apiJson, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { formatErrorDetails } from "../services/diagnostics"
+import { isFileTabDirty, openFileEditor, openFileTabs } from "../services/file-workbench"
+import { activeDirectory } from "../services/workspace"
+import { useDisclosure } from "../solid/disclosure"
+import { useHotkey } from "../solid/hotkey"
+import { fileIconName } from "../utils/file-icon"
+import { t } from "../utils/i18n"
+import { parseQuickOpenQuery, rankQuickOpenCandidates, type QuickOpenCandidate } from "../utils/quick-open-query"
+import { Dialog } from "./ui/Dialog"
+import { Feedback } from "./ui/Feedback"
+import { Icon } from "./ui/Icon"
+import { SearchField } from "./ui/SearchField"
+
+const QUICK_OPEN_FILE_LIMIT = 80
+const QUICK_OPEN_DEBOUNCE_MS = 90
+
+export function openQuickOpenDialog(): void {
+  window.dispatchEvent(new CustomEvent("oc:open-quick-open"))
+}
+
+export function QuickOpenDialog() {
+  const disclosure = useDisclosure()
+  const [rawQuery, setRawQuery] = createSignal("")
+  const [workspacePaths, setWorkspacePaths] = createSignal<string[]>([])
+  const [loading, setLoading] = createSignal(false)
+  const [errorDetails, setErrorDetails] = createSignal("")
+  const [selectedIndex, setSelectedIndex] = createSignal(0)
+  let inputRef: HTMLInputElement | undefined
+  let listRef: HTMLDivElement | undefined
+  let priorFocus: HTMLElement | null = null
+  let activeController: AbortController | undefined
+  let debounceTimer: ReturnType<typeof setTimeout> | undefined
+  let searchSequence = 0
+
+  const parsedQuery = createMemo(() => parseQuickOpenQuery(rawQuery()))
+  const directory = createMemo(() => activeDirectory().trim())
+
+  const openTabsForProject = createMemo(() => {
+    const dir = directory()
+    if (!dir) return []
+    return openFileTabs()
+      .filter((tab) => !tab.target.attachment && !tab.target.sourceAbsolutePath && tab.target.directory === dir)
+      .map((tab) => ({
+        tabID: tab.id,
+        path: tab.target.path,
+        dirty: isFileTabDirty(tab.id),
+      }))
+  })
+
+  const candidates = createMemo<QuickOpenCandidate[]>(() =>
+    rankQuickOpenCandidates({
+      query: parsedQuery().pathQuery,
+      openTabs: openTabsForProject(),
+      workspacePaths: workspacePaths(),
+      limit: QUICK_OPEN_FILE_LIMIT,
+    }),
+  )
+
+  createEffect(() => {
+    const list = candidates()
+    setSelectedIndex((current) => (list.length === 0 ? 0 : Math.max(0, Math.min(current, list.length - 1))))
+  })
+
+  function cancelPending() {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer)
+      debounceTimer = undefined
+    }
+    activeController?.abort()
+    activeController = undefined
+  }
+
+  async function fetchFiles(term: string) {
+    const dir = directory()
+    if (!dir || !disclosure.open()) return
+    cancelPending()
+    const seq = ++searchSequence
+    const authority = captureApiAuthority()
+    const controller = new AbortController()
+    activeController = controller
+    setLoading(true)
+    setErrorDetails("")
+    try {
+      const params = new URLSearchParams({
+        query: term,
+        type: "file",
+        dirs: "false",
+        limit: String(QUICK_OPEN_FILE_LIMIT),
+        directory: dir,
+      })
+      const result = (await apiJson(`find/file?${params.toString()}`, {
+        authority,
+        signal: controller.signal,
+      })) as string[]
+      if (seq !== searchSequence || !isApiAuthorityCurrent(authority) || controller.signal.aborted) return
+      setWorkspacePaths(Array.isArray(result) ? result : [])
+    } catch (error) {
+      if (
+        seq !== searchSequence ||
+        controller.signal.aborted ||
+        error instanceof ApiAuthorityChangedError ||
+        (error instanceof DOMException && error.name === "AbortError")
+      ) {
+        return
+      }
+      setErrorDetails(formatErrorDetails(error))
+      setWorkspacePaths([])
+    } finally {
+      if (seq === searchSequence) {
+        setLoading(false)
+        if (activeController === controller) activeController = undefined
+      }
+    }
+  }
+
+  createEffect(
+    on(
+      () => [disclosure.open(), directory(), parsedQuery().pathQuery, captureApiAuthority().revision] as const,
+      ([open, dir, term]) => {
+        cancelPending()
+        if (!open) {
+          setRawQuery("")
+          setWorkspacePaths([])
+          setErrorDetails("")
+          setSelectedIndex(0)
+          return
+        }
+        if (!dir) {
+          setWorkspacePaths([])
+          return
+        }
+        if (!term) {
+          void fetchFiles("")
+          return
+        }
+        debounceTimer = setTimeout(() => {
+          debounceTimer = undefined
+          void fetchFiles(term)
+        }, QUICK_OPEN_DEBOUNCE_MS)
+      },
+    ),
+  )
+
+  onCleanup(() => cancelPending())
+
+  function open() {
+    if (!directory() || disclosure.open() || document.querySelector(".dialog")) return
+    priorFocus = (document.activeElement as HTMLElement | null) ?? null
+    disclosure.openIt()
+  }
+
+  function close() {
+    disclosure.close()
+  }
+
+  function selectCandidate(candidate: QuickOpenCandidate | undefined) {
+    const dir = directory()
+    if (!candidate || !dir) return
+    const { line, column } = parsedQuery()
+    close()
+    void openFileEditor(
+      candidate.path,
+      { directory: dir },
+      line ? { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) } : undefined,
+    )
+  }
+
+  function scrollActiveIntoView(index: number) {
+    queueMicrotask(() => {
+      const row = listRef?.querySelector<HTMLElement>(`[data-quick-open-index="${index}"]`)
+      row?.scrollIntoView({ block: "nearest" })
+    })
+  }
+
+  onMount(() => {
+    const onEvent = () => open()
+    window.addEventListener("oc:open-quick-open", onEvent)
+    onCleanup(() => window.removeEventListener("oc:open-quick-open", onEvent))
+  })
+
+  useHotkey({
+    key: "p",
+    cmdOrCtrl: true,
+    alt: false,
+    shift: false,
+    target: "window",
+    capture: true,
+    when: () => Boolean(directory()) && (disclosure.open() || !document.querySelector(".dialog")),
+    run: (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (disclosure.open()) close()
+      else open()
+    },
+  })
+
+  return (
+    <Dialog
+      id="quickOpenDialog"
+      open={disclosure.open()}
+      title={t("quick_open.title")}
+      titleAs="h2"
+      class="quick-open-dialog"
+      overlayClass="cmdk-backdrop"
+      formClass="cmdk-panel quick-open-panel"
+      headerClass="cmdk-header"
+      onClose={close}
+      onOpenAutoFocus={(event) => {
+        event.preventDefault()
+        inputRef?.focus()
+      }}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault()
+        const target = priorFocus
+        priorFocus = null
+        if (target?.isConnected && target.getClientRects().length > 0) {
+          target.focus({ preventScroll: true })
+        }
+      }}
+    >
+      <div class="quick-open-body" data-ui="quick-open-dialog">
+        <SearchField
+          class="quick-open-input"
+          clearable
+          size="md"
+          inputRef={(el) => {
+            inputRef = el
+          }}
+          inputDataUI="quick-open-input"
+          value={rawQuery()}
+          placeholder={t("quick_open.placeholder")}
+          onValueChange={(value) => {
+            setRawQuery(value)
+            setSelectedIndex(0)
+          }}
+          onKeyDown={(event) => {
+            const list = candidates()
+            if (event.key === "Escape") {
+              event.preventDefault()
+              event.stopPropagation()
+              close()
+              return
+            }
+            if (event.key === "ArrowDown") {
+              event.preventDefault()
+              if (list.length === 0) return
+              const next = (selectedIndex() + 1) % list.length
+              setSelectedIndex(next)
+              scrollActiveIntoView(next)
+              return
+            }
+            if (event.key === "ArrowUp") {
+              event.preventDefault()
+              if (list.length === 0) return
+              const next = (selectedIndex() - 1 + list.length) % list.length
+              setSelectedIndex(next)
+              scrollActiveIntoView(next)
+              return
+            }
+            if (event.key === "Enter") {
+              event.preventDefault()
+              selectCandidate(list[selectedIndex()])
+            }
+          }}
+        />
+        <Show when={parsedQuery().line}>
+          {(line) => (
+            <div class="quick-open-line-hint">
+              {parsedQuery().column
+                ? t("quick_open.jump_line_col", { line: line(), column: parsedQuery().column })
+                : t("quick_open.jump_line", { line: line() })}
+            </div>
+          )}
+        </Show>
+        <Show when={errorDetails()}>
+          <Feedback tone="error" details={errorDetails()}>
+            {t("quick_open.load_failed")}
+          </Feedback>
+        </Show>
+        <div
+          ref={(el) => {
+            listRef = el
+          }}
+          class="quick-open-list"
+          role="listbox"
+          aria-label={t("quick_open.title")}
+        >
+          <Show
+            when={candidates().length > 0}
+            fallback={
+              <div class="quick-open-empty" role="status">
+                {loading() ? t("common.loading") : t("quick_open.empty")}
+              </div>
+            }
+          >
+            <For each={candidates()}>
+              {(item, index) => {
+                const isSelected = () => index() === selectedIndex()
+                return (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected()}
+                    class="quick-open-item"
+                    data-ui="quick-open-item"
+                    data-quick-open-index={index()}
+                    data-selected={isSelected() ? "true" : undefined}
+                    title={item.path}
+                    onMouseEnter={() => setSelectedIndex(index())}
+                    onClick={() => selectCandidate(item)}
+                  >
+                    <Icon name={fileIconName(item.path)} size="compact" />
+                    <span class="quick-open-item__name">{item.fileName}</span>
+                    <Show when={item.directory}>
+                      <span class="quick-open-item__dir">{item.directory}</span>
+                    </Show>
+                    <Show when={item.isOpen}>
+                      <span class="quick-open-item__badge" data-dirty={item.isDirty ? "true" : undefined}>
+                        {t(item.isDirty ? "quick_open.unsaved" : "quick_open.open_tab")}
+                      </span>
+                    </Show>
+                  </button>
+                )
+              }}
+            </For>
+          </Show>
+        </div>
+        <footer class="quick-open-footer">
+          <span>{t("quick_open.hint")}</span>
+        </footer>
+      </div>
+    </Dialog>
+  )
+}

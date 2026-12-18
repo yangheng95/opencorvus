@@ -1,14 +1,22 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type Accessor } from "solid-js"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { showAppDialog } from "../services/app-dialog"
 import { formatErrorDetails } from "../services/diagnostics"
-import { openFileEditor } from "../services/file-workbench"
+import { openFileEditor, requestOpenFileDiskCheck } from "../services/file-workbench"
 import {
+  buildWorkspaceSearchGlobParam,
+  consumeWorkspaceSearchRequest,
   highlightLineSegments,
+  replaceWorkspaceFileMatches,
   searchWorkspaceText,
+  workspaceSearchRequest,
+  type WorkspaceFileReplaceResult,
+  type WorkspaceSearchFileGroup,
   type WorkspaceSearchMatch,
   type WorkspaceSearchResult,
 } from "../services/workspace-search"
 import { fileIconName } from "../utils/file-icon"
+import { projectDirectoryKey } from "../utils/project-directory"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
@@ -24,20 +32,33 @@ export interface WorkspaceSearchPanelProps {
 const SEARCH_DEBOUNCE_MS = 180
 const SEARCH_RESULT_LIMIT = 200
 
+type ReplaceSummaryFeedback = {
+  tone: "success" | "warning" | "error"
+  message: string
+  details?: string
+}
+
 export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   let searchInputRef: HTMLInputElement | undefined
+  let resultsEl: HTMLDivElement | undefined
   let activeController: AbortController | undefined
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
   let searchGeneration = 0
 
   const [query, setQuery] = createSignal("")
+  const [replaceText, setReplaceText] = createSignal("")
+  const [replaceOpen, setReplaceOpen] = createSignal(false)
   const [caseSensitive, setCaseSensitive] = createSignal(false)
+  const [wholeWord, setWholeWord] = createSignal(false)
   const [regex, setRegex] = createSignal(false)
-  const [globFilter, setGlobFilter] = createSignal("")
+  const [includeGlob, setIncludeGlob] = createSignal("")
+  const [excludeGlob, setExcludeGlob] = createSignal("")
   const [filtersOpen, setFiltersOpen] = createSignal(false)
   const [loading, setLoading] = createSignal(false)
+  const [replacing, setReplacing] = createSignal(false)
   const [errorSummary, setErrorSummary] = createSignal("")
   const [errorDetails, setErrorDetails] = createSignal("")
+  const [replaceFeedback, setReplaceFeedback] = createSignal<ReplaceSummaryFeedback | null>(null)
   const [result, setResult] = createSignal<WorkspaceSearchResult>({
     groups: [],
     totalMatches: 0,
@@ -45,14 +66,54 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     truncated: false,
   })
   const [collapsedFiles, setCollapsedFiles] = createSignal<Set<string>>(new Set())
+  const [dismissedFiles, setDismissedFiles] = createSignal<Set<string>>(new Set())
 
   const currentDirectory = createMemo(() => props.directory().trim())
   const hasQuery = createMemo(() => query().trim().length > 0)
+  const hasFilters = createMemo(() => Boolean(includeGlob().trim() || excludeGlob().trim()))
+  const combinedGlob = createMemo(() => buildWorkspaceSearchGlobParam(includeGlob(), excludeGlob()))
+
+  const visibleGroups = createMemo<WorkspaceSearchFileGroup[]>(() => {
+    const dismissed = dismissedFiles()
+    if (dismissed.size === 0) return result().groups
+    return result().groups.filter((group) => !dismissed.has(group.path))
+  })
+
+  const visibleMatchCount = createMemo(() =>
+    visibleGroups().reduce((sum, group) => sum + group.matches.length, 0),
+  )
+
   const allCollapsed = createMemo(() => {
-    const groups = result().groups
+    const groups = visibleGroups()
     if (groups.length === 0) return false
     const collapsed = collapsedFiles()
     return groups.every((group) => collapsed.has(group.path))
+  })
+
+  // Consume external requests (e.g. File Explorer -> "Find in Folder...").
+  createEffect(() => {
+    const req = workspaceSearchRequest()
+    const dir = currentDirectory()
+    if (!req || !dir) return
+    if (projectDirectoryKey(req.directory) !== projectDirectoryKey(dir)) return
+    consumeWorkspaceSearchRequest(req)
+    if (req.includeGlob !== undefined) {
+      setIncludeGlob(req.includeGlob)
+      if (req.includeGlob.trim()) setFiltersOpen(true)
+    }
+    if (req.excludeGlob !== undefined) {
+      setExcludeGlob(req.excludeGlob)
+      if (req.excludeGlob.trim()) setFiltersOpen(true)
+    }
+    if (req.query !== undefined) {
+      setQuery(req.query)
+    }
+    queueMicrotask(() => {
+      if (searchInputRef?.isConnected) {
+        searchInputRef.focus({ preventScroll: true })
+        searchInputRef.select()
+      }
+    })
   })
 
   function cancelPending() {
@@ -73,6 +134,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
       setErrorSummary("")
       setErrorDetails("")
       setResult({ groups: [], totalMatches: 0, fileCount: 0, truncated: false })
+      setDismissedFiles(new Set<string>())
       return
     }
 
@@ -89,8 +151,9 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
           {
             pattern,
             caseSensitive: caseSensitive(),
+            wholeWord: wholeWord(),
             regex: regex(),
-            glob: globFilter(),
+            glob: combinedGlob(),
             limit: SEARCH_RESULT_LIMIT,
           },
           { directory, authority, signal: controller.signal },
@@ -98,6 +161,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         if (generation !== searchGeneration || !isApiAuthorityCurrent(authority) || controller.signal.aborted) return
         setResult(next)
         setCollapsedFiles(new Set<string>())
+        setDismissedFiles(new Set<string>())
       } catch (error) {
         if (
           generation !== searchGeneration ||
@@ -130,8 +194,18 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
 
   createEffect(
     on(
-      () => [currentDirectory(), query(), caseSensitive(), regex(), globFilter(), captureApiAuthority().revision] as const,
+      () =>
+        [
+          currentDirectory(),
+          query(),
+          caseSensitive(),
+          wholeWord(),
+          regex(),
+          combinedGlob(),
+          captureApiAuthority().revision,
+        ] as const,
       () => {
+        setReplaceFeedback(null)
         void runSearch(false)
       },
     ),
@@ -160,12 +234,20 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     })
   }
 
+  function dismissFileGroup(path: string) {
+    setDismissedFiles((current) => {
+      const next = new Set(current)
+      next.add(path)
+      return next
+    })
+  }
+
   function toggleAllGroups() {
     if (allCollapsed()) {
       setCollapsedFiles(new Set<string>())
       return
     }
-    setCollapsedFiles(new Set(result().groups.map((group) => group.path)))
+    setCollapsedFiles(new Set(visibleGroups().map((group) => group.path)))
   }
 
   function openMatch(match: WorkspaceSearchMatch) {
@@ -182,14 +264,135 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     )
   }
 
+  function focusMatchByOffset(currentButton: HTMLButtonElement | null, delta: -1 | 1 | "first" | "last") {
+    const buttons = Array.from(resultsEl?.querySelectorAll<HTMLButtonElement>('[data-ui="workspace-search-match"]') ?? [])
+    if (buttons.length === 0) return
+    if (delta === "first") {
+      buttons[0]?.focus()
+      return
+    }
+    if (delta === "last") {
+      buttons[buttons.length - 1]?.focus()
+      return
+    }
+    const index = currentButton ? buttons.indexOf(currentButton) : -1
+    if (index < 0) {
+      buttons[0]?.focus()
+      return
+    }
+    const next = Math.max(0, Math.min(buttons.length - 1, index + delta))
+    buttons[next]?.focus()
+  }
+
+  async function executeReplaceForPaths(paths: readonly string[]) {
+    const directory = currentDirectory()
+    const pattern = query()
+    if (!directory || !pattern.trim() || paths.length === 0 || replacing()) return
+    const authority = captureApiAuthority()
+    setReplacing(true)
+    setReplaceFeedback(null)
+    try {
+      const outcomes: WorkspaceFileReplaceResult[] = []
+      for (const filePath of paths) {
+        if (!isApiAuthorityCurrent(authority)) return
+        const outcome = await replaceWorkspaceFileMatches({
+          directory,
+          path: filePath,
+          pattern,
+          replacement: replaceText(),
+          caseSensitive: caseSensitive(),
+          regex: regex(),
+          wholeWord: wholeWord(),
+          authority,
+        })
+        outcomes.push(outcome)
+      }
+      if (!isApiAuthorityCurrent(authority)) return
+      const replaced = outcomes.filter(
+        (item): item is Extract<WorkspaceFileReplaceResult, { status: "replaced" }> => item.status === "replaced",
+      )
+      const conflicts = outcomes.filter(
+        (item): item is Extract<WorkspaceFileReplaceResult, { status: "conflict" }> => item.status === "conflict",
+      )
+      const errors = outcomes.filter(
+        (item): item is Extract<WorkspaceFileReplaceResult, { status: "error" }> => item.status === "error",
+      )
+      const totalReplacements = replaced.reduce((sum, item) => sum + item.replacementCount, 0)
+      const num = new Intl.NumberFormat(localeTag())
+
+      if (replaced.length > 0) {
+        requestOpenFileDiskCheck()
+      }
+      await runSearch(true)
+
+      if (conflicts.length > 0 || errors.length > 0) {
+        const failed = [...conflicts, ...errors]
+        const details = failed
+          .map((item) => `${item.path}: ${formatErrorDetails(item.error)}`)
+          .join("\n\n")
+        setReplaceFeedback({
+          tone: replaced.length > 0 ? "warning" : "error",
+          message: t("workspace_search.replace_partial", {
+            replaced: num.format(totalReplacements),
+            files: num.format(replaced.length),
+            failed: num.format(failed.length),
+          }),
+          details: details || undefined,
+        })
+        return
+      }
+
+      setReplaceFeedback({
+        tone: "success",
+        message: t("workspace_search.replace_done", {
+          count: num.format(totalReplacements),
+          files: num.format(replaced.length),
+        }),
+      })
+    } finally {
+      setReplacing(false)
+    }
+  }
+
+  async function replaceAllVisible() {
+    const groups = visibleGroups()
+    if (groups.length === 0 || replacing()) return
+    const total = visibleMatchCount()
+    const num = new Intl.NumberFormat(localeTag())
+    const result = await showAppDialog({
+      kind: "confirm",
+      title: t("workspace_search.replace_all_title"),
+      message: t("workspace_search.replace_all_confirm", {
+        matches: num.format(total),
+        files: num.format(groups.length),
+      }),
+      okLabel: t("workspace_search.replace_all"),
+      okTone: "danger",
+      cancel: true,
+    })
+    if (!result.confirmed) return
+    await executeReplaceForPaths(groups.map((group) => group.path))
+  }
+
   const summaryText = createMemo(() => {
-    const current = result()
     const num = new Intl.NumberFormat(localeTag())
     return t("workspace_search.summary", {
-      matches: num.format(current.totalMatches),
-      files: num.format(current.fileCount),
+      matches: num.format(visibleMatchCount()),
+      files: num.format(visibleGroups().length),
     })
   })
+
+  const previewConfig = createMemo(() =>
+    replaceOpen()
+      ? {
+          replacement: replaceText(),
+          regex: regex(),
+          pattern: query(),
+          caseSensitive: caseSensitive(),
+          wholeWord: wholeWord(),
+        }
+      : undefined,
+  )
 
   return (
     <section class="workspace-search-panel" data-ui="workspace-search-panel" aria-label={t("right_dock.tool.search")}>
@@ -207,6 +410,20 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
       >
         <header class="workspace-search-panel__header">
           <div class="workspace-search-panel__query-row">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              class="workspace-search-panel__replace-toggle"
+              data-ui="workspace-search-replace-toggle"
+              aria-expanded={replaceOpen()}
+              title={t("workspace_search.toggle_replace")}
+              aria-label={t("workspace_search.toggle_replace")}
+              onClick={() => setReplaceOpen((value) => !value)}
+            >
+              <Icon name={replaceOpen() ? "chevron-down" : "chevron"} size="compact" />
+            </Button>
             <SearchField
               class="workspace-search-panel__query"
               clearable
@@ -219,6 +436,12 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               placeholder={t("workspace_search.placeholder")}
               onValueChange={setQuery}
               onSubmit={() => void runSearch(true)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown" && visibleGroups().length > 0) {
+                  event.preventDefault()
+                  focusMatchByOffset(null, "first")
+                }
+              }}
             />
             <Button
               type="button"
@@ -236,6 +459,20 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             </Button>
             <Button
               type="button"
+              variant={wholeWord() ? "solid" : "ghost"}
+              size="icon"
+              tone={wholeWord() ? "accent" : "neutral"}
+              class="workspace-search-panel__option-btn"
+              data-ui="workspace-search-whole-word"
+              aria-pressed={wholeWord()}
+              title={t("workspace_search.whole_word")}
+              aria-label={t("workspace_search.whole_word")}
+              onClick={() => setWholeWord((value) => !value)}
+            >
+              <span class="workspace-search-panel__option-glyph">ab</span>
+            </Button>
+            <Button
+              type="button"
               variant={regex() ? "solid" : "ghost"}
               size="icon"
               tone={regex() ? "accent" : "neutral"}
@@ -250,7 +487,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             </Button>
             <Button
               type="button"
-              variant={filtersOpen() || Boolean(globFilter().trim()) ? "outline" : "ghost"}
+              variant={filtersOpen() || hasFilters() ? "outline" : "ghost"}
               size="icon"
               tone="neutral"
               data-ui="workspace-search-filter-toggle"
@@ -263,15 +500,65 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             </Button>
           </div>
 
+          <Show when={replaceOpen()}>
+            <div class="workspace-search-panel__replace-row" data-ui="workspace-search-replace-row">
+              <TextField.Root size="sm" class="workspace-search-panel__replace-input">
+                <TextField.Input
+                  data-ui="workspace-search-replace-input"
+                  value={replaceText()}
+                  placeholder={t("workspace_search.replace_placeholder")}
+                  aria-label={t("workspace_search.replace_placeholder")}
+                  disabled={replacing()}
+                  onInput={(event) => setReplaceText(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                      event.preventDefault()
+                      void replaceAllVisible()
+                    }
+                  }}
+                />
+              </TextField.Root>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="accent"
+                class="workspace-search-panel__replace-all"
+                data-ui="workspace-search-replace-all"
+                disabled={replacing() || loading() || visibleGroups().length === 0}
+                aria-busy={replacing() || undefined}
+                title={t("workspace_search.replace_all")}
+                onClick={() => void replaceAllVisible()}
+              >
+                {replacing() ? t("common.loading") : t("workspace_search.replace_all")}
+              </Button>
+            </div>
+          </Show>
+
           <Show when={filtersOpen()}>
-            <div class="workspace-search-panel__glob-row">
+            <div class="workspace-search-panel__filters" data-ui="workspace-search-filters">
               <TextField.Root size="sm" class="workspace-search-panel__glob-input">
                 <TextField.Input
                   data-ui="workspace-search-glob"
-                  value={globFilter()}
-                  placeholder={t("workspace_search.glob_placeholder")}
-                  aria-label={t("workspace_search.glob_label")}
-                  onInput={(event) => setGlobFilter(event.currentTarget.value)}
+                  value={includeGlob()}
+                  placeholder={t("workspace_search.include_placeholder")}
+                  aria-label={t("workspace_search.include_label")}
+                  onInput={(event) => setIncludeGlob(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      void runSearch(true)
+                    }
+                  }}
+                />
+              </TextField.Root>
+              <TextField.Root size="sm" class="workspace-search-panel__glob-input">
+                <TextField.Input
+                  data-ui="workspace-search-exclude-glob"
+                  value={excludeGlob()}
+                  placeholder={t("workspace_search.exclude_placeholder")}
+                  aria-label={t("workspace_search.exclude_label")}
+                  onInput={(event) => setExcludeGlob(event.currentTarget.value)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
                       event.preventDefault()
@@ -293,23 +580,48 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   {t("workspace_search.truncated", { limit: SEARCH_RESULT_LIMIT })}
                 </span>
               </Show>
-              <Show when={result().groups.length > 0}>
+              <div class="workspace-search-panel__meta-actions">
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
+                  size="icon"
                   tone="neutral"
-                  class="workspace-search-panel__collapse-all"
-                  onClick={toggleAllGroups}
+                  data-ui="workspace-search-refresh"
+                  disabled={loading() || replacing()}
+                  title={t("common.refresh")}
+                  aria-label={t("common.refresh")}
+                  onClick={() => void runSearch(true)}
                 >
-                  {t(allCollapsed() ? "workspace_search.expand_all" : "workspace_search.collapse_all")}
+                  <Icon name={loading() ? "loading" : "refresh"} size="compact" />
                 </Button>
-              </Show>
+                <Show when={visibleGroups().length > 0}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    tone="neutral"
+                    class="workspace-search-panel__collapse-all"
+                    onClick={toggleAllGroups}
+                  >
+                    {t(allCollapsed() ? "workspace_search.expand_all" : "workspace_search.collapse_all")}
+                  </Button>
+                </Show>
+              </div>
             </div>
           </Show>
         </header>
 
         <div class="workspace-search-panel__body">
+          <Show when={replaceFeedback()}>
+            {(feedback) => (
+              <div class="workspace-search-panel__feedback" data-ui="workspace-search-replace-feedback">
+                <Feedback tone={feedback().tone} details={feedback().details}>
+                  {feedback().message}
+                </Feedback>
+              </div>
+            )}
+          </Show>
+
           <Show when={errorSummary()}>
             <div class="workspace-search-panel__feedback">
               <Feedback
@@ -346,45 +658,90 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             }
           >
             <Show
-              when={!loading() && !errorSummary() && result().groups.length === 0}
+              when={!loading() && !errorSummary() && visibleGroups().length === 0}
               fallback={
-                <div class="workspace-search-panel__results" role="list">
-                  <For each={result().groups}>
+                <div
+                  ref={(el) => {
+                    resultsEl = el
+                  }}
+                  class="workspace-search-panel__results"
+                  role="list"
+                >
+                  <For each={visibleGroups()}>
                     {(group) => {
                       const collapsed = () => collapsedFiles().has(group.path)
                       return (
                         <div class="workspace-search-group" role="listitem" data-collapsed={String(collapsed())}>
-                          <button
-                            type="button"
-                            class="workspace-search-group__header"
-                            aria-expanded={!collapsed()}
-                            onClick={() => toggleFileGroup(group.path)}
-                          >
-                            <Icon
-                              name={collapsed() ? "chevron" : "chevron-down"}
-                              size="compact"
-                              class="workspace-search-group__chevron"
-                            />
-                            <Icon name={fileIconName(group.path)} size="compact" />
-                            <span class="workspace-search-group__name" title={group.path}>
-                              {group.fileName}
-                            </span>
-                            <Show when={group.directory}>
-                              <span class="workspace-search-group__dir" title={group.directory}>
-                                {group.directory}
+                          <div class="workspace-search-group__header-row">
+                            <button
+                              type="button"
+                              class="workspace-search-group__header"
+                              aria-expanded={!collapsed()}
+                              onClick={() => toggleFileGroup(group.path)}
+                            >
+                              <Icon
+                                name={collapsed() ? "chevron" : "chevron-down"}
+                                size="compact"
+                                class="workspace-search-group__chevron"
+                              />
+                              <Icon name={fileIconName(group.path)} size="compact" />
+                              <span class="workspace-search-group__name" title={group.path}>
+                                {group.fileName}
                               </span>
-                            </Show>
-                            <span class="workspace-search-group__count">
-                              {group.matches.length.toLocaleString(localeTag())}
-                            </span>
-                          </button>
+                              <Show when={group.directory}>
+                                <span class="workspace-search-group__dir" title={group.directory}>
+                                  {group.directory}
+                                </span>
+                              </Show>
+                              <span class="workspace-search-group__count">
+                                {group.matches.length.toLocaleString(localeTag())}
+                              </span>
+                            </button>
+                            <div class="workspace-search-group__actions">
+                              <Show when={replaceOpen()}>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  tone="accent"
+                                  class="workspace-search-group__action-btn"
+                                  data-ui="workspace-search-replace-file"
+                                  disabled={replacing()}
+                                  title={t("workspace_search.replace_in_file", { file: group.fileName })}
+                                  aria-label={t("workspace_search.replace_in_file", { file: group.fileName })}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    void executeReplaceForPaths([group.path])
+                                  }}
+                                >
+                                  <Icon name="check" size="compact" />
+                                </Button>
+                              </Show>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                tone="neutral"
+                                class="workspace-search-group__action-btn"
+                                data-ui="workspace-search-dismiss-file"
+                                title={t("workspace_search.dismiss_file", { file: group.fileName })}
+                                aria-label={t("workspace_search.dismiss_file", { file: group.fileName })}
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  dismissFileGroup(group.path)
+                                }}
+                              >
+                                <Icon name="close" size="compact" />
+                              </Button>
+                            </div>
+                          </div>
 
                           <Show when={!collapsed()}>
                             <div class="workspace-search-group__matches">
                               <For each={group.matches}>
                                 {(match) => {
                                   const segments = createMemo(() =>
-                                    highlightLineSegments(match.lineText, match.submatches),
+                                    highlightLineSegments(match.lineText, match.submatches, previewConfig()),
                                   )
                                   return (
                                     <button
@@ -393,6 +750,21 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                       data-ui="workspace-search-match"
                                       title={`${match.path}:${match.lineNumber}`}
                                       onClick={() => openMatch(match)}
+                                      onKeyDown={(event) => {
+                                        if (event.key === "ArrowDown") {
+                                          event.preventDefault()
+                                          focusMatchByOffset(event.currentTarget, 1)
+                                        } else if (event.key === "ArrowUp") {
+                                          event.preventDefault()
+                                          focusMatchByOffset(event.currentTarget, -1)
+                                        } else if (event.key === "Home") {
+                                          event.preventDefault()
+                                          focusMatchByOffset(event.currentTarget, "first")
+                                        } else if (event.key === "End") {
+                                          event.preventDefault()
+                                          focusMatchByOffset(event.currentTarget, "last")
+                                        }
+                                      }}
                                     >
                                       <span class="workspace-search-match__line">
                                         {match.lineNumber}
@@ -401,7 +773,16 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                         <For each={segments()}>
                                           {(segment) =>
                                             segment.matched ? (
-                                              <mark class="workspace-search-match__mark">{segment.text}</mark>
+                                              segment.replacement !== undefined ? (
+                                                <>
+                                                  <del class="workspace-search-match__del">{segment.text}</del>
+                                                  <Show when={segment.replacement.length > 0}>
+                                                    <ins class="workspace-search-match__ins">{segment.replacement}</ins>
+                                                  </Show>
+                                                </>
+                                              ) : (
+                                                <mark class="workspace-search-match__mark">{segment.text}</mark>
+                                              )
                                             ) : (
                                               <span>{segment.text}</span>
                                             )

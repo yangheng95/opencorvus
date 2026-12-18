@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test"
 import {
+  buildWorkspaceSearchGlobParam,
+  computeWorkspaceTextReplacement,
+  consumeWorkspaceSearchRequest,
   groupWorkspaceSearchMatches,
   highlightLineSegments,
+  requestWorkspaceSearch,
+  splitBraceAwareGlobs,
   utf8ByteOffsetToCodeUnitIndex,
+  workspaceSearchRequest,
 } from "../src/services/workspace-search"
 
 describe("workspace search service", () => {
@@ -68,5 +74,64 @@ describe("workspace search service", () => {
     expect(full.truncated).toBe(false)
     expect(full.fileCount).toBe(2)
     expect(full.groups[1]).toMatchObject({ path: "README.md", fileName: "README.md", directory: "" })
+  })
+
+  test("splits brace-aware globs and combines include/exclude filters with negation prefixes", () => {
+    expect(splitBraceAwareGlobs("src/**/*.{ts,tsx}, !dist/**")).toEqual(["src/**/*.{ts,tsx}", "!dist/**"])
+    expect(buildWorkspaceSearchGlobParam("src/**/*.{ts,tsx}", "node_modules/**, !*.snap")).toBe(
+      "src/**/*.{ts,tsx},!node_modules/**,!*.snap",
+    )
+  })
+
+  test("computes literal, whole-word, and regex capture replacements and inline preview segments", () => {
+    const literalWholeWord = computeWorkspaceTextReplacement({
+      content: "const foo = foobar + foo\n",
+      pattern: "foo",
+      replacement: "$bar",
+      caseSensitive: true,
+      regex: false,
+      wholeWord: true,
+    })
+    expect(literalWholeWord).toEqual({
+      nextContent: "const $bar = foobar + $bar\n",
+      replacementCount: 2,
+    })
+
+    const regexReplace = computeWorkspaceTextReplacement({
+      content: "item_1 and item_22",
+      pattern: "item_(\\d+)",
+      replacement: "entry-$1",
+      caseSensitive: false,
+      regex: true,
+      wholeWord: false,
+    })
+    expect(regexReplace).toEqual({
+      nextContent: "entry-1 and entry-22",
+      replacementCount: 2,
+    })
+
+    const preview = highlightLineSegments(
+      "item_42 done\n",
+      [{ startByte: 0, endByte: 7, text: "item_42" }],
+      {
+        replacement: "entry-$1",
+        regex: true,
+        pattern: "item_(\\d+)",
+        caseSensitive: false,
+        wholeWord: false,
+      },
+    )
+    expect(preview).toEqual([
+      { text: "item_42", matched: true, replacement: "entry-42" },
+      { text: " done", matched: false },
+    ])
+  })
+
+  test("publishes and consumes external workspace search requests", () => {
+    requestWorkspaceSearch({ directory: "/repo/demo", includeGlob: "src/**" })
+    const req = workspaceSearchRequest()
+    expect(req).toMatchObject({ directory: "/repo/demo", includeGlob: "src/**" })
+    consumeWorkspaceSearchRequest(req!)
+    expect(workspaceSearchRequest()).toBeUndefined()
   })
 })

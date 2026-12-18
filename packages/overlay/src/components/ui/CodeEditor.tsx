@@ -37,12 +37,23 @@ export interface CodeEditorNavigation {
   handleGoToLineShortcut: (event: KeyboardEvent) => boolean
 }
 
+export interface CodeEditorSelectionInfo {
+  line: number
+  column: number
+  startLine: number
+  endLine: number
+  selectedChars: number
+  selectedLines: number
+  selectedText: string
+}
+
 export interface CodeEditorProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "classList" | "onChange"> {
   value: string
   path: string
   ariaLabel: string
   onValueChange: (value: string) => void
   onNavigationReady?: (navigation: CodeEditorNavigation | undefined) => void
+  onSelectionInfoChange?: (info: CodeEditorSelectionInfo) => void
   initialSearchQuery?: CodeEditorSearchQuery
   onSearchQueryChange?: (query: CodeEditorSearchQuery) => void
   initialReadingPosition?: CodeEditorReadingPosition
@@ -63,6 +74,7 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     "ariaLabel",
     "onValueChange",
     "onNavigationReady",
+    "onSelectionInfoChange",
     "initialSearchQuery",
     "onSearchQueryChange",
     "initialReadingPosition",
@@ -90,6 +102,39 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
   const searchFeedback = createCodeEditorSearchFeedback()
   const [languageStatus, setLanguageStatus] = createSignal<"loading" | "ready" | "failed">("ready")
   const [languageRetry, setLanguageRetry] = createSignal(0)
+  const [cursorInfo, setCursorInfo] = createSignal<CodeEditorSelectionInfo>({
+    line: 1,
+    column: 1,
+    startLine: 1,
+    endLine: 1,
+    selectedChars: 0,
+    selectedLines: 0,
+    selectedText: "",
+  })
+  const [lineEndingLabel, setLineEndingLabel] = createSignal<"LF" | "CRLF" | "CR">("LF")
+
+  const syncSelectionAndLineEndings = (state: EditorView["state"]) => {
+    const main = state.selection.main
+    const headLine = state.doc.lineAt(main.head)
+    const fromLine = state.doc.lineAt(main.from)
+    const toLine = state.doc.lineAt(main.to)
+    const selectedChars = main.to - main.from
+    const selectedLines = selectedChars > 0 ? toLine.number - fromLine.number + 1 : 0
+    const selectedText = selectedChars > 0 ? state.doc.sliceString(main.from, Math.min(main.to, main.from + 16_000)) : ""
+    const info: CodeEditorSelectionInfo = {
+      line: headLine.number,
+      column: main.head - headLine.from + 1,
+      startLine: fromLine.number,
+      endLine: toLine.number,
+      selectedChars,
+      selectedLines,
+      selectedText,
+    }
+    setCursorInfo(info)
+    local.onSelectionInfoChange?.(info)
+    const preferred = state.field(codeEditorLineEndings).preferred
+    setLineEndingLabel(preferred === "\r\n" ? "CRLF" : preferred === "\r" ? "CR" : "LF")
+  }
 
   const revealIdentity = () => {
     const range = local.lineRange
@@ -211,12 +256,16 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
         wrapping.extension,
         readOnlyCompartment.of(readOnlyExtensions(!!local.readOnly)),
         EditorView.updateListener.of((update) => {
+          if (update.selectionSet || update.docChanged || update.startState.field(codeEditorLineEndings) !== update.state.field(codeEditorLineEndings)) {
+            syncSelectionAndLineEndings(update.state)
+          }
           if (applyingExternalValue) return
           if (!update.docChanged && update.startState.field(codeEditorLineEndings) === update.state.field(codeEditorLineEndings)) return
           local.onValueChange(codeEditorValue(update.state))
         }),
       ],
     })
+    syncSelectionAndLineEndings(view.state)
     if (initialSearchQuery) view.dispatch({ effects: setSearchQuery.of(new SearchQuery(initialSearchQuery)) })
     const editor = view
     const revealPanelFocus = (event: FocusEvent) => {
@@ -328,6 +377,31 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
         }}
       />
       <div class="file-editor-language">
+        <button
+          type="button"
+          class="file-editor-status-item file-editor-status-cursor"
+          data-ui="code-editor-cursor"
+          title={`${t("code_editor.go_to_line")} (Ctrl/Cmd+Alt+G)`}
+          onClick={() => {
+            if (view) gotoLine(view)
+          }}
+        >
+          {t("code_editor.cursor_position", { line: cursorInfo().line, column: cursorInfo().column })}
+          <Show when={cursorInfo().selectedChars > 0}>
+            <span class="file-editor-status-selection">
+              {" · "}
+              {cursorInfo().selectedLines > 1
+                ? t("code_editor.selection_lines", {
+                    lines: cursorInfo().selectedLines,
+                    chars: cursorInfo().selectedChars,
+                  })
+                : t("code_editor.selection_chars", { chars: cursorInfo().selectedChars })}
+            </span>
+          </Show>
+        </button>
+        <span class="file-editor-status-item file-editor-status-eol" data-ui="code-editor-eol">
+          {lineEndingLabel()}
+        </span>
         <CodeEditorWrappingButton wrapping={wrapping} />
         <Show when={searchFeedback.replacementAnnouncement()}>
           {(announcement) => <span class="file-editor-search-feedback" aria-hidden="true">{announcement()}</span>}

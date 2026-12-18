@@ -6,6 +6,8 @@
 
 - [OpenCorvus 右侧栏（Right Dock）对标 SOTA 深度分析与完整重构方案](records/2026-12/2026-12-18-right-dock-sota-refactor.md)
 
+- [OpenCorvus 右侧栏（Right Dock）第二阶段 SOTA 深度分析与成熟重构方案](records/2026-12/2026-12-18-right-dock-sota-phase2.md)
+
 - [Right Dock Gap Closure, File Explorer Git Status Badges, and Audit Hardening](records/2026-12/2026-12-18-right-dock-gap-closure-and-explorer-git-status.md)
 
 - [本地发现入口收敛为顶栏图标弹层与消息面板隐藏 Goal Controller 卡片方案](records/2026-12/2026-12-18-compact-discovery-trigger-and-hide-goal-controller-section.md)

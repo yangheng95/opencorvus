@@ -22,6 +22,7 @@ import { dialogOpeningFocusTarget } from "./ui/Dialog"
 import { Virtualizer, type VirtualizerHandle, type CustomContainerComponentProps, type CustomItemComponentProps } from "virtua/solid"
 import { ApiAuthorityChangedError, ApiError, apiJson, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { copyText } from "../services/clipboard"
+import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import {
   EMPTY_PROJECT_GIT_STATUS,
   fileGitStatusLabelKey,
@@ -160,6 +161,7 @@ export interface FileExplorerPanelProps {
   active?: Accessor<boolean>
   folderRevealVisible?: Accessor<boolean>
   directory?: Accessor<string>
+  onOpenSearchInFolder?: (folderPath: string) => void
 }
 
 function ExplorerVirtualWindow(props: CustomContainerComponentProps) {
@@ -1726,6 +1728,21 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     }
   }
 
+  async function copyRelativePath(item: ExplorerSelection): Promise<void> {
+    const scope = currentOperationScope()
+    if (!scope || !ownsExplorerOperation(scope) || pathCopyState()?.kind === "pending") return
+    const text = normalizeExplorerPath(item.path)
+    const attempt: PathCopyState = { kind: "pending" }
+    setPathCopyState(attempt)
+    const ownsCopy = () => pathCopyState() === attempt && ownsExplorerOperation(scope)
+    try {
+      await copyText(text)
+      if (ownsCopy()) setPathCopyState({ kind: "copied" })
+    } catch (error) {
+      if (ownsCopy()) setPathCopyState({ kind: "failure", error })
+    }
+  }
+
   async function runMutation(
     kind: Exclude<FileMutationKind, "">,
     scope: ExplorerOperationScope,
@@ -2449,10 +2466,31 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
           />
           <Show when={!hasMultipleTargets()}>
             <FileExplorerContextMenuItem
+              dataUi="file-explorer-context-copy-relative-path"
+              label={t("explorer.copy_relative_path")}
+              disabled={pathCopyState()?.kind === "pending"}
+              onSelect={() => void copyRelativePath(item())}
+            />
+            <FileExplorerContextMenuItem
               dataUi="file-explorer-context-copy-full-path"
               label={t("explorer.copy_full_path")}
               disabled={pathCopyState()?.kind === "pending"}
               onSelect={() => void copyFullPath(item())}
+            />
+            <FileExplorerContextMenuItem
+              dataUi="file-explorer-context-reference-chat"
+              label={t("explorer.reference_in_chat")}
+              onSelect={() => {
+                const formatted = formatFileContextForChat({ path: item().path })
+                if (formatted) sendContextToChat(formatted)
+              }}
+            />
+          </Show>
+          <Show when={options().isDirectory && !hasMultipleTargets() && props.onOpenSearchInFolder}>
+            <FileExplorerContextMenuItem
+              dataUi="file-explorer-context-find-in-folder"
+              label={t("explorer.find_in_folder")}
+              onSelect={() => props.onOpenSearchInFolder?.(item().path)}
             />
           </Show>
           <FileExplorerContextMenuItem

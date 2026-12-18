@@ -21248,6 +21248,7 @@ export type FindTextData = {
     limit?: number
     caseSensitive?: "true" | "false"
     fixedStrings?: "true" | "false"
+    wordRegexp?: "true" | "false"
     glob?: string
   }
   url: "/find"

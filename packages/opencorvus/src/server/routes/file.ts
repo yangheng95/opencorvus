@@ -82,6 +82,7 @@ export const FileRoutes = lazy(() =>
           limit: z.coerce.number().int().min(1).max(500).optional(),
           caseSensitive: z.enum(["true", "false"]).optional(),
           fixedStrings: z.enum(["true", "false"]).optional(),
+          wordRegexp: z.enum(["true", "false"]).optional(),
           glob: z.string().optional(),
         }),
       ),
@@ -94,6 +95,7 @@ export const FileRoutes = lazy(() =>
           limit: query.limit ?? 10,
           caseSensitive: query.caseSensitive === undefined ? undefined : query.caseSensitive === "true",
           fixedStrings: query.fixedStrings === "true",
+          wordRegexp: query.wordRegexp === "true",
           ...(globs ? { glob: globs } : {}),
           signal: c.req.raw.signal,
         })
