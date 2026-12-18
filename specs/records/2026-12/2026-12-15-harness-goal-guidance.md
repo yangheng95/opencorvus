@@ -2495,3 +2495,12 @@
 
 - 回验。空项目首次返回空段，落库交接、重开、补充语义笔记。修前两次组装各返回原会话编号和完整交接正文。修后只有第一次读取一个真实编号；两次策略内容一致。已有文档和通知直接组装，笔记与交接探测共用短读快照，整理唤醒复用同一可见交接判断。
 - 监督器下 bun test --timeout 180000，memory/cross-session-rollout-memory、harness-round2-kv-cache-budget-and-lifecycle 筛选 `memory policy discovery|MemoryInjection returns null|a new handoff during organization|retiring an in-flight project source|changing the consolidation limit|shares Global USER_MEMORY|global memory policy changes` 9 项 45 断言通过，含异步整理、重开、删除、空项目及跨项目。四文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百五十四轮 Recall 与方案，交接清单和回执先读取整篇再丢弃
+
+- 承接用户与第 253 轮，未委托。重读 project-memory、交接列表与主动引用、项目巩固、全文搜索、单项遗忘及测试。全仓查 RolloutRecord、RolloutListItem、toRecord、toListItem、SessionRolloutMemory.list、read、search、remove、selectForConsolidationInTransaction、buildRolloutFtsBody、全局偏好与表定义。清单、删除、工具和实验路由均只返回公开列表项，搜索与分段读取另用正文；项目巩固确实消费原文和目录等证据。
+- 清单与删除查询返回完整物理行，先转完整记录再丢弃正文与全局信号。读、搜索、项目整理也重复解码不使用的全局信号。两份公开形状重复定义相同字段，仓库内完整记录仅用于本模块的中间转换，未发现外部类型使用。保留列表结构、上下文搜索、原文定位、使用次数、项目身份、归档删除语义及单独全局整理的信号读取。
+- 在真实同库交接上经过列表、搜索、主动读取、巩固选择及遗忘，记录解码字段与返回内容。成立后按实际消费选取列，复用列表元数据和正文，合并重复字段映射与证据构造。复查同名、项目、重开、搜索命中与使用回执。不改事件、排名、身份、工具声明或存储。
+
+- 回验。同一持久交接分别执行清单、搜索、带计量的内容读取、项目整理选择与遗忘。修前摘要、正文和全局偏好均解码 5 次，修后分别为 5、3、0 次。计数、引用、路径、正文、用量 1 和删除回执正确。去掉重复的完整记录及其转换，摘要与证据列共用列表映射，项目内容身份与返回值共用同份证据，生产文件净减 31 行。
+- 监督器下 bun test --timeout 180000 ./test/memory/cross-session-rollout-memory.test.ts -t "handoff discovery, evidence reads|records noop watermark|reads a full page of ranked|a dense first rollout|consolidates session rollouts|shares Global USER_MEMORY|changing the consolidation limit|memory policy discovery"，8 项 100 断言通过。两文件类型、路由、文档、架构、租约和范围差异通过。复审发现搜索在使用次数参与最终评分前已经截断候选，下一轮验证小页与大页结果是否一致。

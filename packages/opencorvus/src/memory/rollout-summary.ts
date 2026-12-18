@@ -9,7 +9,7 @@ import { MessageStore } from "@/session/message-store"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
 import { MessageTable, SessionPromptOwnerTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
-import { Database, and, asc, desc, eq, gt, or, sql, type SQL, type SQLWrapper } from "@/storage/db"
+import { Database, and, asc, desc, eq, getColumns, gt, or, sql, type SQL, type SQLWrapper } from "@/storage/db"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Log } from "@/util/log"
 import { mapBounded } from "@/util/queue"
@@ -321,28 +321,6 @@ function bm25RankToScore(rank: number): number {
 }
 
 export namespace SessionRolloutMemory {
-  export interface RolloutRecord {
-    sessionID: string
-    projectID: string
-    directory: string
-    gitBranch: string | null
-    slug: string
-    title: string
-    outcome: Exclude<RolloutOutcome, "">
-    handoffSummary: string
-    rolloutSummary: string
-    keywords: string[]
-    pointers: string[]
-    globalPreferenceSignals: string[]
-    tokenCount: number
-    sourceUpdatedAt: number
-    usageCount: number
-    lastUsedAt: number | null
-    timeCreated: number
-    timeUpdated: number
-    citation: string
-  }
-
   export interface RolloutListItem {
     sessionID: string
     projectID: string
@@ -391,7 +369,14 @@ export namespace SessionRolloutMemory {
     return `rollout:${sessionID}`
   }
 
-  function toRecord(row: typeof MemoryRolloutSummaryTable.$inferSelect): RolloutRecord {
+  const {
+    rollout_summary, global_preference_signals: _signals, extraction_status: _status,
+    last_error: _error, retry_after: _retry, lease_id: _lease, lease_expires_at: _expiry,
+    ...listColumns
+  } = getColumns(MemoryRolloutSummaryTable)
+  const evidenceColumns = { ...listColumns, rollout_summary }
+
+  function toListItem(row: Pick<typeof MemoryRolloutSummaryTable.$inferSelect, keyof typeof listColumns>): RolloutListItem {
     const outcome = (row.outcome || "uncertain") as Exclude<RolloutOutcome, "">
     return {
       sessionID: row.session_id,
@@ -402,10 +387,8 @@ export namespace SessionRolloutMemory {
       title: row.title,
       outcome,
       handoffSummary: row.handoff_summary,
-      rolloutSummary: row.rollout_summary,
       keywords: Array.isArray(row.keywords) ? row.keywords : [],
       pointers: Array.isArray(row.pointers) ? row.pointers : [],
-      globalPreferenceSignals: Array.isArray(row.global_preference_signals) ? row.global_preference_signals : [],
       tokenCount: row.token_count,
       sourceUpdatedAt: row.source_updated_at,
       usageCount: row.usage_count,
@@ -414,11 +397,6 @@ export namespace SessionRolloutMemory {
       timeUpdated: row.time_updated,
       citation: citationFor(row.session_id),
     }
-  }
-
-  function toListItem(record: RolloutRecord): RolloutListItem {
-    const { rolloutSummary: _omittedBody, globalPreferenceSignals: _omittedGlobal, ...rest } = record
-    return rest
   }
 
   export function syncFtsInTransaction(
@@ -531,7 +509,7 @@ export namespace SessionRolloutMemory {
     const cutoff = now - maxUnusedDays * 86_400_000
 
     const rows = db
-      .select()
+      .select(evidenceColumns)
       .from(MemoryRolloutSummaryTable)
       .where(
         and(
@@ -548,34 +526,26 @@ export namespace SessionRolloutMemory {
       .all()
 
     return rows.map((row) => {
-      const record = toRecord(row)
-      const digest = canonicalDigestSource("memory-rollout-consolidation-item", {
+      const record = toListItem(row)
+      const evidence = {
         sessionID: record.sessionID,
         slug: record.slug,
         title: record.title,
         outcome: record.outcome,
         handoffSummary: record.handoffSummary,
-        rolloutSummary: record.rolloutSummary,
+        rolloutSummary: row.rollout_summary,
         keywords: record.keywords,
         pointers: record.pointers,
         directory: record.directory,
-      }).sha256
+      }
       return {
-        sessionID: record.sessionID,
-        slug: record.slug,
-        title: record.title,
-        outcome: record.outcome,
-        handoffSummary: record.handoffSummary,
-        rolloutSummary: record.rolloutSummary,
-        keywords: record.keywords,
-        pointers: record.pointers,
-        directory: record.directory,
+        ...evidence,
         gitBranch: record.gitBranch,
         sourceUpdatedAt: record.sourceUpdatedAt,
         usageCount: record.usageCount,
         lastUsedAt: record.lastUsedAt,
         timeUpdated: record.timeUpdated,
-        digest,
+        digest: canonicalDigestSource("memory-rollout-consolidation-item", evidence).sha256,
       }
     })
   }
@@ -584,13 +554,13 @@ export namespace SessionRolloutMemory {
     const limit = Math.max(1, Math.min(200, options?.limit ?? 50))
     return Database.use((db) =>
       db
-        .select()
+        .select(listColumns)
         .from(MemoryRolloutSummaryTable)
         .where(visibleInProject(projectID))
         .orderBy(desc(MemoryRolloutSummaryTable.time_updated), desc(MemoryRolloutSummaryTable.usage_count))
         .limit(limit)
         .all()
-        .map((row) => toListItem(toRecord(row))),
+        .map(toListItem),
     )
   }
 
@@ -616,7 +586,7 @@ export namespace SessionRolloutMemory {
       const summary = MemoryRolloutSummaryTable
       const queryHits = (matchExpr: string) =>
         db.select({
-          row: summary,
+          row: evidenceColumns,
           rank: sql<number>`bm25(memory_rollout_fts, 1.0, 0.0, 0.0, 2.0)`.as("hit_rank"),
           highlightedBody: sql<string>`highlight(memory_rollout_fts, 0, ${markers.start}, ${markers.end})`,
         })
@@ -642,12 +612,13 @@ export namespace SessionRolloutMemory {
       }
       const results: RolloutSearchHit[] = []
       for (const { row, rank, highlightedBody } of hits) {
-        const record = toRecord(row)
+        const record = toListItem(row)
         let excerpt = record.handoffSummary
         let matchOffset = 0
         if (highlightedBody.includes(markers.start)) {
           try {
-            const mapped = memorySourceExcerpt(buildRolloutFtsBody(record), highlightedBody, markers)
+            const body = buildRolloutFtsBody({ ...record, rolloutSummary: row.rollout_summary })
+            const mapped = memorySourceExcerpt(body, highlightedBody, markers)
             excerpt = mapped.text
             matchOffset = mapped.matchOffset
           } catch {
@@ -657,7 +628,7 @@ export namespace SessionRolloutMemory {
         const usageBoost = Math.min(0.15, Math.log1p(record.usageCount) * 0.04)
         const score = Math.min(1, Number((bm25RankToScore(rank) * 0.85 + usageBoost).toFixed(4)))
         results.push({
-          ...toListItem(record),
+          ...record,
           score,
           excerpt,
           matchOffset,
@@ -677,7 +648,7 @@ export namespace SessionRolloutMemory {
       recordUsage?: boolean
     },
   ):
-    | (Omit<RolloutRecord, "rolloutSummary" | "globalPreferenceSignals"> & {
+    | (RolloutListItem & {
         content: string
         offset: number
         totalChars: number
@@ -692,7 +663,7 @@ export namespace SessionRolloutMemory {
 
     const resolveRow = (db: Database.TxOrDb) =>
       db
-        .select()
+        .select(evidenceColumns)
         .from(MemoryRolloutSummaryTable)
         .where(
           and(
@@ -726,16 +697,14 @@ export namespace SessionRolloutMemory {
       : Database.use((db) => resolveRow(db))
 
     if (!row) return null
-    const record = toRecord(row)
-    const fullText = record.rolloutSummary
+    const fullText = row.rollout_summary
     const totalChars = fullText.length
     let start = Math.min(totalChars, requestedOffset)
     if (splitsSurrogatePair(fullText, start)) start = Math.max(0, start - 1)
     const page = sliceUtf16(fullText, start, start + requestedLimit)
     const end = start + page.length
-    const { rolloutSummary: _full, globalPreferenceSignals: _global, ...meta } = record
     return {
-      ...meta,
+      ...toListItem(row),
       content: page,
       offset: start,
       totalChars,
@@ -759,13 +728,13 @@ export namespace SessionRolloutMemory {
         eq(table.project_id, projectID),
         eq(table.extraction_status, "ready"),
       )
-      const existing = db.select().from(table).where(target).get()
+      const existing = db.select(listColumns).from(table).where(target).get()
       if (!existing) return null
       // Forget through the messages present at deletion, including those a
       // refresh is still processing. A later turn can start a new extraction.
       clearReadySummaries(db, projectID, [cleanedID], Date.now(),
         sql`MAX(${table.source_updated_at}, COALESCE(${latestMessageActivity(cleanedID)}, 0))`)
-      return toListItem(toRecord(existing))
+      return toListItem(existing)
     })
   }
 

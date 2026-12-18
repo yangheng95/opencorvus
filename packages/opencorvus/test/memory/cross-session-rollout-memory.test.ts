@@ -1251,6 +1251,34 @@ describe("Codex V2 progressive cross-session memory", () => {
     })
   })
 
+  test("handoff discovery, evidence reads and forgetting decode only their own projections", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Prior review" })
+      const { projectID, id: sessionID } = session
+      persistReview(session)
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      const table = MemoryRolloutSummaryTable
+      using handoffs = spyOn(table.handoff_summary, "mapFromDriverValue")
+      using bodies = spyOn(table.rollout_summary, "mapFromDriverValue")
+      using preferences = spyOn(table.global_preference_signals, "mapFromDriverValue")
+      const counts = () => [handoffs.mock.calls.length, bodies.mock.calls.length, preferences.mock.calls.length]
+      const identity = { sessionID, citation: `rollout:${sessionID}`, handoffSummary: "Review complete" }
+      expect(SessionRolloutMemory.list(projectID)).toMatchObject([{ ...identity, usageCount: 0 }])
+      const listed = counts()
+      expect(SessionRolloutMemory.search(projectID, { query: "handoff" }).results).toMatchObject([identity])
+      expect(SessionRolloutMemory.read(projectID, { sessionID, recordUsage: true })).toMatchObject({
+        ...identity, usageCount: 1, content: "已完成交接复核",
+      })
+      expect(Database.readSnapshot(db => SessionRolloutMemory.selectForConsolidationInTransaction(db, { projectID })))
+        .toMatchObject([{ sessionID, usageCount: 1, rolloutSummary: "已完成交接复核" }])
+      const detailed = counts()
+      expect(SessionRolloutMemory.remove(projectID, sessionID)).toMatchObject({ ...identity, usageCount: 1 })
+      expect([listed, detailed, counts()]).toEqual([[1, 0, 0], [4, 3, 0], [5, 3, 0]])
+    } })
+  }, 60_000)
+
   test("memory policy discovery reads one visible handoff identity until a local note supplies context", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
