@@ -149,15 +149,39 @@ export namespace AttachmentStore {
     return MIME_EXT[mediaTypeOf(mime)] ?? "bin"
   }
 
+  function verifyContent(reference: Reference, size: number, sha: string) {
+    if (size !== reference.size) throw new Error(`attachment blob does not match canonical metadata: ${reference.url}`)
+    if (sha !== reference.sha) throw new Error(`attachment blob digest does not match canonical metadata: ${reference.url}`)
+  }
+
+  class PreparedContent {
+    readonly #sha: string
+    constructor(readonly bytes: Buffer) {
+      this.#sha = crypto.createHash("sha256").update(bytes).digest("hex")
+      Object.freeze(this)
+    }
+    get sha() {
+      return this.#sha
+    }
+  }
+
+  /** The caller transfers a freshly read buffer for read-only use through
+   * publication. Project, media and occurrence names remain caller-specific. */
+  export function prepareContent(bytes: Buffer, original?: Reference) {
+    const content = new PreparedContent(bytes)
+    if (original) verifyContent(original, bytes.byteLength, content.sha)
+    return content
+  }
+
   /** Calculate the canonical identity without publishing any bytes. */
-  export function describe(projectID: string, data: Buffer, mime: string, displayName?: string | { generatedStem: string }) {
-    const sha = crypto.createHash("sha256").update(data).digest("hex")
+  export function describe(projectID: string, data: Buffer | PreparedContent, mime: string, displayName?: string | { generatedStem: string }) {
+    const { sha, bytes } = data instanceof PreparedContent ? data : prepareContent(data)
     const ext = extensionFor(mime, typeof displayName === "string" ? displayName : undefined)
     const filename = typeof displayName === "object"
       ? contentAddressedDisplayFilename(`${displayName.generatedStem}.${ext}`, sha)
       : displayName
     const name = `${sha}.${ext}`
-    return { name, reference: { sha, url: `${ROUTE_PREFIX}/${projectID}/${name}`, mime, size: data.byteLength, filename } }
+    return { name, reference: { sha, url: `${ROUTE_PREFIX}/${projectID}/${name}`, mime, size: bytes.byteLength, filename } }
   }
 
   export const ROUTE_PREFIX = ATTACHMENT_ROUTE_PREFIX
@@ -399,15 +423,15 @@ export namespace AttachmentStore {
    */
   export function write(
     projectID: string,
-    data: Buffer,
+    data: Buffer | PreparedContent,
     mime: string,
     displayName: { generatedStem: string },
     signal?: AbortSignal,
   ): Promise<Reference & { filename: string }>
-  export function write(projectID: string, data: Buffer, mime: string, filename?: string, signal?: AbortSignal): Promise<Reference>
+  export function write(projectID: string, data: Buffer | PreparedContent, mime: string, filename?: string, signal?: AbortSignal): Promise<Reference>
   export async function write(
     projectID: string,
-    data: Buffer,
+    data: Buffer | PreparedContent,
     mime: string,
     displayName?: string | { generatedStem: string },
     signal?: AbortSignal,
@@ -415,7 +439,7 @@ export namespace AttachmentStore {
     signal?.throwIfAborted()
     if (!mime) throw new Error("AttachmentStore.write requires a non-empty mime type")
     const { name, reference } = describe(projectID, data, mime, displayName)
-    return publish(projectID, name, reference, data, signal)
+    return publish(projectID, name, reference, data instanceof PreparedContent ? data.bytes : data, signal)
   }
 
   /** Restore only the original resource. A display name may have a different extension. */
@@ -594,10 +618,7 @@ export namespace AttachmentStore {
       update,
       finish(bytes?: Uint8Array) {
         if (bytes) update(bytes)
-        if (size !== reference.size) throw new Error(`attachment blob does not match canonical metadata: ${reference.url}`)
-        if (hash.digest("hex") !== reference.sha) {
-          throw new Error(`attachment blob digest does not match canonical metadata: ${reference.url}`)
-        }
+        verifyContent(reference, size, hash.digest("hex"))
       },
     }
   }

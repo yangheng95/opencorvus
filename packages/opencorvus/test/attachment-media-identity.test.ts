@@ -10,6 +10,41 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
+test("a prepared original keeps its verified bytes across distinct labels, repair and fresh publication", async () => {
+  await using project = await memoryProject("prepared-original")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const bytes = await sharp({ create: { width: 69, height: 27, channels: 4, background: "#4389BE" } }).png().toBuffer()
+    const original = AttachmentStore.prepareContent(bytes)
+    const first = await AttachmentStore.write(projectID, original, "image/png", "source.png")
+    const alias = await AttachmentStore.write(projectID, original, "image/png", "copy.png")
+    expect(alias).toEqual({ ...first, filename: "copy.png" })
+    const generic = await AttachmentStore.write(projectID, original, "application/octet-stream", "sample.dat")
+    expect(generic).toMatchObject({ sha: first.sha, mime: "application/octet-stream", filename: "sample.dat" })
+    expect(AttachmentStore.nameFromUrl(generic.url)?.name).toBe(`${first.sha}.dat`)
+    const { name } = AttachmentStore.nameFromUrl(first.url)!
+    const damaged = Buffer.from(bytes)
+    damaged[0] = 0
+    await fs.writeFile(AttachmentStore.resolveAbsolute(projectID, name)!, damaged)
+    expect(() => AttachmentStore.prepareContent(damaged, first)).toThrow(
+      `attachment blob digest does not match canonical metadata: ${first.url}`,
+    )
+    expect(await AttachmentStore.write(projectID, original, alias.mime, alias.filename)).toEqual(alias)
+    expect(await AttachmentStore.readVerifiedReference({ projectID, url: alias.url })).toEqual({ reference: first, bytes })
+    const next = await AttachmentStore.write(projectID, AttachmentStore.prepareContent(damaged), first.mime, first.filename)
+    expect((await AttachmentStore.readVerifiedReference({ projectID, url: next.url })).bytes).toEqual(damaged)
+
+    // Even an incorrectly modified caller buffer must pass the independent staging check.
+    const pending = AttachmentStore.prepareContent(Buffer.from(bytes))
+    pending.bytes[0] = 0
+    await expect(AttachmentStore.write(projectID, pending, "application/octet-stream", "changed.bin")).rejects.toThrow(
+      `AttachmentStore.write: staged pair failed integrity validation for ${projectID}/${first.sha}.bin`,
+    )
+    const retry = await AttachmentStore.write(projectID, original, "application/octet-stream", "changed.bin")
+    expect((await AttachmentStore.readVerifiedReference({ projectID, url: retry.url })).bytes).toEqual(bytes)
+  } })
+})
+
 test("each input verifies a stored original once and retains the names and positions of its aliases", async () => {
   await using project = await memoryProject()
   await Instance.provide({

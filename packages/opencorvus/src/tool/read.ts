@@ -599,17 +599,14 @@ async function readSnapshot(ctx: Tool.Context, input: {
   if (inputLimit !== undefined && bytes.byteLength > inputLimit) throw sizeError()
   ctx.abort.throwIfAborted()
   const projectID = Tool.requireExecutionAuthority(ctx).projectID
-  if (original) AttachmentStore.createContentVerifier(original).finish(bytes)
+  const content = AttachmentStore.prepareContent(bytes, original)
   const filename = original ? original.filename ?? AttachmentStore.displayFilename(original) : path.basename(filepath)
   const snapshot = async () => original && AttachmentStore.nameFromUrl(original.url)?.projectID === projectID
     ? { ...original, filename }
-    : AttachmentStore.write(projectID, bytes, mime, filename, ctx.abort)
+    : AttachmentStore.write(projectID, content, mime, filename, ctx.abort)
   if (input.imageRegion) {
     const batch = input.regions
-      ? {
-        regions: input.regions, later: input.laterRegions ?? [],
-        sha: original?.sha ?? AttachmentStore.describe(projectID, bytes, mime, filename).reference.sha,
-      }
+      ? { regions: input.regions, later: input.laterRegions ?? [], sha: content.sha }
       : undefined
     return readImageRegion(ctx, snapshot, bytes, input.imageRegion, batch)
   }

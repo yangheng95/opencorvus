@@ -124,7 +124,7 @@ function isMissingFileError(error: unknown): boolean {
 }
 
 interface RasterInput {
-  bytes: Buffer
+  content: ReturnType<typeof AttachmentStore.prepareContent>
   location: RasterLocation
   signal: AbortSignal
 }
@@ -142,15 +142,14 @@ async function namedRaster<T>(inputs: [RasterInput, RasterInput?], prepare: () =
 // Readers must each authorize, read and verify the actual bytes. While waiting
 // for a measurement they can publish from the same immutable content, keeping
 // independent locations, filenames and cancellation signals.
-const activeRasters = new Map<string, { bytes: Buffer; readers: number }>()
+const activeRasters = new Map<string, { content: RasterInput["content"]; readers: number }>()
 
 function retainVerifiedContent(input: RasterInput) {
-  const { projectID, original, declaredMime } = input.location
-  const sha = original?.sha ?? AttachmentStore.describe(projectID, input.bytes, declaredMime).reference.sha
-  const key = JSON.stringify([projectID, sha])
-  const entry = activeRasters.get(key) ?? { bytes: input.bytes, readers: 0 }
+  const { sha } = input.content
+  const key = JSON.stringify([input.location.projectID, sha])
+  const entry = activeRasters.get(key) ?? { content: input.content, readers: 0 }
   if (entry.readers++ === 0) activeRasters.set(key, entry)
-  input.bytes = entry.bytes
+  input.content = entry.content
   return {
     key, sha,
     [Symbol.dispose]() {
@@ -173,7 +172,7 @@ const inspections = new AsyncLruCache<string, Inspection>(MAX_PREPARED_IMAGES.to
 async function prepareInspection(input: RasterInput) {
   input.signal.throwIfAborted()
   using content = retainVerifiedContent(input)
-  const report = await inspections.load(content.key, owner => measureImage(input.bytes, owner), input.signal)
+  const report = await inspections.load(content.key, owner => measureImage(input.content.bytes, owner), input.signal)
   input.signal.throwIfAborted()
   return structuredClone(report)
 }
@@ -228,8 +227,7 @@ async function readRaster(location: RasterLocation, signal: AbortSignal): Promis
   const { files, filepath, original } = location
   const bytes = await files.readFile(filepath)
   signal.throwIfAborted()
-  if (original) AttachmentStore.createContentVerifier(original).finish(bytes)
-  return { bytes, location, signal }
+  return { content: AttachmentStore.prepareContent(bytes, original), location, signal }
 }
 
 async function publishRaster(input: RasterInput) {
@@ -240,7 +238,7 @@ async function publishRaster(input: RasterInput) {
   const filename = original ? displayName : path.basename(filepath)
   const source = original && sourceProjectID === projectID
     ? { ...original, filename }
-    : await AttachmentStore.write(projectID, input.bytes, declaredMime, filename, input.signal)
+    : await AttachmentStore.write(projectID, input.content, declaredMime, filename, input.signal)
   // A script can consume this receipt before the enclosing tool has committed.
   const occurrence = input.location.occurrence
   const locator = occurrence?.url === source.url && occurrence.locator ? occurrence.locator : source.url
@@ -300,8 +298,8 @@ async function prepareDiagnostic(
         // The first reader can withdraw while a peer still needs the render.
         reading = false
         try {
-          if ("divisions" in request) return await renderGrid(first.bytes, request.divisions, owner)
-          return await compareRasters(slot, first.bytes, second!.bytes, request.threshold, owner)
+          if ("divisions" in request) return await renderGrid(first.content.bytes, request.divisions, owner)
+          return await compareRasters(slot, first.content.bytes, second!.content.bytes, request.threshold, owner)
         } finally {
           await slot.release()
         }

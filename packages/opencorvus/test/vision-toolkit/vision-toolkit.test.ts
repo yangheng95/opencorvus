@@ -275,7 +275,7 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         mismatchedPixels: 0, ssimScore: 1, exactChanges: { changedPixels: 0 },
       })
       expect(result.attachments![0]!.filename).toBe("layout-vs-revised.diff.png")
-      const inputs = published.mock.calls.filter(([, data]) => data.equals(image))
+      const inputs = published.mock.calls.filter(([, data]) => !Buffer.isBuffer(data) && data.bytes.equals(image))
       expect(inputs.map(call => call[3])).toEqual(paths)
       expect(inputs[0]![1]).toBe(inputs[1]![1])
       expect(decoded).toHaveBeenCalledTimes(1)
@@ -428,7 +428,7 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       const stop = new AbortController(), reason = new Error("First reader withdrawn")
       const reading = Promise.withResolvers<void>(), joined = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
       const codec: { metadata(): Promise<Metadata> } = getSharp().prototype
-      const metadata = codec.metadata, describe = AttachmentStore.describe
+      const metadata = codec.metadata, prepare = AttachmentStore.prepareContent
       using decode = spyOn(codec, "metadata").mockImplementation(async function (this: typeof codec) {
         const result = await metadata.call(this)
         reading.resolve()
@@ -436,9 +436,9 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         return result
       })
       let candidates = 0
-      using observed = spyOn(AttachmentStore, "describe").mockImplementation((...args) => {
-        const result = describe(...args)
-        if (args[1].equals(ink) && ++candidates === 2) joined.resolve()
+      using observed = spyOn(AttachmentStore, "prepareContent").mockImplementation((...args) => {
+        const result = prepare(...args)
+        if (result.bytes.equals(ink) && ++candidates === 2) joined.resolve()
         return result
       })
       using posts = spyOn(Worker.prototype, "postMessage")
@@ -992,11 +992,11 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       const controller = new AbortController()
       const stopped = new Error("Stop just the first inspection")
       const firstRead = Promise.withResolvers<void>(), allRead = Promise.withResolvers<void>()
-      const describe = AttachmentStore.describe
+      const prepare = AttachmentStore.prepareContent
       let reads = 0
-      using observed = spyOn(AttachmentStore, "describe").mockImplementation((...args) => {
-        const result = describe(...args)
-        if (result.reference.size === image.length) {
+      using observed = spyOn(AttachmentStore, "prepareContent").mockImplementation((...args) => {
+        const result = prepare(...args)
+        if (result.bytes.length === image.length) {
           if (++reads === 1) firstRead.resolve()
           if (reads === names.length) allRead.resolve()
         }
@@ -1022,7 +1022,7 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         expect(right.metadata).toMatchObject({ file: names[2], snapshots: [{ source: { filename: names[2] } }] })
         expect(left.metadata.palette).toHaveLength(3)
         expect(right.metadata.palette).toHaveLength(4)
-        const inputs = published.mock.calls.filter(([, data]) => data.equals(image))
+        const inputs = published.mock.calls.filter(([, data]) => !Buffer.isBuffer(data) && data.bytes.equals(image))
         expect(inputs).toHaveLength(2)
         expect(inputs[0]![1]).toBe(inputs[1]![1])
         Object.assign(left.metadata.background as object, { hex: "#123456" })
