@@ -894,11 +894,12 @@ export namespace PermissionAuthority {
     }
   }
 
-  async function checkPermissionRequest(request: Request): Promise<string | undefined> {
+  async function checkPermissionRequest(request: Request, abortSignal?: AbortSignal): Promise<string | undefined> {
     return dispatchLifecycleHook({
       name: "permission.request",
       projectDir: Instance.directory,
       input: {
+        abortSignal,
         sessionID: request.sessionID,
         toolName: request.toolName,
         toolCallID: request.toolCallID,
@@ -1114,7 +1115,7 @@ export namespace PermissionAuthority {
     let admission
     try {
       await awaitWithAbort(reservation.acquired, signal)
-      admission = decide() ?? decide({ denial: await checkPermissionRequest(candidate) })
+      admission = decide() ?? decide({ denial: await checkPermissionRequest(candidate, signal) })
     } finally {
       reservation.cancel()
     }

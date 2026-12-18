@@ -731,7 +731,9 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     }
   })
 
-  test.each(["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Stop", "PreCompact"] as const)(
+  test.each([
+    "UserPromptSubmit", "PermissionRequest", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Stop", "PreCompact",
+  ] as const)(
     "%s releases the active HTTP hook on cancellation and keeps the winning outcome",
     async event => {
       await using project = await memoryProject()
@@ -778,6 +780,34 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
             expect(accepted.detail).toMatchObject({ messageID, role: "user" })
             const saved = await MessageStore.get({ sessionID: session.id, messageID })
             expect(saved.parts).toMatchObject([{ type: "text", text: turn.text }])
+            return
+          }
+          if (event === "PermissionRequest") {
+            await Config.updateProjectPatch({ permission_mode: "ask" })
+            const session = await Session.create({ kind: "assistant", title: "Withdraw and retry permission" })
+            const target = path.join(project.path, "review.txt")
+            await writeFile(target, "Draft")
+            const invoke = (signal?: AbortSignal) => PermissionAuthority.authorizeAndExecute({
+              projectID: Instance.project.id, sessionID: session.id, messageID: "msg_review", toolCallID: "call_edit",
+              providerKind: "builtin", providerID: "builtin", toolName: "write", args: { filePath: target, content: "Approved" },
+            }, async () => writeFile(target, "Approved"), signal)
+            const first = invoke(controller.signal).catch(error => error)
+            await Promise.race([started.promise, first])
+            const unsubscribe = Bus.subscribe(PermissionAuthority.Event.Asked, async ({ properties }) => {
+              await PermissionAuthority.reply({ requestID: properties.id, decision: "allow_once", actorID: "reviewer", autoReply: false })
+            })
+            try {
+              const [withdrawn] = await Promise.all([first, invoke()])
+              expect(withdrawn).toBe(stop)
+              expect(await receipt.promise).toEqual({ event, ended: "disconnect" })
+              expect(await readFile(target, "utf8")).toBe("Approved")
+              expect((await PermissionAuthority.history()).map(row => row.event_type)).toEqual([
+                "execution_succeeded", "execution_started", "allowed_once", "requested",
+              ])
+              Database.use(validateCurrentPermissionLedger)
+            } finally {
+              unsubscribe()
+            }
             return
           }
           if (event === "Stop" || event === "PreCompact") {

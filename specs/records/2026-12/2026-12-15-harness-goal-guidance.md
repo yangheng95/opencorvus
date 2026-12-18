@@ -2423,3 +2423,12 @@
 
 - 回验。服务端进入同步 PreCompact 时取消本次租约，修前连接等待延迟的 response。传入已有的合成信号并在同步回调后立刻检查，修后得到 disconnect。准备结果按对象身份返回原 AbortError，失败的助手仍属于原输入，summary=false、finish=error、MessageAbortedError。关库重开由新信号重新生成 summary=true 的完成检查点。插件类型只增加可选的现有取消信号。
 - 监督器下 bun test --timeout 180000，declarative-hooks、compaction-recovery-boundary、session/compaction-file-observations 筛选 `PreCompact releases the active HTTP hook|PostToolUse injects stdout feedback|a failed preparation preserves|a replacement compaction lease` 5 项 28 断言，通过手动与自动失败重试、来源计价、正常反馈及取消。两份后端文件类型、插件包 typecheck、路由、文档、架构、租约与范围差异通过。
+
+## 第二百四十六轮 Recall 与方案，撤回同步权限请求时仍占用同号准入
+
+- 延续用户与 243 至 245 轮，未委托。复读 security-permission、03-control、04-extensions、同步权限钩子及独立等待者记录。全仓查 checkPermissionRequest、authorize、authorizeAndExecute、permission.request、PermissionRequest、reserveWrite、waitForDecision、dispatchLifecycleHook 和信号消费者。普通会话、Task、Mission 与代理通过同一权限服务发起工具调用。新提问前同步检查，已记录决定、规则与保存授权按既有策略处理，正式请求等待的取消局限于各自调用方。
+- 检查前后及等待者都已收到调用取消，唯独权限同步钩子没有传入。撤回后仍持有同号的串行准入锁，直到钩子响应才进入第二次判断并抛出原撤回。新请求尚未提交，不能把迟到决定当成授权或拒绝写入，也不能影响其他请求、并行项目、同号下一位调用者或重启恢复。
+- 以真实 HTTP 请求、受控会话、原始撤回和同一工具编号重试，验证连接释放和审批后的实际文件、账本。复用已有信号及审批事务，保持询问策略、权限范围、同号互斥、通知与实际执行资格，不改变持久格式、错误、授权模式或页面。
+
+- 回验。权限检查已开始后撤回，修前服务接收 response，直到返回才释放同号占用。向同步检查传入该调用原有信号后服务得到 disconnect。第一调用按对象身份收回原停止，同号第二次申请获单次批准，文件实际写为 Approved，存储按先后只有 requested、allowed_once、execution_started、execution_succeeded，现行权限账本检查通过。准入与事务判断未改动。
+- 监督器下 bun test --timeout 180000，declarative-hooks、permission-two-mode 筛选 `PermissionRequest releases the active HTTP hook|PermissionRequest settles a synchronous denial|cancelling one approval waiter|a foreign session produces|a decision wakes the original approval waiter|a primary directory reply releases` 10 项 32 断言通过，覆盖同步拒绝、同号重试、独立等待、跨目录与跨项目。两文件类型、路由、文档、架构、租约和范围差异通过。
