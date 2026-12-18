@@ -221,6 +221,7 @@ export namespace InstructionPrompt {
     result.push({ filepath, content: "Instructions from: " + filepath + "\n" + source.content })
 
     for (const target of source.references) {
+      if (visited.has(Filesystem.normalizeForCompare(target))) continue
       const resolved = await (attempt
         ? attempt.references.load(target, () => resolveReference(target))
         : resolveReference(target))

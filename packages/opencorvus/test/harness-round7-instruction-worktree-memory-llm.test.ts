@@ -360,9 +360,9 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
       await fs.mkdir(folder)
       await fs.writeFile(path.join(project.path, "AGENTS.md"), rootText)
       await fs.writeFile(path.join(project.path, "policy.md"), "Report totals.\n@./AGENTS.md")
-      await fs.writeFile(guide, "Example \\@sample.md. See @../library/ and @./units.md, @units.md, @./units.md")
+      await fs.writeFile(guide, "Example \\@sample.md. See @../policy.md, @../library/ and @./units.md, @units.md, @./units.md")
       await fs.writeFile(path.join(folder, "sample.md"), "Use months.")
-      await fs.writeFile(local, "Use grams.")
+      await fs.writeFile(local, "Use grams.\n@../policy.md\n@./units.md")
       await fs.writeFile(source, "25")
       await Instance.provide({ directory: project.path, fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Instruction file imports" })

@@ -2174,3 +2174,12 @@
 
 - 回验。真实模型调用、消息钩子与同编号重试都完成，但修前会话输入在两处相同文件地址上各增加一组说明、正文、文件，第二个附件名仅多 ./。现在模板和两次钩子看到的用户文字仍有两处引用，持久输入只含一份文件上下文与首次拼写，真实模型请求一次且正文一次，同编号回放返回同一助手消息。按解析出的绝对路径在第一次出现处合并，仅限模板自动扩展，保留用户直接提供的附件和不同路径。
 - 监督器下 bun test --timeout 180000，server/session-command-idempotency 和 harness-logic-coherence-and-subtraction 筛选 `public Session command identity|Markdown file declarations|dotted declarations retain|disabled project discovery keeps`，15 项 65 断言通过。两文件类型、路由、文档、架构、租约与范围差异通过。
+
+## 第二百一十九轮 Recall 与方案，已交付指令的跨文件回指
+
+- 延续用户及第 216 至 218 轮 511f80bd3。未委托。复读 03-control 会话快照、04-extensions 本地导入、配置路径、重试、空文件和并发交付。全仓查 renderInstructionFile、resolveReference、normalizeForCompare、normalizePath、sessionSystem、attempt.history、loaded、visited、claimed、重复引用与实际命令。上轮针对静态命令只改变自动附件，不改正文。
+- 单份源文件按本地目标去重后，不同源仍会重复指向同一文件。当前递归先调用 stat 和实际路径解析，再检查已访问文件。循环中的回指、局部规则引用系统前缀及共享规则即使已知交付也会进行文件系统访问。不能将一次尝试的未命中当成已交付，不能以目录存在、正文提及或仅配置路径替代实际来源，局部读取失败仍须允许重试。
+- 真实工程在前缀和嵌套文件中交叉引用，观察确认普通文件后的路径解析次数与工具结果。已知目标在原访问集合内时直接跳过，实际解析后的身份仍按原规则校验，保证大小写与路径别名、并发、原文顺序、重新读取和清除语义。保持现有文件、网络、权限和消息持久化契约，未改调度与归属。
+
+- 回验。系统 policy 被两层局部规则再次指向，units 直接自引。两个路径原先合计完成 5 次文件确认及规范化，修后按首次交付次序各一次。局部回执仍有目录指令与 units，原文及系统规则、两种非文件引用、清除、迟到、并发与恢复正常。完整保留解析后实际身份的第二次核验，提前检查只针对本次已访问身份。
+- 监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm、harness-logic-coherence-and-subtraction、harness-round15-provider-instruction-skill-delegate-composition-cache-prompt、harness-convergence-intuitiveness-overhaul，筛选 `instruction imports keep|parallel observations share physical|concurrent scoped reads|read delivers each scoped rule|parallel reads share scoped claims|disabled project discovery|InstructionPrompt enforces exact directory|InstructionPrompt discovers candidate files|a failed instruction batch|parallel session prefixes share|read delivers scoped rules once|Markdown file declarations|dotted declarations retain` 14 项 335 断言通过。两文件类型、路由、文档、架构、租约与范围差异通过。
