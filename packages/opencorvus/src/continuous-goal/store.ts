@@ -326,18 +326,48 @@ export function readContinuousGoal(owner: GoalOwner): ContinuousGoalView | undef
   return readGoalExecutionState(owner)?.goal
 }
 
-export function projectGoalOwners(projectID = Instance.project.id): ContinuousGoalOwner[] {
-  return goalOwnersWhere(sql`(${ProtocolEventTable.project_id}=${projectID} OR
-    (${ProtocolEventTable.aggregate_type}='session' AND ${ProtocolEventTable.aggregate_id} IN
-    (SELECT id FROM session WHERE project_id=${projectID})))`)
+// Only explicit completion frees a scope. Recovery needs active intent,
+// including an accepted turn that has already reached its budget.
+function goalIntentFilter(intent: "all" | "unresolved" | "active") {
+  const e = ProtocolEventTable
+  const created = eq(e.type, CREATED)
+  if (intent === "all") return created
+  return sql`${created} AND NOT EXISTS (SELECT 1 FROM protocol_event newer
+    WHERE newer.aggregate_type=${e.aggregate_type} AND newer.aggregate_id=${e.aggregate_id}
+      AND newer.type=${CREATED} AND newer.seq>${e.seq})
+    AND coalesce((SELECT json_extract(decision.payload,'$.input.status') FROM protocol_event decision
+      WHERE decision.aggregate_type=${e.aggregate_type} AND decision.aggregate_id=${e.aggregate_id}
+        AND decision.seq>${e.seq} AND decision.type=${UPDATED}
+        AND json_extract(decision.payload,'$.goal_id')=${e.id}
+      ORDER BY decision.seq DESC LIMIT 1),'active') ${intent === "active" ? sql`='active'` : sql`<>'complete'`}`
 }
 
-function goalOwnersWhere(filter: SQL): ContinuousGoalOwner[] {
+export function goalRecoveryHints(projectID?: string) {
+  const e = ProtocolEventTable
+  return Database.use((db) =>
+    db.all<ContinuousGoalOwner & { directory: string }>(sql`
+      SELECT s.directory, ${e.aggregate_id} AS id, json_extract(${e.payload}, '$.owner.kind') AS kind
+      FROM ${e} JOIN session s ON
+        (${e.aggregate_type}='session' AND ${e.aggregate_id}=s.id) OR
+        (${e.aggregate_type}='task' AND ${e.session_id}=s.id)
+      WHERE ${goalIntentFilter("active")} AND s.time_archived IS NULL
+        ${projectID ? sql`AND s.project_id=${projectID}` : sql``}
+    `),
+  )
+}
+
+export function projectGoalOwners(projectID = Instance.project.id, intent: "all" | "unresolved" = "all"): ContinuousGoalOwner[] {
+  return goalOwnersWhere(sql`(${ProtocolEventTable.project_id}=${projectID} OR
+    (${ProtocolEventTable.aggregate_type}='session' AND ${ProtocolEventTable.aggregate_id} IN
+    (SELECT id FROM session WHERE project_id=${projectID})))`, intent)
+}
+
+function goalOwnersWhere(filter: SQL, intent: "all" | "unresolved"): ContinuousGoalOwner[] {
   const e = ProtocolEventTable
   return Database.use(db => db.selectDistinct({
     kind: sql`json_extract(${e.payload}, '$.owner.kind')`,
     id: sql`json_extract(${e.payload}, '$.owner.id')`,
-  }).from(e).where(and(eq(e.type, CREATED), filter)).all().map(row => ContinuousGoalOwner.parse(row)))
+  }).from(e).where(and(filter, goalIntentFilter(intent))).all().map(row => ContinuousGoalOwner.parse(row)))
 }
 
 function availableOwner(candidate: ContinuousGoalOwner, includeArchived = false) {
@@ -351,13 +381,12 @@ function availableOwner(candidate: ContinuousGoalOwner, includeArchived = false)
 
 function assertExclusiveGoalScope(owner: GoalOwner) {
   const scope = new Set(goalScopeSessionIDs(owner))
-  for (const other of projectGoalOwners(owner.projectID)) {
+  for (const other of projectGoalOwners(owner.projectID, "unresolved")) {
     if (other.kind === owner.kind && other.id === owner.id) continue
     // Archiving pauses execution while retaining the unresolved goal's scope.
     const otherOwner = availableOwner(other, true)
     if (!otherOwner) continue
-    const goal = readContinuousGoal(otherOwner)
-    if (goal && goal.status !== "complete" && goalScopeSessionIDs(otherOwner).some((id) => scope.has(id)))
+    if (goalScopeSessionIDs(otherOwner).some((id) => scope.has(id)))
       return goalError(
         "overlapping_owner",
         "A parent or child already owns a continuous goal for this execution scope.",
@@ -460,12 +489,12 @@ export function inheritedContinuousGoal(sessionID: string): ContinuousGoalView |
     const candidates = goalOwnersWhere(and(
       inArray(ProtocolEventTable.aggregate_type, ["session", "task"]),
       inArray(ProtocolEventTable.aggregate_id, [...ids]),
-    )!)
+    )!, "unresolved")
     for (const candidate of candidates) {
       const owner = availableOwner(candidate, true)
       if (!owner) continue
       const goal = readContinuousGoal(owner)
-      if (!goal || goal.status === "complete") continue
+      if (!goal) continue
       if (lineage.sessionIDs.includes(owner.sessionID)) return goal
       // A separate Mission root only counts through a live binding to a Task
       // already found on this verified ancestor path.
@@ -489,11 +518,11 @@ export function pauseContinuousGoalForArchive(target: { taskID: string } | { ses
           WHERE ${task.project_id}=${Instance.project.id} AND ${task.session_id}=${target.sessionID}
         ))
       )`
-  for (const candidate of goalOwnersWhere(matches)) {
+  for (const candidate of goalOwnersWhere(matches, "unresolved")) {
     const owner = availableOwner(candidate)
     if (!owner) continue
     const goal = readContinuousGoal(owner)
-    if (!goal || goal.status === "complete") continue
+    if (!goal) continue
     updateContinuousGoal(
       owner,
       {

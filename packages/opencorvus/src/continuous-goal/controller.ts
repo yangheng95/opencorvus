@@ -42,6 +42,7 @@ import {
   completedControllerFrontier,
   goalContinuationIdentity,
   goalReplyBoundary,
+  goalRecoveryHints,
   readContinuousGoal,
   resolveGoalOwner,
   goalScopeCandidates,
@@ -403,29 +404,6 @@ function planGoalReconciliation(scope: GoalScope, { goal, previous }: GoalExecut
   if (!frontier) return { outcome: "waiting" }
   if (previous?.revision === goal.revision && previous.frontier === frontier) return { outcome: "accepted" }
   return { outcome: "accepted", request: planGoalContinuation(goal, frontier) }
-}
-
-// Hints select only the latest user intent, before runtime boundaries and budgets.
-// An accepted, unanswered wake must remain recoverable at its budget limit.
-function goalRecoveryHints(projectID?: string) {
-  return Database.use((db) =>
-    db.all<ContinuousGoalOwner & { directory: string }>(sql`
-      SELECT s.directory, e.aggregate_id AS id, json_extract(e.payload, '$.owner.kind') AS kind
-      FROM protocol_event e JOIN session s ON
-        (e.aggregate_type='session' AND e.aggregate_id=s.id) OR
-        (e.aggregate_type='task' AND e.session_id=s.id)
-      WHERE e.type='continuous_goal.created' AND s.time_archived IS NULL
-        ${projectID ? sql`AND s.project_id=${projectID}` : sql``}
-        AND NOT EXISTS (SELECT 1 FROM protocol_event newer
-          WHERE newer.aggregate_type=e.aggregate_type AND newer.aggregate_id=e.aggregate_id
-            AND newer.type='continuous_goal.created' AND newer.seq>e.seq)
-        AND coalesce((SELECT json_extract(decision.payload,'$.input.status') FROM protocol_event decision
-          WHERE decision.aggregate_type=e.aggregate_type AND decision.aggregate_id=e.aggregate_id
-            AND decision.seq>e.seq AND decision.type='continuous_goal.updated'
-            AND json_extract(decision.payload,'$.goal_id')=e.id
-          ORDER BY decision.seq DESC LIMIT 1),'active')='active'
-    `),
-  )
 }
 
 type GoalExecutionCandidate = { owner: GoalOwner; goal: ContinuousGoalView }

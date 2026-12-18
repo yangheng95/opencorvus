@@ -1236,6 +1236,45 @@ describe("durable continuous goal contracts", () => {
     })
   })
 
+  test("goal admission decodes the new objective while a replaced Task retains its blocked scope", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const mission = await missionOwner()
+      const { owner } = await taskOwner({ id: mission.session.id, missionID: mission.missionID })
+      const first = createContinuousGoal(owner, { requestID: "initial", objective: "Verify" }, "user")
+      updateContinuousGoal(owner, {
+        requestID: "done", goalID: first.id, expectedRevision: first.revision, status: "complete", reason: "Verified",
+      }, "user")
+      const next = createContinuousGoal(owner, { requestID: "next", objective: "Compare".repeat(2000) }, "user")
+      const blocked = updateContinuousGoal(owner, {
+        requestID: "hold", goalID: next.id, expectedRevision: next.revision, status: "blocked", reason: "Waiting for a file",
+      }, "user")
+      const independent = (await taskOwner()).owner
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      const input = { requestID: "start", objective: "Inspect the receipt" }
+      {
+        const payload = ProtocolEventTable.payload
+        const decode = payload.mapFromDriverValue.bind(payload)
+        const objectives: string[] = []
+        using reads = spyOn(payload, "mapFromDriverValue").mockImplementation(raw => {
+          const data = decode(raw)
+          const value = (data as { input?: { objective?: string } } | null)?.input?.objective
+          if (value) objectives.push(value)
+          return data
+        })
+        expect(createContinuousGoal(independent, input, "user")).toMatchObject({ objective: input.objective, status: "active" })
+        expect(objectives).toEqual([input.objective])
+      }
+      expect(errorCode(() => createContinuousGoal(mission.owner, input, "user"))).toBe("overlapping_owner")
+      updateContinuousGoal(owner, {
+        requestID: "finish", goalID: next.id, expectedRevision: blocked.revision, status: "complete", reason: "Delivered",
+      }, "user")
+      expect(createContinuousGoal(mission.owner, input, "user")).toMatchObject({ status: "active" })
+      expect(projectGoalOwners()).toContainEqual(first.owner)
+    } })
+  })
+
   test("Mission includes its exact child Tasks and returns a typed overlapping-owner error", async () => {
     await using project = await memoryDirectory()
     await Instance.provide({

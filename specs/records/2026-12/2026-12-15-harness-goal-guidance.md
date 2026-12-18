@@ -2228,3 +2228,12 @@
 
 - 回验。实际项目任务持久化 262144 字符的请求并归档，等待副作用结束后关闭数据库重开。用驱动字段转换及查询观察，解析归属、检查边界各一次原先共 6 个 select，转换两遍 262144 字符原文。改用 taskOwnerBindingInTransaction 后两次各只查绑定和会话，共 4 个 select，原文读取量为零。已移除临时输出。归档宽读准确返回原归属，正常读取得 owner_unavailable，边界为 owner_archived，追加真实删除事件后两处均得 owner_unavailable。
 - 监督器下 bun test --timeout 180000，continuous-goal 筛选 `Task goal resolution and archive|goal writes and retries|Task owner identity and cancellation|Mission includes its exact|different Projects retain|archiving a Task root|production Task archive entry|execution candidates preserve accepted recovery|recovery follows the latest goal|replacing a queued goal` 12 项 125 断言通过。三文件类型、路由、文档、架构、租约与范围差异通过。确认 19af973dc 及 803ab53b7 已随 c821e167f 推到上游。
+
+## 第二百二十五轮 Recall 与方案，互斥检查重复重建整个项目的目标
+
+- 继续用户要求与第 209、212 至 215、224 轮，未委托。重读 continuous-goal 的互斥、状态、预算、恢复、归档和角色契约，03-control、协议事件、目标存储、控制器、会话祖先及任务根。全仓查 projectGoalOwners、goalOwnersWhere、assertExclusiveGoalScope、availableOwner、goalRecoveryHints、projectGoalExecutionScan、inheritedContinuousGoal、pauseContinuousGoalForArchive、continuous_goal.created 与 updated。历史列表必须包含已完成属主。新建和显式恢复都在写事务内重新检查独占范围，已归档仍须保留未完成归属。
+- 虽已按属主去重，检查新目标时仍把其他每个目标的完整正文、历史修订、用量、继续请求和运行边界全部重算，最终只判 status 是否为 complete。执行边界只可能派生暂停或预算受限，只有明确完成才释放范围。恢复已有按聚合及创建编号定位当前决策的查询，但不能把仅 active 且未归档的恢复集用于互斥。
+- 先通过持久化任务和任务组的新建、完成、替换、阻塞等状态复现，观察真实解码和互斥。若证实，共用当前创建及最后决策的查询，恢复取 active 意图，互斥、继承与归档只选择尚未完成的意图，保持历史枚举、归属校验、现行范围、预算限制和已接续轮次的恢复。回验独立与重叠范围、子代理、串行重试、并发调解、跨项目、停止、归档与恢复。无新缓存、协议或数据格式，不改目标动作权限或工具选择。
+
+- 回验。数据库重开后为独立任务新建 19 字符的目标，原路径还解码了另一任务已替换且受阻的 14000 字符目标。共用按聚合与当前创建编号限定的最后决策后，只解码新目标。任务受阻时所属任务组仍得到 overlapping_owner，明确完成后任务组可以新建，历史仍列出原任务。目标恢复按 active 意图、未归档会话和执行条件筛选，预算已用完的已受理轮次仍可恢复。
+- 监督器下 bun test --timeout 180000，continuous-goal、continuous-goal-independent 筛选 `Task goal resolution and archive|goal writes and retries|Task owner identity and cancellation|Mission includes its exact|different Projects retain|archiving a Task root|production Task archive entry|execution candidates preserve accepted recovery|recovery follows the latest goal|replacing a queued goal|goal admission decodes|archived Mission retains|archived child Task|nested sessions charge|descendant inherits exact|archive and restore retain|Chat creation, exact replay|explicit blocking wins|resuming an operator-stopped goal` 23 项 198 断言通过。初次类型检查发现测试驱动的未知载荷直接读 input，补明观察字段类型后原单例重跑 1 项 5 断言，三个文件类型复查通过。路由、文档、架构、租约与范围差异通过。
