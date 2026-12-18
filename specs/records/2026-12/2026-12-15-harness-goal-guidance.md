@@ -2522,3 +2522,12 @@
 
 - 回验。首次完整命中解码时另开连接把两条用量在一个语句中由 1、2 改至 2、3。修前同一响应出现 1、3。改为两层查询共用 Database.readSnapshot，第一次 1、2，外层已有事务的随后读取为 2、3。收齐候选后再定位摘录。全词足量一次查询，补充部分命中两次。
 - 监督器下 bun test --timeout 180000 ./test/memory/cross-session-rollout-memory.test.ts -t "full and partial handoff matches|short and long handoff searches|reads a full page of ranked|records noop watermark|handoff discovery, evidence reads|consolidates session rollouts|shares Global USER_MEMORY"，7 项 57 断言通过。两文件类型、路由、文档、架构、租约与范围差异通过。
+
+## 第二百五十七轮 Recall 与方案，用户历史上下文还原整条结构化结果
+
+- 接续用户及 237、254 至 256 轮，未委托。读 project-memory 历史引用与可见消息、附件职责、分叉、压缩及重开测试。全仓查 ConversationHistory.search、readContext、resolveAttachmentLocator、projectVisibleMessage、loadSurroundingMessages、MessageDataLike、可见性和真实读写入口。用户历史全文检索、原消息、相邻页、工具附件定位多处查整条 Message。已在同一读快照，未重现 256 轮的混合提交。
+- 历史正文来自分片，消息本身实际只用编号、时间、角色、作者、工具路径所在工作目录。读取原文、邻居以及仅用来判断是否还有下一页的多取记录却整条反序列化，长结构化结果、请求选项等跟随每个邻居反复传给进程。附件核验依赖原执行目录，不能改用当前目录。消息排序、压缩与删除过滤、项目归属、交付范围、分叉与正文不动。
+- 入库同一可见结构及不同大小的结构化结果，重开核对身份、原文、相邻顺序及驱动读取量。复现后共用一份必要字段选择，保持真实历史工具、附件和不同项目契约。无新增存储、索引、协议、授权或页面变更。
+
+- 回验。以同一会话内 1 字节和 256 KiB 的结构化字段分别作为邻居和原消息，重开读取。原来两条记录在进程解码 668、262811 字节，修后两次等长。共享角色、作者和原工作目录投影，保留正文分片、附件与工具请求顺序、原定位符、项目及压缩过滤。只衡量实际交给进程的解码规模，不推断文件扫描量。
+- 监督器下 bun test --timeout 180000 ./test/memory/conversation-history-search.test.ts 整文件 21 项 414 断言通过，含真实读写、脚本、分叉、跨项目、长文本及附件的翻页和重开。两文件类型、路由、文档、架构、租约与范围差异通过。

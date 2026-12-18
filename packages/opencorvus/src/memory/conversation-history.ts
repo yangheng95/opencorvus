@@ -354,6 +354,16 @@ export namespace ConversationHistory {
     }
   }
 
+  // The visible body belongs to Parts. Only attachment labels need the original working directory.
+  const visibleMessageFields = {
+    id: MessageTable.id,
+    time_created: MessageTable.time_created,
+    data: sql`json_extract(${MessageTable.data}, '$.role', '$.author', '$.path.cwd')`.mapWith((raw: string) => {
+      const [role, author, cwd]: unknown[] = JSON.parse(raw)
+      return { role, author, path: typeof cwd === "string" ? { cwd } : undefined }
+    }),
+  }
+
   function projectVisibleMessage(
     db: Database.TxOrDb,
     row: { id: string; time_created: number; data: MessageDataLike },
@@ -545,8 +555,7 @@ export namespace ConversationHistory {
     }
     return Database.transaction(db => {
       const source = db.select({
-        id: MessageTable.id, data: MessageTable.data, time_created: MessageTable.time_created,
-        directory: SessionTable.directory,
+        ...visibleMessageFields, directory: SessionTable.directory,
       }).from(ToolPartRequestTable)
         .innerJoin(MessageTable, eq(ToolPartRequestTable.message_id, MessageTable.id))
         .innerJoin(SessionTable, eq(MessageTable.session_id, SessionTable.id))
@@ -577,7 +586,7 @@ export namespace ConversationHistory {
     const position = sql`(${MessageTable.time_created}, ${MessageTable.id})`
     const anchor = sql`(${input.anchor.time_created}, ${input.anchor.id})`
     const olderRows = db
-      .select({ id: MessageTable.id, time_created: MessageTable.time_created, data: MessageTable.data })
+      .select(visibleMessageFields)
       .from(MessageTable)
       .where(
         and(
@@ -591,7 +600,7 @@ export namespace ConversationHistory {
       .all()
 
     const newerRows = db
-      .select({ id: MessageTable.id, time_created: MessageTable.time_created, data: MessageTable.data })
+      .select(visibleMessageFields)
       .from(MessageTable)
       .where(
         and(
@@ -902,7 +911,7 @@ export namespace ConversationHistory {
     return Database.transaction((db) => {
       const sourceRow = db
         .select({
-          target: { id: MessageTable.id, time_created: MessageTable.time_created, data: MessageTable.data },
+          target: visibleMessageFields,
           session: {
             id: SessionTable.id,
             directory: SessionTable.directory,

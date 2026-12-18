@@ -92,6 +92,7 @@ async function persistAssistantTurn(input: {
   author?: string
   toolNames?: string[]
   cwd?: string
+  structured?: unknown
   toolInput?: Record<string, unknown>
   toolSources?: Message.SourcePayload[]
   toolMetadata?: Record<string, unknown>
@@ -152,6 +153,7 @@ async function persistAssistantTurn(input: {
       agent: input.author === "compaction" ? "compaction" : "chat",
       parentID: input.parentID,
       summary: input.summary,
+      structured: input.structured,
       finish: "stop",
       modelID: "mock",
       providerID: "test",
@@ -817,6 +819,37 @@ test("a long tool attachment list pages whole references independently of the te
     },
   })
 })
+
+test("history reads the same visible fields for short and large structured answers", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const session = await Session.create({ kind: "assistant", title: "Invoice history" })
+    const sessionID = session.id
+    const first = await persistUserTurn({ sessionID, text: "Locate invoice 31", created: 100 })
+    const reply = (parentID: string, created: number, size: number) => persistAssistantTurn({
+      sessionID, parentID, created, text: "Invoice reviewed.", cwd: path.join(project.path, "invoice-scope"),
+      structured: { trace: "x".repeat(size) },
+    })
+    const short = await reply(first.messageID, 200, 1)
+    const followup = await persistUserTurn({ sessionID, text: "Confirm total", created: 300 })
+    const large = await reply(followup.messageID, 400, 256 * 1024)
+    await Database.awaitEffectIdle(30_000)
+    Database.close()
+    using decoded = spyOn(JSON, "parse")
+    const page = ConversationHistory.readContext({
+      sessionID, projectId: Instance.project.id, messageID: large, before: 2, after: 0,
+    })
+    expect(page).toMatchObject({ hasOlder: true, messages: [
+      { messageID: short, role: "assistant", author: "chat", text: "Invoice reviewed." },
+      { messageID: followup.messageID, role: "user", text: "Confirm total" },
+      { messageID: large, role: "assistant", author: "chat", text: "Invoice reviewed." },
+    ] })
+    const sizes = decoded.mock.calls.flatMap(([raw]) =>
+      typeof raw === "string" && raw.includes("invoice-scope") ? [Buffer.byteLength(raw)] : [])
+    expect(sizes).toHaveLength(2)
+    expect(sizes[1]).toBe(sizes[0]!)
+  } })
+}, 60_000)
 
 test("both history windows use message identity to resolve equal timestamps", async () => {
   await using project = await memoryProject("history-time-ties")
