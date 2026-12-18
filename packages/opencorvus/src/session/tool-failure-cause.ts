@@ -1,6 +1,6 @@
 import z from "zod"
 import { redactInlinePayloads } from "@/util/inline-base64"
-import { redactToolDiagnosticValue } from "@/tool/diagnostic-value"
+import { redactToolDiagnosticValue, toolFailureText } from "@/tool/diagnostic-value"
 import { LIVE_OUTPUT_PREVIEW_BYTES, liveOutputPreview } from "@/tool/live-metadata-sink"
 import { recordedFileChanges } from "./attachment-index"
 import type { Message } from "./message"
@@ -139,40 +139,27 @@ export function toolFailureCauseFromUnknown(input: {
   kind?: string
   data?: Record<string, unknown>
 }): ToolFailureCause {
-  if (input.error instanceof Error) {
-    const { message: _message, ...canonicalMetadata } =
-      (input.error instanceof NamedError ? input.error.toObject().data : {}) ?? {}
-    const data = {
-      ...(input.data ?? {}),
-      ...(Object.keys(canonicalMetadata).length > 0 ? { canonical_error_metadata: canonicalMetadata } : {}),
-    }
-    const name = input.error.name || input.classification
-    return {
-      kind: input.kind ?? input.classification,
-      name,
-      message: failureMessage(input.error.message, name),
-      originSite: input.originSite,
-      classification: input.classification,
-      ...(input.data || Object.keys(canonicalMetadata).length > 0 ? { data: redactToolDiagnosticValue(data) } : {}),
+  const { error, classification, originSite } = input
+  if (error && typeof error === "object" && !(error instanceof Error)) {
+    const parsed = ToolFailureCause.safeParse(error)
+    if (parsed.success) {
+      return {
+        ...parsed.data,
+        message: redactInlinePayloads(parsed.data.message),
+        ...(parsed.data.data ? { data: redactToolDiagnosticValue(parsed.data.data) } : {}),
+      }
     }
   }
-  if (typeof input.error === "string" && input.error.length > 0) {
-    return {
-      kind: input.kind ?? input.classification,
-      name: input.classification,
-      message: redactInlinePayloads(input.error),
-      originSite: input.originSite,
-      classification: input.classification,
-      ...(input.data ? { data: redactToolDiagnosticValue(input.data) } : {}),
-    }
+
+  const { message: _message, ...metadata } = error instanceof NamedError ? error.toObject().data ?? {} : {}
+  const data = Object.keys(metadata).length ? { ...input.data, canonical_error_metadata: metadata } : input.data
+  const name = error instanceof Error ? error.name || classification : typeof error === "string" ? classification : "NonError"
+  return {
+    kind: input.kind ?? classification,
+    name,
+    message: failureMessage(toolFailureText(error), name),
+    originSite,
+    classification,
+    ...(data ? { data: redactToolDiagnosticValue(data) } : {}),
   }
-  const parsed = ToolFailureCause.safeParse(input.error)
-  if (parsed.success) {
-    return {
-      ...parsed.data,
-      message: redactInlinePayloads(parsed.data.message),
-      ...(parsed.data.data ? { data: redactToolDiagnosticValue(parsed.data.data) } : {}),
-    }
-  }
-  throw new Error(`Tool failure cause at ${input.originSite} did not include an Error or message string`)
 }

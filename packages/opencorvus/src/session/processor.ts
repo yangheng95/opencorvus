@@ -352,12 +352,9 @@ export namespace SessionProcessor {
     if (!decision) return {}
     if (error instanceof RepeatedToolCallSoftWarningError) return { metadata: repeatMetadata(decision, "soft_warn") }
     if (error instanceof RepeatedToolCallHardBreakerError) return { metadata: repeatMetadata(decision, "hard_break") }
-    const reminder = decision.recordFailure?.({
-      name: cause.name,
-      message: cause.message,
-      // The host's tool call ID changes on every attempt.
-      data: error instanceof Error ? cause.data?.canonical_error_metadata : typeof error === "string" ? undefined : cause.data,
-    })
+    // Compare the diagnostic, not the identity assigned to this attempt.
+    const { toolCallId: _call, toolName: _tool, ...data } = cause.data ?? {}
+    const reminder = decision.recordFailure?.({ name: cause.name, message: cause.message, data })
     return reminder ? { reminder, metadata: repeatMetadata(decision, "advisory") } : {}
   }
 

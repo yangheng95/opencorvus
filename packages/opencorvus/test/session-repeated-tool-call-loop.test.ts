@@ -897,6 +897,34 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     })
   }, 30_000)
 
+  test("a direct structured throw retains its diagnostic through the fourth attempt and next step", async () => {
+    const { persisted, requests } = await runProcessorTurn({
+      steps: 5,
+      onExecute() {
+        throw Object.assign(Object.create(null), { code: "PAGE_RANGE", offset: 9007199254740993n })
+      },
+      scriptedStep: step => step <= 4
+        ? sseChunk("page-" + step, {
+            role: "assistant",
+            tool_calls: [{
+              index: 0, id: "page_" + step, type: "function",
+              function: { name: "inspect_record", arguments: JSON.stringify({ id: "page" }) },
+            }],
+          }, null) + sseChunk("page-end-" + step, {}, "tool_calls")
+        : sseChunk("answer", { role: "assistant", content: "Check the page range." }, null) +
+          sseChunk("answer-end", {}, "stop"),
+    })
+    const diagnostic = '{"code":"PAGE_RANGE","offset":"9007199254740993n"}'
+    const calls = persisted.parts.filter(part => part.type === "tool")
+    expect(calls[0]?.state).toMatchObject({ status: "error", failure: {
+      name: "NonError", classification: "tool-execution", message: diagnostic, data: { toolCallId: "page_1" },
+    } })
+    const feedback = requests[4]?.messages.find((m: { tool_call_id?: string }) => m.tool_call_id === "page_4")
+    expect(feedback?.content).toContain(diagnostic)
+    expect(feedback?.content).toContain("returned an unchanged result 4 times")
+    expect(persisted.info).toMatchObject({ role: "assistant", finish: "stop" })
+  })
+
   test("a tool error without details reaches the next step under its own error type", async () => {
     const { persisted, requests } = await runProcessorTurn({
       steps: 2,

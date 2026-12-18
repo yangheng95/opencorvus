@@ -1,4 +1,12 @@
 import { redactInlinePayloads } from "@/util/inline-base64"
+import { safeStringify } from "@/util/log-safety"
+
+export function toolFailureText(error: unknown) {
+  if (error instanceof Error) return error.message
+  if (typeof error === "string") return error
+  if (typeof error === "symbol") return error.toString()
+  return safeStringify(error)
+}
 
 function redactValue(value: unknown, memo: WeakMap<object, unknown>, ancestors: WeakSet<object>): unknown {
   if (typeof value === "string") return redactInlinePayloads(value)

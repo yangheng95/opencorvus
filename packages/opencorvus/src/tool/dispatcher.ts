@@ -9,6 +9,7 @@ import type { McpAppToolLifecycleController } from "@/interactive-artifact/mcp-a
 import { cloneToolInputForPersistence, materializeToolResultInlineAttachments } from "@/tool/result-attachment-materialization"
 import { findNextInlineBase64DataUrl } from "@/util/inline-base64"
 import { Log } from "@/util/log"
+import { toolFailureText } from "./diagnostic-value"
 
 const log = Log.create({ service: "tool.dispatcher" })
 
@@ -81,9 +82,9 @@ export async function dispatchPostToolFailureHook(input: ToolHookInput & { error
   }
   const errorName =
     input.error && typeof input.error === "object" && "name" in input.error
-      ? String((input.error as { name?: unknown }).name)
+      ? input.error.name
       : ""
-  const primaryMessage = input.error instanceof Error ? input.error.message : String(input.error)
+  const primaryMessage = toolFailureText(input.error)
   const failureOutput: { output: string; feedback: string[] } = {
     output: primaryMessage,
     feedback: [],
@@ -107,7 +108,7 @@ export async function dispatchPostToolFailureHook(input: ToolHookInput & { error
       tool: input.tool,
       sessionID: input.sessionID,
       callID: input.callID,
-      error: hookError instanceof Error ? hookError.message : String(hookError),
+      error: toolFailureText(hookError),
     })
     return input.error
   }
@@ -116,7 +117,7 @@ export async function dispatchPostToolFailureHook(input: ToolHookInput & { error
   if (enrichedMessage === primaryMessage && failureOutput.feedback.length > 0) {
     enrichedMessage = `${primaryMessage}\n\n${failureOutput.feedback.join("\n\n")}`
   }
-  if (enrichedMessage === primaryMessage || NON_ENRICHABLE_TOOL_ERROR_NAMES.has(errorName)) {
+  if (enrichedMessage === primaryMessage || (typeof errorName === "string" && NON_ENRICHABLE_TOOL_ERROR_NAMES.has(errorName))) {
     return input.error
   }
 
@@ -125,7 +126,7 @@ export async function dispatchPostToolFailureHook(input: ToolHookInput & { error
     ? new NamedFailureWithFeedback(enrichedMessage, { cause })
     : new Error(enrichedMessage, { cause })
   if (cause instanceof Error) {
-    wrapped.name = errorName
+    wrapped.name = cause.name
     if (cause.stack) wrapped.stack = cause.stack
   }
   return wrapped

@@ -12,14 +12,9 @@ import { Truncate } from "./truncation"
 import { createToolExecutionSurface, type ToolExecutionSurface } from "./execution-surface"
 import { materializeToolResultInlineAttachments } from "./result-attachment-materialization"
 import { Instance } from "@/project/instance"
-import { safeStringify } from "@/util/log-safety"
+import { toolFailureText } from "./diagnostic-value"
 import type { SessionExecutionAuthority } from "@/engine/task-session-lineage"
 import type { ToolExecutionModeDeclaration, ToolRepeatCallPolicyResolver, ToolResultDelivery } from "./execution-mode"
-
-function failureText(error: unknown) {
-  if (error instanceof Error) return error.message
-  return typeof error === "string" ? error : safeStringify(error)
-}
 
 export namespace Tool {
   export function executionSurface(
@@ -122,7 +117,7 @@ export namespace Tool {
               throw new Error(toolInfo.formatValidationError(error), { cause: error })
             }
             throw new Error(
-              `The ${id} tool was called with invalid arguments: ${failureText(error)}.\nPlease rewrite the input so it satisfies the expected schema.`,
+              `The ${id} tool was called with invalid arguments: ${toolFailureText(error)}.\nPlease rewrite the input so it satisfies the expected schema.`,
               { cause: error },
             )
           }
@@ -148,7 +143,7 @@ export namespace Tool {
             // Preserve the caller's exact cancellation. Only normalize other
             // non-Error throws from tools and native addons.
             if (e instanceof Error || (ctx.abort.aborted && Object.is(e, ctx.abort.reason))) throw e
-            throw new Error(`Tool ${id} failed: ${failureText(e)}`, { cause: e })
+            throw new Error(`Tool ${id} failed: ${toolFailureText(e)}`, { cause: e })
           }
           // Producer-owned pages keep their own cursor. A script consumes the
           // actual payload, and its final result gets the model preview once.

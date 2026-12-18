@@ -869,6 +869,11 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
         expect(received.map(item => item.event)).toEqual(["PostToolUse", "PostToolUseFailure"])
         expect(received[0]!.output_preview).toBe(fit)
         expect(received[1]!.error).toBe(cut)
+        const detail = Object.assign(Object.create(null), { code: "PAGE_RANGE", offset: 9007199254740993n })
+        expect(await dispatchPostToolFailureHook({ ...input, error: detail })).toBe(detail)
+        expect(received[2]).toMatchObject({
+          event: "PostToolUseFailure", error: '{"code":"PAGE_RANGE","offset":"9007199254740993n"}',
+        })
       } })
     } finally {
       await receiver.stop(true)
