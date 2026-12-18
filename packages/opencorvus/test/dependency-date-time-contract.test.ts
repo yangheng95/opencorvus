@@ -4,7 +4,6 @@ import os from "node:os"
 import path from "node:path"
 import { readExpertSquadInstallationMetadata } from "../src/expert-squad/installation-metadata"
 import { InteractiveArtifactTimeline } from "../src/interactive-artifact/schema"
-import { EvolutionArtifactSchemas } from "../../plugin/src/expert-squad-evolution-artifact"
 import { isoDateTimeSchema } from "@opencorvus-ai/util/iso-date-time"
 
 const utcTimes = ["2026-10-25T05:30Z", "2026-10-25T05:30:00Z", "2026-10-25T05:30:00.123Z"]
@@ -44,13 +43,10 @@ test("timeline point timestamps preserve every declared precision and timezone o
   }
 })
 
-test("evolution evidence timestamps preserve UTC minute, second, and fractional-second precision", () => {
+test("isoDateTimeSchema preserves UTC minute, second, and fractional-second precision", () => {
+  const schema = isoDateTimeSchema()
   for (const value of utcTimes) {
-    const window = { started_at: value, ended_at: value }
-    expect(EvolutionArtifactSchemas["evolution-lab/opportunity"].shape.data_window.parse(window)).toEqual(window)
-    expect(EvolutionArtifactSchemas["evolution-lab/run-evidence-bundle"].shape.last_activity_at.parse(value)).toBe(
-      value,
-    )
+    expect(schema.parse(value)).toBe(value)
   }
 })
 

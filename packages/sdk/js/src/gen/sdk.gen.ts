@@ -154,14 +154,6 @@ import type {
   ExpertSquadConfigurationUpdateResponses,
   ExpertSquadDiagnosticsErrors,
   ExpertSquadDiagnosticsResponses,
-  ExpertSquadEvolutionAuthorizationErrors,
-  ExpertSquadEvolutionAuthorizationResponses,
-  ExpertSquadEvolutionHistoryDetailErrors,
-  ExpertSquadEvolutionHistoryDetailResponses,
-  ExpertSquadEvolutionHistoryErrors,
-  ExpertSquadEvolutionHistoryResponses,
-  ExpertSquadEvolutionMutationErrors,
-  ExpertSquadEvolutionMutationResponses,
   ExpertSquadExportErrors,
   ExpertSquadExportResponses,
   ExpertSquadImportExactFileErrors,
@@ -235,6 +227,26 @@ import type {
   GatewayControlActionErrors,
   GatewayControlActionResponses,
   GatewayControlMessageResponses,
+  GatewayRsiAssetErrors,
+  GatewayRsiAssetResponses,
+  GatewayRsiEvolveErrors,
+  GatewayRsiEvolveResponses,
+  GatewayRsiGenerationDiffErrors,
+  GatewayRsiGenerationDiffResponses,
+  GatewayRsiGenerationsErrors,
+  GatewayRsiGenerationsResponses,
+  GatewayRsiOverviewErrors,
+  GatewayRsiOverviewResponses,
+  GatewayRsiPromoteErrors,
+  GatewayRsiPromoteResponses,
+  GatewayRsiRollbackErrors,
+  GatewayRsiRollbackResponses,
+  GatewayRsiSkillActionErrors,
+  GatewayRsiSkillActionResponses,
+  GatewayRsiSkillsErrors,
+  GatewayRsiSkillsResponses,
+  GatewayRsiUpdatePolicyErrors,
+  GatewayRsiUpdatePolicyResponses,
   GatewayStatsErrors,
   GatewayStatsResponses,
   GlobalAgentsListResponses,
@@ -315,6 +327,26 @@ import type {
   GlobalPublicationListResponses,
   GlobalPublicationReadErrors,
   GlobalPublicationReadResponses,
+  GlobalRsiAssetErrors,
+  GlobalRsiAssetResponses,
+  GlobalRsiEvolveErrors,
+  GlobalRsiEvolveResponses,
+  GlobalRsiGenerationDiffErrors,
+  GlobalRsiGenerationDiffResponses,
+  GlobalRsiGenerationsErrors,
+  GlobalRsiGenerationsResponses,
+  GlobalRsiOverviewErrors,
+  GlobalRsiOverviewResponses,
+  GlobalRsiPromoteErrors,
+  GlobalRsiPromoteResponses,
+  GlobalRsiRollbackErrors,
+  GlobalRsiRollbackResponses,
+  GlobalRsiSkillActionErrors,
+  GlobalRsiSkillActionResponses,
+  GlobalRsiSkillsErrors,
+  GlobalRsiSkillsResponses,
+  GlobalRsiUpdatePolicyErrors,
+  GlobalRsiUpdatePolicyResponses,
   GlobalSkillInstallErrors,
   GlobalSkillInstallResponses,
   GlobalSkillMarketDetailErrors,
@@ -3661,303 +3693,6 @@ export class ExpertSquad extends HeyApiClient {
   }
 
   /**
-   * Authorize an expert squad evolution mutation
-   *
-   * Revalidates immutable evolution evidence, records the exact confirmation as one ordinary visible Task-root user Turn, and wakes the existing Orchestrator conversation.
-   */
-  public evolutionAuthorization<ThrowOnError extends boolean = false>(
-    parameters: {
-      directory?: string
-      confirmationText: string
-      intent:
-        | {
-            campaignSpecLocator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            candidateRevisionLocator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            comparisonResultLocator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            expectedCurrentPackageDigest: string
-            operation: "promotion"
-          }
-        | {
-            expectedCurrentPackageDigest: string
-            operation: "restoration"
-            priorReceiptLocator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            restorePackageDigest: string
-          }
-        | {
-            candidateRevisionLocator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            expectedCurrentPackageDigest: string
-            operation: "feedback_revision"
-          }
-      sessionID: string
-      taskID: string
-    },
-    options?: Options<never, ThrowOnError>,
-  ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "query", key: "directory" },
-            { in: "body", key: "confirmationText" },
-            { in: "body", key: "intent" },
-            { in: "body", key: "sessionID" },
-            { in: "body", key: "taskID" },
-          ],
-        },
-      ],
-    )
-    return (options?.client ?? this.client).post<
-      ExpertSquadEvolutionAuthorizationResponses,
-      ExpertSquadEvolutionAuthorizationErrors,
-      ThrowOnError
-    >({
-      url: "/expert-squad/evolution-authorization",
-      ...options,
-      ...params,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-        ...params.headers,
-      },
-    })
-  }
-
-  /**
-   * Read expert squad evolution history
-   *
-   * Reads one current Project's immutable Evolution Artifact graph for an exact installed project or global expert-squad target at a frozen Artifact Catalog revision.
-   */
-  public evolutionHistory<ThrowOnError extends boolean = false>(
-    parameters: {
-      directory?: string
-      namespace: string
-      id: string
-      installationScope: "project" | "global"
-      limit?: number
-      catalogRevisionUpper?: number
-      beforeCatalogRevision?: number
-    },
-    options?: Options<never, ThrowOnError>,
-  ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "query", key: "directory" },
-            { in: "query", key: "namespace" },
-            { in: "query", key: "id" },
-            { in: "query", key: "installationScope" },
-            { in: "query", key: "limit" },
-            { in: "query", key: "catalogRevisionUpper" },
-            { in: "query", key: "beforeCatalogRevision" },
-          ],
-        },
-      ],
-    )
-    return (options?.client ?? this.client).get<
-      ExpertSquadEvolutionHistoryResponses,
-      ExpertSquadEvolutionHistoryErrors,
-      ThrowOnError
-    >({
-      url: "/expert-squad/evolution-history",
-      ...options,
-      ...params,
-    })
-  }
-
-  /**
-   * Read one exact expert squad evolution campaign
-   *
-   * Validates one current-Project Campaign root before reading its exact Candidate, Comparison, run, evaluation, scorer, integrity, and mutation receipt graph inside one frozen Artifact Catalog snapshot.
-   */
-  public evolutionHistoryDetail<ThrowOnError extends boolean = false>(
-    parameters: {
-      directory?: string
-      campaignLocator: {
-        artifact_id: string
-        catalog_revision: number
-        expected_sha256: string
-        source: "engine_artifact"
-      }
-      campaignTaskID: string
-      candidateLocator: {
-        artifact_id: string
-        catalog_revision: number
-        expected_sha256: string
-        source: "engine_artifact"
-      }
-      catalogRevisionUpper: number
-      comparisonLocator: {
-        artifact_id: string
-        catalog_revision: number
-        expected_sha256: string
-        source: "engine_artifact"
-      }
-      id: string
-      installationScope: "project" | "global"
-      namespace: string
-    },
-    options?: Options<never, ThrowOnError>,
-  ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "query", key: "directory" },
-            { in: "body", key: "campaignLocator" },
-            { in: "body", key: "campaignTaskID" },
-            { in: "body", key: "candidateLocator" },
-            { in: "body", key: "catalogRevisionUpper" },
-            { in: "body", key: "comparisonLocator" },
-            { in: "body", key: "id" },
-            { in: "body", key: "installationScope" },
-            { in: "body", key: "namespace" },
-          ],
-        },
-      ],
-    )
-    return (options?.client ?? this.client).post<
-      ExpertSquadEvolutionHistoryDetailResponses,
-      ExpertSquadEvolutionHistoryDetailErrors,
-      ThrowOnError
-    >({
-      url: "/expert-squad/evolution-history/detail",
-      ...options,
-      ...params,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-        ...params.headers,
-      },
-    })
-  }
-
-  /**
-   * Execute an authorized expert squad evolution mutation
-   *
-   * Verifies one exact visible user confirmation and immutable evolution evidence, performs one package-manager compare-and-swap promotion or restoration, and publishes the Core-owned receipt.
-   */
-  public evolutionMutation<ThrowOnError extends boolean = false>(
-    parameters: {
-      directory?: string
-      body:
-        | {
-            authorization: {
-              messageID: string
-              sessionID: string
-              taskID: string
-            }
-            campaignSpecLocator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            candidateRevisionLocator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            comparisonResultLocator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            expectedCurrentPackageDigest: string
-            operation: "promotion"
-          }
-        | {
-            authorization: {
-              messageID: string
-              sessionID: string
-              taskID: string
-            }
-            expectedCurrentPackageDigest: string
-            operation: "restoration"
-            priorReceiptLocator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            restorePackageDigest: string
-          }
-        | {
-            authorization: {
-              messageID: string
-              sessionID: string
-              taskID: string
-            }
-            candidateRevisionLocator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            expectedCurrentPackageDigest: string
-            operation: "feedback_revision"
-          }
-    },
-    options?: Options<never, ThrowOnError>,
-  ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "query", key: "directory" },
-            { key: "body", map: "body" },
-          ],
-        },
-      ],
-    )
-    return (options?.client ?? this.client).post<
-      ExpertSquadEvolutionMutationResponses,
-      ExpertSquadEvolutionMutationErrors,
-      ThrowOnError
-    >({
-      url: "/expert-squad/evolution-mutation",
-      ...options,
-      ...params,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-        ...params.headers,
-      },
-    })
-  }
-
-  /**
    * Export an expert squad ZIP archive
    *
    * Validate and pack a canonical expert-squad package discovered from the global or current-project expert-squad catalog.
@@ -6609,6 +6344,422 @@ export class Control extends HeyApiClient {
   }
 }
 
+export class Rsi extends HeyApiClient {
+  /**
+   * Read effective Genome asset content
+   *
+   * Resolves an evolvable prompt, skill, micro-tool, hook, or meta-policy asset through the 4-layer Genome overlay.
+   */
+  public asset<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      path: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "path" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<GatewayRsiAssetResponses, GatewayRsiAssetErrors, ThrowOnError>({
+      url: "/gateway/rsi/asset",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Trigger on-demand RSI skill crystallization, evolution, or ablation pruning
+   *
+   * Executes an immediate streaming fast-loop skill crystallization, slow-loop regularized evolution cycle, or ablation pruning pass.
+   */
+  public evolve<ThrowOnError extends boolean = false>(
+    parameters?: {
+      query_directory?: string
+      body_directory?: string
+      maxTier?: 1 | 2 | 3 | 4
+      mode?: "crystallize" | "evolve" | "prune"
+      scope?: "global" | "project"
+      sessionID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            {
+              in: "query",
+              key: "query_directory",
+              map: "directory",
+            },
+            {
+              in: "body",
+              key: "body_directory",
+              map: "directory",
+            },
+            { in: "body", key: "maxTier" },
+            { in: "body", key: "mode" },
+            { in: "body", key: "scope" },
+            { in: "body", key: "sessionID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<GatewayRsiEvolveResponses, GatewayRsiEvolveErrors, ThrowOnError>({
+      url: "/gateway/rsi/evolve",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Read Git diff for a Genome generation
+   *
+   * Returns the unified Git diff between a Genome generation commit and its parent or specified base commit.
+   */
+  public generationDiff<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      scope?: "global" | "project"
+      commitSha: string
+      baseCommitSha?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "scope" },
+            { in: "query", key: "commitSha" },
+            { in: "query", key: "baseCommitSha" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      GatewayRsiGenerationDiffResponses,
+      GatewayRsiGenerationDiffErrors,
+      ThrowOnError
+    >({
+      url: "/gateway/rsi/generation/diff",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * List RSI Genome generations
+   *
+   * Lists Git-backed Genome generations and Pareto frontier status for Global or Project scope.
+   */
+  public generations<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      scope?: "global" | "project"
+      limit?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "scope" },
+            { in: "query", key: "limit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      GatewayRsiGenerationsResponses,
+      GatewayRsiGenerationsErrors,
+      ThrowOnError
+    >({
+      url: "/gateway/rsi/generations",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Get RSI Harness Genome overview
+   *
+   * Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, living evaluation bank breakdown, crystallized skill telemetry, and recent generations.
+   */
+  public overview<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      scope?: "global" | "project"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<GatewayRsiOverviewResponses, GatewayRsiOverviewErrors, ThrowOnError>({
+      url: "/gateway/rsi/overview",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Update RSI policy settings or commit an operator Genome asset override
+   *
+   * Updates auto-evolution toggle, daily USD budget, or commits a Smoke-Boot-verified asset override directly into the Global or Project Genome repository.
+   */
+  public updatePolicy<ThrowOnError extends boolean = false>(
+    parameters: {
+      query_directory?: string
+      assetEdit?: {
+        /**
+         * UTF-8 content to write, or null to delete override and restore lower layer
+         */
+        content: string | null
+        hypothesis?: string
+        path: string
+        title: string
+      }
+      autoEvolveEnabled?: boolean
+      dailyBudgetUsd?: number
+      body_directory?: string
+      scope: "global" | "project"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            {
+              in: "query",
+              key: "query_directory",
+              map: "directory",
+            },
+            { in: "body", key: "assetEdit" },
+            { in: "body", key: "autoEvolveEnabled" },
+            { in: "body", key: "dailyBudgetUsd" },
+            {
+              in: "body",
+              key: "body_directory",
+              map: "directory",
+            },
+            { in: "body", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).patch<
+      GatewayRsiUpdatePolicyResponses,
+      GatewayRsiUpdatePolicyErrors,
+      ThrowOnError
+    >({
+      url: "/gateway/rsi/policy",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Promote a staged L2 Genome generation commit
+   *
+   * Verifies Smoke Boot and atomically promotes a staged Tier 3 or Tier 4 Genome commit to active_commit.
+   */
+  public promote<ThrowOnError extends boolean = false>(
+    parameters: {
+      query_directory?: string
+      commitSha: string
+      body_directory?: string
+      scope: "global" | "project"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            {
+              in: "query",
+              key: "query_directory",
+              map: "directory",
+            },
+            { in: "body", key: "commitSha" },
+            {
+              in: "body",
+              key: "body_directory",
+              map: "directory",
+            },
+            { in: "body", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<GatewayRsiPromoteResponses, GatewayRsiPromoteErrors, ThrowOnError>({
+      url: "/gateway/rsi/promote",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Atomically roll back Genome pointer
+   *
+   * Atomically switches active_commit to "last_known_good", "factory" baseline, or an exact historical Git commit SHA.
+   */
+  public rollback<ThrowOnError extends boolean = false>(
+    parameters: {
+      query_directory?: string
+      body_directory?: string
+      scope: "global" | "project"
+      target: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            {
+              in: "query",
+              key: "query_directory",
+              map: "directory",
+            },
+            {
+              in: "body",
+              key: "body_directory",
+              map: "directory",
+            },
+            { in: "body", key: "scope" },
+            { in: "body", key: "target" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<GatewayRsiRollbackResponses, GatewayRsiRollbackErrors, ThrowOnError>({
+      url: "/gateway/rsi/rollback",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * List crystallized and evolved Genome skills with telemetry
+   *
+   * Lists Global and Project Genome skills along with invocation, win-rate, and token-overhead telemetry.
+   */
+  public skills<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<GatewayRsiSkillsResponses, GatewayRsiSkillsErrors, ThrowOnError>({
+      url: "/gateway/rsi/skills",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Govern a crystallized Genome skill (activate, promote_global, or archive)
+   *
+   * Promotes a sanitized project skill to Global Genome, activates an experimental skill, or archives and prunes a low-utility skill.
+   */
+  public skillAction<ThrowOnError extends boolean = false>(
+    parameters: {
+      query_directory?: string
+      action: "activate" | "promote_global" | "archive"
+      body_directory?: string
+      scope: "global" | "project"
+      skillName: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            {
+              in: "query",
+              key: "query_directory",
+              map: "directory",
+            },
+            { in: "body", key: "action" },
+            {
+              in: "body",
+              key: "body_directory",
+              map: "directory",
+            },
+            { in: "body", key: "scope" },
+            { in: "body", key: "skillName" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      GatewayRsiSkillActionResponses,
+      GatewayRsiSkillActionErrors,
+      ThrowOnError
+    >({
+      url: "/gateway/rsi/skills/action",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class Gateway extends HeyApiClient {
   /**
    * List gateway capabilities
@@ -6667,6 +6818,11 @@ export class Gateway extends HeyApiClient {
   private _control?: Control
   get control(): Control {
     return (this._control ??= new Control({ client: this.client }))
+  }
+
+  private _rsi?: Rsi
+  get rsi(): Rsi {
+    return (this._rsi ??= new Rsi({ client: this.client }))
   }
 }
 
@@ -7812,6 +7968,372 @@ export class Publication extends HeyApiClient {
   }
 }
 
+export class Rsi2 extends HeyApiClient {
+  /**
+   * Read effective Genome asset content
+   *
+   * Resolves an evolvable prompt, skill, micro-tool, hook, or meta-policy asset through the 4-layer Genome overlay.
+   */
+  public asset<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      path: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "path" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<GlobalRsiAssetResponses, GlobalRsiAssetErrors, ThrowOnError>({
+      url: "/global/rsi/asset",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Trigger on-demand RSI skill crystallization, evolution, or ablation pruning
+   *
+   * Executes an immediate streaming fast-loop skill crystallization, slow-loop regularized evolution cycle, or ablation pruning pass.
+   */
+  public evolve<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      maxTier?: 1 | 2 | 3 | 4
+      mode?: "crystallize" | "evolve" | "prune"
+      scope?: "global" | "project"
+      sessionID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "directory" },
+            { in: "body", key: "maxTier" },
+            { in: "body", key: "mode" },
+            { in: "body", key: "scope" },
+            { in: "body", key: "sessionID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<GlobalRsiEvolveResponses, GlobalRsiEvolveErrors, ThrowOnError>({
+      url: "/global/rsi/evolve",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Read Git diff for a Genome generation
+   *
+   * Returns the unified Git diff between a Genome generation commit and its parent or specified base commit.
+   */
+  public generationDiff<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      scope?: "global" | "project"
+      commitSha: string
+      baseCommitSha?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "scope" },
+            { in: "query", key: "commitSha" },
+            { in: "query", key: "baseCommitSha" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      GlobalRsiGenerationDiffResponses,
+      GlobalRsiGenerationDiffErrors,
+      ThrowOnError
+    >({
+      url: "/global/rsi/generation/diff",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * List RSI Genome generations
+   *
+   * Lists Git-backed Genome generations and Pareto frontier status for Global or Project scope.
+   */
+  public generations<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      scope?: "global" | "project"
+      limit?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "scope" },
+            { in: "query", key: "limit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      GlobalRsiGenerationsResponses,
+      GlobalRsiGenerationsErrors,
+      ThrowOnError
+    >({
+      url: "/global/rsi/generations",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Get RSI Harness Genome overview
+   *
+   * Returns active Global and Project Git Genome pointers, asset inventory counts, cross-session friction clusters, living evaluation bank breakdown, crystallized skill telemetry, and recent generations.
+   */
+  public overview<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      scope?: "global" | "project"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<GlobalRsiOverviewResponses, GlobalRsiOverviewErrors, ThrowOnError>({
+      url: "/global/rsi/overview",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Update RSI policy settings or commit an operator Genome asset override
+   *
+   * Updates auto-evolution toggle, daily USD budget, or commits a Smoke-Boot-verified asset override directly into the Global or Project Genome repository.
+   */
+  public updatePolicy<ThrowOnError extends boolean = false>(
+    parameters: {
+      assetEdit?: {
+        /**
+         * UTF-8 content to write, or null to delete override and restore lower layer
+         */
+        content: string | null
+        hypothesis?: string
+        path: string
+        title: string
+      }
+      autoEvolveEnabled?: boolean
+      dailyBudgetUsd?: number
+      directory?: string
+      scope: "global" | "project"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "assetEdit" },
+            { in: "body", key: "autoEvolveEnabled" },
+            { in: "body", key: "dailyBudgetUsd" },
+            { in: "body", key: "directory" },
+            { in: "body", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).patch<
+      GlobalRsiUpdatePolicyResponses,
+      GlobalRsiUpdatePolicyErrors,
+      ThrowOnError
+    >({
+      url: "/global/rsi/policy",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Promote a staged L2 Genome generation commit
+   *
+   * Verifies Smoke Boot and atomically promotes a staged Tier 3 or Tier 4 Genome commit to active_commit.
+   */
+  public promote<ThrowOnError extends boolean = false>(
+    parameters: {
+      commitSha: string
+      directory?: string
+      scope: "global" | "project"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "commitSha" },
+            { in: "body", key: "directory" },
+            { in: "body", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<GlobalRsiPromoteResponses, GlobalRsiPromoteErrors, ThrowOnError>({
+      url: "/global/rsi/promote",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Atomically roll back Genome pointer
+   *
+   * Atomically switches active_commit to "last_known_good", "factory" baseline, or an exact historical Git commit SHA.
+   */
+  public rollback<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      scope: "global" | "project"
+      target: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "directory" },
+            { in: "body", key: "scope" },
+            { in: "body", key: "target" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<GlobalRsiRollbackResponses, GlobalRsiRollbackErrors, ThrowOnError>({
+      url: "/global/rsi/rollback",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * List crystallized and evolved Genome skills with telemetry
+   *
+   * Lists Global and Project Genome skills along with invocation, win-rate, and token-overhead telemetry.
+   */
+  public skills<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<GlobalRsiSkillsResponses, GlobalRsiSkillsErrors, ThrowOnError>({
+      url: "/global/rsi/skills",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Govern a crystallized Genome skill (activate, promote_global, or archive)
+   *
+   * Promotes a sanitized project skill to Global Genome, activates an experimental skill, or archives and prunes a low-utility skill.
+   */
+  public skillAction<ThrowOnError extends boolean = false>(
+    parameters: {
+      action: "activate" | "promote_global" | "archive"
+      directory?: string
+      scope: "global" | "project"
+      skillName: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "action" },
+            { in: "body", key: "directory" },
+            { in: "body", key: "scope" },
+            { in: "body", key: "skillName" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      GlobalRsiSkillActionResponses,
+      GlobalRsiSkillActionErrors,
+      ThrowOnError
+    >({
+      url: "/global/rsi/skills/action",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class Market extends HeyApiClient {
   /**
    * Inspect a global Skill Market candidate
@@ -8297,6 +8819,11 @@ export class Global extends HeyApiClient {
   private _publication?: Publication
   get publication(): Publication {
     return (this._publication ??= new Publication({ client: this.client }))
+  }
+
+  private _rsi?: Rsi2
+  get rsi(): Rsi2 {
+    return (this._rsi ??= new Rsi2({ client: this.client }))
   }
 
   private _skill?: Skill

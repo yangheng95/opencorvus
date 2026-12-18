@@ -48,7 +48,6 @@ const expectedRoutineToolIDs = [
   "create_continuous_goal",
   "dispatch_agents",
   "edit",
-  "evolve_expert_squad_from_feedback",
   "external_code_search",
   "get_continuous_goal",
   "glob",

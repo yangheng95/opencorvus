@@ -334,7 +334,7 @@ export namespace SkillManager {
         const entries = await SkillReadDiagnostics.phase("inventory.projection", () =>
           Promise.all(
             Object.values(catalog.skills).map(async (skill) => {
-              const dir = skill.builtin ? undefined : path.dirname(skill.location)
+              const dir = skill.builtin || skill.bundle ? undefined : path.dirname(skill.location)
               const remoteSource = dir
                 ? await SkillReadDiagnostics.aggregate("inventory.provenance", () =>
                     Discovery.publishedSnapshotSource(dir),
@@ -344,7 +344,11 @@ export namespace SkillManager {
                 ? await SkillReadDiagnostics.aggregate("inventory.manifest", () => readManifest(dir, root))
                 : undefined
               const trust = trustFor(skill, remoteSource ?? manifest?.source)
-              const risk = dir ? await riskFor(dir, trust) : Skill.builtinRisk(skill.name)
+              const risk = dir
+                ? await riskFor(dir, trust)
+                : skill.bundle
+                  ? Skill.bundleRisk(skill.bundle)
+                  : Skill.builtinRisk(skill.name)
               return {
                 ...skill,
                 dir,
@@ -920,6 +924,7 @@ function installationSource(
   manifest: Awaited<ReturnType<typeof readManifest>>,
   remoteSource?: string,
 ): Pick<SkillManager.Installed, "source_type" | "source"> {
+  if (skill.bundle) return { source_type: "managed_git", source: skill.location }
   if (!dir) return { source_type: "builtin" }
   if (remoteSource) return { source_type: "config_url", source: remoteSource }
   const source = manifest?.source
@@ -937,6 +942,7 @@ function installationSource(
 
 function trustFor(skill: Skill.Info, source?: string) {
   if (skill.builtin) return "builtin" as const
+  if (skill.bundle) return "local" as const
   if (source !== undefined) return trustForSource(source)
   if (skill.external_ecosystem !== undefined || isExternalSkillLocation(skill.location)) {
     return "external" as const

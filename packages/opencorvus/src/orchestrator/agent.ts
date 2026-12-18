@@ -43,6 +43,8 @@
  */
 import ORCHESTRATOR_CORE from "@/prompt/core/orchestrator-core.txt"
 import z from "zod"
+import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
+import { ensureSessionGenomePin } from "@/rsi/session-pin"
 import { withObservableWorkNarrative } from "@/prompt/fragments/observable-work-narrative"
 import { withParticipantMessageLanguage } from "@/prompt/fragments/participant-message-language"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
@@ -1509,8 +1511,19 @@ function requireCurrentAgentLifecycleFact(
 // System prompt — split into stable instructions (cacheable) and dynamic context
 // ---------------------------------------------------------------------------
 
-/** Static instructions that never change between invocations. */
+/** Static instructions that never change between invocations unless evolved via Harness Genome. */
 export const ORCHESTRATOR_INSTRUCTIONS = withParticipantMessageLanguage(withObservableWorkNarrative(ORCHESTRATOR_CORE))
+
+function resolveOrchestratorInstructions(sessionID?: string | null): string {
+  const pin = sessionID ? ensureSessionGenomePin({ sessionID }) : undefined
+  const resolved = GenomeOverlayResolver.resolveText("prompts/core/orchestrator-core.txt", {
+    sessionID: sessionID ?? undefined,
+    pin,
+    fallback: ORCHESTRATOR_CORE,
+  })
+  if (resolved.source === "factory") return ORCHESTRATOR_INSTRUCTIONS
+  return withParticipantMessageLanguage(withObservableWorkNarrative(resolved.content))
+}
 
 export type TaskProjectionChange =
   | { op: "replace"; path: string; value: unknown }
@@ -1711,7 +1724,7 @@ async function buildSystemParts(
     await PromptProfileResolver.composeResolvedAgentPrompt({
       taskID: task.id,
       projectDirectory,
-      base: ORCHESTRATOR_INSTRUCTIONS,
+      base: resolveOrchestratorInstructions(task.session_id),
       capability: schedulerCapability,
     }),
   )

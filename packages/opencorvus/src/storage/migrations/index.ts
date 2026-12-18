@@ -9,6 +9,7 @@ import {
   PENDING_DELIVERY_INDEX_DDL,
   PERMISSION_AUTO_REPLY_INDEX_DDL,
   PROMPT_ACTIVE_INPUT_DDL,
+  RSI_GENOME_DDL,
   TASK_WAIT_RECEIPT_DDL,
 } from "../ddl"
 import type { SchemaMigration } from "../schema-migration"
@@ -77,4 +78,9 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     `,
   },
   { version: 13, name: "Index message references for input protection", sql: INPUT_REFERENCE_INDEX_DDL },
+  {
+    version: 14,
+    name: "Add RSI-native Gateway Genome lineage, friction ledger, eval bank, and skill telemetry",
+    sql: RSI_GENOME_DDL,
+  },
 ]

@@ -10,7 +10,6 @@ afterAll(resetMemoryDatabase)
 
 for (const [id, agentID] of [
   ["review-debug", "review-debug-root-cause-investigator"],
-  ["evolution-lab", "evolution-failure-analyst"],
 ] as const) {
   test(`${id} projects its independent causal proof through the general development contract`, async () => {
     await using project = await memoryProject()

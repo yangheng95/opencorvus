@@ -8,6 +8,7 @@ import { nativeAgentPermissionProfiles } from "@/agent/native-agent-permissions"
 import { materializeNativeAgentDefinitions } from "@/agent/native-agent-materializer"
 import type { NativeAgentInfo } from "@/agent/native-agent-info"
 import { NativeAgentRegistryCache } from "@/agent/native-agent-registry-cache"
+import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
 
 type HelperAgentID = Extract<AgentRoleID, "title" | "summary" | "compaction" | "memory" | "prediction">
 
@@ -62,16 +63,29 @@ function helperIDs(): HelperAgentID[] {
 
 type HelperAgentState = Partial<Record<HelperAgentID, NativeAgentInfo>>
 
+const HELPER_PROMPT_ASSETS: Partial<Record<HelperAgentID, { path: string; fallback: string }>> = {
+  compaction: { path: "prompts/modes/compaction.txt", fallback: PROMPT_COMPACTION },
+  title: { path: "prompts/modes/title.txt", fallback: PROMPT_TITLE },
+  prediction: { path: "prompts/modes/prediction.txt", fallback: PROMPT_PREDICTION },
+  memory: { path: "prompts/modes/memory.txt", fallback: PROMPT_MEMORY },
+}
+
 async function buildState(config: Config.Info): Promise<HelperAgentState> {
   const permissions = nativeAgentPermissionProfiles(config)
   const base = Object.fromEntries(
-    Object.entries(definitions).map(([id, definition]) => [
-      id,
-      {
-        ...definition,
-        ...(id === "summary" ? {} : { permission: permissions.nonDesign() }),
-      },
-    ]),
+    Object.entries(definitions).map(([id, definition]) => {
+      const promptAsset = HELPER_PROMPT_ASSETS[id as HelperAgentID]
+      return [
+        id,
+        {
+          ...definition,
+          ...(promptAsset
+            ? { prompt: GenomeOverlayResolver.resolvePrompt(promptAsset.path, promptAsset.fallback) }
+            : {}),
+          ...(id === "summary" ? {} : { permission: permissions.nonDesign() }),
+        },
+      ]
+    }),
   ) as Record<HelperAgentID, NativeAgentInfo>
   const materialized = materializeNativeAgentDefinitions({
     config,

@@ -61,6 +61,16 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/providers/{providerID}/test` | Test a global Provider connection 请求体: `modelID`; 错误: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `global.providers.test` |
 | GET | `/global/publication` | List durable publication history 错误: `BadRequestError`. | `global.publication.list` |
 | GET | `/global/publication/source` | Read durable publication evidence 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `global.publication.read` |
+| GET | `/global/rsi/asset` | Read effective Genome asset content 错误: `BadRequestError`. | `global.rsi.asset` |
+| POST | `/global/rsi/evolve` | Trigger on-demand RSI skill crystallization, evolution, or ablation pruning 请求体: `directory`, `maxTier`, `mode`, `scope`, `sessionID`; 错误: `BadRequestError`. | `global.rsi.evolve` |
+| GET | `/global/rsi/generation/diff` | Read Git diff for a Genome generation 错误: `BadRequestError`. | `global.rsi.generationDiff` |
+| GET | `/global/rsi/generations` | List RSI Genome generations 错误: `BadRequestError`. | `global.rsi.generations` |
+| GET | `/global/rsi/overview` | Get RSI Harness Genome overview 错误: `BadRequestError`. | `global.rsi.overview` |
+| PATCH | `/global/rsi/policy` | Update RSI policy settings or commit an operator Genome asset override 请求体: `assetEdit`, `autoEvolveEnabled`, `dailyBudgetUsd`, `directory`, `scope`; 错误: `BadRequestError`. | `global.rsi.updatePolicy` |
+| POST | `/global/rsi/promote` | Promote a staged L2 Genome generation commit 请求体: `commitSha`, `directory`, `scope`; 错误: `BadRequestError`. | `global.rsi.promote` |
+| POST | `/global/rsi/rollback` | Atomically roll back Genome pointer 请求体: `directory`, `scope`, `target`; 错误: `BadRequestError`. | `global.rsi.rollback` |
+| GET | `/global/rsi/skills` | List crystallized and evolved Genome skills with telemetry 错误: `BadRequestError`. | `global.rsi.skills` |
+| POST | `/global/rsi/skills/action` | Govern a crystallized Genome skill (activate, promote_global, or archive) 请求体: `action`, `directory`, `scope`, `skillName`; 错误: `BadRequestError`. | `global.rsi.skillAction` |
 | POST | `/global/skill/install` | Install a global Skill market source 请求体: `kind`, `policy`, `value`; 错误: `BadRequestError`. | `global.skill.install` |
 | GET | `/global/skill/market` | List the global Skill market | `global.skill.market` |
 | GET | `/global/skill/market/detail` | Inspect a global Skill Market candidate 错误: `BadRequestError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `global.skill.market.detail` |
@@ -303,6 +313,16 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/gateway/channel/{platform}/message` | Handle gateway channel message 请求体: `allow_create`, `allow_session_mutation`, `attachments`, `bind`, `channel`, `model`, `platform`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`. | `gateway.channel.message` |
 | POST | `/gateway/control/action` | Run gateway control action 请求体: `acceptance_gap`, `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `artifact_sources`, `channel`, `checks`, `directory`, `evidence_reads`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `inventory_before`, `isolation`, `match`, `max_bytes`, `messageID`, `messages`, `metadata`, `mode`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reads`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `sources`, `summary`, `target`, `taskID`, `taskIDs`, `task_acceptances`, `task_reviews`, `text`, `thread`, `throughMessageID`, `title`, `unresolved_criteria`, `user_id`, `workflowCursor`; 错误: `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `TaskBoundSessionForkError`. | `gateway.control.action` |
 | POST | `/gateway/control/message` | Handle gateway control message 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`. | `gateway.control.message` |
+| GET | `/gateway/rsi/asset` | Read effective Genome asset content 错误: `BadRequestError`. | `gateway.rsi.asset` |
+| POST | `/gateway/rsi/evolve` | Trigger on-demand RSI skill crystallization, evolution, or ablation pruning 请求体: `directory`, `maxTier`, `mode`, `scope`, `sessionID`; 错误: `BadRequestError`. | `gateway.rsi.evolve` |
+| GET | `/gateway/rsi/generation/diff` | Read Git diff for a Genome generation 错误: `BadRequestError`. | `gateway.rsi.generationDiff` |
+| GET | `/gateway/rsi/generations` | List RSI Genome generations 错误: `BadRequestError`. | `gateway.rsi.generations` |
+| GET | `/gateway/rsi/overview` | Get RSI Harness Genome overview 错误: `BadRequestError`. | `gateway.rsi.overview` |
+| PATCH | `/gateway/rsi/policy` | Update RSI policy settings or commit an operator Genome asset override 请求体: `assetEdit`, `autoEvolveEnabled`, `dailyBudgetUsd`, `directory`, `scope`; 错误: `BadRequestError`. | `gateway.rsi.updatePolicy` |
+| POST | `/gateway/rsi/promote` | Promote a staged L2 Genome generation commit 请求体: `commitSha`, `directory`, `scope`; 错误: `BadRequestError`. | `gateway.rsi.promote` |
+| POST | `/gateway/rsi/rollback` | Atomically roll back Genome pointer 请求体: `directory`, `scope`, `target`; 错误: `BadRequestError`. | `gateway.rsi.rollback` |
+| GET | `/gateway/rsi/skills` | List crystallized and evolved Genome skills with telemetry 错误: `BadRequestError`. | `gateway.rsi.skills` |
+| POST | `/gateway/rsi/skills/action` | Govern a crystallized Genome skill (activate, promote_global, or archive) 请求体: `action`, `directory`, `scope`, `skillName`; 错误: `BadRequestError`. | `gateway.rsi.skillAction` |
 | GET | `/gateway/stats` | Get gateway stats 错误: `NotFoundError`. | `gateway.stats` |
 
 ### Attachment
@@ -334,10 +354,6 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/expert-squad/configuration` | Get expert squad configuration 错误: `ExpertSquadPackageError`. | `expertSquad.configuration.get` |
 | PUT | `/expert-squad/configuration` | Update expert squad configuration 请求体: `id`, `installationScope`, `updates`; 错误: `ExpertSquadPackageError`. | `expertSquad.configuration.update` |
 | GET | `/expert-squad/diagnostics` | Page Expert Squad discovery diagnostics 错误: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `expertSquad.diagnostics` |
-| POST | `/expert-squad/evolution-authorization` | Authorize an expert squad evolution mutation 请求体: `confirmationText`, `intent`, `sessionID`, `taskID`; 错误: `ExpertSquadPackageError`. | `expertSquad.evolutionAuthorization` |
-| GET | `/expert-squad/evolution-history` | Read expert squad evolution history 错误: `ExpertSquadPackageError`. | `expertSquad.evolutionHistory` |
-| POST | `/expert-squad/evolution-history/detail` | Read one exact expert squad evolution campaign 请求体: `campaignLocator`, `campaignTaskID`, `candidateLocator`, `catalogRevisionUpper`, `comparisonLocator`, `id`, `installationScope`, `namespace`; 错误: `EvolutionHistoryAuthorityError`, `ExpertSquadPackageError`. | `expertSquad.evolutionHistoryDetail` |
-| POST | `/expert-squad/evolution-mutation` | Execute an authorized expert squad evolution mutation 请求体: `authorization`, `campaignSpecLocator`, `candidateRevisionLocator`, `comparisonResultLocator`, `expectedCurrentPackageDigest`, `operation`, `priorReceiptLocator`, `restorePackageDigest`; 错误: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.evolutionMutation` |
 | POST | `/expert-squad/export` | Export an expert squad ZIP archive 请求体: `id`, `installationScope`; 错误: `ExpertSquadPackageError`. | `expertSquad.export` |
 | POST | `/expert-squad/import-exact-file` | Import an exact hosted expert squad ZIP revision 请求体: `archiveBase64`, `expectedCurrentPackageDigest`, `expectedID`, `expectedNamespace`, `expectedPackageDigest`, `expectedVersion`, `filename`, `installationScope`; 错误: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importExactFile` |
 | POST | `/expert-squad/import-file` | Import an expert squad ZIP archive 请求体: `archiveBase64`, `expectedCurrentPackageDigest`, `filename`, `installationScope`; 错误: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFile` |

@@ -155,13 +155,21 @@ const CONTROL_STATE_INVENTORY = {
   }),
   SessionPromptOwnerTable: inventory({
     identity: ["session_id", "generation"],
-    causal: ["project_id", "owner_pid", "owner_process_instance_id", "owner_occurrence_id"],
+    causal: [
+      "project_id",
+      "owner_pid",
+      "owner_process_instance_id",
+      "owner_occurrence_id",
+      "inbox_wake_seq",
+      "inbox_closing",
+      "active_input_message_id",
+    ],
     input: ["directory"],
     lease: ["time_acquired"],
   }),
   SessionInboxItemTable: inventory({
     identity: ["id", "session_id", "request_id"],
-    input: ["agent", "model", "parts", "metadata"],
+    input: ["agent", "model", "variant", "parts", "metadata"],
     fact: ["source_kind", "author", "time_created"],
   }),
   SessionInboxEventTable: inventory({

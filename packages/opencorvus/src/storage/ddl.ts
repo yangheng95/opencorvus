@@ -4836,6 +4836,11 @@ const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.GlobalUserMemoryNoteTable,
   ApplicationSchema.GlobalUserMemoryTable,
   ApplicationSchema.MemoryRolloutSummaryTable,
+  ApplicationSchema.RsiGenomePointerTable,
+  ApplicationSchema.RsiGenomeGenerationTable,
+  ApplicationSchema.RsiFrictionEventTable,
+  ApplicationSchema.RsiEvalCapsuleTable,
+  ApplicationSchema.RsiSkillTelemetryTable,
 ])
 
 const SCHEMA_PREFIX = `${generatedSchemaDdl()}\n\n${DERIVED_INDEX_DDL}\n\n${STORAGE_EXTENSION_PREFIX}`
@@ -4897,9 +4902,17 @@ CREATE INDEX IF NOT EXISTS protocol_event_input_message_idx
   ON protocol_event (json_extract(payload, '$.inputMessageID'))
   WHERE json_extract(payload, '$.inputMessageID') IS NOT NULL;`
 
+export const RSI_GENOME_DDL = [
+  renderTable(ApplicationSchema.RsiGenomePointerTable),
+  renderTable(ApplicationSchema.RsiGenomeGenerationTable),
+  renderTable(ApplicationSchema.RsiFrictionEventTable),
+  renderTable(ApplicationSchema.RsiEvalCapsuleTable),
+  renderTable(ApplicationSchema.RsiSkillTelemetryTable),
+].join("\n\n")
+
 export const SCHEMA_DDL = [
   SCHEMA_PREFIX + STORAGE_EXTENSION_SUFFIX,
   MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL, PROMPT_ACTIVE_INPUT_DDL,
   PERMISSION_AUTO_REPLY_INDEX_DDL, INBOX_VARIANT_DDL, CROSS_SESSION_MEMORY_DDL, PENDING_DELIVERY_INDEX_DDL,
-  TASK_WAIT_RECEIPT_TRIGGER, INPUT_REFERENCE_INDEX_DDL,
+  TASK_WAIT_RECEIPT_TRIGGER, INPUT_REFERENCE_INDEX_DDL, RSI_GENOME_DDL,
 ].join("\n\n")

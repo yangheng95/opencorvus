@@ -1,6 +1,0 @@
-// Candidate integrity is one definition, published in the plugin ABI, because
-// two callers must reach the same verdict on the same bytes: this publisher
-// inside a package tool Capsule, and the Host when it authors a revision from
-// user feedback with no Campaign to run. This module exists only to keep the
-// package's own import surface stable.
-export { candidateMutableTextPaths, compareCandidateIntegrity } from "@opencorvus-ai/plugin"

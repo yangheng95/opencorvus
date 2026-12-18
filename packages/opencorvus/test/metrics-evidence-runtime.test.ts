@@ -283,7 +283,7 @@ describe("Metric scorer exact evidence runtime", () => {
           scope: "built_in" as const,
           projectID: null,
           namespace: "builtin",
-          id: "evolution-lab",
+          id: "data-analysis",
           version: "2026.08.06.1",
           packageDigest: "a".repeat(64),
         }
@@ -326,12 +326,12 @@ describe("Metric scorer exact evidence runtime", () => {
           executionSurface: {},
           owner: {
             kind: "projected-worker",
-            expertSquadID: "evolution-lab",
+            expertSquadID: "data-analysis",
             packageRevision: {
               scope: "built_in",
               projectID: null,
               namespace: "builtin",
-              id: "evolution-lab",
+              id: "data-analysis",
               version: "2026.08.06.1",
               packageDigest: "a".repeat(64),
             },
@@ -878,7 +878,7 @@ describe("Metric scorer exact evidence runtime", () => {
           scope: "built_in" as const,
           projectID: null,
           namespace: "builtin",
-          id: "evolution-lab",
+          id: "data-analysis",
           version: "2026.08.06.1",
           packageDigest: "a".repeat(64),
         }
@@ -917,7 +917,7 @@ describe("Metric scorer exact evidence runtime", () => {
           executionSurface: {},
           owner: {
             kind: "projected-worker",
-            expertSquadID: "evolution-lab",
+            expertSquadID: "data-analysis",
             packageRevision,
             agentID: "evaluator",
             projectionHash: "b".repeat(64),

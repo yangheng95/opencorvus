@@ -365,12 +365,6 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     workspaceReadOnly: false,
     ptcAccess: "none",
   },
-  evolve_expert_squad_from_feedback: {
-    observationOnly: false,
-    effectClass: "write_local",
-    workspaceReadOnly: false,
-    ptcAccess: "none",
-  },
   mission_state: {
     observationOnly: true,
     workspaceReadOnly: true,

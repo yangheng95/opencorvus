@@ -1,21 +1,4 @@
 import { ExpertSquadPackageManager } from "@/expert-squad/manager"
-import { authorizeEvolutionPackageMutation, executeEvolutionPackageMutation } from "@/expert-squad/evolution-mutation"
-import {
-  EvolutionHistoryAuthorityError,
-  readEvolutionCampaignDetail,
-  readEvolutionHistory,
-} from "@/expert-squad/evolution-history"
-import {
-  EngineArtifactLocatorSchema,
-  EvolutionCampaignDetailRequestSchema,
-  EvolutionCampaignDetailResponseSchema,
-  EvolutionHistoryListQuerySchema,
-  EvolutionHistoryListResponseSchema,
-  EvolutionMutationAuthorizationRequestSchema,
-  EvolutionMutationAuthorizationResultSchema,
-  EvolutionMutationRequestSchema,
-  EvolutionPromotionReceiptSchema,
-} from "@opencorvus-ai/plugin"
 import { ExpertSquadPackageLocations } from "@/expert-squad/locations"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { ExpertSquadCatalogCursorInvalidError, ExpertSquadCatalogRevisionConflictError } from "@/expert-squad/catalog-cursor"
@@ -290,12 +273,6 @@ const PayloadMarketPage = z
   })
   .strict()
 const InstallPayloadResult = PackageMutationReceipt
-const EvolutionMutationResult = z
-  .object({
-    locator: EngineArtifactLocatorSchema,
-    receipt: EvolutionPromotionReceiptSchema,
-  })
-  .strict()
 const UpdateResult = z
   .object({
     source: PackageUpdateClient.Source,
@@ -354,7 +331,6 @@ async function packageRoute<T>(run: () => Promise<T>): Promise<T> {
       error instanceof ExpertSquadPackageError ||
       error instanceof ExpertSquadCatalogCursorInvalidError ||
       error instanceof ExpertSquadCatalogRevisionConflictError ||
-      error instanceof EvolutionHistoryAuthorityError ||
       error instanceof ExpertSquadPackageManager.ExpertSquadPackageMutationConflictError
     ) {
       throw error
@@ -989,46 +965,6 @@ export function ExpertSquadRoutes() {
         )
       },
     )
-    .post(
-      "/evolution-authorization",
-      describeRoute({
-        summary: "Authorize an expert squad evolution mutation",
-        description:
-          "Revalidates immutable evolution evidence, records the exact confirmation as one ordinary visible Task-root user Turn, and wakes the existing Orchestrator conversation.",
-        operationId: "expertSquad.evolutionAuthorization",
-        responses: {
-          200: {
-            description: "Visible expert squad evolution authorization Message",
-            content: { "application/json": { schema: resolver(EvolutionMutationAuthorizationResultSchema) } },
-          },
-          400: namedErrorResponse("Expert squad evolution authorization rejected", "ExpertSquadPackageError"),
-        },
-      }),
-      validator("json", EvolutionMutationAuthorizationRequestSchema),
-      async (c) => c.json(await packageRoute(() => authorizeEvolutionPackageMutation(c.req.valid("json")))),
-    )
-    .post(
-      "/evolution-mutation",
-      describeRoute({
-        summary: "Execute an authorized expert squad evolution mutation",
-        description:
-          "Verifies one exact visible user confirmation and immutable evolution evidence, performs one package-manager compare-and-swap promotion or restoration, and publishes the Core-owned receipt.",
-        operationId: "expertSquad.evolutionMutation",
-        responses: {
-          200: {
-            description: "Authorized expert squad evolution mutation receipt",
-            content: { "application/json": { schema: resolver(EvolutionMutationResult) } },
-          },
-          400: namedErrorResponse("Expert squad evolution mutation rejected", "ExpertSquadPackageError"),
-          409: namedErrorResponse("Expert squad package changed", "ExpertSquadPackageMutationConflictError"),
-        },
-      }),
-      validator("json", EvolutionMutationRequestSchema),
-      async (c) => {
-        const input = c.req.valid("json")
-        return c.json(await packageRoute(() => executeEvolutionPackageMutation(input)))
-      },
-    )
     .get(
       "/mutation-recovery",
       describeRoute({
@@ -1052,46 +988,6 @@ export function ExpertSquadRoutes() {
             projectDirectory: Instance.project.worktree,
           }),
         ),
-    )
-    .get(
-      "/evolution-history",
-      describeRoute({
-        summary: "Read expert squad evolution history",
-        description:
-          "Reads one current Project's immutable Evolution Artifact graph for an exact installed project or global expert-squad target at a frozen Artifact Catalog revision.",
-        operationId: "expertSquad.evolutionHistory",
-        responses: {
-          200: {
-            description: "Project-scoped expert squad evolution history",
-            content: { "application/json": { schema: resolver(EvolutionHistoryListResponseSchema) } },
-          },
-          400: namedErrorResponse("Expert squad evolution history rejected", "ExpertSquadPackageError"),
-        },
-      }),
-      validator("query", EvolutionHistoryListQuerySchema),
-      async (c) => c.json(await packageRoute(() => readEvolutionHistory(c.req.valid("query")))),
-    )
-    .post(
-      "/evolution-history/detail",
-      describeRoute({
-        summary: "Read one exact expert squad evolution campaign",
-        description:
-          "Validates one current-Project Campaign root before reading its exact Candidate, Comparison, run, evaluation, scorer, integrity, and mutation receipt graph inside one frozen Artifact Catalog snapshot.",
-        operationId: "expertSquad.evolutionHistoryDetail",
-        responses: {
-          200: {
-            description: "Exact expert squad evolution campaign detail",
-            content: { "application/json": { schema: resolver(EvolutionCampaignDetailResponseSchema) } },
-          },
-          400: namedErrorResponse(
-            "Expert squad evolution campaign detail rejected",
-            "ExpertSquadPackageError",
-            "EvolutionHistoryAuthorityError",
-          ),
-        },
-      }),
-      validator("json", EvolutionCampaignDetailRequestSchema),
-      async (c) => c.json(await packageRoute(() => readEvolutionCampaignDetail(c.req.valid("json")))),
     )
     .post(
       "/uninstall",

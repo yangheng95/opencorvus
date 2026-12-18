@@ -756,8 +756,12 @@ export namespace Plugin {
           })
         },
       })
-      const { VisionToolkitExtension } = await import("@/vision-toolkit/extension")
+      const [{ VisionToolkitExtension }, { RsiGenomeMicroToolExtension }] = await Promise.all([
+        import("@/vision-toolkit/extension"),
+        import("@/rsi/micro-tool-provider"),
+      ])
       await host.register(VisionToolkitExtension)
+      await host.register(RsiGenomeMicroToolExtension)
     }
     if (host.profile.features.agentLoop) {
       await host.register({

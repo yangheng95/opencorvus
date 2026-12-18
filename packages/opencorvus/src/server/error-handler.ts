@@ -163,7 +163,6 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["ExpertSquadPackageError", 400],
   ["ExpertSquadCatalogCursorInvalidError", 400],
   ["ExpertSquadCatalogRevisionConflictError", 409],
-  ["EvolutionHistoryAuthorityError", 400],
   ["ExpertSquadPackageMutationConflictError", 409],
 ])
 

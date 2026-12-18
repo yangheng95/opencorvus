@@ -71,6 +71,7 @@ import {
   WebEmbedProbeInvalidUrlError,
   WebEmbedProbeResultSchema,
 } from "../web-embed-probe"
+import { createRsiRoutes } from "./rsi"
 
 const log = Log.create({ service: "server" })
 
@@ -1885,5 +1886,6 @@ export const GlobalRoutes = lazy(() =>
         })
         return c.json(true)
       },
-    ),
+    )
+    .route("/rsi", createRsiRoutes("global")),
 )

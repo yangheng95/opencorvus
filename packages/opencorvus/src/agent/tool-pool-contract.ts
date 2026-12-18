@@ -7,6 +7,7 @@ import {
   TASK_PARTICIPANT_EVIDENCE_TOOL_IDS,
 } from "@/tool/tool-id-catalog"
 import { RuntimeTemplateID, type RuntimeTemplateID as RuntimeTemplateIDValue } from "./runtime-template-id"
+import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
 import {
   ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS,
   ORCHESTRATOR_SCHEDULER_ROLE_BASE_TOOL_IDS,
@@ -29,7 +30,18 @@ export namespace AgentToolPool {
   export const runtimeTemplateAssignments = configuredRuntimeTemplateAssignments
 
   export function assignment(role: AgentRoleID): ToolPoolAssignment {
-    return clone(roleAssignments[role])
+    const base = clone(roleAssignments[role])
+    if (role === "coding" || role === "chat" || role === "work") {
+      const microToolIDs = GenomeOverlayResolver.resolveMicroTools().map((item) => item.spec.id)
+      if (microToolIDs.length > 0) {
+        return createToolPool({
+          global: [...base.global, ...microToolIDs],
+          private: base.private,
+          defaultRuntimeToolSwitches: base.defaultRuntimeToolSwitches,
+        })
+      }
+    }
+    return base
   }
 
   export function runtimeTemplateAssignment(templateID: RuntimeTemplateIDValue): ToolPoolAssignment {

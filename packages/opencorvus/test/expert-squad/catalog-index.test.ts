@@ -640,7 +640,7 @@ describe("Expert Squad catalog index", () => {
       fn: () =>
         ExpertSquadPackageManager.installPayloadPackage({
           projectDirectory: project.path,
-          id: "evolution-lab",
+          id: "review-debug",
           installationScope: "project",
         }),
     })
@@ -667,24 +667,24 @@ describe("Expert Squad catalog index", () => {
     const installed = await ExpertSquadPackageManager.payloadMarketPage({
       projectDirectory: project.path,
       availability: "installed",
-      query: "evolution-lab",
+      query: "review-debug",
       limit: 1,
     })
     const detail = await ExpertSquadPackageManager.payloadMarketDetail({
       projectDirectory: project.path,
-      id: "evolution-lab",
+      id: "review-debug",
     })
-    if (!detail) throw new Error("Installed evolution-lab market detail is required")
+    if (!detail) throw new Error("Installed review-debug market detail is required")
     expect(installed).toMatchObject({
       totalCount: 1,
       nextCursor: null,
-      entries: [{ id: "evolution-lab", installationScopes: ["project"] }],
+      entries: [{ id: "review-debug", installationScopes: ["project"] }],
     })
     expect({
       id: detail.id,
       installations: detail.installations,
     }).toEqual({
-      id: "evolution-lab",
+      id: "review-debug",
       installations: [
         {
           installationScope: "project",

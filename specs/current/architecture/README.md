@@ -34,6 +34,7 @@ file.
 - [05 — Unified config](05-config.md)
 - [06 — LLM Provider adapter layer](06-provider.md)
 - [Project memory](project-memory.md)
+- [RSI-native Gateway Genome and skill crystallization](rsi-genome.md)
 
 ## Surfaces
 

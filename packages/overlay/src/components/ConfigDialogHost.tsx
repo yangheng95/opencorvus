@@ -27,6 +27,7 @@ const ScheduledAutomationsPanel = createSettingsPanel(() => import("./settings/S
 const MemoryContextPanel = createSettingsPanel(async () => ({
   default: (await import("./settings/MemoryContextPanel")).MemoryContextPanel,
 }))
+const RsiGenomePanel = createSettingsPanel(() => import("./settings/RsiGenomePanel"))
 const DesktopUpdatePanel = createSettingsPanel(() => import("./settings/DesktopUpdatePanel"))
 const ReleaseNotesPanel = createSettingsPanel(() => import("./settings/ReleaseNotesPanel"))
 const UsagePanel = createSettingsPanel(() => import("./settings/UsagePanel"))
@@ -144,6 +145,7 @@ const SECTION_ICONS: Record<ConfigDialogTab, IconName> = {
   mcp: "config-mcp",
   "browser-computer": "web-search",
   memory: "config-memory",
+  rsi: "git-fork",
   network: "config-network",
   providers: "config-providers",
   usage: "usage-metrics",
@@ -176,7 +178,7 @@ const CONFIG_NAV_GROUPS: Array<{ labelKey: string; tabs: ConfigTabDef[] }> = [
   },
   {
     labelKey: "settings.nav.shared_resources",
-    tabs: ["expert-squad-install", "expert-squad", "providers", "skill", "mcp", "browser-computer", "channel", "memory"].map((id) => CONFIG_TAB_BY_ID.get(id as ConfigDialogTab)!),
+    tabs: ["expert-squad-install", "expert-squad", "providers", "skill", "mcp", "browser-computer", "channel", "memory", "rsi"].map((id) => CONFIG_TAB_BY_ID.get(id as ConfigDialogTab)!),
   },
   {
     labelKey: "settings.nav.data",
@@ -218,6 +220,8 @@ function activePanelBodyID(tab: ConfigDialogTab): string {
       return "browserComputerBody"
     case "memory":
       return "memoryBody"
+    case "rsi":
+      return "rsiGenomeBody"
     case "network":
       return "networkBody"
     case "providers":
@@ -565,6 +569,8 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
         return <BrowserComputerPanel />
       case "memory":
         return <MemoryContextPanel />
+      case "rsi":
+        return <RsiGenomePanel />
       case "network":
         return <NetworkPanel />
       case "providers":

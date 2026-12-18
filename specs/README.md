@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [基于 Gateway 的全局 Git 基因组自进化（RSI-Native Harness）与自动技能沉淀架构实施方案](records/2026-12/2026-12-19-gateway-global-rsi-genome-and-skill-crystallization.md)
+
 - [OpenCorvus 右侧栏（Right Dock）对标 SOTA 深度分析与完整重构方案](records/2026-12/2026-12-18-right-dock-sota-refactor.md)
 
 - [Right Dock Gap Closure, File Explorer Git Status Badges, and Audit Hardening](records/2026-12/2026-12-18-right-dock-gap-closure-and-explorer-git-status.md)

@@ -69,7 +69,6 @@ import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurfa
 import { showAppDialog } from "../../services/app-dialog"
 import { TextField } from "../ui/TextField"
 import { Switch } from "../ui/Switch"
-import ExpertSquadEvolutionPanel from "./ExpertSquadEvolutionPanel"
 import { CapabilityRefCodec, type CapabilityKind } from "@opencorvus-ai/util/capability-ref"
 
 function markdownHtml(value: string): string {
@@ -260,7 +259,7 @@ type BusyAction = {
   installationScope?: ExpertSquadInstallationScope
 }
 type CatalogFilter = "all" | "active" | "package" | "built_in"
-type InstalledSquadSection = "overview" | "agents" | "configuration" | "evolution" | "package"
+type InstalledSquadSection = "overview" | "agents" | "configuration" | "package"
 type CatalogDiscoveryIssue = Extract<ExpertSquadDiagnosticsPage["entries"][number], { kind: "issue" }>["issue"]
 type CatalogDiagnosticsSnapshot = Pick<ExpertSquadDiagnosticsPage, "entries" | "next_cursor" | "total_count">
 type DiagnosticContinuation = { kind: "loading" } | { kind: "failed"; error: unknown }
@@ -2080,11 +2079,6 @@ export default function ExpertSquadPanel() {
                             <Tab value="configuration" size="md" tone="neutral">
                               {t("expert_squad.detail_configuration")}
                             </Tab>
-                            <Show when={squad.source.kind === "installed_package"}>
-                              <Tab value="evolution" size="md" tone="neutral">
-                                {t("expert_squad.detail_evolution")}
-                              </Tab>
-                            </Show>
                             <Tab value="package" size="md" tone="neutral">
                               {t("expert_squad.detail_package")}
                             </Tab>
@@ -2220,28 +2214,6 @@ export default function ExpertSquadPanel() {
                           <TabPanel value="configuration" class="expert-squad-detail-panel">
                             <ConfigurationEditor />
                           </TabPanel>
-
-                          <Show when={squad.source.kind === "installed_package" ? squad.source : null} keyed>
-                            {(source) => (
-                              <TabPanel value="evolution" class="expert-squad-detail-panel">
-                                <ExpertSquadEvolutionPanel
-                                  directory={expertSquadCatalogDirectory()}
-                                  namespace={source.namespace}
-                                  id={squad.id}
-                                  installationScope={source.installation_scope}
-                                  onMutation={async () => {
-                                    const captured = captureCatalogActionScope()
-                                    if (!captured) return
-                                    await refreshCatalog(
-                                      { kind: "installation", key: squadSelectionKey(squad) },
-                                      captured.scope,
-                                      captured.identity,
-                                    )
-                                  }}
-                                />
-                              </TabPanel>
-                            )}
-                          </Show>
 
                           <TabPanel value="package" class="expert-squad-detail-panel">
                             <div class="expert-squad-technical-body" data-ui="expert-squad-package-details">

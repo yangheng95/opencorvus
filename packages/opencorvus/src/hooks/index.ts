@@ -19,6 +19,7 @@ import { safeStringify } from "@/util/log-safety"
 import { Process } from "@/util/process"
 import { sliceUtf16 } from "@/util/utf8"
 import { isHttpWebpageUrl } from "@/util/web-url"
+import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
 
 const log = Log.create({ service: "declarative-hooks" })
 
@@ -252,6 +253,14 @@ async function loadHooksForDirectory(
     entries.push(...collectEnabledEntries("config.hooks", parsedGlobalInline, events))
   }
 
+  const globalGenomeHooksRaw = GenomeOverlayResolver.resolveHooksJson({ scope: "global" })
+  if (globalGenomeHooksRaw !== undefined) {
+    const parsedGlobalGenome = DeclarativeHooksFileSchema.safeParse(globalGenomeHooksRaw)
+    if (parsedGlobalGenome.success) {
+      entries.push(...collectEnabledEntries("genome:global:hooks/hooks.json", parsedGlobalGenome.data, events))
+    }
+  }
+
   const projectTrusted = options?.trustProjectHooks === true || isProjectTrusted(projectDir, options?.trustedProjects)
 
   if (projectDir && !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) {
@@ -292,6 +301,14 @@ async function loadHooksForDirectory(
           hint: "Add this project directory to global config trusted_hook_projects to enable repository-local hooks.",
         })
       }
+    }
+  }
+
+  const projectGenomeHooksRaw = GenomeOverlayResolver.resolveHooksJson({ scope: "project" })
+  if (projectGenomeHooksRaw !== undefined) {
+    const parsedProjectGenome = DeclarativeHooksFileSchema.safeParse(projectGenomeHooksRaw)
+    if (parsedProjectGenome.success) {
+      entries.push(...collectEnabledEntries("genome:project:hooks/hooks.json", parsedProjectGenome.data, events))
     }
   }
 

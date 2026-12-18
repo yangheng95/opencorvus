@@ -514,7 +514,7 @@ describe("SessionLoop provider Tool execution input", () => {
       {
         title: "Analyze completed evidence",
         request: "Analyze the predecessor's declared delivery closure.",
-        promptProfile: "evolution-lab",
+        promptProfile: "review-debug",
         artifact_sources: artifactSources,
       },
       executionOptions,
@@ -524,7 +524,7 @@ describe("SessionLoop provider Tool execution input", () => {
       action: "create_task",
       title: "Analyze completed evidence",
       request: "Analyze the predecessor's declared delivery closure.",
-      promptProfile: "evolution-lab",
+      promptProfile: "review-debug",
       artifact_sources: artifactSources,
     })
   })

@@ -16,6 +16,7 @@ import { PanelActionSchema, PanelCapabilityResponse, panelCapabilities } from "@
 import { createPanelUIRequestToolContext, PanelTool } from "@/tool/panel"
 import { requestID as resolveRequestID } from "@/server/error-handler"
 import { namedErrorResponse, SessionForkConflict } from "../error"
+import { createRsiRoutes } from "./rsi"
 
 const GatewayControlMessageInput = ControlMessageInput.omit({ surface: true }).extend({
   surface: z.literal("gateway").optional(),
@@ -265,4 +266,5 @@ export function GatewayRoutes() {
         )
       },
     )
+    .route("/rsi", createRsiRoutes("gateway"))
 }

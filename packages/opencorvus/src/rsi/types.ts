@@ -1,0 +1,411 @@
+import z from "zod"
+
+export const RsiScopeSchema = z.enum(["global", "project"])
+export type RsiScope = z.infer<typeof RsiScopeSchema>
+
+export const RsiTierSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)])
+export type RsiTier = z.infer<typeof RsiTierSchema>
+
+export const RsiAssetKindSchema = z.enum(["prompt", "skill", "micro_tool", "hook", "squad", "meta"])
+export type RsiAssetKind = z.infer<typeof RsiAssetKindSchema>
+
+export const RsiGenerationOriginSchema = z.enum([
+  "seed",
+  "fast_compile",
+  "slow_evolve",
+  "ablation_prune",
+  "manual",
+  "rollback",
+])
+export type RsiGenerationOrigin = z.infer<typeof RsiGenerationOriginSchema>
+
+export const RsiGenerationStatusSchema = z.enum([
+  "experimental",
+  "staged_l2",
+  "active",
+  "pareto",
+  "rejected",
+  "rolled_back",
+  "pruned",
+])
+export type RsiGenerationStatus = z.infer<typeof RsiGenerationStatusSchema>
+
+export const RsiCriticVerdictSchema = z.enum(["approved", "rejected", "skipped"])
+export type RsiCriticVerdict = z.infer<typeof RsiCriticVerdictSchema>
+
+export const RsiFrictionKindSchema = z.enum([
+  "tool_error_storm",
+  "repeat_call_loop",
+  "human_correction",
+  "post_session_git_edit",
+  "verifier_rejection",
+  "cache_hit_drop",
+])
+export type RsiFrictionKind = z.infer<typeof RsiFrictionKindSchema>
+
+export const RsiEvalBucketSchema = z.enum(["hot", "anchor_holdout", "ood_holdout"])
+export type RsiEvalBucket = z.infer<typeof RsiEvalBucketSchema>
+
+export const RsiSkillLifecycleSchema = z.enum([
+  "experimental",
+  "active",
+  "candidate_global",
+  "prune_candidate",
+  "archived",
+])
+export type RsiSkillLifecycle = z.infer<typeof RsiSkillLifecycleSchema>
+
+export const RsiChangedAssetSchema = z
+  .object({
+    kind: RsiAssetKindSchema,
+    key: z.string().min(1),
+    action: z.enum(["added", "modified", "deleted"]),
+    bytesDelta: z.number().int(),
+  })
+  .strict()
+export type RsiChangedAsset = z.infer<typeof RsiChangedAssetSchema>
+
+export const GenomeManifestSchema = z
+  .object({
+    schema_version: z.literal(1),
+    scope: RsiScopeSchema,
+    tier: RsiTierSchema,
+    origin: RsiGenerationOriginSchema,
+    title: z.string().min(1).max(240),
+    hypothesis: z.string().min(1).max(4000),
+    parent_commits: z.array(z.string()),
+    changed_assets: z.array(RsiChangedAssetSchema),
+    created_at: z.number().int().nonnegative(),
+  })
+  .strict()
+export type GenomeManifest = z.infer<typeof GenomeManifestSchema>
+
+export const GenomeMicroToolSpecSchema = z
+  .object({
+    id: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{2,63}$/, "Micro-tool ID must be lowercase alphanumeric/underscore (3..64 chars)"),
+    description: z.string().min(1).max(1200),
+    readonly: z.boolean().default(true),
+    timeout_ms: z.number().int().min(500).max(60_000).default(15_000),
+    parameters: z.record(z.string(), z.unknown()).default({
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    }),
+  })
+  .strict()
+export type GenomeMicroToolSpec = z.infer<typeof GenomeMicroToolSpecSchema>
+
+export const GenomeMetaPolicySchema = z
+  .object({
+    schema_version: z.literal(1),
+    max_changed_assets_per_cycle: z.number().int().min(1).max(6).default(2),
+    max_net_byte_growth: z.number().int().min(256).max(65_536).default(12_288),
+    prune_every_n_cycles: z.number().int().min(2).max(20).default(3),
+    min_cross_project_count_for_global: z.number().int().min(2).max(10).default(2),
+    skill_promotion_min_invocations: z.number().int().min(1).max(50).default(3),
+    skill_promotion_min_win_rate: z.number().min(0.5).max(1).default(0.75),
+    skill_prune_unused_days: z.number().int().min(3).max(180).default(21),
+    circuit_breaker_max_failures: z.number().int().min(2).max(10).default(3),
+  })
+  .strict()
+export type GenomeMetaPolicy = z.infer<typeof GenomeMetaPolicySchema>
+
+export function rsiScopeKey(scope: RsiScope, projectID?: string | null): string {
+  if (scope === "global") return "global"
+  if (!projectID || !projectID.trim()) {
+    throw new Error("Project RSI scope requires a non-empty projectID")
+  }
+  return `project:${projectID.trim()}`
+}
+
+export function normalizeModelFamily(modelID?: string | null, providerID?: string | null): string {
+  const raw = `${providerID ?? ""}/${modelID ?? ""}`.toLowerCase()
+  if (raw.includes("claude")) return "claude"
+  if (raw.includes("gemini")) return "gemini"
+  if (raw.includes("deepseek")) return "deepseek"
+  if (raw.includes("qwen")) return "qwen"
+  if (raw.includes("gpt") || raw.includes("o1") || raw.includes("o3") || raw.includes("o4") || raw.includes("codex")) {
+    return "openai"
+  }
+  return "general"
+}
+
+export interface ClassifiedGenomePath {
+  readonly kind: RsiAssetKind
+  readonly tier: RsiTier
+  readonly key: string
+}
+
+/**
+ * Deterministic 4-tier blast-radius classification for every mutable path inside a Genome repository.
+ */
+export function classifyGenomeAssetPath(
+  relativePath: string,
+  options?: { microToolReadonly?: boolean; hookHasBlockingOrCommandWrite?: boolean },
+): ClassifiedGenomePath {
+  const clean = relativePath.replaceAll("\\", "/").replace(/^\/+/, "")
+  if (!clean || clean.includes("..") || clean.startsWith(".git/")) {
+    throw new Error(`Illegal Genome asset path: ${JSON.stringify(relativePath)}`)
+  }
+  if (clean === "genome.json") {
+    return { kind: "meta", tier: 1, key: clean }
+  }
+  if (clean.startsWith("skills/")) {
+    return { kind: "skill", tier: 1, key: clean }
+  }
+  if (clean.startsWith("micro-tools/")) {
+    const tier: RsiTier = options?.microToolReadonly === false ? 4 : 1
+    return { kind: "micro_tool", tier, key: clean }
+  }
+  if (clean === "prompts/modes/memory.txt") {
+    return { kind: "prompt", tier: 1, key: clean }
+  }
+  if (clean.startsWith("squads/")) {
+    return { kind: "squad", tier: 2, key: clean }
+  }
+  if (clean === "hooks/hooks.json") {
+    const tier: RsiTier = options?.hookHasBlockingOrCommandWrite ? 4 : 2
+    return { kind: "hook", tier, key: clean }
+  }
+  if (clean.startsWith("prompts/") || clean.startsWith("overrides/models/")) {
+    return { kind: "prompt", tier: 3, key: clean }
+  }
+  if (clean.startsWith("meta/")) {
+    return { kind: "meta", tier: 4, key: clean }
+  }
+  throw new Error(`Unrecognized Genome asset path outside declared mutable surface: ${JSON.stringify(clean)}`)
+}
+
+// --- Public API & Overlay Transport Schemas ---
+
+export const RsiPointerSummarySchema = z
+  .object({
+    scopeKey: z.string(),
+    scope: RsiScopeSchema,
+    projectID: z.string().nullable(),
+    repoPath: z.string(),
+    factoryMode: z.boolean(),
+    activeCommit: z.string(),
+    lastKnownGoodCommit: z.string(),
+    stagedCommit: z.string().nullable(),
+    paretoCommits: z.array(z.string()),
+    consecutiveBootFailures: z.number().int().nonnegative(),
+    autoEvolveEnabled: z.boolean(),
+    dailyBudgetUsd: z.number().nonnegative(),
+    spentTodayUsd: z.number().nonnegative(),
+    cycleCounter: z.number().int().nonnegative(),
+    timeUpdated: z.number().int(),
+  })
+  .strict()
+export type RsiPointerSummary = z.infer<typeof RsiPointerSummarySchema>
+
+export const RsiAssetInventoryCountsSchema = z
+  .object({
+    prompts: z.number().int().nonnegative(),
+    skills: z.number().int().nonnegative(),
+    microTools: z.number().int().nonnegative(),
+    hooks: z.number().int().nonnegative(),
+    squads: z.number().int().nonnegative(),
+    meta: z.number().int().nonnegative(),
+    totalBytes: z.number().int().nonnegative(),
+  })
+  .strict()
+export type RsiAssetInventoryCounts = z.infer<typeof RsiAssetInventoryCountsSchema>
+
+export const RsiFrictionClusterSchema = z
+  .object({
+    fingerprint: z.string(),
+    kind: RsiFrictionKindSchema,
+    severity: z.enum(["low", "medium", "high"]),
+    summary: z.string(),
+    occurrences: z.number().int().positive(),
+    projectCount: z.number().int().positive(),
+    latestAt: z.number().int(),
+  })
+  .strict()
+export type RsiFrictionCluster = z.infer<typeof RsiFrictionClusterSchema>
+
+export const RsiEvalBankSummarySchema = z
+  .object({
+    hot: z.number().int().nonnegative(),
+    anchorHoldout: z.number().int().nonnegative(),
+    oodHoldout: z.number().int().nonnegative(),
+    total: z.number().int().nonnegative(),
+  })
+  .strict()
+export type RsiEvalBankSummary = z.infer<typeof RsiEvalBankSummarySchema>
+
+export const RsiSkillItemSchema = z
+  .object({
+    scopeKey: z.string(),
+    scope: RsiScopeSchema,
+    projectID: z.string().nullable(),
+    skillName: z.string(),
+    origin: z.enum(["crystallized", "evolved", "builtin_override", "manual"]),
+    lifecycle: RsiSkillLifecycleSchema,
+    triggerSignature: z.string(),
+    verificationCheck: z.string().nullable(),
+    invocations: z.number().int().nonnegative(),
+    helpedCount: z.number().int().nonnegative(),
+    failedCount: z.number().int().nonnegative(),
+    revertedCount: z.number().int().nonnegative(),
+    winRate: z.number().nullable(),
+    avgTokenOverhead: z.number().int().nonnegative(),
+    lastUsedAt: z.number().int().nullable(),
+    timeUpdated: z.number().int(),
+    contentPreview: z.string(),
+  })
+  .strict()
+export type RsiSkillItem = z.infer<typeof RsiSkillItemSchema>
+
+export const RsiGenerationItemSchema = z
+  .object({
+    scopeKey: z.string(),
+    commitSha: z.string(),
+    scope: RsiScopeSchema,
+    projectID: z.string().nullable(),
+    parentCommits: z.array(z.string()),
+    tier: RsiTierSchema,
+    origin: RsiGenerationOriginSchema,
+    title: z.string(),
+    hypothesis: z.string(),
+    changedAssets: z.array(RsiChangedAssetSchema),
+    status: RsiGenerationStatusSchema,
+    passRate: z.number().nullable(),
+    holdoutPassRate: z.number().nullable(),
+    tokenDeltaPct: z.number().nullable(),
+    genomeBytes: z.number().int().nonnegative(),
+    smokeBootOk: z.boolean(),
+    criticVerdict: RsiCriticVerdictSchema,
+    criticNotes: z.string().nullable(),
+    isActive: z.boolean(),
+    isLastKnownGood: z.boolean(),
+    isStaged: z.boolean(),
+    isPareto: z.boolean(),
+    timeCreated: z.number().int(),
+  })
+  .strict()
+export type RsiGenerationItem = z.infer<typeof RsiGenerationItemSchema>
+
+export const RsiAssetFileEntrySchema = z
+  .object({
+    path: z.string(),
+    kind: RsiAssetKindSchema,
+    tier: RsiTierSchema,
+    overriddenInScope: z.boolean(),
+    effectiveSource: z.enum(["factory", "global", "model_slice", "project"]),
+    bytes: z.number().int().nonnegative(),
+  })
+  .strict()
+export type RsiAssetFileEntry = z.infer<typeof RsiAssetFileEntrySchema>
+
+export const RsiOverviewResponseSchema = z
+  .object({
+    global: RsiPointerSummarySchema,
+    project: RsiPointerSummarySchema.nullable(),
+    globalInventory: RsiAssetInventoryCountsSchema,
+    projectInventory: RsiAssetInventoryCountsSchema.nullable(),
+    frictionClusters: z.array(RsiFrictionClusterSchema),
+    evalBank: RsiEvalBankSummarySchema,
+    skills: z.array(RsiSkillItemSchema),
+    recentGenerations: z.array(RsiGenerationItemSchema),
+    assets: z.array(RsiAssetFileEntrySchema),
+  })
+  .strict()
+export type RsiOverviewResponse = z.infer<typeof RsiOverviewResponseSchema>
+
+export const RsiGenerationDiffResponseSchema = z
+  .object({
+    scope: RsiScopeSchema,
+    commitSha: z.string(),
+    baseCommitSha: z.string(),
+    diffText: z.string(),
+    generation: RsiGenerationItemSchema.nullable(),
+  })
+  .strict()
+export type RsiGenerationDiffResponse = z.infer<typeof RsiGenerationDiffResponseSchema>
+
+export const RsiAssetContentResponseSchema = z
+  .object({
+    path: z.string(),
+    kind: RsiAssetKindSchema,
+    tier: RsiTierSchema,
+    effectiveSource: z.enum(["factory", "global", "model_slice", "project"]),
+    content: z.string(),
+    factoryContent: z.string().nullable(),
+  })
+  .strict()
+export type RsiAssetContentResponse = z.infer<typeof RsiAssetContentResponseSchema>
+
+export const RsiEvolveRequestSchema = z
+  .object({
+    scope: RsiScopeSchema.default("project"),
+    directory: z.string().optional(),
+    mode: z.enum(["crystallize", "evolve", "prune"]).default("evolve"),
+    sessionID: z.string().optional(),
+    maxTier: RsiTierSchema.default(2),
+  })
+  .strict()
+export type RsiEvolveRequest = z.infer<typeof RsiEvolveRequestSchema>
+
+export const RsiEvolveResponseSchema = z
+  .object({
+    ok: z.boolean(),
+    mode: z.enum(["crystallize", "evolve", "prune"]),
+    scope: RsiScopeSchema,
+    action: z.string(),
+    summary: z.string(),
+    generation: RsiGenerationItemSchema.nullable(),
+    pointer: RsiPointerSummarySchema,
+  })
+  .strict()
+export type RsiEvolveResponse = z.infer<typeof RsiEvolveResponseSchema>
+
+export const RsiRollbackRequestSchema = z
+  .object({
+    scope: RsiScopeSchema,
+    directory: z.string().optional(),
+    target: z.string().min(1).describe('"last_known_good", "factory", or an exact 40-hex commit SHA'),
+  })
+  .strict()
+export type RsiRollbackRequest = z.infer<typeof RsiRollbackRequestSchema>
+
+export const RsiPromoteRequestSchema = z
+  .object({
+    scope: RsiScopeSchema,
+    directory: z.string().optional(),
+    commitSha: z.string().regex(/^[a-f0-9]{40}$/),
+  })
+  .strict()
+export type RsiPromoteRequest = z.infer<typeof RsiPromoteRequestSchema>
+
+export const RsiPolicyUpdateRequestSchema = z
+  .object({
+    scope: RsiScopeSchema,
+    directory: z.string().optional(),
+    autoEvolveEnabled: z.boolean().optional(),
+    dailyBudgetUsd: z.number().min(0).max(1000).optional(),
+    assetEdit: z
+      .object({
+        path: z.string().min(1),
+        content: z.string().nullable().describe("UTF-8 content to write, or null to delete override and restore lower layer"),
+        title: z.string().min(1).max(200),
+        hypothesis: z.string().min(1).max(2000).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
+export type RsiPolicyUpdateRequest = z.infer<typeof RsiPolicyUpdateRequestSchema>
+
+export const RsiSkillActionRequestSchema = z
+  .object({
+    scope: RsiScopeSchema,
+    directory: z.string().optional(),
+    skillName: z.string().min(1),
+    action: z.enum(["activate", "promote_global", "archive"]),
+  })
+  .strict()
+export type RsiSkillActionRequest = z.infer<typeof RsiSkillActionRequestSchema>

@@ -22,7 +22,7 @@ describe("generated long-Mission composition facts", () => {
       baseRoles: generatedDeberta.roleCount,
       expandedStages: generatedDeberta.expandedSquadCount,
       expandedRoles: generatedDeberta.expandedRoleCount,
-    }).toEqual({ baseStages: 6, baseRoles: 44, expandedStages: 18, expandedRoles: 99 })
+    }).toEqual({ baseStages: 6, baseRoles: 44, expandedStages: 18, expandedRoles: 97 })
     expect(
       deberta.expandedLanes!.map((lane) => ({
         id: lane.id,

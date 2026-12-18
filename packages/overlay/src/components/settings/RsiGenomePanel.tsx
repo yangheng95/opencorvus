@@ -1,0 +1,1278 @@
+import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
+import { formatErrorDetails } from "../../services/diagnostics"
+import { activeProjectDirectory } from "../../services/project-directory"
+import {
+  applyRsiSkillAction,
+  fetchRsiAssetContent,
+  fetchRsiGenerationDiff,
+  fetchRsiOverview,
+  promoteRsiCommit,
+  rollbackRsiGenome,
+  triggerRsiEvolution,
+  updateRsiPolicy,
+  type RsiAssetContentResponse,
+  type RsiAssetFileEntry,
+  type RsiFrictionCluster,
+  type RsiGenerationDiffResponse,
+  type RsiGenerationItem,
+  type RsiOverviewResponse,
+  type RsiScope,
+  type RsiSkillItem,
+  type RsiSkillLifecycle,
+  type RsiTier,
+} from "../../services/rsi-genome"
+import { matchesSearchTerms } from "../../services/text-search"
+import { localeTag, t } from "../../utils/i18n"
+import { Badge, type BadgeTone } from "../ui/Badge"
+import { Button } from "../ui/Button"
+import { Feedback } from "../ui/Feedback"
+import { Icon } from "../ui/Icon"
+import { SearchField } from "../ui/SearchField"
+import { Switch } from "../ui/Switch"
+import { Tab, TabList, TabPanel, Tabs } from "../ui/Tabs"
+import { TextField } from "../ui/TextField"
+import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
+
+type OverviewLoadState =
+  | { status: "loading" }
+  | { status: "error"; error: unknown }
+  | { status: "ready"; data: RsiOverviewResponse }
+
+type DiffLoadState =
+  | { status: "idle" }
+  | { status: "loading"; commitSha: string }
+  | { status: "error"; commitSha: string; error: unknown }
+  | { status: "ready"; diff: RsiGenerationDiffResponse }
+
+type AssetEditorState =
+  | { status: "idle" }
+  | { status: "loading"; path: string }
+  | { status: "error"; path: string; error: unknown }
+  | { status: "ready"; asset: RsiAssetContentResponse }
+
+type SubTab = "skills" | "generations" | "assets" | "friction"
+
+function shortSha(value: string): string {
+  if (!value || value === "factory") return t("rsi.commit_factory")
+  return value.slice(0, 8)
+}
+
+function formatBytes(bytes: number): string {
+  const locale = localeTag()
+  if (bytes < 1024) {
+    return `${bytes.toLocaleString(locale)} B`
+  }
+  const kb = bytes / 1024
+  return `${kb.toLocaleString(locale, { maximumFractionDigits: 1 })} KB`
+}
+
+function formatTimestamp(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "-"
+  return new Date(ms).toLocaleString(localeTag(), {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+}
+
+function formatPercent(rate: number | null): string {
+  if (rate === null || !Number.isFinite(rate)) return "-"
+  return `${(rate * 100).toLocaleString(localeTag(), { maximumFractionDigits: 0 })}%`
+}
+
+function tierTone(tier: RsiTier): BadgeTone {
+  switch (tier) {
+    case 1:
+      return "ok"
+    case 2:
+      return "accent"
+    case 3:
+      return "warn"
+    case 4:
+      return "bad"
+  }
+}
+
+function tierLabel(tier: RsiTier): string {
+  switch (tier) {
+    case 1:
+      return t("rsi.tier.t1")
+    case 2:
+      return t("rsi.tier.t2")
+    case 3:
+      return t("rsi.tier.t3")
+    case 4:
+      return t("rsi.tier.t4")
+  }
+}
+
+function lifecycleTone(lifecycle: RsiSkillLifecycle): BadgeTone {
+  switch (lifecycle) {
+    case "active":
+      return "ok"
+    case "candidate_global":
+      return "accent"
+    case "experimental":
+      return "neutral"
+    case "prune_candidate":
+      return "warn"
+    case "archived":
+      return "bad"
+  }
+}
+
+function lifecycleLabel(lifecycle: RsiSkillLifecycle): string {
+  switch (lifecycle) {
+    case "experimental":
+      return t("rsi.skill.lifecycle.experimental")
+    case "active":
+      return t("rsi.skill.lifecycle.active")
+    case "candidate_global":
+      return t("rsi.skill.lifecycle.candidate_global")
+    case "prune_candidate":
+      return t("rsi.skill.lifecycle.prune_candidate")
+    case "archived":
+      return t("rsi.skill.lifecycle.archived")
+  }
+}
+
+function originLabel(origin: RsiGenerationItem["origin"]): string {
+  switch (origin) {
+    case "seed":
+      return t("rsi.origin.bootstrap")
+    case "fast_compile":
+      return t("rsi.origin.skill_crystallizer")
+    case "slow_evolve":
+      return t("rsi.origin.sleep_time")
+    case "ablation_prune":
+      return t("rsi.origin.ablation_pruner")
+    case "manual":
+      return t("rsi.origin.manual")
+    case "rollback":
+      return t("rsi.origin.rollback")
+  }
+}
+
+function generationStatusTone(status: RsiGenerationItem["status"]): BadgeTone {
+  switch (status) {
+    case "active":
+      return "ok"
+    case "pareto":
+    case "experimental":
+      return "accent"
+    case "staged_l2":
+      return "warn"
+    case "rolled_back":
+    case "pruned":
+      return "neutral"
+    case "rejected":
+      return "bad"
+  }
+}
+
+function generationStatusLabel(status: RsiGenerationItem["status"]): string {
+  switch (status) {
+    case "experimental":
+      return t("rsi.generation.status.candidate")
+    case "staged_l2":
+      return t("rsi.generation.status.staged_l2")
+    case "active":
+      return t("rsi.generation.status.promoted")
+    case "pareto":
+      return t("rsi.generation.pareto")
+    case "rejected":
+      return t("rsi.generation.status.rejected")
+    case "rolled_back":
+      return t("rsi.generation.status.rolled_back")
+    case "pruned":
+      return t("rsi.generation.status.pruned")
+  }
+}
+
+function assetSourceLabel(source: RsiAssetFileEntry["effectiveSource"]): string {
+  switch (source) {
+    case "factory":
+      return t("rsi.source.factory")
+    case "global":
+      return t("rsi.source.global")
+    case "model_slice":
+      return t("rsi.source.model_slice")
+    case "project":
+      return t("rsi.source.project")
+  }
+}
+
+function frictionKindLabel(kind: RsiFrictionCluster["kind"]): string {
+  switch (kind) {
+    case "tool_error_storm":
+      return t("rsi.friction.kind.tool_error_storm")
+    case "repeat_call_loop":
+      return t("rsi.friction.kind.repeat_call_loop")
+    case "human_correction":
+      return t("rsi.friction.kind.human_correction")
+    case "post_session_git_edit":
+      return t("rsi.friction.kind.post_session_git_edit")
+    case "verifier_rejection":
+      return t("rsi.friction.kind.verifier_rejection")
+    case "cache_hit_drop":
+      return t("rsi.friction.kind.cache_hit_drop")
+  }
+}
+
+function frictionSeverityLabel(severity: RsiFrictionCluster["severity"]): string {
+  switch (severity) {
+    case "high":
+      return t("rsi.friction.severity.high")
+    case "medium":
+      return t("rsi.friction.severity.medium")
+    case "low":
+      return t("rsi.friction.severity.low")
+  }
+}
+
+export default function RsiGenomePanel() {
+  const projectDirectory = createMemo(() => activeProjectDirectory().trim())
+  const [scope, setScope] = createSignal<RsiScope>("global")
+  const [subTab, setSubTab] = createSignal<SubTab>("skills")
+  const [refreshToken, setRefreshToken] = createSignal(0)
+  const [overviewState, setOverviewState] = createSignal<OverviewLoadState>({ status: "loading" })
+  const [busyAction, setBusyAction] = createSignal<string | null>(null)
+  const [actionBanner, setActionBanner] = createSignal<{ tone: "info" | "error"; title: string; detail?: string } | null>(
+    null,
+  )
+
+  const [budgetDraft, setBudgetDraft] = createSignal("")
+  const [diffState, setDiffState] = createSignal<DiffLoadState>({ status: "idle" })
+  const [assetFilter, setAssetFilter] = createSignal("")
+  const [assetState, setAssetState] = createSignal<AssetEditorState>({ status: "idle" })
+  const [assetDraftContent, setAssetDraftContent] = createSignal("")
+  const [assetCommitTitle, setAssetCommitTitle] = createSignal("")
+
+  const effectiveScope = createMemo<RsiScope>(() => {
+    if (scope() === "project" && !projectDirectory()) return "global"
+    return scope()
+  })
+
+  const refresh = () => setRefreshToken((n) => n + 1)
+
+  createEffect(() => {
+    const activeScope = effectiveScope()
+    const directory = projectDirectory()
+    refreshToken()
+    const authority = captureApiAuthority()
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+
+    setOverviewState((prev) => (prev.status === "ready" ? prev : { status: "loading" }))
+    void fetchRsiOverview({
+      scope: activeScope,
+      directory: directory || undefined,
+      authority,
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+        const pointer = activeScope === "project" && data.project ? data.project : data.global
+        batch(() => {
+          setOverviewState({ status: "ready", data })
+          setBudgetDraft(String(pointer.dailyBudgetUsd))
+        })
+      })
+      .catch((error) => {
+        if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+        setOverviewState({ status: "error", error })
+      })
+  })
+
+  const readyData = createMemo(() => {
+    const current = overviewState()
+    return current.status === "ready" ? current.data : null
+  })
+
+  const activePointer = createMemo(() => {
+    const data = readyData()
+    if (!data) return null
+    return effectiveScope() === "project" && data.project ? data.project : data.global
+  })
+
+  const activeInventory = createMemo(() => {
+    const data = readyData()
+    if (!data) return null
+    return effectiveScope() === "project" && data.projectInventory ? data.projectInventory : data.globalInventory
+  })
+
+  const filteredAssets = createMemo(() => {
+    const data = readyData()
+    if (!data) return []
+    const query = assetFilter().trim()
+    if (!query) return data.assets
+    return data.assets.filter((item) => matchesSearchTerms(query, [item.path, item.kind, item.effectiveSource]))
+  })
+
+  async function runAction(label: string, task: () => Promise<string | void>) {
+    if (busyAction()) return
+    setBusyAction(label)
+    setActionBanner(null)
+    try {
+      const summary = await task()
+      if (summary) {
+        setActionBanner({ tone: "info", title: summary })
+      }
+      refresh()
+    } catch (error) {
+      setActionBanner({
+        tone: "error",
+        title: t("rsi.action_failed"),
+        detail: formatErrorDetails(error),
+      })
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  function inspectGenerationDiff(commitSha: string) {
+    const activeScope = effectiveScope()
+    const directory = projectDirectory()
+    const authority = captureApiAuthority()
+    setDiffState({ status: "loading", commitSha })
+    void fetchRsiGenerationDiff({
+      scope: activeScope,
+      commitSha,
+      directory: directory || undefined,
+      authority,
+    })
+      .then((diff) => {
+        if (!isApiAuthorityCurrent(authority)) return
+        setDiffState({ status: "ready", diff })
+      })
+      .catch((error) => {
+        if (!isApiAuthorityCurrent(authority)) return
+        setDiffState({ status: "error", commitSha, error })
+      })
+  }
+
+  function openAssetEditor(path: string) {
+    const directory = projectDirectory()
+    const authority = captureApiAuthority()
+    setAssetState({ status: "loading", path })
+    void fetchRsiAssetContent({
+      path,
+      directory: directory || undefined,
+      authority,
+    })
+      .then((asset) => {
+        if (!isApiAuthorityCurrent(authority)) return
+        batch(() => {
+          setAssetState({ status: "ready", asset })
+          setAssetDraftContent(asset.content)
+          setAssetCommitTitle(t("rsi.assets.default_commit_title", { path: asset.path }))
+        })
+      })
+      .catch((error) => {
+        if (!isApiAuthorityCurrent(authority)) return
+        setAssetState({ status: "error", path, error })
+      })
+  }
+
+  return (
+    <SettingsPanel class="rsi-genome-panel">
+      <SettingsGroup title={t("rsi.header_title")} description={t("rsi.header_description")}>
+        <SettingsSurface class="rsi-genome-toolbar">
+          <div class="rsi-genome-scope-bar">
+            <div class="rsi-genome-scope-pills" role="group" aria-label={t("rsi.scope.aria")}>
+              <Button
+                type="button"
+                size="sm"
+                variant={effectiveScope() === "global" ? "solid" : "outline"}
+                tone={effectiveScope() === "global" ? "accent" : "neutral"}
+                data-ui="rsi-scope-global"
+                onClick={() => {
+                  setScope("global")
+                  setDiffState({ status: "idle" })
+                }}
+              >
+                <Icon name="web-search" size="compact" />
+                <span>{t("rsi.scope.global")}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={effectiveScope() === "project" ? "solid" : "outline"}
+                tone={effectiveScope() === "project" ? "accent" : "neutral"}
+                disabled={!projectDirectory()}
+                data-ui="rsi-scope-project"
+                onClick={() => {
+                  setScope("project")
+                  setDiffState({ status: "idle" })
+                }}
+              >
+                <Icon name="folder-open" size="compact" />
+                <span>{t("rsi.scope.project")}</span>
+              </Button>
+            </div>
+
+            <div class="rsi-genome-action-buttons">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                tone="neutral"
+                disabled={Boolean(busyAction()) || !projectDirectory()}
+                data-ui="rsi-trigger-crystallize"
+                onClick={() =>
+                  void runAction("crystallize", async () => {
+                    const res = await triggerRsiEvolution({
+                      scope: "project",
+                      mode: "crystallize",
+                      directory: projectDirectory() || undefined,
+                    })
+                    return `${t("rsi.action.crystallize_done")}: ${res.summary}`
+                  })
+                }
+              >
+                <Icon name="mission" size="compact" />
+                <span>{t("rsi.action.crystallize")}</span>
+              </Button>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                tone="accent"
+                disabled={Boolean(busyAction())}
+                data-ui="rsi-trigger-evolve"
+                onClick={() =>
+                  void runAction("evolve", async () => {
+                    const res = await triggerRsiEvolution({
+                      scope: effectiveScope(),
+                      mode: "evolve",
+                      maxTier: 2,
+                      directory: projectDirectory() || undefined,
+                    })
+                    return `${t("rsi.action.evolve_done")}: ${res.summary}`
+                  })
+                }
+              >
+                <Icon name="git-fork" size="compact" />
+                <span>{t("rsi.action.evolve")}</span>
+              </Button>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                tone="neutral"
+                disabled={Boolean(busyAction())}
+                data-ui="rsi-trigger-prune"
+                onClick={() =>
+                  void runAction("prune", async () => {
+                    const res = await triggerRsiEvolution({
+                      scope: effectiveScope(),
+                      mode: "prune",
+                      directory: projectDirectory() || undefined,
+                    })
+                    return `${t("rsi.action.prune_done")}: ${res.summary}`
+                  })
+                }
+              >
+                <Icon name="rewind" size="compact" />
+                <span>{t("rsi.action.prune")}</span>
+              </Button>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                tone="neutral"
+                disabled={Boolean(busyAction())}
+                data-ui="rsi-refresh"
+                onClick={refresh}
+              >
+                <Icon name="refresh" size="compact" />
+                <span>{t("common.refresh")}</span>
+              </Button>
+            </div>
+          </div>
+
+          <Show when={actionBanner()}>
+            {(banner) => (
+              <Feedback
+                tone={banner().tone === "error" ? "error" : "info"}
+                details={banner().detail}
+              >
+                {banner().title}
+              </Feedback>
+            )}
+          </Show>
+        </SettingsSurface>
+      </SettingsGroup>
+
+      <Show when={overviewState().status === "loading"}>
+        <SettingsSurface>
+          <Feedback>{t("rsi.loading")}</Feedback>
+        </SettingsSurface>
+      </Show>
+
+      <Show when={overviewState().status === "error" ? (overviewState() as { status: "error"; error: unknown }) : null}>
+        {(failed) => (
+          <SettingsSurface>
+            <Feedback
+              tone="error"
+              details={formatErrorDetails(failed().error)}
+              actions={
+                <Button type="button" size="sm" variant="outline" tone="neutral" onClick={refresh}>
+                  {t("common.retry")}
+                </Button>
+              }
+            >
+              {t("rsi.load_failed")}
+            </Feedback>
+          </SettingsSurface>
+        )}
+      </Show>
+
+      <Show when={readyData() && activePointer() && activeInventory()}>
+        {(_) => {
+          const pointer = () => activePointer()!
+          const inventory = () => activeInventory()!
+          const data = () => readyData()!
+
+          return (
+            <>
+              <Show when={pointer().stagedCommit}>
+                {(stagedSha) => (
+                  <SettingsSurface class="rsi-genome-staged-banner" data-ui="rsi-staged-banner">
+                    <div class="rsi-genome-staged-copy">
+                      <Badge tone="warn">{t("rsi.staged.badge")}</Badge>
+                      <strong>
+                        {t("rsi.staged.title")} ({shortSha(stagedSha())})
+                      </strong>
+                      <span>{t("rsi.staged.description")}</span>
+                    </div>
+                    <div class="rsi-genome-staged-actions">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        tone="neutral"
+                        onClick={() => {
+                          setSubTab("generations")
+                          inspectGenerationDiff(stagedSha())
+                        }}
+                      >
+                        {t("rsi.generation.view_diff")}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="solid"
+                        tone="accent"
+                        disabled={Boolean(busyAction())}
+                        data-ui="rsi-promote-staged"
+                        onClick={() =>
+                          void runAction("promote", async () => {
+                            await promoteRsiCommit({
+                              scope: effectiveScope(),
+                              commitSha: stagedSha(),
+                              directory: projectDirectory() || undefined,
+                            })
+                            return t("rsi.staged.promoted")
+                          })
+                        }
+                      >
+                        {t("rsi.staged.approve_promote")}
+                      </Button>
+                    </div>
+                  </SettingsSurface>
+                )}
+              </Show>
+
+              <SettingsGroup title={t("rsi.overview.title")} description={t("rsi.overview.description")}>
+                <div class="rsi-genome-stat-grid" data-ui="rsi-stat-grid">
+                  <div class="rsi-genome-stat-card">
+                    <span class="rsi-genome-stat-label">{t("rsi.pointer.active_commit")}</span>
+                    <div class="rsi-genome-stat-value-row">
+                      <code>{shortSha(pointer().activeCommit)}</code>
+                      <Badge tone={pointer().factoryMode ? "warn" : "ok"}>
+                        {pointer().factoryMode ? t("rsi.pointer.factory_mode") : t("rsi.pointer.git_backed")}
+                      </Badge>
+                    </div>
+                    <span class="rsi-genome-stat-meta">
+                      {t("rsi.pointer.last_known_good")}: <code>{shortSha(pointer().lastKnownGoodCommit)}</code> ·{" "}
+                      {t("rsi.pointer.pareto_count", { count: pointer().paretoCommits.length })}
+                    </span>
+                  </div>
+
+                  <div class="rsi-genome-stat-card">
+                    <span class="rsi-genome-stat-label">{t("rsi.inventory.title")}</span>
+                    <div class="rsi-genome-stat-value-row">
+                      <strong>{formatBytes(inventory().totalBytes)}</strong>
+                      <Badge tone="neutral">
+                        {t("rsi.pointer.cycles", { count: pointer().cycleCounter })}
+                      </Badge>
+                    </div>
+                    <span class="rsi-genome-stat-meta">
+                      {t("rsi.inventory.summary", {
+                        prompts: inventory().prompts,
+                        skills: inventory().skills,
+                        microTools: inventory().microTools,
+                        hooks: inventory().hooks,
+                      })}
+                    </span>
+                  </div>
+
+                  <div class="rsi-genome-stat-card">
+                    <span class="rsi-genome-stat-label">{t("rsi.eval_bank.title")}</span>
+                    <div class="rsi-genome-stat-value-row">
+                      <strong>{data().evalBank.total.toLocaleString(localeTag())}</strong>
+                      <Badge tone="accent">{t("rsi.eval_bank.holdout_shielded")}</Badge>
+                    </div>
+                    <span class="rsi-genome-stat-meta">
+                      {t("rsi.eval_bank.breakdown", {
+                        hot: data().evalBank.hot,
+                        anchor: data().evalBank.anchorHoldout,
+                        ood: data().evalBank.oodHoldout,
+                      })}
+                    </span>
+                  </div>
+                </div>
+
+                <SettingsSurface>
+                  <SettingsRow
+                    title={t("rsi.policy.auto_evolve_label")}
+                    desc={t("rsi.policy.auto_evolve_description")}
+                    align="center"
+                    actions={
+                      <Switch
+                        checked={pointer().autoEvolveEnabled}
+                        disabled={Boolean(busyAction())}
+                        ariaLabel={t("rsi.policy.auto_evolve_label")}
+                        onChange={(checked) =>
+                          void runAction("toggle-auto", async () => {
+                            await updateRsiPolicy({
+                              scope: effectiveScope(),
+                              directory: projectDirectory() || undefined,
+                              autoEvolveEnabled: checked,
+                            })
+                            return t("rsi.policy.saved")
+                          })
+                        }
+                      />
+                    }
+                  />
+
+                  <SettingsRow
+                    title={t("rsi.policy.daily_budget_label")}
+                    desc={t("rsi.policy.daily_budget_description", {
+                      spent: pointer().spentTodayUsd.toFixed(2),
+                    })}
+                    align="center"
+                    actions={
+                      <div class="rsi-genome-inline-control">
+                        <TextField.Root size="sm">
+                          <TextField.Input
+                            value={budgetDraft()}
+                            aria-label={t("rsi.policy.daily_budget_label")}
+                            onInput={(e) => setBudgetDraft(e.currentTarget.value)}
+                          />
+                        </TextField.Root>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          tone="neutral"
+                          disabled={Boolean(busyAction())}
+                          data-ui="rsi-save-budget"
+                          onClick={() =>
+                            void runAction("save-budget", async () => {
+                              const parsed = Number.parseFloat(budgetDraft())
+                              if (!Number.isFinite(parsed) || parsed < 0) {
+                                throw new Error(t("rsi.policy.invalid_budget"))
+                              }
+                              await updateRsiPolicy({
+                                scope: effectiveScope(),
+                                directory: projectDirectory() || undefined,
+                                dailyBudgetUsd: parsed,
+                              })
+                              return t("rsi.policy.saved")
+                            })
+                          }
+                        >
+                          {t("common.save")}
+                        </Button>
+                      </div>
+                    }
+                  />
+
+                  <SettingsRow
+                    title={t("rsi.rollback.label")}
+                    desc={t("rsi.rollback.description")}
+                    align="center"
+                    actions={
+                      <div class="rsi-genome-inline-control">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          tone="neutral"
+                          disabled={
+                            Boolean(busyAction()) ||
+                            pointer().activeCommit === pointer().lastKnownGoodCommit
+                          }
+                          data-ui="rsi-rollback-lkg"
+                          onClick={() =>
+                            void runAction("rollback-lkg", async () => {
+                              await rollbackRsiGenome({
+                                scope: effectiveScope(),
+                                target: "last_known_good",
+                                directory: projectDirectory() || undefined,
+                              })
+                              return t("rsi.rollback.done_lkg")
+                            })
+                          }
+                        >
+                          <Icon name="rotate-left" size="compact" />
+                          <span>{t("rsi.rollback.to_lkg")}</span>
+                        </Button>
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          tone="neutral"
+                          disabled={Boolean(busyAction())}
+                          data-ui="rsi-rollback-factory"
+                          onClick={() =>
+                            void runAction("rollback-factory", async () => {
+                              await rollbackRsiGenome({
+                                scope: effectiveScope(),
+                                target: "factory",
+                                directory: projectDirectory() || undefined,
+                              })
+                              return t("rsi.rollback.done_factory")
+                            })
+                          }
+                        >
+                          <Icon name="permission-workspace-auto" size="compact" />
+                          <span>{t("rsi.rollback.to_factory")}</span>
+                        </Button>
+                      </div>
+                    }
+                  />
+                </SettingsSurface>
+              </SettingsGroup>
+
+              <SettingsGroup title={t("rsi.explorer.title")} description={t("rsi.explorer.description")}>
+                <SettingsSurface>
+                  <Tabs value={subTab()} onValueChange={(next) => setSubTab(next as SubTab)}>
+                    <TabList size="md" tone="neutral" data-ui="rsi-explorer-tabs">
+                      <Tab value="skills" size="md" tone="neutral" data-ui="rsi-tab-skills">
+                        {t("rsi.tabs.skills")} ({data().skills.length})
+                      </Tab>
+                      <Tab value="generations" size="md" tone="neutral" data-ui="rsi-tab-generations">
+                        {t("rsi.tabs.generations")} ({data().recentGenerations.length})
+                      </Tab>
+                      <Tab value="assets" size="md" tone="neutral" data-ui="rsi-tab-assets">
+                        {t("rsi.tabs.assets")} ({data().assets.length})
+                      </Tab>
+                      <Tab value="friction" size="md" tone="neutral" data-ui="rsi-tab-friction">
+                        {t("rsi.tabs.friction")} ({data().frictionClusters.length})
+                      </Tab>
+                    </TabList>
+
+                    <TabPanel value="skills" class="rsi-genome-tabpanel">
+                      <Show
+                        when={data().skills.length > 0}
+                        fallback={<SettingsEmpty>{t("rsi.skill.empty")}</SettingsEmpty>}
+                      >
+                        <div class="rsi-genome-card-list" data-ui="rsi-skills-list">
+                          <For each={data().skills}>
+                            {(item: RsiSkillItem) => (
+                              <article class="rsi-genome-item-card" data-skill={item.skillName}>
+                                <div class="rsi-genome-item-head">
+                                  <div class="rsi-genome-item-title">
+                                    <strong>{item.skillName}</strong>
+                                    <Badge tone={lifecycleTone(item.lifecycle)}>
+                                      {lifecycleLabel(item.lifecycle)}
+                                    </Badge>
+                                    <Badge tone={item.scope === "global" ? "accent" : "neutral"}>
+                                      {item.scope === "global" ? t("rsi.scope.global") : t("rsi.scope.project")}
+                                    </Badge>
+                                  </div>
+                                  <div class="rsi-genome-item-actions">
+                                    <Show when={item.lifecycle !== "active"}>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        tone="neutral"
+                                        disabled={Boolean(busyAction())}
+                                        onClick={() =>
+                                          void runAction(`skill-activate-${item.skillName}`, async () => {
+                                            await applyRsiSkillAction({
+                                              scope: item.scope,
+                                              skillName: item.skillName,
+                                              action: "activate",
+                                              directory: projectDirectory() || undefined,
+                                            })
+                                            return t("rsi.skill.action_done")
+                                          })
+                                        }
+                                      >
+                                        {t("rsi.skill.activate")}
+                                      </Button>
+                                    </Show>
+                                    <Show when={item.scope === "project" && item.lifecycle !== "archived"}>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        tone="accent"
+                                        disabled={Boolean(busyAction())}
+                                        onClick={() =>
+                                          void runAction(`skill-promote-${item.skillName}`, async () => {
+                                            await applyRsiSkillAction({
+                                              scope: "project",
+                                              skillName: item.skillName,
+                                              action: "promote_global",
+                                              directory: projectDirectory() || undefined,
+                                            })
+                                            return t("rsi.skill.promoted_global")
+                                          })
+                                        }
+                                      >
+                                        {t("rsi.skill.promote_global")}
+                                      </Button>
+                                    </Show>
+                                    <Show when={item.lifecycle !== "archived"}>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        tone="neutral"
+                                        disabled={Boolean(busyAction())}
+                                        onClick={() =>
+                                          void runAction(`skill-archive-${item.skillName}`, async () => {
+                                            await applyRsiSkillAction({
+                                              scope: item.scope,
+                                              skillName: item.skillName,
+                                              action: "archive",
+                                              directory: projectDirectory() || undefined,
+                                            })
+                                            return t("rsi.skill.archived_done")
+                                          })
+                                        }
+                                      >
+                                        {t("rsi.skill.archive")}
+                                      </Button>
+                                    </Show>
+                                  </div>
+                                </div>
+
+                                <Show when={item.triggerSignature}>
+                                  <p class="rsi-genome-item-summary">{item.triggerSignature}</p>
+                                </Show>
+
+                                <div class="rsi-genome-metrics-row">
+                                  <span>
+                                    {t("rsi.skill.invocations")}: <strong>{item.invocations}</strong>
+                                  </span>
+                                  <span>
+                                    {t("rsi.skill.win_rate")}: <strong>{formatPercent(item.winRate)}</strong>
+                                  </span>
+                                  <span>
+                                    {t("rsi.skill.outcomes", {
+                                      helped: item.helpedCount,
+                                      failed: item.failedCount,
+                                    })}
+                                  </span>
+                                  <span>
+                                    {t("rsi.skill.token_overhead", { tokens: item.avgTokenOverhead })}
+                                  </span>
+                                </div>
+                              </article>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                    </TabPanel>
+
+                    <TabPanel value="generations" class="rsi-genome-tabpanel">
+                      <Show
+                        when={data().recentGenerations.length > 0}
+                        fallback={<SettingsEmpty>{t("rsi.generation.empty")}</SettingsEmpty>}
+                      >
+                        <div class="rsi-genome-card-list" data-ui="rsi-generations-list">
+                          <For each={data().recentGenerations}>
+                            {(gen: RsiGenerationItem) => (
+                              <article class="rsi-genome-item-card" data-commit={gen.commitSha}>
+                                <div class="rsi-genome-item-head">
+                                  <div class="rsi-genome-item-title">
+                                    <code>{shortSha(gen.commitSha)}</code>
+                                    <strong>{gen.title}</strong>
+                                    <Badge tone={tierTone(gen.tier)}>{tierLabel(gen.tier)}</Badge>
+                                    <Badge tone={generationStatusTone(gen.status)}>
+                                      {generationStatusLabel(gen.status)}
+                                    </Badge>
+                                    <Show when={gen.isActive}>
+                                      <Badge tone="ok">{t("rsi.generation.active")}</Badge>
+                                    </Show>
+                                    <Show when={gen.isPareto}>
+                                      <Badge tone="accent">{t("rsi.generation.pareto")}</Badge>
+                                    </Show>
+                                  </div>
+
+                                  <div class="rsi-genome-item-actions">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      tone="neutral"
+                                      onClick={() => inspectGenerationDiff(gen.commitSha)}
+                                    >
+                                      <Icon name="git-compare" size="compact" />
+                                      <span>{t("rsi.generation.view_diff")}</span>
+                                    </Button>
+
+                                    <Show when={gen.isStaged}>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="solid"
+                                        tone="accent"
+                                        disabled={Boolean(busyAction())}
+                                        onClick={() =>
+                                          void runAction(`promote-${gen.commitSha}`, async () => {
+                                            await promoteRsiCommit({
+                                              scope: effectiveScope(),
+                                              commitSha: gen.commitSha,
+                                              directory: projectDirectory() || undefined,
+                                            })
+                                            return t("rsi.staged.promoted")
+                                          })
+                                        }
+                                      >
+                                        {t("rsi.staged.approve_promote")}
+                                      </Button>
+                                    </Show>
+
+                                    <Show when={!gen.isActive && gen.smokeBootOk}>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        tone="neutral"
+                                        disabled={Boolean(busyAction())}
+                                        onClick={() =>
+                                          void runAction(`switch-${gen.commitSha}`, async () => {
+                                            await rollbackRsiGenome({
+                                              scope: effectiveScope(),
+                                              target: gen.commitSha,
+                                              directory: projectDirectory() || undefined,
+                                            })
+                                            return t("rsi.generation.switched")
+                                          })
+                                        }
+                                      >
+                                        {t("rsi.generation.switch_to")}
+                                      </Button>
+                                    </Show>
+                                  </div>
+                                </div>
+
+                                <p class="rsi-genome-item-summary">{gen.hypothesis}</p>
+
+                                <div class="rsi-genome-metrics-row">
+                                  <span>{originLabel(gen.origin)}</span>
+                                  <span>
+                                    {t("rsi.generation.dev_pass")}: <strong>{formatPercent(gen.passRate)}</strong>
+                                  </span>
+                                  <span>
+                                    {t("rsi.generation.holdout_pass")}:{" "}
+                                    <strong>{formatPercent(gen.holdoutPassRate)}</strong>
+                                  </span>
+                                  <span>{formatBytes(gen.genomeBytes)}</span>
+                                  <span>{formatTimestamp(gen.timeCreated)}</span>
+                                </div>
+                              </article>
+                            )}
+                          </For>
+                        </div>
+
+                        <Show when={diffState().status !== "idle"}>
+                          <div class="rsi-genome-drawer" data-ui="rsi-diff-viewer">
+                            <Show when={diffState().status === "loading"}>
+                              <Feedback>{t("rsi.generation.diff_loading")}</Feedback>
+                            </Show>
+                            <Show
+                              when={
+                                diffState().status === "error"
+                                  ? (diffState() as { status: "error"; commitSha: string; error: unknown })
+                                  : null
+                              }
+                            >
+                              {(err) => (
+                                <Feedback
+                                  tone="error"
+                                  details={formatErrorDetails(err().error)}
+                                >
+                                  {t("rsi.action_failed")}
+                                </Feedback>
+                              )}
+                            </Show>
+                            <Show
+                              when={
+                                diffState().status === "ready"
+                                  ? (diffState() as { status: "ready"; diff: RsiGenerationDiffResponse }).diff
+                                  : null
+                              }
+                            >
+                              {(diff) => (
+                                <>
+                                  <div class="rsi-genome-drawer-head">
+                                    <strong>
+                                      {t("rsi.generation.diff_heading", {
+                                        base: shortSha(diff().baseCommitSha),
+                                        head: shortSha(diff().commitSha),
+                                      })}
+                                    </strong>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      tone="neutral"
+                                      onClick={() => setDiffState({ status: "idle" })}
+                                    >
+                                      {t("common.close")}
+                                    </Button>
+                                  </div>
+                                  <pre class="rsi-genome-code-block">
+                                    {diff().diffText.trim() || t("rsi.generation.diff_empty")}
+                                  </pre>
+                                </>
+                              )}
+                            </Show>
+                          </div>
+                        </Show>
+                      </Show>
+                    </TabPanel>
+
+                    <TabPanel value="assets" class="rsi-genome-tabpanel">
+                      <div class="rsi-genome-filter-bar">
+                        <SearchField
+                          clearable
+                          size="sm"
+                          value={assetFilter()}
+                          placeholder={t("rsi.assets.search_placeholder")}
+                          ariaLabel={t("rsi.assets.search_placeholder")}
+                          onValueChange={setAssetFilter}
+                        />
+                      </div>
+
+                      <div class="rsi-genome-asset-list" data-ui="rsi-assets-list">
+                        <For each={filteredAssets()}>
+                          {(entry: RsiAssetFileEntry) => (
+                            <div class="rsi-genome-asset-row" data-asset-path={entry.path}>
+                              <div class="rsi-genome-asset-meta">
+                                <code>{entry.path}</code>
+                                <Badge tone={tierTone(entry.tier)}>{tierLabel(entry.tier)}</Badge>
+                                <Badge tone={entry.effectiveSource === "factory" ? "neutral" : "accent"}>
+                                  {assetSourceLabel(entry.effectiveSource)}
+                                </Badge>
+                                <span class="rsi-genome-stat-meta">{formatBytes(entry.bytes)}</span>
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                tone="neutral"
+                                onClick={() => openAssetEditor(entry.path)}
+                              >
+                                <Icon name="inspect" size="compact" />
+                                <span>{t("rsi.assets.inspect_edit")}</span>
+                              </Button>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+
+                      <Show when={assetState().status !== "idle"}>
+                        <div class="rsi-genome-drawer" data-ui="rsi-asset-editor">
+                          <Show when={assetState().status === "loading"}>
+                            <Feedback>{t("rsi.loading")}</Feedback>
+                          </Show>
+                          <Show
+                            when={
+                              assetState().status === "error"
+                                ? (assetState() as { status: "error"; path: string; error: unknown })
+                                : null
+                            }
+                          >
+                            {(err) => (
+                              <Feedback
+                                tone="error"
+                                details={formatErrorDetails(err().error)}
+                              >
+                                {t("rsi.action_failed")}
+                              </Feedback>
+                            )}
+                          </Show>
+                          <Show
+                            when={
+                              assetState().status === "ready"
+                                ? (assetState() as { status: "ready"; asset: RsiAssetContentResponse }).asset
+                                : null
+                            }
+                          >
+                            {(asset) => (
+                              <>
+                                <div class="rsi-genome-drawer-head">
+                                  <div class="rsi-genome-item-title">
+                                    <code>{asset().path}</code>
+                                    <Badge tone={tierTone(asset().tier)}>{tierLabel(asset().tier)}</Badge>
+                                    <Badge tone={asset().effectiveSource === "factory" ? "neutral" : "accent"}>
+                                      {assetSourceLabel(asset().effectiveSource)}
+                                    </Badge>
+                                  </div>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    tone="neutral"
+                                    onClick={() => setAssetState({ status: "idle" })}
+                                  >
+                                    {t("common.close")}
+                                  </Button>
+                                </div>
+
+                                <TextField.Root size="sm">
+                                  <TextField.Input
+                                    value={assetCommitTitle()}
+                                    aria-label={t("rsi.assets.commit_title_label")}
+                                    placeholder={t("rsi.assets.commit_title_label")}
+                                    onInput={(e) => setAssetCommitTitle(e.currentTarget.value)}
+                                  />
+                                </TextField.Root>
+
+                                <textarea
+                                  class="rsi-genome-textarea"
+                                  aria-label={asset().path}
+                                  value={assetDraftContent()}
+                                  onInput={(e) => setAssetDraftContent(e.currentTarget.value)}
+                                />
+
+                                <div class="rsi-genome-item-actions">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="solid"
+                                    tone="accent"
+                                    disabled={Boolean(busyAction()) || !assetCommitTitle().trim()}
+                                    data-ui="rsi-commit-asset"
+                                    onClick={() =>
+                                      void runAction("commit-asset", async () => {
+                                        await updateRsiPolicy({
+                                          scope: effectiveScope(),
+                                          directory: projectDirectory() || undefined,
+                                          assetEdit: {
+                                            path: asset().path,
+                                            content: assetDraftContent(),
+                                            title: assetCommitTitle().trim(),
+                                          },
+                                        })
+                                        setAssetState({ status: "idle" })
+                                        return t("rsi.assets.committed")
+                                      })
+                                    }
+                                  >
+                                    {t("rsi.assets.commit_override")}
+                                  </Button>
+
+                                  <Show when={asset().effectiveSource !== "factory"}>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      tone="neutral"
+                                      disabled={Boolean(busyAction())}
+                                      onClick={() =>
+                                        void runAction("reset-asset", async () => {
+                                          await updateRsiPolicy({
+                                            scope: effectiveScope(),
+                                            directory: projectDirectory() || undefined,
+                                            assetEdit: {
+                                              path: asset().path,
+                                              content: null,
+                                              title: t("rsi.assets.default_restore_title", { path: asset().path }),
+                                            },
+                                          })
+                                          setAssetState({ status: "idle" })
+                                          return t("rsi.assets.restored_lower")
+                                        })
+                                      }
+                                    >
+                                      {t("rsi.assets.restore_lower")}
+                                    </Button>
+                                  </Show>
+                                </div>
+                              </>
+                            )}
+                          </Show>
+                        </div>
+                      </Show>
+                    </TabPanel>
+
+                    <TabPanel value="friction" class="rsi-genome-tabpanel">
+                      <Show
+                        when={data().frictionClusters.length > 0}
+                        fallback={<SettingsEmpty>{t("rsi.friction.empty")}</SettingsEmpty>}
+                      >
+                        <div class="rsi-genome-card-list" data-ui="rsi-friction-list">
+                          <For each={data().frictionClusters}>
+                            {(cluster: RsiFrictionCluster) => (
+                              <article class="rsi-genome-item-card">
+                                <div class="rsi-genome-item-head">
+                                  <div class="rsi-genome-item-title">
+                                    <strong>{frictionKindLabel(cluster.kind)}</strong>
+                                    <Badge
+                                      tone={
+                                        cluster.severity === "high"
+                                          ? "bad"
+                                          : cluster.severity === "medium"
+                                            ? "warn"
+                                            : "neutral"
+                                      }
+                                    >
+                                      {frictionSeverityLabel(cluster.severity)}
+                                    </Badge>
+                                  </div>
+                                  <span class="rsi-genome-stat-meta">{formatTimestamp(cluster.latestAt)}</span>
+                                </div>
+                                <p class="rsi-genome-item-summary">{cluster.summary}</p>
+                                <div class="rsi-genome-metrics-row">
+                                  <span>
+                                    {t("rsi.friction.occurrences", { count: cluster.occurrences })}
+                                  </span>
+                                  <span>
+                                    {t("rsi.friction.projects", { count: cluster.projectCount })}
+                                  </span>
+                                  <code>{cluster.fingerprint.slice(0, 12)}</code>
+                                </div>
+                              </article>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                    </TabPanel>
+                  </Tabs>
+                </SettingsSurface>
+              </SettingsGroup>
+            </>
+          )
+        }}
+      </Show>
+    </SettingsPanel>
+  )
+}

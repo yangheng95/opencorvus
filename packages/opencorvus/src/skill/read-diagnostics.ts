@@ -27,6 +27,7 @@ type Phase =
   | "catalog.revision"
   | "catalog.inventory-reset"
   | "skill.builtins"
+  | "skill.genome"
   | "skill.external-global"
   | "skill.external-project"
   | "skill.explicit-scan"

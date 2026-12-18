@@ -170,7 +170,6 @@ export default tool({
 
   test("compiles every repository package-tool closure through the current plugin runtime", async () => {
     const expectedBundles = [
-      ["expert-squads/builtin/evolution-lab", 5],
       ["expert-squads/builtin/frontend-innovate", 1],
       ["expert-squads/builtin/frontend-replica", 2],
     ] as const

@@ -4,6 +4,7 @@ import { Plugin } from "../plugin"
 import { Log } from "@/util/log"
 import { builtInGlobalTools, builtInToolProviderState } from "./global-tools"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
+import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
 
 export namespace ToolRegistry {
   const log = Log.create({ service: "tool.registry" })
@@ -40,7 +41,10 @@ export namespace ToolRegistry {
   export async function initialize(item: Tool.Info, options: Tool.InitContext) {
     using _ = log.timeDebug(item.id)
     const tool = await item.init(options)
-    const output = { description: tool.description, parameters: tool.parameters }
+    const output = {
+      description: GenomeOverlayResolver.resolveToolDescription(item.id, tool.description),
+      parameters: tool.parameters,
+    }
     await Plugin.trigger("tool.definition", { toolID: item.id }, output)
     return { ...tool, id: item.id, description: output.description, parameters: output.parameters }
   }

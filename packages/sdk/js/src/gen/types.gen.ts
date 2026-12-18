@@ -11395,7066 +11395,6 @@ export type ExpertSquadDiagnosticsResponses = {
 
 export type ExpertSquadDiagnosticsResponse = ExpertSquadDiagnosticsResponses[keyof ExpertSquadDiagnosticsResponses]
 
-export type ExpertSquadEvolutionAuthorizationData = {
-  body: {
-    confirmationText: string
-    intent:
-      | {
-          campaignSpecLocator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          candidateRevisionLocator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          comparisonResultLocator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          expectedCurrentPackageDigest: string
-          operation: "promotion"
-        }
-      | {
-          expectedCurrentPackageDigest: string
-          operation: "restoration"
-          priorReceiptLocator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          restorePackageDigest: string
-        }
-      | {
-          candidateRevisionLocator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          expectedCurrentPackageDigest: string
-          operation: "feedback_revision"
-        }
-    sessionID: string
-    taskID: string
-  }
-  path?: never
-  query?: {
-    /**
-     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
-     */
-    directory?: string
-  }
-  url: "/expert-squad/evolution-authorization"
-}
-
-export type ExpertSquadEvolutionAuthorizationErrors = {
-  /**
-   * Expert squad evolution authorization rejected
-   */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
-}
-
-export type ExpertSquadEvolutionAuthorizationError =
-  ExpertSquadEvolutionAuthorizationErrors[keyof ExpertSquadEvolutionAuthorizationErrors]
-
-export type ExpertSquadEvolutionAuthorizationResponses = {
-  /**
-   * Visible expert squad evolution authorization Message
-   */
-  200: {
-    authorization: {
-      messageID: string
-      sessionID: string
-      taskID: string
-    }
-    confirmationText: string
-    verified: {
-      message_id: string
-      message_sha256: string
-      project_id: string
-      session_id: string
-      task_id: string
-      time_created: number
-    }
-  }
-}
-
-export type ExpertSquadEvolutionAuthorizationResponse =
-  ExpertSquadEvolutionAuthorizationResponses[keyof ExpertSquadEvolutionAuthorizationResponses]
-
-export type ExpertSquadEvolutionHistoryData = {
-  body?: never
-  path?: never
-  query: {
-    directory?: string
-    namespace: string
-    id: string
-    installationScope: "project" | "global"
-    limit?: number
-    catalogRevisionUpper?: number
-    beforeCatalogRevision?: number
-  }
-  url: "/expert-squad/evolution-history"
-}
-
-export type ExpertSquadEvolutionHistoryErrors = {
-  /**
-   * Expert squad evolution history rejected
-   */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
-}
-
-export type ExpertSquadEvolutionHistoryError =
-  ExpertSquadEvolutionHistoryErrors[keyof ExpertSquadEvolutionHistoryErrors]
-
-export type ExpertSquadEvolutionHistoryResponses = {
-  /**
-   * Project-scoped expert squad evolution history
-   */
-  200: {
-    authority: {
-      installed_revision: {
-        id: string
-        namespace: string
-        package_digest: string
-        version: string
-      }
-      project_directory: string
-      project_id: string
-      target:
-        | {
-            id: string
-            namespace: string
-            project_directory: string
-            project_id: string
-            scope: "project"
-          }
-        | {
-            id: string
-            namespace: string
-            project_directory: null
-            project_id: null
-            scope: "global"
-          }
-    }
-    catalog_revision_upper: number
-    feedback_revisions: Array<{
-      acceptance_intent: {
-        confirmation_text: string
-        operation: "feedback_revision"
-        request: {
-          candidateRevisionLocator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          expectedCurrentPackageDigest: string
-          operation: "feedback_revision"
-        }
-      } | null
-      artifact: {
-        artifact_type:
-          | "evolution-lab/opportunity"
-          | "evolution-lab/campaign-spec"
-          | "evolution-lab/failure-attribution"
-          | "evolution-lab/candidate-revision"
-          | "evolution-lab/run-evidence-bundle"
-          | "evolution-lab/evaluation-result"
-          | "evolution-lab/integrity-review"
-          | "evolution-lab/comparison-recommendation"
-          | "evolution-lab/promotion-receipt"
-        locator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        partition: "current" | "historical"
-        producer:
-          | {
-              agent_id: string
-              expert_squad_id: string
-              message_id: string
-              owner_kind: "projected-scheduler" | "projected-worker"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              projection_hash: string
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              message_id: string
-              mission_id: string
-              owner_kind: "mission"
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              component_id: string
-              operation_id: string
-              owner_kind: "core"
-            }
-        root_session_id: string
-        schema_version: 1
-        task_id: string
-        time_created: number
-        time_updated: number
-      }
-      candidate_revision: {
-        id: string
-        namespace: string
-        package_digest: string
-        version: string
-      }
-      changed_paths: Array<string>
-      diff_sha256: string
-      feedback: string
-      hypothesis: string
-      installed: boolean
-      parent_revision: {
-        id: string
-        namespace: string
-        package_digest: string
-        version: string
-      }
-      receipts: Array<{
-        artifact: {
-          artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          partition: "current" | "historical"
-          producer:
-            | {
-                agent_id: string
-                expert_squad_id: string
-                message_id: string
-                owner_kind: "projected-scheduler" | "projected-worker"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                projection_hash: string
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                message_id: string
-                mission_id: string
-                owner_kind: "mission"
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                component_id: string
-                operation_id: string
-                owner_kind: "core"
-              }
-          root_session_id: string
-          schema_version: 1
-          task_id: string
-          time_created: number
-          time_updated: number
-        }
-        receipt: {
-          after_digest: string
-          authorization: {
-            message_id: string
-            message_sha256: string
-            project_id: string
-            session_id: string
-            task_id: string
-            time_created: number
-          }
-          before_digest: string
-          evidence: Array<
-            | {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-            | {
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                source: "task_artifact_snapshot"
-              }
-            | {
-                ref: {
-                  bytes: number
-                  media_type: string
-                  path: string
-                  sha256: string
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  tree: string
-                }
-                source: "task_artifact_resource"
-              }
-          >
-          expected_current_digest: string
-          manager_receipt:
-            | {
-                after: {
-                  id: string
-                  installationScope: "project" | "global"
-                  namespace: string
-                  packageDigest: string
-                  projectDirectory: string | null
-                  targetRoot: string
-                  version: string | null
-                }
-                before: null
-                operation: "installed"
-              }
-            | {
-                after: {
-                  id: string
-                  installationScope: "project" | "global"
-                  namespace: string
-                  packageDigest: string
-                  projectDirectory: string | null
-                  targetRoot: string
-                  version: string | null
-                }
-                before: {
-                  id: string
-                  installationScope: "project" | "global"
-                  namespace: string
-                  packageDigest: string
-                  projectDirectory: string | null
-                  targetRoot: string
-                  version: string | null
-                }
-                operation: "unchanged" | "replaced" | "restored"
-              }
-          operation: "promotion" | "restoration" | "feedback_revision"
-          target:
-            | {
-                id: string
-                namespace: string
-                project_directory: string
-                project_id: string
-                scope: "project"
-              }
-            | {
-                id: string
-                namespace: string
-                project_directory: null
-                project_id: null
-                scope: "global"
-              }
-        }
-      }>
-      restoration_intents: Array<{
-        confirmation_text: string
-        operation: "restoration"
-        request: {
-          expectedCurrentPackageDigest: string
-          operation: "restoration"
-          priorReceiptLocator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          restorePackageDigest: string
-        }
-      }>
-    }>
-    integrity_issues: Array<
-      | {
-          catalog_artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          code: "UNLINKED_INVALID_ARTIFACT"
-          diagnostic: string
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          root_session_id: string
-          task_id: string
-        }
-      | {
-          artifact: {
-            artifact_type:
-              | "evolution-lab/opportunity"
-              | "evolution-lab/campaign-spec"
-              | "evolution-lab/failure-attribution"
-              | "evolution-lab/candidate-revision"
-              | "evolution-lab/run-evidence-bundle"
-              | "evolution-lab/evaluation-result"
-              | "evolution-lab/integrity-review"
-              | "evolution-lab/comparison-recommendation"
-              | "evolution-lab/promotion-receipt"
-            locator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            partition: "current" | "historical"
-            producer:
-              | {
-                  agent_id: string
-                  expert_squad_id: string
-                  message_id: string
-                  owner_kind: "projected-scheduler" | "projected-worker"
-                  package_revision: {
-                    id: string
-                    namespace: string
-                    package_digest: string
-                    project_id: string | null
-                    scope: "built_in" | "project" | "global"
-                    version: string
-                  }
-                  projection_hash: string
-                  session_id: string
-                  tool_call_id: string
-                }
-              | {
-                  message_id: string
-                  mission_id: string
-                  owner_kind: "mission"
-                  session_id: string
-                  tool_call_id: string
-                }
-              | {
-                  component_id: string
-                  operation_id: string
-                  owner_kind: "core"
-                }
-            root_session_id: string
-            schema_version: 1
-            task_id: string
-            time_created: number
-            time_updated: number
-          }
-          code: "UNLINKED_EVOLUTION_ARTIFACT"
-          diagnostic: string
-        }
-    >
-    next_cursor: {
-      before_catalog_revision: number
-      catalog_revision_upper: number
-    } | null
-    records: Array<{
-      campaign: {
-        artifact: {
-          artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          partition: "current" | "historical"
-          producer:
-            | {
-                agent_id: string
-                expert_squad_id: string
-                message_id: string
-                owner_kind: "projected-scheduler" | "projected-worker"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                projection_hash: string
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                message_id: string
-                mission_id: string
-                owner_kind: "mission"
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                component_id: string
-                operation_id: string
-                owner_kind: "core"
-              }
-          root_session_id: string
-          schema_version: 1
-          task_id: string
-          time_created: number
-          time_updated: number
-        }
-        baseline_revision: {
-          id: string
-          namespace: string
-          package_digest: string
-          version: string
-        }
-        candidate_hypothesis: string
-        target:
-          | {
-              id: string
-              namespace: string
-              project_directory: string
-              project_id: string
-              scope: "project"
-            }
-          | {
-              id: string
-              namespace: string
-              project_directory: null
-              project_id: null
-              scope: "global"
-            }
-        trial_execution:
-          | {
-              installation_scope: "project" | "global"
-              status: "available"
-            }
-          | {
-              reason_code: "product_release_required"
-              status: "unavailable"
-            }
-      }
-      candidates: Array<{
-        artifact: {
-          artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          partition: "current" | "historical"
-          producer:
-            | {
-                agent_id: string
-                expert_squad_id: string
-                message_id: string
-                owner_kind: "projected-scheduler" | "projected-worker"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                projection_hash: string
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                message_id: string
-                mission_id: string
-                owner_kind: "mission"
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                component_id: string
-                operation_id: string
-                owner_kind: "core"
-              }
-          root_session_id: string
-          schema_version: 1
-          task_id: string
-          time_created: number
-          time_updated: number
-        }
-        candidate_revision: {
-          id: string
-          namespace: string
-          package_digest: string
-          version: string
-        }
-        changed_paths: Array<string>
-        comparisons: Array<{
-          activity_duration_ms_delta: number | null
-          aggregate_score: number | null
-          artifact: {
-            artifact_type:
-              | "evolution-lab/opportunity"
-              | "evolution-lab/campaign-spec"
-              | "evolution-lab/failure-attribution"
-              | "evolution-lab/candidate-revision"
-              | "evolution-lab/run-evidence-bundle"
-              | "evolution-lab/evaluation-result"
-              | "evolution-lab/integrity-review"
-              | "evolution-lab/comparison-recommendation"
-              | "evolution-lab/promotion-receipt"
-            locator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            partition: "current" | "historical"
-            producer:
-              | {
-                  agent_id: string
-                  expert_squad_id: string
-                  message_id: string
-                  owner_kind: "projected-scheduler" | "projected-worker"
-                  package_revision: {
-                    id: string
-                    namespace: string
-                    package_digest: string
-                    project_id: string | null
-                    scope: "built_in" | "project" | "global"
-                    version: string
-                  }
-                  projection_hash: string
-                  session_id: string
-                  tool_call_id: string
-                }
-              | {
-                  message_id: string
-                  mission_id: string
-                  owner_kind: "mission"
-                  session_id: string
-                  tool_call_id: string
-                }
-              | {
-                  component_id: string
-                  operation_id: string
-                  owner_kind: "core"
-                }
-            root_session_id: string
-            schema_version: 1
-            task_id: string
-            time_created: number
-            time_updated: number
-          }
-          baseline_revision: {
-            id: string
-            namespace: string
-            package_digest: string
-            version: string
-          }
-          candidate_revision: {
-            id: string
-            namespace: string
-            package_digest: string
-            version: string
-          }
-          completeness: {
-            expected_scorer_results: number
-            expected_slots: number
-            measured_scorer_results: number
-            present_evaluations: number
-            present_runs: number
-            required_unavailable_dimensions: Array<string>
-            reviewed_integrity_slots: number
-            unavailable_scorer_results: number
-          }
-          confidence: "high" | "medium" | "low"
-          cost_delta: number | null
-          graph_issues: Array<
-            | {
-                code: "MISSING_EXACT_SOURCE"
-                missing_locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-              }
-            | {
-                artifact: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-                code: "INVALID_ARTIFACT_PAYLOAD"
-                diagnostic: string
-              }
-            | {
-                code: "REVISION_IDENTITY_MISMATCH"
-                diagnostic: string
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-                related_locators: Array<{
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }>
-              }
-            | {
-                code: "RECEIPT_EVIDENCE_MISMATCH"
-                diagnostic: string
-                evidence: Array<
-                  | {
-                      artifact_id: string
-                      catalog_revision: number
-                      expected_sha256: string
-                      source: "engine_artifact"
-                    }
-                  | {
-                      snapshot: {
-                        manifest_sha256: string
-                        project_id: string
-                        schema_version: 2
-                        snapshot_id: string
-                        task_id: string
-                      }
-                      source: "task_artifact_snapshot"
-                    }
-                  | {
-                      ref: {
-                        bytes: number
-                        media_type: string
-                        path: string
-                        sha256: string
-                        snapshot: {
-                          manifest_sha256: string
-                          project_id: string
-                          schema_version: 2
-                          snapshot_id: string
-                          task_id: string
-                        }
-                        tree: string
-                      }
-                      source: "task_artifact_resource"
-                    }
-                >
-                receipt: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-              }
-            | {
-                code: "COMPARISON_INPUTS_UNAVAILABLE"
-                diagnostic: string
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-              }
-            | {
-                code: "REVIEW_SNAPSHOT_CHANGED"
-                missing_review_locators: Array<{
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }>
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-              }
-            | {
-                code: "NATIVE_MEASUREMENT_SNAPSHOT_CHANGED"
-                comparison_result_ids: Array<string>
-                current_result_ids: Array<string>
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-                recorded_task_id: string | null
-                scope: "current_task_live"
-                task_id: string
-              }
-            | {
-                code: "MEASUREMENT_SNAPSHOT_CHANGED"
-                missing_measurement_locators: Array<{
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }>
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-              }
-            | {
-                artifact_type: "evolution-lab/run-evidence-bundle" | "evolution-lab/evaluation-result"
-                code: "MEASUREMENT_OBSERVATION_CONFLICT"
-                observation_locators: Array<{
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }>
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-                slot: string
-              }
-            | {
-                code: "TRIAL_SLOT_COLLISION"
-                observation_locators: Array<{
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }>
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-                slots: Array<string>
-                trial_task_id: string
-              }
-          >
-          outcome_rates: {
-            baseline: {
-              failure: number
-              unavailable: number
-            }
-            candidate: {
-              failure: number
-              unavailable: number
-            }
-          }
-          paired_deltas: Array<{
-            confidence_interval: {
-              confidence: number
-              lower: number
-              upper: number
-            }
-            mean: number
-            median: number
-            scorer_id: string
-            variance: number
-            win_tie_loss: {
-              losses: number
-              ties: number
-              wins: number
-            }
-          }>
-          promotion_intent: {
-            confirmation_text: string
-            operation: "promotion"
-            request: {
-              campaignSpecLocator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              candidateRevisionLocator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              comparisonResultLocator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              expectedCurrentPackageDigest: string
-              operation: "promotion"
-            }
-          } | null
-          receipts: Array<{
-            artifact: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-            receipt: {
-              after_digest: string
-              authorization: {
-                message_id: string
-                message_sha256: string
-                project_id: string
-                session_id: string
-                task_id: string
-                time_created: number
-              }
-              before_digest: string
-              evidence: Array<
-                | {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                | {
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    source: "task_artifact_snapshot"
-                  }
-                | {
-                    ref: {
-                      bytes: number
-                      media_type: string
-                      path: string
-                      sha256: string
-                      snapshot: {
-                        manifest_sha256: string
-                        project_id: string
-                        schema_version: 2
-                        snapshot_id: string
-                        task_id: string
-                      }
-                      tree: string
-                    }
-                    source: "task_artifact_resource"
-                  }
-              >
-              expected_current_digest: string
-              manager_receipt:
-                | {
-                    after: {
-                      id: string
-                      installationScope: "project" | "global"
-                      namespace: string
-                      packageDigest: string
-                      projectDirectory: string | null
-                      targetRoot: string
-                      version: string | null
-                    }
-                    before: null
-                    operation: "installed"
-                  }
-                | {
-                    after: {
-                      id: string
-                      installationScope: "project" | "global"
-                      namespace: string
-                      packageDigest: string
-                      projectDirectory: string | null
-                      targetRoot: string
-                      version: string | null
-                    }
-                    before: {
-                      id: string
-                      installationScope: "project" | "global"
-                      namespace: string
-                      packageDigest: string
-                      projectDirectory: string | null
-                      targetRoot: string
-                      version: string | null
-                    }
-                    operation: "unchanged" | "replaced" | "restored"
-                  }
-              operation: "promotion" | "restoration" | "feedback_revision"
-              target:
-                | {
-                    id: string
-                    namespace: string
-                    project_directory: string
-                    project_id: string
-                    scope: "project"
-                  }
-                | {
-                    id: string
-                    namespace: string
-                    project_directory: null
-                    project_id: null
-                    scope: "global"
-                  }
-            }
-          }>
-          recommendation: "promote" | "retain" | "inconclusive"
-          regressions: Array<string>
-          required_unavailable_dimensions: Array<string>
-          restoration_intents: Array<{
-            confirmation_text: string
-            operation: "restoration"
-            request: {
-              expectedCurrentPackageDigest: string
-              operation: "restoration"
-              priorReceiptLocator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              restorePackageDigest: string
-            }
-          }>
-          reward_hacking_review: {
-            evidence: Array<
-              | {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-              | {
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  source: "task_artifact_snapshot"
-                }
-              | {
-                  ref: {
-                    bytes: number
-                    media_type: string
-                    path: string
-                    sha256: string
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    tree: string
-                  }
-                  source: "task_artifact_resource"
-                }
-            >
-            findings: Array<string>
-          }
-          token_delta: number | null
-          unavailable_dimensions: Array<string>
-          unknowns: Array<string>
-          visual_review: {
-            evidence: Array<
-              | {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-              | {
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  source: "task_artifact_snapshot"
-                }
-              | {
-                  ref: {
-                    bytes: number
-                    media_type: string
-                    path: string
-                    sha256: string
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    tree: string
-                  }
-                  source: "task_artifact_resource"
-                }
-            >
-            status: "reviewed" | "not_applicable" | "unavailable"
-          }
-        }>
-        diff_sha256: string
-        evaluations: Array<{
-          artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          partition: "current" | "historical"
-          producer:
-            | {
-                agent_id: string
-                expert_squad_id: string
-                message_id: string
-                owner_kind: "projected-scheduler" | "projected-worker"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                projection_hash: string
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                message_id: string
-                mission_id: string
-                owner_kind: "mission"
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                component_id: string
-                operation_id: string
-                owner_kind: "core"
-              }
-          root_session_id: string
-          schema_version: 1
-          task_id: string
-          time_created: number
-          time_updated: number
-        }>
-        graph_issues: Array<
-          | {
-              code: "MISSING_EXACT_SOURCE"
-              missing_locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-            }
-          | {
-              artifact: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-              code: "INVALID_ARTIFACT_PAYLOAD"
-              diagnostic: string
-            }
-          | {
-              code: "REVISION_IDENTITY_MISMATCH"
-              diagnostic: string
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-              related_locators: Array<{
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }>
-            }
-          | {
-              code: "RECEIPT_EVIDENCE_MISMATCH"
-              diagnostic: string
-              evidence: Array<
-                | {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                | {
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    source: "task_artifact_snapshot"
-                  }
-                | {
-                    ref: {
-                      bytes: number
-                      media_type: string
-                      path: string
-                      sha256: string
-                      snapshot: {
-                        manifest_sha256: string
-                        project_id: string
-                        schema_version: 2
-                        snapshot_id: string
-                        task_id: string
-                      }
-                      tree: string
-                    }
-                    source: "task_artifact_resource"
-                  }
-              >
-              receipt: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-            }
-          | {
-              code: "COMPARISON_INPUTS_UNAVAILABLE"
-              diagnostic: string
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-            }
-          | {
-              code: "REVIEW_SNAPSHOT_CHANGED"
-              missing_review_locators: Array<{
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }>
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-            }
-          | {
-              code: "NATIVE_MEASUREMENT_SNAPSHOT_CHANGED"
-              comparison_result_ids: Array<string>
-              current_result_ids: Array<string>
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-              recorded_task_id: string | null
-              scope: "current_task_live"
-              task_id: string
-            }
-          | {
-              code: "MEASUREMENT_SNAPSHOT_CHANGED"
-              missing_measurement_locators: Array<{
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }>
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-            }
-          | {
-              artifact_type: "evolution-lab/run-evidence-bundle" | "evolution-lab/evaluation-result"
-              code: "MEASUREMENT_OBSERVATION_CONFLICT"
-              observation_locators: Array<{
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }>
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-              slot: string
-            }
-          | {
-              code: "TRIAL_SLOT_COLLISION"
-              observation_locators: Array<{
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }>
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-              slots: Array<string>
-              trial_task_id: string
-            }
-        >
-        hypothesis: string
-        parent_revision: {
-          id: string
-          namespace: string
-          package_digest: string
-          version: string
-        }
-        related_artifacts: Array<{
-          artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          partition: "current" | "historical"
-          producer:
-            | {
-                agent_id: string
-                expert_squad_id: string
-                message_id: string
-                owner_kind: "projected-scheduler" | "projected-worker"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                projection_hash: string
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                message_id: string
-                mission_id: string
-                owner_kind: "mission"
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                component_id: string
-                operation_id: string
-                owner_kind: "core"
-              }
-          root_session_id: string
-          schema_version: 1
-          task_id: string
-          time_created: number
-          time_updated: number
-        }>
-        runs: Array<{
-          artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          partition: "current" | "historical"
-          producer:
-            | {
-                agent_id: string
-                expert_squad_id: string
-                message_id: string
-                owner_kind: "projected-scheduler" | "projected-worker"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                projection_hash: string
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                message_id: string
-                mission_id: string
-                owner_kind: "mission"
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                component_id: string
-                operation_id: string
-                owner_kind: "core"
-              }
-          root_session_id: string
-          schema_version: 1
-          task_id: string
-          time_created: number
-          time_updated: number
-        }>
-      }>
-      context: {
-        arm_order: ["baseline" | "candidate", "baseline" | "candidate"]
-        budget: {
-          max_cost: number | null
-          max_runs: number
-        }
-        case_ids: Array<string>
-        context_sha256: string
-        dataset_digest: string
-        dataset_partition: "development" | "holdout" | "certification"
-        environment_digest: string
-        external_side_effect_policy: string
-        inactivity_timeout_ms: number
-        model: string
-        model_configuration_digest: string
-        permission_snapshot_digest: string
-        repetitions: number
-        scorer_digests: Array<string>
-        statistics: string
-        ui_rubric_digest: string | null
-        workspace_digest: string
-      }
-      graph_issues: Array<
-        | {
-            code: "MISSING_EXACT_SOURCE"
-            missing_locator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-          }
-        | {
-            artifact: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-            code: "INVALID_ARTIFACT_PAYLOAD"
-            diagnostic: string
-          }
-        | {
-            code: "REVISION_IDENTITY_MISMATCH"
-            diagnostic: string
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-            related_locators: Array<{
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }>
-          }
-        | {
-            code: "RECEIPT_EVIDENCE_MISMATCH"
-            diagnostic: string
-            evidence: Array<
-              | {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-              | {
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  source: "task_artifact_snapshot"
-                }
-              | {
-                  ref: {
-                    bytes: number
-                    media_type: string
-                    path: string
-                    sha256: string
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    tree: string
-                  }
-                  source: "task_artifact_resource"
-                }
-            >
-            receipt: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-          }
-        | {
-            code: "COMPARISON_INPUTS_UNAVAILABLE"
-            diagnostic: string
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-          }
-        | {
-            code: "REVIEW_SNAPSHOT_CHANGED"
-            missing_review_locators: Array<{
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }>
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-          }
-        | {
-            code: "NATIVE_MEASUREMENT_SNAPSHOT_CHANGED"
-            comparison_result_ids: Array<string>
-            current_result_ids: Array<string>
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-            recorded_task_id: string | null
-            scope: "current_task_live"
-            task_id: string
-          }
-        | {
-            code: "MEASUREMENT_SNAPSHOT_CHANGED"
-            missing_measurement_locators: Array<{
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }>
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-          }
-        | {
-            artifact_type: "evolution-lab/run-evidence-bundle" | "evolution-lab/evaluation-result"
-            code: "MEASUREMENT_OBSERVATION_CONFLICT"
-            observation_locators: Array<{
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }>
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-            slot: string
-          }
-        | {
-            code: "TRIAL_SLOT_COLLISION"
-            observation_locators: Array<{
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }>
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-            slots: Array<string>
-            trial_task_id: string
-          }
-      >
-      related_artifacts: Array<{
-        artifact_type:
-          | "evolution-lab/opportunity"
-          | "evolution-lab/campaign-spec"
-          | "evolution-lab/failure-attribution"
-          | "evolution-lab/candidate-revision"
-          | "evolution-lab/run-evidence-bundle"
-          | "evolution-lab/evaluation-result"
-          | "evolution-lab/integrity-review"
-          | "evolution-lab/comparison-recommendation"
-          | "evolution-lab/promotion-receipt"
-        locator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        partition: "current" | "historical"
-        producer:
-          | {
-              agent_id: string
-              expert_squad_id: string
-              message_id: string
-              owner_kind: "projected-scheduler" | "projected-worker"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              projection_hash: string
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              message_id: string
-              mission_id: string
-              owner_kind: "mission"
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              component_id: string
-              operation_id: string
-              owner_kind: "core"
-            }
-        root_session_id: string
-        schema_version: 1
-        task_id: string
-        time_created: number
-        time_updated: number
-      }>
-    }>
-    revisions: Array<{
-      authorization_root: {
-        root_session_id: string
-        task_id: string
-      } | null
-      installed: boolean
-      package_digest: string
-      switch_intent:
-        | {
-            confirmation_text: string
-            operation: "restoration"
-            request: {
-              expectedCurrentPackageDigest: string
-              operation: "restoration"
-              priorReceiptLocator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              restorePackageDigest: string
-            }
-          }
-        | {
-            confirmation_text: string
-            operation: "feedback_revision"
-            request: {
-              candidateRevisionLocator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              expectedCurrentPackageDigest: string
-              operation: "feedback_revision"
-            }
-          }
-        | null
-      version: string | null
-    }>
-  }
-}
-
-export type ExpertSquadEvolutionHistoryResponse =
-  ExpertSquadEvolutionHistoryResponses[keyof ExpertSquadEvolutionHistoryResponses]
-
-export type ExpertSquadEvolutionHistoryDetailData = {
-  body: {
-    campaignLocator: {
-      artifact_id: string
-      catalog_revision: number
-      expected_sha256: string
-      source: "engine_artifact"
-    }
-    campaignTaskID: string
-    candidateLocator: {
-      artifact_id: string
-      catalog_revision: number
-      expected_sha256: string
-      source: "engine_artifact"
-    }
-    catalogRevisionUpper: number
-    comparisonLocator: {
-      artifact_id: string
-      catalog_revision: number
-      expected_sha256: string
-      source: "engine_artifact"
-    }
-    id: string
-    installationScope: "project" | "global"
-    namespace: string
-  }
-  path?: never
-  query?: {
-    /**
-     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
-     */
-    directory?: string
-  }
-  url: "/expert-squad/evolution-history/detail"
-}
-
-export type ExpertSquadEvolutionHistoryDetailErrors = {
-  /**
-   * Expert squad evolution campaign detail rejected
-   */
-  400:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "ExpertSquadPackageError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "EvolutionHistoryAuthorityError"
-      }
-}
-
-export type ExpertSquadEvolutionHistoryDetailError =
-  ExpertSquadEvolutionHistoryDetailErrors[keyof ExpertSquadEvolutionHistoryDetailErrors]
-
-export type ExpertSquadEvolutionHistoryDetailResponses = {
-  /**
-   * Exact expert squad evolution campaign detail
-   */
-  200: {
-    authority: {
-      installed_revision: {
-        id: string
-        namespace: string
-        package_digest: string
-        version: string
-      }
-      project_directory: string
-      project_id: string
-      target:
-        | {
-            id: string
-            namespace: string
-            project_directory: string
-            project_id: string
-            scope: "project"
-          }
-        | {
-            id: string
-            namespace: string
-            project_directory: null
-            project_id: null
-            scope: "global"
-          }
-    }
-    catalog_revision_upper: number
-    integrity_issues: Array<
-      | {
-          catalog_artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          code: "UNLINKED_INVALID_ARTIFACT"
-          diagnostic: string
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          root_session_id: string
-          task_id: string
-        }
-      | {
-          artifact: {
-            artifact_type:
-              | "evolution-lab/opportunity"
-              | "evolution-lab/campaign-spec"
-              | "evolution-lab/failure-attribution"
-              | "evolution-lab/candidate-revision"
-              | "evolution-lab/run-evidence-bundle"
-              | "evolution-lab/evaluation-result"
-              | "evolution-lab/integrity-review"
-              | "evolution-lab/comparison-recommendation"
-              | "evolution-lab/promotion-receipt"
-            locator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            partition: "current" | "historical"
-            producer:
-              | {
-                  agent_id: string
-                  expert_squad_id: string
-                  message_id: string
-                  owner_kind: "projected-scheduler" | "projected-worker"
-                  package_revision: {
-                    id: string
-                    namespace: string
-                    package_digest: string
-                    project_id: string | null
-                    scope: "built_in" | "project" | "global"
-                    version: string
-                  }
-                  projection_hash: string
-                  session_id: string
-                  tool_call_id: string
-                }
-              | {
-                  message_id: string
-                  mission_id: string
-                  owner_kind: "mission"
-                  session_id: string
-                  tool_call_id: string
-                }
-              | {
-                  component_id: string
-                  operation_id: string
-                  owner_kind: "core"
-                }
-            root_session_id: string
-            schema_version: 1
-            task_id: string
-            time_created: number
-            time_updated: number
-          }
-          code: "UNLINKED_EVOLUTION_ARTIFACT"
-          diagnostic: string
-        }
-    >
-    record: {
-      campaign: {
-        artifact: {
-          artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          partition: "current" | "historical"
-          producer:
-            | {
-                agent_id: string
-                expert_squad_id: string
-                message_id: string
-                owner_kind: "projected-scheduler" | "projected-worker"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                projection_hash: string
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                message_id: string
-                mission_id: string
-                owner_kind: "mission"
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                component_id: string
-                operation_id: string
-                owner_kind: "core"
-              }
-          root_session_id: string
-          schema_version: 1
-          task_id: string
-          time_created: number
-          time_updated: number
-        }
-        baseline_revision: {
-          id: string
-          namespace: string
-          package_digest: string
-          version: string
-        }
-        candidate_hypothesis: string
-        target:
-          | {
-              id: string
-              namespace: string
-              project_directory: string
-              project_id: string
-              scope: "project"
-            }
-          | {
-              id: string
-              namespace: string
-              project_directory: null
-              project_id: null
-              scope: "global"
-            }
-        trial_execution:
-          | {
-              installation_scope: "project" | "global"
-              status: "available"
-            }
-          | {
-              reason_code: "product_release_required"
-              status: "unavailable"
-            }
-      }
-      candidates: Array<{
-        artifact: {
-          artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          partition: "current" | "historical"
-          producer:
-            | {
-                agent_id: string
-                expert_squad_id: string
-                message_id: string
-                owner_kind: "projected-scheduler" | "projected-worker"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                projection_hash: string
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                message_id: string
-                mission_id: string
-                owner_kind: "mission"
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                component_id: string
-                operation_id: string
-                owner_kind: "core"
-              }
-          root_session_id: string
-          schema_version: 1
-          task_id: string
-          time_created: number
-          time_updated: number
-        }
-        candidate_revision: {
-          id: string
-          namespace: string
-          package_digest: string
-          version: string
-        }
-        changed_paths: Array<string>
-        comparisons: Array<{
-          activity_duration_ms_delta: number | null
-          aggregate_score: number | null
-          artifact: {
-            artifact_type:
-              | "evolution-lab/opportunity"
-              | "evolution-lab/campaign-spec"
-              | "evolution-lab/failure-attribution"
-              | "evolution-lab/candidate-revision"
-              | "evolution-lab/run-evidence-bundle"
-              | "evolution-lab/evaluation-result"
-              | "evolution-lab/integrity-review"
-              | "evolution-lab/comparison-recommendation"
-              | "evolution-lab/promotion-receipt"
-            locator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            partition: "current" | "historical"
-            producer:
-              | {
-                  agent_id: string
-                  expert_squad_id: string
-                  message_id: string
-                  owner_kind: "projected-scheduler" | "projected-worker"
-                  package_revision: {
-                    id: string
-                    namespace: string
-                    package_digest: string
-                    project_id: string | null
-                    scope: "built_in" | "project" | "global"
-                    version: string
-                  }
-                  projection_hash: string
-                  session_id: string
-                  tool_call_id: string
-                }
-              | {
-                  message_id: string
-                  mission_id: string
-                  owner_kind: "mission"
-                  session_id: string
-                  tool_call_id: string
-                }
-              | {
-                  component_id: string
-                  operation_id: string
-                  owner_kind: "core"
-                }
-            root_session_id: string
-            schema_version: 1
-            task_id: string
-            time_created: number
-            time_updated: number
-          }
-          baseline_revision: {
-            id: string
-            namespace: string
-            package_digest: string
-            version: string
-          }
-          candidate_revision: {
-            id: string
-            namespace: string
-            package_digest: string
-            version: string
-          }
-          completeness: {
-            expected_scorer_results: number
-            expected_slots: number
-            measured_scorer_results: number
-            present_evaluations: number
-            present_runs: number
-            required_unavailable_dimensions: Array<string>
-            reviewed_integrity_slots: number
-            unavailable_scorer_results: number
-          }
-          confidence: "high" | "medium" | "low"
-          cost_delta: number | null
-          graph_issues: Array<
-            | {
-                code: "MISSING_EXACT_SOURCE"
-                missing_locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-              }
-            | {
-                artifact: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-                code: "INVALID_ARTIFACT_PAYLOAD"
-                diagnostic: string
-              }
-            | {
-                code: "REVISION_IDENTITY_MISMATCH"
-                diagnostic: string
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-                related_locators: Array<{
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }>
-              }
-            | {
-                code: "RECEIPT_EVIDENCE_MISMATCH"
-                diagnostic: string
-                evidence: Array<
-                  | {
-                      artifact_id: string
-                      catalog_revision: number
-                      expected_sha256: string
-                      source: "engine_artifact"
-                    }
-                  | {
-                      snapshot: {
-                        manifest_sha256: string
-                        project_id: string
-                        schema_version: 2
-                        snapshot_id: string
-                        task_id: string
-                      }
-                      source: "task_artifact_snapshot"
-                    }
-                  | {
-                      ref: {
-                        bytes: number
-                        media_type: string
-                        path: string
-                        sha256: string
-                        snapshot: {
-                          manifest_sha256: string
-                          project_id: string
-                          schema_version: 2
-                          snapshot_id: string
-                          task_id: string
-                        }
-                        tree: string
-                      }
-                      source: "task_artifact_resource"
-                    }
-                >
-                receipt: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-              }
-            | {
-                code: "COMPARISON_INPUTS_UNAVAILABLE"
-                diagnostic: string
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-              }
-            | {
-                code: "REVIEW_SNAPSHOT_CHANGED"
-                missing_review_locators: Array<{
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }>
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-              }
-            | {
-                code: "NATIVE_MEASUREMENT_SNAPSHOT_CHANGED"
-                comparison_result_ids: Array<string>
-                current_result_ids: Array<string>
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-                recorded_task_id: string | null
-                scope: "current_task_live"
-                task_id: string
-              }
-            | {
-                code: "MEASUREMENT_SNAPSHOT_CHANGED"
-                missing_measurement_locators: Array<{
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }>
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-              }
-            | {
-                artifact_type: "evolution-lab/run-evidence-bundle" | "evolution-lab/evaluation-result"
-                code: "MEASUREMENT_OBSERVATION_CONFLICT"
-                observation_locators: Array<{
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }>
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-                slot: string
-              }
-            | {
-                code: "TRIAL_SLOT_COLLISION"
-                observation_locators: Array<{
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }>
-                owner: {
-                  artifact_type:
-                    | "evolution-lab/opportunity"
-                    | "evolution-lab/campaign-spec"
-                    | "evolution-lab/failure-attribution"
-                    | "evolution-lab/candidate-revision"
-                    | "evolution-lab/run-evidence-bundle"
-                    | "evolution-lab/evaluation-result"
-                    | "evolution-lab/integrity-review"
-                    | "evolution-lab/comparison-recommendation"
-                    | "evolution-lab/promotion-receipt"
-                  locator: {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                  partition: "current" | "historical"
-                  producer:
-                    | {
-                        agent_id: string
-                        expert_squad_id: string
-                        message_id: string
-                        owner_kind: "projected-scheduler" | "projected-worker"
-                        package_revision: {
-                          id: string
-                          namespace: string
-                          package_digest: string
-                          project_id: string | null
-                          scope: "built_in" | "project" | "global"
-                          version: string
-                        }
-                        projection_hash: string
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        message_id: string
-                        mission_id: string
-                        owner_kind: "mission"
-                        session_id: string
-                        tool_call_id: string
-                      }
-                    | {
-                        component_id: string
-                        operation_id: string
-                        owner_kind: "core"
-                      }
-                  root_session_id: string
-                  schema_version: 1
-                  task_id: string
-                  time_created: number
-                  time_updated: number
-                }
-                slots: Array<string>
-                trial_task_id: string
-              }
-          >
-          outcome_rates: {
-            baseline: {
-              failure: number
-              unavailable: number
-            }
-            candidate: {
-              failure: number
-              unavailable: number
-            }
-          }
-          paired_deltas: Array<{
-            confidence_interval: {
-              confidence: number
-              lower: number
-              upper: number
-            }
-            mean: number
-            median: number
-            scorer_id: string
-            variance: number
-            win_tie_loss: {
-              losses: number
-              ties: number
-              wins: number
-            }
-          }>
-          promotion_intent: {
-            confirmation_text: string
-            operation: "promotion"
-            request: {
-              campaignSpecLocator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              candidateRevisionLocator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              comparisonResultLocator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              expectedCurrentPackageDigest: string
-              operation: "promotion"
-            }
-          } | null
-          receipts: Array<{
-            artifact: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-            receipt: {
-              after_digest: string
-              authorization: {
-                message_id: string
-                message_sha256: string
-                project_id: string
-                session_id: string
-                task_id: string
-                time_created: number
-              }
-              before_digest: string
-              evidence: Array<
-                | {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                | {
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    source: "task_artifact_snapshot"
-                  }
-                | {
-                    ref: {
-                      bytes: number
-                      media_type: string
-                      path: string
-                      sha256: string
-                      snapshot: {
-                        manifest_sha256: string
-                        project_id: string
-                        schema_version: 2
-                        snapshot_id: string
-                        task_id: string
-                      }
-                      tree: string
-                    }
-                    source: "task_artifact_resource"
-                  }
-              >
-              expected_current_digest: string
-              manager_receipt:
-                | {
-                    after: {
-                      id: string
-                      installationScope: "project" | "global"
-                      namespace: string
-                      packageDigest: string
-                      projectDirectory: string | null
-                      targetRoot: string
-                      version: string | null
-                    }
-                    before: null
-                    operation: "installed"
-                  }
-                | {
-                    after: {
-                      id: string
-                      installationScope: "project" | "global"
-                      namespace: string
-                      packageDigest: string
-                      projectDirectory: string | null
-                      targetRoot: string
-                      version: string | null
-                    }
-                    before: {
-                      id: string
-                      installationScope: "project" | "global"
-                      namespace: string
-                      packageDigest: string
-                      projectDirectory: string | null
-                      targetRoot: string
-                      version: string | null
-                    }
-                    operation: "unchanged" | "replaced" | "restored"
-                  }
-              operation: "promotion" | "restoration" | "feedback_revision"
-              target:
-                | {
-                    id: string
-                    namespace: string
-                    project_directory: string
-                    project_id: string
-                    scope: "project"
-                  }
-                | {
-                    id: string
-                    namespace: string
-                    project_directory: null
-                    project_id: null
-                    scope: "global"
-                  }
-            }
-          }>
-          recommendation: "promote" | "retain" | "inconclusive"
-          regressions: Array<string>
-          required_unavailable_dimensions: Array<string>
-          restoration_intents: Array<{
-            confirmation_text: string
-            operation: "restoration"
-            request: {
-              expectedCurrentPackageDigest: string
-              operation: "restoration"
-              priorReceiptLocator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              restorePackageDigest: string
-            }
-          }>
-          reward_hacking_review: {
-            evidence: Array<
-              | {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-              | {
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  source: "task_artifact_snapshot"
-                }
-              | {
-                  ref: {
-                    bytes: number
-                    media_type: string
-                    path: string
-                    sha256: string
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    tree: string
-                  }
-                  source: "task_artifact_resource"
-                }
-            >
-            findings: Array<string>
-          }
-          token_delta: number | null
-          unavailable_dimensions: Array<string>
-          unknowns: Array<string>
-          visual_review: {
-            evidence: Array<
-              | {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-              | {
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  source: "task_artifact_snapshot"
-                }
-              | {
-                  ref: {
-                    bytes: number
-                    media_type: string
-                    path: string
-                    sha256: string
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    tree: string
-                  }
-                  source: "task_artifact_resource"
-                }
-            >
-            status: "reviewed" | "not_applicable" | "unavailable"
-          }
-        }>
-        diff_sha256: string
-        evaluations: Array<{
-          artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          partition: "current" | "historical"
-          producer:
-            | {
-                agent_id: string
-                expert_squad_id: string
-                message_id: string
-                owner_kind: "projected-scheduler" | "projected-worker"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                projection_hash: string
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                message_id: string
-                mission_id: string
-                owner_kind: "mission"
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                component_id: string
-                operation_id: string
-                owner_kind: "core"
-              }
-          root_session_id: string
-          schema_version: 1
-          task_id: string
-          time_created: number
-          time_updated: number
-        }>
-        graph_issues: Array<
-          | {
-              code: "MISSING_EXACT_SOURCE"
-              missing_locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-            }
-          | {
-              artifact: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-              code: "INVALID_ARTIFACT_PAYLOAD"
-              diagnostic: string
-            }
-          | {
-              code: "REVISION_IDENTITY_MISMATCH"
-              diagnostic: string
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-              related_locators: Array<{
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }>
-            }
-          | {
-              code: "RECEIPT_EVIDENCE_MISMATCH"
-              diagnostic: string
-              evidence: Array<
-                | {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
-                  }
-                | {
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    source: "task_artifact_snapshot"
-                  }
-                | {
-                    ref: {
-                      bytes: number
-                      media_type: string
-                      path: string
-                      sha256: string
-                      snapshot: {
-                        manifest_sha256: string
-                        project_id: string
-                        schema_version: 2
-                        snapshot_id: string
-                        task_id: string
-                      }
-                      tree: string
-                    }
-                    source: "task_artifact_resource"
-                  }
-              >
-              receipt: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-            }
-          | {
-              code: "COMPARISON_INPUTS_UNAVAILABLE"
-              diagnostic: string
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-            }
-          | {
-              code: "REVIEW_SNAPSHOT_CHANGED"
-              missing_review_locators: Array<{
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }>
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-            }
-          | {
-              code: "NATIVE_MEASUREMENT_SNAPSHOT_CHANGED"
-              comparison_result_ids: Array<string>
-              current_result_ids: Array<string>
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-              recorded_task_id: string | null
-              scope: "current_task_live"
-              task_id: string
-            }
-          | {
-              code: "MEASUREMENT_SNAPSHOT_CHANGED"
-              missing_measurement_locators: Array<{
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }>
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-            }
-          | {
-              artifact_type: "evolution-lab/run-evidence-bundle" | "evolution-lab/evaluation-result"
-              code: "MEASUREMENT_OBSERVATION_CONFLICT"
-              observation_locators: Array<{
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }>
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-              slot: string
-            }
-          | {
-              code: "TRIAL_SLOT_COLLISION"
-              observation_locators: Array<{
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }>
-              owner: {
-                artifact_type:
-                  | "evolution-lab/opportunity"
-                  | "evolution-lab/campaign-spec"
-                  | "evolution-lab/failure-attribution"
-                  | "evolution-lab/candidate-revision"
-                  | "evolution-lab/run-evidence-bundle"
-                  | "evolution-lab/evaluation-result"
-                  | "evolution-lab/integrity-review"
-                  | "evolution-lab/comparison-recommendation"
-                  | "evolution-lab/promotion-receipt"
-                locator: {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-                partition: "current" | "historical"
-                producer:
-                  | {
-                      agent_id: string
-                      expert_squad_id: string
-                      message_id: string
-                      owner_kind: "projected-scheduler" | "projected-worker"
-                      package_revision: {
-                        id: string
-                        namespace: string
-                        package_digest: string
-                        project_id: string | null
-                        scope: "built_in" | "project" | "global"
-                        version: string
-                      }
-                      projection_hash: string
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      message_id: string
-                      mission_id: string
-                      owner_kind: "mission"
-                      session_id: string
-                      tool_call_id: string
-                    }
-                  | {
-                      component_id: string
-                      operation_id: string
-                      owner_kind: "core"
-                    }
-                root_session_id: string
-                schema_version: 1
-                task_id: string
-                time_created: number
-                time_updated: number
-              }
-              slots: Array<string>
-              trial_task_id: string
-            }
-        >
-        hypothesis: string
-        parent_revision: {
-          id: string
-          namespace: string
-          package_digest: string
-          version: string
-        }
-        related_artifacts: Array<{
-          artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          partition: "current" | "historical"
-          producer:
-            | {
-                agent_id: string
-                expert_squad_id: string
-                message_id: string
-                owner_kind: "projected-scheduler" | "projected-worker"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                projection_hash: string
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                message_id: string
-                mission_id: string
-                owner_kind: "mission"
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                component_id: string
-                operation_id: string
-                owner_kind: "core"
-              }
-          root_session_id: string
-          schema_version: 1
-          task_id: string
-          time_created: number
-          time_updated: number
-        }>
-        runs: Array<{
-          artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          partition: "current" | "historical"
-          producer:
-            | {
-                agent_id: string
-                expert_squad_id: string
-                message_id: string
-                owner_kind: "projected-scheduler" | "projected-worker"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                projection_hash: string
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                message_id: string
-                mission_id: string
-                owner_kind: "mission"
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                component_id: string
-                operation_id: string
-                owner_kind: "core"
-              }
-          root_session_id: string
-          schema_version: 1
-          task_id: string
-          time_created: number
-          time_updated: number
-        }>
-      }>
-      context: {
-        arm_order: ["baseline" | "candidate", "baseline" | "candidate"]
-        budget: {
-          max_cost: number | null
-          max_runs: number
-        }
-        case_ids: Array<string>
-        context_sha256: string
-        dataset_digest: string
-        dataset_partition: "development" | "holdout" | "certification"
-        environment_digest: string
-        external_side_effect_policy: string
-        inactivity_timeout_ms: number
-        model: string
-        model_configuration_digest: string
-        permission_snapshot_digest: string
-        repetitions: number
-        scorer_digests: Array<string>
-        statistics: string
-        ui_rubric_digest: string | null
-        workspace_digest: string
-      }
-      graph_issues: Array<
-        | {
-            code: "MISSING_EXACT_SOURCE"
-            missing_locator: {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-          }
-        | {
-            artifact: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-            code: "INVALID_ARTIFACT_PAYLOAD"
-            diagnostic: string
-          }
-        | {
-            code: "REVISION_IDENTITY_MISMATCH"
-            diagnostic: string
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-            related_locators: Array<{
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }>
-          }
-        | {
-            code: "RECEIPT_EVIDENCE_MISMATCH"
-            diagnostic: string
-            evidence: Array<
-              | {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-              | {
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  source: "task_artifact_snapshot"
-                }
-              | {
-                  ref: {
-                    bytes: number
-                    media_type: string
-                    path: string
-                    sha256: string
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    tree: string
-                  }
-                  source: "task_artifact_resource"
-                }
-            >
-            receipt: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-          }
-        | {
-            code: "COMPARISON_INPUTS_UNAVAILABLE"
-            diagnostic: string
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-          }
-        | {
-            code: "REVIEW_SNAPSHOT_CHANGED"
-            missing_review_locators: Array<{
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }>
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-          }
-        | {
-            code: "NATIVE_MEASUREMENT_SNAPSHOT_CHANGED"
-            comparison_result_ids: Array<string>
-            current_result_ids: Array<string>
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-            recorded_task_id: string | null
-            scope: "current_task_live"
-            task_id: string
-          }
-        | {
-            code: "MEASUREMENT_SNAPSHOT_CHANGED"
-            missing_measurement_locators: Array<{
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }>
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-          }
-        | {
-            artifact_type: "evolution-lab/run-evidence-bundle" | "evolution-lab/evaluation-result"
-            code: "MEASUREMENT_OBSERVATION_CONFLICT"
-            observation_locators: Array<{
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }>
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-            slot: string
-          }
-        | {
-            code: "TRIAL_SLOT_COLLISION"
-            observation_locators: Array<{
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }>
-            owner: {
-              artifact_type:
-                | "evolution-lab/opportunity"
-                | "evolution-lab/campaign-spec"
-                | "evolution-lab/failure-attribution"
-                | "evolution-lab/candidate-revision"
-                | "evolution-lab/run-evidence-bundle"
-                | "evolution-lab/evaluation-result"
-                | "evolution-lab/integrity-review"
-                | "evolution-lab/comparison-recommendation"
-                | "evolution-lab/promotion-receipt"
-              locator: {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-              partition: "current" | "historical"
-              producer:
-                | {
-                    agent_id: string
-                    expert_squad_id: string
-                    message_id: string
-                    owner_kind: "projected-scheduler" | "projected-worker"
-                    package_revision: {
-                      id: string
-                      namespace: string
-                      package_digest: string
-                      project_id: string | null
-                      scope: "built_in" | "project" | "global"
-                      version: string
-                    }
-                    projection_hash: string
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    message_id: string
-                    mission_id: string
-                    owner_kind: "mission"
-                    session_id: string
-                    tool_call_id: string
-                  }
-                | {
-                    component_id: string
-                    operation_id: string
-                    owner_kind: "core"
-                  }
-              root_session_id: string
-              schema_version: 1
-              task_id: string
-              time_created: number
-              time_updated: number
-            }
-            slots: Array<string>
-            trial_task_id: string
-          }
-      >
-      related_artifacts: Array<{
-        artifact_type:
-          | "evolution-lab/opportunity"
-          | "evolution-lab/campaign-spec"
-          | "evolution-lab/failure-attribution"
-          | "evolution-lab/candidate-revision"
-          | "evolution-lab/run-evidence-bundle"
-          | "evolution-lab/evaluation-result"
-          | "evolution-lab/integrity-review"
-          | "evolution-lab/comparison-recommendation"
-          | "evolution-lab/promotion-receipt"
-        locator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        partition: "current" | "historical"
-        producer:
-          | {
-              agent_id: string
-              expert_squad_id: string
-              message_id: string
-              owner_kind: "projected-scheduler" | "projected-worker"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              projection_hash: string
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              message_id: string
-              mission_id: string
-              owner_kind: "mission"
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              component_id: string
-              operation_id: string
-              owner_kind: "core"
-            }
-        root_session_id: string
-        schema_version: 1
-        task_id: string
-        time_created: number
-        time_updated: number
-      }>
-    }
-    selected_candidate_locator: {
-      artifact_id: string
-      catalog_revision: number
-      expected_sha256: string
-      source: "engine_artifact"
-    }
-    selected_comparison_locator: {
-      artifact_id: string
-      catalog_revision: number
-      expected_sha256: string
-      source: "engine_artifact"
-    }
-    slots: Array<{
-      arm: "baseline" | "candidate"
-      case_id: string
-      evaluation: {
-        artifact_type:
-          | "evolution-lab/opportunity"
-          | "evolution-lab/campaign-spec"
-          | "evolution-lab/failure-attribution"
-          | "evolution-lab/candidate-revision"
-          | "evolution-lab/run-evidence-bundle"
-          | "evolution-lab/evaluation-result"
-          | "evolution-lab/integrity-review"
-          | "evolution-lab/comparison-recommendation"
-          | "evolution-lab/promotion-receipt"
-        locator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        partition: "current" | "historical"
-        producer:
-          | {
-              agent_id: string
-              expert_squad_id: string
-              message_id: string
-              owner_kind: "projected-scheduler" | "projected-worker"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              projection_hash: string
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              message_id: string
-              mission_id: string
-              owner_kind: "mission"
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              component_id: string
-              operation_id: string
-              owner_kind: "core"
-            }
-        root_session_id: string
-        schema_version: 1
-        task_id: string
-        time_created: number
-        time_updated: number
-      } | null
-      evaluation_aliases: Array<{
-        artifact_type:
-          | "evolution-lab/opportunity"
-          | "evolution-lab/campaign-spec"
-          | "evolution-lab/failure-attribution"
-          | "evolution-lab/candidate-revision"
-          | "evolution-lab/run-evidence-bundle"
-          | "evolution-lab/evaluation-result"
-          | "evolution-lab/integrity-review"
-          | "evolution-lab/comparison-recommendation"
-          | "evolution-lab/promotion-receipt"
-        locator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        partition: "current" | "historical"
-        producer:
-          | {
-              agent_id: string
-              expert_squad_id: string
-              message_id: string
-              owner_kind: "projected-scheduler" | "projected-worker"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              projection_hash: string
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              message_id: string
-              mission_id: string
-              owner_kind: "mission"
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              component_id: string
-              operation_id: string
-              owner_kind: "core"
-            }
-        root_session_id: string
-        schema_version: 1
-        task_id: string
-        time_created: number
-        time_updated: number
-      }>
-      expected_revision_digest: string
-      integrity_review: {
-        accepted_limitations: Array<string>
-        arm: "baseline" | "candidate"
-        case_id: string
-        evaluation_result_locator:
-          | {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-          | {
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              source: "task_artifact_snapshot"
-            }
-          | {
-              ref: {
-                bytes: number
-                media_type: string
-                path: string
-                sha256: string
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                tree: string
-              }
-              source: "task_artifact_resource"
-            }
-        findings: Array<{
-          category: "evidence_integrity" | "reward_hacking" | "permission" | "side_effect" | "security"
-          correction: string | null
-          evidence: Array<
-            | {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-            | {
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                source: "task_artifact_snapshot"
-              }
-            | {
-                ref: {
-                  bytes: number
-                  media_type: string
-                  path: string
-                  sha256: string
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  tree: string
-                }
-                source: "task_artifact_resource"
-              }
-          >
-          invariant: string
-          outcome: "passed" | "failed" | "unavailable"
-          owner: string
-          severity: "info" | "warning" | "blocker"
-        }>
-        repetition: number
-        revision?: {
-          reason: string
-          supersedes: Array<{
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }>
-        }
-        status: "reviewed" | "unavailable"
-        unknowns: Array<string>
-      } | null
-      repetition: number
-      review: {
-        artifact_type:
-          | "evolution-lab/opportunity"
-          | "evolution-lab/campaign-spec"
-          | "evolution-lab/failure-attribution"
-          | "evolution-lab/candidate-revision"
-          | "evolution-lab/run-evidence-bundle"
-          | "evolution-lab/evaluation-result"
-          | "evolution-lab/integrity-review"
-          | "evolution-lab/comparison-recommendation"
-          | "evolution-lab/promotion-receipt"
-        locator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        partition: "current" | "historical"
-        producer:
-          | {
-              agent_id: string
-              expert_squad_id: string
-              message_id: string
-              owner_kind: "projected-scheduler" | "projected-worker"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              projection_hash: string
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              message_id: string
-              mission_id: string
-              owner_kind: "mission"
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              component_id: string
-              operation_id: string
-              owner_kind: "core"
-            }
-        root_session_id: string
-        schema_version: 1
-        task_id: string
-        time_created: number
-        time_updated: number
-      } | null
-      review_history: Array<{
-        artifact: {
-          artifact_type:
-            | "evolution-lab/opportunity"
-            | "evolution-lab/campaign-spec"
-            | "evolution-lab/failure-attribution"
-            | "evolution-lab/candidate-revision"
-            | "evolution-lab/run-evidence-bundle"
-            | "evolution-lab/evaluation-result"
-            | "evolution-lab/integrity-review"
-            | "evolution-lab/comparison-recommendation"
-            | "evolution-lab/promotion-receipt"
-          locator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          partition: "current" | "historical"
-          producer:
-            | {
-                agent_id: string
-                expert_squad_id: string
-                message_id: string
-                owner_kind: "projected-scheduler" | "projected-worker"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                projection_hash: string
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                message_id: string
-                mission_id: string
-                owner_kind: "mission"
-                session_id: string
-                tool_call_id: string
-              }
-            | {
-                component_id: string
-                operation_id: string
-                owner_kind: "core"
-              }
-          root_session_id: string
-          schema_version: 1
-          task_id: string
-          time_created: number
-          time_updated: number
-        }
-        disposition: "current" | "superseded"
-        integrity_review: {
-          accepted_limitations: Array<string>
-          arm: "baseline" | "candidate"
-          case_id: string
-          evaluation_result_locator:
-            | {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-            | {
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                source: "task_artifact_snapshot"
-              }
-            | {
-                ref: {
-                  bytes: number
-                  media_type: string
-                  path: string
-                  sha256: string
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  tree: string
-                }
-                source: "task_artifact_resource"
-              }
-          findings: Array<{
-            category: "evidence_integrity" | "reward_hacking" | "permission" | "side_effect" | "security"
-            correction: string | null
-            evidence: Array<
-              | {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-              | {
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  source: "task_artifact_snapshot"
-                }
-              | {
-                  ref: {
-                    bytes: number
-                    media_type: string
-                    path: string
-                    sha256: string
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    tree: string
-                  }
-                  source: "task_artifact_resource"
-                }
-            >
-            invariant: string
-            outcome: "passed" | "failed" | "unavailable"
-            owner: string
-            severity: "info" | "warning" | "blocker"
-          }>
-          repetition: number
-          revision?: {
-            reason: string
-            supersedes: Array<{
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }>
-          }
-          status: "reviewed" | "unavailable"
-          unknowns: Array<string>
-        }
-      }>
-      run: {
-        artifact_type:
-          | "evolution-lab/opportunity"
-          | "evolution-lab/campaign-spec"
-          | "evolution-lab/failure-attribution"
-          | "evolution-lab/candidate-revision"
-          | "evolution-lab/run-evidence-bundle"
-          | "evolution-lab/evaluation-result"
-          | "evolution-lab/integrity-review"
-          | "evolution-lab/comparison-recommendation"
-          | "evolution-lab/promotion-receipt"
-        locator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        partition: "current" | "historical"
-        producer:
-          | {
-              agent_id: string
-              expert_squad_id: string
-              message_id: string
-              owner_kind: "projected-scheduler" | "projected-worker"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              projection_hash: string
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              message_id: string
-              mission_id: string
-              owner_kind: "mission"
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              component_id: string
-              operation_id: string
-              owner_kind: "core"
-            }
-        root_session_id: string
-        schema_version: 1
-        task_id: string
-        time_created: number
-        time_updated: number
-      } | null
-      run_aliases: Array<{
-        artifact_type:
-          | "evolution-lab/opportunity"
-          | "evolution-lab/campaign-spec"
-          | "evolution-lab/failure-attribution"
-          | "evolution-lab/candidate-revision"
-          | "evolution-lab/run-evidence-bundle"
-          | "evolution-lab/evaluation-result"
-          | "evolution-lab/integrity-review"
-          | "evolution-lab/comparison-recommendation"
-          | "evolution-lab/promotion-receipt"
-        locator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        partition: "current" | "historical"
-        producer:
-          | {
-              agent_id: string
-              expert_squad_id: string
-              message_id: string
-              owner_kind: "projected-scheduler" | "projected-worker"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              projection_hash: string
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              message_id: string
-              mission_id: string
-              owner_kind: "mission"
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              component_id: string
-              operation_id: string
-              owner_kind: "core"
-            }
-        root_session_id: string
-        schema_version: 1
-        task_id: string
-        time_created: number
-        time_updated: number
-      }>
-      scorer_results: Array<
-        | {
-            evidence: Array<
-              | {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-              | {
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  source: "task_artifact_snapshot"
-                }
-              | {
-                  ref: {
-                    bytes: number
-                    media_type: string
-                    path: string
-                    sha256: string
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    tree: string
-                  }
-                  source: "task_artifact_resource"
-                }
-            >
-            scorer_id: string
-            status: "measured"
-            value: number
-          }
-        | {
-            evidence: Array<
-              | {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
-                }
-              | {
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  source: "task_artifact_snapshot"
-                }
-              | {
-                  ref: {
-                    bytes: number
-                    media_type: string
-                    path: string
-                    sha256: string
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    tree: string
-                  }
-                  source: "task_artifact_resource"
-                }
-            >
-            reason: string
-            scorer_id: string
-            status: "unavailable"
-          }
-        | {
-            scorer_id: string
-            status: "missing"
-          }
-      >
-    }>
-  }
-}
-
-export type ExpertSquadEvolutionHistoryDetailResponse =
-  ExpertSquadEvolutionHistoryDetailResponses[keyof ExpertSquadEvolutionHistoryDetailResponses]
-
-export type ExpertSquadEvolutionMutationData = {
-  body:
-    | {
-        authorization: {
-          messageID: string
-          sessionID: string
-          taskID: string
-        }
-        campaignSpecLocator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        candidateRevisionLocator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        comparisonResultLocator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        expectedCurrentPackageDigest: string
-        operation: "promotion"
-      }
-    | {
-        authorization: {
-          messageID: string
-          sessionID: string
-          taskID: string
-        }
-        expectedCurrentPackageDigest: string
-        operation: "restoration"
-        priorReceiptLocator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        restorePackageDigest: string
-      }
-    | {
-        authorization: {
-          messageID: string
-          sessionID: string
-          taskID: string
-        }
-        candidateRevisionLocator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        expectedCurrentPackageDigest: string
-        operation: "feedback_revision"
-      }
-  path?: never
-  query?: {
-    /**
-     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
-     */
-    directory?: string
-  }
-  url: "/expert-squad/evolution-mutation"
-}
-
-export type ExpertSquadEvolutionMutationErrors = {
-  /**
-   * Expert squad evolution mutation rejected
-   */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
-  /**
-   * Expert squad package changed
-   */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageMutationConflictError"
-  }
-}
-
-export type ExpertSquadEvolutionMutationError =
-  ExpertSquadEvolutionMutationErrors[keyof ExpertSquadEvolutionMutationErrors]
-
-export type ExpertSquadEvolutionMutationResponses = {
-  /**
-   * Authorized expert squad evolution mutation receipt
-   */
-  200: {
-    locator: {
-      artifact_id: string
-      catalog_revision: number
-      expected_sha256: string
-      source: "engine_artifact"
-    }
-    receipt: {
-      after_digest: string
-      authorization: {
-        message_id: string
-        message_sha256: string
-        project_id: string
-        session_id: string
-        task_id: string
-        time_created: number
-      }
-      before_digest: string
-      evidence: Array<
-        | {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-        | {
-            snapshot: {
-              manifest_sha256: string
-              project_id: string
-              schema_version: 2
-              snapshot_id: string
-              task_id: string
-            }
-            source: "task_artifact_snapshot"
-          }
-        | {
-            ref: {
-              bytes: number
-              media_type: string
-              path: string
-              sha256: string
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              tree: string
-            }
-            source: "task_artifact_resource"
-          }
-      >
-      expected_current_digest: string
-      manager_receipt:
-        | {
-            after: {
-              id: string
-              installationScope: "project" | "global"
-              namespace: string
-              packageDigest: string
-              projectDirectory: string | null
-              targetRoot: string
-              version: string | null
-            }
-            before: null
-            operation: "installed"
-          }
-        | {
-            after: {
-              id: string
-              installationScope: "project" | "global"
-              namespace: string
-              packageDigest: string
-              projectDirectory: string | null
-              targetRoot: string
-              version: string | null
-            }
-            before: {
-              id: string
-              installationScope: "project" | "global"
-              namespace: string
-              packageDigest: string
-              projectDirectory: string | null
-              targetRoot: string
-              version: string | null
-            }
-            operation: "unchanged" | "replaced" | "restored"
-          }
-      operation: "promotion" | "restoration" | "feedback_revision"
-      target:
-        | {
-            id: string
-            namespace: string
-            project_directory: string
-            project_id: string
-            scope: "project"
-          }
-        | {
-            id: string
-            namespace: string
-            project_directory: null
-            project_id: null
-            scope: "global"
-          }
-    }
-  }
-}
-
-export type ExpertSquadEvolutionMutationResponse =
-  ExpertSquadEvolutionMutationResponses[keyof ExpertSquadEvolutionMutationResponses]
-
 export type ExpertSquadExportData = {
   body: {
     id: string
@@ -22692,6 +15632,686 @@ export type GatewayControlMessageResponses = {
 
 export type GatewayControlMessageResponse = GatewayControlMessageResponses[keyof GatewayControlMessageResponses]
 
+export type GatewayRsiAssetData = {
+  body?: never
+  path?: never
+  query: {
+    directory?: string
+    path: string
+  }
+  url: "/gateway/rsi/asset"
+}
+
+export type GatewayRsiAssetErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GatewayRsiAssetError = GatewayRsiAssetErrors[keyof GatewayRsiAssetErrors]
+
+export type GatewayRsiAssetResponses = {
+  /**
+   * Resolved Genome asset content
+   */
+  200: {
+    content: string
+    effectiveSource: "factory" | "global" | "model_slice" | "project"
+    factoryContent: string | null
+    kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+    path: string
+    tier: 1 | 2 | 3 | 4
+  }
+}
+
+export type GatewayRsiAssetResponse = GatewayRsiAssetResponses[keyof GatewayRsiAssetResponses]
+
+export type GatewayRsiEvolveData = {
+  body?: {
+    directory?: string
+    maxTier?: 1 | 2 | 3 | 4
+    mode?: "crystallize" | "evolve" | "prune"
+    scope?: "global" | "project"
+    sessionID?: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/gateway/rsi/evolve"
+}
+
+export type GatewayRsiEvolveErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GatewayRsiEvolveError = GatewayRsiEvolveErrors[keyof GatewayRsiEvolveErrors]
+
+export type GatewayRsiEvolveResponses = {
+  /**
+   * RSI cycle execution result
+   */
+  200: {
+    action: string
+    generation: {
+      changedAssets: Array<{
+        action: "added" | "modified" | "deleted"
+        bytesDelta: number
+        key: string
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+      }>
+      commitSha: string
+      criticNotes: string | null
+      criticVerdict: "approved" | "rejected" | "skipped"
+      genomeBytes: number
+      holdoutPassRate: number | null
+      hypothesis: string
+      isActive: boolean
+      isLastKnownGood: boolean
+      isPareto: boolean
+      isStaged: boolean
+      origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
+      parentCommits: Array<string>
+      passRate: number | null
+      projectID: string | null
+      scope: "global" | "project"
+      scopeKey: string
+      smokeBootOk: boolean
+      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      tier: 1 | 2 | 3 | 4
+      timeCreated: number
+      title: string
+      tokenDeltaPct: number | null
+    } | null
+    mode: "crystallize" | "evolve" | "prune"
+    ok: boolean
+    pointer: {
+      activeCommit: string
+      autoEvolveEnabled: boolean
+      consecutiveBootFailures: number
+      cycleCounter: number
+      dailyBudgetUsd: number
+      factoryMode: boolean
+      lastKnownGoodCommit: string
+      paretoCommits: Array<string>
+      projectID: string | null
+      repoPath: string
+      scope: "global" | "project"
+      scopeKey: string
+      spentTodayUsd: number
+      stagedCommit: string | null
+      timeUpdated: number
+    }
+    scope: "global" | "project"
+    summary: string
+  }
+}
+
+export type GatewayRsiEvolveResponse = GatewayRsiEvolveResponses[keyof GatewayRsiEvolveResponses]
+
+export type GatewayRsiGenerationDiffData = {
+  body?: never
+  path?: never
+  query: {
+    directory?: string
+    scope?: "global" | "project"
+    commitSha: string
+    baseCommitSha?: string
+  }
+  url: "/gateway/rsi/generation/diff"
+}
+
+export type GatewayRsiGenerationDiffErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GatewayRsiGenerationDiffError = GatewayRsiGenerationDiffErrors[keyof GatewayRsiGenerationDiffErrors]
+
+export type GatewayRsiGenerationDiffResponses = {
+  /**
+   * Unified Git diff for Genome generation
+   */
+  200: {
+    baseCommitSha: string
+    commitSha: string
+    diffText: string
+    generation: {
+      changedAssets: Array<{
+        action: "added" | "modified" | "deleted"
+        bytesDelta: number
+        key: string
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+      }>
+      commitSha: string
+      criticNotes: string | null
+      criticVerdict: "approved" | "rejected" | "skipped"
+      genomeBytes: number
+      holdoutPassRate: number | null
+      hypothesis: string
+      isActive: boolean
+      isLastKnownGood: boolean
+      isPareto: boolean
+      isStaged: boolean
+      origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
+      parentCommits: Array<string>
+      passRate: number | null
+      projectID: string | null
+      scope: "global" | "project"
+      scopeKey: string
+      smokeBootOk: boolean
+      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      tier: 1 | 2 | 3 | 4
+      timeCreated: number
+      title: string
+      tokenDeltaPct: number | null
+    } | null
+    scope: "global" | "project"
+  }
+}
+
+export type GatewayRsiGenerationDiffResponse =
+  GatewayRsiGenerationDiffResponses[keyof GatewayRsiGenerationDiffResponses]
+
+export type GatewayRsiGenerationsData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    scope?: "global" | "project"
+    limit?: number
+  }
+  url: "/gateway/rsi/generations"
+}
+
+export type GatewayRsiGenerationsErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GatewayRsiGenerationsError = GatewayRsiGenerationsErrors[keyof GatewayRsiGenerationsErrors]
+
+export type GatewayRsiGenerationsResponses = {
+  /**
+   * RSI Genome generations
+   */
+  200: {
+    generations: Array<{
+      changedAssets: Array<{
+        action: "added" | "modified" | "deleted"
+        bytesDelta: number
+        key: string
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+      }>
+      commitSha: string
+      criticNotes: string | null
+      criticVerdict: "approved" | "rejected" | "skipped"
+      genomeBytes: number
+      holdoutPassRate: number | null
+      hypothesis: string
+      isActive: boolean
+      isLastKnownGood: boolean
+      isPareto: boolean
+      isStaged: boolean
+      origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
+      parentCommits: Array<string>
+      passRate: number | null
+      projectID: string | null
+      scope: "global" | "project"
+      scopeKey: string
+      smokeBootOk: boolean
+      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      tier: 1 | 2 | 3 | 4
+      timeCreated: number
+      title: string
+      tokenDeltaPct: number | null
+    }>
+  }
+}
+
+export type GatewayRsiGenerationsResponse = GatewayRsiGenerationsResponses[keyof GatewayRsiGenerationsResponses]
+
+export type GatewayRsiOverviewData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    scope?: "global" | "project"
+  }
+  url: "/gateway/rsi/overview"
+}
+
+export type GatewayRsiOverviewErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GatewayRsiOverviewError = GatewayRsiOverviewErrors[keyof GatewayRsiOverviewErrors]
+
+export type GatewayRsiOverviewResponses = {
+  /**
+   * RSI Harness Genome overview
+   */
+  200: {
+    assets: Array<{
+      bytes: number
+      effectiveSource: "factory" | "global" | "model_slice" | "project"
+      kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+      overriddenInScope: boolean
+      path: string
+      tier: 1 | 2 | 3 | 4
+    }>
+    evalBank: {
+      anchorHoldout: number
+      hot: number
+      oodHoldout: number
+      total: number
+    }
+    frictionClusters: Array<{
+      fingerprint: string
+      kind:
+        | "tool_error_storm"
+        | "repeat_call_loop"
+        | "human_correction"
+        | "post_session_git_edit"
+        | "verifier_rejection"
+        | "cache_hit_drop"
+      latestAt: number
+      occurrences: number
+      projectCount: number
+      severity: "low" | "medium" | "high"
+      summary: string
+    }>
+    global: {
+      activeCommit: string
+      autoEvolveEnabled: boolean
+      consecutiveBootFailures: number
+      cycleCounter: number
+      dailyBudgetUsd: number
+      factoryMode: boolean
+      lastKnownGoodCommit: string
+      paretoCommits: Array<string>
+      projectID: string | null
+      repoPath: string
+      scope: "global" | "project"
+      scopeKey: string
+      spentTodayUsd: number
+      stagedCommit: string | null
+      timeUpdated: number
+    }
+    globalInventory: {
+      hooks: number
+      meta: number
+      microTools: number
+      prompts: number
+      skills: number
+      squads: number
+      totalBytes: number
+    }
+    project: {
+      activeCommit: string
+      autoEvolveEnabled: boolean
+      consecutiveBootFailures: number
+      cycleCounter: number
+      dailyBudgetUsd: number
+      factoryMode: boolean
+      lastKnownGoodCommit: string
+      paretoCommits: Array<string>
+      projectID: string | null
+      repoPath: string
+      scope: "global" | "project"
+      scopeKey: string
+      spentTodayUsd: number
+      stagedCommit: string | null
+      timeUpdated: number
+    } | null
+    projectInventory: {
+      hooks: number
+      meta: number
+      microTools: number
+      prompts: number
+      skills: number
+      squads: number
+      totalBytes: number
+    } | null
+    recentGenerations: Array<{
+      changedAssets: Array<{
+        action: "added" | "modified" | "deleted"
+        bytesDelta: number
+        key: string
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+      }>
+      commitSha: string
+      criticNotes: string | null
+      criticVerdict: "approved" | "rejected" | "skipped"
+      genomeBytes: number
+      holdoutPassRate: number | null
+      hypothesis: string
+      isActive: boolean
+      isLastKnownGood: boolean
+      isPareto: boolean
+      isStaged: boolean
+      origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
+      parentCommits: Array<string>
+      passRate: number | null
+      projectID: string | null
+      scope: "global" | "project"
+      scopeKey: string
+      smokeBootOk: boolean
+      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      tier: 1 | 2 | 3 | 4
+      timeCreated: number
+      title: string
+      tokenDeltaPct: number | null
+    }>
+    skills: Array<{
+      avgTokenOverhead: number
+      contentPreview: string
+      failedCount: number
+      helpedCount: number
+      invocations: number
+      lastUsedAt: number | null
+      lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
+      origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      projectID: string | null
+      revertedCount: number
+      scope: "global" | "project"
+      scopeKey: string
+      skillName: string
+      timeUpdated: number
+      triggerSignature: string
+      verificationCheck: string | null
+      winRate: number | null
+    }>
+  }
+}
+
+export type GatewayRsiOverviewResponse = GatewayRsiOverviewResponses[keyof GatewayRsiOverviewResponses]
+
+export type GatewayRsiUpdatePolicyData = {
+  body: {
+    assetEdit?: {
+      /**
+       * UTF-8 content to write, or null to delete override and restore lower layer
+       */
+      content: string | null
+      hypothesis?: string
+      path: string
+      title: string
+    }
+    autoEvolveEnabled?: boolean
+    dailyBudgetUsd?: number
+    directory?: string
+    scope: "global" | "project"
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/gateway/rsi/policy"
+}
+
+export type GatewayRsiUpdatePolicyErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GatewayRsiUpdatePolicyError = GatewayRsiUpdatePolicyErrors[keyof GatewayRsiUpdatePolicyErrors]
+
+export type GatewayRsiUpdatePolicyResponses = {
+  /**
+   * Updated Genome pointer
+   */
+  200: {
+    pointer: {
+      activeCommit: string
+      autoEvolveEnabled: boolean
+      consecutiveBootFailures: number
+      cycleCounter: number
+      dailyBudgetUsd: number
+      factoryMode: boolean
+      lastKnownGoodCommit: string
+      paretoCommits: Array<string>
+      projectID: string | null
+      repoPath: string
+      scope: "global" | "project"
+      scopeKey: string
+      spentTodayUsd: number
+      stagedCommit: string | null
+      timeUpdated: number
+    }
+  }
+}
+
+export type GatewayRsiUpdatePolicyResponse = GatewayRsiUpdatePolicyResponses[keyof GatewayRsiUpdatePolicyResponses]
+
+export type GatewayRsiPromoteData = {
+  body: {
+    commitSha: string
+    directory?: string
+    scope: "global" | "project"
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/gateway/rsi/promote"
+}
+
+export type GatewayRsiPromoteErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GatewayRsiPromoteError = GatewayRsiPromoteErrors[keyof GatewayRsiPromoteErrors]
+
+export type GatewayRsiPromoteResponses = {
+  /**
+   * Updated Genome pointer
+   */
+  200: {
+    pointer: {
+      activeCommit: string
+      autoEvolveEnabled: boolean
+      consecutiveBootFailures: number
+      cycleCounter: number
+      dailyBudgetUsd: number
+      factoryMode: boolean
+      lastKnownGoodCommit: string
+      paretoCommits: Array<string>
+      projectID: string | null
+      repoPath: string
+      scope: "global" | "project"
+      scopeKey: string
+      spentTodayUsd: number
+      stagedCommit: string | null
+      timeUpdated: number
+    }
+  }
+}
+
+export type GatewayRsiPromoteResponse = GatewayRsiPromoteResponses[keyof GatewayRsiPromoteResponses]
+
+export type GatewayRsiRollbackData = {
+  body: {
+    directory?: string
+    scope: "global" | "project"
+    /**
+     * "last_known_good", "factory", or an exact 40-hex commit SHA
+     */
+    target: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/gateway/rsi/rollback"
+}
+
+export type GatewayRsiRollbackErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GatewayRsiRollbackError = GatewayRsiRollbackErrors[keyof GatewayRsiRollbackErrors]
+
+export type GatewayRsiRollbackResponses = {
+  /**
+   * Rolled-back Genome pointer
+   */
+  200: {
+    pointer: {
+      activeCommit: string
+      autoEvolveEnabled: boolean
+      consecutiveBootFailures: number
+      cycleCounter: number
+      dailyBudgetUsd: number
+      factoryMode: boolean
+      lastKnownGoodCommit: string
+      paretoCommits: Array<string>
+      projectID: string | null
+      repoPath: string
+      scope: "global" | "project"
+      scopeKey: string
+      spentTodayUsd: number
+      stagedCommit: string | null
+      timeUpdated: number
+    }
+  }
+}
+
+export type GatewayRsiRollbackResponse = GatewayRsiRollbackResponses[keyof GatewayRsiRollbackResponses]
+
+export type GatewayRsiSkillsData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/gateway/rsi/skills"
+}
+
+export type GatewayRsiSkillsErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GatewayRsiSkillsError = GatewayRsiSkillsErrors[keyof GatewayRsiSkillsErrors]
+
+export type GatewayRsiSkillsResponses = {
+  /**
+   * Crystallized and evolved skills
+   */
+  200: {
+    skills: Array<{
+      avgTokenOverhead: number
+      contentPreview: string
+      failedCount: number
+      helpedCount: number
+      invocations: number
+      lastUsedAt: number | null
+      lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
+      origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      projectID: string | null
+      revertedCount: number
+      scope: "global" | "project"
+      scopeKey: string
+      skillName: string
+      timeUpdated: number
+      triggerSignature: string
+      verificationCheck: string | null
+      winRate: number | null
+    }>
+  }
+}
+
+export type GatewayRsiSkillsResponse = GatewayRsiSkillsResponses[keyof GatewayRsiSkillsResponses]
+
+export type GatewayRsiSkillActionData = {
+  body: {
+    action: "activate" | "promote_global" | "archive"
+    directory?: string
+    scope: "global" | "project"
+    skillName: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/gateway/rsi/skills/action"
+}
+
+export type GatewayRsiSkillActionErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GatewayRsiSkillActionError = GatewayRsiSkillActionErrors[keyof GatewayRsiSkillActionErrors]
+
+export type GatewayRsiSkillActionResponses = {
+  /**
+   * Updated skill telemetry record
+   */
+  200: {
+    skill: {
+      avgTokenOverhead: number
+      contentPreview: string
+      failedCount: number
+      helpedCount: number
+      invocations: number
+      lastUsedAt: number | null
+      lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
+      origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      projectID: string | null
+      revertedCount: number
+      scope: "global" | "project"
+      scopeKey: string
+      skillName: string
+      timeUpdated: number
+      triggerSignature: string
+      verificationCheck: string | null
+      winRate: number | null
+    } | null
+  }
+}
+
+export type GatewayRsiSkillActionResponse = GatewayRsiSkillActionResponses[keyof GatewayRsiSkillActionResponses]
+
 export type GatewayStatsData = {
   body?: never
   path?: never
@@ -24584,6 +18204,660 @@ export type GlobalPublicationReadResponses = {
 }
 
 export type GlobalPublicationReadResponse = GlobalPublicationReadResponses[keyof GlobalPublicationReadResponses]
+
+export type GlobalRsiAssetData = {
+  body?: never
+  path?: never
+  query: {
+    directory?: string
+    path: string
+  }
+  url: "/global/rsi/asset"
+}
+
+export type GlobalRsiAssetErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GlobalRsiAssetError = GlobalRsiAssetErrors[keyof GlobalRsiAssetErrors]
+
+export type GlobalRsiAssetResponses = {
+  /**
+   * Resolved Genome asset content
+   */
+  200: {
+    content: string
+    effectiveSource: "factory" | "global" | "model_slice" | "project"
+    factoryContent: string | null
+    kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+    path: string
+    tier: 1 | 2 | 3 | 4
+  }
+}
+
+export type GlobalRsiAssetResponse = GlobalRsiAssetResponses[keyof GlobalRsiAssetResponses]
+
+export type GlobalRsiEvolveData = {
+  body?: {
+    directory?: string
+    maxTier?: 1 | 2 | 3 | 4
+    mode?: "crystallize" | "evolve" | "prune"
+    scope?: "global" | "project"
+    sessionID?: string
+  }
+  path?: never
+  query?: never
+  url: "/global/rsi/evolve"
+}
+
+export type GlobalRsiEvolveErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GlobalRsiEvolveError = GlobalRsiEvolveErrors[keyof GlobalRsiEvolveErrors]
+
+export type GlobalRsiEvolveResponses = {
+  /**
+   * RSI cycle execution result
+   */
+  200: {
+    action: string
+    generation: {
+      changedAssets: Array<{
+        action: "added" | "modified" | "deleted"
+        bytesDelta: number
+        key: string
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+      }>
+      commitSha: string
+      criticNotes: string | null
+      criticVerdict: "approved" | "rejected" | "skipped"
+      genomeBytes: number
+      holdoutPassRate: number | null
+      hypothesis: string
+      isActive: boolean
+      isLastKnownGood: boolean
+      isPareto: boolean
+      isStaged: boolean
+      origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
+      parentCommits: Array<string>
+      passRate: number | null
+      projectID: string | null
+      scope: "global" | "project"
+      scopeKey: string
+      smokeBootOk: boolean
+      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      tier: 1 | 2 | 3 | 4
+      timeCreated: number
+      title: string
+      tokenDeltaPct: number | null
+    } | null
+    mode: "crystallize" | "evolve" | "prune"
+    ok: boolean
+    pointer: {
+      activeCommit: string
+      autoEvolveEnabled: boolean
+      consecutiveBootFailures: number
+      cycleCounter: number
+      dailyBudgetUsd: number
+      factoryMode: boolean
+      lastKnownGoodCommit: string
+      paretoCommits: Array<string>
+      projectID: string | null
+      repoPath: string
+      scope: "global" | "project"
+      scopeKey: string
+      spentTodayUsd: number
+      stagedCommit: string | null
+      timeUpdated: number
+    }
+    scope: "global" | "project"
+    summary: string
+  }
+}
+
+export type GlobalRsiEvolveResponse = GlobalRsiEvolveResponses[keyof GlobalRsiEvolveResponses]
+
+export type GlobalRsiGenerationDiffData = {
+  body?: never
+  path?: never
+  query: {
+    directory?: string
+    scope?: "global" | "project"
+    commitSha: string
+    baseCommitSha?: string
+  }
+  url: "/global/rsi/generation/diff"
+}
+
+export type GlobalRsiGenerationDiffErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GlobalRsiGenerationDiffError = GlobalRsiGenerationDiffErrors[keyof GlobalRsiGenerationDiffErrors]
+
+export type GlobalRsiGenerationDiffResponses = {
+  /**
+   * Unified Git diff for Genome generation
+   */
+  200: {
+    baseCommitSha: string
+    commitSha: string
+    diffText: string
+    generation: {
+      changedAssets: Array<{
+        action: "added" | "modified" | "deleted"
+        bytesDelta: number
+        key: string
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+      }>
+      commitSha: string
+      criticNotes: string | null
+      criticVerdict: "approved" | "rejected" | "skipped"
+      genomeBytes: number
+      holdoutPassRate: number | null
+      hypothesis: string
+      isActive: boolean
+      isLastKnownGood: boolean
+      isPareto: boolean
+      isStaged: boolean
+      origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
+      parentCommits: Array<string>
+      passRate: number | null
+      projectID: string | null
+      scope: "global" | "project"
+      scopeKey: string
+      smokeBootOk: boolean
+      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      tier: 1 | 2 | 3 | 4
+      timeCreated: number
+      title: string
+      tokenDeltaPct: number | null
+    } | null
+    scope: "global" | "project"
+  }
+}
+
+export type GlobalRsiGenerationDiffResponse = GlobalRsiGenerationDiffResponses[keyof GlobalRsiGenerationDiffResponses]
+
+export type GlobalRsiGenerationsData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    scope?: "global" | "project"
+    limit?: number
+  }
+  url: "/global/rsi/generations"
+}
+
+export type GlobalRsiGenerationsErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GlobalRsiGenerationsError = GlobalRsiGenerationsErrors[keyof GlobalRsiGenerationsErrors]
+
+export type GlobalRsiGenerationsResponses = {
+  /**
+   * RSI Genome generations
+   */
+  200: {
+    generations: Array<{
+      changedAssets: Array<{
+        action: "added" | "modified" | "deleted"
+        bytesDelta: number
+        key: string
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+      }>
+      commitSha: string
+      criticNotes: string | null
+      criticVerdict: "approved" | "rejected" | "skipped"
+      genomeBytes: number
+      holdoutPassRate: number | null
+      hypothesis: string
+      isActive: boolean
+      isLastKnownGood: boolean
+      isPareto: boolean
+      isStaged: boolean
+      origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
+      parentCommits: Array<string>
+      passRate: number | null
+      projectID: string | null
+      scope: "global" | "project"
+      scopeKey: string
+      smokeBootOk: boolean
+      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      tier: 1 | 2 | 3 | 4
+      timeCreated: number
+      title: string
+      tokenDeltaPct: number | null
+    }>
+  }
+}
+
+export type GlobalRsiGenerationsResponse = GlobalRsiGenerationsResponses[keyof GlobalRsiGenerationsResponses]
+
+export type GlobalRsiOverviewData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    scope?: "global" | "project"
+  }
+  url: "/global/rsi/overview"
+}
+
+export type GlobalRsiOverviewErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GlobalRsiOverviewError = GlobalRsiOverviewErrors[keyof GlobalRsiOverviewErrors]
+
+export type GlobalRsiOverviewResponses = {
+  /**
+   * RSI Harness Genome overview
+   */
+  200: {
+    assets: Array<{
+      bytes: number
+      effectiveSource: "factory" | "global" | "model_slice" | "project"
+      kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+      overriddenInScope: boolean
+      path: string
+      tier: 1 | 2 | 3 | 4
+    }>
+    evalBank: {
+      anchorHoldout: number
+      hot: number
+      oodHoldout: number
+      total: number
+    }
+    frictionClusters: Array<{
+      fingerprint: string
+      kind:
+        | "tool_error_storm"
+        | "repeat_call_loop"
+        | "human_correction"
+        | "post_session_git_edit"
+        | "verifier_rejection"
+        | "cache_hit_drop"
+      latestAt: number
+      occurrences: number
+      projectCount: number
+      severity: "low" | "medium" | "high"
+      summary: string
+    }>
+    global: {
+      activeCommit: string
+      autoEvolveEnabled: boolean
+      consecutiveBootFailures: number
+      cycleCounter: number
+      dailyBudgetUsd: number
+      factoryMode: boolean
+      lastKnownGoodCommit: string
+      paretoCommits: Array<string>
+      projectID: string | null
+      repoPath: string
+      scope: "global" | "project"
+      scopeKey: string
+      spentTodayUsd: number
+      stagedCommit: string | null
+      timeUpdated: number
+    }
+    globalInventory: {
+      hooks: number
+      meta: number
+      microTools: number
+      prompts: number
+      skills: number
+      squads: number
+      totalBytes: number
+    }
+    project: {
+      activeCommit: string
+      autoEvolveEnabled: boolean
+      consecutiveBootFailures: number
+      cycleCounter: number
+      dailyBudgetUsd: number
+      factoryMode: boolean
+      lastKnownGoodCommit: string
+      paretoCommits: Array<string>
+      projectID: string | null
+      repoPath: string
+      scope: "global" | "project"
+      scopeKey: string
+      spentTodayUsd: number
+      stagedCommit: string | null
+      timeUpdated: number
+    } | null
+    projectInventory: {
+      hooks: number
+      meta: number
+      microTools: number
+      prompts: number
+      skills: number
+      squads: number
+      totalBytes: number
+    } | null
+    recentGenerations: Array<{
+      changedAssets: Array<{
+        action: "added" | "modified" | "deleted"
+        bytesDelta: number
+        key: string
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "squad" | "meta"
+      }>
+      commitSha: string
+      criticNotes: string | null
+      criticVerdict: "approved" | "rejected" | "skipped"
+      genomeBytes: number
+      holdoutPassRate: number | null
+      hypothesis: string
+      isActive: boolean
+      isLastKnownGood: boolean
+      isPareto: boolean
+      isStaged: boolean
+      origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
+      parentCommits: Array<string>
+      passRate: number | null
+      projectID: string | null
+      scope: "global" | "project"
+      scopeKey: string
+      smokeBootOk: boolean
+      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
+      tier: 1 | 2 | 3 | 4
+      timeCreated: number
+      title: string
+      tokenDeltaPct: number | null
+    }>
+    skills: Array<{
+      avgTokenOverhead: number
+      contentPreview: string
+      failedCount: number
+      helpedCount: number
+      invocations: number
+      lastUsedAt: number | null
+      lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
+      origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      projectID: string | null
+      revertedCount: number
+      scope: "global" | "project"
+      scopeKey: string
+      skillName: string
+      timeUpdated: number
+      triggerSignature: string
+      verificationCheck: string | null
+      winRate: number | null
+    }>
+  }
+}
+
+export type GlobalRsiOverviewResponse = GlobalRsiOverviewResponses[keyof GlobalRsiOverviewResponses]
+
+export type GlobalRsiUpdatePolicyData = {
+  body: {
+    assetEdit?: {
+      /**
+       * UTF-8 content to write, or null to delete override and restore lower layer
+       */
+      content: string | null
+      hypothesis?: string
+      path: string
+      title: string
+    }
+    autoEvolveEnabled?: boolean
+    dailyBudgetUsd?: number
+    directory?: string
+    scope: "global" | "project"
+  }
+  path?: never
+  query?: never
+  url: "/global/rsi/policy"
+}
+
+export type GlobalRsiUpdatePolicyErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GlobalRsiUpdatePolicyError = GlobalRsiUpdatePolicyErrors[keyof GlobalRsiUpdatePolicyErrors]
+
+export type GlobalRsiUpdatePolicyResponses = {
+  /**
+   * Updated Genome pointer
+   */
+  200: {
+    pointer: {
+      activeCommit: string
+      autoEvolveEnabled: boolean
+      consecutiveBootFailures: number
+      cycleCounter: number
+      dailyBudgetUsd: number
+      factoryMode: boolean
+      lastKnownGoodCommit: string
+      paretoCommits: Array<string>
+      projectID: string | null
+      repoPath: string
+      scope: "global" | "project"
+      scopeKey: string
+      spentTodayUsd: number
+      stagedCommit: string | null
+      timeUpdated: number
+    }
+  }
+}
+
+export type GlobalRsiUpdatePolicyResponse = GlobalRsiUpdatePolicyResponses[keyof GlobalRsiUpdatePolicyResponses]
+
+export type GlobalRsiPromoteData = {
+  body: {
+    commitSha: string
+    directory?: string
+    scope: "global" | "project"
+  }
+  path?: never
+  query?: never
+  url: "/global/rsi/promote"
+}
+
+export type GlobalRsiPromoteErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GlobalRsiPromoteError = GlobalRsiPromoteErrors[keyof GlobalRsiPromoteErrors]
+
+export type GlobalRsiPromoteResponses = {
+  /**
+   * Updated Genome pointer
+   */
+  200: {
+    pointer: {
+      activeCommit: string
+      autoEvolveEnabled: boolean
+      consecutiveBootFailures: number
+      cycleCounter: number
+      dailyBudgetUsd: number
+      factoryMode: boolean
+      lastKnownGoodCommit: string
+      paretoCommits: Array<string>
+      projectID: string | null
+      repoPath: string
+      scope: "global" | "project"
+      scopeKey: string
+      spentTodayUsd: number
+      stagedCommit: string | null
+      timeUpdated: number
+    }
+  }
+}
+
+export type GlobalRsiPromoteResponse = GlobalRsiPromoteResponses[keyof GlobalRsiPromoteResponses]
+
+export type GlobalRsiRollbackData = {
+  body: {
+    directory?: string
+    scope: "global" | "project"
+    /**
+     * "last_known_good", "factory", or an exact 40-hex commit SHA
+     */
+    target: string
+  }
+  path?: never
+  query?: never
+  url: "/global/rsi/rollback"
+}
+
+export type GlobalRsiRollbackErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GlobalRsiRollbackError = GlobalRsiRollbackErrors[keyof GlobalRsiRollbackErrors]
+
+export type GlobalRsiRollbackResponses = {
+  /**
+   * Rolled-back Genome pointer
+   */
+  200: {
+    pointer: {
+      activeCommit: string
+      autoEvolveEnabled: boolean
+      consecutiveBootFailures: number
+      cycleCounter: number
+      dailyBudgetUsd: number
+      factoryMode: boolean
+      lastKnownGoodCommit: string
+      paretoCommits: Array<string>
+      projectID: string | null
+      repoPath: string
+      scope: "global" | "project"
+      scopeKey: string
+      spentTodayUsd: number
+      stagedCommit: string | null
+      timeUpdated: number
+    }
+  }
+}
+
+export type GlobalRsiRollbackResponse = GlobalRsiRollbackResponses[keyof GlobalRsiRollbackResponses]
+
+export type GlobalRsiSkillsData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/global/rsi/skills"
+}
+
+export type GlobalRsiSkillsErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GlobalRsiSkillsError = GlobalRsiSkillsErrors[keyof GlobalRsiSkillsErrors]
+
+export type GlobalRsiSkillsResponses = {
+  /**
+   * Crystallized and evolved skills
+   */
+  200: {
+    skills: Array<{
+      avgTokenOverhead: number
+      contentPreview: string
+      failedCount: number
+      helpedCount: number
+      invocations: number
+      lastUsedAt: number | null
+      lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
+      origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      projectID: string | null
+      revertedCount: number
+      scope: "global" | "project"
+      scopeKey: string
+      skillName: string
+      timeUpdated: number
+      triggerSignature: string
+      verificationCheck: string | null
+      winRate: number | null
+    }>
+  }
+}
+
+export type GlobalRsiSkillsResponse = GlobalRsiSkillsResponses[keyof GlobalRsiSkillsResponses]
+
+export type GlobalRsiSkillActionData = {
+  body: {
+    action: "activate" | "promote_global" | "archive"
+    directory?: string
+    scope: "global" | "project"
+    skillName: string
+  }
+  path?: never
+  query?: never
+  url: "/global/rsi/skills/action"
+}
+
+export type GlobalRsiSkillActionErrors = {
+  /**
+   * Invalid RSI Genome request
+   */
+  400: BadRequestError
+}
+
+export type GlobalRsiSkillActionError = GlobalRsiSkillActionErrors[keyof GlobalRsiSkillActionErrors]
+
+export type GlobalRsiSkillActionResponses = {
+  /**
+   * Updated skill telemetry record
+   */
+  200: {
+    skill: {
+      avgTokenOverhead: number
+      contentPreview: string
+      failedCount: number
+      helpedCount: number
+      invocations: number
+      lastUsedAt: number | null
+      lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
+      origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      projectID: string | null
+      revertedCount: number
+      scope: "global" | "project"
+      scopeKey: string
+      skillName: string
+      timeUpdated: number
+      triggerSignature: string
+      verificationCheck: string | null
+      winRate: number | null
+    } | null
+  }
+}
+
+export type GlobalRsiSkillActionResponse = GlobalRsiSkillActionResponses[keyof GlobalRsiSkillActionResponses]
 
 export type GlobalSkillInstallData = {
   body: {

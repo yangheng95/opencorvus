@@ -13,6 +13,9 @@ import { Log } from "@/util/log"
 import { GlobalUserMemory } from "./global-user-memory"
 import { ProjectMemoryOrganizer } from "./project-memory-organizer"
 import { SessionRolloutMemory } from "./rollout-summary"
+import { FrictionCollector } from "@/rsi/friction-collector"
+import { SkillCrystallizer } from "@/rsi/skill-crystallizer"
+import { desc } from "@/storage/db"
 
 const log = Log.create({ service: "memory.cross-session" })
 
@@ -116,6 +119,47 @@ export namespace CrossSessionMemoryCoordinator {
           sessionID: input?.sessionID,
           abort: input?.abort,
         })
+
+        // Phase 3: Zero-cost RSI friction collection & online Skill / Micro-Tool crystallization.
+        try {
+          const candidateSessionIDs = input?.sessionID
+            ? [input.sessionID]
+            : Database.use((db) =>
+                db
+                  .select({ id: SessionTable.id, kind: SessionTable.kind })
+                  .from(SessionTable)
+                  .where(and(eq(SessionTable.project_id, projectID), isNull(SessionTable.parent_id)))
+                  .orderBy(desc(SessionTable.time_updated))
+                  .limit(3)
+                  .all(),
+              )
+                .filter((row) => ROOT_SESSION_KINDS.has(row.kind) && row.id !== input?.excludeSessionID)
+                .map((row) => row.id)
+
+          for (const candidateID of candidateSessionIDs) {
+            if (input?.abort?.aborted) break
+            if (!isEligibleRootSession(projectID, candidateID)) continue
+            if (SessionStatus.get(candidateID).type !== "idle") continue
+            const observed = FrictionCollector.observeSettledSession({
+              projectID,
+              sessionID: candidateID,
+            })
+            if (observed.overcameFriction || observed.hasExplicitCorrection) {
+              await SkillCrystallizer.crystallizeFromSession({
+                projectID,
+                sessionID: candidateID,
+                abort: input?.abort,
+              })
+            }
+          }
+        } catch (rsiError) {
+          if (!input?.abort?.aborted) {
+            log.warn("online RSI friction observation or skill crystallization skipped", {
+              projectID,
+              error: rsiError instanceof Error ? rsiError.message : String(rsiError),
+            })
+          }
+        }
 
         return {
           projectID,

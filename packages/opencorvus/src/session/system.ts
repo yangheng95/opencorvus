@@ -14,6 +14,8 @@ import { Project } from "../project/project"
 import { Shell } from "@/shell/shell"
 import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
+import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
+import { ensureSessionGenomePin } from "@/rsi/session-pin"
 import type { ResolvedSkillSurface } from "@/skill/surface"
 
 import PROMPT_SYSTEM from "./prompt/system.txt"
@@ -254,15 +256,29 @@ export namespace SystemPrompt {
     return (await Config.getGlobal()).prompt?.["core_header"]
   }
 
-  /** Resolve the core system prompt string, respecting config.prompt.core_header override. */
+  /** Resolve the core system prompt string, respecting config.prompt.core_header override and active Harness Genome. */
   export async function instructions(): Promise<string> {
-    return (await resolveCoreHeaderOverride()) ?? PROMPT_SYSTEM
+    return (await resolveCoreHeaderOverride()) ?? GenomeOverlayResolver.resolvePrompt("prompts/system.txt", PROMPT_SYSTEM)
   }
 
-  export async function provider(_model: Provider.Model, opts?: { sessionID?: string }) {
+  export async function provider(model: Provider.Model, opts?: { sessionID?: string }) {
     const override = await resolveCoreHeaderOverride(opts?.sessionID)
     if (override) return [override]
-    return [PROMPT_SYSTEM]
+    const pin = opts?.sessionID
+      ? ensureSessionGenomePin({
+          sessionID: opts.sessionID,
+          providerID: model.providerID,
+          modelID: model.api.id,
+        })
+      : undefined
+    return [
+      GenomeOverlayResolver.resolvePrompt("prompts/system.txt", PROMPT_SYSTEM, {
+        sessionID: opts?.sessionID,
+        providerID: model.providerID,
+        modelID: model.api.id,
+        pin,
+      }),
+    ]
   }
 
   export async function environment(model: Provider.Model, opts?: { sessionID?: string; config?: Config.Info }) {

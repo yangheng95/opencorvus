@@ -131,12 +131,12 @@ export const generatedSquadCompositions: Readonly<Record<string, GeneratedCompos
       },
       {
         "namespace": "builtin",
-        "id": "evolution-lab",
+        "id": "ai-model-governance-evaluation",
         "displayLabel": {
-          "root": "Evolution Lab",
-          "zh-cn": "演进实验室"
+          "root": "AI Model Governance and Evaluation",
+          "zh-cn": "AI 模型治理与评估"
         },
-        "agentCount": 7
+        "agentCount": 5
       },
       {
         "namespace": "builtin",
@@ -251,7 +251,7 @@ export const generatedSquadCompositions: Readonly<Record<string, GeneratedCompos
     "squadCount": 6,
     "roleCount": 44,
     "expandedSquadCount": 18,
-    "expandedRoleCount": 99,
+    "expandedRoleCount": 97,
     "withExtrasSquadCount": 6,
     "withExtrasRoleCount": 44
   },

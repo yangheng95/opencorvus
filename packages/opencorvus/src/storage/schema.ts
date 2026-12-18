@@ -102,6 +102,13 @@ import { EngineMetricSpecTable, EngineMetricResultTable } from "../metrics/metri
 import { ProviderUsageEventTable } from "../usage/usage.sql"
 import { RuntimeExecutionCapacityLeaseTable } from "../runtime/execution-capacity.sql"
 import { ExpertSquadMutationReceiptTable } from "../expert-squad/mutation-receipt.sql"
+import {
+  RsiEvalCapsuleTable,
+  RsiFrictionEventTable,
+  RsiGenomeGenerationTable,
+  RsiGenomePointerTable,
+  RsiSkillTelemetryTable,
+} from "../rsi/rsi.sql"
 
 export {
   ExpertSquadMutationReceiptTable,
@@ -197,6 +204,11 @@ export {
   EngineMetricResultTable,
   ProviderUsageEventTable,
   RuntimeExecutionCapacityLeaseTable,
+  RsiGenomePointerTable,
+  RsiGenomeGenerationTable,
+  RsiFrictionEventTable,
+  RsiEvalCapsuleTable,
+  RsiSkillTelemetryTable,
 }
 
 export const ApplicationSchema = {
@@ -293,4 +305,9 @@ export const ApplicationSchema = {
   EngineMetricResultTable,
   ProviderUsageEventTable,
   RuntimeExecutionCapacityLeaseTable,
+  RsiGenomePointerTable,
+  RsiGenomeGenerationTable,
+  RsiFrictionEventTable,
+  RsiEvalCapsuleTable,
+  RsiSkillTelemetryTable,
 } as const satisfies Record<string, AnySQLiteTable>

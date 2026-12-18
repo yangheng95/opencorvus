@@ -13,6 +13,7 @@ import { TASK_REQUEST_SCOPE_GUIDANCE } from "@/prompt/fragments/task-request-sco
 import { withParticipantMessageLanguage } from "@/prompt/fragments/participant-message-language"
 import { WORK_RUNTIME_PROMPT } from "@/work/harness"
 import { NativeAgentRegistryCache } from "@/agent/native-agent-registry-cache"
+import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
 
 export type PrimaryAssistantID = Extract<AgentRoleID, "coding" | "chat" | "work" | "control" | "mission">
 
@@ -84,20 +85,37 @@ type PrimaryAssistantState = Partial<Record<PrimaryAssistantID, NativeAgentInfo>
 
 async function buildState(config: Config.Info): Promise<PrimaryAssistantState> {
   const permissions = nativeAgentPermissionProfiles(config)
+  const codingPrompt = [
+    GenomeOverlayResolver.resolvePrompt("prompts/modes/coding.txt", PROMPT_CODING),
+    SOFTWARE_ENGINEERING_DISCIPLINE,
+  ].join("\n\n")
+  const chatPrompt = [
+    GenomeOverlayResolver.resolvePrompt("prompts/modes/chat.txt", PROMPT_CHAT),
+    SOFTWARE_ENGINEERING_DISCIPLINE,
+  ].join("\n\n")
+  const workPrompt = GenomeOverlayResolver.resolvePrompt("prompts/modes/work.txt", WORK_RUNTIME_PROMPT)
+  const missionPrompt = withParticipantMessageLanguage(
+    [GenomeOverlayResolver.resolvePrompt("prompts/core/mission-core.txt", MISSION_CORE), TASK_REQUEST_SCOPE_GUIDANCE].join(
+      "\n\n",
+    ),
+  )
   const configuredDefinitions: Record<PrimaryAssistantID, NativeAgentInfo> = {
     ...definitions,
     coding: {
       ...definitions.coding,
+      prompt: codingPrompt,
       permission: permissions.nonDesign(CapabilityRules.fromConfig({ question: "allow", webfetch: "allow" })),
     },
     chat: {
       ...definitions.chat,
+      prompt: chatPrompt,
       permission: permissions.nonDesign(
         CapabilityRules.fromConfig({ question: "allow", webfetch: "allow", panel: "allow" }),
       ),
     },
     work: {
       ...definitions.work,
+      prompt: workPrompt,
       permission: permissions.nonDesign(
         CapabilityRules.fromConfig({ question: "allow", webfetch: "allow", panel: "allow" }),
       ),
@@ -108,6 +126,7 @@ async function buildState(config: Config.Info): Promise<PrimaryAssistantState> {
     },
     mission: {
       ...definitions.mission,
+      prompt: missionPrompt,
       permission: permissions.nonDesign(
         CapabilityRules.fromConfig({
           bash: "allow",

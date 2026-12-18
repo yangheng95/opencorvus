@@ -4,14 +4,6 @@ import type {
   ExpertSquadConfigurationGetResponse,
   ExpertSquadConfigurationUpdateData,
   ExpertSquadConfigurationUpdateResponse,
-  ExpertSquadEvolutionAuthorizationData,
-  ExpertSquadEvolutionAuthorizationResponse,
-  ExpertSquadEvolutionHistoryData,
-  ExpertSquadEvolutionHistoryDetailData,
-  ExpertSquadEvolutionHistoryDetailResponse,
-  ExpertSquadEvolutionHistoryResponse,
-  ExpertSquadEvolutionMutationData,
-  ExpertSquadEvolutionMutationResponse,
   ExpertSquadImportFileData,
   ExpertSquadImportFileResponse,
   ExpertSquadImportFolderData,
@@ -71,15 +63,6 @@ export async function repairObsoleteBundledExpertSquads(directory: string, autho
     serverSettledRequest({ method: "POST", body: JSON.stringify({}), authority }),
   )
 }
-export type ExpertSquadEvolutionHistory = ExpertSquadEvolutionHistoryResponse
-export type ExpertSquadEvolutionHistoryRecord = ExpertSquadEvolutionHistory["records"][number]
-export type ExpertSquadEvolutionHistoryCandidate = ExpertSquadEvolutionHistoryRecord["candidates"][number]
-export type ExpertSquadEvolutionFeedbackRevision = ExpertSquadEvolutionHistory["feedback_revisions"][number]
-export type ExpertSquadEvolutionRevisionChoice = ExpertSquadEvolutionHistory["revisions"][number]
-export type ExpertSquadEvolutionHistoryComparison = ExpertSquadEvolutionHistoryCandidate["comparisons"][number]
-export type ExpertSquadEvolutionHistoryDetail = ExpertSquadEvolutionHistoryDetailResponse
-export type ExpertSquadEvolutionMutationIntent = NonNullable<ExpertSquadEvolutionAuthorizationData["body"]>["intent"]
-export type ExpertSquadEvolutionMutationResult = ExpertSquadEvolutionMutationResponse
 
 const EXPERT_SQUAD_PUBLIC_MARKET_ORIGIN = "https://opencorvus.com"
 
@@ -520,117 +503,4 @@ export async function exportExpertSquadArchive(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id, installationScope }),
   })) as ExpertSquadExportResult
-}
-
-export async function loadExpertSquadEvolutionHistory(input: {
-  authority?: ApiAuthority
-  signal?: AbortSignal
-  directory: string
-  namespace: string
-  id: string
-  installationScope: ExpertSquadInstallationScope
-  limit?: number
-  cursor?: ExpertSquadEvolutionHistory["next_cursor"]
-}): Promise<ExpertSquadEvolutionHistory> {
-  const directory = input.directory.trim()
-  if (!directory) throw new Error("loadExpertSquadEvolutionHistory: directory is required")
-  const query: ExpertSquadEvolutionHistoryData["query"] = {
-    directory,
-    namespace: input.namespace,
-    id: input.id,
-    installationScope: input.installationScope,
-    limit: input.limit ?? 20,
-    ...(input.cursor
-      ? {
-          catalogRevisionUpper: input.cursor.catalog_revision_upper,
-          beforeCatalogRevision: input.cursor.before_catalog_revision,
-        }
-      : {}),
-  }
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(query)) params.set(key, String(value))
-  return await apiJson<ExpertSquadEvolutionHistory>(`expert-squad/evolution-history?${params.toString()}`, {
-    authority: input.authority,
-    signal: input.signal,
-  })
-}
-
-export async function loadExpertSquadEvolutionHistoryDetail(input: {
-  authority?: ApiAuthority
-  signal?: AbortSignal
-  directory: string
-  namespace: string
-  id: string
-  installationScope: ExpertSquadInstallationScope
-  campaignTaskID: string
-  campaignLocator: ExpertSquadEvolutionHistoryRecord["campaign"]["artifact"]["locator"]
-  candidateLocator: ExpertSquadEvolutionHistoryCandidate["artifact"]["locator"]
-  comparisonLocator: ExpertSquadEvolutionHistoryComparison["artifact"]["locator"]
-  catalogRevisionUpper: number
-}): Promise<ExpertSquadEvolutionHistoryDetail> {
-  const directory = input.directory.trim()
-  if (!directory) throw new Error("loadExpertSquadEvolutionHistoryDetail: directory is required")
-  const body: NonNullable<ExpertSquadEvolutionHistoryDetailData["body"]> = {
-    namespace: input.namespace,
-    id: input.id,
-    installationScope: input.installationScope,
-    campaignTaskID: input.campaignTaskID,
-    campaignLocator: input.campaignLocator,
-    candidateLocator: input.candidateLocator,
-    comparisonLocator: input.comparisonLocator,
-    catalogRevisionUpper: input.catalogRevisionUpper,
-  }
-  return await apiJson<ExpertSquadEvolutionHistoryDetail>(
-    `expert-squad/evolution-history/detail?${new URLSearchParams({ directory }).toString()}`,
-    {
-      authority: input.authority,
-      signal: input.signal,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    },
-  )
-}
-
-export async function executeExpertSquadEvolutionMutation(input: {
-  authority?: ApiAuthority
-  directory: string
-  taskID: string
-  sessionID: string
-  confirmationText: string
-  intent: ExpertSquadEvolutionMutationIntent
-}): Promise<ExpertSquadEvolutionMutationResult> {
-  const authority = input.authority ?? captureApiAuthority()
-  const directory = input.directory.trim()
-  if (!directory) throw new Error("executeExpertSquadEvolutionMutation: directory is required")
-  const authorizationBody: NonNullable<ExpertSquadEvolutionAuthorizationData["body"]> = {
-    taskID: input.taskID,
-    sessionID: input.sessionID,
-    confirmationText: input.confirmationText,
-    intent: input.intent,
-  }
-  const authorization = await apiJson<ExpertSquadEvolutionAuthorizationResponse>(
-    `expert-squad/evolution-authorization?${new URLSearchParams({ directory }).toString()}`,
-    {
-      authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(authorizationBody),
-    },
-  )
-  const mutationBody: NonNullable<ExpertSquadEvolutionMutationData["body"]> = {
-    ...input.intent,
-    authorization: authorization.authorization,
-  }
-  const result = await apiJson<ExpertSquadEvolutionMutationResult>(
-    `expert-squad/evolution-mutation?${new URLSearchParams({ directory }).toString()}`,
-    {
-      authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(mutationBody),
-    },
-  )
-  if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
-  return result
 }

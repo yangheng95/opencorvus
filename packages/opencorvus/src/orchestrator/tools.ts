@@ -148,7 +148,6 @@ import { createFrontendDesignTool } from "./frontend-design-tool"
 import { createFrontendResearchStageDispatcher } from "./frontend-research-stage"
 import { createMulticaImportTools } from "./multica-import-tools"
 import { createExpertSquadAuthorAiTool } from "@/tool/expert-squad-author"
-import { createExpertSquadFeedbackRevisionAiTool } from "@/tool/expert-squad-feedback-revision-tool"
 import {
   AddGoalInputSchema,
   createDeliverySliceContractTools,
@@ -2709,9 +2708,6 @@ export function createOrchestratorTools(input: {
     if (toolID === "expert_squad_author") {
       return createExpertSquadAuthorAiTool({ taskID: input.taskID, sessionID: input.agentSessionID })
     }
-    if (toolID === "evolve_expert_squad_from_feedback") {
-      return createExpertSquadFeedbackRevisionAiTool({ taskID: input.taskID, sessionID: input.agentSessionID })
-    }
     if (toolID === "artifact_search") return createArtifactSearchAiTool(input.taskID)
     if (toolID === "artifact_read") return createArtifactReadAiTool(input.taskID)
     if (toolID === "artifact_select") return createArtifactSelectAiTool(input.taskID)
@@ -2730,7 +2726,6 @@ export function createOrchestratorTools(input: {
         ...Object.fromEntries(Object.keys(toolFactories).filter(isPublicFactory).map(id => [id, internalTool(id)])),
         ...createMulticaImportTools({ taskID: input.taskID, sessionID: input.agentSessionID }),
         expert_squad_author: materializePublicTool("expert_squad_author"),
-        evolve_expert_squad_from_feedback: materializePublicTool("evolve_expert_squad_from_feedback"),
         artifact_search: materializePublicTool("artifact_search"),
         artifact_read: materializePublicTool("artifact_read"),
         artifact_select: materializePublicTool("artifact_select"),

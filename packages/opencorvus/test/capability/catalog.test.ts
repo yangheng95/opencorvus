@@ -255,7 +255,7 @@ describe("capability catalog executable discovery", () => {
       fn: async () => {
         await ExpertSquadPackageManager.installPayloadPackage({
           projectDirectory: project.path,
-          id: "evolution-lab",
+          id: "review-debug",
           installationScope: "project",
         })
         const missionCwd = path.join(project.path, "mission", "nested")
@@ -264,7 +264,7 @@ describe("capability catalog executable discovery", () => {
           missionID: "subdirectory-catalog-test",
           defaultCwd: missionCwd,
           productPillar: "code",
-          heldExpertSquadIDs: ["evolution-lab"],
+          heldExpertSquadIDs: ["review-debug"],
         })
         const { caller, snapshot } = await RuntimeCapabilityCatalog.snapshot({
           config: await Config.get(),
@@ -275,7 +275,7 @@ describe("capability catalog executable discovery", () => {
         })
         expect(
           searchCapabilityCatalog(snapshot, caller, { kinds: ["expert_squad"] }).map((item) => item.ref.local_ref),
-        ).toEqual(["evolution-lab"])
+        ).toEqual(["review-debug"])
       },
     })
   })

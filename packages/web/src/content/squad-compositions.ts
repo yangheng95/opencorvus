@@ -225,7 +225,7 @@ export const squadCompositions: readonly SquadComposition[] = [
         ),
       },
       {
-        squadId: "builtin/evolution-lab",
+        squadId: "builtin/ai-model-governance-evaluation",
         laneId: "compute",
         stage: text("Run candidate campaigns", "运行候选实验"),
         handoff: text(

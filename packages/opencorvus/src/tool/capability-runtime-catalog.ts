@@ -388,7 +388,7 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
   const mcpToolParentBindings: McpToolParentBindingV2[] = []
   const toolInventory = await readOwner("tool-registry", () => ToolCapabilityInventory.snapshot())
   const platformDescriptors = toolInventory.toolIDs.map((toolID) =>
-    toolDescriptor({ toolID, ownerRef: "tool-registry" }),
+    toolDescriptor({ toolID, ownerRef: "tool-registry", description: toolInventory.descriptions[toolID] }),
   )
   const platformByID = new Map(platformDescriptors.map((entry) => [entry.ref.local_ref, entry]))
   const platformToolIDs = harnessGrants

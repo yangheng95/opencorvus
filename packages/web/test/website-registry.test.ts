@@ -120,7 +120,7 @@ test("rejects a seed whose disposition facts were swapped outside the signed cat
   await expect(validateWebsiteRegistrySeed(tampered, distributionRoot)).rejects.toBeInstanceOf(WebsiteRegistryIntegrityError)
 })
 
-for (const id of ["evolution-lab", "advanced", "base", "dynamic", "research-studio", "squad-sdk"]) {
+for (const id of ["advanced", "base", "dynamic", "research-studio", "squad-sdk"]) {
   test(`activates a new immutable ${id} revision while retaining the prior revision`, async () => {
     const sequenceRoot = await mkdtemp(path.join(os.tmpdir(), "opencorvus-website-revision-sequence-"))
     const sequenceRegistry = await WebsiteRegistry.open(

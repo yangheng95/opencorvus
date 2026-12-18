@@ -1,19 +1,10 @@
 import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { asSchema, jsonSchema, tool as aiTool } from "ai"
-import Ajv from "ajv/dist/2020"
+import { asSchema, jsonSchema } from "ai"
 import { tool } from "@opencorvus-ai/plugin"
-import publisher from "@squads/evolution-lab/tools/publish-evolution-artifact"
 import { RuntimeTemplateRegistry } from "../../src/agent/runtime-template-registry"
 import { AgentToolPool } from "../../src/agent/tool-pool-contract"
-import {
-  providerToolDefinitionChars,
-  providerToolDefinitionTokens,
-  CAPABILITY_REVEAL_MAX_LEAF_CHARS,
-  CAPABILITY_REVEAL_MAX_LEAF_TOKENS,
-} from "../../src/capability/reveal-receipt"
-import { normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
@@ -35,37 +26,6 @@ test("Explore supplies the authorized Skill loader as a routine platform capabil
   expect(RuntimeTemplateRegistry.get("explore").skillMountable).toBe(true)
   expect([...AgentToolPool.visibleToolIDs(AgentToolPool.runtimeTemplateAssignment("explore"))]).toContain("skill")
 })
-
-for (const npm of ["@ai-sdk/openai", "@ai-sdk/anthropic", "@ai-sdk/google"]) {
-  test(`the complete Evolution publisher fits the actual ${npm} normalized leaf budget`, () => {
-    const definition = publisher.introspect()
-    const model = {
-      id: "gpt-contract",
-      providerID: npm === "@ai-sdk/google" ? "google" : "test",
-      api: { id: "gpt-contract", npm },
-    } as Provider.Model
-    const prepared = SessionLoop.prepareProviderTool({
-      name: "publisher",
-      source: "extra",
-      model,
-      tool: aiTool({ description: definition.description, inputSchema: jsonSchema(definition.inputSchema) }),
-    })
-    const normalized = normalizedProviderToolDefinition("publisher", prepared)
-    expect(providerToolDefinitionChars(normalized)).toBeLessThanOrEqual(CAPABILITY_REVEAL_MAX_LEAF_CHARS)
-    expect(providerToolDefinitionTokens(normalized)).toBeLessThanOrEqual(CAPABILITY_REVEAL_MAX_LEAF_TOKENS)
-    console.log(
-      JSON.stringify({
-        provider: npm,
-        chars: providerToolDefinitionChars(normalized),
-        tokens: providerToolDefinitionTokens(normalized),
-      }),
-    )
-    const schema = asSchema(prepared.inputSchema).jsonSchema
-    const validate = new Ajv({ strict: false, validateFormats: false }).compile(schema)
-    validate({ artifact: { artifact_type: "unknown" } })
-    expect(validate.errors).toEqual(expect.arrayContaining([expect.objectContaining({ keyword: "required" })]))
-  })
-}
 
 test("shared schema references preserve optional-null materialization and strict canonical validation", () => {
   const item = tool.schema

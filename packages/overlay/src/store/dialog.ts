@@ -14,6 +14,7 @@ export type ConfigDialogTab =
   | "mcp"
   | "browser-computer"
   | "memory"
+  | "rsi"
   | "network"
   | "providers"
   | "usage"
@@ -110,6 +111,25 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
   },
   { id: "channel", labelKey: "channel.title" },
   { id: "memory", labelKey: "memory.title" },
+  {
+    id: "rsi",
+    labelKey: "rsi.title",
+    searchTerms: [
+      "rsi",
+      "evolution",
+      "self-evolution",
+      "genome",
+      "pareto",
+      "crystallize",
+      "skills",
+      "prompts",
+      "rollback",
+      "自进化",
+      "基因组",
+      "演化",
+      "技能沉淀",
+    ],
+  },
   {
     id: "network",
     labelKey: "network.title",

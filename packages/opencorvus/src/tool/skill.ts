@@ -13,6 +13,8 @@ import { redactInlinePayloads } from "@/util/inline-base64"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { DEFAULT_TEXT_FILE_LIMIT, readTextFilePage, renderTextFilePage } from "./text-file"
 import { scoreDiscoveryFields, type DiscoverySearchField } from "@/capability/fuzzy"
+import { Instance } from "@/project/instance"
+import { FrictionCollector } from "@/rsi/friction-collector"
 
 const DEFAULT_SKILL_SEARCH_RESULT_LIMIT = 5
 const SAMPLED_SKILL_FILE_LIMIT = 10
@@ -154,6 +156,15 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
 
         const location =
           surface.family === "mission" ? await MissionSkillCatalog.materialize(skill) : await Skill.materialize(skill)
+        if (surface.family === "production" && !("file" in params)) {
+          try {
+            FrictionCollector.recordSkillInvocation({
+              skillName: skill.name,
+              projectID: Instance.current()?.project?.id ?? null,
+              tokenOverhead: Math.ceil(Buffer.byteLength(skill.content, "utf8") / 4),
+            })
+          } catch {}
+        }
         const dir = filesystemSkillDirectory(location)
         if ("file" in params) {
           if (!dir) {

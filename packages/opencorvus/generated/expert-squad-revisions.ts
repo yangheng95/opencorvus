@@ -52,7 +52,6 @@ export const generatedExpertSquadRevisions: Readonly<
   "energy-utilities-planning": { version: "2026.10.14.1", contentDigest: "240f2c13799ef12aff36131227f0e9fb8d4cbb6d0f31ec787c494c62f8e1e092" },
   "enterprise-backup-recovery-assurance": { version: "2026.10.14.1", contentDigest: "c0a90cbc7e8c9ac7fff44679868d54c59d0e535fea3a24575d5e98041b371d5c" },
   "equity-research": { version: "2026.10.14.1", contentDigest: "2a4a3343adf3adf889f5af42897ce5e3cafa736c42b9897966d9efe97459f255" },
-  "evolution-lab": { version: "2026.12.11.1", contentDigest: "cce3e79b3c6d67c28e82c17cd5e28757e5efa3bd25e418915752786c991156f7" },
   "finance-operations": { version: "2026.10.14.1", contentDigest: "dab58d64a2619e8370c3bb5e967dd1c318d43504acf4ac5edcd90711a89cd531" },
   "fire-protection-engineering-assurance": { version: "2026.10.14.1", contentDigest: "7d5be5af6070737423330d2664d9f924d4dbb8975eb6822715df5e72c49cd267" },
   "food-safety-quality": { version: "2026.10.14.1", contentDigest: "61c2bac53b70870ab86213845911bcfac5deb938322133ff6ac2870808e60cfe" },

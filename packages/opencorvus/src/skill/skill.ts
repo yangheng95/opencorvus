@@ -20,6 +20,8 @@ import { SkillRequiredTools } from "./required-tools"
 import { SkillNameSchema } from "./name"
 import { builtinSkillSources } from "./builtin-payload"
 import type { BuiltinSkillFile } from "./builtin-source"
+import { GenomeTreeCache } from "@/rsi/tree-cache"
+import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
 import { SkillPlatform } from "./platform"
 import { MissionSkillRoots } from "@/mission-skill/roots"
 import { SkillReadDiagnostics } from "./read-diagnostics"
@@ -480,10 +482,17 @@ export namespace Skill {
 
   function catalogSources(config: Config.Info, discovery = ConfigPaths.discovery()) {
     const external = !Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS
+    const projectID = Instance.current()?.project?.id ?? null
+    const genome = GenomeTreeCache.isFactoryMode()
+      ? "factory"
+      : `${GenomeTreeCache.getPointerSync("global")?.activeCommit ?? "factory"}:${
+          projectID ? (GenomeTreeCache.getPointerSync("project", projectID)?.activeCommit ?? "factory") : "factory"
+        }`
     return {
       paths: config.skills?.paths?.map(value => Filesystem.expandHomePrefix(value, Global.Path.home)),
       urls: config.skills?.urls,
       discovery,
+      genome,
       external,
       externalHomes: external
         ? {
@@ -538,6 +547,43 @@ export namespace Skill {
           required_tools: parsed.required_tools,
           expires_at: parsed.expires_at,
         })
+      }
+    })
+    SkillReadDiagnostics.phase("skill.genome", () => {
+      const projectID = Instance.current()?.project?.id ?? null
+      for (const item of GenomeOverlayResolver.resolveSkills({ projectID })) {
+        try {
+          const location = `genome:${item.source}:${item.name}`
+          const md = ConfigMarkdown.parseText(item.skillMarkdown, location)
+          const parsed = parseDefinition(md.data, location)
+          if (parsed.name !== item.name || lifetime.expired(parsed)) continue
+          skills[parsed.name] = {
+            name: parsed.name,
+            description: parsed.description,
+            aliases: [...parsed.aliases],
+            license: parsed.license,
+            compatibility: parsed.compatibility,
+            metadata: parsed.metadata,
+            platforms: parsed.platforms,
+            builtin: false,
+            location,
+            content: md.content,
+            bundle: {
+              key: item.bundleKey,
+              skill: item.skillMarkdown,
+              files: { ...item.supportingFiles },
+            },
+            auto_detect: parsed.auto_detect,
+            priority: parsed.priority,
+            required_tools: parsed.required_tools,
+            expires_at: parsed.expires_at,
+          }
+        } catch (err) {
+          log.warn("skipping invalid genome skill entry", {
+            name: item.name,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        }
       }
     })
     const readSkill = async (match: string): Promise<Info | undefined> => {
@@ -595,13 +641,16 @@ export namespace Skill {
         return
       }
       const existing = skills[skill.name]
-      if (existing?.builtin) {
+      if (existing?.builtin || (existing?.location.startsWith("genome:") && Boolean(builtinSource(skill.name)))) {
         warn({
           kind: "explicit_skill_shadowed",
           path: skill.location,
           message: `Explicit Skill ${JSON.stringify(skill.name)} at ${skill.location} was ignored because built-in Skill ${existing.location} is authoritative.`,
         })
         return
+      }
+      if (existing?.location.startsWith("genome:")) {
+        delete skills[skill.name]
       }
       const previousLocation = explicitLocations.get(skill.name)
       if (previousLocation && previousLocation !== skill.location) {
@@ -874,7 +923,7 @@ export namespace Skill {
         new Set([
           ...dirs,
           ...Object.values(skills)
-            .filter((skill) => !skill.builtin)
+            .filter((skill) => !skill.builtin && !skill.bundle)
             .map((skill) => path.dirname(skill.location)),
         ]),
       ),
