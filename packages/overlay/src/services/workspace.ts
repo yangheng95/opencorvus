@@ -1384,6 +1384,10 @@ export async function openProjectPathInEditor(
   }
 }
 
+function isHomeRelativePath(path: string): boolean {
+  return path === "~" || path.startsWith("~/") || path.startsWith("~\\")
+}
+
 export async function openPathInSelectedEditor(
   target: string,
   location?: Partial<FileReferenceLocation>,
@@ -1397,6 +1401,11 @@ export async function openPathInSelectedEditor(
         kind: "error",
       })
     }
+    return
+  }
+  const directory = document ? document.target.directory : activeDirectory().trim()
+  if (directory && !isHomeRelativePath(path)) {
+    await openProjectPathInWorkbench(target, location, document)
     return
   }
   if (!getHostTransport().capabilities.nativeCommands["workspace.openProjectEditor"]) {
@@ -1417,7 +1426,11 @@ export async function openProjectFile(target: string, location?: Partial<FileRef
     }
     return
   }
-  // Keep authored links to unrecognized file types in the workbench.
+  const directory = activeDirectory().trim()
+  if (directory && !isHomeRelativePath(path)) {
+    await openProjectPathInWorkbench(target, location)
+    return
+  }
   if (
     location?.workbenchOnly ||
     location?.line !== undefined ||

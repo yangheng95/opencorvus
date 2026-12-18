@@ -4,7 +4,9 @@ import type { CardNode } from "../store/card-tree"
 import type { ArtifactReadLocator } from "../services/conversation-artifact"
 import { localeTag, t, tc } from "../utils/i18n"
 import { deliverySnapshotLabels } from "../utils/delivery-snapshot"
-import { artifactByteCount, ConversationArtifactInspector } from "./ConversationArtifactInspector"
+import { artifactByteCount } from "./ConversationArtifactInspector"
+import { activeProjectDirectory } from "../services/project-directory"
+import { openTaskArtifactInRightDock } from "../services/right-dock-artifact"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
@@ -26,10 +28,6 @@ type DeclaredOutputRow = {
 
 function artifactIdentity(entry: Entry): string {
   return `${entry.source}:${JSON.stringify(entry.locator)}`
-}
-
-function outputIdentity(output: DeclaredOutputRow): string {
-  return `resource:${JSON.stringify({ source: "task_artifact_resource", ref: output.resource })}`
 }
 
 function artifactTypeLabel(entry: Entry): string {
@@ -78,8 +76,6 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
   const display = () => conversationArtifactDisplayState(stateKey())
   const outputsExpanded = () => display()?.outputsExpanded ?? false
   const recordsExpanded = () => display()?.recordsExpanded ?? false
-  const openOutputID = () => display()?.openOutputID ?? ""
-  const openArtifactID = () => display()?.openArtifactID ?? ""
   const snapshots = createMemo(() => deliverySnapshotLabels(props.summary.entries))
   const outputRows = createMemo<DeclaredOutputRow[]>(() => {
     const rows: DeclaredOutputRow[] = []
@@ -160,9 +156,8 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
             <div class="conversation-artifact-summary__artifacts">
               <For each={visibleOutputs()}>
                 {(output) => {
-                  const identity = outputIdentity(output)
-                  const open = () => openOutputID() === identity
                   const title = outputPrimaryLabel(output)
+                  const basename = title.split(/[\\/]/).at(-1) || title
                   const clipboard = createClipboardCopy({
                     text: () => title,
                     label: () => t("artifact.actions.copy_name"),
@@ -178,14 +173,14 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                           tone="neutral"
                           class="conversation-artifact-summary__artifact conversation-artifact-summary__declared-output"
                           data-output-kind={output.kind}
-                          data-selected={open() ? "true" : undefined}
-                          aria-expanded={open()}
                           onClick={() => {
-                            setConversationArtifactDisplayState(stateKey(), {
-                              openOutputID: open() ? "" : identity,
-                              openArtifactID: "",
+                            openTaskArtifactInRightDock({
+                              taskID: props.summary.task.id,
+                              locator: outputLocator(output),
+                              title: basename,
+                              directory: activeProjectDirectory().trim(),
+                              iconName: fileIconName(output.resource.path, output.resource.media_type),
                             })
-                            props.onContentChanged?.()
                           }}
                         >
                           <span class="conversation-artifact-summary__format" aria-hidden="true">
@@ -204,7 +199,7 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                           <span class="conversation-artifact-summary__preview-label">
                             {t("artifact.actions.preview")}
                           </span>
-                          <Icon name={open() ? "chevron-down" : "chevron"} size="compact" />
+                          <Icon name="panel-right" size="compact" />
                         </Button>
                         <Button
                           variant="ghost"
@@ -225,14 +220,6 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                       </div>
                       <Show when={clipboard.failure()}>
                         {(failure) => <Feedback tone="error" title={t("clipboard.copy_failed")} details={failure().details}>{failure().message}</Feedback>}
-                      </Show>
-                      <Show when={open()}>
-                        <ConversationArtifactInspector
-                          taskID={props.summary.task.id}
-                          title={title}
-                          locator={outputLocator(output)}
-                          onContentChanged={props.onContentChanged}
-                        />
                       </Show>
                     </div>
                   )
@@ -293,7 +280,6 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                       if (entry.locator.source !== "task_artifact_snapshot") return originalTitle
                       return [t("chat.artifacts.saved_files"), snapshots().get(entry.locator.snapshot.snapshot_id)].filter(Boolean).join(" · ")
                     })
-                    const open = () => openArtifactID() === identity
                     return (
                       <div class="conversation-artifact-summary__artifact-item">
                         <Button
@@ -304,14 +290,14 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                           class="conversation-artifact-summary__artifact"
                           data-artifact-source={entry.source}
                           data-artifact-id={identity}
-                          data-selected={open() ? "true" : undefined}
-                          aria-expanded={open()}
                           onClick={() => {
-                            setConversationArtifactDisplayState(stateKey(), {
-                              openArtifactID: open() ? "" : identity,
-                              openOutputID: "",
+                            openTaskArtifactInRightDock({
+                              taskID: props.summary.task.id,
+                              locator: entry.locator as ArtifactReadLocator,
+                              title: title(),
+                              directory: activeProjectDirectory().trim(),
+                              iconName: "file-document",
                             })
-                            props.onContentChanged?.()
                           }}
                         >
                           <span class="conversation-artifact-summary__row-icon" aria-hidden="true">
@@ -324,17 +310,8 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                           <span class="conversation-artifact-summary__artifact-meta">
                             {artifactResourceLabel(entry)}
                           </span>
-                          <Icon name={open() ? "chevron-down" : "chevron"} size="compact" />
+                          <Icon name="panel-right" size="compact" />
                         </Button>
-                        <Show when={open()}>
-                          <ConversationArtifactInspector
-                            taskID={props.summary.task.id}
-                            title={originalTitle}
-                            displayTitle={title()}
-                            locator={entry.locator as ArtifactReadLocator}
-                            onContentChanged={props.onContentChanged}
-                          />
-                        </Show>
                       </div>
                     )
                   }}

@@ -25440,6 +25440,44 @@ export type GlobalUserMemoryOrganizeResponses = {
 export type GlobalUserMemoryOrganizeResponse =
   GlobalUserMemoryOrganizeResponses[keyof GlobalUserMemoryOrganizeResponses]
 
+export type GlobalWebEmbedProbeData = {
+  body?: never
+  path?: never
+  query: {
+    url: string
+    viewerOrigin?: string
+  }
+  url: "/global/web-embed-probe"
+}
+
+export type GlobalWebEmbedProbeErrors = {
+  /**
+   * Invalid probe URL
+   */
+  400: BadRequestError
+}
+
+export type GlobalWebEmbedProbeError = GlobalWebEmbedProbeErrors[keyof GlobalWebEmbedProbeErrors]
+
+export type GlobalWebEmbedProbeResponses = {
+  /**
+   * Web embed policy and page metadata
+   */
+  200: {
+    blockReason?: "x-frame-options" | "csp-frame-ancestors" | "unreachable"
+    contentType?: string
+    description?: string
+    detail?: string
+    embeddable: boolean
+    finalUrl: string
+    status?: number
+    title?: string
+    url: string
+  }
+}
+
+export type GlobalWebEmbedProbeResponse = GlobalWebEmbedProbeResponses[keyof GlobalWebEmbedProbeResponses]
+
 export type GlobalWorkCreateData = {
   body?: {
     model?: string

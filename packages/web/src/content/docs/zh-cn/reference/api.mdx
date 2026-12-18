@@ -74,6 +74,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/user-memory/notes` | Add an explicit cross-project user preference note to Global USER_MEMORY.MD 请求体: `content`; 错误: `BadRequestError`. | `global.userMemory.addNote` |
 | DELETE | `/global/user-memory/notes/{noteID}` | Delete an explicit cross-project user preference note and reconcile Global USER_MEMORY.MD | `global.userMemory.deleteNote` |
 | POST | `/global/user-memory/organize` | Consolidate Global USER_MEMORY.MD from active cross-project preference signals and notes | `global.userMemory.organize` |
+| GET | `/global/web-embed-probe` | Inspect whether an HTTP(S) URL permits browser iframe embedding 错误: `BadRequestError`. | `global.webEmbedProbe` |
 | POST | `/global/work` | Create Work in a temporary project 请求体: `model`, `requestID`; 错误: `BadRequestError`, `GlobalCreationAcceptedTargetConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `GlobalCreationAllocatedProjectUnavailableError`, `GlobalCreationAllocationConflictError`, `ProviderModelNotFoundError`. | `global.work.create` |
 | POST | `/instance/dispose` | Dispose instance 错误: `OwnedPromptControllersError`. | `instance.dispose` |
 | GET | `/lifecycle/{occurrenceID}` | Get a server lifecycle occurrence | `server.lifecycle` |

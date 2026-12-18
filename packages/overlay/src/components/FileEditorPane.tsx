@@ -1,9 +1,15 @@
-import { batch, createEffect, createMemo, createSignal, createUniqueId, For, lazy, Match, on, onCleanup, Show, Switch, untrack } from "solid-js"
+import { batch, createEffect, createMemo, createResource, createSignal, createUniqueId, For, lazy, Match, on, onCleanup, Show, Suspense, Switch, untrack } from "solid-js"
 import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
-import { delimitedTextFormat } from "@opencorvus-ai/util/mime"
-import { ApiError, apiJson, apiRequest, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { baseMediaType, delimitedTextFormat } from "@opencorvus-ai/util/mime"
+import { decodeText } from "@opencorvus-ai/util/text-decoding"
+import { isDecodableText } from "@opencorvus-ai/util/text-mime"
+import { ApiError, apiJson, apiRequest, assertApiAuthorityCurrent, captureApiAuthority, fetchResourceAsObjectUrl, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { getHostTransport } from "../services/host-transport-runtime"
+import { jsonArtifactTree } from "../services/json-artifact"
+import { settingsStore } from "../store/settings"
+import { nativeOpen } from "../utils/native"
 import { createDocumentReads, shareResourceRead, type SharedResourceRead } from "../services/shared-resource-read"
 import { showAppDialog } from "../services/app-dialog"
 import {
@@ -28,7 +34,7 @@ import { projectScopedPath } from "../services/project-directory"
 import { artifactExportBlob, downloadBlob } from "../services/file-download"
 import { officeFormat } from "../utils/office-file"
 import { OfficePreview } from "./OfficePreview"
-import { activeDirectory } from "../services/workspace"
+import { activeDirectory, openProjectPathInEditor } from "../services/workspace"
 import { boardStore } from "../store/board"
 import { localeTag, t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
@@ -65,6 +71,7 @@ const CodeEditor = lazy(async () => ({ default: (await import("./ui/CodeEditor")
 const PdfPreview = lazy(async () => ({ default: (await import("./PdfPreview")).PdfPreview }))
 const WorkspaceHtmlPreview = lazy(async () => ({ default: (await import("./WorkspaceHtmlPreview")).WorkspaceHtmlPreview }))
 const WorkspaceTablePreview = lazy(async () => ({ default: (await import("./WorkspaceTablePreview")).WorkspaceTablePreview }))
+const TreeArtifact = lazy(async () => ({ default: (await import("./interactive-artifact/TreeArtifact")).TreeArtifact }))
 import { Button } from "./ui/Button"
 import { Badge } from "./ui/Badge"
 import { createClipboardCopy } from "./ui/clipboard-copy"
@@ -88,7 +95,16 @@ function fileContentPath(target: FileEditorTarget): string {
 async function readFileContent(target: FileEditorTarget | null, authority: ApiAuthority, signal?: AbortSignal): Promise<FileContent | null> {
   if (!target) return null
   if (target.attachment) {
-    const { mime, size } = target.attachment
+    const { mime, size, filename } = target.attachment
+    if (isDecodableText(mime, filename)) {
+      const blob = await artifactExportBlob(target.attachment, { authority, signal })
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      try {
+        return { type: "text", content: decodeText(bytes, mime), mimeType: mime, sizeBytes: size }
+      } catch {
+        return { type: "binary", content: "", mimeType: mime, sizeBytes: size }
+      }
+    }
     return { type: "binary", content: "", mimeType: mime, sizeBytes: size }
   }
   return (await apiJson(fileContentPath(target), { authority, signal })) as FileContent
@@ -132,7 +148,19 @@ function textPreviewKind(filePath: string, mimeType?: string) {
   if (format) return format
   const mime = mimeType?.split(";")[0]?.trim().toLowerCase()
   if (mime === "text/html" || /\.html?$/i.test(filePath.trim())) return "html"
+  if (mime === "image/svg+xml" || /\.svg$/i.test(filePath.trim())) return "svg"
+  if (mime === "application/json" || /\.json$/i.test(filePath.trim())) return "json"
   if (extToLang(filePath) === "markdown") return "markdown"
+}
+
+function binaryMediaKind(filePath: string, mimeType?: string): "audio" | "video" | undefined {
+  const mime = baseMediaType(mimeType)
+  if (mime.startsWith("audio/")) return "audio"
+  if (mime.startsWith("video/")) return "video"
+  const lower = filePath.trim().toLowerCase()
+  if (/\.(?:mp3|wav|ogg|m4a|flac|aac|opus)$/i.test(lower)) return "audio"
+  if (/\.(?:mp4|webm|mov|m4v|ogv)$/i.test(lower)) return "video"
+  return undefined
 }
 
 type EditableFileSnapshot = FileContent & { revision: string; resourceID: string }
@@ -346,7 +374,12 @@ export function FileEditorPane(props: {
     return title === location ? title : `${title} · ${location}`
   })
   const textContent = createMemo(() => canEdit(content()))
-  const previewableFile = createMemo(() => textContent() ? textPreviewKind(path(), content()?.mimeType) : undefined)
+  const previewableFile = createMemo(() => {
+    const loaded = acceptedContent()
+    const file = target()
+    if (!loaded || !file || !sameFileResourceTarget(file, loaded.target) || !textContent()) return undefined
+    return textPreviewKind(file.attachment?.filename ?? file.path, loaded.value.mimeType)
+  })
   const tableFormat = () => {
     const kind = previewableFile()
     return kind === "csv" || kind === "tsv" ? kind : undefined
@@ -366,7 +399,7 @@ export function FileEditorPane(props: {
     const loaded = acceptedContent()
     if (loaded && sameFileResourceTarget(file, loaded.target) && isApiAuthorityCurrent(loaded.readerAuthority) &&
         !loading() && !loadFailure()) {
-      if (previewableFile() === "html" && textView() === "preview") {
+      if (!file.attachment && previewableFile() === "html" && textView() === "preview") {
         return { target: file, authority: loaded.readerAuthority, resourceID: loaded.value.resourceID, active: true }
       }
       if (previous?.target === file && previewableFile() !== "html") return
@@ -417,20 +450,89 @@ export function FileEditorPane(props: {
     if (target()?.range) setTextView("source")
     else if (target()?.markdownSection || target()?.documentPosition) setTextView("preview")
   })
+  const storedImageResource = createMemo(() => {
+    const loaded = acceptedContent()
+    const stored = loaded?.target.attachment
+    if (!stored || !isApiAuthorityCurrent(loaded.readerAuthority)) return undefined
+    const mime = baseMediaType(stored.mime)
+    if (!mime.startsWith("image/") || mime === "image/svg+xml") return undefined
+    return { url: stored.url, authority: loaded.readerAuthority }
+  })
+  const [storedImageUrl] = createResource(storedImageResource, (source) =>
+    fetchResourceAsObjectUrl(source.url, { authority: source.authority }),
+  )
   const imageSource = createMemo(() => {
+    const stored = storedImageUrl()
+    if (storedImageResource() && stored) return stored
     const file = content()
     return file?.encoding === "base64" && file.mimeType?.startsWith("image/")
       ? `data:${file.mimeType};base64,${file.content}`
       : undefined
   })
+  const mediaKind = createMemo<"audio" | "video" | undefined>(() => {
+    const loaded = acceptedContent()
+    const resource = contentTarget()
+    if (!loaded || !resource || !sameFileResourceTarget(resource, loaded.target) || loaded.value.type !== "binary") {
+      return undefined
+    }
+    return binaryMediaKind(resource.attachment?.filename ?? resource.path, loaded.value.mimeType ?? resource.attachment?.mime)
+  })
+  const mediaResource = createMemo(() => {
+    const kind = mediaKind()
+    const loaded = acceptedContent()
+    if (!kind || !loaded || !isApiAuthorityCurrent(loaded.readerAuthority)) return undefined
+    return { kind, target: loaded.target, authority: loaded.readerAuthority }
+  })
+  const [mediaSource] = createResource(mediaResource, async (source) => {
+    if (source.target.attachment) {
+      const url = await fetchResourceAsObjectUrl(source.target.attachment.url, { authority: source.authority })
+      return { url, owned: false }
+    }
+    const controller = new AbortController()
+    const blob = await readFileOriginal(source.target, source.authority, controller.signal)
+    return { url: URL.createObjectURL(blob), owned: true }
+  })
+  createEffect<string | undefined>((previousOwnedUrl) => {
+    const current = mediaSource()
+    const nextOwned = current?.owned ? current.url : undefined
+    if (previousOwnedUrl && previousOwnedUrl !== nextOwned) URL.revokeObjectURL(previousOwnedUrl)
+    return nextOwned
+  })
+  onCleanup(() => {
+    const current = mediaSource()
+    if (current?.owned) URL.revokeObjectURL(current.url)
+  })
   const pdfSource = createMemo(() => {
     const file = content()
     const stored = acceptedContent()?.target.attachment
-    if (stored && !officeFormat(stored.filename, stored.mime)) return stored.url
+    if (stored) {
+      const mime = baseMediaType(stored.mime)
+      if (mime === "application/pdf" || /\.pdf$/i.test(stored.filename ?? stored.url)) return stored.url
+    }
     return file?.encoding === "base64" && file.mimeType === "application/pdf"
       ? `data:${file.mimeType};base64,${file.content}`
       : undefined
   })
+  const jsonPreviewPayload = createMemo(() => {
+    const loaded = acceptedContent()
+    const file = target()
+    if (!loaded || !file || !sameFileResourceTarget(file, loaded.target)) return undefined
+    if (previewableFile() !== "json" || !previewVisible()) return undefined
+    try {
+      return jsonArtifactTree(fileTitleLabel(), draft())
+    } catch {
+      return undefined
+    }
+  })
+  const svgPreviewUrl = createMemo(() => {
+    if (previewableFile() !== "svg" || !previewVisible()) return undefined
+    const source = draft()
+    if (!source.trim()) return undefined
+    const url = URL.createObjectURL(new Blob([source], { type: "image/svg+xml;charset=utf-8" }))
+    onCleanup(() => URL.revokeObjectURL(url))
+    return url
+  })
+  const storedHtmlPreview = () => Boolean(target()?.attachment && previewableFile() === "html" && previewVisible())
   const writable = createMemo(() => textContent() && content()?.revision !== undefined && !target()?.sourceAbsolutePath)
   const dirty = createMemo(() => writable() && draft() !== savedBaseline()?.content)
   const showFileLocation = () => !target()?.attachment && !target()?.sourceAbsolutePath && fileLocation() !== fileTitle()
@@ -476,7 +578,8 @@ export function FileEditorPane(props: {
       return blob
     } }
   })
-  const originalDownloadOnly = () => projectBinary() && content()?.encoding !== "base64" && !officeSource() && !pdfSource()
+  const originalDownloadOnly = () =>
+    projectBinary() && content()?.encoding !== "base64" && !officeSource() && !pdfSource() && !mediaKind() && !imageSource()
   const binarySizeLabel = createMemo(() => {
     const size = originalDownloadOnly() ? content()?.sizeBytes : undefined
     if (size === undefined) return undefined
@@ -850,9 +953,19 @@ export function FileEditorPane(props: {
   const applyContent = (loaded: AcceptedFileContent | null, observed: string | null) => batch(() => {
     const next = loaded?.value ?? null
     if (next && textView() === null) {
-      const isPreviewable = textPreviewKind(path(), next.mimeType)
+      const previewKind = textPreviewKind(loaded?.target.attachment?.filename ?? path(), next.mimeType)
+      const canPreviewJson =
+        previewKind !== "json" ||
+        (() => {
+          try {
+            jsonArtifactTree(loaded?.target.attachment?.filename ?? path(), next.content)
+            return true
+          } catch {
+            return false
+          }
+        })()
       setTextView(
-        canEdit(next) && isPreviewable && !target()?.range &&
+        canEdit(next) && previewKind && canPreviewJson && !target()?.range &&
           (next.content.length > 0 || target()?.markdownSection || target()?.documentPosition)
           ? "preview"
           : "source",
@@ -1335,6 +1448,36 @@ export function FileEditorPane(props: {
                 <Icon name={expanded() ? "restore" : "maximize"} />
               </Button>
             </Show>
+            <Show when={!target()?.attachment && getHostTransport().capabilities.nativeCommands["workspace.openProjectEditor"]}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                data-ui="file-editor-open-external-editor"
+                disabled={!resourceReady() || fileEditorReserved()}
+                title={t("file_editor.open_in_external_editor")}
+                aria-label={t("file_editor.open_in_external_editor")}
+                onClick={() => void openProjectPathInEditor(settingsStore.projectEditor, fullFileLocation(), target()?.range)}
+              >
+                <Icon name="file-code" />
+              </Button>
+            </Show>
+            <Show when={!target()?.attachment && getHostTransport().capabilities.nativeCommands["open-path"]}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                data-ui="file-editor-open-system-app"
+                disabled={!resourceReady() || fileEditorReserved()}
+                title={t("file_editor.open_with_system_app")}
+                aria-label={t("file_editor.open_with_system_app")}
+                onClick={() => void nativeOpen(fullFileLocation())}
+              >
+                <Icon name="open-external" />
+              </Button>
+            </Show>
             <Show when={downloadable() && !originalDownloadOnly()}>
               <Button
                 type="button"
@@ -1411,7 +1554,7 @@ export function FileEditorPane(props: {
               ariaLabel={t("file_editor.view")}
               options={[
                 { value: "source", label: t("file_editor.view_source") },
-                { value: "preview", label: t(tableFormat() ? "file.table_view" : "file_editor.view_preview") },
+                { value: "preview", label: t(tableFormat() ? "file.table_view" : previewableFile() === "json" ? "file.tree_view" : "file_editor.view_preview") },
               ]}
               onChange={switchTextView}
             />
@@ -1553,6 +1696,18 @@ export function FileEditorPane(props: {
                     </div>
                   )}
                 </Match>
+                <Match when={mediaKind() && mediaSource()?.url}>
+                  <div class="file-editor-media">
+                    <Show
+                      when={mediaKind() === "video"}
+                      fallback={
+                        <audio class="file-editor-media__audio" controls preload="metadata" src={mediaSource()!.url} aria-label={fileIdentityLabel()} />
+                      }
+                    >
+                      <video class="file-editor-media__video" controls preload="metadata" src={mediaSource()!.url} aria-label={fileIdentityLabel()} />
+                    </Show>
+                  </div>
+                </Match>
                 <Match when={officeSource()} keyed>
                   {(source) => <OfficePreview source={source} name={fileTitle()} />}
                 </Match>
@@ -1565,7 +1720,7 @@ export function FileEditorPane(props: {
                 </Match>
                 <Match when={textContent()}>
                   <CodeEditor
-                    hidden={previewVisible()}
+                    hidden={previewVisible() && (previewableFile() !== "json" || Boolean(jsonPreviewPayload()))}
                     value={draft()}
                     path={path()}
                     lineRange={target()?.range}
@@ -1577,6 +1732,15 @@ export function FileEditorPane(props: {
                     onGoToLineShortcut={() => runTextNavigation("goToLine")}
                     readOnly={!writable() || fileEditorReserved()}
                   />
+                  <Show when={storedHtmlPreview()}>
+                    <iframe
+                      class="file-editor-html-attachment-frame"
+                      title={`${fileIdentityLabel()} · ${t("file_editor.view_preview")}`}
+                      sandbox="allow-scripts allow-forms"
+                      referrerPolicy="no-referrer"
+                      srcdoc={draft()}
+                    />
+                  </Show>
                   <Show when={previewVisible() && previewableFile() !== "html"}>
                     <Switch
                       fallback={
@@ -1605,6 +1769,19 @@ export function FileEditorPane(props: {
                           format={format()}
                           stateKey={JSON.stringify(["workspace-table", identityOf(contentTarget()), content()?.revision, draftRevision])}
                         />
+                      )}</Match>
+                      <Match when={jsonPreviewPayload()}>{(payload) => (
+                        <Suspense fallback={<div class="file-editor-empty"><p>{t("common.loading")}</p></div>}>
+                          <TreeArtifact
+                            stateKey={JSON.stringify(["workspace-json", identityOf(contentTarget()), content()?.revision, draftRevision])}
+                            payload={payload()}
+                          />
+                        </Suspense>
+                      )}</Match>
+                      <Match when={svgPreviewUrl()}>{(src) => (
+                        <div class="file-editor-image file-editor-svg">
+                          <img class="file-editor-svg__image" src={src()} alt={fileIdentityLabel()} />
+                        </div>
                       )}</Match>
                     </Switch>
                   </Show>

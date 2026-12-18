@@ -20,6 +20,7 @@ export type RightDockPanel =
   | "subagent"
   | "side-chat"
   | "file"
+  | "artifact"
 
 export interface RightDockPanelMeta {
   id: RightDockPanel
@@ -57,6 +58,13 @@ const FILE_PANEL_META: RightDockPanelMeta = {
   tabLabelKey: "file.title",
 }
 
+const ARTIFACT_PANEL_META: RightDockPanelMeta = {
+  id: "artifact",
+  icon: "file-document",
+  labelKey: "deliveries.title",
+  tabLabelKey: "deliveries.title",
+}
+
 const SUBAGENT_PANEL_META: RightDockPanelMeta = {
   id: "subagent",
   icon: "config-agent-models",
@@ -84,6 +92,7 @@ const ALL_RIGHT_DOCK_PANELS = [
   SUBAGENT_PANEL_META.id,
   SIDE_CHAT_PANEL_META.id,
   FILE_PANEL_META.id,
+  ARTIFACT_PANEL_META.id,
 ] as const
 
 const FIXED_RIGHT_DOCK_TABS = new Map<RightDockPanel, RightDockTab>(
@@ -91,7 +100,10 @@ const FIXED_RIGHT_DOCK_TABS = new Map<RightDockPanel, RightDockTab>(
 )
 
 const META_BY_ID = Object.fromEntries(
-  [...RIGHT_DOCK_CATALOG, SUBAGENT_PANEL_META, SIDE_CHAT_PANEL_META, FILE_PANEL_META].map((meta) => [meta.id, meta]),
+  [...RIGHT_DOCK_CATALOG, SUBAGENT_PANEL_META, SIDE_CHAT_PANEL_META, FILE_PANEL_META, ARTIFACT_PANEL_META].map((meta) => [
+    meta.id,
+    meta,
+  ]),
 ) as Record<RightDockPanel, RightDockPanelMeta>
 
 export function rightDockPanelMeta(id: RightDockPanel): RightDockPanelMeta {
@@ -117,6 +129,7 @@ export interface RightDockProps {
   overflowMenuOpen: Accessor<boolean>
   onOverflowMenuOpenChange: (open: boolean) => void
   titleForTab?: (tab: RightDockTab) => string | undefined
+  iconForTab?: (tab: RightDockTab) => IconName | undefined
   /** Panel bodies. Open browser/file owners and the child transcript survive tool selection changes. */
   children: JSX.Element
 }
@@ -310,6 +323,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
     throw new Error(`Right Dock tab "${tabID}" has no open, fixed, or reserved identity`)
   }
   const tabTitle = (tab: RightDockTab) => props.titleForTab?.(tab) || t(rightDockPanelMeta(tab.panel).tabLabelKey)
+  const tabIcon = (tab: RightDockTab): IconName => props.iconForTab?.(tab) ?? rightDockPanelMeta(tab.panel).icon
   const tabLabels = createMemo(() => {
     const byTitle = new Map<string, string[]>()
     for (const tab of props.tabs()) {
@@ -396,7 +410,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
                     title={title()}
                     onKeyDown={(event) => handleTabKeyDown(event, tabID)}
                   >
-                    <Icon name={meta().icon} size="medium" />
+                    <Icon name={tabIcon(tab())} size="medium" />
                     <span class="right-dock-tab__label">{title()}</span>
                   </Tab>
                   <Tooltip.Root
@@ -483,7 +497,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
                         data-checked={props.active() === tab.id ? "" : undefined}
                         onSelect={() => activateOverflowTab(tab.id)}
                       >
-                        <Icon name={meta().icon} size="compact" />
+                        <Icon name={tabIcon(tab)} size="compact" />
                         <span>{tabLabel(tab)}</span>
                       </DropdownMenu.Item>
                     )

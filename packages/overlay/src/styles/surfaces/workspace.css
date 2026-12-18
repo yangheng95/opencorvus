@@ -566,6 +566,55 @@ code .file-link:focus-visible {
   margin: 0;
 }
 
+.file-editor-svg__image {
+  max-width: 100cqw;
+  max-height: 100cqh;
+  object-fit: contain;
+  display: block;
+}
+
+.file-editor-media {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--ui-gap-xl);
+  overflow: auto;
+}
+
+.file-editor-media__audio {
+  width: min(100%, calc(480px * var(--ui-scale)));
+}
+
+.file-editor-media__video {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+}
+
+.file-editor-html-attachment-frame {
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  background: canvas;
+  color-scheme: light;
+}
+
+.right-dock-artifact-activity {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--ui-gap-md);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .file-editor-pdf {
   flex: 1 1 0;
   min-width: 0;

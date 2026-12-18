@@ -331,6 +331,8 @@ import type {
   GlobalUserMemoryDeleteNoteResponses,
   GlobalUserMemoryGetResponses,
   GlobalUserMemoryOrganizeResponses,
+  GlobalWebEmbedProbeErrors,
+  GlobalWebEmbedProbeResponses,
   GlobalWorkCreateErrors,
   GlobalWorkCreateResponses,
   GoalDeleteErrors,
@@ -8214,6 +8216,36 @@ export class Global extends HeyApiClient {
     )
     return (options?.client ?? this.client).get<GlobalUsageResponses, GlobalUsageErrors, ThrowOnError>({
       url: "/global/usage",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Inspect whether an HTTP(S) URL permits browser iframe embedding
+   *
+   * Probe response X-Frame-Options, Content-Security-Policy frame-ancestors, and HTML metadata for web UI Right Dock previews.
+   */
+  public webEmbedProbe<ThrowOnError extends boolean = false>(
+    parameters: {
+      url: string
+      viewerOrigin?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "url" },
+            { in: "query", key: "viewerOrigin" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<GlobalWebEmbedProbeResponses, GlobalWebEmbedProbeErrors, ThrowOnError>({
+      url: "/global/web-embed-probe",
       ...options,
       ...params,
     })

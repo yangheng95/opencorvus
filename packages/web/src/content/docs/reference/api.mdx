@@ -74,6 +74,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/global/user-memory/notes` | Add an explicit cross-project user preference note to Global USER_MEMORY.MD Body: `content`; Errors: `BadRequestError`. | `global.userMemory.addNote` |
 | DELETE | `/global/user-memory/notes/{noteID}` | Delete an explicit cross-project user preference note and reconcile Global USER_MEMORY.MD | `global.userMemory.deleteNote` |
 | POST | `/global/user-memory/organize` | Consolidate Global USER_MEMORY.MD from active cross-project preference signals and notes | `global.userMemory.organize` |
+| GET | `/global/web-embed-probe` | Inspect whether an HTTP(S) URL permits browser iframe embedding Errors: `BadRequestError`. | `global.webEmbedProbe` |
 | POST | `/global/work` | Create Work in a temporary project Body: `model`, `requestID`; Errors: `BadRequestError`, `GlobalCreationAcceptedTargetConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `GlobalCreationAllocatedProjectUnavailableError`, `GlobalCreationAllocationConflictError`, `ProviderModelNotFoundError`. | `global.work.create` |
 | POST | `/instance/dispose` | Dispose instance Errors: `OwnedPromptControllersError`. | `instance.dispose` |
 | GET | `/lifecycle/{occurrenceID}` | Get a server lifecycle occurrence | `server.lifecycle` |

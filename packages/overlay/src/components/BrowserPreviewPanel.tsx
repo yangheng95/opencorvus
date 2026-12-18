@@ -2,9 +2,11 @@ import { createEffect, createMemo, createResource, createSignal, For, Match, onC
 import {
   loadTaskBrowserPreviewEvidence,
   loadTaskBrowserPreviewEvidenceCaptureObjectUrl,
+  probeWebEmbedTarget,
   type BrowserPreviewEvidence,
   type BrowserPreviewViewport,
   type BrowserPreviewViewportID,
+  type WebEmbedProbeResult,
 } from "../services/browser-preview"
 import type { TaskBrowserPreviewRead } from "../services/browser-preview-target-read"
 import {
@@ -47,6 +49,7 @@ import { Button } from "./ui/Button"
 import { TextField } from "./ui/TextField"
 import { Feedback } from "./ui/Feedback"
 import { randomUUID } from "../utils/random-id"
+import { createClipboardCopy } from "./ui/clipboard-copy"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 
 type BrowserPreviewEvidenceImage = {
@@ -135,6 +138,7 @@ function clampBrowserPreviewZoom(value: number): number {
 
 export interface BrowserPreviewPanelProps {
   tabID: string
+  initialUrl?: string
   active: () => boolean
   directory: () => string
   scrollElement: () => HTMLElement | null
@@ -143,6 +147,7 @@ export interface BrowserPreviewPanelProps {
   registerController?: (controller: BrowserPreviewPanelController) => () => void
   onCommentDraft?: (text: string) => void
   onPageTitleChange?: (title: string) => void
+  onCurrentUrlChange?: (url: string) => void
 }
 
 export interface BrowserPreviewPanelController {
@@ -278,7 +283,69 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   const browserMenuOwner = `browser-menu:${props.tabID}`
   const [browserTabRequested, setBrowserTabRequested] = createSignal(false)
   const [manualNavigationRequest, setManualNavigationRequest] = createSignal<{ id: number; url: string }>()
+  const [webPreviewUrl, setWebPreviewUrl] = createSignal("")
+  const [webPreviewNonce, setWebPreviewNonce] = createSignal(0)
   let nextManualNavigationRequestID = 0
+  let initializedUrlApplied = false
+  createEffect(() => {
+    const initial = props.initialUrl?.trim()
+    if (!initial || initializedUrlApplied) return
+    initializedUrlApplied = true
+    try {
+      requestAddressNavigation(normalizeBrowserPreviewNativeUrl(initial))
+    } catch {
+      setAddressDraft(initial)
+      setAddressFeedback({ key: "invalid" })
+    }
+  })
+  const webEmbedHostMode = () => !browserPreviewNativeSurfaceAvailable()
+  const activeWebPreviewUrl = createMemo(() => {
+    if (!webEmbedHostMode()) return ""
+    return webPreviewUrl() || targetUrl() || ""
+  })
+  let webProbeAbort: AbortController | undefined
+  const [webProbeResult, { refetch: refetchWebProbe }] = createResource(
+    () => {
+      const url = activeWebPreviewUrl()
+      if (!webEmbedHostMode() || !url) return undefined
+      return {
+        url,
+        nonce: webPreviewNonce(),
+        viewerOrigin: typeof window !== "undefined" ? window.location.origin : undefined,
+        authority: captureApiAuthority(),
+      }
+    },
+    async (scope): Promise<WebEmbedProbeResult> => {
+      webProbeAbort?.abort()
+      const controller = new AbortController()
+      webProbeAbort = controller
+      try {
+        return await probeWebEmbedTarget({
+          url: scope.url,
+          viewerOrigin: scope.viewerOrigin,
+          authority: scope.authority,
+          signal: controller.signal,
+        })
+      } catch (error) {
+        if (controller.signal.aborted) throw error
+        return {
+          url: scope.url,
+          finalUrl: scope.url,
+          embeddable: false,
+          blockReason: "unreachable",
+          detail: browserPreviewErrorMessage(error),
+        }
+      } finally {
+        if (webProbeAbort === controller) webProbeAbort = undefined
+      }
+    },
+  )
+  onCleanup(() => webProbeAbort?.abort())
+  const webCardUrlCopy = createClipboardCopy({
+    text: () => webProbeResult()?.finalUrl || activeWebPreviewUrl(),
+    label: () => t("browser_preview.web.copy_url"),
+    diagnosticID: "browser-preview-copy-url",
+  })
   let lastReadyTaskMountKey = ""
   createEffect(() => {
     const taskID = props.taskID()
@@ -431,6 +498,9 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     | { kind: "native-error"; error: string }
     | { kind: "evidence"; evidence: BrowserPreviewRenderedEvidence }
     | { kind: "native-preview"; scope: BrowserPreviewNativeScope }
+    | { kind: "web-loading" }
+    | { kind: "web-iframe"; probe: WebEmbedProbeResult }
+    | { kind: "web-card"; probe: WebEmbedProbeResult }
     | { kind: "unavailable" }
     | { kind: "empty" }
   const stageView = createMemo<BrowserPreviewStageView>(() => {
@@ -443,9 +513,17 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     if (nativeError) return { kind: "native-error", error: nativeError }
     const scope = nativePreviewScope()
     if (scope) return { kind: "native-preview", scope }
+    if (webEmbedHostMode() && activeWebPreviewUrl()) {
+      if (webProbeResult.loading) return { kind: "web-loading" }
+      const probe = webProbeResult()
+      if (probe) {
+        return probe.embeddable ? { kind: "web-iframe", probe } : { kind: "web-card", probe }
+      }
+      return { kind: "web-loading" }
+    }
     const evidence = evidenceForDisplay()
     if (evidence) return { kind: "evidence", evidence }
-    if (!browserPreviewNativeSurfaceAvailable()) return { kind: "unavailable" }
+    if (!browserPreviewNativeSurfaceAvailable()) return { kind: "empty" }
     return { kind: "empty" }
   })
   // Only the discriminant is needed to pick the branch. Driving each <Match>
@@ -1067,7 +1145,13 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
 
   function navigatePreview(action: BrowserPreviewNativeNavigationAction): void {
     const nativeNavigationRequested = Boolean(nativePreviewScope() && browserPreviewNativeSurfaceAvailable())
-    if (nativeNavigationRequested) navigateNativePreview(action)
+    if (nativeNavigationRequested) {
+      navigateNativePreview(action)
+      return
+    }
+    if (action === "reload" && webEmbedHostMode() && activeWebPreviewUrl()) {
+      setWebPreviewNonce((value) => value + 1)
+    }
   }
 
   let dispatchedManualNavigationRequestID = 0
@@ -1104,19 +1188,38 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
 
   // Keep the address draft in sync with the displayed URL unless the user is
   // actively editing it. Prefer the live native webview URL (post-redirect
-  // reality) when the surface is mounted; otherwise use the resolved backend
-  // target URL.
-  const displayedAddress = createMemo(() => nativeCurrentPage()?.url || manualNavigationRequest()?.url || targetUrl() || "")
+  // reality) when the surface is mounted; otherwise use the Web preview URL or
+  // the resolved backend target URL.
+  const displayedAddress = createMemo(
+    () =>
+      nativeCurrentPage()?.url ||
+      manualNavigationRequest()?.url ||
+      (webEmbedHostMode() ? webProbeResult()?.finalUrl || webPreviewUrl() : "") ||
+      targetUrl() ||
+      "",
+  )
   createEffect(() => {
     const url = displayedAddress()
+    props.onCurrentUrlChange?.(url)
     if (addressDirty()) return
     if (addressDraft() !== url) setAddressDraft(url)
   })
 
   createEffect(() => {
     const page = nativeCurrentPage()
-    const url = page?.url || targetUrl() || ""
-    props.onPageTitleChange?.(browserPreviewTabTitle(page, url))
+    if (page) {
+      props.onPageTitleChange?.(browserPreviewTabTitle(page, page.url))
+      return
+    }
+    if (webEmbedHostMode()) {
+      const probe = webProbeResult()
+      const url = probe?.finalUrl || activeWebPreviewUrl()
+      const syntheticPage = probe?.title ? { url, title: probe.title, interactionReady: false, annotationRequested: false } : undefined
+      props.onPageTitleChange?.(browserPreviewTabTitle(syntheticPage, url))
+      return
+    }
+    const url = manualNavigationRequest()?.url || targetUrl() || ""
+    props.onPageTitleChange?.(browserPreviewTabTitle(undefined, url))
   })
 
   onCleanup(() => props.onPageTitleChange?.(""))
@@ -1161,9 +1264,11 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   })
 
   const addressNavigationSupported = createMemo(
-    () => browserPreviewNativeSurfaceAvailable() && browserPreviewNativeUrlNavigationAvailable(),
+    () => (browserPreviewNativeSurfaceAvailable() && browserPreviewNativeUrlNavigationAvailable()) || webEmbedHostMode(),
   )
-  const addressExternalOpenSupported = createMemo(() => getHostTransport().capabilities.nativeCommands["open-url"])
+  const addressExternalOpenSupported = createMemo(
+    () => getHostTransport().capabilities.nativeCommands["open-url"] || typeof window !== "undefined",
+  )
   const addressActionBusy = createMemo(() => addressSubmitting() || addressExternalOpening())
   const addressInputAvailable = createMemo(
     () => (addressNavigationSupported() || addressExternalOpenSupported()) && !addressActionBusy(),
@@ -1182,10 +1287,24 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     setAddressFeedback(undefined)
     setAddressDraft(url)
     setAddressDirty(false)
+    if (webEmbedHostMode()) {
+      setWebPreviewUrl(url)
+      setWebPreviewNonce((value) => value + 1)
+      setAddressSubmitting(false)
+      return
+    }
     setAddressSubmitting(true)
     setNativeCurrentPage(undefined)
     setBrowserTabRequested(true)
     setManualNavigationRequest({ id: ++nextManualNavigationRequestID, url })
+  }
+
+  async function openExternalUrl(url: string): Promise<boolean> {
+    if (getHostTransport().capabilities.nativeCommands["open-url"]) {
+      return await nativeOpen(url)
+    }
+    const opened = window.open(url, "_blank", "noopener,noreferrer")
+    return Boolean(opened)
   }
 
   async function openAddressInDefaultBrowser(): Promise<void> {
@@ -1199,7 +1318,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
       setAddressDirty(true)
       setAddressDraft(url)
       setAddressExternalOpening(true)
-      if (!(await nativeOpen(url))) setAddressFeedback({ key: "external_open_failed" })
+      if (!(await openExternalUrl(url))) setAddressFeedback({ key: "external_open_failed" })
     } catch (error) {
       setAddressFeedback({ key: "external_open_failed", diagnostic: browserPreviewErrorMessage(error) })
     } finally {
@@ -1209,7 +1328,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
 
   const controller: BrowserPreviewPanelController = {
     navigate: (url) => {
-      if (!browserPreviewNativeSurfaceAvailable() || !browserPreviewNativeUrlNavigationAvailable()) {
+      if (!addressNavigationSupported()) {
         throw new Error(t("browser_preview.empty.native_unsupported"))
       }
       requestAddressNavigation(normalizeBrowserPreviewNativeUrl(url))
@@ -1588,7 +1707,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
               tone="neutral"
               title={t("browser_preview.navigation.reload_title")}
               aria-label={t("browser_preview.navigation.reload_title")}
-              disabled={!nativePreviewNavigationReady()}
+              disabled={!nativePreviewNavigationReady() && !(webEmbedHostMode() && Boolean(activeWebPreviewUrl()))}
               onClick={() => navigatePreview("reload")}
             >
               <Icon name="refresh" />
@@ -1716,7 +1835,19 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
 
       <div class="browser-preview-stage">
         <Switch
-          fallback={<div class="browser-preview-new-tab" data-status="missing" data-ui="browser-preview-new-tab" />}
+          fallback={
+            <div class="browser-preview-new-tab" data-status="missing" data-ui="browser-preview-new-tab">
+              <Show when={webEmbedHostMode()}>
+                <div class="right-dock-panel-empty">
+                  <span class="right-dock-panel-empty__icon" aria-hidden="true">
+                    <Icon name="web-search" size="medium" />
+                  </span>
+                  <strong>{t("right_dock.tool.browser")}</strong>
+                  <p>{t("browser_preview.web.empty_hint")}</p>
+                </div>
+              </Show>
+            </div>
+          }
         >
           <Match when={stageKind() === "target-failed"}>
             <div class="browser-preview-empty browser-preview-target-read" data-status="failed" data-ui="browser-preview-target-failed">
@@ -1773,6 +1904,100 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
               <Show when={targetUrl()}>{(url) => <code>{url()}</code>}</Show>
               <code>{nativePreviewError()}</code>
             </div>
+          </Match>
+          <Match when={stageKind() === "web-loading"}>
+            <div class="browser-preview-empty" data-status="loading" data-ui="browser-preview-web-loading" role="status" aria-live="polite">
+              <span class="card__spinner" aria-hidden="true" />
+              <p>{t("browser_preview.web.loading")}</p>
+            </div>
+          </Match>
+          <Match when={stageKind() === "web-iframe"}>
+            <Show when={webProbeResult()}>
+              {(probe) => (
+                <section class="browser-preview-live browser-preview-web-live" data-ui="browser-preview-web-iframe">
+                  <iframe
+                    class="browser-preview-web-iframe"
+                    title={probe().title || probe().finalUrl}
+                    src={probe().finalUrl}
+                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
+                    referrerPolicy="no-referrer-when-downgrade"
+                  />
+                </section>
+              )}
+            </Show>
+          </Match>
+          <Match when={stageKind() === "web-card"}>
+            <Show when={webProbeResult()}>
+              {(probe) => {
+                const isUnreachable = () => probe().blockReason === "unreachable"
+                const hostLabel = () => {
+                  try {
+                    return new URL(probe().finalUrl).host
+                  } catch {
+                    return probe().finalUrl
+                  }
+                }
+                return (
+                  <div class="browser-preview-web-card-wrap" data-ui="browser-preview-web-card" data-reason={probe().blockReason ?? "blocked"}>
+                    <article class="browser-preview-web-card">
+                      <header class="browser-preview-web-card__header">
+                        <span class="browser-preview-web-card__icon" aria-hidden="true">
+                          <Icon name="web-search" size="medium" />
+                        </span>
+                        <div class="browser-preview-web-card__identity">
+                          <strong>{probe().title || hostLabel()}</strong>
+                          <span class="browser-preview-web-card__host">{hostLabel()}</span>
+                        </div>
+                      </header>
+                      <Show when={probe().description}>
+                        {(desc) => <p class="browser-preview-web-card__description">{desc()}</p>}
+                      </Show>
+                      <p class="browser-preview-web-card__reason">
+                        {t(isUnreachable() ? "browser_preview.web.unreachable_body" : "browser_preview.web.blocked_body")}
+                      </p>
+                      <Show when={probe().detail}>
+                        {(detail) => <code class="browser-preview-web-card__detail">{detail()}</code>}
+                      </Show>
+                      <div class="browser-preview-web-card__actions">
+                        <Button
+                          type="button"
+                          variant="solid"
+                          size="sm"
+                          tone="accent"
+                          data-ui="browser-preview-web-open-new-tab"
+                          onClick={() => void openExternalUrl(probe().finalUrl)}
+                        >
+                          <Icon name="open-external" size="compact" />
+                          <span>{t("browser_preview.web.open_new_tab")}</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          tone="neutral"
+                          aria-disabled={webCardUrlCopy.pending() || undefined}
+                          aria-busy={webCardUrlCopy.pending() || undefined}
+                          onClick={() => void webCardUrlCopy.copy()}
+                        >
+                          <Icon name={webCardUrlCopy.copied() ? "check" : "copy"} size="compact" />
+                          <span>{t("browser_preview.web.copy_url")}</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          tone="neutral"
+                          onClick={() => void refetchWebProbe()}
+                        >
+                          <Icon name="refresh" size="compact" />
+                          <span>{t("common.retry")}</span>
+                        </Button>
+                      </div>
+                    </article>
+                  </div>
+                )
+              }}
+            </Show>
           </Match>
           <Match when={stageKind() === "unavailable"}>
             <div class="right-dock-panel-empty browser-preview-availability" data-ui="browser-preview-unavailable">

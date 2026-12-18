@@ -4534,3 +4534,52 @@ body > canvas.hiddenCanvasElement {
 .msg-artifact-file__outline-italic > .msg-artifact-file__outline-link {
   font-style: italic;
 }
+
+.msg-artifact-docked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  flex-wrap: wrap;
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface);
+}
+
+.msg-artifact-docked__info {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+  color: var(--accent-fg);
+}
+
+.msg-artifact-docked__copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-3xs);
+  min-width: 0;
+}
+
+.msg-artifact-docked__copy strong {
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-artifact-docked__copy span {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.msg-artifact-docked__actions,
+.msg-attachment-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+}

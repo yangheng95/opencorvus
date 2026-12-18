@@ -66,6 +66,11 @@ import {
 } from "@/scheduler/automation-service"
 import { ProviderAccountUsage } from "@/provider/account-usage"
 import { UsageStats } from "@/usage"
+import {
+  probeWebEmbedUrl,
+  WebEmbedProbeInvalidUrlError,
+  WebEmbedProbeResultSchema,
+} from "../web-embed-probe"
 
 const log = Log.create({ service: "server" })
 
@@ -1795,6 +1800,56 @@ export const GlobalRoutes = lazy(() =>
           result,
           document: GlobalUserMemory.read(),
         })
+      },
+    )
+    .get(
+      "/web-embed-probe",
+      describeRoute({
+        summary: "Inspect whether an HTTP(S) URL permits browser iframe embedding",
+        description:
+          "Probe response X-Frame-Options, Content-Security-Policy frame-ancestors, and HTML metadata for web UI Right Dock previews.",
+        operationId: "global.webEmbedProbe",
+        responses: {
+          200: {
+            description: "Web embed policy and page metadata",
+            content: {
+              "application/json": {
+                schema: resolver(WebEmbedProbeResultSchema),
+              },
+            },
+          },
+          400: {
+            description: "Invalid probe URL",
+            content: {
+              "application/json": {
+                schema: resolver(BAD_REQUEST_SCHEMA),
+              },
+            },
+          },
+        },
+      }),
+      validator(
+        "query",
+        z.object({
+          url: z.string().trim().min(1),
+          viewerOrigin: z.string().trim().min(1).optional(),
+        }),
+      ),
+      async (c) => {
+        const { url, viewerOrigin } = c.req.valid("query")
+        try {
+          const result = await probeWebEmbedUrl({
+            url,
+            viewerOrigin,
+            signal: c.req.raw.signal,
+          })
+          return c.json(result)
+        } catch (error) {
+          if (error instanceof WebEmbedProbeInvalidUrlError) {
+            return c.json(badRequestBody(error.message), 400)
+          }
+          throw error
+        }
       },
     )
     .post(

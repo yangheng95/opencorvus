@@ -53,6 +53,9 @@ import { closeArtifactWorkspace } from "../utils/top-layer"
 import type { MarkdownFileLinkHandler } from "./TextPart"
 import type { MarkdownImageReader } from "./MarkdownDocumentImages"
 import { isZipArchive } from "../services/zip-archive"
+import { buildSnapshotHtmlPreviewDocument } from "../services/snapshot-html"
+import { officeFormat } from "../utils/office-file"
+import { OfficePreview } from "./OfficePreview"
 import { conversationArtifactDisplayState, setConversationArtifactDisplayState, type ConversationArtifactDisplayState } from "../store/conversation-ui"
 import { ZipPreview, type ZipPreviewSource } from "./ZipPreview"
 
@@ -322,6 +325,38 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
   const isHtmlPreviewable = createMemo(
     () => !sourceRange() && props.content.mediaType.toLowerCase() === "text/html" && props.content.text !== undefined,
   )
+  const snapshotHtmlSource = createMemo(() => {
+    if (!isHtmlPreviewable() || htmlViewMode() !== "preview") return undefined
+    const locator = props.content.locator as CanonicalArtifactReadLocator
+    if (locator.source !== "task_artifact_resource") return undefined
+    return {
+      html: props.content.text!,
+      source: locator.ref,
+      taskID: props.taskID,
+      directory: props.scope.directory,
+      authority: props.scope.authority,
+    }
+  })
+  const [snapshotHtmlDocument] = createResource(snapshotHtmlSource, (input) =>
+    buildSnapshotHtmlPreviewDocument(input),
+  )
+  const officeSource = createMemo(() => {
+    const content = props.content
+    if (!content.bytes) return undefined
+    const format = officeFormat(filename(), content.mediaType)
+    if (!format) return undefined
+    const bytes = content.bytes
+    const mediaType = content.mediaType
+    return {
+      format,
+      key: readingStateKey(),
+      authority: props.scope.authority,
+      read: async (signal: AbortSignal) => {
+        signal.throwIfAborted()
+        return new Blob([new Uint8Array(bytes).buffer], { type: mediaType })
+      },
+    }
+  })
   const objectURL = useObjectURL(() => props.content)
   const filename = () => props.content.filename ?? props.title
   const zipSource = createMemo<ZipPreviewSource | undefined>(() => {
@@ -436,13 +471,18 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
             exportFiles={originalExport}
             copyText={() => props.content.text!}
           >
-            <iframe
-              class="conversation-artifact-inspector__html-frame"
-              title={props.title}
-              sandbox="allow-scripts allow-forms"
-              referrerPolicy="no-referrer"
-              srcdoc={props.content.text!}
-            />
+            <Show
+              when={!snapshotHtmlSource() || !snapshotHtmlDocument.loading}
+              fallback={<div class="conversation-artifact-inspector__status" role="status">{t("common.loading")}</div>}
+            >
+              <iframe
+                class="conversation-artifact-inspector__html-frame"
+                title={props.title}
+                sandbox="allow-scripts allow-forms"
+                referrerPolicy="no-referrer"
+                srcdoc={snapshotHtmlSource() ? (snapshotHtmlDocument()?.html ?? props.content.text!) : props.content.text!}
+              />
+            </Show>
           </ArtifactFrame>
         </Match>
         <Match when={language() && props.content.text !== undefined}>
@@ -521,6 +561,9 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
               } satisfies FilePreviewPayload
             }
           />
+        </Match>
+        <Match when={officeSource()} keyed>
+          {(source) => <OfficePreview source={source} name={filename()} />}
         </Match>
         <Match when={props.content.bytes}>
           <ArtifactFrame title={props.title} kind={t("chat.artifacts.binary_kind")} expandable={false}>

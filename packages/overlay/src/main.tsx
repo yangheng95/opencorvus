@@ -15,6 +15,7 @@ import {
   createResource,
   createSignal,
   For,
+  Show,
   onCleanup,
   onMount,
   on,
@@ -58,11 +59,23 @@ import {
 import { LogViewer } from "./components/LogViewer"
 import { FileExplorerPanel } from "./components/FileExplorerPanel"
 import { FileChangesPanel } from "./components/FileChangesPanel"
+import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { BrowserPreviewPanel, type BrowserPreviewPanelController } from "./components/BrowserPreviewPanel"
 import {
   browserPreviewNativeSurfaceAvailable,
   browserPreviewNativeUrlNavigationAvailable,
+  normalizeBrowserPreviewNativeUrl,
 } from "./services/browser-preview-native"
+import { ConversationArtifactInspector } from "./components/ConversationArtifactInspector"
+import { InteractiveArtifactPart } from "./components/InteractiveArtifactPart"
+import {
+  clearRightDockArtifacts,
+  registerRightDockArtifactPresenter,
+  removeRightDockArtifactTab,
+  rightDockArtifactByTabID,
+} from "./services/right-dock-artifact"
+import { fileIconName } from "./utils/file-icon"
+import { randomUUID } from "./utils/random-id"
 import { createTaskBrowserPreviewRead } from "./services/browser-preview-target-read"
 import { ScreenshotBrowserPanel } from "./components/ScreenshotBrowserPanel"
 import { SubagentConversationPanel } from "./components/SubagentConversationPanel"
@@ -535,12 +548,14 @@ type CenterWorkbenchPanel =
   | "subagent"
   | "side-chat"
   | "file"
+  | "artifact"
 type PrimaryCenterPanel = "task" | "mission" | "chat"
 type PrimaryWorkspaceSurface = "conversation" | "mission-board"
 type CenterWorkbenchTab = {
   id: string
   panel: CenterWorkbenchPanel
   taskPreview?: true
+  initialUrl?: string
 }
 
 const CENTER_WORKBENCH_PANEL_ORDER: readonly CenterWorkbenchPanel[] = [
@@ -555,6 +570,7 @@ const CENTER_WORKBENCH_PANEL_ORDER: readonly CenterWorkbenchPanel[] = [
   "subagent",
   "side-chat",
   "file",
+  "artifact",
 ]
 
 const [centerWorkbenchPanels, setCenterWorkbenchPanels] = createSignal<CenterWorkbenchTab[]>([
@@ -564,6 +580,7 @@ const [selectedCenterWorkbenchTabID, setSelectedCenterWorkbenchTabID] = createSi
 const [rightDockAddMenuOpen, setRightDockAddMenuOpen] = createSignal(false)
 const [rightDockOverflowMenuOpen, setRightDockOverflowMenuOpen] = createSignal(false)
 const [browserPreviewPageTitles, setBrowserPreviewPageTitles] = createSignal<Record<string, string>>({})
+const [browserPreviewTabUrls, setBrowserPreviewTabUrls] = createSignal<Record<string, string>>({})
 let primaryBrowserPreviewController: BrowserPreviewPanelController | undefined
 let pendingPrimaryBrowserPreviewNavigation: { url: string } | undefined
 const [selectedSubagentSessionID, setSelectedSubagentSessionID] = createSignal("")
@@ -640,6 +657,7 @@ function resetCenterWorkbenchToPrimaryPanel(panel: PrimaryCenterPanel, retainPro
   setPrimaryWorkspaceSurface("conversation")
   setSelectedSubagentSessionID("")
   setPrimaryCenterPanel(panel)
+  clearRightDockArtifacts()
   if (retainProjectFiles && (isCenterWorkbenchPanelOpen("file") || isCenterWorkbenchPanelOpen("explorer"))) {
     removeCenterWorkbenchTabs(tab => tab.panel !== "conversation" && tab.panel !== "file" && tab.panel !== "explorer")
     return
@@ -842,15 +860,35 @@ function registerPrimaryBrowserPreviewController(controller: BrowserPreviewPanel
 }
 
 function openBrowserPreviewFromMessage(url: string): void {
-  const controller = primaryBrowserPreviewController
-  if (controller) {
-    pendingPrimaryBrowserPreviewNavigation = undefined
-    controller.navigate(url)
-    openRightDockPanel("browser")
+  const normalized = (() => {
+    try {
+      return normalizeBrowserPreviewNativeUrl(url)
+    } catch {
+      return url.trim()
+    }
+  })()
+  if (!normalized) return
+  const currentUrls = untrack(browserPreviewTabUrls)
+  const existing = untrack(centerWorkbenchPanels).find(
+    (tab) =>
+      tab.panel === "browser" &&
+      !tab.taskPreview &&
+      (currentUrls[tab.id] === normalized || tab.initialUrl === normalized),
+  )
+  showRightDockForExplicitAction()
+  if (existing) {
+    setSelectedCenterWorkbenchTabID(existing.id)
     return
   }
-  pendingPrimaryBrowserPreviewNavigation = { url }
-  openRightDockPanel("browser")
+  const tabID = `browser:${randomUUID()}`
+  const tab: CenterWorkbenchTab = {
+    id: tabID,
+    panel: "browser",
+    initialUrl: normalized,
+  }
+  setBrowserPreviewTabUrls((current) => ({ ...current, [tabID]: normalized }))
+  setCenterWorkbenchPanels((current) => [...current, tab])
+  setSelectedCenterWorkbenchTabID(tabID)
 }
 
 function isMissionSessionSource(): boolean {
@@ -1981,6 +2019,19 @@ disposers.push(
   registerReviewPanelPresenter(() => {
     presentRightDockPanel("diff")
   }),
+  registerRightDockArtifactPresenter({
+    openTab: (tabID) => {
+      showRightDockForExplicitAction()
+      setCenterWorkbenchPanels((current) => {
+        if (current.some((item) => item.id === tabID)) return current
+        return [...current, { id: tabID, panel: "artifact" }]
+      })
+      setSelectedCenterWorkbenchTabID(tabID)
+    },
+    closeTab: (tabID) => {
+      void closeRightDockTab(tabID)
+    },
+  }),
 )
 
 function openBlankBrowserTab(tabID: string): void {
@@ -2040,8 +2091,16 @@ async function closeRightDockTab(tabID: string): Promise<boolean> {
     return closed
   }
   removeCenterWorkbenchTabs((item) => item.id === tabID)
+  if (tab.panel === "artifact") {
+    removeRightDockArtifactTab(tabID)
+  }
   if (tab.panel === "browser") {
     setBrowserPreviewPageTitles((current) => {
+      const next = { ...current }
+      delete next[tabID]
+      return next
+    })
+    setBrowserPreviewTabUrls((current) => {
       const next = { ...current }
       delete next[tabID]
       return next
@@ -2063,6 +2122,7 @@ function getCenterWorkbenchViews(): Record<CenterWorkbenchPanel, HTMLElement | n
     subagent: document.getElementById("centerWorkbenchSubagent"),
     "side-chat": document.getElementById("centerWorkbenchSideChat"),
     file: document.getElementById("centerWorkbenchFile"),
+    artifact: null,
   }
 }
 
@@ -2254,19 +2314,24 @@ document.addEventListener(
     const previewUrl = anchor.getAttribute("data-browser-preview-url") || ""
     const href = previewUrl || anchor.getAttribute("href") || ""
     if (!/^https?:\/\//i.test(href)) return
+    const modifiedClick = ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0
+    const inConversationSurface =
+      Boolean(previewUrl) ||
+      Boolean(anchor.closest(".msg-text, .md-content, .msg-sources, .side-chat-panel, .subagent-conversation-activity"))
     const canOpenExternalUrl = getHostTransport().capabilities.nativeCommands["open-url"]
-    const canOpenBrowserPreview =
+    const canOpenNativeBrowserPreview =
       Boolean(previewUrl) && browserPreviewNativeSurfaceAvailable() && browserPreviewNativeUrlNavigationAvailable()
-    if (!canOpenBrowserPreview && !canOpenExternalUrl) return
+    const shouldOpenInRightDock = !modifiedClick && (canOpenNativeBrowserPreview || inConversationSurface)
+    if (!shouldOpenInRightDock && !canOpenExternalUrl) return
     ev.preventDefault()
     runMainAsync("browser-preview.open-url", async () => {
       try {
-        if (canOpenBrowserPreview) {
-          openBrowserPreviewFromMessage(previewUrl)
+        if (shouldOpenInRightDock) {
+          openBrowserPreviewFromMessage(href)
           return
         }
         if (!canOpenExternalUrl) return
-        await nativeOpen(previewUrl || href)
+        await nativeOpen(href)
       } catch (error) {
         console.error("[ui] Failed to open external link", error)
         reportError({
@@ -3616,6 +3681,23 @@ function OverlayRoot() {
           onOverflowMenuOpenChange={setRightDockOverflowMenuOpen}
           titleForTab={(tab) => {
             if (tab.panel === "browser") return browserPreviewPageTitles()[tab.id]
+            if (tab.panel === "file") {
+              const target = selectedFileTarget()
+              if (!target) return undefined
+              const name = target.displayName || target.attachment?.filename || target.path
+              return filePathLabel(name)
+            }
+            if (tab.panel === "artifact") return rightDockArtifactByTabID(tab.id)?.title
+            return undefined
+          }}
+          iconForTab={(tab) => {
+            if (tab.panel === "file") {
+              const target = selectedFileTarget()
+              if (!target) return undefined
+              const name = target.displayName || target.attachment?.filename || target.path
+              return fileIconName(name, target.attachment?.mime)
+            }
+            if (tab.panel === "artifact") return rightDockArtifactByTabID(tab.id)?.iconName
             return undefined
           }}
         >
@@ -3696,6 +3778,7 @@ function OverlayRoot() {
                 <div class="center-workbench-activity chat-browser-preview-activity">
                   <BrowserPreviewPanel
                     tabID={tab.id}
+                    initialUrl={tab.initialUrl}
                     active={() =>
                       rightDockOpen() && !rightDockOverflowMenuOpen() && selectedCenterWorkbenchTab()?.id === tab.id
                     }
@@ -3704,6 +3787,9 @@ function OverlayRoot() {
                     taskID={() => undefined}
                     onPageTitleChange={(title) =>
                       setBrowserPreviewPageTitles((current) => ({ ...current, [tab.id]: title }))
+                    }
+                    onCurrentUrlChange={(url) =>
+                      setBrowserPreviewTabUrls((current) => ({ ...current, [tab.id]: url }))
                     }
                     onCommentDraft={(text) => {
                       const key = panelComposerDraftKey()
@@ -3822,6 +3908,56 @@ function OverlayRoot() {
               />
             </div>
           </TabPanel>
+          <For each={centerWorkbenchPanels().filter((tab) => tab.panel === "artifact")}>
+            {(tab) => {
+              const entry = () => rightDockArtifactByTabID(tab.id)
+              return (
+                <TabPanel
+                  value={tab.id}
+                  forceMount
+                  class="center-workbench-view"
+                  id={`centerWorkbenchArtifact-${tab.id}`}
+                  data-workbench-view="artifact"
+                  data-open="true"
+                  data-active={String(selectedCenterWorkbenchTab()?.id === tab.id)}
+                >
+                  <div class="center-workbench-activity right-dock-artifact-activity">
+                    <Show when={entry()}>
+                      {(item) => {
+                        const taskItem = () => {
+                          const current = item()
+                          return current.kind === "task-resource" ? current : undefined
+                        }
+                        const interactiveItem = () => {
+                          const current = item()
+                          return current.kind === "interactive" ? current : undefined
+                        }
+                        return (
+                          <Show
+                            when={taskItem()}
+                            fallback={
+                              <Show when={interactiveItem()}>
+                                {(interactive) => <InteractiveArtifactPart part={interactive().part} inRightDock />}
+                              </Show>
+                            }
+                          >
+                            {(taskEntry) => (
+                              <ConversationArtifactInspector
+                                taskID={taskEntry().taskID}
+                                title={taskEntry().title}
+                                locator={taskEntry().locator}
+                                scope={taskEntry().scope}
+                              />
+                            )}
+                          </Show>
+                        )
+                      }}
+                    </Show>
+                  </div>
+                </TabPanel>
+              )
+            }}
+          </For>
         </RightDock>
       }
       onOpenRightDockPanel={openRightDockPanel}

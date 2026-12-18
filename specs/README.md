@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [对话文档、网页、附件与 Artifact 统一右侧栏（Right Dock）完整打开方案](records/2026-12/2026-12-18-unified-right-dock-opener.md)
+
 - [macOS 对话文件链接下载报错与 `Cannot find module 'koffi'` 根因修复及举一反三治理方案](records/2026-12/2026-12-18-macos-download-csp-and-koffi-realpath.md)
 
 - [输入区三选一模式（Work / Code / Mission）、Mission 重点闪烁引导与消息原生提示禁用方案](records/2026-12/2026-12-18-composer-modes-mission-cue-and-message-tooltips.md)

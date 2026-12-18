@@ -2,6 +2,16 @@ import { Match, Show, Switch, createMemo, createResource, lazy } from "solid-js"
 import { parseConversationInteractiveArtifactMessagePart } from "@opencorvus-ai/transport-protocol"
 import { activeProjectDirectory } from "../services/project-directory"
 import { loadSessionInteractiveArtifact, type InteractiveArtifactPayload } from "../services/interactive-artifact"
+import {
+  focusRightDockArtifactTab,
+  openInteractiveArtifactInRightDock,
+  pinnedInteractiveArtifactTabID,
+  requestCloseRightDockArtifactTab,
+} from "../services/right-dock-artifact"
+import { InteractiveArtifactDockContext } from "./interactive-artifact/ArtifactFrame"
+import { Button } from "./ui/Button"
+import { Icon } from "./ui/Icon"
+import { fileIconName } from "../utils/file-icon"
 import { t } from "../utils/i18n"
 // Every renderer here loads on the first artifact that needs it. These seven
 // used to be static, which put CodeMirror and its Lezer grammars (via the code
@@ -85,7 +95,7 @@ type TerminalPayload = Extract<InteractiveArtifactPayload, { renderer: "terminal
 type Model3dPayload = Extract<InteractiveArtifactPayload, { renderer: "model-3d@1" }>
 type McpAppPayload = Extract<InteractiveArtifactPayload, { renderer: "mcp-app@1" }>
 
-export function InteractiveArtifactPart(props: { part: unknown }) {
+export function InteractiveArtifactPart(props: { part: unknown; inRightDock?: boolean }) {
   const reference = createMemo(() => parseConversationInteractiveArtifactMessagePart(props.part))
   const source = createMemo(
     () => {
@@ -107,6 +117,28 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
     const current = artifact()!
     return JSON.stringify(["artifact-reader", "interactive", current.sessionID, current.id])
   }
+  const pinnedTabID = createMemo(() => {
+    const current = source()
+    return current ? pinnedInteractiveArtifactTabID(current.sessionID, current.artifactID) : undefined
+  })
+  const openInRightDock = () => {
+    const current = source()
+    if (!current) return
+    const loaded = artifact()
+    const title = loaded?.payload.title || t("project_runtime.interactive_delivery")
+    openInteractiveArtifactInRightDock({
+      sessionID: current.sessionID,
+      artifactID: current.artifactID,
+      directory: current.directory,
+      title,
+      part: props.part,
+      iconName: fileIconName(title),
+    })
+  }
+  const dockControl = {
+    inRightDock: () => Boolean(props.inRightDock),
+    openInRightDock,
+  }
 
   return (
     <Show
@@ -114,29 +146,33 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
       fallback={<div class="msg-artifact-state msg-tool-error">{t("artifact.scope_required")}</div>}
     >
       <Show
-        when={!artifact.loading}
+        when={!props.inRightDock && pinnedTabID()}
         fallback={
-          <div class="msg-artifact-state" role="status">
-            {t("artifact.loading")}
-          </div>
-        }
-      >
-        <Show
-          when={!artifact.error && artifact()}
-          fallback={
-            <div class="msg-artifact-state msg-tool-error" role="alert">
-              {t("artifact.load_failed")}
-            </div>
-          }
-        >
-          {(record) => (
-            <Switch
+          <Show
+            when={!artifact.loading}
+            fallback={
+              <div class="msg-artifact-state" role="status">
+                {t("artifact.loading")}
+              </div>
+            }
+          >
+            <Show
+              when={!artifact.error && artifact()}
               fallback={
                 <div class="msg-artifact-state msg-tool-error" role="alert">
-                  {t("artifact.renderer_unsupported")}
+                  {t("artifact.load_failed")}
                 </div>
               }
             >
+              {(record) => (
+                <InteractiveArtifactDockContext.Provider value={dockControl}>
+                  <Switch
+                    fallback={
+                      <div class="msg-artifact-state msg-tool-error" role="alert">
+                        {t("artifact.renderer_unsupported")}
+                      </div>
+                    }
+                  >
               <Match when={record().payload.renderer === "document@1"}>
                 <DocumentArtifact payload={record().payload as DocumentPayload} />
               </Match>
@@ -209,9 +245,46 @@ export function InteractiveArtifactPart(props: { part: unknown }) {
                   directory={source()!.directory}
                 />
               </Match>
-            </Switch>
-          )}
-        </Show>
+                  </Switch>
+                </InteractiveArtifactDockContext.Provider>
+              )}
+            </Show>
+          </Show>
+        }
+      >
+        {(tabID) => (
+          <div class="msg-artifact-docked" data-ui="interactive-artifact-docked">
+            <div class="msg-artifact-docked__info">
+              <Icon name="panel-right" size="compact" />
+              <div class="msg-artifact-docked__copy">
+                <strong>{artifact()?.payload.title || t("project_runtime.interactive_delivery")}</strong>
+                <span>{t("artifact.dock.opened_hint")}</span>
+              </div>
+            </div>
+            <div class="msg-artifact-docked__actions">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                data-ui="artifact-dock-focus"
+                onClick={() => focusRightDockArtifactTab(tabID())}
+              >
+                {t("artifact.dock.focus")}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                data-ui="artifact-dock-return"
+                onClick={() => requestCloseRightDockArtifactTab(tabID())}
+              >
+                {t("artifact.dock.return_inline")}
+              </Button>
+            </div>
+          </div>
+        )}
       </Show>
     </Show>
   )

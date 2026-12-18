@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test"
 import { setBoardStore } from "../src/store/board"
-import { editorTargetPath, openProjectFile, openProjectPathInEditor } from "../src/services/workspace"
+import { editorTargetPath, openPathInSelectedEditor, openProjectFile, openProjectPathInEditor } from "../src/services/workspace"
 import { closeFileEditor, selectedFileTarget } from "../src/services/file-workbench"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
-import type { HostTransport, NativeCommand } from "../src/services/host-transport"
+import { HOST_CAPABILITIES, type HostTransport, type NativeCommand } from "../src/services/host-transport"
 
 afterEach(async () => {
   await closeFileEditor()
@@ -50,3 +50,29 @@ test.each(["~", "~/Desktop/report.pdf", "~\\Documents\\plan.md"])(
     expect(editorTargetPath(path)).toBe(path)
   },
 )
+
+test("desktop host opens project documents and code paths in Right Dock by default instead of jumping out", async () => {
+  const nativeCalls: NativeCommand[] = []
+  __setHostTransportForTest({
+    kind: "tauri",
+    capabilities: HOST_CAPABILITIES.tauri,
+    request() {
+      throw new Error("request not used")
+    },
+    openStream() {
+      throw new Error("openStream not used")
+    },
+    async native(command: NativeCommand) {
+      nativeCalls.push(command)
+      return true
+    },
+  } as unknown as HostTransport)
+  setBoardStore({ selectedSource: { kind: "session", id: "session-files", directory: "/repo", sessionKind: "assistant" } })
+
+  await openProjectFile("report/index.html")
+  expect(selectedFileTarget()).toEqual({ directory: "/repo", path: "report/index.html" })
+
+  await openPathInSelectedEditor("src/main.ts", { line: 42 })
+  expect(selectedFileTarget()).toEqual({ directory: "/repo", path: "src/main.ts", range: { startLine: 42, endLine: 42 } })
+  expect(nativeCalls).toEqual([])
+})

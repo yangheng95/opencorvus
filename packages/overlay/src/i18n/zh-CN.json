@@ -4428,5 +4428,20 @@
   "mcp.discovery.missing_env_vars": "待设置环境变量：{{vars}}",
   "mcp.discovery.import_success": "已成功导入 {{count}} 个外部 MCP 服务：{{names}}。",
   "mcp.discovery.scope_project": "项目级",
-  "mcp.discovery.scope_global": "全局"
+  "mcp.discovery.scope_global": "全局",
+  "file_editor.open_in_external_editor": "在外部编辑器中打开",
+  "file_editor.open_with_system_app": "使用系统默认程序打开",
+  "artifact.dock.open": "在右侧打开",
+  "artifact.dock.open_named": "在右侧栏打开 {{title}}",
+  "artifact.dock.opened_hint": "已在右侧栏打开",
+  "artifact.dock.focus": "查看",
+  "artifact.dock.return_inline": "移回对话",
+  "browser_preview.web.loading": "正在检查网页嵌入预览能力…",
+  "browser_preview.web.blocked_title": "目标网站限制浏览器内嵌",
+  "browser_preview.web.blocked_body": "该网站通过安全响应头禁止浏览器 iframe 内嵌显示。你可以点击下方按钮在新标签页打开，或使用 OpenCorvus 桌面应用在右侧栏直接浏览。",
+  "browser_preview.web.unreachable_title": "暂无法访问该网页",
+  "browser_preview.web.unreachable_body": "当前无法读取该网址的预览信息，你可以重试或直接在新标签页中打开。",
+  "browser_preview.web.open_new_tab": "在新标签页打开",
+  "browser_preview.web.copy_url": "复制链接",
+  "browser_preview.web.empty_hint": "在上方输入网址，或点击对话中的链接，即可在右侧栏预览。"
 }

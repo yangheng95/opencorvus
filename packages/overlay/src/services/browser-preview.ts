@@ -1,12 +1,17 @@
 import { ApiError, apiJson, apiRequest, captureApiAuthority, type ApiAuthority } from "./api"
 import { bytesToArrayBuffer } from "../utils/binary"
-import type { BrowserPreviewReadTaskEvidenceResponses, BrowserPreviewTaskTargetResponses } from "@opencorvus-ai/sdk"
+import type {
+  BrowserPreviewReadTaskEvidenceResponses,
+  BrowserPreviewTaskTargetResponses,
+  GlobalWebEmbedProbeResponses,
+} from "@opencorvus-ai/sdk"
 import { createSignal } from "solid-js"
 
 export type BrowserPreviewTarget = BrowserPreviewTaskTargetResponses[200]
 export type BrowserPreviewEvidence = BrowserPreviewReadTaskEvidenceResponses[200]
 export type BrowserPreviewViewport = BrowserPreviewTarget["viewports"][number]
 export type BrowserPreviewViewportID = BrowserPreviewViewport["id"]
+export type WebEmbedProbeResult = GlobalWebEmbedProbeResponses[200]
 
 const [browserPreviewRevision, setBrowserPreviewRevision] = createSignal(0)
 const latestBrowserPreviewSequenceByTask = new Map<string, number>()
@@ -110,4 +115,18 @@ export async function loadTaskBrowserPreviewEvidenceCaptureObjectUrl(input: {
     resourceUrl: `/${path}`,
     authority,
   }
+}
+
+export async function probeWebEmbedTarget(input: {
+  url: string
+  viewerOrigin?: string
+  signal?: AbortSignal
+  authority?: ApiAuthority
+}): Promise<WebEmbedProbeResult> {
+  const query = new URLSearchParams({ url: input.url })
+  if (input.viewerOrigin) query.set("viewerOrigin", input.viewerOrigin)
+  return apiJson<WebEmbedProbeResult>(`global/web-embed-probe?${query.toString()}`, {
+    signal: input.signal,
+    authority: input.authority,
+  })
 }

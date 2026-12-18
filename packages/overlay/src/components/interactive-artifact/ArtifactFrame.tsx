@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup, onMount, Show, type JSX } from "solid-js"
+import { createContext, createEffect, createSignal, on, onCleanup, onMount, Show, useContext, type JSX } from "solid-js"
 import type { InteractiveArtifact, InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { artifactCopyKind, artifactExports, SpreadsheetExportLimitError, type ArtifactExport } from "../../services/artifact-export"
 import { captureApiAuthority } from "../../services/api"
@@ -16,6 +16,13 @@ import { Icon } from "../ui/Icon"
 import { Feedback } from "../ui/Feedback"
 import { ArtifactActions } from "./ArtifactActions"
 
+export interface InteractiveArtifactDockControl {
+  inRightDock: () => boolean
+  openInRightDock: () => void
+}
+
+export const InteractiveArtifactDockContext = createContext<InteractiveArtifactDockControl>()
+
 export function ArtifactFrame(props: {
   title: string
   kind: string
@@ -31,6 +38,7 @@ export function ArtifactFrame(props: {
   children: JSX.Element
 }) {
   let frame: HTMLElement | undefined
+  const dock = useContext(InteractiveArtifactDockContext)
   const [immersive, setImmersive] = createSignal(false)
   const [actionError, setActionError] = createSignal<{ cause: unknown }>()
   // Read ownership metadata only; an export supplier may be expensive or fail.
@@ -102,7 +110,24 @@ export function ArtifactFrame(props: {
               {props.payload ? t(`artifact.kind.${props.payload.renderer}`) : props.kind}
             </span>
             <h3 class="msg-artifact__title oc-section-heading">
-              <Show when={!immersive() && original()} fallback={props.title}>{(file) =>
+              <Show
+                when={!immersive() && original()}
+                fallback={
+                  <Show when={dock && !dock.inRightDock() && !immersive()} fallback={props.title}>
+                    <Button
+                      class="msg-artifact__open-document"
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      tone="neutral"
+                      aria-label={t("artifact.dock.open_named", { title: props.title })}
+                      onClick={() => dock!.openInRightDock()}
+                    >
+                      <span>{props.title}</span>
+                    </Button>
+                  </Show>
+                }
+              >{(file) =>
                 <Button class="msg-artifact__open-document" type="button" variant="ghost" size="sm" tone="neutral"
                   aria-label={t("file_editor.open_document", { name: file().filename })}
                   onClick={(event) => openAttachmentPreview({
@@ -132,6 +157,20 @@ export function ArtifactFrame(props: {
               />
             </Show>
             {props.headerActions}
+            <Show when={dock && !dock.inRightDock() && !immersive()}>
+              <Button
+                class="msg-artifact__dock-action"
+                data-ui="artifact-open-right-dock"
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                aria-label={t("artifact.dock.open_named", { title: props.title })}
+                onClick={() => dock!.openInRightDock()}
+              >
+                <Icon name="panel-right" size="compact" />
+                {t("artifact.dock.open")}
+              </Button>
+            </Show>
             {expandable() && (
               <Button
                 class="msg-artifact__immersive-action"

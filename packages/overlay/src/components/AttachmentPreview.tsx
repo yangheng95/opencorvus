@@ -75,12 +75,16 @@ export function AttachmentPreviewHost() {
     const value = reference()
     return value && storedFilePresentation({ type: "file", ...value })
   })
+  const opensInRightDock = () => {
+    const mode = presentation()
+    return mode === "document" || mode === "text" || mode === "content"
+  }
   const text = () => presentation() === "text"
   const downloadOnly = () => presentation() === "download"
   createEffect(() => {
     const entry = attachmentPreviewState()
     const file = reference()
-    if (!entry || !file || !open() || presentation() !== "document") return
+    if (!entry || !file || !open() || !opensInRightDock()) return
     const isCurrent = () => entry === attachmentPreviewState() && current()
     untrack(() => {
       void openStoredDocument(file, entry.authority, { isCurrent, commit: closeAttachmentPreview })
@@ -113,13 +117,13 @@ export function AttachmentPreviewHost() {
   })
   const textRead = createResourceTextRead(() => {
     const value = reference()
-    return open() && value && text()
+    return open() && value && text() && !opensInRightDock()
       ? { url: value.url, mime: value.mime, authority: attachmentPreviewState()!.authority }
       : undefined
   })
   return (
     <Dialog
-      open={open() && (!!error() || (!!reference() && presentation() !== "image" && presentation() !== "document"))}
+      open={open() && (!!error() || (!!reference() && presentation() !== "image" && !opensInRightDock()))}
       wide={!downloadOnly()}
       class="attachment-preview-dialog"
       formClass="attachment-preview-dialog__frame"

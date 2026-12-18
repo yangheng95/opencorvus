@@ -207,7 +207,7 @@ export function FilePart(props: {
 
   return (
     <Switch fallback={<FallbackDownload url={url()} name={name()} displayLabel={props.displayLabel} mime={mimeOf(props.part)} />}>
-      <Match when={isStoredAttachmentUrl(url()) && storedFilePresentation(props.part) === "document"}>
+      <Match when={isStoredAttachmentUrl(url()) && (storedFilePresentation(props.part) === "document" || (storedFilePresentation(props.part) === "text" && !userHistory()))}>
         <div class="msg-file-chip msg-document-chip">
           <Button type="button" variant="ghost" size="sm" tone="neutral"
             aria-label={t("file_editor.open_document", { name: label() })}
@@ -224,7 +224,19 @@ export function FilePart(props: {
       <Match when={zipSource()}>{(source) => (
         <div class="msg-zip-attachment">
           <ZipPreview name={label()} source={source()} />
-          <OriginalFileDownload url={url()} name={name()} displayLabel={props.displayLabel} />
+          <div class="msg-attachment-inline-actions">
+            <Show when={isStoredAttachmentUrl(url())}>
+              <Button type="button" variant="ghost" size="sm" tone="neutral"
+                aria-label={t("file_editor.open_document", { name: label() })}
+                onClick={(event) => openAttachmentPreview({
+                  url: url(), label: label(), downloadFilename: props.part.filename, trigger: event.currentTarget,
+                })}>
+                <Icon name="panel-right" size="compact" />
+                <span>{t("artifact.dock.open")}</span>
+              </Button>
+            </Show>
+            <OriginalFileDownload url={url()} name={name()} displayLabel={props.displayLabel} />
+          </div>
         </div>
       )}</Match>
       <Match when={folderReference()}>
@@ -440,6 +452,16 @@ function TextAttachment(props: { url: string; name: string; displayLabel?: strin
         <Show when={expanded()}>
           <ResourceTextPreview read={textRead} filename={props.name} label={props.displayLabel ?? props.name} />
           <div class="msg-text-attachment__actions">
+            <Show when={isStoredAttachmentUrl(props.url)}>
+              <Button type="button" variant="ghost" size="sm" tone="neutral"
+                aria-label={t("file_editor.open_document", { name: props.displayLabel ?? props.name })}
+                onClick={(event) => openAttachmentPreview({
+                  url: props.url, label: props.displayLabel ?? props.name, downloadFilename: props.name, trigger: event.currentTarget,
+                })}>
+                <Icon name="panel-right" size="compact" />
+                <span>{t("artifact.dock.open")}</span>
+              </Button>
+            </Show>
             <ResourceTextDownload read={textRead} filename={props.name} label={props.displayLabel} />
           </div>
         </Show>
@@ -554,7 +576,19 @@ function AuthedVideo(props: { url: string; name: string; displayLabel?: string; 
             <MediaPlayer kind="video" src={resolved()} label={props.displayLabel ?? props.name} readingStateKey={props.readingStateKey}>
               {props.mime ? <source src={resolved()} type={props.mime} /> : null}
             </MediaPlayer>
-            <DownloadLink href={resolved()} name={props.name} displayLabel={props.displayLabel} />
+            <div class="msg-attachment-inline-actions">
+              <Show when={isStoredAttachmentUrl(props.url)}>
+                <Button type="button" variant="ghost" size="sm" tone="neutral"
+                  aria-label={t("file_editor.open_document", { name: props.displayLabel ?? props.name })}
+                  onClick={(event) => openAttachmentPreview({
+                    url: props.url, label: props.displayLabel ?? props.name, downloadFilename: props.name, trigger: event.currentTarget,
+                  })}>
+                  <Icon name="panel-right" size="compact" />
+                  <span>{t("artifact.dock.open")}</span>
+                </Button>
+              </Show>
+              <DownloadLink href={resolved()} name={props.name} displayLabel={props.displayLabel} />
+            </div>
           </div>
         )}
       </Show>
@@ -611,7 +645,19 @@ function AuthedAudio(props: { url: string; name: string; displayLabel?: string; 
             <MediaPlayer kind="audio" src={resolved()} label={props.displayLabel ?? props.name} readingStateKey={props.readingStateKey}>
               {props.mime ? <source src={resolved()} type={props.mime} /> : null}
             </MediaPlayer>
-            <DownloadLink href={resolved()} name={props.name} displayLabel={props.displayLabel} />
+            <div class="msg-attachment-inline-actions">
+              <Show when={isStoredAttachmentUrl(props.url)}>
+                <Button type="button" variant="ghost" size="sm" tone="neutral"
+                  aria-label={t("file_editor.open_document", { name: props.displayLabel ?? props.name })}
+                  onClick={(event) => openAttachmentPreview({
+                    url: props.url, label: props.displayLabel ?? props.name, downloadFilename: props.name, trigger: event.currentTarget,
+                  })}>
+                  <Icon name="panel-right" size="compact" />
+                  <span>{t("artifact.dock.open")}</span>
+                </Button>
+              </Show>
+              <DownloadLink href={resolved()} name={props.name} displayLabel={props.displayLabel} />
+            </div>
           </div>
         )}
       </Show>

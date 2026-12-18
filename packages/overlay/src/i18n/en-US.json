@@ -4428,5 +4428,20 @@
   "mcp.discovery.missing_env_vars": "Unset env: {{vars}}",
   "mcp.discovery.import_success": "Imported {{count}} external MCP server(s): {{names}}.",
   "mcp.discovery.scope_project": "Project",
-  "mcp.discovery.scope_global": "Global"
+  "mcp.discovery.scope_global": "Global",
+  "file_editor.open_in_external_editor": "Open in external editor",
+  "file_editor.open_with_system_app": "Open with system default app",
+  "artifact.dock.open": "Open on right",
+  "artifact.dock.open_named": "Open {{title}} in the right panel",
+  "artifact.dock.opened_hint": "Opened in the right panel",
+  "artifact.dock.focus": "Focus",
+  "artifact.dock.return_inline": "Return inline",
+  "browser_preview.web.loading": "Checking webpage preview availability…",
+  "browser_preview.web.blocked_title": "External webpage restricts iframe embedding",
+  "browser_preview.web.blocked_body": "This website blocks browser iframe embedding via security headers. Open it in a new browser tab, or use the OpenCorvus desktop app to browse it directly inside the right panel.",
+  "browser_preview.web.unreachable_title": "Webpage could not be reached",
+  "browser_preview.web.unreachable_body": "Could not load metadata for this address right now. You can retry or open it directly in a new browser tab.",
+  "browser_preview.web.open_new_tab": "Open in new tab",
+  "browser_preview.web.copy_url": "Copy URL",
+  "browser_preview.web.empty_hint": "Enter an http(s) address above or click a link in chat to preview it here."
 }

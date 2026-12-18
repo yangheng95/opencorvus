@@ -1,19 +1,19 @@
-import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
+import { createMemo, createResource, For, Show } from "solid-js"
 import { parseConversationInteractiveArtifactMessagePart } from "@opencorvus-ai/transport-protocol"
 import { boardStore } from "../store/board"
 import { cardTreeStore } from "../store/card-tree"
 import type { ArtifactReadLocator } from "../services/conversation-artifact"
 import { loadSessionInteractiveArtifact } from "../services/interactive-artifact"
 import { activeProjectDirectory } from "../services/project-directory"
-import { captureApiAuthority } from "../services/api"
+import {
+  openInteractiveArtifactInRightDock,
+  openTaskArtifactInRightDock,
+} from "../services/right-dock-artifact"
 import { retrySelectedTaskSelection } from "../services/task"
 import { t } from "../utils/i18n"
 import { ArtifactResourceDownload } from "./ArtifactResourceDownload"
-import { ConversationArtifactInspector } from "./ConversationArtifactInspector"
-import { InteractiveArtifactPart } from "./InteractiveArtifactPart"
 import { Section } from "./ui/Section"
 import { Feedback } from "./ui/Feedback"
-import { Dialog } from "./ui/Dialog"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
@@ -90,14 +90,6 @@ function formatDeliveryPresentation(
 }
 
 export function ProjectDeliveriesPanel() {
-  const [selected, setSelected] = createSignal<Delivery>()
-  let opener: HTMLButtonElement | null = null
-  createEffect(() => {
-    void boardStore.selectEpoch
-    void captureApiAuthority().revision
-    setSelected(undefined)
-    opener = null
-  })
   const deliveries = createMemo(currentConversationDeliveries)
   const failure = () => {
     const error = boardStore.taskSelectionError
@@ -186,9 +178,27 @@ export function ProjectDeliveriesPanel() {
                     size="sm"
                     class="project-delivery-open"
                     title={title()}
-                    onClick={(event) => {
-                      opener = event.currentTarget
-                      setSelected({ ...delivery, title: title() })
+                    onClick={() => {
+                      const directory = activeProjectDirectory().trim()
+                      if (delivery.kind === "resource") {
+                        openTaskArtifactInRightDock({
+                          taskID: delivery.taskID,
+                          locator: delivery.locator,
+                          title: presentation().headline,
+                          directory,
+                          iconName: fileIconName(delivery.title),
+                        })
+                        return
+                      }
+                      const parsed = parseConversationInteractiveArtifactMessagePart(delivery.part)
+                      openInteractiveArtifactInRightDock({
+                        sessionID: String(delivery.part.sessionID || "").trim(),
+                        artifactID: parsed.artifactID,
+                        directory,
+                        title: title(),
+                        part: delivery.part,
+                        iconName: fileIconName(title()),
+                      })
                     }}
                   >
                     <Icon name={fileIconName(delivery.title)} size="compact" />
@@ -216,62 +226,9 @@ export function ProjectDeliveriesPanel() {
       </Section>
     </Show>
   )
-  const Preview = () => (
-    <Dialog
-      open={Boolean(selected())}
-      onClose={() => setSelected(undefined)}
-      returnFocusTarget={() => opener}
-      title={selected()?.title ?? ""}
-      wider
-      formClass="artifact-preview-dialog-form"
-      headerActions={
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          tone="neutral"
-          title={t("common.close")}
-          aria-label={t("common.close")}
-          onClick={() => setSelected(undefined)}
-        >
-          <Icon name="close" />
-        </Button>
-      }
-    >
-      <Show when={selected()}>
-        {(delivery) => (
-          <div class="artifact-preview-dialog-body">
-            <Show
-              when={
-                delivery().kind === "resource" ? (delivery() as Extract<Delivery, { kind: "resource" }>) : undefined
-              }
-            >
-              {(resource) => (
-                <ConversationArtifactInspector
-                  taskID={resource().taskID}
-                  locator={resource().locator}
-                  title={resource().title}
-                />
-              )}
-            </Show>
-            <Show
-              when={
-                delivery().kind === "interactive"
-                  ? (delivery() as Extract<Delivery, { kind: "interactive" }>)
-                  : undefined
-              }
-            >
-              {(interactive) => <InteractiveArtifactPart part={interactive().part} />}
-            </Show>
-          </div>
-        )}
-      </Show>
-    </Dialog>
-  )
   return (
     <div class="project-deliveries-panel right-dock-panel-body">
       <Inventory />
-      <Preview />
     </div>
   )
 }

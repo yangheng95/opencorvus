@@ -92282,6 +92282,102 @@
         ]
       }
     },
+    "/global/web-embed-probe": {
+      "get": {
+        "description": "Probe response X-Frame-Options, Content-Security-Policy frame-ancestors, and HTML metadata for web UI Right Dock previews.",
+        "operationId": "global.webEmbedProbe",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "viewerOrigin",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "blockReason": {
+                      "enum": [
+                        "x-frame-options",
+                        "csp-frame-ancestors",
+                        "unreachable"
+                      ],
+                      "type": "string"
+                    },
+                    "contentType": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "embeddable": {
+                      "type": "boolean"
+                    },
+                    "finalUrl": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "finalUrl",
+                    "embeddable"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Web embed policy and page metadata"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Invalid probe URL"
+          }
+        },
+        "summary": "Inspect whether an HTTP(S) URL permits browser iframe embedding",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.webEmbedProbe({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/global/work": {
       "post": {
         "description": "Create one dated UUID project under the OpenCorvus data directory and one right-sidebar Work session owned by it. Reuse requestID to recover the same project and session after a lost response.",

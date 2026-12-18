@@ -41,6 +41,15 @@ export class ProjectAssetError extends Error {
 
 export const PROJECT_RESOURCE_PORT = "opencorvus-project-resources"
 
+export function materializeProjectMarkup(page: ProjectMarkup): string {
+  const { literals, resources } = page
+  return literals.map((text, index) => {
+    const slot = resources[index]
+    if (!slot) return text
+    return text + (slot.field === "sheet" ? slot.value : escapeAttribute(slot.value))
+  }).join("")
+}
+
 export function previewDocument(page: ProjectMarkup, revision: number) {
   const { literals, resources, images } = page
   // The frame creates the channel. A subsequent navigation of the frame
