@@ -59,7 +59,6 @@ export function createSerializedSSEWriter(stream: SerializedSSEStream, onFailure
 
 type StreamSSECallback = (stream: SSEStreamingApi, bind: StreamSSEBind) => Promise<void>
 type StreamSSEErrorHandler = (error: Error, stream: SSEStreamingApi) => Promise<void>
-type AbortListener = () => void | Promise<void>
 
 const log = Log.create({ service: "server.sse" })
 
@@ -89,30 +88,19 @@ function responseEncoding(c: Context): string {
 
 // SSE means Server-Sent Events; this wrapper is the only server-side SSE primitive.
 function attachRequestAbort(c: Context, stream: SSEStreamingApi) {
-  const signal = c.req.raw.signal
-  const originalOnAbort = stream.onAbort.bind(stream) as (listener: AbortListener) => void
-
-  stream.onAbort = ((listener: AbortListener) => {
-    let invoked = false
-    const once: AbortListener = () => {
-      if (invoked) return
-      invoked = true
-      return listener()
-    }
-    originalOnAbort(once)
-    if (stream.aborted || signal.aborted) {
-      void Promise.resolve()
-        .then(once)
-        .catch((error) => {
-          log.warn("SSE abort listener failed", { error: error instanceof Error ? error.message : String(error) })
-        })
-    }
-  }) as typeof stream.onAbort
-
-  const abort = () => {
-    stream.abort()
+  const signal = AbortSignal.any([c.req.raw.signal])
+  const originalOnAbort = stream.onAbort.bind(stream)
+  stream.onAbort = (listener) => {
+    if (!stream.aborted) return originalOnAbort(listener)
+    // Hono already dispatches abort once. Only late subscribers need delivery here.
+    void Promise.resolve()
+      .then(listener)
+      .catch((error) => {
+        log.warn("SSE abort listener failed", { error: error instanceof Error ? error.message : String(error) })
+      })
   }
 
+  const abort = () => stream.abort()
   if (signal.aborted) {
     abort()
     return () => {}

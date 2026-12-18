@@ -2778,3 +2778,16 @@
 - G7ZGFB 原始投影 8 次，剔除不按消息和会话主键核验的两次其他读取，XmITr0 正式回归精确复现 6 次归属读取。两个独立结果 list-1 和 list-2 的请求归属与进度逐一吻合。订阅闭包只保留最后一次核验成功的助手编号，切换助手重新核验。任务、使命和会话按各自执行轮次写消息，现有目录、会话与接纳约束保持；并发交错退回逐次核验，不碰归属判断。终态、失败断开与重启后独立重建订阅，恢复走持久化查询。
 
 - 修后正式运行器 channel-ingress-recovery 筛 Control retains the complete progress、a streamed Control query、Control recovery reads、a second Control stream、a withdrawn Control opening 共 6 项 25 断言，精确归属查询 6→2，收到的进度逐一吻合。session-loop-tool-authority-integration 筛 directly executes the consolidated Task query、renews Session activity after the real Tool wrapper、restores a persisted turn decision 为 3 项 7 断言。mission-public-session-authority 筛 serializes Mission authority from reusable 为 1 项 7 断言。server/session-inbox-routes 筛 preserves the same input 为 2 项 14 断言。合计 12 项 53 断言，两个文件类型、文档、架构、路由、租约、范围差异均通过。下一轮继续复核流传输层断开与失败。
+
+## 第 219 轮　服务端流式请求被撤销后的实际执行终态
+
+### Recall
+
+- 承接总 Recall、第 208、211、218 轮。读 03-control 的服务端推送入口、02-data、server/sse、routes/panel、独立项目身份、Hono StreamingApi 实现、服务器压缩、轮次 10 与通道恢复测试、本地流式服务，查阅 71c0202f2、b6007d938。全仓搜索 streamGlobalSSE、streamProjectSSE、onAbort、raw.signal、stopImmediatePropagation、ControlMessage.handleStream、panel/message/stream、createSerializedSSEWriter 及其消费与历史。无委托。
+- 请求信号先到服务端推送（Server-Sent Events，SSE）边界，再经流的断开回调交给控制请求。后者虽已独立接收撤销，外层仍直接订阅共享原始请求。较早的请求监听器停止本次事件分发时，保留读取端的真实请求能否及时取消模型、记录正确的执行轮次仍未知。Hono 正常关闭不触发撤销，主动取消响应体另走流自身的 abort。写入失败留给下一轮单独核对。
+- 横查 app、global、orchestrator、session、work-ledger、interactive-artifact、pty、panel 以及浏览器流。任务和使命订阅、会话快照与跟随只释放本连接消费，独立执行者按原归属继续；面板持有本轮执行的精确信号；提交消息生成另直接读取原信号。每个连接一个生命周期，断开、预撤销、正常收尾、同项目并发、跨项目、重连与重启均不能传播到其他轮次。传输层无跨重启持久队列，原有消息和取消事实由执行层负责。
+- 用真实面板路由、受控流式请求及持久消息核对。若复现，在已有传输边界使用仓库已验证的独立原生信号，保持晚注册与一次性执行语义，避免扩展订阅登记或路由特判。用现有压缩、重连、任务和会话隔离测试复核。不改响应格式、存储结构、产品界面、项目配置或用户进程。
+
+- eSpuS1 通过 PanelRoutes.fetch 进入真实面板控制流，已收到启动帧和模型请求，助手已写入，Request.signal.aborted 为真；先注册的监听器停止传播后，等待助手完成事件 10 秒超时。仅在 finally 清理时取消读取端。根因在外层直接监听共享请求，通过 AbortSignal.any 独立转发，避免同一个事件分发列表中的提前停止。Hono 的 abort 自身已有一次性保护，已撤销流不再注册永久监听，直接安排一次晚到回调；正常流沿用原始监听。
+
+- 修后 channel-ingress-recovery 筛 a disconnected panel request、a second Control stream，3 项 17 断言。待执行助手以 MessageAbortedError 完成，来源 control.message_stream_disconnect、请求 pending-panel-reply 一致。round10-lock-globalbus-sse-acp 筛 invokes stream.onAbort 1 项 1 断言，server/sse-compression 20 项 79 断言，server-project-event-sse-acceptance 2 项 5 断言，server/session-inbox-routes 筛 preserves the same input 为 2 项 14 断言。合计 28 项 116 断言，含真实压缩、跨项目重连与请求隔离。两文件类型、文档、架构、路由、租约与范围差异通过。生产代码净减 12 行。下轮先查响应体取消后仍仅使用原始请求的提交说明生成，再查独立写入失败。

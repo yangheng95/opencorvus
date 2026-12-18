@@ -29,6 +29,7 @@ import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
 import { withTimeout } from "@/util/await-with-timeout"
 import { ControlMessage } from "@/control/message"
+import { PanelRoutes } from "@/server/routes/panel"
 import { Message } from "@/session/message"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { persistEstablishedTask } from "./fixture/engine-task"
@@ -728,6 +729,61 @@ describe("Channel original effect recovery", () => {
           controller.abort()
           for (const request of provider.requests) request.release()
           await SessionPrompt.release(sessionID, session.directory)
+        }
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
+  test("a disconnected panel request settles its exact executing reply across an earlier abort listener", async () => {
+    await using project = await memoryProject()
+    const model = { providerID: "control-route", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider()
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: "Control route" })
+        const caller = new AbortController()
+        const request = new Request("http://localhost/message/stream", {
+          method: "POST", signal: caller.signal, headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            surface: "panel", sessionID, text: "Check the pending turn", request_id: "pending-panel-reply",
+            model: model.providerID + "/" + model.modelID,
+          }),
+        })
+        request.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true })
+        const response = await PanelRoutes().fetch(request)
+        expect(response.status).toBe(200)
+        const reader = response.body!.getReader()
+        try {
+          expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: {"type":"start"}\n\n')
+          const deadline = AbortSignal.timeout(30_000)
+          while (!provider.promptRequests().length) {
+            deadline.throwIfAborted()
+            await Bun.sleep(20)
+          }
+          const pending = (await Session.messages({ sessionID })).at(-1)!.info
+          expect(pending.role).toBe("assistant")
+          const finished = Promise.withResolvers<void>()
+          const unsubscribe = Bus.subscribe(Message.Event.Updated, ({ properties: { info } }) => {
+            if (info.id === pending.id && info.role === "assistant" && info.time.completed) finished.resolve()
+          })
+          try {
+            caller.abort()
+            expect(request.signal.aborted).toBe(true)
+            await withTimeout(finished.promise, 10_000, "panel request cancellation receipt")
+            expect((await Session.messages({ sessionID })).at(-1)!.info).toMatchObject({
+              id: pending.id, finish: "error", error: { name: "MessageAbortedError",
+                data: { cancellation: { source: "control.message_stream_disconnect", requestID: "pending-panel-reply" } } },
+            })
+          } finally {
+            unsubscribe()
+          }
+        } finally {
+          await reader.cancel()
+          for (const item of provider.requests) item.release()
+          await SessionPrompt.release(sessionID, directory)
         }
       } })
     } finally {
