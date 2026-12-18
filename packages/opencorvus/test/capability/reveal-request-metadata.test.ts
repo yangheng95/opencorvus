@@ -16,6 +16,7 @@ import { SystemPrompt } from "../../src/session/system"
 import { Shell } from "../../src/shell/shell"
 import { SessionLoop } from "../../src/session/loop"
 import { SessionHarnessDriver } from "../../src/session/harness-driver"
+import { SessionPrompt } from "../../src/session/prompt"
 import { SessionEventLog } from "../../src/session/event-log"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionProcessor } from "../../src/session/processor"
@@ -171,7 +172,7 @@ test("selecting an extension twice on one surface commits both calls and charges
   } })
 })
 
-test("streams filter corrections and activated definitions into the next model requests", async () => {
+test("streams filter corrections and carries late activations into a precommitted turn and across reopen", async () => {
   await using project = await memoryProject("search-request-loop")
   const model = { providerID: "local-search-loop", modelID: "session-prompt-owner-model" }
   const names = ["browser_act", "browser_observe"]
@@ -183,19 +184,44 @@ test("streams filter corrections and activated definitions into the next model r
   ] })
   try {
     await configurePermissionProject(project.path, model, provider.apiURL)
-    await Instance.provide({ directory: project.path, fn: async () => {
+    const sessionID = await Instance.provide({ directory: project.path, fn: async () => {
       await Config.updateProjectPatch({ browser: { enabled: true } })
       const session = await Session.create({ kind: "assistant", title: "Tool discovery" })
-      await SessionHarnessDriver.open(session.id).submit({
+      let queued: Message.WithParts | undefined
+      await SessionPrompt.withStepHook(session.id, async ({ turn }) => {
+        if (turn !== "continue" || queued) return
+        queued = await SessionPrompt.prompt({
+          sessionID: session.id, agent: "coding", author: "user", model, noReply: true,
+          parts: [{ type: "text", text: "Summarize the available tools separately." }],
+        })
+      }, () => SessionHarnessDriver.open(session.id).submit({
         type: "user_turn", agent: "coding", model, wait: true, text: "List the browser tools available in this project.",
+      }))
+      expect(queued?.info).toMatchObject({ role: "user", pendingDelivery: true })
+      const queuedID = queued!.info.id
+      const delivered = await SessionPrompt.loop({ sessionID: session.id, reply_to_message_id: queuedID })
+      expect(delivered.info).toMatchObject({ role: "assistant", parentID: queuedID, finish: "stop" })
+      return session.id
+    } })
+    await Instance.disposeAll()
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await SessionHarnessDriver.open(sessionID).submit({
+        type: "user_turn", agent: "coding", model, wait: true, text: "Confirm the last summary.",
       })
       const requests = provider.promptRequests().map(request => request.body as {
         messages: { role: string; tool_call_id?: string; content: string }[]
         tools: { function: { name: string } }[]
       })
-      const history = await Session.messages({ sessionID: session.id })
+      const history = await Session.messages({ sessionID })
       const parts = history.flatMap(message => message.parts).filter(part => part.type === "tool")
       expect(parts.map(part => part.callID)).toEqual(["filter", "activate"])
+      const queued = history.findIndex((row, index) => index > 0 && row.info.role === "user")
+      const late = history.findIndex(row => row.info.id === parts[1]!.messageID)
+      expect(queued).toBeGreaterThan(0)
+      expect(late).toBeGreaterThan(queued)
+      expect(history[late]!.info).toMatchObject({ parentID: history[0]!.info.id })
       const outputs = parts.map((part, index) => {
         if (part.state.status !== "completed") throw new Error(`Incomplete search ${part.callID}`)
         const sent = requests[index + 1]!.messages.find(item => item.tool_call_id === part.callID)
@@ -208,6 +234,8 @@ test("streams filter corrections and activated definitions into the next model r
       expect(outputs[1].active_refs.map((ref: { local_ref: string }) => ref.local_ref)).toEqual(names)
       const surfaces = requests.map(request => request.tools.map(tool => tool.function.name))
       expect(surfaces[2]).toEqual([...surfaces[1]!, ...names])
+      expect(surfaces[3]).toEqual(surfaces[2])
+      expect(surfaces[4]).toEqual(surfaces[2])
     } })
   } finally {
     provider.server.stop(true)
@@ -472,6 +500,7 @@ test("the durable search history determines inherited tools across stale context
     await executeSearch(first, "load_editor", ["apply_patch"], {})
     const second = await occurrence(first.session)
     await executeSearch(second, "load_session", ["browser_session"], {})
+    expect(Object.keys((await first.resolve()).tools)).toEqual([...core, "apply_patch"])
     const turn = await occurrence(first.session)
     const { session, agent, processor, user, config } = turn
     const cache = createTurnToolSurfaceCache()

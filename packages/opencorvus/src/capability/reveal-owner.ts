@@ -1,5 +1,6 @@
 import { asSchema, type Tool as AITool } from "ai"
-import { and, asc, eq, lt, or, sql } from "drizzle-orm"
+import { and, asc, eq, sql } from "drizzle-orm"
+import { alias } from "drizzle-orm/sqlite-core"
 import { Database } from "@/storage/db"
 import { Message, Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
@@ -237,23 +238,33 @@ export function capabilityRevealOccurrenceParts(input: { sessionID: string; occu
   })
 }
 
-/**
- * Queries completed `capability_search` receipts across the full persisted
- * Session history (including pre-compaction turns hidden by
- * `Message.filterCompacted`) strictly before `occurrenceID`, so activated
- * capabilities remain monotonically mounted across compaction checkpoints.
- */
+const searchInput = alias(MessageTable, "search_input")
+
+/** Read completed searches in execution order, including pre-compaction turns. */
 export function persistedPriorSessionRevealedCapabilities(input: {
   sessionID: string
   agentID: string
   occurrenceID: string
   cache?: SearchReceiptCache
 }): PriorSessionRevealedCapability[] {
-  return Database.use((db) => {
+  const rows = Database.readSnapshot((db) => {
+    // A queued input can predate the preceding turn's last tools. Its first
+    // assistant bounds replay. Initial preparation runs before that row exists.
     const boundary = db
       .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
-      .from(MessageTable)
-      .where(and(eq(MessageTable.session_id, input.sessionID), eq(MessageTable.id, input.occurrenceID)))
+      .from(searchInput)
+      .innerJoin(MessageTable, and(
+        eq(MessageTable.session_id, searchInput.session_id),
+        sql`(${MessageTable.time_created}, ${MessageTable.id}) > (${searchInput.time_created}, ${searchInput.id})`,
+      ))
+      .where(and(
+        eq(searchInput.id, input.occurrenceID),
+        eq(searchInput.session_id, input.sessionID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+        sql`json_extract(${MessageTable.data}, '$.parentID') = ${input.occurrenceID}`,
+      ))
+      .orderBy(MessageTable.time_created, MessageTable.id)
+      .limit(1)
       .get()
 
     const conditions = [
@@ -265,15 +276,10 @@ export function persistedPriorSessionRevealedCapabilities(input: {
       sql`json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'`,
     ]
     if (boundary) {
-      conditions.push(
-        or(
-          lt(MessageTable.time_created, boundary.timeCreated),
-          and(eq(MessageTable.time_created, boundary.timeCreated), lt(MessageTable.id, boundary.id)),
-        )!,
-      )
+      conditions.push(sql`(${MessageTable.time_created}, ${MessageTable.id}) < (${boundary.timeCreated}, ${boundary.id})`)
     }
 
-    const rows = db
+    return db
       .select({
         parentID: sql<string | null>`json_extract(${MessageTable.data}, '$.parentID')`,
         callID: sql<string | null>`json_extract(${ToolPartRequestTable.data}, '$.callID')`,
@@ -290,9 +296,8 @@ export function persistedPriorSessionRevealedCapabilities(input: {
         asc(ToolPartRequestTable.id),
       )
       .all()
-
-    return priorCapabilitiesFromSearches(rows, input.cache)
   })
+  return priorCapabilitiesFromSearches(rows, input.cache)
 }
 
 export function createCapabilityRevealOwner(input: {

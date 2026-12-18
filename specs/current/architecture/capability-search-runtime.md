@@ -79,7 +79,11 @@ universal executable interface.
    surface. Its inventory and dispatch share those bindings.
    Between inputs (including across compaction checkpoints), prior persisted search
    receipts from the same session and role retain activation order. Each step
-   reads earlier completed searches from the durable message history. Deleting
+   reads completed searches that precede its first assistant message. Before
+   that first step is committed, the completed history of other turns is prior
+   history. An input queued during a tool step therefore inherits activations
+   from the rest of the running turn. Replaying a started turn keeps its
+   original boundary. Deleting
    a message retires its activations even if the caller holds an older context
    or reuses the step cache. Each candidate must
    still be authorized, enabled, and materializable. Rebuilds measure current
