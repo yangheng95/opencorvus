@@ -508,6 +508,31 @@ test("script snapshots keep original source order across Office, text and strict
   })
 }, 30_000)
 
+test("script diagnostics follow output positions across parallel checks, reads and a text page", async () => {
+  await inProject(async (tool, ctx) => {
+    for (const [name, background] of [["design.png", "#ffffff"], ["current.png", "#206180"]] as const) {
+      const data = await sharp({ create: { width: 48, height: 32, channels: 3, background } }).png().toBuffer()
+      await fs.writeFile(path.join(Instance.directory, name), data)
+    }
+    await fs.writeFile(path.join(Instance.directory, "notes.txt"), "Use the blue swatch.")
+    const result = await tool.execute({
+      code: `const checks = await Promise.all([
+        tools.vision_inspect({ action: "inspect", filePath: "design.png" }),
+        tools.read({ files: ["notes.txt", "current.png"] }),
+        tools.vision_inspect({ action: "diff", filePath: "design.png", comparePath: "current.png" }),
+        tools.read({ filePath: "current.png" }),
+        tools.vision_inspect({ action: "grid", filePath: "design.png" })
+      ])
+      return checks[2].metadata.exactChanges.changedPixels`,
+    }, { ...ctx, executionSurface: Tool.executionSurface(["read", "vision_inspect", "run_script"], []) })
+    expect(result.output).toBe("Result:\n1536")
+    expect(result.metadata.visionAttachmentIndexes).toEqual([1, 3])
+    expect(result.attachments?.map(file => file.filename)).toEqual([
+      "current.png", "design-vs-current.diff.png", "current.png", "design.grid-10x10.png",
+    ])
+  })
+}, 60_000)
+
 test("concurrent script reads retain same-name image originals and sources in invocation order", async () => {
   await inProject(async (tool, ctx) => {
     const paths = ["east", "west"].map((folder) => path.join(Instance.directory, folder, "ticket.png"))

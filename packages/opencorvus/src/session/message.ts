@@ -1205,10 +1205,10 @@ export namespace Message {
     // address identical original image bytes by their first transport slot.
     const bindings = tool && rawAttachments.length ? toolImageBindings(tool, rawAttachments, outputObject.metadata, partID) : undefined
     const imageKey = (attachment: ResolvedToolResultAttachment) => JSON.stringify([attachment.mime, attachment.sha256])
-    // Any selected occurrence needs the whole frame, even if an ordinary
-    // read of the same bytes took the first transport slot in this result.
+    // Preserve coordinates even when an ordinary read of these same bytes
+    // took the first transport slot before a selection or diagnostic.
     const frames = new Set<string>()
-    for (const index of bindings?.regions ?? []) frames.add(imageKey(verified[index]!))
+    for (const index of bindings?.fullFrames ?? []) frames.add(imageKey(verified[index]!))
     const firstImage = new Map<string, number>()
     const encodedAttachments = await batch.join(
       transports.map(

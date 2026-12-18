@@ -130,7 +130,7 @@ interface ModelImageInput {
   maxPixels?: number
 }
 
-type PreparationMode = "single" | "tool" | "region"
+type PreparationMode = "single" | "tool" | "frame"
 
 export async function prepareModelImageInput(input: ModelImageInput, signal?: AbortSignal): Promise<PreparedModelImageInput> {
   const parts = await prepareImageParts(input, "single", signal)
@@ -138,7 +138,7 @@ export async function prepareModelImageInput(input: ModelImageInput, signal?: Ab
 }
 
 export function prepareModelToolImage(input: ModelImageInput & { preserveFrame?: boolean }, signal?: AbortSignal): Promise<PreparedModelImageInput[]> {
-  return prepareImageParts(input, input.preserveFrame ? "region" : "tool", signal)
+  return prepareImageParts(input, input.preserveFrame ? "frame" : "tool", signal)
 }
 
 const LONG_IMAGE_ASPECT = 4
@@ -253,7 +253,7 @@ async function encodeImageParts(
 ) {
   // Only codec failures belong to one attachment. Storage integrity, request
   // limits and programming errors outside the decoder retain their contracts.
-  const normalized = await decodeModelImage(input, mode === "region", owner).catch((cause) => {
+  const normalized = await decodeModelImage(input, mode === "frame", owner).catch((cause) => {
     owner?.throwIfAborted()
     throw new ModelImagePreparationError(input.verifiedURL ?? input.source, input.mime, cause)
   })

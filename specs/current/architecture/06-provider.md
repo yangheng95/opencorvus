@@ -889,7 +889,7 @@ Per-image decode diagnostics remain local to the affected image.
 After verifying the original, typed user files, direct provider files and
 tool attachments share a process-local cache of prepared images. Its key
 includes the project-scoped content address, media type, preparation mode
-(single image, tool image or selected region) and effective size limits.
+(single image, ordinary tool image or full frame) and effective size limits.
 Filenames and decode diagnostics are bound to each caller after
 shared preparation. At most 64 entries can be
 resident, sharing a 32 MiB budget for prepared image bytes. Oldest unused
@@ -899,7 +899,15 @@ result larger than the entire budget is discarded from the cache.
 Original files, model capabilities, ordering and inline inputs retain their
 own validation and transport semantics.
 
-For tool results with typed image support, a cropped image with aspect ratio
+An explicit read region, a coordinate grid and a difference heatmap retain
+their entire canvas, including white space. Direct inspection results and
+their recorded positions in script output use this same full-frame mode.
+If an ordinary read and a diagnostic share one image in the same result,
+the full frame supplies the shared image. An independent ordinary read
+retains its usual margin handling. Frame preservation still allows the
+required resizing and overlapping panels.
+
+For tool results with typed image support, a prepared image with aspect ratio
 at least 4:1 that would shrink by a factor of two or more is delivered in
 overlapping panels along its long axis. At most four panels are generated.
 Each respects the same per-image pixel and dimension limits. The result

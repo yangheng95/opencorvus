@@ -476,6 +476,35 @@ describe("tool-result attachment provider projection", () => {
     } })
   }, 30_000)
 
+  test("diagnostics keep their canvas in direct calls and script replay when a normal read shares the pixels", async () => {
+    await using project = await memoryProject("diagnostic-frame")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const bytes = await sharp({ create: { width: 1, height: 1, channels: 3, background: "red" } })
+        .extend({ left: 79, right: 10, top: 50, bottom: 12, background: "white" }).png().toBuffer()
+      const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "mark.png")
+      const raw = { attachments: [ref] }
+      const normal = await Message.toolResultToModelOutput(raw, openAIModel, "read")
+      if (normal.type !== "content") throw new Error("Expected ordinary image")
+      const mark = normal.value.find(part => part.type === "image-data")
+      expect(await sharp(Buffer.from(mark!.data, "base64")).metadata()).toMatchObject({ width: 1, height: 1 })
+      const diagnostic = await Message.toolResultToModelOutput(raw, openAIModel, "vision_inspect")
+      const image = { type: "image-data", data: bytes.toString("base64") }
+      expect(diagnostic).toMatchObject({ type: "content", value: [{ type: "text" }, image] })
+      const history = imageHistory([{ filename: "mark.png", ref }])
+      const part = history[0]!.parts[0]!
+      if (part.type !== "tool" || part.state.status !== "completed") throw new Error("Expected completed tool")
+      part.tool = "run_script"
+      part.state.metadata = { visionAttachmentIndexes: [1] }
+      const files = part.state.attachments!
+      files.push({ ...files[0]!, id: Identifier.ascending("part"), filename: "heatmap.png" })
+      const projected = await Message.toModelProjection(history, openAIModel)
+      expect(projected.toolResults.get(part.id)!.result.output).toMatchObject({
+        type: "content", value: [{ type: "text", text: expect.stringContaining('2 "heatmap.png" -> image 1') }, image],
+      })
+      expect(await Message.toolResultToModelOutput(raw, openAIModel, "read")).toEqual(normal)
+    } })
+  }, 30_000)
+
   test("identical pixels retain both crop and original positions after a text read", async () => {
     await using project = await memoryProject("image-regions")
     await Instance.provide({ directory: project.path, fn: async () => {

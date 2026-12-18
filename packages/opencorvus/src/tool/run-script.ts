@@ -595,6 +595,7 @@ export const RunScriptTool = Tool.define("run_script", {
     }
     const observedFiles = evidence.flatMap((result) => result.observedFiles ?? [])
     const attachments: NonNullable<BridgedInvocationOutcome["attachments"]> = []
+    const visionAttachmentIndexes: number[] = []
     const snapshots: (ReadSnapshot & { tool: string; filePath?: string })[] = []
     const readPages: { index: number; filePath: string }[] = []
     let readOffset = 0
@@ -618,7 +619,11 @@ export const RunScriptTool = Tool.define("run_script", {
         }
         readOffset += item.read.paths.length
       }
-      if (item.attachments) attachments.push(...item.attachments)
+      // Grids and heatmaps are new outputs, separate from the inspected inputs.
+      for (const attachment of item.attachments ?? []) {
+        if (item.read?.tool === "vision_inspect") visionAttachmentIndexes.push(attachments.length)
+        attachments.push(attachment)
+      }
     }
     const sources = evidence.flatMap((result) => result.sources ?? [])
     return {
@@ -634,6 +639,7 @@ export const RunScriptTool = Tool.define("run_script", {
         hasResult: true,
         ...(readPages.length ? { readPages } : {}),
         ...(snapshots.length ? { snapshots } : {}),
+        ...(visionAttachmentIndexes.length ? { visionAttachmentIndexes } : {}),
         ...(files.length ? { files } : {}),
       },
     }

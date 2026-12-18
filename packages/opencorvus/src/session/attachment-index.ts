@@ -174,31 +174,35 @@ export function* recordedReadBindings(
   }
 }
 
-/** A live result already owns its selected frames. Only committed tool
- * parts can additionally supply read/write occurrences. */
+/** Selections and diagnostic images carry coordinates even in a live result.
+ * Only committed tool parts can additionally supply read/write occurrences. */
 export function toolImageBindings(
   tool: string,
   files: readonly { mime: string; url: string }[],
   metadata: unknown,
   partID?: string,
 ) {
-  const regions = new Set<number>()
+  const fullFrames = new Set<number>()
+  const diagnostics = tool === "run_script" && metadata && typeof metadata === "object" &&
+    "visionAttachmentIndexes" in metadata && Array.isArray(metadata.visionAttachmentIndexes)
+    ? new Set(metadata.visionAttachmentIndexes) : undefined
   const locations = files.map((file, index): { locator: string; originalLocator?: string } | undefined => {
-    if (!partID) return
     if (mediaInputModality(file.mime) !== "image") return
+    if (tool === "vision_inspect" || diagnostics?.has(index)) fullFrames.add(index)
+    if (!partID) return
     const locator = attachmentLocator(partID, file.url, "result", index)
     if (locator) return { locator }
   })
   const snapshots = metadata && typeof metadata === "object" && "snapshots" in metadata ? metadata.snapshots : metadata
   for (const { attachmentIndex, fileIndex, role, evidence } of recordedReadBindings(tool, snapshots, files)) {
     if (attachmentIndex === undefined) continue
-    if (evidence.region) regions.add(attachmentIndex)
+    if (evidence.region) fullFrames.add(attachmentIndex)
     if (!partID || !locations[attachmentIndex]) continue
     const locator = attachmentLocator(partID, files[attachmentIndex]!.url, role, fileIndex)
     const originalLocator = evidence.detail && attachmentLocator(partID, evidence.source.url, "original", fileIndex)
     if (locator) locations[attachmentIndex] = { locator, originalLocator }
   }
-  return { locations, regions }
+  return { locations, fullFrames }
 }
 
 /** The saved report names the input at execution time. Bind the executable
