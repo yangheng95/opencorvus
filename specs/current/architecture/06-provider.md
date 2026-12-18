@@ -970,6 +970,14 @@ and source, with the canonical original for live output and the original's
 history locator for replay. Occurrences keep separate receipts when they
 share transmitted pixels. Direct reads retain their own receipt.
 
+If the model cannot accept images or the adapter cannot send typed tool
+images, each verified image is marked as reference only. Its attachment
+position, filename, available locators and measured script selection stay
+with the existing file evidence and transport reason. This representation
+requires no pixel preparation and assigns no transmitted image number.
+The verified content digest appears once, in the canonical image address
+when that address contains it, or as a separate field for inline images.
+
 Binary batch headers, inspection reports and script snapshot paths in
 compaction bind historical attachment inputs to each recorded original.
 A canonical resource path can change projects only when its complete stored
