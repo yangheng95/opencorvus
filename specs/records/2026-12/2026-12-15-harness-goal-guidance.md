@@ -2567,3 +2567,12 @@
 
 - 回验。重开后的 EXPLAIN QUERY PLAN 原先在 sibling、原文读取、替换与删除前的两次取编号和两次删分片均用 memory_chunk_project_idx。保留项目等值检查且复用 likely 后六处均为 memory_chunk_file_idx，原文次序仍按分片编号。保留执行计划和单段、多段覆盖结果验收，其余临时探针已移除。同步观察到替换两段再删一段累计三次 SCAN memory_fts VIRTUAL TABLE INDEX 0，下一轮处理。
 - 监督器下 bun test --timeout 180000 ./test/memory/chunk-project-ownership.test.ts ./test/memory/search-han-text.test.ts ./test/memory/search-title.test.ts ./test/memory/stable-key-contract.test.ts ./test/memory/task-brief-memory.test.ts 共 31 项 133 断言通过。覆盖真实任务简报和工具，原件覆盖、保护写入、跨项目、稳定键及标题更新。三文件类型、路由、文档、架构、租约及范围差异通过。
+
+## 第二百六十二轮 Recall 与方案，整份笔记替换逐段重复扫描全文索引
+
+- 延续用户要求和 261 轮的实测，未委托。核对项目记忆、存储架构、全文索引定义与重建、主表与嵌入级联、Memory.writeFile、writeChunks、deleteFileInProject、工具、服务、项目归属和任务简报回归。全仓查 ftsDeleteInProject、ftsDeleteByFileInProject、错误文案、DELETE FROM memory_fts、分片删除触发器和既有批量身份传递。核对 SQLite [RETURNING](https://www.sqlite.org/lang_returning.html) 与 [json_each](https://www.sqlite.org/json1.html#jeach)；只在普通表使用前者。
+- 旧逻辑先选所有分片编号、每个编号删一次全文索引、再删原分片。索引内 chunk_id 与 project_id 均不分词，实测每条删除都扫描虚表，长笔记放大写事务。替换与删除在同一即时事务中分别重复这条链，重建只用于整个派生索引，无单条删除触发器。普通分片绑定文件和项目，嵌入由外键级联，保护文档与找不到父记录的错误要保留。
+- 回传实际删除的分片编号，同事务仅对非空编号集执行一次项目内清理，沿用单参数数组传递，避免超长文件挤满绑定变量。验证逐段旧实现的实际删除语句规模、替换与删除后重开全文虚表的准确存量、同项目其他记录及另一项目、正常搜索和失败回滚。不得引入延迟清理、存储副本、版本或工具合同改动。
+
+- 回验。两个隔离项目及同项目两份笔记，实测替换 36 段并删除新 12 段的全文索引删除语句由 36、12 收敛为 1、1。普通分片 DELETE RETURNING 的实际身份为唯一清理来源，省掉事先查编号及两处重复删除。回滚后原始 36 段与索引完整匹配，替换后 12 段与两份邻居一致，重开只余两个邻居且搜索归属正确。仍需每次非空清理扫描一遍虚表，未声称消除全部扫描。
+- 监督器下 bun test --timeout 180000 ./test/memory/chunk-project-ownership.test.ts ./test/memory/task-brief-memory.test.ts ./test/memory/search-title.test.ts ./test/memory/stable-key-contract.test.ts 共 19 项 80 断言通过。回滚用例回调抛错推导为 never，明确标为 void 后复测原例 1 项 9 断言、两文件类型通过。路由、文档、架构、租约、范围差异通过。

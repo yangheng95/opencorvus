@@ -195,3 +195,48 @@ test("memory previews check the matched file for sibling passages", async () => 
     expect(plan.map(row => row.detail)).toContainEqual(expect.stringContaining("memory_chunk_file_idx"))
   } })
 }, 60_000)
+
+test("replacement and deletion each retire the exact set of indexed passages in one operation", async () => {
+  await using project = await memoryProject("index-replace")
+  await using other = await memoryProject("index-neighbor")
+  const scope = { title: "Dispatch", source: "user", content: "otherreceipt" } as const
+  const neighbor = await Instance.provide({ directory: other.path, fn: async () => {
+    const projectId = Instance.project.id
+    const file = Memory.writeFile({ ...scope, projectId })
+    return Memory.readFileInProject({ fileId: file.id, projectId })!.chunks[0]!.id
+  } })
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectId = Instance.project.id
+    const document = (size: number) => Array.from({ length: size }, (_, i) => `## Dispatch ${i}\nreceipt ${i}`).join("\n\n")
+    const kept = Memory.writeFile({ ...scope, projectId })
+    const keptId = Memory.readFileInProject({ fileId: kept.id, projectId })!.chunks[0]!.id
+    const file = Memory.writeFile({ ...scope, projectId, content: document(36) })
+    const target = { fileId: file.id, projectId }
+    const current = () => Memory.readFileInProject(target)!.chunks.map(chunk => chunk.id)
+    const indexed = () => Database.allFinalized<{ chunk_id: string }>("SELECT chunk_id FROM memory_fts ORDER BY chunk_id")
+      .map(row => row.chunk_id)
+    const original = current()
+    expect(original).toHaveLength(36)
+    const abort = new Error("withdraw replacement")
+    expect(() => Database.immediateTransaction((): void => {
+      Memory.writeChunks(file.id, projectId, "withdrawn")
+      throw abort
+    })).toThrow(abort)
+    expect(current()).toEqual(original)
+    expect(indexed()).toEqual([...original, keptId, neighbor].sort())
+
+    using prepared = spyOn(Database.Client().$client, "prepare")
+    const cleanups = () => prepared.mock.calls.filter(([statement]) => /delete from memory_fts\b/i.test(statement)).length
+    const updated = Memory.writeChunks(file.id, projectId, document(12))
+    const replacements = cleanups()
+    expect(indexed()).toEqual([...updated.map(chunk => chunk.id), keptId, neighbor].sort())
+    expect(Memory.deleteFileInProject(target)?.id).toBe(file.id)
+    const deletions = cleanups() - replacements
+    prepared.mockRestore()
+    await Database.awaitEffectIdle(30_000)
+    Database.close()
+    expect(indexed()).toEqual([keptId, neighbor].sort())
+    expect(Memory.search({ projectId, query: scope.content }).map(hit => hit.fileId)).toEqual([kept.id])
+    expect({ replacements, deletions }).toEqual({ replacements: 1, deletions: 1 })
+  } })
+}, 60_000)

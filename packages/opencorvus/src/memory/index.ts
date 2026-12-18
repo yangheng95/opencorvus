@@ -107,24 +107,20 @@ export namespace Memory {
     )
   }
 
-  function ftsDeleteInProject(db: Database.TxOrDb, chunkId: string, projectId: string) {
-    db.run(sql`DELETE FROM memory_fts WHERE chunk_id = ${chunkId} AND project_id = ${projectId}`)
-  }
-
-  function ftsDeleteByFileInProject(db: Database.TxOrDb, fileId: string, projectId: string) {
+  function deleteFileChunks(db: Database.TxOrDb, fileId: string, projectId: string) {
+    const removed = db.delete(MemoryChunkTable)
+      .where(chunksInFile(fileId, projectId))
+      .returning({ id: MemoryChunkTable.id })
+      .all()
+    if (!removed.length) return
+    // Both identities are unindexed in the full-text table. Scan it once per file.
     try {
-      const chunkIds = db
-        .select({ id: MemoryChunkTable.id })
-        .from(MemoryChunkTable)
-        .where(chunksInFile(fileId, projectId))
-        .all()
-      for (const { id } of chunkIds) ftsDeleteInProject(db, id, projectId)
+      db.run(sql`DELETE FROM memory_fts WHERE project_id = ${projectId}
+        AND chunk_id IN (SELECT value FROM json_each(${JSON.stringify(removed.map(row => row.id))}))`)
     } catch (err) {
       throw new Error(
         `FTS delete by file failed for ${fileId} in project ${projectId}: ${err instanceof Error ? err.message : String(err)}`,
-        {
-          cause: err,
-        },
+        { cause: err },
       )
     }
   }
@@ -389,10 +385,7 @@ export namespace Memory {
           fileID: fileId,
         })
       }
-      ftsDeleteByFileInProject(db, fileId, projectId)
-      db.delete(MemoryChunkTable)
-        .where(chunksInFile(fileId, projectId))
-        .run()
+      deleteFileChunks(db, fileId, projectId)
       for (const text of texts) {
         const id = Identifier.ascending("memchunk")
         const tokenCount = Token.estimate(text)
@@ -690,10 +683,7 @@ export namespace Memory {
           fileID: input.fileId,
         })
       }
-      ftsDeleteByFileInProject(db, input.fileId, input.projectId)
-      db.delete(MemoryChunkTable)
-        .where(chunksInFile(input.fileId, input.projectId))
-        .run()
+      deleteFileChunks(db, input.fileId, input.projectId)
       db.delete(MemoryFileTable)
         .where(and(eq(MemoryFileTable.id, input.fileId), eq(MemoryFileTable.project_id, input.projectId)))
         .run()
