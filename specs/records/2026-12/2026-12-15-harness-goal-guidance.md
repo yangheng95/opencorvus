@@ -2119,3 +2119,12 @@
 
 - 回验。两份目标创建、分别设置限制并恢复的重开会话中，直接读状态解码 5 份当前载荷；枚举后读继承状态解码 9 份，包括两份已完成目标原文及另外两份当前创建正文。数据库按 owner.kind 和 owner.id 去重后两次路径同为 5 份，项目唯一属主、真实状态与最后续轮一致。删除内存去重和逐个完整载荷读取，保留属主校验。
 - 监督器下 bun test --timeout 180000，continuous-goal、continuous-goal-independent 筛选 `recovery follows the latest goal|Chat creation|different Projects retain|Mission includes its exact child Tasks|Task owner identity|nested sessions charge|archived Mission retains|archived child Task|archive and restore retain|production Task archive|descendant inherits exact|late descendant settlement|a long goal receipt keeps|replacing a queued goal|yields to active in-memory background|chat goal resolves its streamed selection after user input and retain`，20 项 141 断言通过。两文件类型零诊断，路由、文档、架构、租约及范围差异通过。归档入口此前需要逐一解析整个项目内 Task 的根会话，下一轮追查精确归档所需的范围。
+
+## 第二百一十三轮 Recall 与方案，归档按精确目标筛选候选
+
+- 继续用户目标及第 212 轮 5e1bc07db。未委托。重读 continuous-goal 第 291–298 行、03-control、任务表与协议事件、会话归档及生产任务归档事务、恢复与归属测试。全仓查 pauseContinuousGoalForArchive、projectGoalOwners、goalOwnersWhere、Session.setArchived、EngineService.setTaskArchived、resolveGoalOwner、goalOwnerBoundary、archive: 与 Task 根会话绑定。两个归档入口已持有写事务，按目标暂停的修订和归档事实必须同一事务生效。
+- 归档单个会话时，原来先列项目内所有历史属主，然后对每个 Task 再按编号查一次根会话，归档子会话也有同样开销。直接任务归档同样会取整个项目的候选清单。只按会话聚合筛选会漏掉 Task，直接信任创建事件的历史 session_id 又不足以证明当前根绑定。保留项目、当前根任务、删除与既有归档资格检查。普通 Chat 和 Mission 接受精确会话属主，不向父子树扩散。
+- 在单个隔离项目建立两个独立的真实任务目标，透传观察会话归档读取的任务根编号，检查恢复后的暂停原因和另一任务的修订。按原有聚合和当前任务归属关系在候选阶段缩小范围，去除逐任务查询。复跑 Task 正式归档、Mission 与子任务互斥、子会话、重复归档、重开、并发与跨项目。无新增状态、服务、索引、迁移、权限或模型行为。
+
+- 回验。原归档读取了本任务与第二任务两个根会话编号；修后只解析目标根编号。恢复可见性后同一目标保留 owner_archived 暂停，另一个仍为初始活动修订。候选查询按任务聚合或精确会话和当前根绑定筛选，不再逐任务发出根编号查询。后续 availableOwner 仍验证本项目、会话资格和删除归档状态。真实任务归档、子会话、重复操作、互斥与计量同时通过。
+- 监督器下 bun test --timeout 180000，continuous-goal、continuous-goal-independent 筛选 `archiving a Task root resolves|archive and restore retain|production Task archive|archived Mission retains|archived child Task|nested sessions charge|reopening preserves cancellation|different Projects retain|replacing a queued goal|concurrent goal delivery|real HTTP mutation|goal writes and retries`，16 项 140 断言通过。两文件类型、路由、文档、架构、租约、范围差异通过。已核实第 209、210 轮精确提交推送通过。继承判断已取得会话祖先，仍会展开整个后代树，后续核验。

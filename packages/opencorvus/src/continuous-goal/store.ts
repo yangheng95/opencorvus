@@ -473,21 +473,18 @@ export function inheritedContinuousGoal(sessionID: string): ContinuousGoalView |
 /** Archiving is explicit owner control. Persist its pause atomically before the owner becomes unavailable. */
 export function pauseContinuousGoalForArchive(target: { taskID: string } | { sessionID: string }) {
   Database.requireActiveTransaction("pauseContinuousGoalForArchive")
-  for (const candidate of projectGoalOwners()) {
-    const matches =
-      "taskID" in target
-        ? candidate.kind === "task" && candidate.id === target.taskID
-        : candidate.kind === "task"
-          ? Database.use(
-              (db) =>
-                db
-                  .select({ sessionID: EngineTaskTable.session_id })
-                  .from(EngineTaskTable)
-                  .where(eq(EngineTaskTable.id, candidate.id))
-                  .get()?.sessionID,
-            ) === target.sessionID
-          : candidate.id === target.sessionID
-    if (!matches) continue
+  const e = ProtocolEventTable
+  const task = EngineTaskTable
+  const matches = "taskID" in target
+    ? sql`${e.aggregate_type}='task' AND ${e.aggregate_id}=${target.taskID}`
+    : sql`(
+        (${e.aggregate_type}='session' AND ${e.aggregate_id}=${target.sessionID}) OR
+        (${e.aggregate_type}='task' AND ${e.aggregate_id} IN (
+          SELECT ${task.id} FROM ${task}
+          WHERE ${task.project_id}=${Instance.project.id} AND ${task.session_id}=${target.sessionID}
+        ))
+      )`
+  for (const candidate of goalOwnersWhere(matches)) {
     const owner = availableOwner(candidate)
     if (!owner) continue
     const goal = readContinuousGoal(owner)

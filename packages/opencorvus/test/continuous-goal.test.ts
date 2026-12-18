@@ -1575,6 +1575,28 @@ describe("durable continuous goal contracts", () => {
     })
   })
 
+  test("archiving a Task root resolves the matching binding among independent goals", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const first = await taskOwner()
+      const other = await taskOwner()
+      const input = { requestID: "start", objective: "Check my report" }
+      const archived = createContinuousGoal(first.owner, input, "user")
+      const ongoing = createContinuousGoal(other.owner, input, "user")
+      await Database.awaitEffectIdle(30_000)
+      {
+        using bindings = spyOn(EngineTaskTable.session_id, "mapFromDriverValue")
+        await Session.setArchived({ sessionID: first.root.id, time: Date.now() })
+        expect([...new Set(bindings.mock.calls.map(([sessionID]) => sessionID))]).toEqual([first.root.id])
+      }
+      await Session.setArchived({ sessionID: first.root.id, time: null })
+      expect(readContinuousGoal(first.owner)).toMatchObject({
+        id: archived.id, status: "paused", reason: "owner_archived",
+      })
+      expect(readContinuousGoal(other.owner)).toEqual(ongoing)
+    } })
+  })
+
   test("the production Task archive entry retains pause when a completed Task is restored", async () => {
     await using project = await memoryProject()
     await Instance.provide({
