@@ -2911,3 +2911,15 @@
 - eWK3VE 先结算后按相反结论竞争重试，成功路线读取 65600、65655、65655 字符，失败路线三次 65600。两条重开后原结论均正确。收紧到仅待办理的原会话控制，在事务内从返回的修订载荷与终态构成回执，复用创建时与结算时的终态写入和事件发布。复用精确租约参数，检查、释放和事件通知次序保持。
 
 - session/session-event-log 筛 settlement and its competing retry、pending control details decode、control retains the exact terminal result、reopening out-of-order control、pending, list and get、compaction replay returns、an already consumed wake 共 9 项 45 断言。请求列解码 3→1，修订与终态仍取实际写回值，竞争重试后重开各还原原结论和一条终态事件。session/compaction-standby-wake 筛 standby resumes from pending、maintenance wait resumes 为 10 项 56 断言。server/session-prompt-cross-process-owner 筛 a first summarize with no compactable material、a standby peer receives the exact failed summarize control terminal 为 2 项 7 断言。合计 21 项 108 断言，生产净减 33 行。类型、文档、架构、路由、租约和范围差异通过。下轮查终态写入异常后的独立租约收尾。
+
+## 第 229 轮　压缩回执写入失败与租约交接
+
+### Recall
+
+- 承接总 Recall、第 228 轮、02-data、03-control 与第 216、222 轮的执行归属。读 loop、control、prompt/owner、engine/control-lease、Task 根接纳、Mission 关闭与恢复、权限、Shell、分发、租约登记表与压缩重开测试。全仓搜索 executeCompactionControl、session_control、releaseControlLeaseOnErrorPath、assertControlLeaseInTransaction、releaseDeadInTransaction、settlementLease、renewControlLease 及终态失败注入。无委托。
+- 压缩先持有两分钟租约。终态与租约释放正常在同一事务，续租失败会独立交还。但结算写入本身出错时释放也回滚，执行已停止且心跳移除，正常持有者退出只删除自己的执行登记，死亡证明清退依赖原登记仍在。观察是否让已有检查点的下一次重试空等两分钟。另查续租/结算的校验时间采样，时钟问题单独核验。
+- 主循环覆盖普通会话、任务、使命、子代理、手动与自动压缩。正常、竞争、失败和恢复必须只交还精确执行者及租约编号，不能提前结束其他项目或同一请求的新尝试。通过隔离库的临时触发器拒绝终态回执，以真实压缩及数据库重开检查原始异常、待办、租约及原摘要的重用。若复现，归一执行异常和失败结果的结算，凡结算事务未完成的本地退出沿原错误交还机制处理，保留首错与二次错误，不改变成功事务与状态协议。无需存储迁移、界面或外部模型凭据。
+
+- cmmzHg 确认驱动直接抛出触发器消息；更正错误契约后 SpWPCw 已取得真实流式摘要编号，重新打开数据库时控制仍待办，当前时间 1797574451268、租约截止 1797574569438，相差 118170 毫秒。eV7afV 在两种执行失败后注入失败回执拒绝，均只暴露第二个写入错误。压缩的 ProcessFailure 已在 compaction.ts 统一为 Error，额外 compactionControlThrowable 只剩原样返回；与抛错共用失败结算，原异常对象保留。续租失败沿实际撤销信号传递。仅结算抛出时精确交还本次尝试，冲突和已成功提交仍走原事务。多重错误通过 AggregateError 保留原因与顺序。
+
+- compaction-recovery-boundary 筛 a rolled-back terminal receipt、compaction failure survives a second failure 为 3 项 14 断言，真实摘要跨数据库重开后立即复用原编号；报告与抛出的两路失败都保留原错误和回执错误并能正常重试。同文件 a published checkpoint settles its original control 自动和手动各三种交接 6 项 50 断言。control-lease-settlement 7 项 29 断言，含过期、精确归还和被替代的持有者；session/prompt-owner-capture 筛 physical takeover frees、one prompt generation keeps 为 2 项 19 断言。合计 18 项 112 断言。两文件类型、文档、架构、路由、租约和范围差异通过。生产净减 41 行。下轮核对结算在进入写事务前取时的问题。

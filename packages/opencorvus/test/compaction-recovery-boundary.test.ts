@@ -12,13 +12,83 @@ import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionLoop } from "@/session/loop"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionPromptOwner } from "@/session/prompt/owner"
-import { Database } from "@/storage/db"
+import { Database, sql } from "@/storage/db"
 import { timelineMessageOrderKey } from "@/timeline/order"
 import { CompactionPolicyCase } from "../script/compaction-policy-case"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test("a rolled-back terminal receipt releases the attempt and a reopened loop reuses its exact checkpoint", async () => {
+  await using project = await memoryProject()
+  const model = { providerID: "local-commit-recovery", modelID: "session-prompt-owner-model" }
+  const provider = startControlledStreamingProvider({ autoRelease: true })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ compaction: { tail_turns: 0 } })
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Receipt rollback" })
+      const history = await CompactionPolicyCase.history({ target: model, project: project.path })
+      const source = await history.user(sessionID, "Review the shipment.")
+      await history.assistant(sessionID, source.id, "Shipment reviewed. ".repeat(500))
+      const control = await SessionCompaction.create({ sessionID, source, auto: false, model })
+      Database.use(db => db.run(sql`CREATE TEMP TRIGGER refuse_receipt BEFORE INSERT ON session_control_event
+        WHEN NEW.kind = 'consumed' BEGIN SELECT RAISE(ABORT, 'injected receipt rollback'); END`))
+      let summaryID: string | undefined
+      const attempt = SessionLoop.TestHooks.executeCompactionControl({
+        sessionID, control, run: async leaseSignal => {
+          const result = await SessionCompaction.process({
+            sessionID, parentID: source.id, auto: false, model, abort: AbortSignal.timeout(60_000), leaseSignal,
+          })
+          if (result.status === "completed") summaryID = result.summaryMessageID
+          return result
+        },
+      })
+      await expect(attempt).rejects.toThrow("injected receipt rollback")
+      expect(summaryID).toEqual(expect.any(String))
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      expect(SessionControl.get(control.id)).toEqual(control)
+      expect(currentControlLease("session_control", control.id)!.expires_at).toBeLessThanOrEqual(Date.now())
+      const recovered = await SessionLoop.loop({
+        sessionID, result_mode: "summary", summary_source_message_id: source.id, summary_control_id: control.id,
+      })
+      expect(recovered.info.id).toBe(summaryID!)
+      expect(SessionControl.get(control.id)).toMatchObject({
+        status: "consumed", payload: { source_user_message_id: source.id, result_summary_message_id: summaryID },
+      })
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 90_000)
+
+test.each(["reported", "thrown"])("a %s compaction failure survives a second failure recording its receipt", async mode => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID } = await Session.create({ kind: "assistant", title: "Failed receipt rollback" })
+    const control = SessionControl.create({ sessionID, kind: "compaction_request", payload: {} })
+    const original = new Error("Compaction interrupted")
+    const run = () => SessionLoop.TestHooks.executeCompactionControl({
+      sessionID, control, run: async () => {
+        if (mode === "thrown") throw original
+        return { status: "failed", error: original }
+      },
+    })
+    Database.use(db => db.run(sql`CREATE TEMP TRIGGER refuse_failure BEFORE INSERT ON session_control_event
+      WHEN NEW.kind = 'failed' BEGIN SELECT RAISE(ABORT, 'injected failure receipt rollback'); END`))
+    await expect(run()).rejects.toMatchObject({
+      cause: original, errors: [original, expect.objectContaining({ message: "injected failure receipt rollback" })],
+    })
+    expect(SessionControl.get(control.id)).toEqual(control)
+    Database.use(db => db.run(sql`DROP TRIGGER refuse_failure`))
+    await expect(run()).rejects.toBe(original)
+    expect(SessionControl.get(control.id)).toMatchObject({
+      status: "failed", payload: { error: "Error: Compaction interrupted" },
+    })
+  } })
+}, 60_000)
 
 const handoffs = (["manual_summarize", "compaction_request"] as const).flatMap(kind =>
   (["released", "consumed", "failed"] as const).map(action => ({ kind, action })),

@@ -218,17 +218,6 @@ export namespace SessionLoop {
     return String(error)
   }
 
-  function compactionControlThrowable(error: unknown): Error {
-    if (error instanceof Error) return error
-    const value = error as { name?: unknown; data?: { message?: unknown } } | undefined
-    const result = new Error(
-      typeof value?.data?.message === "string" ? value.data.message : compactionControlErrorText(error),
-      { cause: error },
-    )
-    if (typeof value?.name === "string") result.name = value.name
-    return result
-  }
-
   function compactionControlSettlementConflict(input: {
     control: SessionControl.Record
     intendedStatus: "consumed" | "failed"
@@ -257,36 +246,20 @@ export namespace SessionLoop {
       leaseMilliseconds,
     })
     if (!acquired.acquired) return { status: "leased", expiresAt: acquired.lease.expires_at }
-    let renewalFailure: unknown
+    const attempt = {
+      target: "session_control" as const, targetID: input.control.id, leaseID: acquired.lease.id, ownerOccurrenceID,
+    }
     const leaseAbort = new AbortController()
     const heartbeat = setInterval(() => {
       try {
         const now = Date.now()
-        renewControlLease({
-          target: "session_control",
-          targetID: input.control.id,
-          leaseID: acquired.lease.id,
-          ownerOccurrenceID,
-          now,
-          expiresAt: now + leaseMilliseconds,
-        })
+        renewControlLease({ ...attempt, now, expiresAt: now + leaseMilliseconds })
       } catch (error) {
-        renewalFailure = error
         leaseAbort.abort(error)
       }
     }, 30_000)
     heartbeat.unref?.()
-    const settlementLease = () => ({ leaseID: acquired.lease.id, ownerOccurrenceID, now: Date.now() })
-    const abandonControlLease = () => {
-      releaseControlLeaseOnErrorPath({
-        target: "session_control",
-        targetID: input.control.id,
-        leaseID: acquired.lease.id,
-        ownerOccurrenceID,
-        now: Date.now(),
-      })
-    }
-    let result: SessionCompaction.ProcessResult
+    let result: SessionCompaction.ProcessSuccess | { status: "failed"; error: unknown }
     try {
       const unfinished = await MessageStore.byIDs({
         sessionID: input.sessionID,
@@ -306,53 +279,39 @@ export namespace SessionLoop {
       }
       result = await input.run(leaseAbort.signal)
     } catch (error) {
-      if (renewalFailure) {
-        abandonControlLease()
-        throw renewalFailure
-      }
-      const settled = SessionControl.fail({
-        id: input.control.id,
-        sessionID: input.sessionID,
-        error: compactionControlErrorText(error),
-        lease: settlementLease(),
-      })
-      if (!settled) {
-        throw compactionControlSettlementConflict({ control: input.control, intendedStatus: "failed", cause: error })
-      }
-      throw error
+      result = { status: "failed", error }
     } finally {
       clearInterval(heartbeat)
     }
-    if (renewalFailure) {
-      abandonControlLease()
-      throw renewalFailure
-    }
-    if (result.status === "failed") {
-      const throwable = compactionControlThrowable(result.error)
-      const settled = SessionControl.fail({
-        id: input.control.id,
-        sessionID: input.sessionID,
-        error: compactionControlErrorText(result.error),
-        lease: settlementLease(),
-      })
-      if (!settled) {
-        throw compactionControlSettlementConflict({
-          control: input.control,
-          intendedStatus: "failed",
-          cause: throwable,
-        })
+
+    let settled: SessionControl.Record | undefined
+    try {
+      leaseAbort.signal.throwIfAborted()
+      const target = {
+        id: input.control.id, sessionID: input.sessionID,
+        lease: { leaseID: attempt.leaseID, ownerOccurrenceID, now: Date.now() },
       }
-      throw throwable
+      settled = result.status === "failed"
+        ? SessionControl.fail({ ...target, error: compactionControlErrorText(result.error) })
+        : SessionControl.consume({
+            ...target, payload: { ...input.control.payload, result_summary_message_id: result.summaryMessageID },
+          })
+    } catch (error) {
+      // The terminal write and its handback rolled back together. Retire only this attempt.
+      const handback = releaseControlLeaseOnErrorPath({ ...attempt, now: Date.now() })
+      const errors = result.status === "failed" && !leaseAbort.signal.aborted ? [result.error, error] : [error]
+      if ("error" in handback) errors.push(handback.error)
+      if (errors.length > 1) throw new AggregateError(errors, "Compaction control settlement failed", { cause: errors[0] })
+      throw error
     }
-    const settled = SessionControl.consume({
-      id: input.control.id,
-      sessionID: input.sessionID,
-      payload: { ...input.control.payload, result_summary_message_id: result.summaryMessageID },
-      lease: settlementLease(),
-    })
     if (!settled) {
-      throw compactionControlSettlementConflict({ control: input.control, intendedStatus: "consumed" })
+      throw compactionControlSettlementConflict({
+        control: input.control,
+        intendedStatus: result.status === "failed" ? "failed" : "consumed",
+        cause: result.status === "failed" ? result.error : undefined,
+      })
     }
+    if (result.status === "failed") throw result.error
     return result.disposition
   }
 
