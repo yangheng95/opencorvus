@@ -57,7 +57,7 @@ export const VisionInspectParamsSchema = z
       .describe("Candidate raster image path or attachment locator (required when `action` is `diff`)."),
     maxColors: numericInput(z.number().int().min(3).max(MAX_VISION_COLORS))
       .optional()
-      .describe(`Max distinct visible RGB colors by frequency for \`inspect\` (3..${MAX_VISION_COLORS}, default 8).`),
+      .describe(`Max distinct visible RGBA colors by frequency for \`inspect\` (3..${MAX_VISION_COLORS}, default 8).`),
     gridDivisions: numericInput(z.number().int().min(4).max(20))
       .optional()
       .describe("Grid divisions per axis for `grid` (4..20, default 10 -> step 100 in 0..1000 coords)."),
@@ -86,6 +86,7 @@ export interface PixelBox {
 export interface DominantColorEntry {
   hex: string
   rgb: readonly [number, number, number]
+  alpha: number
   share: number
   relativeLuminance: number
   contrastVsWhite: number

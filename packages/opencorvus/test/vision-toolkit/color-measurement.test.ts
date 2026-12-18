@@ -20,13 +20,13 @@ test("nearby design colors retain their exact values and shares inside each back
   expect(result.contentPixelRatio).toBe(0.2)
 })
 
-test("equal frequencies use stable RGB order across visible alphas and opposite scan orders", () => {
+test("equal frequencies use stable RGBA order across visible alphas and opposite scan orders", () => {
   const samples = ["ffffff10", "20212580", "202124ff", "202123ff", "fffffffe", "202123f0", "20212410", "202125ff", "0000000f"]
   for (const order of [samples, samples.toReversed()]) {
     const data = Buffer.from(order.join(""), "hex")
     const result = analyzeDecodedImage({ data, width: 3, height: 3 }, 3)
     expect(result.palette.map(({ hex, share }) => [hex, share])).toEqual([
-      ["#202123", 0.25], ["#202124", 0.25], ["#202125", 0.25],
+      ["#202123F0", 0.125], ["#202123", 0.125], ["#20212410", 0.125],
     ])
   }
 })
@@ -34,13 +34,23 @@ test("equal frequencies use stable RGB order across visible alphas and opposite 
 test.each([255, 256, 257, 65537])("a run of %i visible samples shares an in-place tally with later runs", (n) => {
   const data = Buffer.concat([
     Buffer.alloc(4 * n, Buffer.from("fffefdff", "hex")),
-    Buffer.from("00000000fffefd10fffefeffffffff80fffefdff", "hex"),
+    Buffer.from(["00000000", "fffefdff", "fffefeff", "ffffffff", "fffefdff"].join(""), "hex"),
   ])
   const decoded = { data, width: n + 5, height: 1 }
   const result = analyzeDecodedImage(decoded, 3, new Uint32Array(data.buffer, data.byteOffset, decoded.width))
   expect(result.palette.map(({ hex, share }) => [hex, share])).toEqual([
     ["#FFFEFD", (n + 2) / (n + 4)], ["#FFFEFE", 1 / (n + 4)], ["#FFFFFF", 1 / (n + 4)],
   ])
+})
+
+test.each([1, 2, 3, 5, 9, 17, 33, 65, 129, 240])("in-place runs keep exact counts for %i distinct alphas", n => {
+  const bands = Array.from({ length: n }, (_, i) => Buffer.alloc(4 * (257 - i), Buffer.from([255, 250, 254, 255 - i])))
+  const data = Buffer.concat(bands)
+  const width = data.length / 4
+  const { palette } = analyzeDecodedImage({ data, width, height: 1 }, 16, new Uint32Array(data.buffer, data.byteOffset, width))
+  expect(palette.map(({ alpha, share }) => [alpha, share])).toEqual(
+    Array.from({ length: Math.min(n, 16) }, (_, i) => [255 - i, (257 - i) / width]),
+  )
 })
 
 test("a solid mark on a transparent canvas retains its complete footprint and its own palette", () => {
@@ -56,10 +66,34 @@ test("a solid mark on a transparent canvas retains its complete footprint and it
     background: null,
     contentBounds: { pixels: { x: 1, y: 1, width: 11, height: 8 } },
     palette: [{
-      hex: "#FFFFFF", share: 1, contrastVsWhite: 1, contrastVsBlack: 21, contrastVsBackground: null,
+      hex: "#FFFFFF", alpha: 255, share: 80 / 88, contrastVsWhite: 1, contrastVsBlack: 21, contrastVsBackground: null,
       wcagAA: { onWhite: false, onBlack: true, onBackground: null }, wcagAALarge: { onBackground: null },
+    }, {
+      hex: "#FFFFFF80", alpha: 128, share: 8 / 88, contrastVsWhite: 1, contrastVsBackground: null,
     }],
   })
+  expect(analysis.palette[1]!.contrastVsBlack).toBeCloseTo(5.317210002277985, 10)
+})
+
+test("a translucent foreground keeps its code value and measures contrast on each backing", () => {
+  const data = Buffer.from([
+    "ffffffff", "ffffffff", "ffffffff", "ffffffff", "ffffffff",
+    "00000040", "00000040", "00000080", "000000ff", "ffffff60",
+  ].join(""), "hex")
+  const { palette } = analyzeDecodedImage({ data, width: 5, height: 2 }, 8, new Uint32Array(data.buffer, data.byteOffset, 10))
+  expect(palette.map(({ hex, alpha, share }) => [hex, alpha, share])).toEqual([
+    ["#FFFFFF", 255, 0.5], ["#00000040", 64, 0.2], ["#00000080", 128, 0.1],
+    ["#000000", 255, 0.1], ["#FFFFFF60", 96, 0.1],
+  ])
+  const [, faint, medium, solid, light] = palette
+  expect(faint!.contrastVsWhite).toBeCloseTo(1.8388934157712187, 10)
+  expect(faint!.contrastVsBackground).toEqual(faint!.contrastVsWhite)
+  expect(medium!.contrastVsWhite).toBeCloseTo(4.0041069566148515, 10)
+  expect(solid!.contrastVsWhite).toEqual(21)
+  expect(light!.contrastVsBlack).toBeCloseTo(3.3394133551702163, 10)
+  expect([faint, medium, solid].map(entry => [entry!.wcagAA.onWhite, entry!.wcagAALarge.onBackground]))
+    .toEqual([[false, false], [false, true], [true, true]])
+  expect([light!.wcagAA.onBlack, light!.wcagAALarge.onBlack]).toEqual([false, true])
 })
 
 test.each([[1, 5], [5, 1]] as const)("a %i by %i strip counts each outer sample once", (width, height) => {

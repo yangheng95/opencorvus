@@ -116,46 +116,70 @@ export function pixelStatistics(img: DecodedPNG, region?: PixelWindow) {
   return { colors, background, visiblePixels, opaquePixels, contentPixelRatio: content / total, bounds }
 }
 
-/** Count exact visible RGB samples with bounded output. The scratch space
+/** Count exact visible RGBA samples with bounded output. The scratch space
  * may alias the start of a private RGBA decode. Each packed word replaces
  * one or more pixels already consumed, so it never overwrites unread data. */
-export function visiblePalette(img: DecodedPNG, limit: number, scratch: Uint32Array) {
+export function visiblePalette(img: DecodedPNG, limit: number, scratch: Uint32Array, allVisibleOpaque: boolean) {
   if (limit <= 0) return []
   const { data } = img
   const end = Math.min(img.width * img.height * 4, data.length)
   if (scratch.length < Math.floor(end / 4)) throw new RangeError("Palette workspace is smaller than the image")
+  // Pack each word as RGB | alpha index | run length minus one. An ordered
+  // index preserves exact alpha and tie order while leaving as many bits
+  // as possible for runs (eight for opaque images, zero for >128 alphas).
+  const index = new Uint8Array(256)
+  const alphas: number[] = []
+  if (allVisibleOpaque) {
+    alphas.push(255)
+  } else {
+    for (let i = 3; i < end; i += 4) index[data[i]] = 1
+    for (let a = MIN_VISIBLE_ALPHA; a <= 255; a++) {
+      if (!index[a]) continue
+      index[a] = alphas.length
+      alphas.push(a)
+    }
+  }
+  if (!alphas.length) return []
+  const alphaBits = Math.ceil(Math.log2(alphas.length))
+  const runBits = 8 - alphaBits
+  const runMask = (1 << runBits) - 1
   let length = 0, previous = -1, run = 0
   for (let i = 0; i + 3 < end; i += 4) {
-    if (data[i + 3] < MIN_VISIBLE_ALPHA) continue
+    const alpha = data[i + 3]
+    if (alpha < MIN_VISIBLE_ALPHA) continue
     const rgb = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2]
-    if (previous === rgb && run < 256) {
+    const rgba = ((rgb << alphaBits) | index[alpha]!) >>> 0
+    if (previous === rgba && run <= runMask) {
       run++
       continue
     }
-    // Store RGB in the high 24 bits and the run length minus one in the low byte.
-    if (run) scratch[length++] = (previous << 8) | (run - 1)
-    previous = rgb
+    if (run) scratch[length++] = (previous << runBits) | (run - 1)
+    previous = rgba
     run = 1
   }
-  if (run) scratch[length++] = (previous << 8) | (run - 1)
+  if (run) scratch[length++] = (previous << runBits) | (run - 1)
 
-  // Unsigned sorting groups all runs of a color and gives ties a stable RGB order.
   const samples = scratch.subarray(0, length).sort()
   const top: { value: number; count: number }[] = []
   for (let i = 0; i < samples.length;) {
-    const value = samples[i]! >>> 8
+    const value = samples[i]! >>> runBits
     let count = 0
     do {
-      count += (samples[i++]! & 255) + 1
-    } while (i < samples.length && (samples[i]! >>> 8) === value)
+      count += (samples[i++]! & runMask) + 1
+    } while (i < samples.length && (samples[i]! >>> runBits) === value)
     if (top.length === limit && count <= top[limit - 1]!.count) continue
     let position = top.length
     while (position > 0 && count > top[position - 1]!.count) position--
     top.splice(position, 0, { value, count })
     if (top.length > limit) top.pop()
   }
-  return top.map(({ value, count }) => ({
-    count,
-    rgb: [value >>> 16, (value >>> 8) & 255, value & 255] as const,
-  }))
+  const alphaMask = (1 << alphaBits) - 1
+  return top.map(({ value, count }) => {
+    const rgb = value >>> alphaBits
+    return {
+      count,
+      rgb: [rgb >>> 16, (rgb >>> 8) & 255, rgb & 255] as const,
+      alpha: alphas[value & alphaMask]!,
+    }
+  })
 }

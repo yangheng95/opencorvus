@@ -49,7 +49,7 @@ Use this Skill whenever working with UI reference screenshots, design mockups, l
 OpenCorvus splits visual engineering cleanly across two complementary tools — never use shell scripts or guesswork when these deterministic native primitives apply:
 
 1. **`vision_inspect({ action: "inspect", filePath, maxColors? })`** — **Quantitative Metadata, Bounds & Palette**:
-   - Returns oriented dimensions, `contentBounds` in pixels and `normalized1000` coordinates, `contentPixelRatio`, and a `palette` ranked by frequency. Each entry is an exact red, green and blue (RGB) value observed in the decoded image. Its share counts visible pixels (alpha at least 16 of 255). Compare `visibleRatio` with `opaqueRatio` (alpha 255) to spot partial transparency.
+   - Returns oriented dimensions, `contentBounds` in pixels and `normalized1000` coordinates, `contentPixelRatio`, and a `palette` ranked by frequency. Each entry counts an exact red, green, blue and alpha (RGBA) value. Its `share` is the fraction of visible pixels (alpha at least 16 of 255) with that value. Use `hex` directly in styles. Opaque colors use `#RRGGBB`. For translucent colors, `#RRGGBBAA` already includes the opacity.
    - If most outer pixels are transparent, bounds follow the visible silhouette. A null `background` means the tool cannot determine a backing color. In that case `contrastVsBackground` and `onBackground` are null.
 2. **`vision_inspect({ action: "grid", filePath, gridDivisions? })`** — **Spatial Coordinate Grounding**:
    - The annotated image keeps the oriented original's size. Top and left show normalized coordinates, bottom and right show pixels. Dense marks are thinned to fit. `gridTicks` lists all boundaries from index 0 to `gridDivisions` inclusive. For a crop from columns i to j, use `xPixels[i]` and width `xPixels[j] - xPixels[i]`. Use `yPixels` the same way for rows. Use `normalized1000` for proportional boundaries.
@@ -78,4 +78,4 @@ OpenCorvus splits visual engineering cleanly across two complementary tools — 
   - e.g., `[{ filePath, imageRegion: { x1: 0, y1: 0, x2: 1000, y2: 280 } }, { filePath, imageRegion: { x1: 0, y1: 250, x2: 1000, y2: 530 } }, ...]`.
 
 ### 3. Visual Accessibility & Contrast Audit
-- Use palette contrast ratios to screen candidate colors. White and black ratios describe the opaque swatch. For a Web Content Accessibility Guidelines (WCAG) AA text check, use the actual adjacent colors after compositing. Compare the unrounded ratio against 4.5 for normal text or 3 for large text.
+- Palette contrast ratios use the swatch composited over white, black or the estimated background, each treated as opaque. For a Web Content Accessibility Guidelines (WCAG) AA text check, use the actual adjacent colors after compositing. Compare the unrounded ratio against 4.5 for normal text or 3 for large text.

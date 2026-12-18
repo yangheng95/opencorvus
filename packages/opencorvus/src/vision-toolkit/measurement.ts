@@ -18,8 +18,9 @@ function computeContrastRatio(lumA: number, lumB: number): number {
   return (lighter + 0.05) / (darker + 0.05)
 }
 
-function rgbToHex(r: number, g: number, b: number): string {
-  return `#${[r, g, b].map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, "0")).join("")}`.toUpperCase()
+function rgbToHex(r: number, g: number, b: number, alpha = 255): string {
+  const channels = alpha === 255 ? [r, g, b] : [r, g, b, alpha]
+  return `#${channels.map(c => c.toString(16).padStart(2, "0")).join("")}`.toUpperCase()
 }
 
 // Project both edges before rounding. Rounding a width independently would
@@ -55,16 +56,23 @@ export function imageBounds(pixels: PixelBox, image: ImageSize, candidate?: Imag
 export function analyzeDecodedImage(decoded: DecodedPNG, maxColors: number, scratch?: Uint32Array) {
   const { colors, background: bg, visiblePixels, opaquePixels, contentPixelRatio, bounds } = pixelStatistics(decoded)
   const totalPixels = decoded.width * decoded.height
-  const swatches = visiblePalette(decoded, maxColors, scratch ?? new Uint32Array(totalPixels))
+  const swatches = visiblePalette(decoded, maxColors, scratch ?? new Uint32Array(totalPixels), visiblePixels === opaquePixels)
   const background = bg ? { hex: rgbToHex(...bg), rgb: bg, relativeLuminance: computeRelativeLuminance(...bg) } : null
-  const palette: DominantColorEntry[] = swatches.map(({ count, rgb }) => {
+  const palette: DominantColorEntry[] = swatches.map(({ count, rgb, alpha }) => {
     const lum = computeRelativeLuminance(...rgb)
-    const contrastVsWhite = computeContrastRatio(lum, 1)
-    const contrastVsBlack = computeContrastRatio(lum, 0)
-    const contrastVsBackground = background ? computeContrastRatio(lum, background.relativeLuminance) : null
+    // Composite onto each opaque backing in sRGB before linearizing for WCAG.
+    const contrastOn = (base: typeof rgb, baseLum: number) => {
+      if (alpha === 255) return computeContrastRatio(lum, baseLum)
+      const channel = (i: 0 | 1 | 2) => (rgb[i] * alpha + base[i] * (255 - alpha)) / 255
+      return computeContrastRatio(computeRelativeLuminance(channel(0), channel(1), channel(2)), baseLum)
+    }
+    const contrastVsWhite = contrastOn([255, 255, 255], 1)
+    const contrastVsBlack = contrastOn([0, 0, 0], 0)
+    const contrastVsBackground = background ? contrastOn(background.rgb, background.relativeLuminance) : null
     return {
-      hex: rgbToHex(...rgb),
+      hex: rgbToHex(...rgb, alpha),
       rgb,
+      alpha,
       share: count / visiblePixels,
       relativeLuminance: Number(lum.toFixed(4)),
       contrastVsWhite,
