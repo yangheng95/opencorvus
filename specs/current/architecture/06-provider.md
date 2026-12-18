@@ -167,10 +167,13 @@ Provider 的未知物理容量保持未知；配置窗口提供已知的运行�
 估算器在同一单位中计算 system blocks、可见 messages、Tool schemas、附件/媒体
 估算与 output reservation。禁止动态学习第二阈值或自动换模型。
 当未显式配置 `compaction.max_context_tokens`（`hasExplicitCap: false`）时，本地字符估算用于主动压缩与诊断日志，不在调用 Provider 前于本地直接抛出不可恢复的 `ToolSchemaBudgetError`、`PromptBudgetOverflowError` 或预检 `ContextOverflowError`；是否真正超限由真实 Provider 分词器与反应式溢出链路作最终权威裁决。仅当操作员显式配置 `compaction.max_context_tokens` 时，本地预算检查才强制执行该显式成本上限。
-原生文件内容部件（消息的 `file` 与工具结果内容中的 `file-data`）按媒体类别计量。
+媒体预算按消息中的实际交付位置计算。用户和助手的原生图片、文件、推理文件，
+以及工具结果 `content` 列表中的原生图片和文件部件（含引用）按媒体类别计量。
 除图片、PDF、音频和视频外的原生文件记入 `file`，沿用文档的逐件预算。
 传输编码不作为正文计量。文件名、媒体类型、普通文本、工具参数和结构化结果
-仍按其实际内容估算。文档预算是本地估计，实际用量以服务商回执为准。
+仍按其实际内容估算。即使字符串以 `data:image/` 开头，或同一对象既用作参数又作为
+原生附件交付，也只在实际媒体位置扣除传输编码、计入媒体权重。普通序列化数据和消息
+共用一次遍历的转义与文字计量规则。文档预算是本地估计，实际用量以服务商回执为准。
 
 例如，在现有 `opencorvus.jsonc` 配置中允许最多 512k 的 prompt context：
 

@@ -1,4 +1,5 @@
 import { RequestBudget } from "@/session/request-budget"
+import type { ModelMessage } from "ai"
 import { describe, expect, test } from "bun:test"
 import { Token } from "../src/util/token"
 import { SessionLoop } from "../src/session/loop"
@@ -129,6 +130,86 @@ describe("predictive compaction decision", () => {
 })
 
 describe("model message payload estimate", () => {
+  test("predicts compaction from the full text of source assets and short icon descriptors", () => {
+    const source = "data:image/png;base64," + "YWJj".repeat(20_000)
+    const icons = Array.from({ length: 16 }, (_, i) => ({
+      type: "image", mime: "image/svg+xml", data: 'data:image/svg+xml,<svg id="图标' + i + '"/>',
+    }))
+    for (const [input, action] of [
+      [{ filePath: "asset.url", content: source }, "compact"],
+      [{ icons }, "skip"],
+    ] as const) {
+      const messages: ModelMessage[] = [{ role: "assistant", content: [
+        { type: "tool-call", toolName: "save", toolCallId: "icons", input },
+      ] }]
+      const budget = RequestBudget.estimate({ messages })
+      expect(SessionLoop.predictiveCompactionDecision({
+        ...budget, limit: 15_000, usableBudget: 18_000, toolSchemaBudgetRatio: 0.5,
+      })).toEqual({ kind: action })
+      const encoded = JSON.stringify(messages)
+      expect(budget.messagePayloadChars).toBe(encoded.length)
+      expect(budget.totalTokensEst).toBe(Token.estimate(encoded))
+    }
+  })
+
+  test("counts a shared object as media only at the native delivery position", () => {
+    const url = "data:image/png;base64," + "YWJj".repeat(1_000)
+    const file = { type: "file-data", mediaType: "image/png", data: url } as const
+    const history = (delivered: typeof file): ModelMessage[] => [
+      { role: "user", content: [{ type: "text", text: url }] },
+      { role: "assistant", content: [{ type: "tool-call", toolName: "inspect", toolCallId: "a", input: file }] },
+      { role: "tool", content: [
+        { type: "tool-result", toolName: "inspect", toolCallId: "a", output: { type: "json", value: { source: file } } },
+        { type: "tool-result", toolName: "read", toolCallId: "b", output: { type: "content", value: [
+          { type: "text", text: url }, delivered,
+        ] } },
+      ] },
+    ]
+    const encoded = JSON.stringify(history({ ...file, data: "[image bytes omitted from text-token estimate]" }))
+    expect(RequestBudget.estimateModelMessagePayload(history(file))).toEqual({
+      mediaCounts: { image: 1, pdf: 0, audio: 0, video: 0, file: 0 },
+      mediaTokensEst: 1_600,
+      messagePayloadChars: encoded.length,
+      messagePayloadTokensEst: Token.estimate(encoded),
+    })
+  })
+
+  test("prices native media in user, assistant and tool content with their declared modalities", () => {
+    const bytes = Buffer.alloc(16_000)
+    const messages: ModelMessage[] = [
+      { role: "user", content: [{ type: "image", image: bytes }] },
+      { role: "assistant", content: [{ type: "reasoning-file", mediaType: "audio/wav", data: bytes }] },
+      { role: "tool", content: [{ type: "tool-result", toolName: "read", toolCallId: "r", output: {
+        type: "content", value: [
+          { type: "file", mediaType: "image", data: { type: "data", data: bytes } },
+          { type: "image-url", url: "https://example.test/icon.png" },
+          { type: "file-url", mediaType: "application/pdf", url: "https://example.test/guide.pdf" },
+        ],
+      } }] },
+    ]
+    const budget = RequestBudget.estimateModelMessagePayload(messages)
+    expect(budget.mediaCounts).toEqual({ image: 3, pdf: 1, audio: 1, video: 0, file: 0 })
+    expect(budget.mediaTokensEst).toBe(9_600)
+    expect(budget.messagePayloadChars).toBeLessThan(1_000)
+  })
+
+  test("generic and message estimates use the same serialized argument values", () => {
+    const input = {
+      label: { toJSON: (key: string) => "图标 " + key },
+      alias: { toJSON: () => undefined },
+      points: [undefined, 4, 12],
+    }
+    const messages: ModelMessage[] = [{ role: "assistant", content: [
+      { type: "tool-call", toolName: "annotate", toolCallId: "point", input },
+    ] }]
+    const encoded = JSON.stringify(messages)
+    expect(RequestBudget.estimateJsonValueChars(messages)).toBe(encoded.length)
+    expect(RequestBudget.estimateJsonValueTokens(messages)).toBe(Token.estimate(encoded))
+    expect(RequestBudget.estimateModelMessagePayload(messages)).toMatchObject({
+      messagePayloadChars: encoded.length, messagePayloadTokensEst: Token.estimate(encoded),
+    })
+  })
+
   test("reports characters and a script-aware token estimate for the same payload", () => {
     const estimate = RequestBudget.estimateModelMessagePayload([
       { role: "user", content: [{ type: "text", text: "把季度财务报表整理成可复核的资料包" }] },

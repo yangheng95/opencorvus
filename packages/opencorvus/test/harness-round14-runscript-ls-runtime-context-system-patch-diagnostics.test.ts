@@ -29,7 +29,7 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-async function makeToolCtx(sessionID: string, toolIDs: readonly string[] = CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS): Promise<Tool.Context> {
+async function makeToolCtx(sessionID: string): Promise<Tool.Context> {
   return {
     sessionID,
     messageID: Identifier.ascending("message"),
@@ -39,7 +39,7 @@ async function makeToolCtx(sessionID: string, toolIDs: readonly string[] = CONVE
     messages: [],
     executionAuthority: await conversationAuthority(sessionID),
     executionSurface: Tool.executionSurface(
-      [...toolIDs],
+      CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
       CapabilityRules.fromConfig({ "*": "allow" }),
     ),
     metadata: () => {},
@@ -224,7 +224,7 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
         SystemPrompt.clearSession(id)
         record("A")
         expect(history()).toEqual(["A"])
-        expect(() => Database.immediateTransaction(() => {
+        expect(() => Database.immediateTransaction<void>(() => {
           record("uncommitted")
           throw new Error("roll back prefix")
         })).toThrow("roll back prefix")
@@ -388,11 +388,11 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
           parentID: "msg_u1",
           modelID: "m",
           providerID: "p",
-          mode: "coding",
+          author: "coding",
           agent: "coding",
           path: { cwd: ".", root: "." },
           cost: 0,
-          tokens: { input: 100, output: 20, reasoning: 0, cache: { read: 0, write: 0 } },
+          tokens: { total: 120, input: 100, output: 20, reasoning: 0, cache: { read: 0, write: 0 } },
           time: { created: 1, completed: 2 },
         },
         parts: [
@@ -422,7 +422,13 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
             state: {
               status: "error",
               input: secondInput,
-              error: "timeout",
+              failure: {
+                kind: "tool-execution",
+                name: "TimeoutError",
+                message: "Search timed out",
+                originSite: "tool.search_code",
+                classification: "tool-execution",
+              },
               time: { start: 2, end: 3 },
             },
           },
