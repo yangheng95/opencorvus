@@ -812,6 +812,42 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     )
   })
 
+  test.each([true, false])("spare detail slots retain adjacent colors when the crowded list is marked=%s", async marked => {
+    const width = 3072, height = 24
+    const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
+    const renderedImage = { ...originalImage, data: Buffer.from(originalImage.data) }
+    function paint(x: number, h: number, strong: boolean, shade: number) {
+      const color = Buffer.from(strong ? [30 + shade, 60, 70, 255] : [250 - shade, 251, 245, 255])
+      for (let y = 0; y < h; y++) {
+        const start = 4 * (y * width + x)
+        renderedImage.data.fill(color, start, start + 12)
+      }
+    }
+    // Fourteen fills in one cluster and eleven independent marks.
+    for (let i = 0; i < 14; i++) paint(5 * i, i + 2, marked, i)
+    for (let i = 1; i < 12; i++) paint(128 * i, 2, marked, i)
+    paint(1536, 4, !marked, 0)
+    paint(1544, 4, !marked, 1)
+    const compare = async () => {
+      const { regions } = await withVisualComparison(undefined, run =>
+        run({ originalImage, renderedImage, threshold: 0.1, includeRegions: true }))
+      const visible = regions!.diffRegions, subtle = regions!.exactChanges!.unmarkedRegions
+      const used = [...visible, ...subtle].reduce((sum, item) =>
+        sum + 1 + (item.rectangles?.length ?? 0) + (item.additionalSamples?.length ?? 0), 0)
+      expect(used).toBe(24)
+      return marked ? [visible, subtle] as const : [subtle, visible] as const
+    }
+    const [crowded, pair] = await compare()
+    expect(pair[0]!.rectangles?.map(box => box.x)).toEqual([1536, 1544])
+    expect(crowded).toHaveLength(12)
+    expect(crowded[0]!.sample).toMatchObject({ x: 65, width: 3, height: 15 })
+    expect(crowded[0]!.additionalSamples?.map(box => [box.x, box.height])).toEqual(
+      Array.from({ length: 9 }, (_, i) => [60 - 5 * i, 14 - i]),
+    )
+    for (let i = 1; i < 12; i++) paint(1536 + 128 * i, 2, !marked, i)
+    expect((await compare()).map(list => list.length)).toEqual([12, 12])
+  })
+
   test("samples stop at gaps and changes in either image, and keep the largest uniform area", async () => {
     const width = 208, height = 16
     const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
