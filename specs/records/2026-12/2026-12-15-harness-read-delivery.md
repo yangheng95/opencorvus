@@ -2161,3 +2161,13 @@
 
 - 修后同一项目关闭重开，从派发记录、状态台账和正式诊断逐一读出 30 至 70 的九个原值。任务派发只按当前会话的实际请求分片编号建表，去除调用号别名与重复数组拷贝，有明确派发目标时保留该事实的边界。原测试把宽类型消息当作助手完成，检查报 2345，明确核对工作报告角色后重跑九条报告，1 项 14 断言通过。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/selected-dispatch-report-quotes.test.ts test/session/context-composition-diagnostics.test.ts test/dispatch-agents-tool.test.ts test/dispatch-occurrence-recovery-authority.test.ts -t "selected report projection preserves|derives initial or exact continuation|binds every member|replays settled member|partitions system|reopened tool diagnostics|inspect\(\) aggregates child|Mission and Task diagnostics|child diagnostics follow"，共 9 项 108 断言通过，包括多成员同一分片结算、恢复、任务与使命隔离、子代理生命周期和原件读取。两文件类型、文档、架构、路由、租约及差异通过。后续核对 read_agent_message 的现行来源契约与历史诊断中的旧输入推断。
+
+## 第二百零九轮 Recall 与计划，2026-12-18 报告读取开销无法归回提交报告的工作会话
+
+- 续用户要求与 e0e680f28，未委托。读 12 月 16 日上下文构成、task-control-plane、04-extensions、07-panel，检查真实 read_agent_message 的输入、完整/摘要/指定摘录三种模式、任务证据选择、工作描述、调用与诊断。全仓查 EvidenceSource、dispatch_result、dispatch_origin、inputRec.sources、knownSubagentsByAgentID、subagentToolTargets、MessageTable.id、localAssistantSql、batchSummarizeChildSessionUsage 及各来源读取。消息读取只接受按 message_id 选择的已结算报告与按 dispatch_id 确定的编排来源。旧统计按不存在的 sources.session_id、agent_id 猜测，随后解析整份大输出仍无法取得顶层 session_id。实际阅读保持公共协调成本而丢失每个子会话的明细。
+- 先用上一轮项目中真实的报告工具读取及结果，保存到编排会话，重开比较被读与未读子会话的字符占用。若成立，沿用活动窗口内已完成请求与当前任务子会话用量读取中已有的助手消息编号，按准确来源将分片归回相应孩子。保持多来源去重与分配、编排来源和未能确认的结果仍属公共协调。删除无效的旧输入推断，不从正文扫描目标，不依赖工具返回格式，不增加按报告逐次查询。分支副本、任务与使命、普通委派方向独立，授权、执行、持久化、队列、界面和发布不变。
+
+- aL4zuC 用例初次写入同毫秒不合法，ExJ44m 试图附加到已完成派发被 immutable_part 正确拒绝。更正为独立读报告步骤与实际读时刻；cXm2Fb 红测，重开后首位和第九位仍只计派发 30 与 70 个字符，完整读两份加单独摘要应为 6514 和 8751。其它七位维持各自原数。加入只取文字片段的第三种模式和完成态，复核多来源分配及未选对象。
+
+- 完整读取、摘要和指定片段均经 readAgentMessages 实际选择并写入工具结果。重开后按消息编号核对首尾两份报告，另外七位保持原值；活动窗口内只保留被选来源标识，沿用子会话批量读取并按请求原顺序归属，不解析整份报告或查询每个参与者。编排来源保留协调占用。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/selected-dispatch-report-quotes.test.ts test/session/context-composition-diagnostics.test.ts test/panel-failed-task-dispatch-evidence.test.ts test/read-agent-message-evidence-contract.test.ts -t "selected report projection|Mission reads a failed child Task|read_agent_message causal evidence projection|child metering reads|child checkpoints retire|partitions system|Mission and Task diagnostics|inspect\(\) aggregates child"，12 项 183 断言。类型检查指出存储的工具输入为 unknown，补上已有 asRecord 校验后，同入口筛选 selected report projection|partitions system|child metering reads 再过 3 项 66 断言。两文件类型、文档、架构、路由、租约和差异通过。后续回到技能替换目录在诊断中的口径。

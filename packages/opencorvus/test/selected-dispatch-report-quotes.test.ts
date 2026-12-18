@@ -178,15 +178,49 @@ test("selected report projection preserves exact cross-Session sources, bounded 
       )
       expect(result.reports.map((report) => report.text.next_offset)).toEqual(Array(8).fill(3750))
       expect(result.deferred_sources).toEqual([{ kind: "dispatch_result", message_id: finals[8]!.message_id }])
-      const read = JSON.parse(
-        await readAgentMessages(taskID, { sources: [result.reports[0]!.source, ...result.deferred_sources] }),
-      )
+      const attribution = async () => {
+        const { subagents } = (await SessionContextDiagnostics.inspect(root.id)).composition.subagentDetail
+        const attributed = new Map(subagents.map(child => [child.sessionID, child.parentContextChars]))
+        return finals.map(final => attributed.get(final.session_id))
+      }
+      expect(await attribution()).toEqual(requestSizes)
+      const request = await Session.updateMessage({
+        sessionID: root.id, id: Identifier.ascending("message"), role: "user", author: "user", agent: "orchestrator",
+        model: { providerID: "test", modelID: "test" }, time: { created: Date.now() },
+      })
+      await Session.updatePart({
+        id: Identifier.ascending("part"), sessionID: root.id, messageID: request.id, type: "text", text: "Review the reports.",
+      })
+      const reader = await Session.updateMessage({
+        sessionID: root.id, id: Identifier.ascending("message"), parentID: request.id,
+        role: "assistant", author: "orchestrator", agent: "orchestrator", providerID: "test", modelID: "test",
+        time: { created: Date.now() }, path: { cwd: project.path, root: project.path },
+        cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+      })
+      if (reader.role !== "assistant") throw new Error("Expected the report reader")
+      const readEvidence = async (callID: string, input: Record<string, unknown>) => {
+        const start = Date.now()
+        const output = await readAgentMessages(taskID, input)
+        await Session.updatePart({
+          id: Identifier.ascending("part"), sessionID: root.id, messageID: reader.id,
+          type: "tool", tool: "read_agent_message", callID,
+          state: {
+            status: "completed", input, output, title: "Task participant evidence", metadata: {},
+            time: { start, end: Math.max(start + 1, Date.now()) },
+          },
+        })
+        return { output, chars: JSON.stringify(input).length + output.length }
+      }
+      const full = await readEvidence("reports", { sources: [result.reports[0]!.source, ...result.deferred_sources] })
+      const read = JSON.parse(full.output)
       expect(read.messages.map((message: { text: string[] }) => message.text)).toEqual([
         [originalTexts[0]],
         [originalTexts[8]],
       ])
       const short = (await projectSelectedDispatchReportQuotes(taskID, [finals[8]!]))!
-      const serialized = await readAgentMessages(taskID, { mode: "digest", sources: result.deferred_sources })
+      const { output: serialized, chars: single } = await readEvidence("digest", {
+        mode: "digest", sources: result.deferred_sources,
+      })
       const digest = JSON.parse(serialized)
       expect(digest.digests[0]).toMatchObject({
         message_id: finals[8]!.message_id,
@@ -206,11 +240,18 @@ test("selected report projection preserves exact cross-Session sources, bounded 
       expect(error).toBeInstanceOf(TaskEvidenceSourceError)
       expect(error).toMatchObject({ code: "TASK_EVIDENCE_SOURCE_INVALID" })
 
+      const excerpt = await readEvidence("excerpt", {
+        mode: "reads_only", sources: result.deferred_sources,
+        evidence_reads: [{ message_id: finals[8]!.message_id, part_id: short.reports[0]!.text_part_ids[0], field: "text" }],
+      })
+      expect(JSON.parse(excerpt.output).evidence_reads[0].content).toBe(originalTexts[8])
+      await Session.updateMessage({ ...reader, finish: "tool-calls", time: { ...reader.time, completed: Date.now() } })
       await Database.awaitEffectIdle(10_000)
       Database.close()
-      const { subagents } = (await SessionContextDiagnostics.inspect(root.id)).composition.subagentDetail
-      const attributed = new Map(subagents.map(child => [child.sessionID, child.parentContextChars]))
-      expect(finals.map(final => attributed.get(final.session_id))).toEqual(requestSizes)
+      const expected = [...requestSizes]
+      expected[0] = requestSizes[0]! + Math.ceil(full.chars / 2)
+      expected[8] = requestSizes[8]! + Math.floor(full.chars / 2) + single + excerpt.chars
+      expect(await attribution()).toEqual(expected)
     },
   })
 })

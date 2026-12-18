@@ -248,7 +248,7 @@ export interface ContextCompositionAnalysisInput {
   readonly sessionIsDelegatedChild?: boolean
   /** Child subagent/task session metrics resolved via batched SQL. */
   readonly subagents?: readonly SubagentContextSeed[]
-  /** Persisted tool request Part ID to child sessions from dispatch lineage. */
+  /** Persisted tool request Part ID to the dispatched or observed child sessions. */
   readonly subagentToolTargets?: ReadonlyMap<string, readonly string[]>
 }
 
@@ -613,18 +613,6 @@ function resolveSubagentTargetsForToolPart(input: {
   if (Array.isArray(inputRec?.session_ids)) {
     for (const sid of inputRec.session_ids) pushCandidate(sid)
   }
-  if (Array.isArray(inputRec?.sources)) {
-    for (const src of inputRec.sources) {
-      const srcRec = asRecord(src)
-      pushCandidate(srcRec?.session_id)
-      pushCandidate(srcRec?.sessionID)
-      const srcAgent = nonEmptyTrimmed(srcRec?.agent_id ?? srcRec?.agent)
-      if (srcAgent) {
-        for (const sid of knownSubagentsByAgentID.get(srcAgent) ?? []) directCandidates.push(sid)
-      }
-    }
-  }
-
   if (part.state.status === "completed") {
     const outputRec = parseJsonRecord(rawToolResultOutput(part.state.output, part.state.metadata))
     if (outputRec) {
@@ -1547,7 +1535,10 @@ function loadSkillBaselineForSession(
   return undefined
 }
 
-function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<string, ChildSessionUsageSummary> {
+function batchSummarizeChildSessionUsage(
+  sessionIDs: readonly string[],
+  reportOwners?: Map<string, string | undefined>,
+): Map<string, ChildSessionUsageSummary> {
   const summaries = new Map<string, ChildSessionUsageSummary>()
   if (sessionIDs.length === 0) return summaries
 
@@ -1575,6 +1566,7 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
         .all()
 
       for (const row of rows) {
+        if (reportOwners?.has(row.id)) reportOwners.set(row.id, row.sessionID)
         const data = row.usage
         let acc = summaries.get(row.sessionID)
         if (!acc) {
@@ -1710,7 +1702,7 @@ function mapLedgerStatusToSubagentStatus(
   return managedStatus === "completed" ? "completed" : inactiveUsageStatus(usage)
 }
 
-function resolveSubagentsForSession(session: Session.Info): {
+function resolveSubagentsForSession(session: Session.Info, activeMessages: readonly Message.WithParts[]): {
   seeds: SubagentContextSeed[]
   toolTargets: Map<string, readonly string[]>
 } {
@@ -1733,7 +1725,30 @@ function resolveSubagentsForSession(session: Session.Info): {
       else toolTargets.set(payload.tool_part_id, [payload.child_session_id])
     }
 
-    const usageMap = batchSummarizeChildSessionUsage(ledgerRows.map((row) => row.sessionID))
+    // All evidence modes select the same final message IDs, even when the output
+    // contains only an excerpt. Resolve just those IDs in the existing usage read.
+    const reads = new Map<string, string[]>()
+    const reportOwners = new Map<string, string | undefined>()
+    for (const message of activeMessages) {
+      if (message.info.role !== "assistant") continue
+      for (const part of message.parts) {
+        if (part.type !== "tool" || part.tool !== "read_agent_message" || part.state.status !== "completed") continue
+        const ids: string[] = []
+        const sources = asRecord(part.state.input)?.sources
+        if (Array.isArray(sources)) {
+          for (const source of sources) {
+            if (source?.kind !== "dispatch_result" || typeof source.message_id !== "string") continue
+            ids.push(source.message_id)
+            reportOwners.set(source.message_id, undefined)
+          }
+        }
+        reads.set(part.id, ids)
+      }
+    }
+    const usageMap = batchSummarizeChildSessionUsage(ledgerRows.map((row) => row.sessionID), reportOwners)
+    for (const [partID, ids] of reads) {
+      toolTargets.set(partID, ids.map(id => reportOwners.get(id)).filter((id): id is string => id !== undefined))
+    }
     const seeds: SubagentContextSeed[] = ledgerRows.map((row) => {
       const usage = usageMap.get(row.sessionID)
       const agentID = row.agentID || row.stage
@@ -1939,7 +1954,7 @@ export async function inspect(sessionID: string): Promise<SessionContextDiagnost
   const activePrefix = SystemPrompt.activePrefix(sessionID)
   const skillBaseline = loadSkillBaselineForSession(sessionID)
   const { seeds: subagents, toolTargets: subagentToolTargets } = session
-    ? resolveSubagentsForSession(session)
+    ? resolveSubagentsForSession(session, activeMessages)
     : { seeds: [], toolTargets: new Map<string, readonly string[]>() }
   const modelLimits = await resolveModelLimitsForSession({
     sessionID,
