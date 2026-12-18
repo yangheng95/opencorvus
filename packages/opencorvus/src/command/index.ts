@@ -54,7 +54,8 @@ export namespace Command {
   export type McpDefinition = Omit<z.infer<typeof McpInfo>, "template"> & {
     readTemplate(args: Record<string, string>): Promise<string>
   }
-  type Definition = z.infer<typeof LocalInfo> | McpDefinition
+  export type LocalDefinition = z.infer<typeof LocalInfo> & { worktree?: string }
+  type Definition = LocalDefinition | McpDefinition
 
   export const ProjectionChangedError = NamedError.create(
     "CommandProjectionChangedError",
@@ -70,7 +71,14 @@ export namespace Command {
     }),
   )
 
-  export const templatePlaceholder = /\$(ARGUMENTS|\d+)/g
+  const templatePlaceholder = /\$(ARGUMENTS|\d+)|\$\{path\}/g
+
+  // Only declarations are parsed. A bound path and user arguments are both literal data.
+  export function substitute(value: string, worktree?: string, argument?: (marker: string, name: string) => string) {
+    return value.replaceAll(templatePlaceholder, (marker, name) =>
+      name === undefined ? worktree ?? marker : argument?.(marker, name) ?? marker,
+    )
+  }
 
   // Group whole arguments only. Doubling embedded quotes leaves backslashes
   // literal, including the final separator in a quoted Windows path.
@@ -86,7 +94,7 @@ export namespace Command {
   }
 
   export function hints(template: string): string[] {
-    const matches: string[] = template.match(templatePlaceholder) ?? []
+    const matches = [...template.matchAll(templatePlaceholder)].filter(match => match[1]).map(match => match[0])
     const result = [...new Set(matches.filter((marker) => marker !== "$ARGUMENTS"))].sort(
       (left, right) => Number(left.slice(1)) - Number(right.slice(1)) || left.localeCompare(right),
     )
@@ -146,9 +154,7 @@ export namespace Command {
           name,
           ...(description ? { description } : {}),
           source: "command",
-          get template() {
-            return template
-          },
+          template,
           hints: hints(template),
         }
       } catch (error) {
@@ -188,18 +194,15 @@ export namespace Command {
       name: Default.INIT,
       description: "create/update AGENTS.md",
       source: "command",
-      get template() {
-        return PROMPT_INITIALIZE.replace("${path}", () => Instance.worktree)
-      },
+      template: PROMPT_INITIALIZE,
+      worktree: Instance.worktree,
       hints: hints(PROMPT_INITIALIZE),
     }
     result[Default.REVIEW] = {
       name: Default.REVIEW,
       description: "review changes [commit|branch|pr], defaults to uncommitted",
       source: "command",
-      get template() {
-        return PROMPT_REVIEW.replace("${path}", () => Instance.worktree)
-      },
+      template: PROMPT_REVIEW,
       hints: hints(PROMPT_REVIEW),
     }
 
@@ -210,9 +213,7 @@ export namespace Command {
         model: command.model,
         description: command.description,
         source: "command",
-        get template() {
-          return command.template
-        },
+        template: command.template,
         hints: hints(command.template),
       }
     }
@@ -262,7 +263,11 @@ export namespace Command {
     const available = objectValues(await definitions())
     const settled = await Promise.allSettled(
       available.map(async (definition) => {
-        if (definition.source !== "mcp") return { ...definition }
+        if (definition.source !== "mcp") {
+          const { worktree, ...command } = definition
+          if (worktree) command.template = substitute(command.template, worktree)
+          return command
+        }
         const { readTemplate, ...command } = definition
         if (command.arguments.length === 0) return { ...command, template: await readTemplate({}) }
         return command

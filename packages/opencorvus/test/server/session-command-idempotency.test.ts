@@ -16,7 +16,8 @@ import { Database } from "../../src/storage/db"
 import { materializeUserMessage, persistMaterializedUserMessage } from "../../src/session/prompt/parts"
 import { MessageStore } from "../../src/session/message-store"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { copyFixtureGit } from "../fixture/fixture"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 const model = { providerID: "local-command", modelID: "session-prompt-owner-model" }
 
@@ -27,12 +28,16 @@ afterEach(async () => {
 
 async function withCommandProject(
   run: (provider: ReturnType<typeof startControlledStreamingProvider>) => Promise<void>,
+  name = "project",
 ) {
-  await using project = await memoryProject()
+  await using root = await memoryDirectory()
+  const directory = path.join(root.path, name)
+  await mkdir(directory)
+  await copyFixtureGit(directory, "committed")
   const provider = startControlledStreamingProvider({ autoRelease: true })
   try {
-    await configurePermissionProject(project.path, model, provider.apiURL)
-    await Instance.provide({ directory: project.path, fn: () => run(provider) })
+    await configurePermissionProject(directory, model, provider.apiURL)
+    await Instance.provide({ directory, fn: () => run(provider) })
   } finally {
     await provider.server.stop(true)
   }
@@ -342,8 +347,14 @@ describe("public Session command identity", () => {
       for (let attempt = 0; attempt < 2; attempt++) {
         const response = await send()
         expect(response.status).toBe(200)
-        expect(provider.promptRequests().map(item => item.body)).toMatchObject([{ model: model.modelID, stream: true }])
       }
-    })
+      const location = `located in ${Instance.worktree}`
+      const stored = await MessageStore.get({ sessionID: session.id, messageID })
+      expect(stored.parts).toMatchObject([{ type: "text", text: expect.stringContaining(location) }])
+      const requests = provider.promptRequests()
+      expect(requests.map(item => item.body)).toMatchObject([{ model: model.modelID, stream: true }])
+      const wire = requests[0]!.body as { messages: { role: string; content: unknown }[] }
+      expect(wire.messages.findLast(row => row.role === "user")?.content).toEqual(expect.stringContaining(location))
+    }, "review-$1-$ARGUMENTS @notes")
   }, 60_000)
 })

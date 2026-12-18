@@ -48,14 +48,10 @@ export namespace SessionCommand {
     })
   }
 
-  function renderStaticTemplate(command: string, template: string, args: string[], raw: string) {
-    const placeholders = [...template.matchAll(Command.templatePlaceholder)]
-    let lastPosition = 0
-    for (const [, parameter] of placeholders) {
-      if (parameter !== "ARGUMENTS") lastPosition = Math.max(lastPosition, Number(parameter))
-    }
+  function renderStaticTemplate(cmd: Command.LocalDefinition, args: string[], raw: string) {
+    const lastPosition = Number(cmd.hints.findLast(marker => marker !== "$ARGUMENTS")?.slice(1))
     const missing = new Set<string>()
-    const substitute = (value: string, file = false) => value.replaceAll(Command.templatePlaceholder, (marker, parameter) => {
+    const substitute = (value: string, file = false) => Command.substitute(value, cmd.worktree, (marker, parameter) => {
       const position = Number(parameter)
       const argument = parameter === "ARGUMENTS" ? raw
         : position === lastPosition ? args.slice(position - 1).join(" ") : args[position - 1] ?? ""
@@ -63,9 +59,9 @@ export namespace SessionCommand {
       if (file && !argument.trim()) missing.add(marker)
       return argument
     })
-    const files = ConfigMarkdown.files(template).map(([, filename]) => substitute(filename, true))
-    requireArguments(command, [...missing])
-    const text = placeholders.length === 0 && raw.trim() ? template + "\n\n" + raw : substitute(template)
+    const files = ConfigMarkdown.files(cmd.template).map(([, filename]) => substitute(filename, true))
+    requireArguments(cmd.name, [...missing])
+    const text = substitute(cmd.template) + (cmd.hints.length === 0 && raw.trim() ? "\n\n" + raw : "")
     return { text, files }
   }
 
@@ -122,7 +118,7 @@ export namespace SessionCommand {
     const template =
       cmd.source === "mcp"
         ? { text: await readMcpTemplate(cmd, args, input.arguments), files: [] }
-        : renderStaticTemplate(cmd.name, cmd.template, args, input.arguments)
+        : renderStaticTemplate(cmd, args, input.arguments)
 
     const selected = cmd.model || input.model
     const modelPreflight = await preflightUserMessageModel({

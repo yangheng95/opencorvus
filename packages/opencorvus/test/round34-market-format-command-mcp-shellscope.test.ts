@@ -134,11 +134,11 @@ describe("Round 34 skill market, formatter, command, MCP materialization, and sh
         directory: dollarDir,
         fn: async () => {
           expect(Instance.worktree).toContain("work$$dir$&1")
-          const initCmd = await Command.get(Command.Default.INIT)
-          expect(initCmd.source).toBe("command")
-          if (initCmd.source === "command") {
-            expect(initCmd.template).toContain(`located in ${Instance.worktree}`)
-          }
+          const initCmd = (await Command.list()).find(command => command.name === Command.Default.INIT)
+          expect(initCmd).toMatchObject({
+            source: "command", hints: ["$ARGUMENTS"],
+            template: expect.stringContaining(`located in ${Instance.worktree}`),
+          })
         },
       })
     } finally {

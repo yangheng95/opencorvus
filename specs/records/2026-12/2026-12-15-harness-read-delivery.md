@@ -1926,3 +1926,14 @@
 
 - 修后文件引用所用标记按首次出现去重，空值及全空白组件用既有参数错误反馈。普通正文的空值继续按原文分词，命令名、远端具名参数错误与位置占位符统一走同一错误构造。路径需要可选后缀的配置应传完整文件名。未发现仓内依赖缺参拼接的产品模板，仓外使用未知。
 - packages/opencorvus 监督器下 bun test --timeout 90000 test/server/session-command-idempotency.test.ts -t "command file arguments" 1 项 9 断言通过。--timeout 180000 test/server/session-command-idempotency.test.ts test/acp-prompt-terminal.test.ts test/server/session-prompt-attachments.test.ts -t "command file arguments|a replayed command|command files and instruction imports|a replayed init|ACP announces command input hints|ACP registered commands|run command arguments --file|run command boundaries --file" 9 项 85 断言通过。缺少位置、空引号位置和空原文返回对应标记，原消息编号补正后正常入库，单次交付选中的文件与保留空位的正文。两文件类型、文档、架构、路由、租约、差异通过。下一轮追查初始化模板将工作树名字二次解释成命令参数。
+
+## 第一百八十八轮 Recall 与计划，2026-12-18 初始化工作树被当作命令语法
+
+- 续原目标与 19fe78e5d，未委托。复读 04-extensions、11 月命令正文归属、12 月 11 日第 34 轮、930d9a80c、353f4ce5f、SessionInitializer、命令目录与编辑器投影、实际工作树及文件声明。全仓查 PROMPT_INITIALIZE / REVIEW、Command.get / list / catalog / hints / templatePlaceholder、内置及同名项目覆盖、公开 init 入口与重放。只有会话命令消费本地可执行定义，目录对外通过 list 提供展示模板。
+- 初始化目录预览先把工作树放进模板，公共执行器又在目录字符串上查参数和文件。旧修复的替换回调仅保护第一遍的 $& 和 $$。真实目录名含 $1、$ARGUMENTS 时，目录列表正确，但入库和流式正文可能在无参数时丢失路径片段。带空格及 @ 的路径还可能意外成为文件引用。review 资源本身没有路径占位却也进行替换。
+- 先以真实特殊字符 Git 项目走公开 init 重放并检查持久化和流式内容。若复现，目录展示与执行都使用原始声明，工作树仅在声明处单次绑定。保留公开模板、元数据、用户原文和同名覆盖规则，删除无效 getter 和重复占位扫描。验证默认、自定义、注册命令与多项目。无界面、发布、权限、执行所有者、存储或协议字段变化。
+
+- ynL2Ky 公开 init 两次 200，持久消息 msg_g0Ve7aoZA00TcmCw4WBT 的真实目录 review-$1-$ARGUMENTS 被写成 review--，红测 1 项。内部可执行定义保留模板和绑定，公开目录只投影展开后的模板，使用同一替换回调。现有仅查内部模板的第 34 轮验收改查公开目录投影，真实执行增加含 @ 的目录。
+
+- 修后真实目录 review-$1-$ARGUMENTS @notes 进入同一份持久消息及一次流式请求，重复初始化返回相同成功结果。首次扩展回归 15 过 1 失败，PnY0iJ 入库已正确，测试却把单段用户文本当作附件数组。核对 openai-compatible 转换器在唯一纯文本时发送字符串。改查实际最后一条用户消息，--timeout 90000 test/server/session-command-idempotency.test.ts -t "a replayed init" 1 项 5 断言通过。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/server/session-command-idempotency.test.ts test/round34-market-format-command-mcp-shellscope.test.ts test/server/session-prompt-attachments.test.ts test/skill/external-skill-discovery.test.ts -t "public Session command identity|Command.hints sorts|project commands follow configuration edits|project MCP discovery returns|projects global Codex" 17 项 98 断言通过。公开目录继续展示真实工作树且只声明原有参数，内部定义不再把已替换的路径送回模板。四文件类型、测试调整后类型、文档、架构、路由、租约和差异通过。下一轮追查位置 0 被当作负下标和非声明名字被截断。
