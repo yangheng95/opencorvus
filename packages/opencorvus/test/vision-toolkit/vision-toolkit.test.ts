@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Worker } from "node:worker_threads"
 import type { Metadata } from "sharp"
+import pixelmatch from "pixelmatch"
 import { ssim } from "ssim.js"
 import { PlatformCapabilitySetRegistry } from "../../src/agent/platform-capability-sets"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
@@ -255,6 +256,45 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     await expect(withVisualComparison(AbortSignal.abort(reason), compare => compare({ originalImage, renderedImage })))
       .rejects.toBe(reason)
     await expect(encodeVisualDiff(report.diffImage, AbortSignal.abort(reason))).rejects.toBe(reason)
+  })
+
+  test("repeated ink rows retain the second neighbor used to identify antialiasing", async () => {
+    const width = 2, height = 26
+    const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
+    const renderedImage = { ...originalImage, data: Buffer.from(originalImage.data) }
+    for (let y = 0; y < height; y++) {
+      const at = 4 * (y * width + 1)
+      originalImage.data.fill(y % 2 ? 119 : 0, at, at + 3)
+    }
+    const result = await withVisualComparison(undefined, compare => compare({ originalImage, renderedImage }))
+    expect(result.mismatchedPixels).toBe(14)
+    const at = 4 * (3 * width + 1)
+    expect([...result.diffImage.data.subarray(at, at + 4)]).toEqual([255, 255, 0, 255])
+  })
+
+  test("repeated color bands match a full perceptual pass across independent input revisions", async () => {
+    const width = 53, height = 128
+    const originalImage = { width, height, data: Buffer.alloc(width * height * 4) }
+    const renderedImage = { ...originalImage, data: Buffer.from(originalImage.data) }
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const at = 4 * (y * width + x)
+        const band = (x + y) % 7
+        originalImage.data.set([16 + 30 * band, x, 211, 255], at)
+        renderedImage.data.set([x, 174, 32 * band, 41 * band], at)
+      }
+    }
+    originalImage.data.fill(255, 4 * (width * 30 + 31), 4 * (width * 31))
+    renderedImage.data.fill(0, 4 * (width * 67), 4 * (width * 67 + 22))
+    for (const threshold of [0, 0.1, 1]) {
+      const expected = Buffer.alloc(width * height * 4)
+      const count = pixelmatch(originalImage.data, renderedImage.data, expected, width, height, { threshold })
+      const result = await withVisualComparison(undefined, compare =>
+        compare({ originalImage, renderedImage, threshold, includeRegions: true }))
+      expect(result.diffImage.data).toEqual(expected)
+      expect(result.mismatchedPixels).toBe(count)
+      expect(result.regions!.exactChanges!.changedPixels).toBe(count + result.regions!.exactChanges!.unmarkedPixels)
+    }
   })
 
   test("identical verified inputs share one decode and transfer while retaining both output labels", async () => {

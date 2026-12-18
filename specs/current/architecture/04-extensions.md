@@ -942,6 +942,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   `bounds.normalized1000` 回读，可能包含间隙或已列出的簇，变化量只计未列出的部分。
   `mismatchedPixels` 与 `diffRegions` 只统计 pixelmatch 热图的红色标记。感知阈值、
   抗锯齿排除及白底合成会影响此数。分数可取整到 100，不能据此判定颜色完全相同。
+  pixelmatch 6 的抗锯齿判定最远使用上下两行。单次比较内，两幅对齐输入各自连续多行的
+  全宽字节都与前段一致时，可以复用重复段内部的热图行。每段保留上下文和相邻计算所需的
+  边缘行，只有能减少计算量时才分段。索引只用于查找候选，复用前核实两侧的全部对应字节。
+  完整热图和红色计数与整图调用一致。升级比较库时须复核邻域、边界和默认色值。
   同尺寸时 `exactChanges.changedPixels` 在白底合成前比较校正后的红、绿、蓝和透明度
   （RGBA）通道。双方均完全透明时忽略隐藏色。`alphaChangedPixels` 单独计透明度变化。
   未标红的实际变化计入 `unmarkedPixels`，与 `mismatchedPixels` 之和即实际变化总数。

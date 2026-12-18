@@ -4,6 +4,8 @@ import type { DiffRegionEntry, PixelBox } from "./protocol"
 
 const DIFF_CLUSTER_CELL_PX = 32
 const MAX_REPORTED_DIFF_REGIONS = 12
+// Pixelmatch opaque red [255, 0, 0, 255] is the same word on either byte order.
+export const PIXELMATCH_RED = 0xff0000ff
 
 // One bit per column, starting at the left. An empty row is out of reach.
 function fromLeft(mask: number) {
@@ -501,8 +503,7 @@ export function summarizeDiffRegions(image: ImageSize & Samples, candidate: Nati
           if (original[p] === 0 && rendered[p] === 0) continue
           if (original[p] !== rendered[p]) alphaChangedPixels++
         }
-        // Pixelmatch opaque red [255, 0, 0, 255] is the same word on either byte order.
-        const red = heatmap[i] === 0xff0000ff
+        const red = heatmap[i] === PIXELMATCH_RED
         if (red) {
           hits++
           hitMask |= 1 << (x - start)

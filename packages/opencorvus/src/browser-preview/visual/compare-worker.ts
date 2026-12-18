@@ -1,8 +1,9 @@
 import { parentPort } from "node:worker_threads"
+import { crc32 } from "node:zlib"
 import pixelmatch from "pixelmatch"
 import { getOptions, ssim } from "ssim.js"
 import { analyzeDecodedImage } from "@/vision-toolkit/measurement"
-import { summarizeDiffRegions } from "@/vision-toolkit/diff-regions"
+import { PIXELMATCH_RED, summarizeDiffRegions } from "@/vision-toolkit/diff-regions"
 
 export interface InspectionInput {
   width: number
@@ -67,10 +68,69 @@ function luminanceImage(src: { width: number; height: number; data: Uint8Array }
   return { width, height, data }
 }
 
+// Pixelmatch 6 looks one pixel away when testing an edge, then one
+// further when checking the neighbors of an extremum in both images.
+const AA_RADIUS = 2
+
+function compareRows({ original, rendered, width, height, threshold }: ComparisonInput, diff: Uint8Array) {
+  const stride = width * 4
+  const paint = (from: number, to: number) => {
+    const start = from * stride, end = to * stride
+    return pixelmatch(original.subarray(start, end), rendered.subarray(start, end),
+      diff.subarray(start, end), width, to - from, { threshold })
+  }
+
+  // A repeat needs context inside both ends and each adjoining call to
+  // pixelmatch needs its own overlap. Only split if this saves work.
+  const overlap = AA_RADIUS * 2
+  const minimum = 2 * overlap + 1
+  const repeats: { top: number; bottom: number; period: number }[] = []
+  const seen = new Map<number, number>()
+  function sameRows(first: number, second: number, rows: number) {
+    const a = first * stride, b = second * stride, length = rows * stride
+    return Buffer.compare(original.subarray(a, a + length), original.subarray(b, b + length)) === 0 &&
+      Buffer.compare(rendered.subarray(a, a + length), rendered.subarray(b, b + length)) === 0
+  }
+  let start = 0
+  for (let y = 0; y + minimum <= height && original !== rendered;) {
+    const at = y * stride
+    const key = crc32(original.subarray(at, at + stride), crc32(rendered.subarray(at, at + stride)))
+    const prior = seen.get(key)
+    if (prior === undefined) seen.set(key, y)
+    // The row index is only a search hint. Verify all bytes on both sides.
+    if (prior === undefined || !sameRows(prior, y, minimum)) {
+      y++
+      continue
+    }
+    const period = y - prior
+    let end = y + minimum
+    while (end < height && sameRows(end - period, end, 1)) end++
+    paint(start, y + overlap)
+    repeats.push({ top: y + AA_RADIUS, bottom: end - AA_RADIUS, period })
+    start = end - overlap
+    y = end
+  }
+  const count = paint(start, height)
+  if (!repeats.length) return count
+  // Restore after painting both margins. A period may be shorter than the
+  // repeated interval, so later rows can depend on earlier copies.
+  for (const { top, bottom, period } of repeats) {
+    for (let y = top; y < bottom; y++) {
+      const source = (y - period) * stride
+      diff.copyWithin(y * stride, source, source + stride)
+    }
+  }
+  const words = new Uint32Array(diff.buffer, diff.byteOffset, width * height)
+  let marked = 0
+  // Only exact opaque red is a mismatch in the default heatmap.
+  for (let i = 0; i < words.length; i++) if (words[i] === PIXELMATCH_RED) marked++
+  return marked
+}
+
 function compare(input: ComparisonInput): ComparisonResult {
-  const { original, rendered, width, height, threshold, regionTarget } = input
+  const { original, rendered, width, height, regionTarget } = input
   const diff = new Uint8Array(width * height * 4)
-  const mismatchedPixels = pixelmatch(original, rendered, diff, width, height, { threshold })
+  const mismatchedPixels = compareRows(input, diff)
   const defaults = getOptions()
   const stride = Math.max(1, Math.round(Math.min(width, height) / defaults.maxSize!))
   const reference = luminanceImage({ width, height, data: original }, stride)
