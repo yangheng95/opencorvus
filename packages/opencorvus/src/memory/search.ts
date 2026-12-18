@@ -91,8 +91,13 @@ export namespace MemorySearch {
       return []
     }
 
-    const nowMs = Date.now()
-    const candidates = Math.min(200, limit * 6)
+    const kindWeight = sql.join(
+      SEARCHABLE_KINDS.map(kind => sql`WHEN ${kind} THEN ${KIND_WEIGHT[kind]}`),
+      sql` `,
+    )
+    const decay = input.temporalDecay
+      ? sql`* exp(${-LAMBDA} * ((${Date.now()} - time_created) / 86400000.0))`
+      : sql``
     const kindFilter = sql`AND mf.kind IN (${sql.join(
       searchedKinds.map((kind) => sql`${kind}`),
       sql`, `,
@@ -105,7 +110,10 @@ export namespace MemorySearch {
           )})`
         : sql``
     const matches = sql`
-      SELECT mc.id as chunk_id, mc.file_id, mc.time_created, memory_fts.rank as rank, memory_fts.rowid as fts_rowid
+      SELECT mc.id AS chunk_id, mc.file_id, mc.time_created, memory_fts.rank AS rank, memory_fts.rowid AS fts_rowid,
+        CASE mf.kind ${kindWeight} END AS kind_weight,
+        min(100, max(0, round(mf.importance))) AS importance,
+        min(100, max(0, round(mf.confidence))) AS confidence
       FROM memory_fts
       JOIN memory_chunk mc ON mc.id = memory_fts.chunk_id
       JOIN memory_file mf ON mf.id = mc.file_id
@@ -116,7 +124,7 @@ export namespace MemorySearch {
     `
     const fileResults = input.resultUnit === "file"
     const excerptMarkers = fileResults || input.passageExcerpts ? memoryExcerptMarkers() : undefined
-    const candidateWindow = fileResults
+    const passages = fileResults
       ? sql`
           WITH matches AS MATERIALIZED (${matches}), ranked AS (
             SELECT *, ROW_NUMBER() OVER (
@@ -124,13 +132,18 @@ export namespace MemorySearch {
             ) AS file_position
             FROM matches
           )
-          SELECT chunk_id, rank, fts_rowid
-          FROM ranked
-          WHERE file_position = 1
-          ORDER BY rank, time_created DESC, chunk_id
-          LIMIT ${candidates}
+          SELECT * FROM ranked WHERE file_position = 1
         `
-      : sql`${matches} ORDER BY memory_fts.rank LIMIT ${candidates}`
+      : matches
+    // Rank narrow rows first. A less frequent mention can win on reliability or age.
+    const candidateWindow = sql`
+      SELECT chunk_id, fts_rowid, importance, confidence, time_created,
+        1.0 / (1.0 + exp((1.0 - abs(rank)) * 1.5)) * kind_weight
+          * (0.8 + importance / 200.0) * (0.85 + confidence / 250.0) ${decay} AS score
+      FROM (${passages})
+      ORDER BY score DESC, time_created DESC, chunk_id
+      LIMIT ${limit}
+    `
     const excerptColumn = excerptMarkers
       ? sql`, (
           SELECT highlight(memory_fts, 0, ${excerptMarkers.start}, ${excerptMarkers.end})
@@ -153,41 +166,36 @@ export namespace MemorySearch {
           WHERE sibling.file_id = mc.file_id AND sibling.project_id = mc.project_id AND sibling.id <> mc.id
         ) AS only_chunk`
       : sql``
+    type Hit = Omit<MemorySearchResult, "scope" | "key" | "onlyChunk"> & {
+      key: string | null
+      only_chunk?: number
+      title_excerpt?: string
+    }
     const rows = Database.use((db) =>
-      db.all<ScoredCandidateRow>(sql`
+      db.all<Hit>(sql`
         SELECT
-          mc.id as chunk_id,
-          mc.file_id,
-          mf.title,
-          mc.content,
-          mf.source,
-          mf.kind,
-          mf.key,
-          mf.importance,
-          mf.confidence,
-          mc.time_created,
-          candidate.rank${excerptColumn}${titleColumn}${coverageColumn}
+          mc.id AS chunkId, mc.file_id AS fileId, mf.title AS fileTitle, mc.content,
+          mf.source, mf.kind, mf.key, candidate.importance, candidate.confidence,
+          candidate.time_created AS timeCreated, candidate.score${excerptColumn}${titleColumn}${coverageColumn}
         FROM (${candidateWindow}) candidate
         JOIN memory_chunk mc ON mc.id = candidate.chunk_id
         JOIN memory_file mf ON mf.id = mc.file_id
-        ORDER BY candidate.rank
+        WHERE candidate.score >= ${minScore}
+        ORDER BY candidate.score DESC, candidate.time_created DESC, candidate.chunk_id
       `),
     )
 
-    const titleExcerpts = includeTitleExcerpt ? new Map(rows.map((row) => [row.chunk_id, row.title_excerpt!])) : undefined
-    const final = rankCandidates(rows, { nowMs, temporalDecay: input.temporalDecay, minScore, limit }).map((result) => {
-      if (result.excerpt === undefined) return result
-      const bodyMatch = result.excerpt.includes(excerptMarkers!.start)
-      // Passage callers already show the matching title separately from the body.
-      if (!titleExcerpts && !bodyMatch) return { ...result, excerpt: undefined }
-      return {
-        ...result,
-        excerpt: memorySourceExcerpt(
-          bodyMatch ? result.content : result.fileTitle,
-          bodyMatch ? result.excerpt : titleExcerpts!.get(result.chunkId)!,
-          excerptMarkers!,
-        ).text,
+    const final = rows.map(({ key, only_chunk, title_excerpt, excerpt, ...hit }): MemorySearchResult => {
+      const result: MemorySearchResult = { ...hit, scope: "project", key: key ?? undefined }
+      if (only_chunk !== undefined) result.onlyChunk = Boolean(only_chunk)
+      if (excerptMarkers && excerpt !== undefined) {
+        if (excerpt.includes(excerptMarkers.start)) {
+          result.excerpt = memorySourceExcerpt(hit.content, excerpt, excerptMarkers).text
+        } else if (title_excerpt !== undefined) {
+          result.excerpt = memorySourceExcerpt(hit.fileTitle, title_excerpt, excerptMarkers).text
+        }
       }
+      return result
     })
     log.info("full-text search", {
       query: input.query,
@@ -195,99 +203,15 @@ export namespace MemorySearch {
       kinds: input.kinds?.join(","),
       resultUnit: input.resultUnit ?? "chunk",
       found: final.length,
-      candidates: rows.length,
     })
     return final
   }
 
   /**
-   * Kind already multiplies into `score`; ranking by kind first as well made the
-   * relevance score unable to affect any cross-kind ordering, so the weakest
-   * `profile` hit outranked the strongest `fact` hit unconditionally.
-   */
-  function compareResults(a: MemorySearchResult, b: MemorySearchResult) {
-    // FTS5 can rank common terms at the 1e-6 scale. Only exact ties favor recency.
-    return b.score - a.score || b.timeCreated - a.timeCreated
-  }
-
-  /**
-   * One scored candidate row as the full-text query returns it. Naming the
-   * shape is what lets the ranking be exercised without a database.
-   */
-  export type ScoredCandidateRow = {
-    chunk_id: string
-    file_id: string
-    title: string
-    content: string
-    source: MemorySource
-    kind: MemoryKind
-    key: string | null
-    importance: number
-    confidence: number
-    time_created: number
-    rank: number
-    excerpt?: string
-    title_excerpt?: string
-    only_chunk?: number
-  }
-
-  /**
-   * Rank, threshold and cut the candidate set. Extracted from the query
-   * function it used to be welded into: this formula is the part with a
-   * statistical right and wrong, and it could not be checked at all while
-   * reaching it required an FTS5 index and a live database.
-   */
-  export function rankCandidates(
-    rows: readonly ScoredCandidateRow[],
-    input: { nowMs: number; temporalDecay?: boolean; minScore: number; limit: number },
-  ): MemorySearchResult[] {
-    const results: MemorySearchResult[] = []
-    for (const row of rows) {
-      // The kind filter in the query already restricts the candidate set; this
-      // narrows the row type rather than re-deciding what is searchable.
-      if (!isSearchableKind(row.kind)) continue
-      let score = bm25RankToScore(row.rank)
-      score *= KIND_WEIGHT[row.kind]
-      score *= 0.8 + clampScore(row.importance, 60) / 200
-      score *= 0.85 + clampScore(row.confidence, 75) / 250
-      if (input.temporalDecay) {
-        const ageDays = (input.nowMs - row.time_created) / (1000 * 60 * 60 * 24)
-        score *= Math.exp(-LAMBDA * ageDays)
-      }
-      if (score < input.minScore) continue
-
-      results.push({
-        chunkId: row.chunk_id,
-        fileId: row.file_id,
-        fileTitle: row.title,
-        content: row.content,
-        ...(row.only_chunk === undefined ? {} : { onlyChunk: Boolean(row.only_chunk) }),
-        ...(row.excerpt === undefined ? {} : { excerpt: row.excerpt }),
-        scope: "project",
-        source: row.source,
-        kind: row.kind,
-        key: row.key ?? undefined,
-        importance: clampScore(row.importance, 60),
-        confidence: clampScore(row.confidence, 75),
-        score,
-        timeCreated: row.time_created,
-      })
-    }
-    return results.sort(compareResults).slice(0, input.limit)
-  }
-
-  /**
-   * The single 0..100 metric normalizer for stored memory rows. `index.ts`
-   * held a byte-identical copy; two normalizers for one stored range can only
-   * ever drift apart.
+   * Normalize file metrics before persistence and when reading file metadata.
    */
   export function clampScore(value: number | undefined, defaultValue: number) {
     if (typeof value !== "number" || Number.isNaN(value)) return defaultValue
     return Math.max(0, Math.min(100, Math.round(value)))
-  }
-
-  function bm25RankToScore(rank: number) {
-    const value = Math.abs(rank)
-    return 1 / (1 + Math.exp(-(value - 1) * 1.5))
   }
 }

@@ -2549,3 +2549,12 @@
 
 - 回验。实际持久化两条交接再重开，audit handoff 取两条，修前解码为完整、部分、完整三条，修后两条身份顺序与返回页一致。去掉进程内集合和二次整页解码，三个调用共用 memoryFtsPhrases。五个代码和测试文件增 24 删 38 行。未推断磁盘实际扫描减少量。
 - 监督器下 bun test --timeout 180000 ./test/memory/cross-session-rollout-memory.test.ts -t "full and partial handoff matches|short and long handoff searches|reads a full page of ranked|records noop watermark|handoff discovery, evidence reads|consolidates session rollouts|shares Global USER_MEMORY" 7 项 59 断言通过；整文件 conversation-history-search、search-han-text 34 项 477 断言通过。五文件类型、文档、架构、租约、范围差异通过。前轮推送八个类型任务通过后同样在工作区路由检查中报告并行工具默认值差异，后续将重新核对上游并重跑。
+
+## 第二百六十轮 Recall 与方案，项目记忆短页遗漏加权第一名
+
+- 延续用户按真实模型与执行路径消除错漏和冗余，未委托。重读 project-memory 的文件与片段排序合同、11 月 29 日检索、12 月 12 日第 138–139 轮、255 轮、实际写入、索引、过滤与排序测试。全仓查 Memory.search、Memory.recall、MemorySearch、rankCandidates、ScoredCandidateRow、clampScore、候选窗口、工具、阶段上下文、任务简报和项目接口。核对 [SQLite 全文排名](https://www.sqlite.org/fts5.html#sorting_by_auxiliary_function_results)、[数学函数](https://www.sqlite.org/lang_mathfunc.html) 与 [物化查询](https://www.sqlite.org/lang_with.html#materialization_hints)。本机已有交接检索运行 exp，其他平台未实测。
+- 现有数据库先按词频相关性最多取请求条数的六倍且封顶 200，再取正文和高亮交给进程。类型权重、重要性、置信度与可选时间衰减只影响入围内容。短页会错过加权第一或给出空页，长页能召回同一条。旧比较器修复只覆盖入围后排序，纯数组回归无法触发入围错误。文件需要每份先保留匹配片段，片段模式则可重复来源。历史原话、交接检索的分数语义独立。
+- 经真实写入和重开复现七条以上同词记录，验文件、片段、预取、阈值和更长页。在单条查询里对轻量列计算原未舍入分，按分、时间、片段身份稳定排序后才限量、读取正文与原生高亮。保留项目、来源、类型、保护文档、一文件一片段、可选衰减、现有分值范围、标题/正文定位与写入归一。移除仅排序用的数组中转、旧候选截断及只由它和测试使用的接口，原公式测试改走实际数据库并验证顺序和分数。代价为扫描所有匹配的评分列，核查长文件及真实查询计划和结果规模。无数据格式、索引迁移、权限、界面、外部调用或工具参数改动。
+
+- 回验。九条同词记录重开，八条高频草稿与一条低频高置信原件。旧版阈值 0.2、取 1 条时文件和片段均空，取 2 或 9 条有原件，自动召回取 1 也空。修后三档及自动召回都取到原件，增加 210 段高频内容亦一致。两档权重比值、恰等阈值、同分新旧顺序与相隔 60 天权重比 0.25 通过。生产文件净减 76 行。短页仍须计算匹配列分数；真实查询计划确认全文虚表、主键和限量后高亮，两种取 1 均只回传一条正文。计划另暴露 only_chunk 的相邻片段核对选了 memory_chunk_project_idx，下一轮扩查。
+- 监督器下 bun test --timeout 180000 ./test/memory/search-ranking.test.ts ./test/memory/search-filter-order.test.ts ./test/memory/search-han-text.test.ts ./test/memory/search-title.test.ts ./test/memory/chunk-project-ownership.test.ts 共 33 项 129 断言通过。两文件类型、文档、架构、租约与范围差异通过。并行的数字参数默认值契约已同步，重跑 bun run api:routes-check，37 文件六规则通过，258–259 轮路由问题一并复核。
