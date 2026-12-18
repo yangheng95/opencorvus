@@ -61,17 +61,22 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/global/providers/{providerID}/test` | Test a global Provider connection Body: `modelID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `global.providers.test` |
 | GET | `/global/publication` | List durable publication history Errors: `BadRequestError`. | `global.publication.list` |
 | GET | `/global/publication/source` | Read durable publication evidence Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `global.publication.read` |
-| GET | `/global/rsi/asset` | Read scope-bound Genome asset content Errors: `BadRequestError`. | `global.rsi.asset` |
-| POST | `/global/rsi/evolve` | Trigger on-demand RSI skill crystallization, evolution, or ablation pruning Body: `directory`, `maxTier`, `mode`, `projectID`, `scope`, `sessionID`, `targetModules`; Errors: `BadRequestError`. | `global.rsi.evolve` |
-| GET | `/global/rsi/generation/diff` | Read Git diff for a Genome generation Errors: `BadRequestError`. | `global.rsi.generationDiff` |
-| GET | `/global/rsi/generations` | List RSI Genome generations Errors: `BadRequestError`. | `global.rsi.generations` |
-| GET | `/global/rsi/logs` | List durable RSI operation audit logs Errors: `BadRequestError`. | `global.rsi.logs` |
-| GET | `/global/rsi/overview` | Get RSI Harness Genome overview Errors: `BadRequestError`. | `global.rsi.overview` |
-| PATCH | `/global/rsi/policy` | Update RSI policy settings or commit an operator Genome asset override Body: `assetEdit`, `autoEvolveEnabled`, `dailyBudgetUsd`, `directory`, `projectID`, `scope`; Errors: `BadRequestError`. | `global.rsi.updatePolicy` |
-| POST | `/global/rsi/promote` | Promote a staged L2 Genome generation commit Body: `commitSha`, `directory`, `expectedActiveCommit`, `projectID`, `scope`; Errors: `BadRequestError`. | `global.rsi.promote` |
-| POST | `/global/rsi/rollback` | Atomically roll back Genome pointer Body: `directory`, `expectedActiveCommit`, `projectID`, `reason`, `scope`, `target`; Errors: `BadRequestError`. | `global.rsi.rollback` |
-| GET | `/global/rsi/skills` | List crystallized and evolved Genome skills with telemetry Errors: `BadRequestError`. | `global.rsi.skills` |
-| POST | `/global/rsi/skills/action` | Govern a crystallized Genome skill (activate, promote_global, or archive) Body: `action`, `directory`, `projectID`, `scope`, `skillName`; Errors: `BadRequestError`. | `global.rsi.skillAction` |
+| GET | `/global/rsi/asset` | Read scope-bound Genome asset content Errors: `RsiDomainError`. | `global.rsi.asset` |
+| POST | `/global/rsi/assets/edit` | RSI editAsset Body: `content`, `expected`, `hypothesis`, `idempotencyKey`, `path`, `projectID`, `scope`, `title`; Errors: `RsiDomainError`. | `global.rsi.editAsset` |
+| GET | `/global/rsi/events` | Read ordered RSI audit events Errors: `RsiDomainError`. | `global.rsi.events` |
+| POST | `/global/rsi/evolve` | RSI evolve Body: `expected`, `idempotencyKey`, `maxTier`, `mode`, `projectID`, `scope`, `sessionID`, `targetModules`; Errors: `RsiDomainError`. | `global.rsi.evolve` |
+| GET | `/global/rsi/generation/diff` | Read Git diff for a Genome generation Errors: `RsiDomainError`. | `global.rsi.generationDiff` |
+| GET | `/global/rsi/generations` | List RSI Genome generations Errors: `RsiDomainError`. | `global.rsi.generations` |
+| GET | `/global/rsi/logs` | List durable RSI operation audit logs Errors: `RsiDomainError`. | `global.rsi.logs` |
+| GET | `/global/rsi/operations/{id}` | Inspect RSI operation and usage Errors: `RsiDomainError`. | `global.rsi.operation` |
+| POST | `/global/rsi/operations/{id}/cancel` | RSI cancelOperation Body: `expected`, `idempotencyKey`, `projectID`, `scope`; Errors: `RsiDomainError`. | `global.rsi.cancelOperation` |
+| GET | `/global/rsi/overview` | Get RSI Harness Genome overview Errors: `RsiDomainError`. | `global.rsi.overview` |
+| PATCH | `/global/rsi/policy` | RSI updatePolicy Body: `autoEvolveEnabled`, `dailyBudgetUsd`, `expected`, `gatewayDailyLimitUsd`, `idempotencyKey`, `operationLimitUsd`, `planLimitUsd`, `projectID`, `scope`; Errors: `RsiDomainError`. | `global.rsi.updatePolicy` |
+| POST | `/global/rsi/promote` | RSI promote Body: `candidateCommit`, `expected`, `idempotencyKey`, `projectID`, `scope`, `stagedOperationID`; Errors: `RsiDomainError`. | `global.rsi.promote` |
+| POST | `/global/rsi/revert` | RSI revert Body: `expected`, `idempotencyKey`, `projectID`, `reason`, `revertedActivationID`, `scope`; Errors: `RsiDomainError`. | `global.rsi.revert` |
+| POST | `/global/rsi/rollback` | RSI rollback Body: `expected`, `idempotencyKey`, `projectID`, `reason`, `scope`, `targetActivationID`; Errors: `RsiDomainError`. | `global.rsi.rollback` |
+| GET | `/global/rsi/skills` | List crystallized and evolved Genome skills with telemetry Errors: `RsiDomainError`. | `global.rsi.skills` |
+| POST | `/global/rsi/skills/action` | RSI skillAction Body: `action`, `expected`, `idempotencyKey`, `projectID`, `scope`, `skillName`, `source`; Errors: `RsiDomainError`. | `global.rsi.skillAction` |
 | POST | `/global/skill/install` | Install a global Skill market source Body: `kind`, `policy`, `value`; Errors: `BadRequestError`. | `global.skill.install` |
 | GET | `/global/skill/market` | List the global Skill market | `global.skill.market` |
 | GET | `/global/skill/market/detail` | Inspect a global Skill Market candidate Errors: `BadRequestError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `global.skill.market.detail` |
@@ -317,17 +322,22 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/gateway/channel/{platform}/message` | Handle gateway channel message Body: `allow_create`, `allow_session_mutation`, `attachments`, `bind`, `channel`, `model`, `platform`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`. | `gateway.channel.message` |
 | POST | `/gateway/control/action` | Run gateway control action Body: `acceptance_gap`, `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `artifact_sources`, `channel`, `checks`, `directory`, `evidence_reads`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `inventory_before`, `isolation`, `match`, `max_bytes`, `messageID`, `messages`, `metadata`, `mode`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reads`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `sources`, `summary`, `target`, `taskID`, `taskIDs`, `task_acceptances`, `task_reviews`, `text`, `thread`, `throughMessageID`, `title`, `unresolved_criteria`, `user_id`, `workflowCursor`; Errors: `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `TaskBoundSessionForkError`. | `gateway.control.action` |
 | POST | `/gateway/control/message` | Handle gateway control message Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`. | `gateway.control.message` |
-| GET | `/gateway/rsi/asset` | Read scope-bound Genome asset content Errors: `BadRequestError`. | `gateway.rsi.asset` |
-| POST | `/gateway/rsi/evolve` | Trigger on-demand RSI skill crystallization, evolution, or ablation pruning Body: `directory`, `maxTier`, `mode`, `projectID`, `scope`, `sessionID`, `targetModules`; Errors: `BadRequestError`. | `gateway.rsi.evolve` |
-| GET | `/gateway/rsi/generation/diff` | Read Git diff for a Genome generation Errors: `BadRequestError`. | `gateway.rsi.generationDiff` |
-| GET | `/gateway/rsi/generations` | List RSI Genome generations Errors: `BadRequestError`. | `gateway.rsi.generations` |
-| GET | `/gateway/rsi/logs` | List durable RSI operation audit logs Errors: `BadRequestError`. | `gateway.rsi.logs` |
-| GET | `/gateway/rsi/overview` | Get RSI Harness Genome overview Errors: `BadRequestError`. | `gateway.rsi.overview` |
-| PATCH | `/gateway/rsi/policy` | Update RSI policy settings or commit an operator Genome asset override Body: `assetEdit`, `autoEvolveEnabled`, `dailyBudgetUsd`, `directory`, `projectID`, `scope`; Errors: `BadRequestError`. | `gateway.rsi.updatePolicy` |
-| POST | `/gateway/rsi/promote` | Promote a staged L2 Genome generation commit Body: `commitSha`, `directory`, `expectedActiveCommit`, `projectID`, `scope`; Errors: `BadRequestError`. | `gateway.rsi.promote` |
-| POST | `/gateway/rsi/rollback` | Atomically roll back Genome pointer Body: `directory`, `expectedActiveCommit`, `projectID`, `reason`, `scope`, `target`; Errors: `BadRequestError`. | `gateway.rsi.rollback` |
-| GET | `/gateway/rsi/skills` | List crystallized and evolved Genome skills with telemetry Errors: `BadRequestError`. | `gateway.rsi.skills` |
-| POST | `/gateway/rsi/skills/action` | Govern a crystallized Genome skill (activate, promote_global, or archive) Body: `action`, `directory`, `projectID`, `scope`, `skillName`; Errors: `BadRequestError`. | `gateway.rsi.skillAction` |
+| GET | `/gateway/rsi/asset` | Read scope-bound Genome asset content Errors: `RsiDomainError`. | `gateway.rsi.asset` |
+| POST | `/gateway/rsi/assets/edit` | RSI editAsset Body: `content`, `expected`, `hypothesis`, `idempotencyKey`, `path`, `projectID`, `scope`, `title`; Errors: `RsiDomainError`. | `gateway.rsi.editAsset` |
+| GET | `/gateway/rsi/events` | Read ordered RSI audit events Errors: `RsiDomainError`. | `gateway.rsi.events` |
+| POST | `/gateway/rsi/evolve` | RSI evolve Body: `expected`, `idempotencyKey`, `maxTier`, `mode`, `projectID`, `scope`, `sessionID`, `targetModules`; Errors: `RsiDomainError`. | `gateway.rsi.evolve` |
+| GET | `/gateway/rsi/generation/diff` | Read Git diff for a Genome generation Errors: `RsiDomainError`. | `gateway.rsi.generationDiff` |
+| GET | `/gateway/rsi/generations` | List RSI Genome generations Errors: `RsiDomainError`. | `gateway.rsi.generations` |
+| GET | `/gateway/rsi/logs` | List durable RSI operation audit logs Errors: `RsiDomainError`. | `gateway.rsi.logs` |
+| GET | `/gateway/rsi/operations/{id}` | Inspect RSI operation and usage Errors: `RsiDomainError`. | `gateway.rsi.operation` |
+| POST | `/gateway/rsi/operations/{id}/cancel` | RSI cancelOperation Body: `expected`, `idempotencyKey`, `projectID`, `scope`; Errors: `RsiDomainError`. | `gateway.rsi.cancelOperation` |
+| GET | `/gateway/rsi/overview` | Get RSI Harness Genome overview Errors: `RsiDomainError`. | `gateway.rsi.overview` |
+| PATCH | `/gateway/rsi/policy` | RSI updatePolicy Body: `autoEvolveEnabled`, `dailyBudgetUsd`, `expected`, `gatewayDailyLimitUsd`, `idempotencyKey`, `operationLimitUsd`, `planLimitUsd`, `projectID`, `scope`; Errors: `RsiDomainError`. | `gateway.rsi.updatePolicy` |
+| POST | `/gateway/rsi/promote` | RSI promote Body: `candidateCommit`, `expected`, `idempotencyKey`, `projectID`, `scope`, `stagedOperationID`; Errors: `RsiDomainError`. | `gateway.rsi.promote` |
+| POST | `/gateway/rsi/revert` | RSI revert Body: `expected`, `idempotencyKey`, `projectID`, `reason`, `revertedActivationID`, `scope`; Errors: `RsiDomainError`. | `gateway.rsi.revert` |
+| POST | `/gateway/rsi/rollback` | RSI rollback Body: `expected`, `idempotencyKey`, `projectID`, `reason`, `scope`, `targetActivationID`; Errors: `RsiDomainError`. | `gateway.rsi.rollback` |
+| GET | `/gateway/rsi/skills` | List crystallized and evolved Genome skills with telemetry Errors: `RsiDomainError`. | `gateway.rsi.skills` |
+| POST | `/gateway/rsi/skills/action` | RSI skillAction Body: `action`, `expected`, `idempotencyKey`, `projectID`, `scope`, `skillName`, `source`; Errors: `RsiDomainError`. | `gateway.rsi.skillAction` |
 | GET | `/gateway/stats` | Get gateway stats Errors: `NotFoundError`. | `gateway.stats` |
 
 ### Attachment

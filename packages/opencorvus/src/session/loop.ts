@@ -58,10 +58,9 @@ import type { Config } from "@/config/config"
 import { configureSessionShellResume } from "./shell-exec"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
-import { GenomeRepository } from "@/rsi/genome-repo"
+import { RsiRuntimeHealth } from "@/rsi/runtime-health"
 import { ensureSessionGenomePin } from "@/rsi/session-pin"
 import { GenomeTreeCache } from "@/rsi/tree-cache"
-import { GenomeRepositoryCorruptError } from "@/rsi/types"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { bindMissionClosingAssistantTerminalizer } from "@/mission/execution-close-effects"
 import {
@@ -697,6 +696,7 @@ export namespace SessionLoop {
   }
 
   async function processTurn(input: {
+    onReceipt: (result: "verified" | "task" | "provider") => void
     step: number
     toolLoop: SessionProcessor.ToolLoopState
     sessionID: string
@@ -1181,6 +1181,10 @@ export namespace SessionLoop {
                 },
                 { beforeRequest, beforeCompaction, admit: ensureTurnAdmitted, visibleCalendar },
               )
+              if (processor.message.error) {
+                const error = processor.message.error
+                input.onReceipt(error.name === "APIError" || error.name === "ProviderAuthError" ? "provider" : "task")
+              } else if (processor.message.finish) input.onReceipt("verified")
               // A successful step can deliver its reply and enter standby without
               // ending the loop. Count only this freshly persisted reply, never a replay.
               if (citationText) {
@@ -1939,11 +1943,13 @@ export namespace SessionLoop {
                   providerID: model.providerID,
                   modelID: model.id,
                 })
-                const turnOccurrenceID = `${sessionID}:${stepInput.step}:${stepInput.lastUser.id}`
+                const turnOccurrenceID = `${sessionID}:${activationID ?? activeOwnerGeneration}:${stepInput.step}:${stepInput.lastUser.id}`
                 // Keep the contract claim through streaming and tool execution.
                 return await GenomeTreeCache.providePin(genomePin, async () => {
                   try {
+                    let receipt: "verified" | "provider" | "task" | "unattributed" = "unattributed"
                     const outcome = await processTurn({
+                      onReceipt: (result) => { receipt = result },
                       step: stepInput.step,
                       toolLoop,
                       sessionID,
@@ -1962,26 +1968,10 @@ export namespace SessionLoop {
                       surfaceCache,
                       abort: stepInput.abort,
                     })
-                    GenomeRepository.recordSessionTurnHealth({
-                      pin: genomePin,
-                      occurrenceID: turnOccurrenceID,
-                      healthy: true,
-                    })
+                    await RsiRuntimeHealth.turn(genomePin, turnOccurrenceID, undefined, stepInput.abort.aborted ? "cancel" : receipt)
                     return outcome
                   } catch (error) {
-                    if (
-                      !isExecutionCancellationError(error) &&
-                      (error instanceof GenomeRepositoryCorruptError ||
-                        (error instanceof Error &&
-                          /genome|skill|hook|micro-tool|prompt|tool-registry/i.test(error.name + " " + error.message)))
-                    ) {
-                      GenomeRepository.recordSessionTurnHealth({
-                        pin: genomePin,
-                        occurrenceID: turnOccurrenceID,
-                        healthy: false,
-                        reason: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-                      })
-                    }
+                    await RsiRuntimeHealth.turn(genomePin, turnOccurrenceID, error, isExecutionCancellationError(error) ? "cancel" : "unattributed")
                     throw error
                   }
                 })

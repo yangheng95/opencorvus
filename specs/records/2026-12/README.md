@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [RSI 第一阶段发布与账本实施记录](2026-12-19-rsi-wave1.md)
 - [OpenCorvus RSI-Native Gateway Genome 第二轮深度审计与系统优化实施规格（Codex 实施蓝图）](2026-12-19-codex-rsi-v2-implementation-blueprint.md)
 
 - [OpenCorvus RSI-Native Gateway Genome & Automatic Skill Crystallization 系统性优化与精炼提案（Codex 深度审计）](2026-12-19-codex-rsi-systemic-optimization-proposal.md)

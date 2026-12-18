@@ -178,24 +178,16 @@ export function classifyGenomeAssetPath(
   throw new Error(`Unrecognized Genome asset path outside declared mutable surface: ${JSON.stringify(clean)}`)
 }
 
-export class GenomeConflictError extends Error {
-  readonly code = "genome_conflict" as const
-  readonly scopeKey: string
-  readonly expectedCommit: string
-  readonly actualCommit: string
-
-  constructor(input: { scopeKey: string; expectedCommit: string; actualCommit: string; message?: string }) {
-    super(
-      input.message ??
-        `Concurrent Genome write conflict on ${input.scopeKey}: expected active commit ${input.expectedCommit}, found ${input.actualCommit}`,
-    )
-    this.name = "GenomeConflictError"
-    this.scopeKey = input.scopeKey
-    this.expectedCommit = input.expectedCommit
-    this.actualCommit = input.actualCommit
+export class GenomeRuntimeFault extends Error {
+  constructor(
+    readonly scopeKey: string,
+    readonly code: "boot" | "resolve" | "contract" | "hook",
+    readonly assetPath: string,
+    readonly evidenceRef: string,
+  ) {
+    super(code)
   }
 }
-
 export class GenomeRepositoryCorruptError extends Error {
   readonly code = "genome_corrupt" as const
   readonly scopeKey: string
@@ -209,25 +201,119 @@ export class GenomeRepositoryCorruptError extends Error {
   }
 }
 
-export class GenomeBudgetExhaustedError extends Error {
-  readonly code = "genome_budget_exhausted" as const
-  readonly scopeKey: string
-  readonly dailyBudgetUsd: number
-  readonly committedUsd: number
-
-  constructor(input: { scopeKey: string; dailyBudgetUsd: number; committedUsd: number }) {
-    super(
-      `Daily RSI budget exhausted on ${input.scopeKey}: $${input.committedUsd.toFixed(4)} / $${input.dailyBudgetUsd.toFixed(2)}`,
-    )
-    this.name = "GenomeBudgetExhaustedError"
-    this.scopeKey = input.scopeKey
-    this.dailyBudgetUsd = input.dailyBudgetUsd
-    this.committedUsd = input.committedUsd
+export const DeploymentRefSchema = z
+  .strictObject({
+    scopeKey: z.string(),
+    activationID: z.string().min(1),
+    commitSha: z.string().min(1),
+    revision: z.number().int().positive(),
+  })
+  .meta({ ref: "RsiDeploymentRef" })
+export type DeploymentRef = z.infer<typeof DeploymentRefSchema>
+export type ScopeRef = { scope: "global"; projectID: null } | { scope: "project"; projectID: string }
+export const errorStatuses = {
+  invalid_request: 400,
+  project_identity_required: 400,
+  operator_policy_denied: 403,
+  factory_mode_locked: 403,
+  project_not_found: 404,
+  generation_not_found: 404,
+  operation_not_found: 404,
+  genome_conflict: 409,
+  staged_superseded: 409,
+  generation_not_head: 409,
+  idempotency_conflict: 409,
+  lease_busy: 409,
+  event_cursor_expired: 410,
+  invalid_genome: 422,
+  cross_module_invariant_failed: 422,
+  tier_exceeded: 422,
+  module_scope_exceeded: 422,
+  generation_not_promotable: 422,
+  generation_never_activated: 422,
+  evaluation_incomplete: 422,
+  invalid_oracle: 422,
+  deployment_precondition_required: 428,
+  genome_budget_exhausted: 429,
+  operation_cost_cap_exceeded: 429,
+  genome_corrupt: 503,
+  sandbox_unavailable: 503,
+  pricing_unavailable: 503,
+  provider_unavailable: 503,
+  budget_ledger_inconsistent: 503,
+  quote_overrun: 503,
+} as const
+export type RsiErrorCode = keyof typeof errorStatuses
+export class RsiDomainError extends Error {
+  constructor(
+    readonly code: RsiErrorCode,
+    readonly context: {
+      operationID?: string
+      correlationID?: string
+      scopeKey?: string
+      expected?: DeploymentRef
+      actual?: DeploymentRef
+    } = {},
+    message: string = code,
+  ) {
+    super(message)
+  }
+  get status() {
+    return errorStatuses[this.code]
+  }
+  response() {
+    return {
+      error: {
+        code: this.code,
+        message: this.message,
+        ...this.context,
+        correlationID: this.context.correlationID ?? crypto.randomUUID(),
+        retryable: [409, 429, 503].includes(this.status),
+      },
+    }
   }
 }
-
-// --- Public API & Overlay Transport Schemas ---
-
+export function domainError(error: unknown) {
+  if (error instanceof RsiDomainError) return error
+  if (error instanceof GenomeRepositoryCorruptError)
+    return new RsiDomainError("genome_corrupt", { scopeKey: error.scopeKey })
+  if (error instanceof z.ZodError) return new RsiDomainError("invalid_request")
+  return new RsiDomainError("provider_unavailable")
+}
+export const RsiOperationSchema = z
+  .strictObject({
+    operationID: z.string(),
+    correlationID: z.string(),
+    scopeKey: z.string(),
+    state: z.enum([
+      "queued",
+      "running",
+      "cancelling",
+      "reconciling",
+      "activated",
+      "staged",
+      "promoted",
+      "superseded",
+      "rejected",
+      "cancelled",
+      "failed",
+      "conflict",
+      "noop",
+      "done",
+    ]),
+    phase: z.string(),
+    reasonCode: z.string(),
+    candidateCommit: z.string().nullable(),
+    activationID: z.string().nullable(),
+    auditID: z.string().nullable(),
+    eventSeq: z.number().nullable(),
+    costMicro: z.number(),
+    pendingMicro: z.number(),
+    evidence: z.record(z.string(), z.unknown()).nullable(),
+    evaluation: z.record(z.string(), z.unknown()).nullable(),
+  })
+  .meta({ ref: "RsiOperation" })
+export type RsiOperation = z.infer<typeof RsiOperationSchema>
 export const RsiPointerSummarySchema = z
   .object({
     scopeKey: z.string(),
@@ -235,6 +321,9 @@ export const RsiPointerSummarySchema = z
     projectID: z.string().nullable(),
     repoPath: z.string(),
     factoryMode: z.boolean(),
+    deployment: DeploymentRefSchema,
+    stagedOperationID: z.string().nullable(),
+    uncertainMicro: z.number(),
     activeCommit: z.string(),
     lastKnownGoodCommit: z.string(),
     stagedCommit: z.string().nullable(),
@@ -332,6 +421,7 @@ export const RsiGenerationItemSchema = z
     smokeBootOk: z.boolean(),
     criticVerdict: RsiCriticVerdictSchema,
     criticNotes: z.string().nullable(),
+    activationID: z.string().nullable(),
     isActive: z.boolean(),
     isLastKnownGood: z.boolean(),
     isStaged: z.boolean(),
@@ -405,6 +495,9 @@ export type RsiAuditLogsResponse = z.infer<typeof RsiAuditLogsResponseSchema>
 export const RsiGenomeEvolvedEventSchema = z
   .object({
     eventID: z.string(),
+    previousActivationID: z.string(),
+    operationID: z.string(),
+    deployment: DeploymentRefSchema,
     scopeKey: z.string(),
     scope: RsiScopeSchema,
     projectID: z.string().nullable(),
@@ -438,6 +531,7 @@ export type RsiGenomeEvolvedEvent = z.infer<typeof RsiGenomeEvolvedEventSchema>
 
 export const RsiOverviewResponseSchema = z
   .object({
+    operations: z.array(RsiOperationSchema),
     global: RsiPointerSummarySchema,
     project: RsiPointerSummarySchema.nullable(),
     globalInventory: RsiAssetInventoryCountsSchema,
@@ -467,6 +561,7 @@ export const RsiAssetContentResponseSchema = z
   .object({
     scope: RsiScopeSchema,
     projectID: z.string().nullable(),
+    deployment: DeploymentRefSchema,
     baseCommit: z.string(),
     path: z.string(),
     kind: RsiAssetKindSchema,
@@ -479,100 +574,50 @@ export const RsiAssetContentResponseSchema = z
   .strict()
 export type RsiAssetContentResponse = z.infer<typeof RsiAssetContentResponseSchema>
 
-export const RsiEvolveOutcomeSchema = z.enum([
-  "activated",
-  "staged_l2",
-  "rejected",
-  "unevaluated",
-  "skipped",
-  "budget_exhausted",
-  "noop",
-])
-export type RsiEvolveOutcome = z.infer<typeof RsiEvolveOutcomeSchema>
-
-export const RsiEvolveRequestSchema = z
-  .object({
-    scope: RsiScopeSchema.default("project"),
-    directory: z.string().optional(),
-    projectID: z.string().min(1).optional(),
-    mode: z.enum(["crystallize", "evolve", "prune"]).default("evolve"),
-    sessionID: z.string().optional(),
-    maxTier: RsiTierSchema.default(2),
-    targetModules: z
-      .array(RsiAssetKindSchema)
-      .min(1)
-      .max(5)
-      .optional()
-      .describe("Optional module filter authorizing coordinated evolution across one or multiple modules"),
-  })
-  .strict()
+export const RsiMutationSchema = z.strictObject({
+  scope: RsiScopeSchema,
+  projectID: z.string().min(1).nullable(),
+  expected: DeploymentRefSchema,
+  idempotencyKey: z.string().trim().min(1).max(200),
+})
+export const RsiEvolveRequestSchema = RsiMutationSchema.extend({
+  mode: z.enum(["crystallize", "evolve", "prune"]).default("evolve"),
+  sessionID: z.string().optional(),
+  maxTier: RsiTierSchema.default(2),
+  targetModules: z.array(RsiAssetKindSchema).min(1).max(5).optional(),
+})
+export const RsiRollbackRequestSchema = RsiMutationSchema.extend({
+  targetActivationID: z.string().min(1),
+  reason: z.string().trim().min(1).max(400),
+})
+export const RsiRevertRequestSchema = RsiMutationSchema.extend({
+  revertedActivationID: z.string().min(1),
+  reason: z.string().trim().min(1).max(400),
+})
+export const RsiPromoteRequestSchema = RsiMutationSchema.extend({
+  stagedOperationID: z.string().min(1),
+  candidateCommit: z.string().regex(/^[a-f0-9]{40}$/),
+})
+const limit = z.number().min(0).max(100000)
+export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
+  autoEvolveEnabled: z.boolean().optional(),
+  dailyBudgetUsd: limit.optional(),
+  operationLimitUsd: limit.nullable().optional(),
+  planLimitUsd: limit.nullable().optional(),
+  gatewayDailyLimitUsd: limit.nullable().optional(),
+})
+export const RsiAssetEditRequestSchema = RsiMutationSchema.extend({
+  path: z.string().min(1),
+  content: z.string().nullable(),
+  title: z.string().min(1).max(200),
+  hypothesis: z.string().max(2000).optional(),
+})
+export const RsiSkillActionRequestSchema = RsiMutationSchema.extend({
+  skillName: z.string().regex(/^[a-zA-Z0-9_-]+$/),
+  action: z.enum(["activate", "promote_global", "archive"]),
+  source: DeploymentRefSchema.optional(),
+})
+export type RsiMutation = z.infer<typeof RsiMutationSchema>
 export type RsiEvolveRequest = z.infer<typeof RsiEvolveRequestSchema>
-
-export const RsiEvolveResponseSchema = z
-  .object({
-    ok: z.boolean(),
-    outcome: RsiEvolveOutcomeSchema,
-    mode: z.enum(["crystallize", "evolve", "prune"]),
-    scope: RsiScopeSchema,
-    action: z.string(),
-    summary: z.string(),
-    generation: RsiGenerationItemSchema.nullable(),
-    pointer: RsiPointerSummarySchema,
-  })
-  .strict()
-export type RsiEvolveResponse = z.infer<typeof RsiEvolveResponseSchema>
-
-export const RsiRollbackRequestSchema = z
-  .object({
-    scope: RsiScopeSchema,
-    directory: z.string().optional(),
-    projectID: z.string().min(1).optional(),
-    target: z.string().min(1).describe('"last_known_good", "factory", or an exact 40-hex commit SHA'),
-    expectedActiveCommit: z.string().optional(),
-    reason: z.string().trim().min(1).max(400).optional(),
-  })
-  .strict()
-export type RsiRollbackRequest = z.infer<typeof RsiRollbackRequestSchema>
-
-export const RsiPromoteRequestSchema = z
-  .object({
-    scope: RsiScopeSchema,
-    directory: z.string().optional(),
-    projectID: z.string().min(1).optional(),
-    commitSha: z.string().regex(/^[a-f0-9]{40}$/),
-    expectedActiveCommit: z.string().optional(),
-  })
-  .strict()
-export type RsiPromoteRequest = z.infer<typeof RsiPromoteRequestSchema>
-
-export const RsiPolicyUpdateRequestSchema = z
-  .object({
-    scope: RsiScopeSchema,
-    directory: z.string().optional(),
-    projectID: z.string().min(1).optional(),
-    autoEvolveEnabled: z.boolean().optional(),
-    dailyBudgetUsd: z.number().min(0).max(1000).optional(),
-    assetEdit: z
-      .object({
-        path: z.string().min(1),
-        content: z.string().nullable().describe("UTF-8 content to write, or null to delete override and restore lower layer"),
-        title: z.string().min(1).max(200),
-        hypothesis: z.string().min(1).max(2000).optional(),
-        baseCommit: z.string().optional().describe("Expected active commit SHA for optimistic compare-and-swap"),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict()
 export type RsiPolicyUpdateRequest = z.infer<typeof RsiPolicyUpdateRequestSchema>
-
-export const RsiSkillActionRequestSchema = z
-  .object({
-    scope: RsiScopeSchema,
-    directory: z.string().optional(),
-    projectID: z.string().min(1).optional(),
-    skillName: z.string().min(1),
-    action: z.enum(["activate", "promote_global", "archive"]),
-  })
-  .strict()
 export type RsiSkillActionRequest = z.infer<typeof RsiSkillActionRequestSchema>

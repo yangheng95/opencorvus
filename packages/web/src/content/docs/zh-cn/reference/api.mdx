@@ -61,17 +61,22 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/providers/{providerID}/test` | Test a global Provider connection 请求体: `modelID`; 错误: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `global.providers.test` |
 | GET | `/global/publication` | List durable publication history 错误: `BadRequestError`. | `global.publication.list` |
 | GET | `/global/publication/source` | Read durable publication evidence 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `global.publication.read` |
-| GET | `/global/rsi/asset` | Read scope-bound Genome asset content 错误: `BadRequestError`. | `global.rsi.asset` |
-| POST | `/global/rsi/evolve` | Trigger on-demand RSI skill crystallization, evolution, or ablation pruning 请求体: `directory`, `maxTier`, `mode`, `projectID`, `scope`, `sessionID`, `targetModules`; 错误: `BadRequestError`. | `global.rsi.evolve` |
-| GET | `/global/rsi/generation/diff` | Read Git diff for a Genome generation 错误: `BadRequestError`. | `global.rsi.generationDiff` |
-| GET | `/global/rsi/generations` | List RSI Genome generations 错误: `BadRequestError`. | `global.rsi.generations` |
-| GET | `/global/rsi/logs` | List durable RSI operation audit logs 错误: `BadRequestError`. | `global.rsi.logs` |
-| GET | `/global/rsi/overview` | Get RSI Harness Genome overview 错误: `BadRequestError`. | `global.rsi.overview` |
-| PATCH | `/global/rsi/policy` | Update RSI policy settings or commit an operator Genome asset override 请求体: `assetEdit`, `autoEvolveEnabled`, `dailyBudgetUsd`, `directory`, `projectID`, `scope`; 错误: `BadRequestError`. | `global.rsi.updatePolicy` |
-| POST | `/global/rsi/promote` | Promote a staged L2 Genome generation commit 请求体: `commitSha`, `directory`, `expectedActiveCommit`, `projectID`, `scope`; 错误: `BadRequestError`. | `global.rsi.promote` |
-| POST | `/global/rsi/rollback` | Atomically roll back Genome pointer 请求体: `directory`, `expectedActiveCommit`, `projectID`, `reason`, `scope`, `target`; 错误: `BadRequestError`. | `global.rsi.rollback` |
-| GET | `/global/rsi/skills` | List crystallized and evolved Genome skills with telemetry 错误: `BadRequestError`. | `global.rsi.skills` |
-| POST | `/global/rsi/skills/action` | Govern a crystallized Genome skill (activate, promote_global, or archive) 请求体: `action`, `directory`, `projectID`, `scope`, `skillName`; 错误: `BadRequestError`. | `global.rsi.skillAction` |
+| GET | `/global/rsi/asset` | Read scope-bound Genome asset content 错误: `RsiDomainError`. | `global.rsi.asset` |
+| POST | `/global/rsi/assets/edit` | RSI editAsset 请求体: `content`, `expected`, `hypothesis`, `idempotencyKey`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `global.rsi.editAsset` |
+| GET | `/global/rsi/events` | Read ordered RSI audit events 错误: `RsiDomainError`. | `global.rsi.events` |
+| POST | `/global/rsi/evolve` | RSI evolve 请求体: `expected`, `idempotencyKey`, `maxTier`, `mode`, `projectID`, `scope`, `sessionID`, `targetModules`; 错误: `RsiDomainError`. | `global.rsi.evolve` |
+| GET | `/global/rsi/generation/diff` | Read Git diff for a Genome generation 错误: `RsiDomainError`. | `global.rsi.generationDiff` |
+| GET | `/global/rsi/generations` | List RSI Genome generations 错误: `RsiDomainError`. | `global.rsi.generations` |
+| GET | `/global/rsi/logs` | List durable RSI operation audit logs 错误: `RsiDomainError`. | `global.rsi.logs` |
+| GET | `/global/rsi/operations/{id}` | Inspect RSI operation and usage 错误: `RsiDomainError`. | `global.rsi.operation` |
+| POST | `/global/rsi/operations/{id}/cancel` | RSI cancelOperation 请求体: `expected`, `idempotencyKey`, `projectID`, `scope`; 错误: `RsiDomainError`. | `global.rsi.cancelOperation` |
+| GET | `/global/rsi/overview` | Get RSI Harness Genome overview 错误: `RsiDomainError`. | `global.rsi.overview` |
+| PATCH | `/global/rsi/policy` | RSI updatePolicy 请求体: `autoEvolveEnabled`, `dailyBudgetUsd`, `expected`, `gatewayDailyLimitUsd`, `idempotencyKey`, `operationLimitUsd`, `planLimitUsd`, `projectID`, `scope`; 错误: `RsiDomainError`. | `global.rsi.updatePolicy` |
+| POST | `/global/rsi/promote` | RSI promote 请求体: `candidateCommit`, `expected`, `idempotencyKey`, `projectID`, `scope`, `stagedOperationID`; 错误: `RsiDomainError`. | `global.rsi.promote` |
+| POST | `/global/rsi/revert` | RSI revert 请求体: `expected`, `idempotencyKey`, `projectID`, `reason`, `revertedActivationID`, `scope`; 错误: `RsiDomainError`. | `global.rsi.revert` |
+| POST | `/global/rsi/rollback` | RSI rollback 请求体: `expected`, `idempotencyKey`, `projectID`, `reason`, `scope`, `targetActivationID`; 错误: `RsiDomainError`. | `global.rsi.rollback` |
+| GET | `/global/rsi/skills` | List crystallized and evolved Genome skills with telemetry 错误: `RsiDomainError`. | `global.rsi.skills` |
+| POST | `/global/rsi/skills/action` | RSI skillAction 请求体: `action`, `expected`, `idempotencyKey`, `projectID`, `scope`, `skillName`, `source`; 错误: `RsiDomainError`. | `global.rsi.skillAction` |
 | POST | `/global/skill/install` | Install a global Skill market source 请求体: `kind`, `policy`, `value`; 错误: `BadRequestError`. | `global.skill.install` |
 | GET | `/global/skill/market` | List the global Skill market | `global.skill.market` |
 | GET | `/global/skill/market/detail` | Inspect a global Skill Market candidate 错误: `BadRequestError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `global.skill.market.detail` |
@@ -317,17 +322,22 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/gateway/channel/{platform}/message` | Handle gateway channel message 请求体: `allow_create`, `allow_session_mutation`, `attachments`, `bind`, `channel`, `model`, `platform`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`. | `gateway.channel.message` |
 | POST | `/gateway/control/action` | Run gateway control action 请求体: `acceptance_gap`, `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `artifact_sources`, `channel`, `checks`, `directory`, `evidence_reads`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `inventory_before`, `isolation`, `match`, `max_bytes`, `messageID`, `messages`, `metadata`, `mode`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reads`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `sources`, `summary`, `target`, `taskID`, `taskIDs`, `task_acceptances`, `task_reviews`, `text`, `thread`, `throughMessageID`, `title`, `unresolved_criteria`, `user_id`, `workflowCursor`; 错误: `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `TaskBoundSessionForkError`. | `gateway.control.action` |
 | POST | `/gateway/control/message` | Handle gateway control message 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`. | `gateway.control.message` |
-| GET | `/gateway/rsi/asset` | Read scope-bound Genome asset content 错误: `BadRequestError`. | `gateway.rsi.asset` |
-| POST | `/gateway/rsi/evolve` | Trigger on-demand RSI skill crystallization, evolution, or ablation pruning 请求体: `directory`, `maxTier`, `mode`, `projectID`, `scope`, `sessionID`, `targetModules`; 错误: `BadRequestError`. | `gateway.rsi.evolve` |
-| GET | `/gateway/rsi/generation/diff` | Read Git diff for a Genome generation 错误: `BadRequestError`. | `gateway.rsi.generationDiff` |
-| GET | `/gateway/rsi/generations` | List RSI Genome generations 错误: `BadRequestError`. | `gateway.rsi.generations` |
-| GET | `/gateway/rsi/logs` | List durable RSI operation audit logs 错误: `BadRequestError`. | `gateway.rsi.logs` |
-| GET | `/gateway/rsi/overview` | Get RSI Harness Genome overview 错误: `BadRequestError`. | `gateway.rsi.overview` |
-| PATCH | `/gateway/rsi/policy` | Update RSI policy settings or commit an operator Genome asset override 请求体: `assetEdit`, `autoEvolveEnabled`, `dailyBudgetUsd`, `directory`, `projectID`, `scope`; 错误: `BadRequestError`. | `gateway.rsi.updatePolicy` |
-| POST | `/gateway/rsi/promote` | Promote a staged L2 Genome generation commit 请求体: `commitSha`, `directory`, `expectedActiveCommit`, `projectID`, `scope`; 错误: `BadRequestError`. | `gateway.rsi.promote` |
-| POST | `/gateway/rsi/rollback` | Atomically roll back Genome pointer 请求体: `directory`, `expectedActiveCommit`, `projectID`, `reason`, `scope`, `target`; 错误: `BadRequestError`. | `gateway.rsi.rollback` |
-| GET | `/gateway/rsi/skills` | List crystallized and evolved Genome skills with telemetry 错误: `BadRequestError`. | `gateway.rsi.skills` |
-| POST | `/gateway/rsi/skills/action` | Govern a crystallized Genome skill (activate, promote_global, or archive) 请求体: `action`, `directory`, `projectID`, `scope`, `skillName`; 错误: `BadRequestError`. | `gateway.rsi.skillAction` |
+| GET | `/gateway/rsi/asset` | Read scope-bound Genome asset content 错误: `RsiDomainError`. | `gateway.rsi.asset` |
+| POST | `/gateway/rsi/assets/edit` | RSI editAsset 请求体: `content`, `expected`, `hypothesis`, `idempotencyKey`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `gateway.rsi.editAsset` |
+| GET | `/gateway/rsi/events` | Read ordered RSI audit events 错误: `RsiDomainError`. | `gateway.rsi.events` |
+| POST | `/gateway/rsi/evolve` | RSI evolve 请求体: `expected`, `idempotencyKey`, `maxTier`, `mode`, `projectID`, `scope`, `sessionID`, `targetModules`; 错误: `RsiDomainError`. | `gateway.rsi.evolve` |
+| GET | `/gateway/rsi/generation/diff` | Read Git diff for a Genome generation 错误: `RsiDomainError`. | `gateway.rsi.generationDiff` |
+| GET | `/gateway/rsi/generations` | List RSI Genome generations 错误: `RsiDomainError`. | `gateway.rsi.generations` |
+| GET | `/gateway/rsi/logs` | List durable RSI operation audit logs 错误: `RsiDomainError`. | `gateway.rsi.logs` |
+| GET | `/gateway/rsi/operations/{id}` | Inspect RSI operation and usage 错误: `RsiDomainError`. | `gateway.rsi.operation` |
+| POST | `/gateway/rsi/operations/{id}/cancel` | RSI cancelOperation 请求体: `expected`, `idempotencyKey`, `projectID`, `scope`; 错误: `RsiDomainError`. | `gateway.rsi.cancelOperation` |
+| GET | `/gateway/rsi/overview` | Get RSI Harness Genome overview 错误: `RsiDomainError`. | `gateway.rsi.overview` |
+| PATCH | `/gateway/rsi/policy` | RSI updatePolicy 请求体: `autoEvolveEnabled`, `dailyBudgetUsd`, `expected`, `gatewayDailyLimitUsd`, `idempotencyKey`, `operationLimitUsd`, `planLimitUsd`, `projectID`, `scope`; 错误: `RsiDomainError`. | `gateway.rsi.updatePolicy` |
+| POST | `/gateway/rsi/promote` | RSI promote 请求体: `candidateCommit`, `expected`, `idempotencyKey`, `projectID`, `scope`, `stagedOperationID`; 错误: `RsiDomainError`. | `gateway.rsi.promote` |
+| POST | `/gateway/rsi/revert` | RSI revert 请求体: `expected`, `idempotencyKey`, `projectID`, `reason`, `revertedActivationID`, `scope`; 错误: `RsiDomainError`. | `gateway.rsi.revert` |
+| POST | `/gateway/rsi/rollback` | RSI rollback 请求体: `expected`, `idempotencyKey`, `projectID`, `reason`, `scope`, `targetActivationID`; 错误: `RsiDomainError`. | `gateway.rsi.rollback` |
+| GET | `/gateway/rsi/skills` | List crystallized and evolved Genome skills with telemetry 错误: `RsiDomainError`. | `gateway.rsi.skills` |
+| POST | `/gateway/rsi/skills/action` | RSI skillAction 请求体: `action`, `expected`, `idempotencyKey`, `projectID`, `scope`, `skillName`, `source`; 错误: `RsiDomainError`. | `gateway.rsi.skillAction` |
 | GET | `/gateway/stats` | Get gateway stats 错误: `NotFoundError`. | `gateway.stats` |
 
 ### Attachment

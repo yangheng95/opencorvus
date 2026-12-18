@@ -135,6 +135,6 @@ export async function assembleRequestSystemPrompt(input: ComposeSystemPromptInpu
   return system
 }
 
-export function captureSessionUsageHook(sessionID: string): ((usageID: string) => void) | undefined {
+export function captureSessionUsageHook(sessionID: string): Parameters<typeof import("@/usage").UsageLedger.record>[0]["onRecorded"] {
   return captureContinuousGoalUsage(sessionID)
 }

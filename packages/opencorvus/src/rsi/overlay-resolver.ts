@@ -6,7 +6,9 @@ import { SkillNameSchema } from "@/skill/name"
 import { FactoryGenomeAssets } from "./factory-assets"
 import { GenomeTreeCache, type SessionGenomePin } from "./tree-cache"
 import {
+  GenomeRuntimeFault,
   GenomeMetaPolicySchema,
+  RsiDomainError,
   GenomeMicroToolSpecSchema,
   RsiAssetContentResponseSchema,
   RsiAssetFileEntrySchema,
@@ -171,13 +173,23 @@ export namespace GenomeOverlayResolver {
     const clean = assetPath.replaceAll("\\", "/").replace(/^\/+/, "")
     const { pin, globalTree, projectTree } = layersFor(options)
 
+    return resolveInTrees(clean, globalTree, projectTree, pin.modelFamily, options?.fallback)
+  }
+
+  export function resolveInTrees(
+    clean: string,
+    globalTree: ReadonlyMap<string, string>,
+    projectTree: ReadonlyMap<string, string>,
+    modelFamily: string,
+    defaultText?: string,
+  ): { content: string; source: "project" | "model_slice" | "global" | "factory" } {
     const projectHit = projectTree.get(clean)
     if (projectHit !== undefined) {
       return { content: projectHit, source: "project" }
     }
 
-    if (pin.modelFamily && pin.modelFamily !== "general" && clean.startsWith("prompts/")) {
-      const sliceKey = `overrides/models/${pin.modelFamily}/${clean}`
+    if (modelFamily && modelFamily !== "general" && clean.startsWith("prompts/")) {
+      const sliceKey = `overrides/models/${modelFamily}/${clean}`
       const projectSlice = projectTree.get(sliceKey)
       if (projectSlice !== undefined) return { content: projectSlice, source: "project" }
       const globalSlice = globalTree.get(sliceKey)
@@ -189,7 +201,7 @@ export namespace GenomeOverlayResolver {
       return { content: globalHit, source: "global" }
     }
 
-    const factoryHit = FactoryGenomeAssets.get(clean) ?? options?.fallback ?? ""
+    const factoryHit = FactoryGenomeAssets.get(clean) ?? defaultText ?? ""
     return { content: factoryHit, source: "factory" }
   }
 
@@ -233,7 +245,8 @@ export namespace GenomeOverlayResolver {
     try {
       return GenomeMetaPolicySchema.parse(JSON.parse(raw))
     } catch {
-      return GenomeMetaPolicySchema.parse({ schema_version: 1 })
+      const key = options?.projectID ? "project:" + options.projectID : "global"
+      throw new GenomeRuntimeFault(key, "contract", "meta/policy.json", "policy")
     }
   }
 
@@ -251,7 +264,7 @@ export namespace GenomeOverlayResolver {
       try {
         return JSON.parse(raw)
       } catch {
-        return undefined
+        throw new GenomeRuntimeFault("global", "hook", "hooks/hooks.json", commit)
       }
     }
     const pid = options.projectID !== undefined ? options.projectID : (activePin?.projectID ?? currentProjectID())
@@ -260,12 +273,14 @@ export namespace GenomeOverlayResolver {
       activePin && activePin.projectID === pid
         ? activePin.projectCommit
         : (GenomeTreeCache.getPointerSync("project", pid)?.activeCommit ?? "factory")
-    const raw = GenomeTreeCache.readTreeSync({ scope: "project", commitSha: commit, projectID: pid }).get("hooks/hooks.json")
+    const raw = GenomeTreeCache.readTreeSync({ scope: "project", commitSha: commit, projectID: pid }).get(
+      "hooks/hooks.json",
+    )
     if (!raw) return undefined
     try {
       return JSON.parse(raw)
     } catch {
-      return undefined
+      throw new GenomeRuntimeFault("project:" + pid, "hook", "hooks/hooks.json", commit)
     }
   }
 
@@ -274,7 +289,7 @@ export namespace GenomeOverlayResolver {
     projectID?: string | null
     pin?: SessionGenomePin
   }): ResolvedGenomeMicroTool[] {
-    const { globalTree, projectTree } = layersFor(options)
+    const { pin, globalTree, projectTree } = layersFor(options)
     const merged = new Map<string, ResolvedGenomeMicroTool>()
 
     const collectFrom = (tree: ReadonlyMap<string, string>, source: "global" | "project") => {
@@ -283,9 +298,15 @@ export namespace GenomeOverlayResolver {
         if (!match) continue
         const id = match[1]!
         const code = tree.get(`micro-tools/${id}.ts`)
-        if (!code) continue
+
         const parsed = GenomeMicroToolSpecSchema.safeParse(safeJsonParse(content))
-        if (!parsed.success) continue
+        if (!code || !parsed.success || parsed.data.id !== id)
+          throw new GenomeRuntimeFault(
+            source === "project" ? "project:" + pin.projectID : "global",
+            "contract",
+            key,
+            id,
+          )
         merged.set(id, { spec: parsed.data, code, source })
       }
     }
@@ -299,7 +320,7 @@ export namespace GenomeOverlayResolver {
     projectID?: string | null
     pin?: SessionGenomePin
   }): ResolvedGenomeSkill[] {
-    const { globalTree, projectTree } = layersFor(options)
+    const { pin, globalTree, projectTree } = layersFor(options)
     const skills = new Map<string, ResolvedGenomeSkill>()
 
     const collectFrom = (tree: ReadonlyMap<string, string>, source: "global" | "project") => {
@@ -331,7 +352,7 @@ export namespace GenomeOverlayResolver {
             })
             .passthrough()
             .parse(md.data)
-          if (def.name !== name) continue
+          if (def.name !== name) throw new Error("Skill bundle identity mismatch")
           const bundleKey = createHash("sha256")
             .update(JSON.stringify({ source, name, skill: entry.skillMd, files: entry.files }))
             .digest("hex")
@@ -342,7 +363,14 @@ export namespace GenomeOverlayResolver {
             source,
             bundleKey,
           })
-        } catch {}
+        } catch {
+          throw new GenomeRuntimeFault(
+            source === "project" ? "project:" + pin.projectID : "global",
+            "contract",
+            "skills/" + name + "/SKILL.md",
+            name,
+          )
+        }
       }
     }
 
@@ -423,13 +451,17 @@ export namespace GenomeOverlayResolver {
     const clean = input.path.replaceAll("\\", "/").replace(/^\/+/, "")
     const classified = classifyGenomeAssetPath(clean)
     const projectID = input.scope === "project" ? (input.projectID ?? currentProjectID()) : null
+    const identity = GenomeTreeCache.getPointerSync(input.scope, projectID)
+    if (!identity) throw new RsiDomainError("project_not_found")
     const { pin, globalTree, projectTree } = layersFor({ projectID, ignoreAmbientPin: true })
     const resolved = resolveText(clean, { projectID, pin })
     const scopeTree = input.scope === "project" ? projectTree : globalTree
     const baseCommit = input.scope === "project" ? pin.projectCommit : pin.globalCommit
+    if (baseCommit !== identity.activeCommit) throw new RsiDomainError("genome_conflict")
     return RsiAssetContentResponseSchema.parse({
       scope: input.scope,
       projectID,
+      deployment: identity.deployment,
       baseCommit,
       path: clean,
       kind: classified.kind,

@@ -4,17 +4,14 @@ import path from "node:path"
 import { Global } from "@/global"
 import { Context } from "@/util/context"
 import { FactoryGenomeAssets } from "./factory-assets"
-import {
-  GenomeRepositoryCorruptError,
-  rsiScopeKey,
-  type RsiPointerSummary,
-  type RsiScope,
-} from "./types"
+import { GenomeRepositoryCorruptError, rsiScopeKey, type RsiPointerSummary, type RsiScope } from "./types"
 
 export const COMMIT_SHA_REGEX = /^[a-f0-9]{40}$/
 const MAX_CACHED_TREES = 64
 
 export interface SessionGenomePin {
+  readonly globalActivationID?: string | null
+  readonly projectActivationID?: string | null
   readonly globalCommit: string
   readonly projectCommit: string
   readonly projectID: string | null
@@ -34,8 +31,7 @@ export interface SessionGenomePinProvider {
 
 const activePinContext = Context.create<SessionGenomePin>("rsi-session-genome-pin")
 const treeMemoryCache = new Map<string, ReadonlyMap<string, string>>()
-const pointerMemoryCache = new Map<string, RsiPointerSummary>()
-let coldPointerReader: ((scope: RsiScope, projectID?: string | null) => RsiPointerSummary | undefined) | undefined
+let pointerReader: ((scope: RsiScope, projectID?: string | null) => RsiPointerSummary | undefined) | undefined
 let sessionPinProvider: SessionGenomePinProvider | undefined
 
 function safeScopeDirName(projectID: string): string {
@@ -172,7 +168,7 @@ export namespace GenomeTreeCache {
   export function registerPointerReader(
     reader: (scope: RsiScope, projectID?: string | null) => RsiPointerSummary | undefined,
   ): void {
-    coldPointerReader = reader
+    pointerReader = reader
   }
 
   export function registerSessionPinProvider(provider: SessionGenomePinProvider): void {
@@ -183,25 +179,10 @@ export namespace GenomeTreeCache {
     return sessionPinProvider
   }
 
-  export function cachePointer(summary: RsiPointerSummary): RsiPointerSummary {
-    pointerMemoryCache.set(summary.scopeKey, summary)
-    return summary
-  }
-
-  export function invalidatePointer(scopeKey: string): void {
-    pointerMemoryCache.delete(scopeKey)
-  }
-
   export function getPointerSync(scope: RsiScope, projectID?: string | null): RsiPointerSummary | undefined {
     const normalizedProjectID = scope === "project" ? (projectID ?? null) : null
     if (scope === "project" && !normalizedProjectID) return undefined
-    const scopeKey = rsiScopeKey(scope, normalizedProjectID)
-    if (coldPointerReader) {
-      return coldPointerReader(scope, normalizedProjectID)
-    }
-    const mem = pointerMemoryCache.get(scopeKey)
-    if (!mem) return undefined
-    return isFactoryMode() ? { ...mem, factoryMode: true, activeCommit: "factory" } : mem
+    return pointerReader?.(scope, normalizedProjectID)
   }
 
   /**
@@ -278,6 +259,5 @@ export namespace GenomeTreeCache {
 
   export function clearCaches(): void {
     treeMemoryCache.clear()
-    pointerMemoryCache.clear()
   }
 }

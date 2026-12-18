@@ -1,3 +1,4 @@
+import { RsiBudgetLedger } from "@/rsi/budget-ledger"
 import { DateTime, IANAZone } from "luxon"
 import z from "zod"
 
@@ -18,9 +19,12 @@ export namespace UsageLedger {
     billing: Message.BillingCoverage
     sessionID?: string
     agentID?: string
-    onRecorded?: (usageID: string) => void
-  }): void {
-    Database.transaction((db) => {
+    callID?: string
+    onRecorded?: (usageID: string, db: Database.TxOrDb) => void
+  }): string {
+    return Database.immediateTransaction((db) => {
+      const prior = input.callID && RsiBudgetLedger.receipt(db, input.callID)
+      if (prior) return prior.usage_id
       const id = Identifier.ascending("provider_usage")
       db
         .insert(ProviderUsageEventTable)
@@ -42,7 +46,9 @@ export namespace UsageLedger {
           agent_id: input.agentID ?? null,
         })
         .run()
-      input.onRecorded?.(id)
+      input.onRecorded?.(id, db)
+      if (input.callID) RsiBudgetLedger.bindUsageInTransaction(db, input.callID, id)
+      return id
     })
   }
 }

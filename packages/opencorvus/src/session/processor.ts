@@ -1699,6 +1699,7 @@ export namespace SessionProcessor {
                     abort: run.signal,
                     activity,
                     tools: wireTools,
+                    accountingStep: () => ({ stepKey: lastStepKey!, attempt: run.attempt + 1 }),
                     prepareStep: (step) => {
                       const preparing = (async () => {
                         run.signal.throwIfAborted()

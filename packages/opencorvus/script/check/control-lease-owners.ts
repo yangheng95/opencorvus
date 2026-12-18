@@ -109,17 +109,10 @@ const DECLARED_OWNERS: Record<string, Declaration> = {
     release:
       "rescheduleSchedulerDelivery releases with its retry receipt. The terminal settlement deliberately does not: projectProtocolDeliveryInTransaction lets terminal status win over the lease, and due selection filters terminal rows out.",
   },
-  "rsi/gateway-daemon.ts": {
-    targets: ["automation"],
+  "rsi/operation-store.ts": {
+    targets: ["automation","lifecycle"],
     sites: 1,
-    release:
-      "runScheduledMaintenance acquires the durable automation lease for target rsi:daemon:global, asserts and releases it on settlement or error inside finally so overlapping ticks and competing processes never double-run.",
-  },
-  "rsi/genome-repo.ts": {
-    targets: ["lifecycle"],
-    sites: 1,
-    release:
-      "withPublishOwnership acquires a durable lifecycle lease per scope (rsi:publish:<scopeKey>) and releases it atomically inside the committing SQLite pointer transaction, or in finally on any pre-commit failure.",
+    release: "withRsiLease renews daemon, operation, recover and publish grants and releases in finally. Publication releases inside its committing transaction.",
   },
   "scheduler/automation-service.ts": {
     targets: ["automation"],

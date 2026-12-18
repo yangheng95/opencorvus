@@ -6,10 +6,13 @@ import type {
   GlobalRsiGenerationDiffResponse,
   GlobalRsiLogsResponse,
   GlobalRsiOverviewResponse,
-  GlobalRsiPromoteResponse,
-  GlobalRsiRollbackResponse,
-  GlobalRsiSkillActionResponse,
-  GlobalRsiUpdatePolicyResponse,
+  GlobalRsiEvolveData,
+  GlobalRsiPromoteData,
+  GlobalRsiRollbackData,
+  GlobalRsiUpdatePolicyData,
+  GlobalRsiEditAssetData,
+  GlobalRsiSkillActionData,
+  GlobalRsiCancelOperationData,
 } from "@opencorvus-ai/sdk"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
 
@@ -30,7 +33,7 @@ export type RsiScope = RsiPointerSummary["scope"]
 export type RsiTier = RsiGenerationItem["tier"]
 export type RsiAssetKind = RsiAssetFileEntry["kind"]
 export type RsiSkillLifecycle = RsiSkillItem["lifecycle"]
-export type RsiEvolveOutcome = RsiEvolveResponse["outcome"]
+export type RsiEvolveOutcome = RsiEvolveResponse["state"]
 export type RsiAuditAction = RsiAuditLogItem["action"]
 export type RsiGenomeEvolvedEvent = EventRsiGenomeEvolved["properties"]
 export type RsiAuditRecordedEvent = EventRsiAuditRecorded["properties"]
@@ -114,136 +117,28 @@ export async function fetchRsiAssetContent(input: {
   })
 }
 
-export async function triggerRsiEvolution(input: {
-  scope: RsiScope
-  mode: "crystallize" | "evolve" | "prune"
-  directory?: string
-  projectID?: string
-  maxTier?: RsiTier
-  targetModules?: RsiAssetKind[]
-  sessionID?: string
-  authority?: ApiAuthority
-}): Promise<RsiEvolveResponse> {
-  const authority = input.authority ?? captureApiAuthority()
+type Mutation<T> = Omit<T, "idempotencyKey"> & { authority?: ApiAuthority }
+async function mutate<T>(route: string, input: Mutation<T>, method = "POST") {
+  const { authority = captureApiAuthority(), ...body } = input
   assertApiAuthorityCurrent(authority)
-  return apiJson<RsiEvolveResponse>("global/rsi/evolve", {
+  return apiJson<RsiEvolveResponse>("global/rsi/" + route, {
     authority,
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      scope: input.scope,
-      mode: input.mode,
-      ...(input.directory?.trim() ? { directory: input.directory.trim() } : {}),
-      ...(input.projectID?.trim() ? { projectID: input.projectID.trim() } : {}),
-      ...(input.maxTier ? { maxTier: input.maxTier } : {}),
-      ...(input.targetModules?.length ? { targetModules: input.targetModules } : {}),
-      ...(input.sessionID ? { sessionID: input.sessionID } : {}),
-    }),
+    body: JSON.stringify({ ...body, idempotencyKey: crypto.randomUUID() }),
   })
 }
-
-export async function promoteRsiCommit(input: {
-  scope: RsiScope
-  commitSha: string
-  expectedActiveCommit?: string
-  directory?: string
-  projectID?: string
-  authority?: ApiAuthority
-}): Promise<GlobalRsiPromoteResponse> {
-  const authority = input.authority ?? captureApiAuthority()
-  assertApiAuthorityCurrent(authority)
-  return apiJson<GlobalRsiPromoteResponse>("global/rsi/promote", {
-    authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      scope: input.scope,
-      commitSha: input.commitSha,
-      ...(input.expectedActiveCommit ? { expectedActiveCommit: input.expectedActiveCommit } : {}),
-      ...(input.directory?.trim() ? { directory: input.directory.trim() } : {}),
-      ...(input.projectID?.trim() ? { projectID: input.projectID.trim() } : {}),
-    }),
-  })
-}
-
-export async function rollbackRsiGenome(input: {
-  scope: RsiScope
-  target: string
-  expectedActiveCommit?: string
-  reason?: string
-  directory?: string
-  projectID?: string
-  authority?: ApiAuthority
-}): Promise<GlobalRsiRollbackResponse> {
-  const authority = input.authority ?? captureApiAuthority()
-  assertApiAuthorityCurrent(authority)
-  return apiJson<GlobalRsiRollbackResponse>("global/rsi/rollback", {
-    authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      scope: input.scope,
-      target: input.target,
-      ...(input.expectedActiveCommit ? { expectedActiveCommit: input.expectedActiveCommit } : {}),
-      ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}),
-      ...(input.directory?.trim() ? { directory: input.directory.trim() } : {}),
-      ...(input.projectID?.trim() ? { projectID: input.projectID.trim() } : {}),
-    }),
-  })
-}
-
-export async function updateRsiPolicy(input: {
-  scope: RsiScope
-  directory?: string
-  projectID?: string
-  autoEvolveEnabled?: boolean
-  dailyBudgetUsd?: number
-  assetEdit?: {
-    path: string
-    content: string | null
-    title: string
-    hypothesis?: string
-    baseCommit?: string
-  }
-  authority?: ApiAuthority
-}): Promise<GlobalRsiUpdatePolicyResponse> {
-  const authority = input.authority ?? captureApiAuthority()
-  assertApiAuthorityCurrent(authority)
-  return apiJson<GlobalRsiUpdatePolicyResponse>("global/rsi/policy", {
-    authority,
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      scope: input.scope,
-      ...(input.directory?.trim() ? { directory: input.directory.trim() } : {}),
-      ...(input.projectID?.trim() ? { projectID: input.projectID.trim() } : {}),
-      ...(input.autoEvolveEnabled !== undefined ? { autoEvolveEnabled: input.autoEvolveEnabled } : {}),
-      ...(input.dailyBudgetUsd !== undefined ? { dailyBudgetUsd: input.dailyBudgetUsd } : {}),
-      ...(input.assetEdit ? { assetEdit: input.assetEdit } : {}),
-    }),
-  })
-}
-
-export async function applyRsiSkillAction(input: {
-  scope: RsiScope
-  skillName: string
-  action: "activate" | "promote_global" | "archive"
-  directory?: string
-  projectID?: string
-  authority?: ApiAuthority
-}): Promise<GlobalRsiSkillActionResponse> {
-  const authority = input.authority ?? captureApiAuthority()
-  assertApiAuthorityCurrent(authority)
-  return apiJson<GlobalRsiSkillActionResponse>("global/rsi/skills/action", {
-    authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      scope: input.scope,
-      skillName: input.skillName,
-      action: input.action,
-      ...(input.directory?.trim() ? { directory: input.directory.trim() } : {}),
-      ...(input.projectID?.trim() ? { projectID: input.projectID.trim() } : {}),
-    }),
-  })
-}
+export const triggerRsiEvolution = (input: Mutation<GlobalRsiEvolveData["body"]>) =>
+  mutate<GlobalRsiEvolveData["body"]>("evolve", input)
+export const promoteRsiCommit = (input: Mutation<GlobalRsiPromoteData["body"]>) =>
+  mutate<GlobalRsiPromoteData["body"]>("promote", input)
+export const rollbackRsiGenome = (input: Mutation<GlobalRsiRollbackData["body"]>) =>
+  mutate<GlobalRsiRollbackData["body"]>("rollback", input)
+export const updateRsiPolicy = (input: Mutation<GlobalRsiUpdatePolicyData["body"]>) =>
+  mutate<GlobalRsiUpdatePolicyData["body"]>("policy", input, "PATCH")
+export const editRsiAsset = (input: Mutation<GlobalRsiEditAssetData["body"]>) =>
+  mutate<GlobalRsiEditAssetData["body"]>("assets/edit", input)
+export const applyRsiSkillAction = (input: Mutation<GlobalRsiSkillActionData["body"]>) =>
+  mutate<GlobalRsiSkillActionData["body"]>("skills/action", input)
+export const cancelRsiOperation = (id: string, input: Mutation<GlobalRsiCancelOperationData["body"]>) =>
+  mutate<GlobalRsiCancelOperationData["body"]>("operations/" + encodeURIComponent(id) + "/cancel", input)

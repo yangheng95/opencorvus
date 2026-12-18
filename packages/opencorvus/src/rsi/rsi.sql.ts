@@ -4,13 +4,7 @@ import { SessionTable } from "../session/session.sql"
 import { Timestamps } from "@/storage/schema.sql"
 
 export type RsiScope = "global" | "project"
-export type RsiGenerationOrigin =
-  | "seed"
-  | "fast_compile"
-  | "slow_evolve"
-  | "ablation_prune"
-  | "manual"
-  | "rollback"
+export type RsiGenerationOrigin = "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
 export type RsiGenerationStatus =
   | "experimental"
   | "staged_l2"
@@ -21,20 +15,11 @@ export type RsiGenerationStatus =
   | "pruned"
 export type RsiCriticVerdict = "approved" | "rejected" | "inconclusive" | "skipped"
 export type RsiEvaluationStatus = "evaluated" | "unevaluated"
-export type RsiFrictionKind =
-  | "tool_error_storm"
-  | "repeat_call_loop"
-  | "human_correction"
-  | "cache_hit_drop"
+export type RsiFrictionKind = "tool_error_storm" | "repeat_call_loop" | "human_correction" | "cache_hit_drop"
 export type RsiFrictionSeverity = "low" | "medium" | "high"
 export type RsiEvalBucket = "hot" | "anchor_holdout" | "ood_holdout"
 export type RsiSkillOrigin = "crystallized" | "evolved" | "builtin_override" | "manual"
-export type RsiSkillLifecycle =
-  | "experimental"
-  | "active"
-  | "candidate_global"
-  | "prune_candidate"
-  | "archived"
+export type RsiSkillLifecycle = "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
 export type RsiAuditAction =
   | "evolution_cycle"
   | "skill_crystallize"
@@ -67,29 +52,78 @@ export interface RsiEvalOracleRecord {
   rubric?: string
 }
 
-export const RsiGenomePointerTable = sqliteTable(
-  "rsi_genome_pointer",
-  {
-    scope_key: text().primaryKey(),
-    scope: text().notNull().$type<RsiScope>(),
-    project_id: text().references(() => ProjectTable.id, { onDelete: "cascade" }),
-    repo_path: text().notNull(),
-    active_commit: text().notNull().default("factory"),
-    last_known_good_commit: text().notNull().default("factory"),
-    staged_commit: text(),
-    pareto_commits: text({ mode: "json" }).notNull().$type<string[]>(),
-    consecutive_boot_failures: integer().notNull().default(0),
-    active_commit_verified_runs: integer().notNull().default(0),
-    auto_evolve_enabled: integer().notNull().default(1),
-    daily_budget_usd: real().notNull().default(2.0),
-    spent_today_usd: real().notNull().default(0),
-    reserved_budget_usd: real().notNull().default(0),
-    spent_day_utc: text().notNull().default(""),
-    cycle_counter: integer().notNull().default(0),
-    ...Timestamps,
-  },
-  (table) => [index("rsi_genome_pointer_project_idx").on(table.project_id)],
-)
+export const RsiOperationTable = sqliteTable("rsi_operation", {
+  id: text().primaryKey().notNull(),
+  scope_key: text().notNull(),
+  correlation_id: text().notNull(),
+  idem: text().notNull(),
+  kind: text().notNull(),
+  request: text({ mode: "json" }).$type<Record<string, unknown>>().notNull(),
+  basis: text({ mode: "json" }).$type<Record<string, unknown>>(),
+  state: text().notNull(),
+  phase: text().notNull(),
+  result: text({ mode: "json" }).$type<Record<string, unknown>>(),
+  commit_sha: text(),
+  lease_id: text(),
+  attempt: integer().notNull().default(0),
+  due_ms: integer().notNull(),
+  created_ms: integer().notNull(),
+  updated_ms: integer().notNull(),
+})
+
+export const RsiActivationTable = sqliteTable("rsi_activation", {
+  id: text().primaryKey().notNull(),
+  scope_key: text().notNull(),
+  commit_sha: text().notNull(),
+  prior_id: text(),
+  recovery_id: text(),
+})
+
+export const RsiGenomePointerTable = sqliteTable("rsi_genome_pointer", {
+  scope_key: text().primaryKey().notNull(),
+  project_id: text(),
+  repo_path: text().notNull(),
+  active_id: text().notNull(),
+  rev: integer().notNull(),
+  policy: text({ mode: "json" }).$type<Record<string, unknown>>().notNull(),
+  daily_micro: integer().notNull(),
+})
+
+export const RsiBudgetReservationTable = sqliteTable("rsi_budget_reservation", {
+  call_id: text().primaryKey().notNull(),
+  op_id: text().notNull(),
+  step_key: text().notNull(),
+  attempt: integer().notNull(),
+  day: text().notNull(),
+  cap_micro: integer().notNull(),
+  quote: text({ mode: "json" }).$type<Record<string, unknown>>().notNull(),
+  state: text().notNull(),
+  created_ms: integer().notNull(),
+  updated_ms: integer().notNull(),
+})
+
+export const RsiUsageLinkTable = sqliteTable("rsi_usage_link", {
+  usage_id: text().primaryKey().notNull(),
+  call_id: text().notNull(),
+  micro: integer(),
+})
+
+export const RsiRuntimeHealthEventTable = sqliteTable("rsi_runtime_health_event", {
+  seq: integer().primaryKey({ autoIncrement: true }),
+  activation_id: text().notNull(),
+  occurrence_id: text().notNull(),
+  scope_key: text().notNull(),
+  class: text().notNull(),
+  evidence_ref: text().notNull(),
+  time_ms: integer().notNull(),
+})
+
+export const RsiEventTable = sqliteTable("rsi_event", {
+  seq: integer().primaryKey({ autoIncrement: true }),
+  audit_id: text().notNull(),
+  op_id: text(),
+  kind: text().notNull(),
+})
 
 export const RsiGenomeGenerationTable = sqliteTable(
   "rsi_genome_generation",

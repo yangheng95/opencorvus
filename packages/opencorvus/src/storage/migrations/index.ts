@@ -1,3 +1,4 @@
+import { prepareRsiDevV15, migrateRsiAuthorityV17, RSI_AUTHORITY_V17_DDL } from "./rsi-authority-v17"
 import {
   CROSS_SESSION_MEMORY_DDL,
   INBOX_CLOSING_DDL,
@@ -94,5 +95,12 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     version: 16,
     name: "Add RSI generation version notes and durable audit log",
     sql: RSI_AUDIT_AND_NOTES_DDL,
+  },
+  {
+    version: 17,
+    name: "RSI publication authority and durable accounting",
+    prepare: { beforeVersion: 16, run: prepareRsiDevV15 },
+    sql: RSI_AUTHORITY_V17_DDL,
+    migrate: migrateRsiAuthorityV17,
   },
 ]

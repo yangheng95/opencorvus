@@ -23,9 +23,9 @@ export function emitRsiGenomeEvolved(event: RsiGenomeEvolvedEvent): void {
   })
 }
 
-export function emitRsiAuditRecorded(entry: RsiAuditLogItem): void {
+export async function emitRsiAuditRecorded(entry: RsiAuditLogItem): Promise<void> {
   const properties = RsiAuditLogItemSchema.parse(entry)
-  void GlobalBus.emit("event", {
+  await GlobalBus.emitAndWait("event", {
     directory: "global",
     payload: {
       type: RsiEvents.AuditRecorded.type,

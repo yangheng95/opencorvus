@@ -1467,6 +1467,7 @@ export const PROJECT_DIRECTORY_BYPASS_PATHS = [
  * above and in `GLOBAL_MIXED_ROUTER_ROUTES` one route at a time.
  */
 export const PROJECT_DIRECTORY_BYPASS_PREFIXES = [
+  "/gateway/rsi/",
   "/global/",
   "/auth/",
   "/ui/",

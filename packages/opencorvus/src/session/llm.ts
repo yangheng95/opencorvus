@@ -78,6 +78,7 @@ export namespace LLM {
     toolChoice?: "auto" | "required" | "none" | { type: "tool"; toolName: string }
     stream?: TextHooks
     /** Persist the Session step boundary before the SDK starts its Provider request. */
+    accountingStep?: () => { stepKey: string; attempt: number }
     prepareStep?: PrepareStepFunction<ToolSet>
     runtimeSystemMode?: "complete"
     /** The caller supplied final system blocks, including the plugin transform. */
@@ -397,7 +398,11 @@ export namespace LLM {
           }
         }
 
+        const { RsiBudgetLedger } = await import("@/rsi/budget-ledger")
+        const accounting = RsiBudgetLedger.current()
+        const reservations = new Map<number, string>()
         const result = streamText({
+          reservationForStep: accounting ? (step) => reservations.get(step) : undefined,
           prepareStep: async (step) => {
             const prepared = await input.prepareStep?.(step)
             const activeTools = prepared?.activeTools
@@ -437,6 +442,18 @@ export namespace LLM {
                 system0: stepSystem[0] ?? "",
                 tools: activeTools,
               }, input.projectMemorySource)
+            }
+            if (accounting) {
+              input.abort.throwIfAborted()
+              const identity = input.accountingStep?.() ?? {
+                stepKey: requestID + ":" + step.stepNumber,
+                attempt: (input.activity?.attempt ?? 0) + 1,
+              }
+              const quote = RsiBudgetLedger.quote(input.model, params.maxOutputTokens)
+              const callID = RsiBudgetLedger.reserve(accounting, identity.stepKey, identity.attempt, quote)
+              input.abort.throwIfAborted()
+              RsiBudgetLedger.sent(accounting, callID)
+              reservations.set(step.stepNumber, callID)
             }
             return prepared
           },

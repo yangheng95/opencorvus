@@ -1981,11 +1981,14 @@ export type EventRsiGenomeEvolved = {
       kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
     }>
     commitSha: string
+    deployment: RsiDeploymentRef
     eventID: string
     holdoutPassRate: number | null
     modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+    operationID: string
     origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
     passRate: number | null
+    previousActivationID: string
     previousCommitSha: string
     projectID: string | null
     requiresApproval: boolean
@@ -5852,6 +5855,91 @@ export type RetryPart = {
     created: number
   }
   type: "retry"
+}
+
+export type RsiDeploymentRef = {
+  activationID: string
+  commitSha: string
+  revision: number
+  scopeKey: string
+}
+
+export type RsiDomainError = {
+  error: {
+    actual?: RsiDeploymentRef
+    code:
+      | "invalid_request"
+      | "project_identity_required"
+      | "operator_policy_denied"
+      | "factory_mode_locked"
+      | "project_not_found"
+      | "generation_not_found"
+      | "operation_not_found"
+      | "genome_conflict"
+      | "staged_superseded"
+      | "generation_not_head"
+      | "idempotency_conflict"
+      | "lease_busy"
+      | "event_cursor_expired"
+      | "invalid_genome"
+      | "cross_module_invariant_failed"
+      | "tier_exceeded"
+      | "module_scope_exceeded"
+      | "generation_not_promotable"
+      | "generation_never_activated"
+      | "evaluation_incomplete"
+      | "invalid_oracle"
+      | "deployment_precondition_required"
+      | "genome_budget_exhausted"
+      | "operation_cost_cap_exceeded"
+      | "genome_corrupt"
+      | "sandbox_unavailable"
+      | "pricing_unavailable"
+      | "provider_unavailable"
+      | "budget_ledger_inconsistent"
+      | "quote_overrun"
+    correlationID: string
+    expected?: RsiDeploymentRef
+    message: string
+    operationID?: string
+    retryable: boolean
+    scopeKey?: string
+  }
+}
+
+export type RsiOperation = {
+  activationID: string | null
+  auditID: string | null
+  candidateCommit: string | null
+  correlationID: string
+  costMicro: number
+  evaluation: {
+    [key: string]: unknown
+  } | null
+  eventSeq: number | null
+  evidence: {
+    [key: string]: unknown
+  } | null
+  operationID: string
+  pendingMicro: number
+  phase: string
+  reasonCode: string
+  scopeKey: string
+  state:
+    | "queued"
+    | "running"
+    | "cancelling"
+    | "reconciling"
+    | "activated"
+    | "staged"
+    | "promoted"
+    | "superseded"
+    | "rejected"
+    | "cancelled"
+    | "failed"
+    | "conflict"
+    | "noop"
+    | "done"
 }
 
 export type RuntimeExecutionAdmissionClosedError = {
@@ -15934,9 +16022,41 @@ export type GatewayRsiAssetData = {
 
 export type GatewayRsiAssetErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GatewayRsiAssetError = GatewayRsiAssetErrors[keyof GatewayRsiAssetErrors]
@@ -15948,6 +16068,7 @@ export type GatewayRsiAssetResponses = {
   200: {
     baseCommit: string
     content: string
+    deployment: RsiDeploymentRef
     effectiveSource: "factory" | "global" | "model_slice" | "project"
     factoryContent: string | null
     kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
@@ -15961,102 +16082,230 @@ export type GatewayRsiAssetResponses = {
 
 export type GatewayRsiAssetResponse = GatewayRsiAssetResponses[keyof GatewayRsiAssetResponses]
 
+export type GatewayRsiEditAssetData = {
+  body: {
+    content: string | null
+    expected: RsiDeploymentRef
+    hypothesis?: string
+    idempotencyKey: string
+    path: string
+    projectID: string | null
+    scope: "global" | "project"
+    title: string
+  }
+  path?: never
+  query?: never
+  url: "/gateway/rsi/assets/edit"
+}
+
+export type GatewayRsiEditAssetErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GatewayRsiEditAssetError = GatewayRsiEditAssetErrors[keyof GatewayRsiEditAssetErrors]
+
+export type GatewayRsiEditAssetResponses = {
+  /**
+   * Durable RSI operation
+   */
+  202: RsiOperation
+}
+
+export type GatewayRsiEditAssetResponse = GatewayRsiEditAssetResponses[keyof GatewayRsiEditAssetResponses]
+
+export type GatewayRsiEventsData = {
+  body?: never
+  path?: never
+  query?: {
+    after?: number
+    limit?: number
+  }
+  url: "/gateway/rsi/events"
+}
+
+export type GatewayRsiEventsErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GatewayRsiEventsError = GatewayRsiEventsErrors[keyof GatewayRsiEventsErrors]
+
+export type GatewayRsiEventsResponses = {
+  /**
+   * Durable event page
+   */
+  200: {
+    events: Array<{
+      audit: {
+        action:
+          | "evolution_cycle"
+          | "skill_crystallize"
+          | "ablation_prune"
+          | "generation_commit"
+          | "generation_promote"
+          | "generation_rollback"
+          | "circuit_breaker_rollback"
+          | "policy_update"
+          | "asset_edit"
+          | "skill_action"
+          | "daemon_maintenance"
+        actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
+        commitSha: string | null
+        costUsd: number
+        details: {
+          [key: string]: unknown
+        }
+        id: string
+        modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+        previousCommitSha: string | null
+        projectID: string | null
+        scope: "global" | "project"
+        scopeKey: string
+        status: "ok" | "staged" | "noop" | "rejected" | "error"
+        summary: string
+        timeCreated: number
+        title: string
+      }
+      kind: string
+      operationID: string | null
+      seq: number
+    }>
+  }
+}
+
+export type GatewayRsiEventsResponse = GatewayRsiEventsResponses[keyof GatewayRsiEventsResponses]
+
 export type GatewayRsiEvolveData = {
-  body?: {
-    directory?: string
+  body: {
+    expected: RsiDeploymentRef
+    idempotencyKey: string
     maxTier?: 1 | 2 | 3 | 4
     mode?: "crystallize" | "evolve" | "prune"
-    projectID?: string
-    scope?: "global" | "project"
+    projectID: string | null
+    scope: "global" | "project"
     sessionID?: string
-    /**
-     * Optional module filter authorizing coordinated evolution across one or multiple modules
-     */
     targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
   }
   path?: never
-  query?: {
-    /**
-     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
-     */
-    directory?: string
-  }
+  query?: never
   url: "/gateway/rsi/evolve"
 }
 
 export type GatewayRsiEvolveErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GatewayRsiEvolveError = GatewayRsiEvolveErrors[keyof GatewayRsiEvolveErrors]
 
 export type GatewayRsiEvolveResponses = {
   /**
-   * RSI cycle execution result
+   * Durable RSI operation
    */
-  200: {
-    action: string
-    generation: {
-      changedAssets: Array<{
-        action: "added" | "modified" | "deleted"
-        bytesDelta: number
-        key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
-      }>
-      commitSha: string
-      criticNotes: string | null
-      criticVerdict: "approved" | "rejected" | "inconclusive" | "skipped"
-      evaluationStatus: "evaluated" | "unevaluated"
-      genomeBytes: number
-      holdoutPassRate: number | null
-      hypothesis: string
-      isActive: boolean
-      isLastKnownGood: boolean
-      isPareto: boolean
-      isStaged: boolean
-      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
-      origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
-      parentCommits: Array<string>
-      passRate: number | null
-      projectID: string | null
-      scope: "global" | "project"
-      scopeKey: string
-      smokeBootOk: boolean
-      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
-      tier: 1 | 2 | 3 | 4
-      timeCreated: number
-      title: string
-      tokenDeltaPct: number | null
-      versionNotes: string
-    } | null
-    mode: "crystallize" | "evolve" | "prune"
-    ok: boolean
-    outcome: "activated" | "staged_l2" | "rejected" | "unevaluated" | "skipped" | "budget_exhausted" | "noop"
-    pointer: {
-      activeCommit: string
-      activeCommitVerifiedRuns: number
-      autoEvolveEnabled: boolean
-      consecutiveBootFailures: number
-      cycleCounter: number
-      dailyBudgetUsd: number
-      factoryMode: boolean
-      lastKnownGoodCommit: string
-      paretoCommits: Array<string>
-      projectID: string | null
-      repoPath: string
-      reservedBudgetUsd: number
-      scope: "global" | "project"
-      scopeKey: string
-      spentTodayUsd: number
-      stagedCommit: string | null
-      timeUpdated: number
-    }
-    scope: "global" | "project"
-    summary: string
-  }
+  202: RsiOperation
 }
 
 export type GatewayRsiEvolveResponse = GatewayRsiEvolveResponses[keyof GatewayRsiEvolveResponses]
@@ -16076,9 +16325,41 @@ export type GatewayRsiGenerationDiffData = {
 
 export type GatewayRsiGenerationDiffErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GatewayRsiGenerationDiffError = GatewayRsiGenerationDiffErrors[keyof GatewayRsiGenerationDiffErrors]
@@ -16092,6 +16373,7 @@ export type GatewayRsiGenerationDiffResponses = {
     commitSha: string
     diffText: string
     generation: {
+      activationID: string | null
       changedAssets: Array<{
         action: "added" | "modified" | "deleted"
         bytesDelta: number
@@ -16145,9 +16427,41 @@ export type GatewayRsiGenerationsData = {
 
 export type GatewayRsiGenerationsErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GatewayRsiGenerationsError = GatewayRsiGenerationsErrors[keyof GatewayRsiGenerationsErrors]
@@ -16158,6 +16472,7 @@ export type GatewayRsiGenerationsResponses = {
    */
   200: {
     generations: Array<{
+      activationID: string | null
       changedAssets: Array<{
         action: "added" | "modified" | "deleted"
         bytesDelta: number
@@ -16202,6 +16517,7 @@ export type GatewayRsiLogsData = {
     scope?: "global" | "project"
     directory?: string
     projectID?: string
+    before?: number
     action?:
       | "evolution_cycle"
       | "skill_crystallize"
@@ -16221,9 +16537,41 @@ export type GatewayRsiLogsData = {
 
 export type GatewayRsiLogsErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GatewayRsiLogsError = GatewayRsiLogsErrors[keyof GatewayRsiLogsErrors]
@@ -16268,6 +16616,130 @@ export type GatewayRsiLogsResponses = {
 
 export type GatewayRsiLogsResponse = GatewayRsiLogsResponses[keyof GatewayRsiLogsResponses]
 
+export type GatewayRsiOperationData = {
+  body?: never
+  path: {
+    id: string
+  }
+  query?: never
+  url: "/gateway/rsi/operations/{id}"
+}
+
+export type GatewayRsiOperationErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GatewayRsiOperationError = GatewayRsiOperationErrors[keyof GatewayRsiOperationErrors]
+
+export type GatewayRsiOperationResponses = {
+  /**
+   * Durable RSI operation
+   */
+  200: RsiOperation
+}
+
+export type GatewayRsiOperationResponse = GatewayRsiOperationResponses[keyof GatewayRsiOperationResponses]
+
+export type GatewayRsiCancelOperationData = {
+  body: {
+    expected: RsiDeploymentRef
+    idempotencyKey: string
+    projectID: string | null
+    scope: "global" | "project"
+  }
+  path: {
+    id: string
+  }
+  query?: never
+  url: "/gateway/rsi/operations/{id}/cancel"
+}
+
+export type GatewayRsiCancelOperationErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GatewayRsiCancelOperationError = GatewayRsiCancelOperationErrors[keyof GatewayRsiCancelOperationErrors]
+
+export type GatewayRsiCancelOperationResponses = {
+  /**
+   * Durable RSI operation
+   */
+  202: RsiOperation
+}
+
+export type GatewayRsiCancelOperationResponse =
+  GatewayRsiCancelOperationResponses[keyof GatewayRsiCancelOperationResponses]
+
 export type GatewayRsiOverviewData = {
   body?: never
   path?: never
@@ -16281,9 +16753,41 @@ export type GatewayRsiOverviewData = {
 
 export type GatewayRsiOverviewErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GatewayRsiOverviewError = GatewayRsiOverviewErrors[keyof GatewayRsiOverviewErrors]
@@ -16323,6 +16827,7 @@ export type GatewayRsiOverviewResponses = {
       consecutiveBootFailures: number
       cycleCounter: number
       dailyBudgetUsd: number
+      deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
       paretoCommits: Array<string>
@@ -16333,7 +16838,9 @@ export type GatewayRsiOverviewResponses = {
       scopeKey: string
       spentTodayUsd: number
       stagedCommit: string | null
+      stagedOperationID: string | null
       timeUpdated: number
+      uncertainMicro: number
     }
     globalInventory: {
       hooks: number
@@ -16343,6 +16850,7 @@ export type GatewayRsiOverviewResponses = {
       skills: number
       totalBytes: number
     }
+    operations: Array<RsiOperation>
     project: {
       activeCommit: string
       activeCommitVerifiedRuns: number
@@ -16350,6 +16858,7 @@ export type GatewayRsiOverviewResponses = {
       consecutiveBootFailures: number
       cycleCounter: number
       dailyBudgetUsd: number
+      deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
       paretoCommits: Array<string>
@@ -16360,7 +16869,9 @@ export type GatewayRsiOverviewResponses = {
       scopeKey: string
       spentTodayUsd: number
       stagedCommit: string | null
+      stagedOperationID: string | null
       timeUpdated: number
+      uncertainMicro: number
     } | null
     projectInventory: {
       hooks: number
@@ -16371,6 +16882,7 @@ export type GatewayRsiOverviewResponses = {
       totalBytes: number
     } | null
     recentGenerations: Array<{
+      activationID: string | null
       changedAssets: Array<{
         action: "added" | "modified" | "deleted"
         bytesDelta: number
@@ -16459,185 +16971,259 @@ export type GatewayRsiOverviewResponse = GatewayRsiOverviewResponses[keyof Gatew
 
 export type GatewayRsiUpdatePolicyData = {
   body: {
-    assetEdit?: {
-      /**
-       * Expected active commit SHA for optimistic compare-and-swap
-       */
-      baseCommit?: string
-      /**
-       * UTF-8 content to write, or null to delete override and restore lower layer
-       */
-      content: string | null
-      hypothesis?: string
-      path: string
-      title: string
-    }
     autoEvolveEnabled?: boolean
     dailyBudgetUsd?: number
-    directory?: string
-    projectID?: string
+    expected: RsiDeploymentRef
+    gatewayDailyLimitUsd?: number | null
+    idempotencyKey: string
+    operationLimitUsd?: number | null
+    planLimitUsd?: number | null
+    projectID: string | null
     scope: "global" | "project"
   }
   path?: never
-  query?: {
-    /**
-     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
-     */
-    directory?: string
-  }
+  query?: never
   url: "/gateway/rsi/policy"
 }
 
 export type GatewayRsiUpdatePolicyErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GatewayRsiUpdatePolicyError = GatewayRsiUpdatePolicyErrors[keyof GatewayRsiUpdatePolicyErrors]
 
 export type GatewayRsiUpdatePolicyResponses = {
   /**
-   * Updated Genome pointer
+   * Durable RSI operation
    */
-  200: {
-    pointer: {
-      activeCommit: string
-      activeCommitVerifiedRuns: number
-      autoEvolveEnabled: boolean
-      consecutiveBootFailures: number
-      cycleCounter: number
-      dailyBudgetUsd: number
-      factoryMode: boolean
-      lastKnownGoodCommit: string
-      paretoCommits: Array<string>
-      projectID: string | null
-      repoPath: string
-      reservedBudgetUsd: number
-      scope: "global" | "project"
-      scopeKey: string
-      spentTodayUsd: number
-      stagedCommit: string | null
-      timeUpdated: number
-    }
-  }
+  200: RsiOperation
 }
 
 export type GatewayRsiUpdatePolicyResponse = GatewayRsiUpdatePolicyResponses[keyof GatewayRsiUpdatePolicyResponses]
 
 export type GatewayRsiPromoteData = {
   body: {
-    commitSha: string
-    directory?: string
-    expectedActiveCommit?: string
-    projectID?: string
+    candidateCommit: string
+    expected: RsiDeploymentRef
+    idempotencyKey: string
+    projectID: string | null
     scope: "global" | "project"
+    stagedOperationID: string
   }
   path?: never
-  query?: {
-    /**
-     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
-     */
-    directory?: string
-  }
+  query?: never
   url: "/gateway/rsi/promote"
 }
 
 export type GatewayRsiPromoteErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GatewayRsiPromoteError = GatewayRsiPromoteErrors[keyof GatewayRsiPromoteErrors]
 
 export type GatewayRsiPromoteResponses = {
   /**
-   * Updated Genome pointer
+   * Durable RSI operation
    */
-  200: {
-    pointer: {
-      activeCommit: string
-      activeCommitVerifiedRuns: number
-      autoEvolveEnabled: boolean
-      consecutiveBootFailures: number
-      cycleCounter: number
-      dailyBudgetUsd: number
-      factoryMode: boolean
-      lastKnownGoodCommit: string
-      paretoCommits: Array<string>
-      projectID: string | null
-      repoPath: string
-      reservedBudgetUsd: number
-      scope: "global" | "project"
-      scopeKey: string
-      spentTodayUsd: number
-      stagedCommit: string | null
-      timeUpdated: number
-    }
-  }
+  200: RsiOperation
 }
 
 export type GatewayRsiPromoteResponse = GatewayRsiPromoteResponses[keyof GatewayRsiPromoteResponses]
 
-export type GatewayRsiRollbackData = {
+export type GatewayRsiRevertData = {
   body: {
-    directory?: string
-    expectedActiveCommit?: string
-    projectID?: string
-    reason?: string
+    expected: RsiDeploymentRef
+    idempotencyKey: string
+    projectID: string | null
+    reason: string
+    revertedActivationID: string
     scope: "global" | "project"
-    /**
-     * "last_known_good", "factory", or an exact 40-hex commit SHA
-     */
-    target: string
   }
   path?: never
-  query?: {
-    /**
-     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
-     */
-    directory?: string
+  query?: never
+  url: "/gateway/rsi/revert"
+}
+
+export type GatewayRsiRevertErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GatewayRsiRevertError = GatewayRsiRevertErrors[keyof GatewayRsiRevertErrors]
+
+export type GatewayRsiRevertResponses = {
+  /**
+   * Durable RSI operation
+   */
+  202: RsiOperation
+}
+
+export type GatewayRsiRevertResponse = GatewayRsiRevertResponses[keyof GatewayRsiRevertResponses]
+
+export type GatewayRsiRollbackData = {
+  body: {
+    expected: RsiDeploymentRef
+    idempotencyKey: string
+    projectID: string | null
+    reason: string
+    scope: "global" | "project"
+    targetActivationID: string
   }
+  path?: never
+  query?: never
   url: "/gateway/rsi/rollback"
 }
 
 export type GatewayRsiRollbackErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GatewayRsiRollbackError = GatewayRsiRollbackErrors[keyof GatewayRsiRollbackErrors]
 
 export type GatewayRsiRollbackResponses = {
   /**
-   * Rolled-back Genome pointer
+   * Durable RSI operation
    */
-  200: {
-    pointer: {
-      activeCommit: string
-      activeCommitVerifiedRuns: number
-      autoEvolveEnabled: boolean
-      consecutiveBootFailures: number
-      cycleCounter: number
-      dailyBudgetUsd: number
-      factoryMode: boolean
-      lastKnownGoodCommit: string
-      paretoCommits: Array<string>
-      projectID: string | null
-      repoPath: string
-      reservedBudgetUsd: number
-      scope: "global" | "project"
-      scopeKey: string
-      spentTodayUsd: number
-      stagedCommit: string | null
-      timeUpdated: number
-    }
-  }
+  200: RsiOperation
 }
 
 export type GatewayRsiRollbackResponse = GatewayRsiRollbackResponses[keyof GatewayRsiRollbackResponses]
@@ -16654,9 +17240,41 @@ export type GatewayRsiSkillsData = {
 
 export type GatewayRsiSkillsErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GatewayRsiSkillsError = GatewayRsiSkillsErrors[keyof GatewayRsiSkillsErrors]
@@ -16693,55 +17311,64 @@ export type GatewayRsiSkillsResponse = GatewayRsiSkillsResponses[keyof GatewayRs
 export type GatewayRsiSkillActionData = {
   body: {
     action: "activate" | "promote_global" | "archive"
-    directory?: string
-    projectID?: string
+    expected: RsiDeploymentRef
+    idempotencyKey: string
+    projectID: string | null
     scope: "global" | "project"
     skillName: string
+    source?: RsiDeploymentRef
   }
   path?: never
-  query?: {
-    /**
-     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
-     */
-    directory?: string
-  }
+  query?: never
   url: "/gateway/rsi/skills/action"
 }
 
 export type GatewayRsiSkillActionErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GatewayRsiSkillActionError = GatewayRsiSkillActionErrors[keyof GatewayRsiSkillActionErrors]
 
 export type GatewayRsiSkillActionResponses = {
   /**
-   * Updated skill telemetry record
+   * Durable RSI operation
    */
-  200: {
-    skill: {
-      avgTokenOverhead: number
-      contentPreview: string
-      failedCount: number
-      helpedCount: number
-      invocations: number
-      lastUsedAt: number | null
-      lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
-      origin: "crystallized" | "evolved" | "builtin_override" | "manual"
-      projectID: string | null
-      revertedCount: number
-      scope: "global" | "project"
-      scopeKey: string
-      skillName: string
-      timeUpdated: number
-      triggerSignature: string
-      verificationCheck: string | null
-      winRate: number | null
-    } | null
-  }
+  202: RsiOperation
 }
 
 export type GatewayRsiSkillActionResponse = GatewayRsiSkillActionResponses[keyof GatewayRsiSkillActionResponses]
@@ -18653,9 +19280,41 @@ export type GlobalRsiAssetData = {
 
 export type GlobalRsiAssetErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GlobalRsiAssetError = GlobalRsiAssetErrors[keyof GlobalRsiAssetErrors]
@@ -18667,6 +19326,7 @@ export type GlobalRsiAssetResponses = {
   200: {
     baseCommit: string
     content: string
+    deployment: RsiDeploymentRef
     effectiveSource: "factory" | "global" | "model_slice" | "project"
     factoryContent: string | null
     kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
@@ -18680,17 +19340,177 @@ export type GlobalRsiAssetResponses = {
 
 export type GlobalRsiAssetResponse = GlobalRsiAssetResponses[keyof GlobalRsiAssetResponses]
 
+export type GlobalRsiEditAssetData = {
+  body: {
+    content: string | null
+    expected: RsiDeploymentRef
+    hypothesis?: string
+    idempotencyKey: string
+    path: string
+    projectID: string | null
+    scope: "global" | "project"
+    title: string
+  }
+  path?: never
+  query?: never
+  url: "/global/rsi/assets/edit"
+}
+
+export type GlobalRsiEditAssetErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GlobalRsiEditAssetError = GlobalRsiEditAssetErrors[keyof GlobalRsiEditAssetErrors]
+
+export type GlobalRsiEditAssetResponses = {
+  /**
+   * Durable RSI operation
+   */
+  202: RsiOperation
+}
+
+export type GlobalRsiEditAssetResponse = GlobalRsiEditAssetResponses[keyof GlobalRsiEditAssetResponses]
+
+export type GlobalRsiEventsData = {
+  body?: never
+  path?: never
+  query?: {
+    after?: number
+    limit?: number
+  }
+  url: "/global/rsi/events"
+}
+
+export type GlobalRsiEventsErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GlobalRsiEventsError = GlobalRsiEventsErrors[keyof GlobalRsiEventsErrors]
+
+export type GlobalRsiEventsResponses = {
+  /**
+   * Durable event page
+   */
+  200: {
+    events: Array<{
+      audit: {
+        action:
+          | "evolution_cycle"
+          | "skill_crystallize"
+          | "ablation_prune"
+          | "generation_commit"
+          | "generation_promote"
+          | "generation_rollback"
+          | "circuit_breaker_rollback"
+          | "policy_update"
+          | "asset_edit"
+          | "skill_action"
+          | "daemon_maintenance"
+        actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
+        commitSha: string | null
+        costUsd: number
+        details: {
+          [key: string]: unknown
+        }
+        id: string
+        modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+        previousCommitSha: string | null
+        projectID: string | null
+        scope: "global" | "project"
+        scopeKey: string
+        status: "ok" | "staged" | "noop" | "rejected" | "error"
+        summary: string
+        timeCreated: number
+        title: string
+      }
+      kind: string
+      operationID: string | null
+      seq: number
+    }>
+  }
+}
+
+export type GlobalRsiEventsResponse = GlobalRsiEventsResponses[keyof GlobalRsiEventsResponses]
+
 export type GlobalRsiEvolveData = {
-  body?: {
-    directory?: string
+  body: {
+    expected: RsiDeploymentRef
+    idempotencyKey: string
     maxTier?: 1 | 2 | 3 | 4
     mode?: "crystallize" | "evolve" | "prune"
-    projectID?: string
-    scope?: "global" | "project"
+    projectID: string | null
+    scope: "global" | "project"
     sessionID?: string
-    /**
-     * Optional module filter authorizing coordinated evolution across one or multiple modules
-     */
     targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
   }
   path?: never
@@ -18700,77 +19520,50 @@ export type GlobalRsiEvolveData = {
 
 export type GlobalRsiEvolveErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GlobalRsiEvolveError = GlobalRsiEvolveErrors[keyof GlobalRsiEvolveErrors]
 
 export type GlobalRsiEvolveResponses = {
   /**
-   * RSI cycle execution result
+   * Durable RSI operation
    */
-  200: {
-    action: string
-    generation: {
-      changedAssets: Array<{
-        action: "added" | "modified" | "deleted"
-        bytesDelta: number
-        key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
-      }>
-      commitSha: string
-      criticNotes: string | null
-      criticVerdict: "approved" | "rejected" | "inconclusive" | "skipped"
-      evaluationStatus: "evaluated" | "unevaluated"
-      genomeBytes: number
-      holdoutPassRate: number | null
-      hypothesis: string
-      isActive: boolean
-      isLastKnownGood: boolean
-      isPareto: boolean
-      isStaged: boolean
-      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
-      origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
-      parentCommits: Array<string>
-      passRate: number | null
-      projectID: string | null
-      scope: "global" | "project"
-      scopeKey: string
-      smokeBootOk: boolean
-      status: "experimental" | "staged_l2" | "active" | "pareto" | "rejected" | "rolled_back" | "pruned"
-      tier: 1 | 2 | 3 | 4
-      timeCreated: number
-      title: string
-      tokenDeltaPct: number | null
-      versionNotes: string
-    } | null
-    mode: "crystallize" | "evolve" | "prune"
-    ok: boolean
-    outcome: "activated" | "staged_l2" | "rejected" | "unevaluated" | "skipped" | "budget_exhausted" | "noop"
-    pointer: {
-      activeCommit: string
-      activeCommitVerifiedRuns: number
-      autoEvolveEnabled: boolean
-      consecutiveBootFailures: number
-      cycleCounter: number
-      dailyBudgetUsd: number
-      factoryMode: boolean
-      lastKnownGoodCommit: string
-      paretoCommits: Array<string>
-      projectID: string | null
-      repoPath: string
-      reservedBudgetUsd: number
-      scope: "global" | "project"
-      scopeKey: string
-      spentTodayUsd: number
-      stagedCommit: string | null
-      timeUpdated: number
-    }
-    scope: "global" | "project"
-    summary: string
-  }
+  202: RsiOperation
 }
 
 export type GlobalRsiEvolveResponse = GlobalRsiEvolveResponses[keyof GlobalRsiEvolveResponses]
@@ -18790,9 +19583,41 @@ export type GlobalRsiGenerationDiffData = {
 
 export type GlobalRsiGenerationDiffErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GlobalRsiGenerationDiffError = GlobalRsiGenerationDiffErrors[keyof GlobalRsiGenerationDiffErrors]
@@ -18806,6 +19631,7 @@ export type GlobalRsiGenerationDiffResponses = {
     commitSha: string
     diffText: string
     generation: {
+      activationID: string | null
       changedAssets: Array<{
         action: "added" | "modified" | "deleted"
         bytesDelta: number
@@ -18858,9 +19684,41 @@ export type GlobalRsiGenerationsData = {
 
 export type GlobalRsiGenerationsErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GlobalRsiGenerationsError = GlobalRsiGenerationsErrors[keyof GlobalRsiGenerationsErrors]
@@ -18871,6 +19729,7 @@ export type GlobalRsiGenerationsResponses = {
    */
   200: {
     generations: Array<{
+      activationID: string | null
       changedAssets: Array<{
         action: "added" | "modified" | "deleted"
         bytesDelta: number
@@ -18915,6 +19774,7 @@ export type GlobalRsiLogsData = {
     scope?: "global" | "project"
     directory?: string
     projectID?: string
+    before?: number
     action?:
       | "evolution_cycle"
       | "skill_crystallize"
@@ -18934,9 +19794,41 @@ export type GlobalRsiLogsData = {
 
 export type GlobalRsiLogsErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GlobalRsiLogsError = GlobalRsiLogsErrors[keyof GlobalRsiLogsErrors]
@@ -18981,6 +19873,130 @@ export type GlobalRsiLogsResponses = {
 
 export type GlobalRsiLogsResponse = GlobalRsiLogsResponses[keyof GlobalRsiLogsResponses]
 
+export type GlobalRsiOperationData = {
+  body?: never
+  path: {
+    id: string
+  }
+  query?: never
+  url: "/global/rsi/operations/{id}"
+}
+
+export type GlobalRsiOperationErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GlobalRsiOperationError = GlobalRsiOperationErrors[keyof GlobalRsiOperationErrors]
+
+export type GlobalRsiOperationResponses = {
+  /**
+   * Durable RSI operation
+   */
+  200: RsiOperation
+}
+
+export type GlobalRsiOperationResponse = GlobalRsiOperationResponses[keyof GlobalRsiOperationResponses]
+
+export type GlobalRsiCancelOperationData = {
+  body: {
+    expected: RsiDeploymentRef
+    idempotencyKey: string
+    projectID: string | null
+    scope: "global" | "project"
+  }
+  path: {
+    id: string
+  }
+  query?: never
+  url: "/global/rsi/operations/{id}/cancel"
+}
+
+export type GlobalRsiCancelOperationErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GlobalRsiCancelOperationError = GlobalRsiCancelOperationErrors[keyof GlobalRsiCancelOperationErrors]
+
+export type GlobalRsiCancelOperationResponses = {
+  /**
+   * Durable RSI operation
+   */
+  202: RsiOperation
+}
+
+export type GlobalRsiCancelOperationResponse =
+  GlobalRsiCancelOperationResponses[keyof GlobalRsiCancelOperationResponses]
+
 export type GlobalRsiOverviewData = {
   body?: never
   path?: never
@@ -18994,9 +20010,41 @@ export type GlobalRsiOverviewData = {
 
 export type GlobalRsiOverviewErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GlobalRsiOverviewError = GlobalRsiOverviewErrors[keyof GlobalRsiOverviewErrors]
@@ -19036,6 +20084,7 @@ export type GlobalRsiOverviewResponses = {
       consecutiveBootFailures: number
       cycleCounter: number
       dailyBudgetUsd: number
+      deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
       paretoCommits: Array<string>
@@ -19046,7 +20095,9 @@ export type GlobalRsiOverviewResponses = {
       scopeKey: string
       spentTodayUsd: number
       stagedCommit: string | null
+      stagedOperationID: string | null
       timeUpdated: number
+      uncertainMicro: number
     }
     globalInventory: {
       hooks: number
@@ -19056,6 +20107,7 @@ export type GlobalRsiOverviewResponses = {
       skills: number
       totalBytes: number
     }
+    operations: Array<RsiOperation>
     project: {
       activeCommit: string
       activeCommitVerifiedRuns: number
@@ -19063,6 +20115,7 @@ export type GlobalRsiOverviewResponses = {
       consecutiveBootFailures: number
       cycleCounter: number
       dailyBudgetUsd: number
+      deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
       paretoCommits: Array<string>
@@ -19073,7 +20126,9 @@ export type GlobalRsiOverviewResponses = {
       scopeKey: string
       spentTodayUsd: number
       stagedCommit: string | null
+      stagedOperationID: string | null
       timeUpdated: number
+      uncertainMicro: number
     } | null
     projectInventory: {
       hooks: number
@@ -19084,6 +20139,7 @@ export type GlobalRsiOverviewResponses = {
       totalBytes: number
     } | null
     recentGenerations: Array<{
+      activationID: string | null
       changedAssets: Array<{
         action: "added" | "modified" | "deleted"
         bytesDelta: number
@@ -19172,23 +20228,14 @@ export type GlobalRsiOverviewResponse = GlobalRsiOverviewResponses[keyof GlobalR
 
 export type GlobalRsiUpdatePolicyData = {
   body: {
-    assetEdit?: {
-      /**
-       * Expected active commit SHA for optimistic compare-and-swap
-       */
-      baseCommit?: string
-      /**
-       * UTF-8 content to write, or null to delete override and restore lower layer
-       */
-      content: string | null
-      hypothesis?: string
-      path: string
-      title: string
-    }
     autoEvolveEnabled?: boolean
     dailyBudgetUsd?: number
-    directory?: string
-    projectID?: string
+    expected: RsiDeploymentRef
+    gatewayDailyLimitUsd?: number | null
+    idempotencyKey: string
+    operationLimitUsd?: number | null
+    planLimitUsd?: number | null
+    projectID: string | null
     scope: "global" | "project"
   }
   path?: never
@@ -19198,49 +20245,62 @@ export type GlobalRsiUpdatePolicyData = {
 
 export type GlobalRsiUpdatePolicyErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GlobalRsiUpdatePolicyError = GlobalRsiUpdatePolicyErrors[keyof GlobalRsiUpdatePolicyErrors]
 
 export type GlobalRsiUpdatePolicyResponses = {
   /**
-   * Updated Genome pointer
+   * Durable RSI operation
    */
-  200: {
-    pointer: {
-      activeCommit: string
-      activeCommitVerifiedRuns: number
-      autoEvolveEnabled: boolean
-      consecutiveBootFailures: number
-      cycleCounter: number
-      dailyBudgetUsd: number
-      factoryMode: boolean
-      lastKnownGoodCommit: string
-      paretoCommits: Array<string>
-      projectID: string | null
-      repoPath: string
-      reservedBudgetUsd: number
-      scope: "global" | "project"
-      scopeKey: string
-      spentTodayUsd: number
-      stagedCommit: string | null
-      timeUpdated: number
-    }
-  }
+  200: RsiOperation
 }
 
 export type GlobalRsiUpdatePolicyResponse = GlobalRsiUpdatePolicyResponses[keyof GlobalRsiUpdatePolicyResponses]
 
 export type GlobalRsiPromoteData = {
   body: {
-    commitSha: string
-    directory?: string
-    expectedActiveCommit?: string
-    projectID?: string
+    candidateCommit: string
+    expected: RsiDeploymentRef
+    idempotencyKey: string
+    projectID: string | null
     scope: "global" | "project"
+    stagedOperationID: string
   }
   path?: never
   query?: never
@@ -19249,53 +20309,126 @@ export type GlobalRsiPromoteData = {
 
 export type GlobalRsiPromoteErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GlobalRsiPromoteError = GlobalRsiPromoteErrors[keyof GlobalRsiPromoteErrors]
 
 export type GlobalRsiPromoteResponses = {
   /**
-   * Updated Genome pointer
+   * Durable RSI operation
    */
-  200: {
-    pointer: {
-      activeCommit: string
-      activeCommitVerifiedRuns: number
-      autoEvolveEnabled: boolean
-      consecutiveBootFailures: number
-      cycleCounter: number
-      dailyBudgetUsd: number
-      factoryMode: boolean
-      lastKnownGoodCommit: string
-      paretoCommits: Array<string>
-      projectID: string | null
-      repoPath: string
-      reservedBudgetUsd: number
-      scope: "global" | "project"
-      scopeKey: string
-      spentTodayUsd: number
-      stagedCommit: string | null
-      timeUpdated: number
-    }
-  }
+  200: RsiOperation
 }
 
 export type GlobalRsiPromoteResponse = GlobalRsiPromoteResponses[keyof GlobalRsiPromoteResponses]
 
+export type GlobalRsiRevertData = {
+  body: {
+    expected: RsiDeploymentRef
+    idempotencyKey: string
+    projectID: string | null
+    reason: string
+    revertedActivationID: string
+    scope: "global" | "project"
+  }
+  path?: never
+  query?: never
+  url: "/global/rsi/revert"
+}
+
+export type GlobalRsiRevertErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GlobalRsiRevertError = GlobalRsiRevertErrors[keyof GlobalRsiRevertErrors]
+
+export type GlobalRsiRevertResponses = {
+  /**
+   * Durable RSI operation
+   */
+  202: RsiOperation
+}
+
+export type GlobalRsiRevertResponse = GlobalRsiRevertResponses[keyof GlobalRsiRevertResponses]
+
 export type GlobalRsiRollbackData = {
   body: {
-    directory?: string
-    expectedActiveCommit?: string
-    projectID?: string
-    reason?: string
+    expected: RsiDeploymentRef
+    idempotencyKey: string
+    projectID: string | null
+    reason: string
     scope: "global" | "project"
-    /**
-     * "last_known_good", "factory", or an exact 40-hex commit SHA
-     */
-    target: string
+    targetActivationID: string
   }
   path?: never
   query?: never
@@ -19304,38 +20437,50 @@ export type GlobalRsiRollbackData = {
 
 export type GlobalRsiRollbackErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GlobalRsiRollbackError = GlobalRsiRollbackErrors[keyof GlobalRsiRollbackErrors]
 
 export type GlobalRsiRollbackResponses = {
   /**
-   * Rolled-back Genome pointer
+   * Durable RSI operation
    */
-  200: {
-    pointer: {
-      activeCommit: string
-      activeCommitVerifiedRuns: number
-      autoEvolveEnabled: boolean
-      consecutiveBootFailures: number
-      cycleCounter: number
-      dailyBudgetUsd: number
-      factoryMode: boolean
-      lastKnownGoodCommit: string
-      paretoCommits: Array<string>
-      projectID: string | null
-      repoPath: string
-      reservedBudgetUsd: number
-      scope: "global" | "project"
-      scopeKey: string
-      spentTodayUsd: number
-      stagedCommit: string | null
-      timeUpdated: number
-    }
-  }
+  200: RsiOperation
 }
 
 export type GlobalRsiRollbackResponse = GlobalRsiRollbackResponses[keyof GlobalRsiRollbackResponses]
@@ -19352,9 +20497,41 @@ export type GlobalRsiSkillsData = {
 
 export type GlobalRsiSkillsErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GlobalRsiSkillsError = GlobalRsiSkillsErrors[keyof GlobalRsiSkillsErrors]
@@ -19391,10 +20568,12 @@ export type GlobalRsiSkillsResponse = GlobalRsiSkillsResponses[keyof GlobalRsiSk
 export type GlobalRsiSkillActionData = {
   body: {
     action: "activate" | "promote_global" | "archive"
-    directory?: string
-    projectID?: string
+    expected: RsiDeploymentRef
+    idempotencyKey: string
+    projectID: string | null
     scope: "global" | "project"
     skillName: string
+    source?: RsiDeploymentRef
   }
   path?: never
   query?: never
@@ -19403,38 +20582,50 @@ export type GlobalRsiSkillActionData = {
 
 export type GlobalRsiSkillActionErrors = {
   /**
-   * Invalid RSI Genome request
+   * RSI domain error
    */
-  400: BadRequestError
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
 }
 
 export type GlobalRsiSkillActionError = GlobalRsiSkillActionErrors[keyof GlobalRsiSkillActionErrors]
 
 export type GlobalRsiSkillActionResponses = {
   /**
-   * Updated skill telemetry record
+   * Durable RSI operation
    */
-  200: {
-    skill: {
-      avgTokenOverhead: number
-      contentPreview: string
-      failedCount: number
-      helpedCount: number
-      invocations: number
-      lastUsedAt: number | null
-      lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
-      origin: "crystallized" | "evolved" | "builtin_override" | "manual"
-      projectID: string | null
-      revertedCount: number
-      scope: "global" | "project"
-      scopeKey: string
-      skillName: string
-      timeUpdated: number
-      triggerSignature: string
-      verificationCheck: string | null
-      winRate: number | null
-    } | null
-  }
+  202: RsiOperation
 }
 
 export type GlobalRsiSkillActionResponse = GlobalRsiSkillActionResponses[keyof GlobalRsiSkillActionResponses]

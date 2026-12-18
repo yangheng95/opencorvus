@@ -1065,6 +1065,12 @@ export namespace Server {
         snapshot: () => ProcessSupervisor.metricsSnapshot(),
       })
       const runtimeMemoryMetrics = ServeRuntimeMemoryMetrics.start()
+      // Recover queued work even when no project or settings page has been opened.
+      const gatewayDaemon = import("@/rsi/gateway-daemon").then(({ GatewayRsiDaemon }) => {
+        GatewayRsiDaemon.ensureStarted()
+        return GatewayRsiDaemon
+      })
+      void gatewayDaemon.catch((error) => log.error("RSI daemon initialization failed", { error }))
       const originalStop = server.stop.bind(server)
       let listenerStopped = false
       let quiesceOperation: Promise<void> | undefined
@@ -1075,8 +1081,7 @@ export namespace Server {
         const operation = (async () => {
           const failures: unknown[] = []
           try {
-            const { GatewayRsiDaemon } = await import("@/rsi/gateway-daemon")
-            GatewayRsiDaemon.stop()
+            await (await gatewayDaemon).stop()
           } catch (error) {
             failures.push(error)
           }

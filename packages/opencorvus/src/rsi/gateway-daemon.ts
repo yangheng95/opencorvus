@@ -1,46 +1,39 @@
-import { acquireControlLease, releaseControlLease, type ControlLeaseFence } from "@/engine/control-lease"
+import { RsiBudgetLedger } from "./budget-ledger"
+import { RsiOperationTable } from "./rsi.sql"
+import { RsiOperationStore as Store, withRsiLease, type Command, type Operation } from "./operation-store"
+import { RsiPublicationAuthority } from "./publication-authority"
+import { RsiRecovery } from "./recovery"
+import { RsiDomainError, errorStatuses, type RsiErrorCode } from "./types"
+import { assertControlLeaseInTransaction } from "@/engine/control-lease"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Project } from "@/project/project"
-import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { SessionTable } from "@/session/session.sql"
 import { Database, and, desc, eq, inArray, isNull } from "@/storage/db"
 import { Log } from "@/util/log"
 import { RsiAuditLog } from "./audit-log"
-import { RsiEvolutionEngine } from "./evolution-engine"
 import { FrictionCollector } from "./friction-collector"
 import { GenomeRepository } from "./genome-repo"
 import { GenomeOverlayResolver } from "./overlay-resolver"
 import { SkillCrystallizer } from "./skill-crystallizer"
 import {
-  RsiEvolveResponseSchema,
   RsiGenerationDiffResponseSchema,
   RsiOverviewResponseSchema,
-  classifyGenomeAssetPath,
   type RsiAuditAction,
   type RsiAuditLogItem,
-  type RsiEvolveRequest,
-  type RsiEvolveResponse,
   type RsiGenerationDiffResponse,
   type RsiOverviewResponse,
-  type RsiPolicyUpdateRequest,
   type RsiPointerSummary,
-  type RsiPromoteRequest,
-  type RsiRollbackRequest,
   type RsiScope,
-  type RsiSkillActionRequest,
-  type RsiSkillItem,
 } from "./types"
 
 const log = Log.create({ service: "rsi.gateway-daemon" })
 
 const SLEEP_TIME_CHECK_INTERVAL_MS = 30 * 60_000
-const DAEMON_TICK_LEASE_MS = 10 * 60_000
 const ELIGIBLE_ROOT_KINDS = ["assistant", "root", "mission"] as const
 
 let daemonTimer: ReturnType<typeof setInterval> | undefined
 let unsubscribePointerEvents: (() => void) | undefined
-let tickInFlight = false
 
 function resolveRegisteredProject(input: { directory?: string; projectID?: string | null }): {
   id: string
@@ -52,7 +45,7 @@ function resolveRegisteredProject(input: { directory?: string; projectID?: strin
     if (row) return { id: row.id, directory: row.worktree }
     const active = ProjectInstanceContext.tryUse()
     if (active?.project?.id === id) return { id, directory: active.directory }
-    return { id, directory: input.directory?.trim() || "" }
+    throw new RsiDomainError("project_not_found")
   }
   if (!input.directory?.trim()) return null
   const found = Project.findByRegisteredDirectory(input.directory.trim())
@@ -76,7 +69,9 @@ async function runInProjectContextIfNeeded<R>(
 }
 
 export namespace GatewayRsiDaemon {
+  let shutdown: Promise<void> | undefined
   export function ensureStarted(): void {
+    if (shutdown) throw new RsiDomainError("provider_unavailable")
     if (!unsubscribePointerEvents) {
       unsubscribePointerEvents = GenomeRepository.onPointerChanged(async () => {
         try {
@@ -93,96 +88,67 @@ export namespace GatewayRsiDaemon {
     }
 
     if (daemonTimer) return
-    void GenomeRepository.ensureInitialized({ scope: "global" }).catch((err) => {
-      log.warn("global genome background init skipped", {
-        error: err instanceof Error ? err.message : String(err),
+    Store.start()
+    startup = GenomeRepository.ensureInitialized({ scope: "global" })
+      .then(async () => {
+        await RsiRecovery.replay()
+        await RsiRecovery.scan(resume)
       })
-    })
-
+      .catch((error) => log.error("RSI startup failed", { error }))
     daemonTimer = setInterval(() => {
-      void runScheduledMaintenance().catch((err) => {
-        log.warn("gateway sleep-time RSI maintenance tick failed", {
-          error: err instanceof Error ? err.message : String(err),
-        })
-      })
+      void runScheduledMaintenance().catch((error) => log.warn("RSI maintenance failed", { error }))
     }, SLEEP_TIME_CHECK_INTERVAL_MS)
     daemonTimer.unref?.()
   }
 
-  export function stop(): void {
+  let startup: Promise<void> | undefined
+  let tick: Promise<{ ran: boolean; reason?: string }> | undefined
+  export async function stop(): Promise<void> {
+    if (shutdown) return shutdown
+    shutdown = drain().finally(() => { shutdown = undefined })
+    await shutdown
+  }
+
+  async function drain(): Promise<void> {
     if (daemonTimer) {
       clearInterval(daemonTimer)
       daemonTimer = undefined
     }
     unsubscribePointerEvents?.()
     unsubscribePointerEvents = undefined
+    await Store.stop()
+    await Promise.allSettled([startup, tick])
   }
 
-  /**
-   * Cross-process fenced scheduled maintenance occurrence using the canonical `ControlLease`
-   * (`automation` / `rsi:daemon:global`) plus single-flight protection so overlapping ticks
-   * and competing backend processes never double-run global evolution.
-   */
   export async function runScheduledMaintenance(): Promise<{ ran: boolean; reason?: string }> {
-    if (GenomeRepository.isFactoryMode()) return { ran: false, reason: "factory_mode" }
-    if (tickInFlight) return { ran: false, reason: "already_running_in_process" }
-
-    const ownerOccurrenceID = currentRuntimeProcessOccurrence().occurrenceID
-    const acquisition = acquireControlLease({
-      target: "automation",
-      targetID: "rsi:daemon:global",
-      ownerOccurrenceID,
-      leaseMilliseconds: DAEMON_TICK_LEASE_MS,
-      now: Date.now(),
-    })
-    if (!acquisition.acquired) {
-      return { ran: false, reason: `lease_held_by_${acquisition.lease.owner_occurrence_id}` }
-    }
-
-    const fence: ControlLeaseFence = {
-      target: "automation",
-      targetID: "rsi:daemon:global",
-      leaseID: acquisition.lease.id,
-      ownerOccurrenceID,
-      now: Date.now(),
-    }
-
-    tickInFlight = true
-    try {
-      SkillCrystallizer.refreshLifecycleCandidates({ scope: "global" })
-      const globalPtr = await GenomeRepository.ensureInitialized({ scope: "global" })
-      if (!globalPtr.autoEvolveEnabled) {
-        return { ran: false, reason: "auto_evolve_disabled" }
-      }
-      if (globalPtr.dailyBudgetUsd > 0 && globalPtr.spentTodayUsd + globalPtr.reservedBudgetUsd >= globalPtr.dailyBudgetUsd) {
-        return { ran: false, reason: "budget_exhausted" }
-      }
-
+    if (tick) return { ran: false, reason: "already_running_in_process" }
+    tick = withRsiLease("daemon", "global", async (fence) => {
+      await RsiRecovery.scan(resume)
+      const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })
+      if (ptr.factoryMode || !ptr.autoEvolveEnabled) return { ran: false, reason: "disabled" }
       const clusters = FrictionCollector.listFrictionClusters({ limit: 5 })
       const policy = GenomeOverlayResolver.resolveMetaPolicy({ ignoreAmbientPin: true })
-      const hasCrossProjectCluster = clusters.some((c) => c.projectCount >= policy.min_cross_project_count_for_global)
-      if (hasCrossProjectCluster) {
-        const res = await RsiEvolutionEngine.runEvolutionCycle({ scope: "global", maxTier: 2 })
-        RsiAuditLog.record({
+      if (!clusters.some((c) => c.projectCount >= policy.min_cross_project_count_for_global))
+        return { ran: false, reason: "no_cross_project_cluster" }
+      Database.immediateTransaction((db) => assertControlLeaseInTransaction(db, fence))
+      await submit(
+        "evolve",
+        {
           scope: "global",
-          action: "daemon_maintenance",
-          actor: "daemon",
-          status: res.ok ? "ok" : "rejected",
-          commitSha: res.generation?.commitSha ?? globalPtr.activeCommit,
-          modules: res.generation?.modules ?? [],
-          title: "Scheduled global sleep-time evolution tick",
-          summary: res.summary,
-          details: { outcome: res.outcome, action: res.action },
-        })
-        return { ran: true }
-      }
-      return { ran: false, reason: "no_cross_project_cluster" }
-    } finally {
-      tickInFlight = false
-      try {
-        releaseControlLease({ ...fence, now: Date.now() })
-      } catch {}
-    }
+          projectID: null,
+          expected: ptr.deployment,
+          idempotencyKey: "maintenance:" + Math.floor(Date.now() / SLEEP_TIME_CHECK_INTERVAL_MS),
+          automatic: true,
+          mode: "evolve",
+          maxTier: 2,
+        },
+        true,
+      )
+      return { ran: true }
+    }).finally(() => {
+      tick = undefined
+    })
+    return tick
   }
 
   export async function overview(input?: {
@@ -221,6 +187,7 @@ export namespace GatewayRsiDaemon {
     })
 
     return RsiOverviewResponseSchema.parse({
+      operations: Store.recent(activeViewScope === "project" ? projectPtr!.scopeKey : "global"),
       global: globalPtr,
       project: projectPtr,
       globalInventory: GenomeOverlayResolver.computeInventory(globalTree),
@@ -251,6 +218,7 @@ export namespace GatewayRsiDaemon {
     scope?: RsiScope
     directory?: string
     projectID?: string | null
+    before?: number
     action?: RsiAuditAction
     limit?: number
   }): RsiAuditLogItem[] {
@@ -262,6 +230,7 @@ export namespace GatewayRsiDaemon {
       scope: input?.scope,
       projectID,
       action: input?.action,
+      before: input?.before,
       limit: input?.limit,
     })
   }
@@ -292,233 +261,86 @@ export namespace GatewayRsiDaemon {
     })
   }
 
-  export async function triggerEvolution(
-    request: Omit<RsiEvolveRequest, "projectID"> & { projectID?: string | null },
-  ): Promise<RsiEvolveResponse> {
+  function resume(op: Operation) {
+    return Store.launch(op, async (ctx) => {
+      const request = op.request as Command
+      const execute = async () => {
+        if (request.mode === "crystallize" && request.projectID) {
+          const sessionID =
+            request.sessionID ??
+            ctx.op.result?.sessionID ??
+            Database.use((db) =>
+              db
+                .select({ id: SessionTable.id })
+                .from(SessionTable)
+                .where(
+                  and(
+                    eq(SessionTable.project_id, request.projectID!),
+                    inArray(SessionTable.kind, [...ELIGIBLE_ROOT_KINDS]),
+                    isNull(SessionTable.parent_id),
+                  ),
+                )
+                .orderBy(desc(SessionTable.time_updated))
+                .limit(1)
+                .get(),
+            )?.id
+          if (!sessionID) throw new RsiDomainError("invalid_request")
+          Database.immediateTransaction((db) => {
+            RsiBudgetLedger.assertRunning(db, ctx)
+            ctx.op.result = { ...ctx.op.result, sessionID }
+            db.update(RsiOperationTable).set({ result: ctx.op.result }).where(eq(RsiOperationTable.id, op.id)).run()
+          })
+        }
+        await RsiPublicationAuthority.execute(ctx)
+      }
+      const target = request.projectID ? resolveRegisteredProject({ projectID: request.projectID }) : null
+      if (target && ["edit", "evolve", "skill", "revert", "approve"].includes(op.kind))
+        return runInProjectContextIfNeeded(target.id, target.directory, execute)
+      return execute()
+    })
+  }
+  export async function submit(kind: string, request: Command, wait = false) {
+    if (request.scope === "project" && !request.projectID) throw new RsiDomainError("project_identity_required")
+    if (request.scope === "global" && request.projectID !== null) throw new RsiDomainError("invalid_request")
+    if (request.projectID) resolveRegisteredProject({ projectID: request.projectID })
+    if (GenomeRepository.isFactoryMode()) throw new RsiDomainError("factory_mode_locked")
     ensureStarted()
-    const resolvedProject = resolveRegisteredProject({
-      directory: request.directory,
-      projectID: request.projectID,
-    })
-    const projectID = request.scope === "project" ? (resolvedProject?.id ?? null) : null
-    if (request.scope === "project" && !projectID) {
-      throw new Error("Project-scoped RSI execution requires a registered project directory or projectID")
+    const { op, created } = Store.enqueue(kind, request)
+    if (created) {
+      const running = resume(op)
+      if (wait) await running
+      else void running.catch((error) => log.error("RSI execution failed", { operationID: op.id, error }))
     }
-
-    if (request.mode === "crystallize") {
-      if (!resolvedProject) {
-        throw new Error("Skill crystallization requires an explicit registered project directory or projectID")
-      }
-      const targetProject = resolvedProject
-      const targetSessionID =
-        request.sessionID ??
-        Database.use((db) =>
-          db
-            .select({ id: SessionTable.id })
-            .from(SessionTable)
-            .where(
-              and(
-                eq(SessionTable.project_id, targetProject.id),
-                inArray(SessionTable.kind, [...ELIGIBLE_ROOT_KINDS]),
-                isNull(SessionTable.parent_id),
-              ),
-            )
-            .orderBy(desc(SessionTable.time_updated))
-            .limit(1)
-            .get(),
-        )?.id
-      if (!targetSessionID) {
-        const ptr = await GenomeRepository.ensureInitialized({ scope: "project", projectID: targetProject.id })
-        return RsiEvolveResponseSchema.parse({
-          ok: true,
-          outcome: "noop",
-          mode: "crystallize",
-          scope: "project",
-          action: "noop",
-          summary: "No eligible root sessions found in project to crystallize yet.",
-          generation: null,
-          pointer: ptr,
-        })
-      }
-
-      return await runInProjectContextIfNeeded(targetProject.id, targetProject.directory, async () => {
-        FrictionCollector.observeSettledSession({ projectID: targetProject.id, sessionID: targetSessionID })
-        const outcome = await SkillCrystallizer.crystallizeFromSession({
-          projectID: targetProject.id,
-          sessionID: targetSessionID,
-          force: true,
-        })
-        const ptr = await GenomeRepository.ensureInitialized({ scope: "project", projectID: targetProject.id })
-        return RsiEvolveResponseSchema.parse({
-          ok: outcome.ok,
-          outcome: outcome.outcome,
-          mode: "crystallize",
-          scope: "project",
-          action: outcome.action,
-          summary: outcome.summary,
-          generation: outcome.generation,
-          pointer: ptr,
-        })
+    const result = Store.get(op.id)
+    if (
+      wait &&
+      ["failed", "rejected", "conflict"].includes(result.state) &&
+      Object.hasOwn(errorStatuses, result.reasonCode)
+    )
+      throw new RsiDomainError(result.reasonCode as RsiErrorCode, {
+        scopeKey: op.scope_key,
+        operationID: op.id,
+        correlationID: op.correlation_id,
       })
-    }
-
-    if (request.mode === "prune") {
-      const runPrune = () =>
-        RsiEvolutionEngine.runAblationPrunerCycle({
-          scope: request.scope,
-          projectID,
-        })
-      const res =
-        request.scope === "project" && resolvedProject?.directory
-          ? await runInProjectContextIfNeeded(resolvedProject.id, resolvedProject.directory, runPrune)
-          : await runPrune()
-      return RsiEvolveResponseSchema.parse({
-        ok: res.ok,
-        outcome: res.outcome,
-        mode: "prune",
-        scope: request.scope,
-        action: res.action,
-        summary: res.summary,
-        generation: res.generation,
-        pointer: res.pointer,
-      })
-    }
-
-    const runEvolve = () =>
-      RsiEvolutionEngine.runEvolutionCycle({
-        scope: request.scope,
-        projectID,
-        maxTier: request.maxTier,
-        targetModules: request.targetModules,
-        force: true,
-      })
-    const res =
-      request.scope === "project" && resolvedProject?.directory
-        ? await runInProjectContextIfNeeded(resolvedProject.id, resolvedProject.directory, runEvolve)
-        : await runEvolve()
-    return RsiEvolveResponseSchema.parse({
-      ok: res.ok,
-      outcome: res.outcome,
-      mode: "evolve",
-      scope: request.scope,
-      action: res.action,
-      summary: res.summary,
-      generation: res.generation,
-      pointer: res.pointer,
-    })
+    return kind === "cancel" ? Store.get(String(request.operationID)) : result
   }
-
-  export async function promote(
-    input: Omit<RsiPromoteRequest, "projectID"> & { projectID?: string | null },
-  ): Promise<RsiPointerSummary> {
-    const projectID =
-      input.scope === "project"
-        ? (resolveRegisteredProject({ directory: input.directory, projectID: input.projectID })?.id ?? null)
-        : null
-    return GenomeRepository.promoteCommit({
-      scope: input.scope,
-      projectID,
-      commitSha: input.commitSha,
-      expectedActiveCommit: input.expectedActiveCommit,
-    })
-  }
-
-  export async function rollback(
-    input: Omit<RsiRollbackRequest, "projectID"> & { projectID?: string | null },
-  ): Promise<RsiPointerSummary> {
-    const projectID =
-      input.scope === "project"
-        ? (resolveRegisteredProject({ directory: input.directory, projectID: input.projectID })?.id ?? null)
-        : null
-    return GenomeRepository.rollback({
-      scope: input.scope,
-      projectID,
-      target: input.target,
-      expectedActiveCommit: input.expectedActiveCommit,
-      reason: input.reason,
-      actor: "user",
-    })
-  }
-
-  export async function updatePolicyAndAsset(
-    input: Omit<RsiPolicyUpdateRequest, "projectID"> & { projectID?: string | null },
-  ): Promise<RsiPointerSummary> {
-    const projectID =
-      input.scope === "project"
-        ? (resolveRegisteredProject({ directory: input.directory, projectID: input.projectID })?.id ?? null)
-        : null
-    if (input.scope === "project" && !projectID) {
-      throw new Error("Project-scoped policy or asset edit requires a registered project directory or projectID")
-    }
-
-    if (input.autoEvolveEnabled !== undefined || input.dailyBudgetUsd !== undefined) {
-      await GenomeRepository.updateSettings({
-        scope: input.scope,
-        projectID,
-        autoEvolveEnabled: input.autoEvolveEnabled,
-        dailyBudgetUsd: input.dailyBudgetUsd,
-      })
-    }
-
-    if (input.assetEdit) {
-      const cleanPath = input.assetEdit.path.replaceAll("\\", "/").replace(/^\/+/, "")
-      const classified = classifyGenomeAssetPath(cleanPath, {
-        hookHasExecutableCommand: cleanPath === "hooks/hooks.json",
-      })
-      const committedEdit = await GenomeRepository.commitCandidate({
-        scope: input.scope,
-        projectID,
-        expectedActiveCommit: input.assetEdit.baseCommit,
-        tier: classified.tier,
-        origin: "manual",
-        actor: "user",
-        title: input.assetEdit.title,
-        hypothesis: input.assetEdit.hypothesis ?? `Operator manual update to ${cleanPath}`,
-        allowManualBudgetBypass: true,
-        evaluationStatus: "unevaluated",
-        passRate: null,
-        criticVerdict: "approved",
-        criticNotes: "Direct operator edit committed via Gateway RSI control plane",
-        autoActivate: true,
-        mutate(draft) {
-          if (input.assetEdit!.content === null) {
-            draft.delete(cleanPath)
-          } else {
-            draft.set(cleanPath, input.assetEdit!.content)
-          }
-        },
-      })
-      RsiAuditLog.record({
-        scope: input.scope,
-        projectID,
-        action: "asset_edit",
-        actor: "user",
-        status: "ok",
-        commitSha: committedEdit.commitSha,
-        previousCommitSha: input.assetEdit.baseCommit ?? null,
-        modules: [classified.kind],
-        title: `Edited ${cleanPath}: ${input.assetEdit.title}`,
-        summary: input.assetEdit.hypothesis ?? `Operator manual edit committed to ${cleanPath}`,
-        details: {
-          assetPath: cleanPath,
-          deleted: input.assetEdit.content === null,
-          tier: classified.tier,
-        },
-      })
-    }
-
-    return GenomeRepository.ensureInitialized({ scope: input.scope, projectID })
-  }
-
-  export async function skillAction(
-    input: Omit<RsiSkillActionRequest, "projectID"> & { projectID?: string | null },
-  ): Promise<RsiSkillItem | null> {
-    const projectID = resolveRegisteredProject({ directory: input.directory, projectID: input.projectID })?.id ?? null
-    return SkillCrystallizer.applySkillAction({
-      scope: input.scope,
-      projectID,
-      skillName: input.skillName,
-      action: input.action,
-    })
+  export async function crystallizeFromSession(input: { projectID: string; sessionID: string; abort?: AbortSignal }) {
+    const ptr = await GenomeRepository.ensureInitialized({ scope: "project", projectID: input.projectID })
+    input.abort?.throwIfAborted()
+    if (!ptr.autoEvolveEnabled) return
+    return submit(
+      "evolve",
+      {
+        scope: "project",
+        projectID: input.projectID,
+        sessionID: input.sessionID,
+        automatic: true,
+        mode: "crystallize",
+        maxTier: 2,
+        expected: ptr.deployment,
+        idempotencyKey: "crystallize:" + input.sessionID,
+      },
+      true,
+    )
   }
 }

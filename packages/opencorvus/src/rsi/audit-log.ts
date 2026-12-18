@@ -1,10 +1,10 @@
 import { Identifier } from "@/id/id"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
-import { Database, and, desc, eq } from "@/storage/db"
+import { Database, and, desc, eq, sql } from "@/storage/db"
 import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
 import { emitRsiAuditRecorded } from "./events"
-import { RsiAuditLogTable } from "./rsi.sql"
+import { RsiAuditLogTable, RsiEventTable } from "./rsi.sql"
 import {
   RsiAuditLogItemSchema,
   rsiScopeKey,
@@ -63,7 +63,7 @@ export interface RecordRsiAuditInput {
   now?: number
 }
 
-function toAuditItem(row: typeof RsiAuditLogTable.$inferSelect): RsiAuditLogItem {
+export function toAuditItem(row: typeof RsiAuditLogTable.$inferSelect): RsiAuditLogItem {
   return RsiAuditLogItemSchema.parse({
     id: row.id,
     scopeKey: row.scope_key,
@@ -108,13 +108,21 @@ function buildRow(input: RecordRsiAuditInput): typeof RsiAuditLogTable.$inferIns
 }
 
 export namespace RsiAuditLog {
-  export function recordInTransaction(db: Database.TxOrDb, input: RecordRsiAuditInput): RsiAuditLogItem {
+  export function recordInTransaction(
+    db: Database.TxOrDb,
+    input: RecordRsiAuditInput,
+    operationID: string,
+    kind: string,
+  ) {
     const row = buildRow(input)
     db.insert(RsiAuditLogTable).values(row).run()
-    return toAuditItem(row as typeof RsiAuditLogTable.$inferSelect)
+    const event = db.insert(RsiEventTable).values({ audit_id: row.id, op_id: operationID, kind }).returning().get()
+    const item = toAuditItem(row as typeof RsiAuditLogTable.$inferSelect)
+    Database.effect(() => publishAfterCommit(item, operationID, event.seq))
+    return { auditID: row.id, eventSeq: event.seq }
   }
 
-  export function publishAfterCommit(item: RsiAuditLogItem): void {
+  export async function publishAfterCommit(item: RsiAuditLogItem, operationID: string, seq: number): Promise<void> {
     log.info("rsi operation recorded", {
       id: item.id,
       scopeKey: item.scopeKey,
@@ -127,18 +135,18 @@ export namespace RsiAuditLog {
       title: item.title,
       costUsd: item.costUsd,
     })
-    emitRsiAuditRecorded(item)
-  }
-
-  export function record(input: RecordRsiAuditInput): RsiAuditLogItem {
-    const item = Database.immediateTransaction((db) => recordInTransaction(db, input))
-    publishAfterCommit(item)
-    return item
+    await emitRsiAuditRecorded(item)
+    Database.immediateTransaction((db) =>
+      db.run(
+        sql`UPDATE rsi_operation SET result=json_set(coalesce(result,'{}'),'$.notifiedThrough',${seq}) WHERE id=${operationID} AND coalesce(json_extract(result,'$.notifiedThrough'),0)<${seq}`,
+      ),
+    )
   }
 
   export function list(input?: {
     scope?: RsiScope
     projectID?: string | null
+    before?: number
     action?: RsiAuditAction
     limit?: number
   }): RsiAuditLogItem[] {
@@ -150,25 +158,19 @@ export namespace RsiAuditLog {
         if (input.scope === "project" && !projectID) return []
         conditions.push(eq(RsiAuditLogTable.scope_key, rsiScopeKey(input.scope, projectID)))
       }
+      if (input?.before) conditions.push(sql`${RsiEventTable.seq}<${input.before}`)
       if (input?.action) {
         conditions.push(eq(RsiAuditLogTable.action, input.action))
       }
-      const query = db.select().from(RsiAuditLogTable)
-      const rows =
-        conditions.length === 0
-          ? query.orderBy(desc(RsiAuditLogTable.time_created), desc(RsiAuditLogTable.id)).limit(limit).all()
-          : conditions.length === 1
-            ? query
-                .where(conditions[0]!)
-                .orderBy(desc(RsiAuditLogTable.time_created), desc(RsiAuditLogTable.id))
-                .limit(limit)
-                .all()
-            : query
-                .where(and(...conditions))
-                .orderBy(desc(RsiAuditLogTable.time_created), desc(RsiAuditLogTable.id))
-                .limit(limit)
-                .all()
-      return rows.map(toAuditItem)
+      return db
+        .select({ audit: RsiAuditLogTable })
+        .from(RsiEventTable)
+        .innerJoin(RsiAuditLogTable, eq(RsiEventTable.audit_id, RsiAuditLogTable.id))
+        .where(and(...conditions))
+        .orderBy(desc(RsiEventTable.seq))
+        .limit(limit)
+        .all()
+        .map(({ audit }) => toAuditItem(audit))
     })
   }
 }

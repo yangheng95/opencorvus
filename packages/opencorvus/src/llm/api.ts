@@ -43,13 +43,15 @@ export function streamText<
     /** Session/Agent that owns this Provider call, so the usage ledger can be grouped by
      *  worker instead of re-derived from transcript timestamps. */
     usageAttribution?: { sessionID?: string; agentID?: string }
-    onUsageRecorded?: (usageID: string) => void
+    onUsageRecorded?: Parameters<typeof import("@/usage").UsageLedger.record>[0]["onRecorded"]
+    reservationForStep?: (step: number) => string | undefined
   },
 ) {
   const {
     usagePurpose = "other",
     usageAttribution,
     onUsageRecorded,
+    reservationForStep,
     abortSignal,
     onStepEnd: callerOnStepEnd,
     repairToolCall = defaultToolCallRepair,
@@ -82,6 +84,7 @@ export function streamText<
             sessionID: usageAttribution?.sessionID,
             agentID: usageAttribution?.agentID,
             onRecorded: onUsageRecorded,
+            callID: reservationForStep?.(event.stepNumber),
           })
         } catch (error) {
           failures.push(error)

@@ -1,3 +1,5 @@
+import { RsiBudgetLedger } from "./budget-ledger"
+import { RsiDomainError } from "./types"
 import { createHash } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -11,7 +13,6 @@ import { Database, and, eq, inArray } from "@/storage/db"
 import { Log } from "@/util/log"
 import { Process } from "@/util/process"
 import { sliceUtf16 } from "@/util/utf8"
-import { GenomeRepository } from "./genome-repo"
 import { createGenomeMicroToolInfo } from "./micro-tool-provider"
 import { GenomeOverlayResolver } from "./overlay-resolver"
 import { RsiEvalCapsuleTable, type RsiEvalBucket, type RsiEvaluationStatus } from "./rsi.sql"
@@ -59,7 +60,6 @@ export interface GenerationEvaluationReport {
   readonly rate: number | null
   readonly results: readonly CapsuleEvaluationEvidence[]
   readonly costUsd: number
-  readonly usageSessionIDs: readonly string[]
 }
 
 export type CapsuleExecutionRunner = (input: {
@@ -119,7 +119,11 @@ export namespace RsiEvaluator {
         nothrow: true,
         owner: "rsi:evaluator:command",
       })
-      const combined = sliceUtf16(`${res.stdout.toString("utf8")}\n${res.stderr.toString("utf8")}`.trim(), 0, MAX_OUTPUT_CHARS)
+      const combined = sliceUtf16(
+        `${res.stdout.toString("utf8")}\n${res.stderr.toString("utf8")}`.trim(),
+        0,
+        MAX_OUTPUT_CHARS,
+      )
       let passed = res.code === 0
       const reasons: string[] = [`exit=${res.code}`]
       if (passed && input.capsule.oracle.expected_substrings?.length) {
@@ -277,7 +281,6 @@ export namespace RsiEvaluator {
     projectID: string | null
     pin: SessionGenomePin
     abort?: AbortSignal
-    usageSessionIDs: string[]
   }): Promise<CapsuleEvaluationEvidence> {
     const [
       { Config },
@@ -299,17 +302,12 @@ export namespace RsiEvaluator {
       import("@/llm/activity"),
     ])
 
-    const config =
-      input.scope === "global"
-        ? await Config.getGlobal()
-        : await EffectiveConfig.effective().catch(() => Config.getGlobal())
+    const config = input.scope === "global" ? await Config.getGlobal() : await EffectiveConfig.effective()
     const modelRef = configuredDefaultModelRef(config)
     const model =
       input.scope === "global"
         ? await Provider.getModelGlobal(modelRef.providerID, modelRef.modelID, config)
-        : await Provider.getModel(modelRef.providerID, modelRef.modelID, { config }).catch(() =>
-            Provider.getModelGlobal(modelRef.providerID, modelRef.modelID, config),
-          )
+        : await Provider.getModel(modelRef.providerID, modelRef.modelID, { config })
     const helper = await HelperAgentRegistry.get("memory", { config })
 
     // Resolve the actual candidate harness instructions + relevant skill procedures under `pin`.
@@ -325,7 +323,10 @@ export namespace RsiEvaluator {
 
     const runSessionID = `rsi-eval-run:${input.capsule.id}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`
     const judgeSessionID = `rsi-eval-judge:${input.capsule.id}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`
-    input.usageSessionIDs.push(runSessionID, judgeSessionID)
+    const ctx = RsiBudgetLedger.current()
+    if (!ctx) throw new RsiDomainError("operator_policy_denied")
+    const cost = () => Database.use((db) => RsiBudgetLedger.totals(db, { operationID: ctx.operationID }).cost) / 1e6
+    const before = cost()
 
     const external = input.abort ?? new AbortController().signal
     const candidateMessages: ModelMessage[] = [{ role: "user", content: input.capsule.task_prompt }]
@@ -356,7 +357,7 @@ export namespace RsiEvaluator {
     if (input.capsule.oracle.expected_substrings?.length) {
       for (const expected of input.capsule.oracle.expected_substrings) {
         if (!candidateReply.toLowerCase().includes(expected.toLowerCase())) {
-          const costUsd = GenomeRepository.queryRecordedUsageUsd([runSessionID])
+          const costUsd = cost() - before
           return {
             capsuleID: input.capsule.id,
             bucket: input.capsule.bucket,
@@ -370,7 +371,7 @@ export namespace RsiEvaluator {
     if (input.capsule.oracle.forbidden_substrings?.length) {
       for (const forbidden of input.capsule.oracle.forbidden_substrings) {
         if (candidateReply.toLowerCase().includes(forbidden.toLowerCase())) {
-          const costUsd = GenomeRepository.queryRecordedUsageUsd([runSessionID])
+          const costUsd = cost() - before
           return {
             capsuleID: input.capsule.id,
             bucket: input.capsule.bucket,
@@ -383,7 +384,7 @@ export namespace RsiEvaluator {
     }
 
     if (!input.capsule.oracle.rubric?.trim()) {
-      const costUsd = GenomeRepository.queryRecordedUsageUsd([runSessionID])
+      const costUsd = cost() - before
       return {
         capsuleID: input.capsule.id,
         bucket: input.capsule.bucket,
@@ -429,7 +430,7 @@ export namespace RsiEvaluator {
         }),
     })
 
-    const costUsd = GenomeRepository.queryRecordedUsageUsd([runSessionID, judgeSessionID])
+    const costUsd = cost() - before
     try {
       const parsed = RubricJudgeResponseSchema.parse(parseJsonObject(judgeRaw))
       return {
@@ -475,10 +476,7 @@ export namespace RsiEvaluator {
         .select()
         .from(RsiEvalCapsuleTable)
         .where(
-          and(
-            eq(RsiEvalCapsuleTable.scope_key, scopeKey),
-            inArray(RsiEvalCapsuleTable.bucket, [...input.buckets]),
-          ),
+          and(eq(RsiEvalCapsuleTable.scope_key, scopeKey), inArray(RsiEvalCapsuleTable.bucket, [...input.buckets])),
         )
         .limit(maxCapsules)
         .all(),
@@ -495,7 +493,6 @@ export namespace RsiEvaluator {
         rate: null,
         results: [],
         costUsd: 0,
-        usageSessionIDs: [],
       }
     }
 
@@ -511,7 +508,6 @@ export namespace RsiEvaluator {
     })
 
     const results: CapsuleEvaluationEvidence[] = []
-    const usageSessionIDs: string[] = []
     let totalCostUsd = 0
     let passed = 0
     let infraErrorCount = 0
@@ -557,10 +553,10 @@ export namespace RsiEvaluator {
             projectID,
             pin,
             abort: input.abort,
-            usageSessionIDs,
           })
         }
       } catch (error) {
+        if (error instanceof RsiDomainError) throw error
         log.warn("capsule evaluation threw unexpected error; marking infraError and failing closed", {
           capsuleID: capsule.id,
           error: error instanceof Error ? error.message : String(error),
@@ -594,7 +590,6 @@ export namespace RsiEvaluator {
         rate: null,
         results,
         costUsd: Number(totalCostUsd.toFixed(6)),
-        usageSessionIDs,
       }
     }
 
@@ -608,7 +603,6 @@ export namespace RsiEvaluator {
       rate: Number((passed / results.length).toFixed(4)),
       results,
       costUsd: Number(totalCostUsd.toFixed(6)),
-      usageSessionIDs,
     }
   }
 }

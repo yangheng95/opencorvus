@@ -137,6 +137,10 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 
 - **OCV2 第 16 版**为 `rsi_genome_generation` 增加非空默认文本列 `version_notes`（面向用户的版本变更说明），并新增第 6 张 RSI 持久化审计日志表 `rsi_audit_log`（附带 `rsi_audit_log_scope_time_idx` 与 `rsi_audit_log_action_time_idx` 索引，记录进化、技能沉淀、剪枝、晋升、手动与熔断回滚、策略/预算调整、资产编辑及定时巡检全量脱敏审计事实）。新增列与新增表分别通过 `incrementalColumns` 与 `incrementalTables` 与第 15 版隔离，新建库与从第 15 版无损升级共用 `RSI_AUDIT_AND_NOTES_DDL`，既有基因组谱系与用户数据完整保留。
 
+- **OCV2 第 17 版**将第 15、16 版交付的物理定义冻结在 `storage/migrations/rsi-history-v15-v16.ts`。升级持有独占锁并保存备份后，在第 16 版之前核对开发库结构。提前写入的版本说明按原始行号、作用域与提交保存，删除提前创建的列，执行正式增量后逐行还原。未知结构返回 `SCHEMA_MIGRATION_REQUIRED` 及备份路径。
+- `rsi_pointer_v16` 封存旧预算、累计健康、审批与搜索历史。运行时通过新 `rsi_genome_pointer.active_id` 关联 `rsi_activation`，作用域内用 `rev` 防止回滚重入和策略变更覆盖。旧部署与出厂版本创建导入操作，旧审批失效。历史恢复点须有独立证据且对象可读。
+- `rsi_operation` 按作用域和幂等键唯一。每次模型调用由 `rsi_budget_reservation` 按准入日记录整数微美元，`rsi_usage_link` 唯一关联 `provider_usage_event`。旧日支出转为期初余额，旧预留转为待确认金额。每个激活与执行轮次的健康结果保存在 `rsi_runtime_health_event`。审计正文仅存在 `rsi_audit_log`，`rsi_event` 提供自增顺序与操作关联。历史审计按时间及编号排序。
+
 ### Append-Only `session_event` 事件日志与事件驱动待机唤醒
 
 同一会话的一批停止回执按输入顺序逐条保留。单条写入、批次写入和历史导入共用事务内的连续序号分配与分批写入。每批提交后通知该会话一次，订阅者从已交付的序号继续读取全部已提交事件。

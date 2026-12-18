@@ -4842,6 +4842,12 @@ const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.GlobalUserMemoryTable,
   ApplicationSchema.MemoryRolloutSummaryTable,
   ApplicationSchema.WelcomeSuggestionCacheTable,
+  ApplicationSchema.RsiOperationTable,
+  ApplicationSchema.RsiActivationTable,
+  ApplicationSchema.RsiBudgetReservationTable,
+  ApplicationSchema.RsiUsageLinkTable,
+  ApplicationSchema.RsiRuntimeHealthEventTable,
+  ApplicationSchema.RsiEventTable,
   ApplicationSchema.RsiGenomePointerTable,
   ApplicationSchema.RsiGenomeGenerationTable,
   ApplicationSchema.RsiFrictionEventTable,
@@ -4911,23 +4917,14 @@ CREATE INDEX IF NOT EXISTS protocol_event_input_message_idx
 
 export const WELCOME_SUGGESTION_CACHE_DDL = renderTable(ApplicationSchema.WelcomeSuggestionCacheTable)
 
-export const RSI_GENOME_DDL = [
-  renderTable(ApplicationSchema.RsiGenomePointerTable),
-  renderTable(ApplicationSchema.RsiGenomeGenerationTable),
-  renderTable(ApplicationSchema.RsiFrictionEventTable),
-  renderTable(ApplicationSchema.RsiEvalCapsuleTable),
-  renderTable(ApplicationSchema.RsiSkillTelemetryTable),
-].join("\n\n")
-
-export const RSI_AUDIT_AND_NOTES_DDL = [
-  `ALTER TABLE "rsi_genome_generation" ADD COLUMN ${renderColumn(rsiGenerationVersionNotes)};`,
-  renderTable(ApplicationSchema.RsiAuditLogTable),
-].join("\n\n")
+import { RSI_GENOME_DDL, RSI_AUDIT_AND_NOTES_DDL } from "./migrations/rsi-history-v15-v16"
+import { RSI_AUTHORITY_V17_DDL } from "./migrations/rsi-authority-v17"
+export { RSI_GENOME_DDL, RSI_AUDIT_AND_NOTES_DDL }
 
 export const SCHEMA_DDL = [
   SCHEMA_PREFIX + STORAGE_EXTENSION_SUFFIX,
   MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL, PROMPT_ACTIVE_INPUT_DDL,
   PERMISSION_AUTO_REPLY_INDEX_DDL, INBOX_VARIANT_DDL, CROSS_SESSION_MEMORY_DDL, PENDING_DELIVERY_INDEX_DDL,
   TASK_WAIT_RECEIPT_TRIGGER, INPUT_REFERENCE_INDEX_DDL, WELCOME_SUGGESTION_CACHE_DDL, RSI_GENOME_DDL,
-  RSI_AUDIT_AND_NOTES_DDL,
+  RSI_AUDIT_AND_NOTES_DDL, RSI_AUTHORITY_V17_DDL,
 ].join("\n\n")

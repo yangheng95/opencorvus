@@ -1,0 +1,108 @@
+import { test, expect, beforeEach, afterAll } from "bun:test"
+import { prepareCandidate, type Proposal } from "../../src/rsi/generation-basis"
+import { GenomeRepository } from "../../src/rsi/genome-repo"
+import { GatewayRsiDaemon as Daemon } from "../../src/rsi/gateway-daemon"
+import { RsiOperationStore as Store } from "../../src/rsi/operation-store"
+import { Database, eq } from "../../src/storage/db"
+import { RsiOperationTable as Ops } from "../../src/rsi/rsi.sql"
+import { resetMemoryDatabase } from "../fixture/memory"
+import { RsiDomainError } from "../../src/rsi/types"
+
+beforeEach(async () => {
+  await Daemon.stop()
+  await resetMemoryDatabase()
+  Store.start()
+})
+afterAll(async () => {
+  await Daemon.stop()
+  await resetMemoryDatabase()
+})
+const scope = { scope: "global", projectID: null } as const
+test("deployment diff incorporates search-only assets and checks the complete module set", async () => {
+  const ptr = await GenomeRepository.ensureInitialized(scope)
+  const proposal: Proposal = {
+    kind: "propose",
+    origin: "slow_evolve",
+    title: "Search",
+    hypothesis: "Search across modules",
+    edits: [
+      {
+        path: "skills/inspect/SKILL.md",
+        content: "---\nname: inspect\ndescription: Inspect project details\n---\nRead project details.",
+      },
+    ],
+    searchParent: "B",
+    targetModules: ["prompt", "skill"],
+    maxTier: 3,
+    evidenceRefs: [],
+  }
+  const params = {
+    scope,
+    proposal,
+    deployment: ptr.deployment,
+    active: new Map(),
+    global: new Map(),
+    search: new Map([["prompts/system.txt", "Search prompt"]]),
+    modelFamily: "general",
+  }
+  const prepared = prepareCandidate(params)
+  expect(prepared.manifest.changed_assets.map((x) => x.kind)).toEqual(["prompt", "skill"])
+  expect(prepared.manifest.tier).toBe(3)
+  expect(prepared.changes.searchChangedAssets.map((x) => x.kind)).toEqual(["skill"])
+  let failure: unknown
+  try {
+    prepareCandidate({ ...params, proposal: { ...proposal, targetModules: ["skill"] } })
+  } catch (e) {
+    failure = e
+  }
+  expect(failure).toBeInstanceOf(RsiDomainError)
+  expect(failure).toMatchObject({ status: 422, code: "module_scope_exceeded" })
+})
+test("policy revision atomically supersedes a staged approval", async () => {
+  const expected = (await GenomeRepository.ensureInitialized(scope)).deployment
+  const { op } = Store.enqueue("edit", { ...scope, expected, idempotencyKey: "historical" })
+  const sha = "a".repeat(40)
+  Database.immediateTransaction((db) =>
+    db.update(Ops).set({ state: "staged", commit_sha: sha }).where(eq(Ops.id, op.id)).run(),
+  )
+  const result = await Daemon.submit(
+    "policy",
+    { ...scope, expected, idempotencyKey: "policy", dailyBudgetUsd: 1 },
+    true,
+  )
+  expect(result.state).toBe("done")
+  expect(Store.get(op.id).state).toBe("superseded")
+  await expect(
+    Daemon.submit(
+      "approve",
+      { ...scope, expected, idempotencyKey: "approve", stagedOperationID: op.id, candidateCommit: sha },
+      true,
+    ),
+  ).rejects.toMatchObject({ status: 409, code: "staged_superseded" })
+})
+test("manual asset without replay evidence is a reviewable draft", async () => {
+  const expected = (await GenomeRepository.ensureInitialized(scope)).deployment
+  const request = {
+    ...scope,
+    expected,
+    idempotencyKey: "manual",
+    title: "Test prompt draft",
+    path: "prompts/system.txt",
+    content: "Use precise examples.",
+  }
+  const job = await Daemon.submit("edit", request)
+  const deadline = Date.now() + 15000
+  while (["queued", "running"].includes(Store.get(job.operationID).state) && Date.now() < deadline) await Bun.sleep(25)
+  const result = Store.get(job.operationID)
+  expect(result).toMatchObject({
+    state: "rejected",
+    reasonCode: "evaluation_incomplete",
+    candidateCommit: expect.stringMatching(/^[a-f0-9]{40}$/),
+  })
+  expect(GenomeRepository.getPointerSync("global")?.deployment).toEqual(expected)
+  expect((await GenomeRepository.listGenerations(scope))[0]).toMatchObject({
+    status: "experimental",
+    tier: 3,
+    modules: ["prompt"],
+  })
+})

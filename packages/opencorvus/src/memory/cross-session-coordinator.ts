@@ -11,7 +11,6 @@ import { Database, and, desc, eq, isNull } from "@/storage/db"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { FrictionCollector } from "@/rsi/friction-collector"
-import { SkillCrystallizer } from "@/rsi/skill-crystallizer"
 import { GlobalUserMemory } from "./global-user-memory"
 import { ProjectMemoryOrganizer } from "./project-memory-organizer"
 import { SessionRolloutMemory } from "./rollout-summary"
@@ -147,7 +146,8 @@ export namespace CrossSessionMemoryCoordinator {
               sessionID: candidateID,
             })
             if (observed.overcameFriction || observed.hasExplicitCorrection) {
-              await SkillCrystallizer.crystallizeFromSession({
+              const { GatewayRsiDaemon } = await import("@/rsi/gateway-daemon")
+              await GatewayRsiDaemon.crystallizeFromSession({
                 projectID,
                 sessionID: candidateID,
                 abort: input?.abort,

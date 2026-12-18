@@ -1,12 +1,9 @@
+import { ApiError } from "../services/api"
 import { createSignal, For, Show } from "solid-js"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { formatErrorDetails } from "../services/diagnostics"
-import { activeProjectDirectory } from "../services/project-directory"
-import {
-  dismissRsiBubble,
-  rsiBubbleItems,
-  setRsiBubbleHover,
-} from "../services/rsi-events"
+
+import { dismissRsiBubble, rsiBubbleItems, setRsiBubbleHover } from "../services/rsi-events"
 import {
   promoteRsiCommit,
   rollbackRsiGenome,
@@ -91,16 +88,12 @@ function EvolutionBubbleCard(props: { item: RsiGenomeEvolvedEvent }) {
     setBusy("rollback")
     setStatusNote(null)
     try {
-      const target = props.item.previousCommitSha || "last_known_good"
-      const projectID = props.item.scope === "project" ? (props.item.projectID ?? undefined) : undefined
-      const directory =
-        props.item.scope === "project" && !projectID ? activeProjectDirectory().trim() || undefined : undefined
+      const target = props.item.previousCommitSha
       await rollbackRsiGenome({
         scope: props.item.scope,
-        target,
-        expectedActiveCommit: props.item.commitSha,
-        projectID,
-        directory,
+        projectID: props.item.projectID,
+        targetActivationID: props.item.previousActivationID,
+        expected: props.item.deployment,
         reason: `Rolled back commit ${shortSha(props.item.commitSha)} from evolution bubble (${props.item.title})`,
       })
       setCompleted(true)
@@ -111,7 +104,7 @@ function EvolutionBubbleCard(props: { item: RsiGenomeEvolvedEvent }) {
     } catch (err) {
       setStatusNote({
         tone: "error",
-        text: t("rsi.action_failed"),
+        text: err instanceof ApiError && err.status === 409 ? t("rsi.operation.refresh") : t("rsi.action_failed"),
         detail: formatErrorDetails(err),
       })
     } finally {
@@ -124,14 +117,12 @@ function EvolutionBubbleCard(props: { item: RsiGenomeEvolvedEvent }) {
     setBusy("approve")
     setStatusNote(null)
     try {
-      const projectID = props.item.scope === "project" ? (props.item.projectID ?? undefined) : undefined
-      const directory =
-        props.item.scope === "project" && !projectID ? activeProjectDirectory().trim() || undefined : undefined
       await promoteRsiCommit({
         scope: props.item.scope,
-        commitSha: props.item.commitSha,
-        projectID,
-        directory,
+        projectID: props.item.projectID,
+        expected: props.item.deployment,
+        stagedOperationID: props.item.operationID,
+        candidateCommit: props.item.commitSha,
       })
       setCompleted(true)
       setStatusNote({
@@ -141,7 +132,7 @@ function EvolutionBubbleCard(props: { item: RsiGenomeEvolvedEvent }) {
     } catch (err) {
       setStatusNote({
         tone: "error",
-        text: t("rsi.action_failed"),
+        text: err instanceof ApiError && err.status === 409 ? t("rsi.operation.refresh") : t("rsi.action_failed"),
         detail: formatErrorDetails(err),
       })
     } finally {
@@ -188,9 +179,7 @@ function EvolutionBubbleCard(props: { item: RsiGenomeEvolvedEvent }) {
 
       <Show when={props.item.modules.length > 0}>
         <div class="rsi-evolution-bubble-modules">
-          <For each={props.item.modules}>
-            {(mod) => <Badge tone="neutral">{moduleLabel(mod)}</Badge>}
-          </For>
+          <For each={props.item.modules}>{(mod) => <Badge tone="neutral">{moduleLabel(mod)}</Badge>}</For>
           <Show when={props.item.changedAssets.length > 0}>
             <span class="rsi-genome-stat-meta">
               {t("rsi.bubble.files_changed", { count: props.item.changedAssets.length })}
@@ -206,13 +195,7 @@ function EvolutionBubbleCard(props: { item: RsiGenomeEvolvedEvent }) {
 
       <Show when={props.item.changedAssets.length > 0}>
         <div class="rsi-evolution-bubble-expand">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            tone="neutral"
-            onClick={() => setExpanded((prev) => !prev)}
-          >
+          <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => setExpanded((prev) => !prev)}>
             <Icon name={expanded() ? "chevron-up" : "chevron-down"} size="compact" />
             <span>{expanded() ? t("rsi.bubble.hide_changes") : t("rsi.bubble.show_changes")}</span>
           </Button>

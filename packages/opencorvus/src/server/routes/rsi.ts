@@ -4,22 +4,26 @@ import z from "zod"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { GatewayRsiDaemon } from "@/rsi/gateway-daemon"
-import { GenomeRepository, GenomeSmokeBootError } from "@/rsi/genome-repo"
+import { GenomeRepository } from "@/rsi/genome-repo"
 import { GenomeOverlayResolver } from "@/rsi/overlay-resolver"
 import { SkillCrystallizer } from "@/rsi/skill-crystallizer"
 import {
-  GenomeBudgetExhaustedError,
-  GenomeConflictError,
-  GenomeRepositoryCorruptError,
+  RsiDomainError,
+  domainError,
+  DeploymentRefSchema,
+  RsiOperationSchema,
+  RsiMutationSchema,
+  RsiAssetEditRequestSchema,
+  RsiRevertRequestSchema,
+  RsiAuditLogItemSchema,
+  errorStatuses,
   RsiAssetContentResponseSchema,
   RsiAuditActionSchema,
   RsiAuditLogsResponseSchema,
   RsiEvolveRequestSchema,
-  RsiEvolveResponseSchema,
   RsiGenerationDiffResponseSchema,
   RsiGenerationItemSchema,
   RsiOverviewResponseSchema,
-  RsiPointerSummarySchema,
   RsiPolicyUpdateRequestSchema,
   RsiPromoteRequestSchema,
   RsiRollbackRequestSchema,
@@ -28,8 +32,8 @@ import {
   RsiSkillItemSchema,
 } from "@/rsi/types"
 import { NotFoundError } from "@/storage/db"
-import { badRequestBody, BAD_REQUEST_SCHEMA } from "../error"
-import { validator } from "@/server/validator"
+import { validator as validate } from "hono-openapi"
+import { RsiOperationStore as Store, type Command } from "@/rsi/operation-store"
 
 function resolveContextualProjectID(input?: { directory?: string; projectID?: string }): string | null {
   if (input?.projectID?.trim()) {
@@ -48,63 +52,44 @@ function resolveContextualProjectID(input?: { directory?: string; projectID?: st
 }
 
 function handleRsiDomainError(c: Context, err: unknown) {
-  const message = err instanceof Error ? err.message : String(err)
-  if (err instanceof GenomeConflictError) {
-    return c.json(
-      {
-        error: {
-          code: err.code,
-          message: err.message,
-          scopeKey: err.scopeKey,
-          expectedCommit: err.expectedCommit,
-          actualCommit: err.actualCommit,
-        },
-      },
-      409,
+  const failure = err instanceof NotFoundError ? new RsiDomainError("project_not_found") : domainError(err)
+  return c.json(failure.response(), failure.status)
+}
+const ErrorSchema = z
+  .strictObject({
+    error: z.strictObject({
+      code: z.enum(Object.keys(errorStatuses) as [string, ...string[]]),
+      message: z.string(),
+      correlationID: z.string(),
+      scopeKey: z.string().optional(),
+      operationID: z.string().optional(),
+      expected: DeploymentRefSchema.optional(),
+      actual: DeploymentRefSchema.optional(),
+      retryable: z.boolean(),
+    }),
+  })
+  .meta({ ref: "RsiDomainError" })
+const errors = Object.fromEntries(
+  [...new Set(Object.values(errorStatuses))].map((status) => [
+    status,
+    { description: "RSI domain error", content: { "application/json": { schema: resolver(ErrorSchema) } } },
+  ]),
+)
+function validator<T extends "json" | "query" | "param", S extends z.ZodType>(target: T, schema: S) {
+  return validate(target, schema, (result, c) => {
+    if (result.success) return
+    const data = result.data as Record<string, unknown> | undefined
+    return handleRsiDomainError(
+      c,
+      new RsiDomainError(
+        target === "json" && !data?.expected
+          ? "deployment_precondition_required"
+          : target === "json" && data?.scope === "project" && !data.projectID
+            ? "project_identity_required"
+            : "invalid_request",
+      ),
     )
-  }
-  if (err instanceof GenomeSmokeBootError) {
-    return c.json(
-      {
-        error: {
-          code: err.data.code,
-          message: err.data.message,
-          scopeKey: err.data.scopeKey,
-        },
-      },
-      422,
-    )
-  }
-  if (err instanceof GenomeBudgetExhaustedError) {
-    return c.json(
-      {
-        error: {
-          code: err.code,
-          message: err.message,
-          scopeKey: err.scopeKey,
-          dailyBudgetUsd: err.dailyBudgetUsd,
-          committedUsd: err.committedUsd,
-        },
-      },
-      429,
-    )
-  }
-  if (err instanceof GenomeRepositoryCorruptError) {
-    return c.json(
-      {
-        error: {
-          code: err.code,
-          message: err.message,
-          scopeKey: err.scopeKey,
-        },
-      },
-      503,
-    )
-  }
-  if (err instanceof NotFoundError) {
-    return c.json({ error: { code: "not_found", message } }, 404)
-  }
-  return c.json(badRequestBody(message), 400)
+  })
 }
 
 const OverviewQuerySchema = z.object({
@@ -144,15 +129,10 @@ const LogsQuerySchema = z.object({
   scope: RsiScopeSchema.optional(),
   directory: z.string().optional(),
   projectID: z.string().min(1).optional(),
+  before: z.coerce.number().int().positive().optional(),
   action: RsiAuditActionSchema.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 })
-
-const PointerEnvelopeSchema = z
-  .object({
-    pointer: RsiPointerSummarySchema,
-  })
-  .strict()
 
 const GenerationsListResponseSchema = z
   .object({
@@ -166,19 +146,12 @@ const SkillsListResponseSchema = z
   })
   .strict()
 
-const SkillActionResponseSchema = z
-  .object({
-    skill: RsiSkillItemSchema.nullable(),
-  })
-  .strict()
-
 export function createRsiRoutes(surface: "global" | "gateway") {
   const op = (name: string) => `${surface}.rsi.${name}`
-  const badRequest = {
-    description: "Invalid RSI Genome request",
-    content: { "application/json": { schema: resolver(BAD_REQUEST_SCHEMA) } },
+  const operation = {
+    description: "Durable RSI operation",
+    content: { "application/json": { schema: resolver(RsiOperationSchema) } },
   }
-
   return new Hono()
     .get(
       "/overview",
@@ -192,7 +165,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
             description: "RSI Harness Genome overview",
             content: { "application/json": { schema: resolver(RsiOverviewResponseSchema) } },
           },
-          400: badRequest,
+          ...errors,
         },
       }),
       validator("query", OverviewQuerySchema),
@@ -222,7 +195,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
             description: "RSI Genome generations",
             content: { "application/json": { schema: resolver(GenerationsListResponseSchema) } },
           },
-          400: badRequest,
+          ...errors,
         },
       }),
       validator("query", GenerationsQuerySchema),
@@ -251,14 +224,15 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       "/generation/diff",
       describeRoute({
         summary: "Read Git diff for a Genome generation",
-        description: "Returns the unified Git diff between a Genome generation commit and its parent or specified base commit.",
+        description:
+          "Returns the unified Git diff between a Genome generation commit and its parent or specified base commit.",
         operationId: op("generationDiff"),
         responses: {
           200: {
             description: "Unified Git diff for Genome generation",
             content: { "application/json": { schema: resolver(RsiGenerationDiffResponseSchema) } },
           },
-          400: badRequest,
+          ...errors,
         },
       }),
       validator("query", GenerationDiffQuerySchema),
@@ -294,7 +268,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
             description: "Resolved Genome asset content",
             content: { "application/json": { schema: resolver(RsiAssetContentResponseSchema) } },
           },
-          400: badRequest,
+          ...errors,
         },
       }),
       validator("query", AssetContentQuerySchema),
@@ -320,106 +294,197 @@ export function createRsiRoutes(surface: "global" | "gateway") {
     .post(
       "/evolve",
       describeRoute({
-        summary: "Trigger on-demand RSI skill crystallization, evolution, or ablation pruning",
-        description:
-          "Executes an immediate streaming fast-loop skill crystallization, slow-loop regularized evolution cycle, or ablation pruning pass.",
+        summary: "RSI evolve",
         operationId: op("evolve"),
-        responses: {
-          200: {
-            description: "RSI cycle execution result",
-            content: { "application/json": { schema: resolver(RsiEvolveResponseSchema) } },
-          },
-          400: badRequest,
-        },
+        responses: { 202: operation, ...errors },
       }),
       validator("json", RsiEvolveRequestSchema),
       async (c) => {
-        const body = c.req.valid("json")
         try {
-          const projectID = resolveContextualProjectID({ directory: body.directory, projectID: body.projectID })
-          return c.json(await GatewayRsiDaemon.triggerEvolution({ ...body, projectID }))
-        } catch (err) {
-          return handleRsiDomainError(c, err)
+          const request = { ...c.req.valid("json") } as Command
+          return c.json(await GatewayRsiDaemon.submit("evolve", request, false), 202)
+        } catch (error) {
+          return handleRsiDomainError(c, error)
+        }
+      },
+    )
+    .post(
+      "/assets/edit",
+      describeRoute({
+        summary: "RSI editAsset",
+        operationId: op("editAsset"),
+        responses: { 202: operation, ...errors },
+      }),
+      validator("json", RsiAssetEditRequestSchema),
+      async (c) => {
+        try {
+          const request = { ...c.req.valid("json") } as Command
+          return c.json(await GatewayRsiDaemon.submit("edit", request, false), 202)
+        } catch (error) {
+          return handleRsiDomainError(c, error)
         }
       },
     )
     .post(
       "/promote",
       describeRoute({
-        summary: "Promote a staged L2 Genome generation commit",
-        description: "Verifies Smoke Boot and atomically promotes a staged Tier 3 or Tier 4 Genome commit to active_commit.",
+        summary: "RSI promote",
         operationId: op("promote"),
-        responses: {
-          200: {
-            description: "Updated Genome pointer",
-            content: { "application/json": { schema: resolver(PointerEnvelopeSchema) } },
-          },
-          400: badRequest,
-        },
+        responses: { 200: operation, ...errors },
       }),
       validator("json", RsiPromoteRequestSchema),
       async (c) => {
-        const body = c.req.valid("json")
         try {
-          const projectID = resolveContextualProjectID({ directory: body.directory, projectID: body.projectID })
-          const pointer = await GatewayRsiDaemon.promote({ ...body, projectID })
-          return c.json({ pointer })
-        } catch (err) {
-          return handleRsiDomainError(c, err)
+          const request = { ...c.req.valid("json") } as Command
+          return c.json(await GatewayRsiDaemon.submit("approve", request, true), 200)
+        } catch (error) {
+          return handleRsiDomainError(c, error)
         }
       },
     )
     .post(
       "/rollback",
       describeRoute({
-        summary: "Atomically roll back Genome pointer",
-        description:
-          'Atomically switches active_commit to "last_known_good", "factory" baseline, or an exact historical Git commit SHA.',
+        summary: "RSI rollback",
         operationId: op("rollback"),
-        responses: {
-          200: {
-            description: "Rolled-back Genome pointer",
-            content: { "application/json": { schema: resolver(PointerEnvelopeSchema) } },
-          },
-          400: badRequest,
-        },
+        responses: { 200: operation, ...errors },
       }),
       validator("json", RsiRollbackRequestSchema),
       async (c) => {
-        const body = c.req.valid("json")
         try {
-          const projectID = resolveContextualProjectID({ directory: body.directory, projectID: body.projectID })
-          const pointer = await GatewayRsiDaemon.rollback({ ...body, projectID })
-          return c.json({ pointer })
-        } catch (err) {
-          return handleRsiDomainError(c, err)
+          const request = { ...c.req.valid("json") } as Command
+          return c.json(await GatewayRsiDaemon.submit("rollback", request, true), 200)
+        } catch (error) {
+          return handleRsiDomainError(c, error)
+        }
+      },
+    )
+    .post(
+      "/revert",
+      describeRoute({
+        summary: "RSI revert",
+        operationId: op("revert"),
+        responses: { 202: operation, ...errors },
+      }),
+      validator("json", RsiRevertRequestSchema),
+      async (c) => {
+        try {
+          const request = { ...c.req.valid("json") } as Command
+          return c.json(await GatewayRsiDaemon.submit("revert", request, false), 202)
+        } catch (error) {
+          return handleRsiDomainError(c, error)
         }
       },
     )
     .patch(
       "/policy",
       describeRoute({
-        summary: "Update RSI policy settings or commit an operator Genome asset override",
-        description:
-          "Updates auto-evolution toggle, daily USD budget, or commits a Smoke-Boot-verified asset override directly into the Global or Project Genome repository.",
+        summary: "RSI updatePolicy",
         operationId: op("updatePolicy"),
-        responses: {
-          200: {
-            description: "Updated Genome pointer",
-            content: { "application/json": { schema: resolver(PointerEnvelopeSchema) } },
-          },
-          400: badRequest,
-        },
+        responses: { 200: operation, ...errors },
       }),
       validator("json", RsiPolicyUpdateRequestSchema),
       async (c) => {
-        const body = c.req.valid("json")
         try {
-          const projectID = resolveContextualProjectID({ directory: body.directory, projectID: body.projectID })
-          const pointer = await GatewayRsiDaemon.updatePolicyAndAsset({ ...body, projectID })
-          return c.json({ pointer })
-        } catch (err) {
-          return handleRsiDomainError(c, err)
+          const request = { ...c.req.valid("json") } as Command
+          return c.json(await GatewayRsiDaemon.submit("policy", request, true), 200)
+        } catch (error) {
+          return handleRsiDomainError(c, error)
+        }
+      },
+    )
+    .post(
+      "/skills/action",
+      describeRoute({
+        summary: "RSI skillAction",
+        operationId: op("skillAction"),
+        responses: { 202: operation, ...errors },
+      }),
+      validator("json", RsiSkillActionRequestSchema),
+      async (c) => {
+        try {
+          const request = { ...c.req.valid("json") } as Command
+          return c.json(await GatewayRsiDaemon.submit("skill", request, false), 202)
+        } catch (error) {
+          return handleRsiDomainError(c, error)
+        }
+      },
+    )
+    .post(
+      "/operations/:id/cancel",
+      describeRoute({
+        summary: "RSI cancelOperation",
+        operationId: op("cancelOperation"),
+        responses: { 202: operation, ...errors },
+      }),
+      validator("param", z.object({ id: z.string() })),
+      validator("json", RsiMutationSchema),
+      async (c) => {
+        try {
+          const request = { ...c.req.valid("json"), operationID: c.req.param("id") } as Command
+          return c.json(await GatewayRsiDaemon.submit("cancel", request, true), 202)
+        } catch (error) {
+          return handleRsiDomainError(c, error)
+        }
+      },
+    )
+    .get(
+      "/operations/:id",
+      describeRoute({
+        summary: "Inspect RSI operation and usage",
+        operationId: op("operation"),
+        responses: { 200: operation, ...errors },
+      }),
+      validator("param", z.object({ id: z.string() })),
+      (c) => {
+        try {
+          return c.json(Store.get(c.req.param("id")))
+        } catch (error) {
+          return handleRsiDomainError(c, error)
+        }
+      },
+    )
+    .get(
+      "/events",
+      describeRoute({
+        summary: "Read ordered RSI audit events",
+        operationId: op("events"),
+        responses: {
+          200: {
+            description: "Durable event page",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    events: z.array(
+                      z.object({
+                        seq: z.number(),
+                        operationID: z.string().nullable(),
+                        kind: z.string(),
+                        audit: RsiAuditLogItemSchema,
+                      }),
+                    ),
+                  }),
+                ),
+              },
+            },
+          },
+          ...errors,
+        },
+      }),
+      validator(
+        "query",
+        z.object({
+          after: z.coerce.number().int().nonnegative().default(0),
+          limit: z.coerce.number().int().min(1).max(200).default(50),
+        }),
+      ),
+      (c) => {
+        try {
+          const { after, limit } = c.req.valid("query")
+          return c.json({ events: Store.events(after, limit) })
+        } catch (error) {
+          return handleRsiDomainError(c, error)
         }
       },
     )
@@ -427,14 +492,15 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       "/skills",
       describeRoute({
         summary: "List crystallized and evolved Genome skills with telemetry",
-        description: "Lists Global and Project Genome skills along with invocation, win-rate, and token-overhead telemetry.",
+        description:
+          "Lists Global and Project Genome skills along with invocation, win-rate, and token-overhead telemetry.",
         operationId: op("skills"),
         responses: {
           200: {
             description: "Crystallized and evolved skills",
             content: { "application/json": { schema: resolver(SkillsListResponseSchema) } },
           },
-          400: badRequest,
+          ...errors,
         },
       }),
       validator("query", SkillsQuerySchema),
@@ -443,33 +509,6 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         try {
           const projectID = resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
           return c.json({ skills: SkillCrystallizer.listSkills({ projectID }) })
-        } catch (err) {
-          return handleRsiDomainError(c, err)
-        }
-      },
-    )
-    .post(
-      "/skills/action",
-      describeRoute({
-        summary: "Govern a crystallized Genome skill (activate, promote_global, or archive)",
-        description:
-          "Promotes a sanitized project skill to Global Genome, activates an experimental skill, or archives and prunes a low-utility skill.",
-        operationId: op("skillAction"),
-        responses: {
-          200: {
-            description: "Updated skill telemetry record",
-            content: { "application/json": { schema: resolver(SkillActionResponseSchema) } },
-          },
-          400: badRequest,
-        },
-      }),
-      validator("json", RsiSkillActionRequestSchema),
-      async (c) => {
-        const body = c.req.valid("json")
-        try {
-          const projectID = resolveContextualProjectID({ directory: body.directory, projectID: body.projectID })
-          const skill = await GatewayRsiDaemon.skillAction({ ...body, projectID })
-          return c.json({ skill })
         } catch (err) {
           return handleRsiDomainError(c, err)
         }
@@ -487,7 +526,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
             description: "RSI audit log entries",
             content: { "application/json": { schema: resolver(RsiAuditLogsResponseSchema) } },
           },
-          400: badRequest,
+          ...errors,
         },
       }),
       validator("query", LogsQuerySchema),
@@ -503,6 +542,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
             directory: query.directory,
             projectID,
             action: query.action,
+            before: query.before,
             limit: query.limit,
           })
           return c.json({ logs })

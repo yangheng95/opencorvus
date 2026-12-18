@@ -4,7 +4,7 @@ import { SessionEventLog } from "@/session/event-log"
 import { SessionEventTable, SessionTable } from "@/session/session.sql"
 import { Database, and, desc, eq, sql } from "@/storage/db"
 import { GenomeRepository } from "./genome-repo"
-import { RsiGenomePointerTable } from "./rsi.sql"
+import { deployment } from "./operator-policy"
 import { GenomeTreeCache, type SessionGenomePin } from "./tree-cache"
 import { normalizeModelFamily, rsiScopeKey } from "./types"
 
@@ -13,6 +13,8 @@ export const SESSION_GENOME_PIN_CONTROL_KIND = "genome_pin" as const
 const SessionGenomePinPayloadSchema = z
   .object({
     control_kind: z.literal(SESSION_GENOME_PIN_CONTROL_KIND),
+    global_activation_id: z.string().nullable().optional(),
+    project_activation_id: z.string().nullable().optional(),
     global_commit: z.string().min(1),
     project_commit: z.string().min(1),
     project_id: z.string().nullable(),
@@ -33,6 +35,8 @@ function parsePinPayload(payload: unknown): SessionGenomePin | undefined {
   const parsed = SessionGenomePinPayloadSchema.safeParse(payload)
   if (!parsed.success) return undefined
   return {
+    globalActivationID: parsed.data.global_activation_id,
+    projectActivationID: parsed.data.project_activation_id,
     globalCommit: parsed.data.global_commit,
     projectCommit: parsed.data.project_commit,
     projectID: parsed.data.project_id,
@@ -101,13 +105,13 @@ export function ensureSessionGenomePin(input: {
   if (existing) return existing
 
   if (!input.sessionID) {
-    const globalCommit = GenomeRepository.getPointerSync("global")?.activeCommit ?? "factory"
-    const projectCommit = projectID
-      ? (GenomeRepository.getPointerSync("project", projectID)?.activeCommit ?? "factory")
-      : "factory"
+    const global = GenomeRepository.getPointerSync("global")?.deployment
+    const project = projectID ? GenomeRepository.getPointerSync("project", projectID)?.deployment : undefined
     return {
-      globalCommit,
-      projectCommit,
+      globalActivationID: global?.activationID ?? null,
+      projectActivationID: project?.activationID ?? null,
+      globalCommit: global?.commitSha ?? "factory",
+      projectCommit: project?.commitSha ?? "factory",
       projectID,
       modelFamily,
       factoryRevision,
@@ -128,22 +132,13 @@ export function ensureSessionGenomePin(input: {
       .get()
 
     const resolvedProjectID = durableSession?.projectID ?? projectID
-    const globalRow = db
-      .select({ activeCommit: RsiGenomePointerTable.active_commit })
-      .from(RsiGenomePointerTable)
-      .where(eq(RsiGenomePointerTable.scope_key, "global"))
-      .get()
-    const projectRow = resolvedProjectID
-      ? db
-          .select({ activeCommit: RsiGenomePointerTable.active_commit })
-          .from(RsiGenomePointerTable)
-          .where(eq(RsiGenomePointerTable.scope_key, rsiScopeKey("project", resolvedProjectID)))
-          .get()
-      : undefined
-
-    const globalCommit = globalRow?.activeCommit ?? "factory"
-    const projectCommit = projectRow?.activeCommit ?? "factory"
+    const globalRow = deployment(db, "global")
+    const projectRow = resolvedProjectID ? deployment(db, rsiScopeKey("project", resolvedProjectID)) : undefined
+    const globalCommit = globalRow?.commitSha ?? "factory"
+    const projectCommit = projectRow?.commitSha ?? "factory"
     const pin: SessionGenomePin = {
+      globalActivationID: globalRow?.activationID ?? null,
+      projectActivationID: projectRow?.activationID ?? null,
       globalCommit,
       projectCommit,
       projectID: resolvedProjectID,
@@ -161,6 +156,8 @@ export function ensureSessionGenomePin(input: {
       refID: `genome-pin:${globalCommit.slice(0, 10)}:${projectCommit.slice(0, 10)}`,
       payload: {
         control_kind: SESSION_GENOME_PIN_CONTROL_KIND,
+        global_activation_id: pin.globalActivationID,
+        project_activation_id: pin.projectActivationID,
         global_commit: globalCommit,
         project_commit: projectCommit,
         project_id: resolvedProjectID,

@@ -229,6 +229,12 @@ import type {
   GatewayControlMessageResponses,
   GatewayRsiAssetErrors,
   GatewayRsiAssetResponses,
+  GatewayRsiCancelOperationErrors,
+  GatewayRsiCancelOperationResponses,
+  GatewayRsiEditAssetErrors,
+  GatewayRsiEditAssetResponses,
+  GatewayRsiEventsErrors,
+  GatewayRsiEventsResponses,
   GatewayRsiEvolveErrors,
   GatewayRsiEvolveResponses,
   GatewayRsiGenerationDiffErrors,
@@ -237,10 +243,14 @@ import type {
   GatewayRsiGenerationsResponses,
   GatewayRsiLogsErrors,
   GatewayRsiLogsResponses,
+  GatewayRsiOperationErrors,
+  GatewayRsiOperationResponses,
   GatewayRsiOverviewErrors,
   GatewayRsiOverviewResponses,
   GatewayRsiPromoteErrors,
   GatewayRsiPromoteResponses,
+  GatewayRsiRevertErrors,
+  GatewayRsiRevertResponses,
   GatewayRsiRollbackErrors,
   GatewayRsiRollbackResponses,
   GatewayRsiSkillActionErrors,
@@ -331,6 +341,12 @@ import type {
   GlobalPublicationReadResponses,
   GlobalRsiAssetErrors,
   GlobalRsiAssetResponses,
+  GlobalRsiCancelOperationErrors,
+  GlobalRsiCancelOperationResponses,
+  GlobalRsiEditAssetErrors,
+  GlobalRsiEditAssetResponses,
+  GlobalRsiEventsErrors,
+  GlobalRsiEventsResponses,
   GlobalRsiEvolveErrors,
   GlobalRsiEvolveResponses,
   GlobalRsiGenerationDiffErrors,
@@ -339,10 +355,14 @@ import type {
   GlobalRsiGenerationsResponses,
   GlobalRsiLogsErrors,
   GlobalRsiLogsResponses,
+  GlobalRsiOperationErrors,
+  GlobalRsiOperationResponses,
   GlobalRsiOverviewErrors,
   GlobalRsiOverviewResponses,
   GlobalRsiPromoteErrors,
   GlobalRsiPromoteResponses,
+  GlobalRsiRevertErrors,
+  GlobalRsiRevertResponses,
   GlobalRsiRollbackErrors,
   GlobalRsiRollbackResponses,
   GlobalRsiSkillActionErrors,
@@ -567,6 +587,7 @@ import type {
   QuestionReplyResponses,
   QuicknoteCreateErrors,
   QuicknoteCreateResponses,
+  RsiDeploymentRef,
   ServerLifecycleErrors,
   ServerLifecycleResponses,
   ServerRestartErrors,
@@ -6392,18 +6413,91 @@ export class Rsi extends HeyApiClient {
   }
 
   /**
-   * Trigger on-demand RSI skill crystallization, evolution, or ablation pruning
-   *
-   * Executes an immediate streaming fast-loop skill crystallization, slow-loop regularized evolution cycle, or ablation pruning pass.
+   * RSI editAsset
+   */
+  public editAsset<ThrowOnError extends boolean = false>(
+    parameters: {
+      content: string | null
+      expected: RsiDeploymentRef
+      hypothesis?: string
+      idempotencyKey: string
+      path: string
+      projectID: string | null
+      scope: "global" | "project"
+      title: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "content" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "hypothesis" },
+            { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "path" },
+            { in: "body", key: "projectID" },
+            { in: "body", key: "scope" },
+            { in: "body", key: "title" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<GatewayRsiEditAssetResponses, GatewayRsiEditAssetErrors, ThrowOnError>(
+      {
+        url: "/gateway/rsi/assets/edit",
+        ...options,
+        ...params,
+        headers: {
+          "Content-Type": "application/json",
+          ...options?.headers,
+          ...params.headers,
+        },
+      },
+    )
+  }
+
+  /**
+   * Read ordered RSI audit events
+   */
+  public events<ThrowOnError extends boolean = false>(
+    parameters?: {
+      after?: number
+      limit?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "after" },
+            { in: "query", key: "limit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<GatewayRsiEventsResponses, GatewayRsiEventsErrors, ThrowOnError>({
+      url: "/gateway/rsi/events",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * RSI evolve
    */
   public evolve<ThrowOnError extends boolean = false>(
-    parameters?: {
-      query_directory?: string
-      body_directory?: string
+    parameters: {
+      expected: RsiDeploymentRef
+      idempotencyKey: string
       maxTier?: 1 | 2 | 3 | 4
       mode?: "crystallize" | "evolve" | "prune"
-      projectID?: string
-      scope?: "global" | "project"
+      projectID: string | null
+      scope: "global" | "project"
       sessionID?: string
       targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
     },
@@ -6414,16 +6508,8 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
-            {
-              in: "query",
-              key: "query_directory",
-              map: "directory",
-            },
-            {
-              in: "body",
-              key: "body_directory",
-              map: "directory",
-            },
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
             { in: "body", key: "maxTier" },
             { in: "body", key: "mode" },
             { in: "body", key: "projectID" },
@@ -6534,6 +6620,7 @@ export class Rsi extends HeyApiClient {
       scope?: "global" | "project"
       directory?: string
       projectID?: string
+      before?: number
       action?:
         | "evolution_cycle"
         | "skill_crystallize"
@@ -6558,6 +6645,7 @@ export class Rsi extends HeyApiClient {
             { in: "query", key: "scope" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
+            { in: "query", key: "before" },
             { in: "query", key: "action" },
             { in: "query", key: "limit" },
           ],
@@ -6568,6 +6656,66 @@ export class Rsi extends HeyApiClient {
       url: "/gateway/rsi/logs",
       ...options,
       ...params,
+    })
+  }
+
+  /**
+   * Inspect RSI operation and usage
+   */
+  public operation<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "id" }] }])
+    return (options?.client ?? this.client).get<GatewayRsiOperationResponses, GatewayRsiOperationErrors, ThrowOnError>({
+      url: "/gateway/rsi/operations/{id}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * RSI cancelOperation
+   */
+  public cancelOperation<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      expected: RsiDeploymentRef
+      idempotencyKey: string
+      projectID: string | null
+      scope: "global" | "project"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "projectID" },
+            { in: "body", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      GatewayRsiCancelOperationResponses,
+      GatewayRsiCancelOperationErrors,
+      ThrowOnError
+    >({
+      url: "/gateway/rsi/operations/{id}/cancel",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 
@@ -6604,30 +6752,18 @@ export class Rsi extends HeyApiClient {
   }
 
   /**
-   * Update RSI policy settings or commit an operator Genome asset override
-   *
-   * Updates auto-evolution toggle, daily USD budget, or commits a Smoke-Boot-verified asset override directly into the Global or Project Genome repository.
+   * RSI updatePolicy
    */
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
-      query_directory?: string
-      assetEdit?: {
-        /**
-         * Expected active commit SHA for optimistic compare-and-swap
-         */
-        baseCommit?: string
-        /**
-         * UTF-8 content to write, or null to delete override and restore lower layer
-         */
-        content: string | null
-        hypothesis?: string
-        path: string
-        title: string
-      }
       autoEvolveEnabled?: boolean
       dailyBudgetUsd?: number
-      body_directory?: string
-      projectID?: string
+      expected: RsiDeploymentRef
+      gatewayDailyLimitUsd?: number | null
+      idempotencyKey: string
+      operationLimitUsd?: number | null
+      planLimitUsd?: number | null
+      projectID: string | null
       scope: "global" | "project"
     },
     options?: Options<never, ThrowOnError>,
@@ -6637,19 +6773,13 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
-            {
-              in: "query",
-              key: "query_directory",
-              map: "directory",
-            },
-            { in: "body", key: "assetEdit" },
             { in: "body", key: "autoEvolveEnabled" },
             { in: "body", key: "dailyBudgetUsd" },
-            {
-              in: "body",
-              key: "body_directory",
-              map: "directory",
-            },
+            { in: "body", key: "expected" },
+            { in: "body", key: "gatewayDailyLimitUsd" },
+            { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "operationLimitUsd" },
+            { in: "body", key: "planLimitUsd" },
             { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
           ],
@@ -6673,18 +6803,16 @@ export class Rsi extends HeyApiClient {
   }
 
   /**
-   * Promote a staged L2 Genome generation commit
-   *
-   * Verifies Smoke Boot and atomically promotes a staged Tier 3 or Tier 4 Genome commit to active_commit.
+   * RSI promote
    */
   public promote<ThrowOnError extends boolean = false>(
     parameters: {
-      query_directory?: string
-      commitSha: string
-      body_directory?: string
-      expectedActiveCommit?: string
-      projectID?: string
+      candidateCommit: string
+      expected: RsiDeploymentRef
+      idempotencyKey: string
+      projectID: string | null
       scope: "global" | "project"
+      stagedOperationID: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -6693,20 +6821,12 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
-            {
-              in: "query",
-              key: "query_directory",
-              map: "directory",
-            },
-            { in: "body", key: "commitSha" },
-            {
-              in: "body",
-              key: "body_directory",
-              map: "directory",
-            },
-            { in: "body", key: "expectedActiveCommit" },
+            { in: "body", key: "candidateCommit" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
             { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
+            { in: "body", key: "stagedOperationID" },
           ],
         },
       ],
@@ -6724,19 +6844,16 @@ export class Rsi extends HeyApiClient {
   }
 
   /**
-   * Atomically roll back Genome pointer
-   *
-   * Atomically switches active_commit to "last_known_good", "factory" baseline, or an exact historical Git commit SHA.
+   * RSI revert
    */
-  public rollback<ThrowOnError extends boolean = false>(
+  public revert<ThrowOnError extends boolean = false>(
     parameters: {
-      query_directory?: string
-      body_directory?: string
-      expectedActiveCommit?: string
-      projectID?: string
-      reason?: string
+      expected: RsiDeploymentRef
+      idempotencyKey: string
+      projectID: string | null
+      reason: string
+      revertedActivationID: string
       scope: "global" | "project"
-      target: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -6745,21 +6862,53 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
-            {
-              in: "query",
-              key: "query_directory",
-              map: "directory",
-            },
-            {
-              in: "body",
-              key: "body_directory",
-              map: "directory",
-            },
-            { in: "body", key: "expectedActiveCommit" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "projectID" },
+            { in: "body", key: "reason" },
+            { in: "body", key: "revertedActivationID" },
+            { in: "body", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<GatewayRsiRevertResponses, GatewayRsiRevertErrors, ThrowOnError>({
+      url: "/gateway/rsi/revert",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * RSI rollback
+   */
+  public rollback<ThrowOnError extends boolean = false>(
+    parameters: {
+      expected: RsiDeploymentRef
+      idempotencyKey: string
+      projectID: string | null
+      reason: string
+      scope: "global" | "project"
+      targetActivationID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
             { in: "body", key: "projectID" },
             { in: "body", key: "reason" },
             { in: "body", key: "scope" },
-            { in: "body", key: "target" },
+            { in: "body", key: "targetActivationID" },
           ],
         },
       ],
@@ -6807,18 +6956,17 @@ export class Rsi extends HeyApiClient {
   }
 
   /**
-   * Govern a crystallized Genome skill (activate, promote_global, or archive)
-   *
-   * Promotes a sanitized project skill to Global Genome, activates an experimental skill, or archives and prunes a low-utility skill.
+   * RSI skillAction
    */
   public skillAction<ThrowOnError extends boolean = false>(
     parameters: {
-      query_directory?: string
       action: "activate" | "promote_global" | "archive"
-      body_directory?: string
-      projectID?: string
+      expected: RsiDeploymentRef
+      idempotencyKey: string
+      projectID: string | null
       scope: "global" | "project"
       skillName: string
+      source?: RsiDeploymentRef
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -6827,20 +6975,13 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
-            {
-              in: "query",
-              key: "query_directory",
-              map: "directory",
-            },
             { in: "body", key: "action" },
-            {
-              in: "body",
-              key: "body_directory",
-              map: "directory",
-            },
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
             { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
             { in: "body", key: "skillName" },
+            { in: "body", key: "source" },
           ],
         },
       ],
@@ -8106,17 +8247,89 @@ export class Rsi2 extends HeyApiClient {
   }
 
   /**
-   * Trigger on-demand RSI skill crystallization, evolution, or ablation pruning
-   *
-   * Executes an immediate streaming fast-loop skill crystallization, slow-loop regularized evolution cycle, or ablation pruning pass.
+   * RSI editAsset
+   */
+  public editAsset<ThrowOnError extends boolean = false>(
+    parameters: {
+      content: string | null
+      expected: RsiDeploymentRef
+      hypothesis?: string
+      idempotencyKey: string
+      path: string
+      projectID: string | null
+      scope: "global" | "project"
+      title: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "content" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "hypothesis" },
+            { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "path" },
+            { in: "body", key: "projectID" },
+            { in: "body", key: "scope" },
+            { in: "body", key: "title" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<GlobalRsiEditAssetResponses, GlobalRsiEditAssetErrors, ThrowOnError>({
+      url: "/global/rsi/assets/edit",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Read ordered RSI audit events
+   */
+  public events<ThrowOnError extends boolean = false>(
+    parameters?: {
+      after?: number
+      limit?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "after" },
+            { in: "query", key: "limit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<GlobalRsiEventsResponses, GlobalRsiEventsErrors, ThrowOnError>({
+      url: "/global/rsi/events",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * RSI evolve
    */
   public evolve<ThrowOnError extends boolean = false>(
-    parameters?: {
-      directory?: string
+    parameters: {
+      expected: RsiDeploymentRef
+      idempotencyKey: string
       maxTier?: 1 | 2 | 3 | 4
       mode?: "crystallize" | "evolve" | "prune"
-      projectID?: string
-      scope?: "global" | "project"
+      projectID: string | null
+      scope: "global" | "project"
       sessionID?: string
       targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
     },
@@ -8127,7 +8340,8 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
-            { in: "body", key: "directory" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
             { in: "body", key: "maxTier" },
             { in: "body", key: "mode" },
             { in: "body", key: "projectID" },
@@ -8238,6 +8452,7 @@ export class Rsi2 extends HeyApiClient {
       scope?: "global" | "project"
       directory?: string
       projectID?: string
+      before?: number
       action?:
         | "evolution_cycle"
         | "skill_crystallize"
@@ -8262,6 +8477,7 @@ export class Rsi2 extends HeyApiClient {
             { in: "query", key: "scope" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
+            { in: "query", key: "before" },
             { in: "query", key: "action" },
             { in: "query", key: "limit" },
           ],
@@ -8272,6 +8488,66 @@ export class Rsi2 extends HeyApiClient {
       url: "/global/rsi/logs",
       ...options,
       ...params,
+    })
+  }
+
+  /**
+   * Inspect RSI operation and usage
+   */
+  public operation<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "id" }] }])
+    return (options?.client ?? this.client).get<GlobalRsiOperationResponses, GlobalRsiOperationErrors, ThrowOnError>({
+      url: "/global/rsi/operations/{id}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * RSI cancelOperation
+   */
+  public cancelOperation<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      expected: RsiDeploymentRef
+      idempotencyKey: string
+      projectID: string | null
+      scope: "global" | "project"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "projectID" },
+            { in: "body", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      GlobalRsiCancelOperationResponses,
+      GlobalRsiCancelOperationErrors,
+      ThrowOnError
+    >({
+      url: "/global/rsi/operations/{id}/cancel",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 
@@ -8308,29 +8584,18 @@ export class Rsi2 extends HeyApiClient {
   }
 
   /**
-   * Update RSI policy settings or commit an operator Genome asset override
-   *
-   * Updates auto-evolution toggle, daily USD budget, or commits a Smoke-Boot-verified asset override directly into the Global or Project Genome repository.
+   * RSI updatePolicy
    */
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
-      assetEdit?: {
-        /**
-         * Expected active commit SHA for optimistic compare-and-swap
-         */
-        baseCommit?: string
-        /**
-         * UTF-8 content to write, or null to delete override and restore lower layer
-         */
-        content: string | null
-        hypothesis?: string
-        path: string
-        title: string
-      }
       autoEvolveEnabled?: boolean
       dailyBudgetUsd?: number
-      directory?: string
-      projectID?: string
+      expected: RsiDeploymentRef
+      gatewayDailyLimitUsd?: number | null
+      idempotencyKey: string
+      operationLimitUsd?: number | null
+      planLimitUsd?: number | null
+      projectID: string | null
       scope: "global" | "project"
     },
     options?: Options<never, ThrowOnError>,
@@ -8340,10 +8605,13 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
-            { in: "body", key: "assetEdit" },
             { in: "body", key: "autoEvolveEnabled" },
             { in: "body", key: "dailyBudgetUsd" },
-            { in: "body", key: "directory" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "gatewayDailyLimitUsd" },
+            { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "operationLimitUsd" },
+            { in: "body", key: "planLimitUsd" },
             { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
           ],
@@ -8367,17 +8635,16 @@ export class Rsi2 extends HeyApiClient {
   }
 
   /**
-   * Promote a staged L2 Genome generation commit
-   *
-   * Verifies Smoke Boot and atomically promotes a staged Tier 3 or Tier 4 Genome commit to active_commit.
+   * RSI promote
    */
   public promote<ThrowOnError extends boolean = false>(
     parameters: {
-      commitSha: string
-      directory?: string
-      expectedActiveCommit?: string
-      projectID?: string
+      candidateCommit: string
+      expected: RsiDeploymentRef
+      idempotencyKey: string
+      projectID: string | null
       scope: "global" | "project"
+      stagedOperationID: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -8386,11 +8653,12 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
-            { in: "body", key: "commitSha" },
-            { in: "body", key: "directory" },
-            { in: "body", key: "expectedActiveCommit" },
+            { in: "body", key: "candidateCommit" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
             { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
+            { in: "body", key: "stagedOperationID" },
           ],
         },
       ],
@@ -8408,18 +8676,16 @@ export class Rsi2 extends HeyApiClient {
   }
 
   /**
-   * Atomically roll back Genome pointer
-   *
-   * Atomically switches active_commit to "last_known_good", "factory" baseline, or an exact historical Git commit SHA.
+   * RSI revert
    */
-  public rollback<ThrowOnError extends boolean = false>(
+  public revert<ThrowOnError extends boolean = false>(
     parameters: {
-      directory?: string
-      expectedActiveCommit?: string
-      projectID?: string
-      reason?: string
+      expected: RsiDeploymentRef
+      idempotencyKey: string
+      projectID: string | null
+      reason: string
+      revertedActivationID: string
       scope: "global" | "project"
-      target: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -8428,12 +8694,53 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
-            { in: "body", key: "directory" },
-            { in: "body", key: "expectedActiveCommit" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "projectID" },
+            { in: "body", key: "reason" },
+            { in: "body", key: "revertedActivationID" },
+            { in: "body", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<GlobalRsiRevertResponses, GlobalRsiRevertErrors, ThrowOnError>({
+      url: "/global/rsi/revert",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * RSI rollback
+   */
+  public rollback<ThrowOnError extends boolean = false>(
+    parameters: {
+      expected: RsiDeploymentRef
+      idempotencyKey: string
+      projectID: string | null
+      reason: string
+      scope: "global" | "project"
+      targetActivationID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
             { in: "body", key: "projectID" },
             { in: "body", key: "reason" },
             { in: "body", key: "scope" },
-            { in: "body", key: "target" },
+            { in: "body", key: "targetActivationID" },
           ],
         },
       ],
@@ -8481,17 +8788,17 @@ export class Rsi2 extends HeyApiClient {
   }
 
   /**
-   * Govern a crystallized Genome skill (activate, promote_global, or archive)
-   *
-   * Promotes a sanitized project skill to Global Genome, activates an experimental skill, or archives and prunes a low-utility skill.
+   * RSI skillAction
    */
   public skillAction<ThrowOnError extends boolean = false>(
     parameters: {
       action: "activate" | "promote_global" | "archive"
-      directory?: string
-      projectID?: string
+      expected: RsiDeploymentRef
+      idempotencyKey: string
+      projectID: string | null
       scope: "global" | "project"
       skillName: string
+      source?: RsiDeploymentRef
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -8501,10 +8808,12 @@ export class Rsi2 extends HeyApiClient {
         {
           args: [
             { in: "body", key: "action" },
-            { in: "body", key: "directory" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
             { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
             { in: "body", key: "skillName" },
+            { in: "body", key: "source" },
           ],
         },
       ],
