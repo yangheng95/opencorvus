@@ -2183,3 +2183,12 @@
 
 - 回验。系统 policy 被两层局部规则再次指向，units 直接自引。两个路径原先合计完成 5 次文件确认及规范化，修后按首次交付次序各一次。局部回执仍有目录指令与 units，原文及系统规则、两种非文件引用、清除、迟到、并发与恢复正常。完整保留解析后实际身份的第二次核验，提前检查只针对本次已访问身份。
 - 监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm、harness-logic-coherence-and-subtraction、harness-round15-provider-instruction-skill-delegate-composition-cache-prompt、harness-convergence-intuitiveness-overhaul，筛选 `instruction imports keep|parallel observations share physical|concurrent scoped reads|read delivers each scoped rule|parallel reads share scoped claims|disabled project discovery|InstructionPrompt enforces exact directory|InstructionPrompt discovers candidate files|a failed instruction batch|parallel session prefixes share|read delivers scoped rules once|Markdown file declarations|dotted declarations retain` 14 项 335 断言通过。两文件类型、路由、文档、架构、租约与范围差异通过。
+
+## 第二百二十轮 Recall 与方案，脚本内调用与直接工具的失败正文
+
+- 延续用户要求，专注修复 OpenCorvus 的真实执行问题。未委托。复读 04-extensions 脚本双模式及资源结算、199 轮工具失败、执行面绑定、工具定义及派发、插件钩子、脚本宿主和工作线程、结果完整性测试。全仓查 invokeBridgedTool、toolFailureText、dispatchPostToolFailureHook、serializePtcRpcResponse、sendRpcSettlement、报错字符串转换和已提交的脚本修复。
+- 外层工具已共用安全正文转换，脚本宿主仍直接 String(error)。扩展调用和钩子可抛任意值，普通对象会变成 [object Object]，无原型对象可在回复时再次抛错。脚本由回复文本重建异常，无法依赖下一页等真实纠正信息继续。成功结果的元数据完整性、脚本自身异常和原始停止原因是不同契约。问题发生在单次内层调用回传，不涉及持久化格式、跨项目调度、新权限或界面。
+- 隔离真实项目和会话，在已授权执行面接入只读扩展，脚本捕获诊断后按其中页码再次调用。用真实工作线程核对循环引用、大整数、结构化响应、调用次数和最终结果。复现后删去宿主的局部错误转换，复用第 199 轮已交付实现，复查普通异常、截止时间、权限边界和调用预算。
+
+- 回验。原脚本 JSON.parse(error.message) 真实报 SyntaxError: unexpected token: 'object'，未能进入二次调用。宿主回复和工作线程出错时的中止说明复用 toolFailureText。修后普通对象与无原型对象均保有 nextPage 2、cursor 7n、self [Circular]，工作线程各发两次调用并按诊断页码读到 row 42。未改成功载荷、错误类型、调用顺序和上限。
+- 监督器下 bun test --timeout 180000 ./test/run-script-result-integrity.test.ts 整文件 41 项 128 断言通过。两个文件类型、路由、文档、架构、租约与范围差异通过。复审发现工作线程失败后仍等待在途调用，宿主必须收到失败才能通知它们取消，下一轮查该结算顺序。

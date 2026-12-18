@@ -273,6 +273,35 @@ test("a long script tool title leaves space for complete numbered text and its r
   expect(Buffer.from(receipt.title).toString()).toBe(receipt.title)
 })
 
+test.each(["plain", "null prototype"])("a script corrects its request using the extension failure details (%s)", async (kind) => {
+  await inProject(async (tool, ctx) => {
+    const executionSurface = Tool.executionSurface(["run_script", "records"], [])
+    bindSurfaceTools(executionSurface, [{
+      name: "records", source: "extension", readonly: true,
+      async invoke(args) {
+        if ((args as { page: number }).page === 2) return { title: "Page", output: "row 42", metadata: {} }
+        const issue: Record<string, unknown> = { nextPage: 2, cursor: 7n }
+        if (kind === "null prototype") Object.setPrototypeOf(issue, null)
+        issue.self = issue
+        throw issue
+      },
+    }])
+    const result = await tool.execute({
+      code: `try {
+        await tools.records({page: 1})
+      } catch (error) {
+        const issue = JSON.parse(error.message)
+        const next = await tools.records({page: issue.nextPage})
+        return [issue, next.output]
+      }`,
+    }, { ...ctx, executionSurface })
+    expect(result.metadata).toMatchObject({ rpcCalls: 2, hasResult: true })
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([
+      { nextPage: 2, cursor: "7n", self: "[Circular]" }, "row 42",
+    ])
+  })
+})
+
 test("a long extension title leaves the complete structured body available to the script worker", async () => {
   await inProject(async (tool, ctx) => {
     const size = MAX_PTC_RPC_RESPONSE_CHARS - 2048

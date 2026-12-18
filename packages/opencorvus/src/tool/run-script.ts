@@ -15,6 +15,7 @@ import { ProviderSchema } from "@/provider/schema"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { PROCESS_SETTLEMENT_TIMEOUT_MS } from "@opencorvus-ai/util/process"
 import { conversationAttachmentWriteChange, decodeReadOutput } from "@opencorvus-ai/transport-protocol"
+import { toolFailureText } from "./diagnostic-value"
 import { dispatchPostToolFailureHook, triggerToolBeforeHook } from "./dispatcher"
 import { createToolExecutionDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import { surfaceToolsOf, type SurfaceBridgedTool } from "./execution-surface"
@@ -434,7 +435,7 @@ export const RunScriptTool = Tool.define("run_script", {
     const exitCode = await new Promise<number>((resolve) => {
       worker.on("error", (error) => {
         workerError = error
-        abortScriptRpcs(`PTC worker error: ${error instanceof Error ? error.message : String(error)}`)
+        abortScriptRpcs(`PTC worker error: ${toolFailureText(error)}`)
       })
       worker.once("exit", (code) => {
         exited = true
@@ -514,7 +515,7 @@ export const RunScriptTool = Tool.define("run_script", {
               }
             }
           } catch (error) {
-            respond(false, error instanceof Error ? error.message : String(error))
+            respond(false, toolFailureText(error))
           }
         }).finally(() => pendingHostRpcs.delete(task))
         pendingHostRpcs.add(task)
