@@ -2450,3 +2450,12 @@
 
 - 回验。实际执行 read，读完 rates.md 原始字节后立即撤回。修前同一消息重读错误得到空领取列表。现在提交领取前检查本次信号，撤回返回同一错误对象，同号第二次读到 Invoice 34、AGENTS.md 与 rates.md 和 132 基点规则，第三次按原规则去重。其余已领取规则及并行读者不变。
 - 监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm、run-script-result-integrity、declarative-hooks 筛选 `withdrawing a read during a rule import|parallel reads share scoped claims|parallel observations share physical|a late rule read|read delivers each scoped rule|script completion delivers scoped rules|a failed script leaves scoped instructions|a failed output hook releases` 8 项 41 断言通过。内层读工具的特定元数据类型不声明外层补上的 loaded，调整为断言实际返回的元数据对象后独立重跑新增测试 1 项 4 断言、两文件类型通过。路由、文档、架构、租约及范围差异通过。
+
+## 第二百四十九轮 Recall 与方案，目录读者撤回后仍持有共享前缀
+
+- 接续用户和 247、248 轮，未委托。复读共享异步缓存、会话前缀、工具读取及同代重试测试。查全仓 AsyncLruCache、get、load、join、sessions.get、resolve、readAttempt、sessionSystem、图像验证与内存注入入口。普通、Task、Mission、子代理按项目会话及交付消息独立取规则，控制器不另挂缓存。
+- 目录读取只需查看已有前缀，不应自行触发网络加载。get 在有装载时也会登记为读者，却没有将调用取消传给 join。若目录与主循环两方都已退出，主循环会把它当成继续等待的另一人，旧网络响应仍可能成为下一轮的前缀。规则领取之前的检查只能保护目录领取，不能撤销多余等待和错误快照。
+- 扩展第 247 轮的真实服务与模型请求。在主循环读取远程规则时加入目录读取并撤回，再中断主循环，复核两个调用的原原因、连接、真正重试的版本和次数。若成立，查询与装载复用同一读取入口，调用已有信号和最后一人清理机制。复核没有信号的读者、主动清除、并发同号加入、同轮重试、独立项目和其他共享缓存。无新增缓存、超时、等待器、权限或数据变更。
+
+- 回验。同一真实请求有主循环与目录两个读者，两者都撤回，旧 get 仍把后者当成活跃读者。修前服务最终 response，下一次仅见原本的一次网络读取。修后目录读者按对象身份收到原撤回，用户调用收到 ExecutionCancellationError，服务 disconnect，下一轮确实重新读取并将新版规则发送给模型。load 与 get 共用取值和等待读者登记，现成值、无信号读者和原有清理沿用同一实现。
+- 监督器下 bun test --timeout 180000，harness-round7-instruction-worktree-memory-llm、round13-mdns-timeout-weburl-lru 筛选 `interrupting a cold instruction|withdrawing a read during|a failed instruction batch|parallel session prefixes|R7-1b|one image reader|the last reader joins|a pending cache read|image preparation stays shared|prepared images share active` 10 项 51 断言通过，含并发共享、容量、清除、重试以及图像缓存。三文件类型、路由、文档、架构、租约和范围差异通过。

@@ -428,7 +428,7 @@ export namespace InstructionPrompt {
     const { claimed } = attempt
     // Input materialization can precede the first system request. Never start a
     // remote instruction load from a file read or infer what the model saw.
-    const system = await sessions.get(ctx.sessionID)
+    const system = await sessions.get(ctx.sessionID, ctx.abort)
     let visited: Set<string> | undefined
     const results: Instruction[] = []
     for (const dir of candidateDirs) {

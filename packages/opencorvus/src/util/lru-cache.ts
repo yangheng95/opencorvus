@@ -76,16 +76,14 @@ export class AsyncLruCache<K, V> {
     if (limit !== 0) this.ready = new LruCache(limit)
   }
 
-  get(key: K) {
+  get(key: K, signal?: AbortSignal) {
+    signal?.throwIfAborted()
     const job = this.pending.get(key)
-    return job ? this.join(key, job) : this.ready?.get(key)
+    return job ? this.join(key, job, signal) : this.ready?.get(key)
   }
 
   async load(key: K, start: (owner: AbortSignal) => Promise<V>, signal?: AbortSignal): Promise<V> {
-    signal?.throwIfAborted()
-    const active = this.pending.get(key)
-    if (active) return this.join(key, active, signal)
-    const existing = this.ready?.get(key)
+    const existing = this.get(key, signal)
     if (existing !== undefined) return existing
 
     const owner = new AbortController()

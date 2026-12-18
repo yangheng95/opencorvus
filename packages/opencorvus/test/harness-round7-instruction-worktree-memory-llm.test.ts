@@ -170,10 +170,21 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
         const session = await Session.create({ kind: "assistant", title: "Review retention" })
         const port = SessionHarnessDriver.open(session.id)
         const submit = (text: string) => port.submit({ type: "user_turn", agent: "chat", model, text, wait: true })
+        const folder = path.join(project.path, "policies")
+        await fs.mkdir(folder)
+        await fs.writeFile(path.join(folder, "AGENTS.md"), "Retain invoices.")
         const pending = submit("Review the original plan.").catch(error => error)
         await Promise.race([started.promise, pending])
+        // A directory observation joins the cold snapshot without starting a load of its own.
+        const reader = new AbortController()
+        const reason = new Error("Withdraw the directory observation")
+        const page = InstructionPrompt.deliver({
+          sessionID: session.id, messageID: Identifier.ascending("message"), messages: [], abort: reader.signal,
+        }, [path.join(folder, "invoice.txt")], "Invoice 34").catch(error => error)
+        reader.abort(reason)
         expect((await port.submit({ type: "interrupt" })).detail).toMatchObject({ interrupted: true, aborted: true })
         expect(await pending).toMatchObject({ name: "ExecutionCancellationError" })
+        expect(await page).toBe(reason)
         await SessionPrompt.waitForFinish(session.id, project.path)
         await submit("Review the revised plan.")
         await SessionPrompt.release(session.id, project.path)
