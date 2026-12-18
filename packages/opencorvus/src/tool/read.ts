@@ -20,7 +20,6 @@ import { MAX_MODEL_IMAGE_INPUT_DIMENSION, modelImageInputTargetDimensions } from
 import { IMAGE_REGION_SCALE, isRasterFormat, pixelRgbaHex, rasterSourceKind, regionEndPixel, regionStartPixel } from "../util/image-region"
 import { redactInlinePayloads } from "../util/inline-base64"
 import { AsyncLruCache } from "../util/lru-cache"
-import { cancellableBatch, FifoPermitPool } from "../util/queue"
 import { MAX_PREPARED_IMAGE_BYTES } from "../util/prepared-image-cache"
 import {
   DEFAULT_TEXT_FILE_LIMIT,
@@ -31,7 +30,7 @@ import {
   renderTextFilePage,
   type TextFilePage,
 } from "./text-file"
-import { executionFiles } from "./execution-files"
+import { executionFileBatch, executionFiles } from "./execution-files"
 import { fileSource } from "./source"
 import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "../work-artifact/profile-registry"
 
@@ -294,13 +293,7 @@ async function readBatchTargets(
     context: Tool.Context
   }) => Promise<void>,
 ) {
-  ctx.abort.throwIfAborted()
-  const batch = cancellableBatch(ctx.abort)
-  const context = { ...ctx, abort: batch.signal }
-  // A Task can launch a file broker for each operation. Serialize those
-  // operations, leaving publication lock waits outside the worker slot.
-  const workers = new FifoPermitPool(1)
-  const adapter = executionFiles(ctx, operation => workers.run(operation, batch.signal))
+  const { context, files: adapter, join } = executionFileBatch(ctx)
   const references = entries.length > 1 ? new AsyncLruCache<string, AttachmentStore.Reference>(entries.length) : undefined
   const locations = AttachmentStore.resolveReadLocators(entries.map(entry => entry.filePath), Instance.project.id, Instance.directory)
   const prepared = entries.map(async ({ filePath }, index) => {
@@ -312,16 +305,16 @@ async function readBatchTargets(
 
   async function readPages() {
     for (const [index, entry] of entries.entries()) {
-      batch.signal.throwIfAborted()
+      context.abort.throwIfAborted()
       // Mutable workspace paths are resolved only when their turn arrives.
       const target = await prepared[index]! ?? await resolveReadTarget(context, entry.filePath, adapter, { location: undefined })
-      batch.signal.throwIfAborted()
+      context.abort.throwIfAborted()
       await consume({ index, entry, target, context })
     }
   }
   // Observe every failure immediately, even when the ordered consumer is
   // blocked on an earlier metadata read or publication of identical bytes.
-  await batch.join([readPages(), ...prepared])
+  await join([readPages(), ...prepared])
 }
 
 // An explicit locator binds the recorded name even across sessions. A bare

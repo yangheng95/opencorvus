@@ -20,6 +20,7 @@ import { ReadTool } from "@/tool/read"
 import { WriteTool } from "@/tool/write"
 import { Tool } from "@/tool/tool"
 import { acquireProcessLock } from "@/util/process-lock"
+import { VisionInspectTool } from "@/vision-toolkit/tools"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -166,6 +167,21 @@ for (const task of [false, true]) {
     } })
   }, 30_000)
 }
+
+test("a Task reports the requested reference when both comparison sources are missing", async () => {
+  await using project = await memoryProject("task-comparison-sources")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const tool = await VisionInspectTool.init()
+    const ctx = { ...await context(true), executionSurface: Tool.executionSurface(["vision_inspect"], []) }
+    const deep = path.join(project.path, "drafts", "redesign", "desktop", "dark", "source.png")
+    const shallow = path.join(project.path, "preview.png")
+    for (const [filePath, comparePath] of [[deep, shallow], [shallow, deep]] as const) {
+      await expect(tool.execute({ action: "diff", filePath, comparePath }, ctx)).rejects.toMatchObject({
+        name: "FileNotFoundError", data: { path: filePath, message: `File not found: ${filePath}` },
+      })
+    }
+  } })
+}, 30_000)
 
 test("an attachment locator identifies a file even when its path has become a directory", async () => {
   await using project = await memoryProject("attachment-directory")

@@ -7,7 +7,7 @@ import type { Message } from "@/session/message"
 import { Instance } from "@/project/instance"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { AttachmentStore } from "@/storage/attachment-store"
-import { executionFiles } from "@/tool/execution-files"
+import { executionFileBatch, executionFiles } from "@/tool/execution-files"
 import { assertExternalDirectory, isSessionOwnedToolOutputTarget } from "@/tool/external-directory"
 import { fileSource } from "@/tool/source"
 import { Tool } from "@/tool/tool"
@@ -169,18 +169,25 @@ async function measureImage(slot: ComparisonSlot, source: Buffer, signal: AbortS
 type Inspection = Awaited<ReturnType<typeof measureImage>>
 const inspections = new AsyncLruCache<string, Inspection>(MAX_PREPARED_IMAGES.tool)
 
-async function locateRaster(ctx: Tool.Context, rawPath: string) {
+async function rasterTarget(ctx: Tool.Context, rawPath: string, adapter = executionFiles(ctx)) {
   ctx.abort.throwIfAborted()
   const location = AttachmentStore.resolveReadLocator(rawPath, Instance.project.id, Instance.directory)
   const filepath = location?.path ?? (path.isAbsolute(rawPath) ? rawPath : path.resolve(Instance.directory, rawPath))
   const owned = await isSessionOwnedToolOutputTarget(ctx, filepath)
   await assertExternalDirectory(ctx, filepath)
-  const adapter = executionFiles(ctx)
   const files = owned ? (nativeFs as unknown as ReturnType<typeof executionFiles>) : adapter
+  return { files, rawPath, filepath, location }
+}
+
+async function locateRaster(ctx: Tool.Context, target: Awaited<ReturnType<typeof rasterTarget>>, lockSignal = ctx.abort) {
+  ctx.abort.throwIfAborted()
+  const { files, rawPath, filepath, location } = target
+  // A sibling failure can withdraw a lock wait, but must not mask a real
+  // stat error from an earlier input. Only the caller can supersede that.
   const stat = await files.stat(filepath).catch(error => rasterFileFailure(filepath, ctx.abort, error))
   if (!stat.isFile()) throw unsupportedRasterEntry(filepath)
   const original = location
-    ? await AttachmentStore.readReference(location.projectID, location.name, ctx.abort)
+    ? await AttachmentStore.readReference(location.projectID, location.name, lockSignal)
     : undefined
   const displayName = original
     ? location?.occurrence?.filename ?? original.filename ?? AttachmentStore.displayFilename(original)
@@ -202,6 +209,18 @@ async function locateRaster(ctx: Tool.Context, rawPath: string) {
 }
 
 type RasterLocation = Awaited<ReturnType<typeof locateRaster>>
+
+async function locateInputs(ctx: Tool.Context, params: VisionInspectParams) {
+  if (params.action !== "diff") return [await locateRaster(ctx, await rasterTarget(ctx, params.filePath))] as const
+  const { context, files, join } = executionFileBatch(ctx)
+  // Resolve both paths first so a shorter candidate path cannot reach the
+  // serial Task file broker ahead of the reference. Lock waits may overlap.
+  const [reference, candidate] = await join([
+    rasterTarget(ctx, params.filePath, files),
+    rasterTarget(ctx, params.comparePath!, files),
+  ])
+  return join([locateRaster(ctx, reference, context.abort), locateRaster(ctx, candidate, context.abort)])
+}
 
 async function readRaster(location: RasterLocation, signal: AbortSignal): Promise<RasterInput> {
   signal.throwIfAborted()
@@ -258,8 +277,7 @@ async function prepareDiagnostic(ctx: Tool.Context, params: VisionInspectParams)
   const signal = ctx.abort
   // Locate before admission so an attachment lock cannot occupy a slot.
   // Read after admission so queued callers never hold full input buffers.
-  const baseline = await locateRaster(ctx, params.filePath)
-  const revision = params.action === "diff" ? await locateRaster(ctx, params.comparePath!) : undefined
+  const [baseline, revision] = await locateInputs(ctx, params)
   const slot = await reserveVisualComparison(signal)
   let reading = true
   async function load<T>(cache: AsyncLruCache<string, T>, key: string, compute: (owner: AbortSignal) => Promise<T>) {

@@ -133,11 +133,12 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     const name = AttachmentStore.nameFromUrl(a.source.url)!.name
     const release = await acquireProcessLock(AttachmentStore.resolveAbsolute(a.projectID, name)!, { realpath: false })
     const waiting = Promise.withResolvers<void>()
-    let entered = 0
+    const entered = new Set<AbortSignal>()
     const read = AttachmentStore.readReference
     const observer = spyOn(AttachmentStore, "readReference").mockImplementation((...args) => {
       const result = read(...args)
-      if (args[0] === a.projectID && ++entered === VISUAL_COMPARISON_CONCURRENCY) waiting.resolve()
+      if (args[0] === a.projectID && args[2]) entered.add(args[2])
+      if (entered.size === VISUAL_COMPARISON_CONCURRENCY) waiting.resolve()
       return result
     })
     const controller = new AbortController()
@@ -158,6 +159,45 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     for (const result of await blocked) expect(result).toMatchObject({ status: "rejected", reason })
     expect((await a.compare(AbortSignal.timeout(15_000))).metadata).toMatchObject({ ssimScore: 1 })
   }, 90_000)
+
+  test("a locked reference yields the candidate error and retry preserves both comparison directions", async () => {
+    await using project = await memoryProject("comparison-source-wait")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const tool = await VisionInspectTool.init(), ctx = await createSessionToolContext()
+      const projectID = Instance.project.id
+      const bytes = await createSyntheticPng({ width: 28, height: 19, background: [255, 255, 255, 255], rects: [] })
+      const source = await AttachmentStore.write(projectID, bytes, "image/png", "plan.png")
+      const name = AttachmentStore.nameFromUrl(source.url)!.name
+      const release = await acquireProcessLock(AttachmentStore.resolveAbsolute(projectID, name)!, { realpath: false })
+      const compare = (filePath: string, comparePath: string, abort = ctx.abort) =>
+        tool.execute({ action: "diff", filePath, comparePath }, { ...ctx, callID: Identifier.ascending("call"), abort })
+      const candidate = path.join(project.path, "candidate.png")
+      try {
+        await expect(compare(source.url, candidate, AbortSignal.timeout(4_000))).rejects.toMatchObject({
+          name: "FileNotFoundError", data: { path: candidate, message: `File not found: ${candidate}` },
+        })
+      } finally {
+        await release()
+      }
+      const missing = path.join(project.path, "design", "v2", "assets", "reference.png")
+      await expect(compare(missing, candidate)).rejects.toMatchObject({
+        name: "FileNotFoundError", data: { path: missing, message: `File not found: ${missing}` },
+      })
+      await fs.writeFile(candidate, await createSyntheticPng({
+        width: 28, height: 19, background: [255, 255, 255, 255],
+        rects: [{ x: 8, y: 6, width: 1, height: 1, rgba: [20, 123, 193, 255] }],
+      }))
+      for (const [a, b, referenceRGBA, candidateRGBA] of [
+        [source.url, candidate, "#FFFFFFFF", "#147BC1FF"],
+        [candidate, source.url, "#147BC1FF", "#FFFFFFFF"],
+      ] as const) {
+        expect((await compare(a, b)).metadata).toMatchObject({
+          snapshots: [{ index: 0, filePath: a }, { index: 1, filePath: b }],
+          diffRegions: [{ changedPixels: 1, sample: { x: 8, y: 6, referenceRGBA, candidateRGBA } }],
+        })
+      }
+    } })
+  }, 30_000)
 
   test("queued comparisons and inspections share admission on cancellation and failure", async () => {
     const ready = Promise.withResolvers<void>()

@@ -3,6 +3,7 @@ import type { ToolFiles } from "@opencorvus-ai/plugin"
 import { Tool } from "./tool"
 import { createPluginToolFilesHost } from "./plugin-tool-files-host"
 import { Instance } from "@/project/instance"
+import { cancellableBatch, FifoPermitPool } from "@/util/queue"
 
 const nativeToolFiles = Object.freeze({
   access: nativeFiles.access,
@@ -28,6 +29,16 @@ export function executionFiles(
   return authority.kind === "task"
     ? createPluginToolFilesHost(trackTaskOperation, { taskID: authority.taskID })
     : nativeToolFiles
+}
+
+/** Each Task file operation can launch a broker. Let independent inputs
+ * wait for their publication locks without occupying the broker slot. */
+export function executionFileBatch(ctx: Tool.Context) {
+  ctx.abort.throwIfAborted()
+  const batch = cancellableBatch(ctx.abort)
+  const workers = new FifoPermitPool(1)
+  const files = executionFiles(ctx, operation => workers.run(operation, batch.signal))
+  return { context: { ...ctx, abort: batch.signal }, files, join: batch.join }
 }
 
 export function executionProcessAuthority(
