@@ -1557,21 +1557,15 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
   if (sessionIDs.length === 0) return summaries
 
   const uniqueIDs = [...new Set(sessionIDs)]
-  const latestNonSummaryAssistantBySession = new Map<
-    string,
-    { messageID: string; fallbackPromptTokens: number; outputTokens: number }
-  >()
-  const latestSummaryOutputBySession = new Map<string, { timeCreated: number; id: string; outputTokens: number }>()
-  const latestNonSummaryTimeBySession = new Map<string, { timeCreated: number; id: string }>()
+  const latestRequest = new Map<string, string>()
 
-  Database.use((db) => {
+  Database.readSnapshot((db) => {
     for (let offset = 0; offset < uniqueIDs.length; offset += SQL_IN_CHUNK_SIZE) {
       const chunk = uniqueIDs.slice(offset, offset + SQL_IN_CHUNK_SIZE)
       const rows = db
         .select({
           id: MessageTable.id,
           sessionID: MessageTable.session_id,
-          timeCreated: MessageTable.time_created,
           data: MessageTable.data,
         })
         .from(MessageTable)
@@ -1632,30 +1626,21 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
         acc.cacheReadTokens += cRead
 
         if (isSummary) {
-          if (out > 0) {
-            latestSummaryOutputBySession.set(row.sessionID, {
-              timeCreated: row.timeCreated,
-              id: row.id,
-              outputTokens: out,
-            })
+          // A completed checkpoint replaces the old window even if its provider omitted usage.
+          if (CompactionHandoff.isValidSummaryMessage({ ...row.data, summary: isSummary })) {
+            latestRequest.delete(row.sessionID)
+            acc.ownContextTokens = out
           }
         } else if (promptSum > 0) {
-          latestNonSummaryAssistantBySession.set(row.sessionID, {
-            messageID: row.id,
-            fallbackPromptTokens: promptSum,
-            outputTokens: out,
-          })
-          latestNonSummaryTimeBySession.set(row.sessionID, {
-            timeCreated: row.timeCreated,
-            id: row.id,
-          })
+          latestRequest.set(row.sessionID, row.id)
+          acc.ownContextTokens = promptSum + out
         }
       }
     }
 
     // Batch-read only `step-finish` parts for the single latest non-summary assistant message per child session.
-    const latestMessageIDs = [...latestNonSummaryAssistantBySession.values()].map((v) => v.messageID)
-    const lastStepPromptByMessage = new Map<string, { promptTokens: number; outputTokens: number }>()
+    const latestMessageIDs = [...latestRequest.values()]
+    const lastStepWindow = new Map<string, number>()
     for (let offset = 0; offset < latestMessageIDs.length; offset += SQL_IN_CHUNK_SIZE) {
       const chunk = latestMessageIDs.slice(offset, offset + SQL_IN_CHUNK_SIZE)
       const partRows = db
@@ -1682,12 +1667,7 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
           (Number(cache?.read ?? 0) || 0) +
           (Number(cache?.write ?? 0) || 0)
         const pOut = Number(tok?.output ?? 0) || 0
-        if (pPrompt > 0) {
-          lastStepPromptByMessage.set(partRow.messageID, {
-            promptTokens: pPrompt,
-            outputTokens: pOut,
-          })
-        }
+        if (pPrompt > 0) lastStepWindow.set(partRow.messageID, pPrompt + pOut)
       }
     }
 
@@ -1695,27 +1675,9 @@ function batchSummarizeChildSessionUsage(sessionIDs: readonly string[]): Map<str
       acc.cacheHitRatePct =
         acc.totalPromptTokens > 0 ? round1((acc.cacheReadTokens / acc.totalPromptTokens) * 100) : null
 
-      const latestSummary = latestSummaryOutputBySession.get(sid)
-      const latestNonSummaryTime = latestNonSummaryTimeBySession.get(sid)
-      const summaryIsNewest =
-        latestSummary !== undefined &&
-        (latestNonSummaryTime === undefined ||
-          latestSummary.timeCreated > latestNonSummaryTime.timeCreated ||
-          (latestSummary.timeCreated === latestNonSummaryTime.timeCreated &&
-            latestSummary.id > latestNonSummaryTime.id))
-
-      if (summaryIsNewest && latestSummary) {
-        acc.ownContextTokens = latestSummary.outputTokens
-        continue
-      }
-
-      const latestAssistant = latestNonSummaryAssistantBySession.get(sid)
-      if (latestAssistant) {
-        const exactLastStep = lastStepPromptByMessage.get(latestAssistant.messageID)
-        acc.ownContextTokens = exactLastStep
-          ? exactLastStep.promptTokens + exactLastStep.outputTokens
-          : latestAssistant.fallbackPromptTokens + latestAssistant.outputTokens
-      }
+      const messageID = latestRequest.get(sid)
+      const measured = messageID && lastStepWindow.get(messageID)
+      if (measured) acc.ownContextTokens = measured
     }
   })
 

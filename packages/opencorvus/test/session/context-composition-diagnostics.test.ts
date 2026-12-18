@@ -10,6 +10,7 @@ import type { Message } from "@/session/message"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { SystemPrompt } from "@/session/system"
 import { Database } from "@/storage/db"
+import { CompactionPolicyCase } from "../../script/compaction-policy-case"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -1031,6 +1032,53 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
         })
       },
     })
+  })
+
+  test("child checkpoints retire the earlier window even when summary usage is unreported", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const parent = await Session.create({ kind: "assistant", title: "Review" })
+      const child = await Session.create({ kind: "assistant", title: "Evidence", parentID: parent.id })
+      const history = await CompactionPolicyCase.history({
+        project: project.path, target: { providerID: "test", modelID: "context" },
+      })
+      const anchor = await history.user(child.id, "Check source evidence.")
+      async function step(input: number, output: number, summary = false) {
+        const user = await history.user(child.id, summary ? "Condense the record." : "Review the next source.")
+        const row = await history.assistant(child.id, user.id, "Evidence reviewed.", false)
+        const info = {
+          ...row, summary, time: { ...row.time, completed: Date.now() },
+          tokens: { total: input + output, input, output, reasoning: 0, cache: { read: 0, write: 0 } },
+        }
+        if (!summary) return Session.updateMessage(info)
+        return Session.publishCompactionCheckpoint({
+          info: { ...info, author: "compaction", agent: "compaction" },
+          part: {
+            id: Identifier.ascending("part"), sessionID: child.id, messageID: info.id,
+            type: "compaction", auto: true, anchor_id: anchor.id,
+          },
+        })
+      }
+      async function windowUsage() {
+        const { subagents } = (await SessionContextDiagnostics.inspect(parent.id)).composition.subagentDetail
+        const [usage] = subagents
+        expect(usage?.sessionID).toBe(child.id)
+        return [usage!.ownContextTokens, usage!.totalTokens, usage!.steps]
+      }
+      await step(600, 100)
+      await step(800, 70, true)
+      const measured = await windowUsage()
+      await step(450, 50)
+      const next = await windowUsage()
+      await step(0, 0, true)
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const reopened = await windowUsage()
+      await step(100, 50)
+      expect([measured, next, reopened, await windowUsage()]).toEqual([
+        [70, 1570, 1], [500, 2070, 2], [0, 2070, 2], [150, 2220, 3],
+      ])
+    } })
   })
 
   test("calibrates active context composition only from post-compaction assistant steps across a pre-compaction retained tail", () => {
