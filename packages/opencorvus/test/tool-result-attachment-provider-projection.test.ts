@@ -210,6 +210,9 @@ describe("tool-result attachment provider projection", () => {
       }
       const first = await prepareModelImageInput(await input("draft.png"))
       const panels = await prepareModelToolImage(await input("panels.png"))
+      const selected = await prepareModelToolImage({ ...await input("selection.png"), preserveFrame: true })
+      expect(selected[0]?.note).toContain("x[0,112) y[0,")
+      expect(selected[0]?.note).toContain(",1022) ->")
       const smaller = await prepareModelImageInput({ ...await input("small.png"), maxPixels: 4_000 })
       const alias = await prepareModelImageInput(await input("final.png"))
       expect(alias.bytes).toBe(first.bytes)
@@ -435,6 +438,43 @@ describe("tool-result attachment provider projection", () => {
       })
     })
   }
+
+  test("selected frames keep white features through live, mixed and replayed reads of shared bytes", async () => {
+    await using project = await memoryProject("selection-frame")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const projectID = Instance.project.id
+      const bytes = await sharp({ create: { width: 42, height: 19, channels: 4, background: "#00000000" } })
+        .extend({ left: 22, right: 22, top: 0, bottom: 0, background: "white" }).png().toBuffer()
+      const original = await sharp(bytes).extend({ left: 5, top: 1, bottom: 0, right: 0, background: "black" }).png().toBuffer()
+      const source = await AttachmentStore.write(projectID, original, "image/png", "sheet.png")
+      const ref = await AttachmentStore.write(projectID, bytes, "image/png", "selected.png")
+      const imageRegion = {
+        sourceWidth: 91, sourceHeight: 20, left: 5, top: 1, width: 86, height: 19,
+        outputWidth: 86, outputHeight: 19, detail: ref,
+      }
+      const prepare = async (metadata: unknown, attachments = [ref]) => {
+        const out = await Message.toolResultToModelOutput({ attachments, metadata }, openAIModel, "read")
+        if (out.type !== "content") throw new Error("Expected read content")
+        return out.value.flatMap(item => item.type === "image-data" ? [Buffer.from(item.data, "base64")] : [])
+      }
+      const [ordinary] = await prepare({ source: ref })
+      expect(await sharp(ordinary!).metadata()).toMatchObject({ width: 42, height: 19 })
+      expect(await prepare({ source, imageRegion })).toEqual([bytes])
+      expect(await prepare({ snapshots: [
+        { index: 0, source: ref }, { index: 1, source, imageRegion },
+      ] }, [ref, ref])).toEqual([bytes])
+      expect(await prepare({ source: ref })).toEqual([ordinary!])
+      const history = imageHistory([{ filename: "selected.png", ref }])
+      const part = history[0]!.parts[0]!
+      if (part.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed read")
+      part.state.metadata = { source, imageRegion }
+      const projected = await Message.toModelProjection(history, openAIModel)
+      const out = projected.toolResults.get(part.id)!.result.output
+      if (out.type !== "content") throw new Error("Expected projected content")
+      expect(out.value.map(item => item.type)).toEqual(["text", "image-data"])
+      expect(out.value[1]).toMatchObject({ data: bytes.toString("base64") })
+    } })
+  }, 30_000)
 
   test("identical pixels retain both crop and original positions after a text read", async () => {
     await using project = await memoryProject("image-regions")

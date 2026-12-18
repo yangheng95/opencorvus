@@ -174,22 +174,31 @@ export function* recordedReadBindings(
   }
 }
 
-/** Only committed Tool Parts can supply a read/write occurrence. */
-export function toolImageLocators(partID: string, tool: string, state: Message.ToolStateCompleted) {
-  const files = state.attachments ?? []
-  const refs = files.map((file, index): { locator: string; originalLocator?: string } | undefined => {
+/** A live result already owns its selected frames. Only committed tool
+ * parts can additionally supply read/write occurrences. */
+export function toolImageBindings(
+  tool: string,
+  files: readonly { mime: string; url: string }[],
+  metadata: unknown,
+  partID?: string,
+) {
+  const regions = new Set<number>()
+  const locations = files.map((file, index): { locator: string; originalLocator?: string } | undefined => {
+    if (!partID) return
     if (mediaInputModality(file.mime) !== "image") return
     const locator = attachmentLocator(partID, file.url, "result", index)
     if (locator) return { locator }
   })
-  const snapshots = state.metadata?.snapshots ?? (tool === "read" ? state.metadata : undefined)
+  const snapshots = metadata && typeof metadata === "object" && "snapshots" in metadata ? metadata.snapshots : metadata
   for (const { attachmentIndex, fileIndex, role, evidence } of recordedReadBindings(tool, snapshots, files)) {
-    if (attachmentIndex === undefined || !refs[attachmentIndex]) continue
+    if (attachmentIndex === undefined) continue
+    if (evidence.region) regions.add(attachmentIndex)
+    if (!partID || !locations[attachmentIndex]) continue
     const locator = attachmentLocator(partID, files[attachmentIndex]!.url, role, fileIndex)
     const originalLocator = evidence.detail && attachmentLocator(partID, evidence.source.url, "original", fileIndex)
-    if (locator) refs[attachmentIndex] = { locator, originalLocator }
+    if (locator) locations[attachmentIndex] = { locator, originalLocator }
   }
-  return refs
+  return { locations, regions }
 }
 
 /** The saved report names the input at execution time. Bind the executable

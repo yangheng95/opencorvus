@@ -88,7 +88,7 @@ export function prepareProviderTool(input: {
     ...(typeof raw.toModelOutput === "function"
       ? {}
       : {
-          toModelOutput: (args: unknown) => Message.toolResultToModelOutput(args, input.model),
+          toModelOutput: (args: unknown) => Message.toolResultToModelOutput(args, input.model, input.name),
         }),
   } as AITool
   copyToolCoordinationBindings(input.tool as object, prepared as object)

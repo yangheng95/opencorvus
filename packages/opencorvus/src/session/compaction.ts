@@ -7,7 +7,7 @@ import { Provider } from "../provider/provider"
 import { Message } from "./message"
 import {
   attachmentIndexText, explicitSnapshotRead, indexedUserParts, recordedFileChanges, recordedReadEvidence, recordedReadSnapshots,
-  projectInspection, toolImageLocators, typedFileLocator,
+  projectInspection, toolImageBindings, typedFileLocator,
 } from "./attachment-index"
 import { MessageStore } from "./message-store"
 import z from "zod"
@@ -523,7 +523,7 @@ export namespace SessionCompaction {
             "</output>\n",
           )
           if (part.state.attachments?.length) {
-            const locations = toolImageLocators(part.id, part.tool, part.state)
+            const { locations } = toolImageBindings(part.tool, part.state.attachments, part.state.metadata, part.id)
             const attachments = part.state.attachments
               .map((item, index) =>
                 JSON.stringify({

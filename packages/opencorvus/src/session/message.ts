@@ -38,7 +38,7 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
-import { attachmentIndexText, indexedUserParts, isTextAttachment, projectCheckpointLocators, projectInspection, toolImageLocators, typedFileNote } from "./attachment-index"
+import { attachmentIndexText, indexedUserParts, isTextAttachment, projectCheckpointLocators, projectInspection, toolImageBindings, typedFileNote } from "./attachment-index"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -1157,10 +1157,11 @@ export namespace Message {
 
   type PreparedImages = Awaited<ReturnType<typeof prepareModelToolImage>>
 
-  async function prepareToolImage(attachment: ResolvedToolResultAttachment): Promise<PreparedImages> {
+  async function prepareToolImage(attachment: ResolvedToolResultAttachment, preserveFrame: boolean): Promise<PreparedImages> {
     // resolveToolResultAttachment verifies the original on every replay before
     // reaching this point. The canonical URL includes both project and digest.
     return prepareModelToolImage({
+      preserveFrame,
       mime: attachment.mime,
       bytes: attachment.bytes,
       source: attachment.filename ?? attachment.safeReference,
@@ -1179,8 +1180,8 @@ export namespace Message {
    * Converts both live tool execution results and persisted tool-result replay
    * through the same provider-aware multimodal path.
    */
-  export async function toolResultToModelOutput(args: unknown, model: Provider.Model) {
-    return projectToolResult(args, model)
+  export async function toolResultToModelOutput(args: unknown, model: Provider.Model, tool?: string) {
+    return projectToolResult(args, model, tool)
   }
 
   const toolText = (value: string) => ({ type: "text" as const, value })
@@ -1188,8 +1189,9 @@ export namespace Message {
   async function projectToolResult(
     args: unknown,
     model: Provider.Model,
+    tool: string | undefined,
     replay?: ReturnType<typeof projectionImages>,
-    locations?: ReturnType<typeof toolImageLocators>,
+    partID?: string,
   ) {
     const output = unwrapToolModelOutputArgs(args)
     if (typeof output === "string") return toolText(output)
@@ -1254,6 +1256,12 @@ export namespace Message {
 
     // Every occurrence has passed verification. Within this result only,
     // address identical original image bytes by their first transport slot.
+    const bindings = tool && rawAttachments.length ? toolImageBindings(tool, rawAttachments, outputObject.metadata, partID) : undefined
+    const imageKey = (attachment: ResolvedToolResultAttachment) => JSON.stringify([attachment.mime, attachment.sha256])
+    // Any selected occurrence needs the whole frame, even if an ordinary
+    // read of the same bytes took the first transport slot in this result.
+    const frames = new Set<string>()
+    for (const index of bindings?.regions ?? []) frames.add(imageKey(verified[index]!))
     const firstImage = new Map<string, number>()
     const encodedAttachments = await batch.join(
       transports.map(
@@ -1274,13 +1282,13 @@ export namespace Message {
               }],
             }
           }
-          const key = JSON.stringify([attachment.mime, attachment.sha256])
+          const key = imageKey(attachment)
           const aliasOf = firstImage.get(key)
           if (aliasOf !== undefined) return { parts: [], aliasOf }
           firstImage.set(key, index)
           let images: PreparedImages
           try {
-            images = await prepareToolImage(attachment)
+            images = await prepareToolImage(attachment, frames.has(key))
           } catch (error) {
             if (!(error instanceof ModelImagePreparationError)) throw error
             return { parts: [], failure: error }
@@ -1322,7 +1330,7 @@ export namespace Message {
       if (rawAttachments.length > 1 || ref || image.geometry) {
         const name = attachment.filename ? ` ${JSON.stringify(attachment.filename)}` : ""
         const geometry = image.geometry ? `; ${image.geometry}` : ""
-        const location = locations?.[attachment.ordinal - 1]
+        const location = bindings?.locations[attachment.ordinal - 1]
         const occurrence = location ? `; read/write: ${location.locator}` : ""
         const original = location?.originalLocator ? `; original: ${location.originalLocator}` : ""
         imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${ranges[first]}${ref}${geometry}${occurrence}${original}`)
@@ -1575,7 +1583,7 @@ export namespace Message {
             if (part.state.status === "completed") {
               const outputText = part.tool === "vision_inspect" ? projectInspection(part.id, part.state).output : part.state.output
               const attachments = options.stripMedia ? [] : (part.state.attachments ?? [])
-              const mcpResult = mcpToolResultMetadata(part.state.metadata)
+              const { metadata } = part.state
 
               const completed: UIMessage["parts"][number] = {
                 type: ("tool-" + part.tool) as `tool-${string}`,
@@ -1585,16 +1593,15 @@ export namespace Message {
                 output: toolText(outputText),
                 ...(differentModel ? {} : { callProviderMetadata: part.metadata }),
               }
-              if (attachments.length || mcpResult) {
-                const locations = attachments.length ? toolImageLocators(part.id, part.tool, part.state) : undefined
+              if (attachments.length || mcpToolResultMetadata(metadata)) {
                 pending.push({
                   width: Math.max(1, attachments.length),
                   async prepare() {
                     completed.output = await projectToolResult({
                       text: outputText,
                       attachments,
-                      ...(mcpResult ? { metadata: { [MCP_TOOL_RESULT_METADATA_FIELD]: mcpResult } } : {}),
-                    }, model, replay, locations)
+                      metadata,
+                    }, model, part.tool, replay, part.id)
                   },
                 })
               }

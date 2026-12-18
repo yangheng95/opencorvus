@@ -128,13 +128,15 @@ interface ModelImageInput {
   maxPixels?: number
 }
 
+type PreparationMode = "single" | "tool" | "region"
+
 export async function prepareModelImageInput(input: ModelImageInput): Promise<PreparedModelImageInput> {
-  const parts = await prepareImageParts(input, false)
+  const parts = await prepareImageParts(input, "single")
   return parts[0]!
 }
 
-export function prepareModelToolImage(input: ModelImageInput): Promise<PreparedModelImageInput[]> {
-  return prepareImageParts(input, true)
+export function prepareModelToolImage(input: ModelImageInput & { preserveFrame?: boolean }): Promise<PreparedModelImageInput[]> {
+  return prepareImageParts(input, input.preserveFrame ? "region" : "tool")
 }
 
 const LONG_IMAGE_ASPECT = 4
@@ -167,16 +169,17 @@ const preparedImages = createPreparedImageCache<Awaited<ReturnType<typeof encode
   ({ parts }) => parts.reduce((sum, part) => sum + part.bytes.length, 0),
 )
 
-async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): Promise<PreparedModelImageInput[]> {
+async function prepareImageParts(input: ModelImageInput, mode: PreparationMode): Promise<PreparedModelImageInput[]> {
   if (mediaInputModality(input.mime) !== "image") {
     return [{ mime: input.mime, bytes: input.bytes }]
   }
 
   const maxDimension = input.maxDimension ?? MAX_MODEL_IMAGE_INPUT_DIMENSION
   const maxPixels = input.maxPixels ?? MODEL_IMAGE_INPUT_PIXEL_BUDGET
-  const encode = () => encodeImageParts(input, allowPanels, { maxDimension, maxPixels })
+  const allowPanels = mode !== "single"
+  const encode = () => encodeImageParts(input, mode, { maxDimension, maxPixels })
   const work = input.verifiedURL
-    ? preparedImages(JSON.stringify([input.verifiedURL, input.mime, allowPanels, maxDimension, maxPixels]), encode)
+    ? preparedImages(JSON.stringify([input.verifiedURL, input.mime, mode, maxDimension, maxPixels]), encode)
     : encode()
   const { parts, dimensions, converted, views } = await work.catch((error: unknown) => {
     if (error instanceof ModelImagePreparationError) {
@@ -216,16 +219,16 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
 
 async function encodeImageParts(
   input: ModelImageInput,
-  allowPanels: boolean,
+  mode: PreparationMode,
   limits: { maxDimension: number; maxPixels: number },
 ) {
   // Only codec failures belong to one attachment. Storage integrity, request
   // limits and programming errors outside the decoder retain their contracts.
-  const normalized = await decodeModelImage(input).catch((cause) => {
+  const normalized = await decodeModelImage(input, mode === "region").catch((cause) => {
     throw new ModelImagePreparationError(input.verifiedURL ?? input.source, input.mime, cause)
   })
   const { bytes, dimensions, crop } = normalized
-  const regions = allowPanels
+  const regions = mode !== "single"
     ? longImageRegions(dimensions, modelImageInputTargetDimensions({ ...dimensions, ...limits }).scale)
     : []
   const views: string[] = []
@@ -282,7 +285,7 @@ function contentTouchesAllEdges(data: Buffer, info: { width: number; height: num
     occupied(0, height, stride) && occupied(stride - channels, height, stride)
 }
 
-async function decodeModelImage(input: ModelImageInput) {
+async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean) {
   const pipeline = sharp(input.bytes, { failOn: "error", pages: 1 })
   const metadata = await pipeline.metadata()
   const original = metadata.format
@@ -296,13 +299,14 @@ async function decodeModelImage(input: ModelImageInput) {
   if (supported && !orient && width * height <= MODEL_IMAGE_INPUT_PIXEL_BUDGET &&
       metadata.space === "srgb" && metadata.depth === "uchar" && !metadata.hasProfile) {
     const { data, info } = await pipeline.clone().raw().toBuffer({ resolveWithObject: true })
-    if (width < 3 || height < 3 || contentTouchesAllEdges(data, info)) {
+    if (preserveFrame || width < 3 || height < 3 || contentTouchesAllEdges(data, info)) {
       return { mime, bytes: input.bytes, dimensions: { format, width, height }, converted: false, crop: undefined }
     }
   }
   if (orient) pipeline.autoOrient()
-  // A solid first row or column can be data. Keep thin marks and trim only pure white.
-  if (width >= 3 && height >= 3) pipeline.trim({ background: "white", threshold: 0, lineArt: true })
+  // An explicitly selected rectangle can contain white features on transparent
+  // or colored backgrounds. Its edges are data, including in oversized views.
+  if (!preserveFrame && width >= 3 && height >= 3) pipeline.trim({ background: "white", threshold: 0, lineArt: true })
   const { data, info } = await pipeline.toFormat(format).toBuffer({ resolveWithObject: true })
   const cropped = info.width !== width || info.height !== height
   let crop: ModelImageBlankMarginCrop | undefined
