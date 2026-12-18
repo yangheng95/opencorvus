@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test"
+import { Database as SQLite } from "bun:sqlite"
 import path from "node:path"
 import { Config } from "@/config/config"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -210,6 +211,40 @@ afterEach(async () => {
 })
 
 describe("scheduler Task-root Message protocol", () => {
+  test("an intervening terminal commit gives the scheduler claim to the next recipient input", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const recipient = await establishSchedulerTaskDelivery(project.path)
+      const first = recipient.enqueue()
+      const next = recipient.enqueue()
+      const { actorID } = requireSchedulerDelivery(first.inboxID)
+      const writer = Database.immediateTransaction
+      const ownerID = "successor"
+      const now = Date.now()
+      const terminal = { kind: "dead_letter", error_name: "RecipientClosed", message: "Earlier input settled" }
+      {
+        using before = spyOn(Database, "immediateTransaction").mockImplementationOnce((callback, ...syncOnly) => {
+          const peer = new SQLite(Database.Path(), { readwrite: true })
+          try {
+            peer.run("INSERT INTO protocol_delivery_receipt (id, inbox_id, receipt, time_created) VALUES (?, ?, ?, ?)",
+              [Identifier.ascending("protocol_inbox"), first.inboxID, JSON.stringify(terminal), now])
+          } finally {
+            peer.close()
+          }
+          return writer(callback, ...syncOnly)
+        })
+        const claimed = claimNextSchedulerDelivery({ actor: "task", actorID, ownerID, leaseMilliseconds: 60_000, now })
+        expect(claimed).toMatchObject({ id: next.inboxID, status: "leased", leaseOwner: ownerID, attempt: 1 })
+      }
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      expect(requireSchedulerDelivery(first.inboxID)).toMatchObject({
+        status: "dead_letter", timeCompleted: now, attempt: 0, deliveryResult: terminal,
+      })
+      expect(requireSchedulerDelivery(next.inboxID)).toMatchObject({ actorID, status: "leased", leaseOwner: ownerID, attempt: 1 })
+    } })
+  }, 90_000)
+
   test.each(["clock rollback", "late retry"])("an immutable scheduler terminal wins after %s", async scenario => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

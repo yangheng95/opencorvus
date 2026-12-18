@@ -3110,3 +3110,15 @@
 - RgQMSL 两种顺序均失败。晚重排在 dead_letter 后追加 retry_wait，重开时结果仍是原终态却显示 leased 且缺失 timeCompleted。时钟回拨也使终态被先写的重试遮挡。按不可变终态优先排序，未终结时保留最新重试顺序；读尝试总数而不解码完整历史。结算重放直接复用已验证的投影，重排按同一写事务联查终态身份，有终态时直接返回。
 
 - scheduler-task-root-message-schema 筛 an immutable scheduler terminal wins、settles a Mission delivery against、materializes one delivery reference 为 4 项 22 断言。原终态和完成时间、单次尝试、迟到重排返回值与重开回执顺序一致。筛 pages only due unresolved recipient heads 为 1 项 76 断言，覆盖 70 条历史终态、未到期队首、并行项目及共享容量。protocol-delivery-fact-storage 全文件 1 项 9 断言。合计 6 项 107 断言。三文件类型、文档、架构、路由、租约及差异通过。下一轮复现队首选取与写入之间的竞争。
+
+## P245　任务与使命调度选取队首和领取在同一写事务内完成
+
+### Recall
+
+- 沿 P244 复读 task-control-plane、02-data、protocol/delivery、scheduler-message、control-lease、storage/db、读写竞争夹具、协议存储及调度测试。全仓查 claimNextSchedulerDelivery、schedulerDeliveryIsCurrentUnresolvedHead、schedulerDeliveryHeadAvailableAt、listPendingSchedulerRecipientIDs、drainMissionRecipient、drainTaskRecipient、acquireControlLeaseInTransaction、投递关闭和重新接纳。无委托。
+- 任务与使命会话共享同一按事件序号选择的队首。发现查询在事务外，随后另开写事务只检查物理租约，返回前又在事务外重读原收件箱。若关闭或另一进程已经在两个步骤中间终结原队首，当前进程可能为已结束的投递追加物理尝试，还会把它当作本次待执行的输入。实际写入时的业务约束不能消除这段窗口与错误计数。重试、关闭与后继选择必须基于同一个收件人和当前轮次，跨项目不借用任务身份。
+- 使用真实使命到任务的两条输入，在当前写事务开始前以独立连接终结原队首。观察下一次领取的收件箱、项目、状态、执行次数与重开历史。成立则在同一个立即写事务选取、核验、授予和投影，复用取出的不可变收件箱，写锁内读取当前时间。保留原有识别、队列分页和终态优先规则，回验无可领、阻塞队首、重复抢占、任务、使命及多项目。无存储、权限、模型、界面或版本改动。
+
+- i6XisP 的独立连接在写事务启动前已提交首项 dead_letter。旧领取仍返回该终态标识、leaseOwner 为 successor、attempt 为 1，下一条没有得到本次领取。将原查询移入写事务，改用同事务领取函数，直接对已查出的不可变行执行投影，删除事务外对同一行的再读。
+
+- scheduler-task-root-message-schema 筛 an intervening terminal commit、an immutable scheduler terminal wins、settles a Mission delivery against、materializes one delivery reference 为 5 项 25 断言，筛 pages only due unresolved recipient heads、global discovery admits a later Project 为 2 项 78 断言。protocol-delivery-fact-storage 1 项 9 断言。共 8 项 112 断言。重开时首项保持原终态与 0 次尝试，下一项为同收件人新持有人和 1 次尝试。事务包装函数补传类型上的同步参数后再跑竞争用例 1 项 3 断言。两文件类型、文档、架构、路由、租约及差异通过。下查已交还投递的回拨可见性。

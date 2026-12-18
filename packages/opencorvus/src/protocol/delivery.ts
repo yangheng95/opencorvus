@@ -17,7 +17,7 @@ import { TaskCreatorMetadata } from "@/task-api/task-creator"
 import { ProtocolDeliveryReceiptTable, ProtocolEventTable, ProtocolInboxTable } from "./protocol.sql"
 import { projectProtocolDeliveryInTransaction, type ProtocolDeliveryRow } from "./delivery-projection"
 import {
-  acquireControlLease,
+  acquireControlLeaseInTransaction,
   currentControlLeaseInTransaction,
   releaseControlLeaseInTransaction,
 } from "@/engine/control-lease"
@@ -1054,9 +1054,10 @@ export function claimNextSchedulerDelivery(input: {
   leaseMilliseconds: number
   now?: number
 }) {
-  const now = input.now ?? Date.now()
-  const row = Database.use((db) => {
-    return db
+  // The preceding delivery can settle while this writer is waiting for its turn.
+  return Database.immediateTransaction((db) => {
+    const now = input.now ?? Date.now()
+    const row = db
       .select({ inbox: ProtocolInboxTable })
       .from(ProtocolInboxTable)
       .innerJoin(ProtocolEventTable, eq(ProtocolEventTable.id, ProtocolInboxTable.envelope_id))
@@ -1072,26 +1073,16 @@ export function claimNextSchedulerDelivery(input: {
       .orderBy(asc(ProtocolEventTable.seq), asc(ProtocolEventTable.id))
       .limit(1)
       .get()?.inbox
+    if (!row) return undefined
+    const acquired = acquireControlLeaseInTransaction(db, {
+      target: "protocol_delivery",
+      targetID: row.id,
+      ownerOccurrenceID: input.ownerID,
+      now,
+      leaseMilliseconds: input.leaseMilliseconds,
+    })
+    if (acquired.acquired) return parseDeliveryRow(projectProtocolDeliveryInTransaction(db, row, now))
   })
-  if (!row) return undefined
-  const acquired = acquireControlLease({
-    target: "protocol_delivery",
-    targetID: row.id,
-    ownerOccurrenceID: input.ownerID,
-    now,
-    leaseMilliseconds: input.leaseMilliseconds,
-  })
-  return acquired.acquired
-    ? parseDeliveryRow(
-        Database.use((db) =>
-          projectProtocolDeliveryInTransaction(
-            db,
-            db.select().from(ProtocolInboxTable).where(eq(ProtocolInboxTable.id, row.id)).get()!,
-            now,
-          ),
-        ),
-      )
-    : undefined
 }
 
 export function settleSchedulerDeliveryInTransaction(
