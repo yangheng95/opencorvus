@@ -17,6 +17,7 @@ import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
 import { Session } from "@/session"
+import { CompactionCoverage } from "@/session/compaction-coverage"
 import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
 import { SessionEventLog } from "@/session/event-log"
 import { completedToolExecutionResult } from "@/session/tool-outcome-facts"
@@ -1179,6 +1180,283 @@ describe("Persisted append-only runtime context", () => {
           truncated: true,
           full_output_path: newOutputPath,
         })
+      },
+    })
+  }, 30_000)
+
+  test("latestActiveCalendarInTransaction tracks CompactionCoverage post-checkpoint open-assistant tool suffixes in lockstep with filterCompacted", async () => {
+    await using project = await memoryProject("runtime-context-open-coverage-calendar")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const day = (d: number, hour = 10) => new Date(2026, 11, d, hour, 0, 0)
+        const snap = (d: number) => SessionRuntimeContext.formatCalendar(day(d))
+        const created = day(15, 9).getTime()
+
+        const session = await Session.create({ kind: "assistant", title: "Open coverage calendar" })
+        Database.use((db) =>
+          db.update(SessionTable).set({ time_created: created }).where(eq(SessionTable.id, session.id)).run(),
+        )
+
+        const u1ID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: u1ID,
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "coding",
+            model: modelRef,
+            time: { created: day(15, 10).getTime() },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: u1ID,
+              type: "text",
+              kind: "user_content",
+              source: "user",
+              text: "Start long-running multi-day orchestration",
+            },
+          ],
+        })
+
+        const openID = Identifier.ascending("message")
+        const preCoveredToolID = Identifier.ascending("part")
+        const pendingToolID = Identifier.ascending("part")
+        await Session.persistMessage({
+          info: {
+            id: openID,
+            sessionID: session.id,
+            parentID: u1ID,
+            role: "assistant",
+            author: "coding",
+            agent: "coding",
+            ...modelRef,
+            path: { cwd: project.path, root: project.path },
+            time: { created: day(15, 11).getTime() },
+            cost: 0,
+            tokens: { total: 10, input: 6, output: 4, reasoning: 0, cache: { read: 0, write: 0 } },
+            finish: "tool-calls",
+          },
+          parts: [
+            {
+              id: preCoveredToolID,
+              sessionID: session.id,
+              messageID: openID,
+              type: "tool",
+              tool: "read",
+              callID: "call_pre_covered",
+              state: {
+                status: "completed",
+                input: {},
+                title: "Pre-compaction rollover",
+                output: "ok",
+                time: { start: day(16, 0).getTime(), end: day(16, 0).getTime() + 5 },
+                metadata: {
+                  ...SessionRuntimeContext.attachToolMetadata({}, { version: 1, kind: "calendar", snapshot: snap(16) }),
+                  [SESSION_TOOL_NOTICE]: SessionRuntimeContext.formatCalendarUpdateText(snap(16)),
+                },
+              },
+            },
+            {
+              id: pendingToolID,
+              sessionID: session.id,
+              messageID: openID,
+              type: "tool",
+              tool: "read",
+              callID: "call_pending_across_compaction",
+              state: {
+                status: "running",
+                input: {},
+                time: { start: day(16, 12).getTime() },
+              },
+            },
+          ],
+        })
+
+        // Source user input arrives on Day 17 (newer message timestamp than `openID`),
+        // and mid-turn compaction summarizes `openID`'s pre-existing parts.
+        const u2ID = Identifier.ascending("message")
+        const u2 = await Session.persistMessage({
+          info: {
+            id: u2ID,
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "coding",
+            model: modelRef,
+            time: { created: day(17, 1).getTime() },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: u2ID,
+              type: "text",
+              kind: "user_content",
+              source: "user",
+              text: "Continue open execution",
+            },
+          ],
+        })
+        expect(u2.parts.filter((p) => p.type === "text" && p.kind === "context").length).toBe(1)
+
+        const openBeforeCompaction = await MessageStore.get({ sessionID: session.id, messageID: openID })
+        const summaryID = Identifier.ascending("message")
+        const summaryCreated = day(17, 2).getTime()
+        await Session.persistMessage({
+          info: {
+            id: summaryID,
+            sessionID: session.id,
+            parentID: u2ID,
+            role: "assistant",
+            author: "compaction",
+            agent: "compaction",
+            summary: true,
+            ...modelRef,
+            path: { cwd: project.path, root: project.path },
+            time: { created: summaryCreated, completed: summaryCreated + 10 },
+            cost: 0,
+            tokens: { total: 20, input: 15, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
+            finish: "stop",
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: summaryID,
+              type: "text",
+              text: "Continuation summary covering earlier execution steps.",
+            },
+          ],
+        })
+        const summaryMsg = await MessageStore.get({ sessionID: session.id, messageID: summaryID })
+        if (summaryMsg.info.role !== "assistant") throw new Error("expected summary assistant")
+        await Session.publishCompactionCheckpoint({
+          info: summaryMsg.info,
+          part: {
+            id: Identifier.ascending("part"),
+            messageID: summaryID,
+            sessionID: session.id,
+            type: "compaction",
+            auto: true,
+            anchor_id: u1ID,
+            covered_parts: CompactionCoverage.snapshot([openBeforeCompaction]),
+          },
+        })
+
+        const latestSQL = () =>
+          Database.transaction((db) => SessionRuntimeContext.latestActiveCalendarInTransaction(db, session.id, created))
+        const latestProjected = async () =>
+          SessionRuntimeContext.visibleContext(await Message.filterCompacted(MessageStore.stream(session.id))).calendar ??
+          SessionRuntimeContext.calendarBaseline(session.id, created).text
+
+        // 1) Immediately after compaction: `preCoveredToolID` (Day 16) is covered, while retained `u2` holds Day 17.
+        expect(latestSQL()).toBe(snap(17))
+        expect(await latestProjected()).toBe(snap(17))
+
+        // 2) The in-flight `pendingToolID` on `openID` (message time Day 15 < u2 time Day 17) settles on Day 18:
+        // its digest changes from running -> completed, so `CompactionCoverage.suffix` places it after the summary.
+        await Session.updatePart({
+          id: pendingToolID,
+          sessionID: session.id,
+          messageID: openID,
+          type: "tool",
+          tool: "read",
+          callID: "call_pending_across_compaction",
+          state: {
+            status: "completed",
+            input: {},
+            title: "Settled after compaction",
+            output: "settled",
+            time: { start: day(16, 12).getTime(), end: day(18, 0).getTime() + 10 },
+            metadata: {
+              ...SessionRuntimeContext.attachToolMetadata({}, { version: 1, kind: "calendar", snapshot: snap(18) }),
+              [SESSION_TOOL_NOTICE]: SessionRuntimeContext.formatCalendarUpdateText(snap(18)),
+            },
+          },
+        })
+        expect(latestSQL()).toBe(snap(18))
+        expect(await latestProjected()).toBe(snap(18))
+
+        // 3) A brand-new tool part appended to `openID` on Day 19 advances both SQL and projected calendar to Day 19.
+        const postToolID = Identifier.ascending("part")
+        await Session.updatePart({
+          id: postToolID,
+          sessionID: session.id,
+          messageID: openID,
+          type: "tool",
+          tool: "read",
+          callID: "call_post_compaction_new",
+          state: {
+            status: "completed",
+            input: {},
+            title: "Appended after compaction",
+            output: "appended",
+            time: { start: day(19, 1).getTime(), end: day(19, 1).getTime() + 10 },
+            metadata: {
+              ...SessionRuntimeContext.attachToolMetadata({}, { version: 1, kind: "calendar", snapshot: snap(19) }),
+              [SESSION_TOOL_NOTICE]: SessionRuntimeContext.formatCalendarUpdateText(snap(19)),
+            },
+          },
+        })
+        expect(latestSQL()).toBe(snap(19))
+        expect(await latestProjected()).toBe(snap(19))
+
+        // 4) Persisting a new user message on Day 19 reuses the active Day 19 calendar (single user_content part),
+        // and persisting on Day 20 emits the single Day 20 calendar context part.
+        const u3ID = Identifier.ascending("message")
+        const u3 = await Session.persistMessage({
+          info: {
+            id: u3ID,
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "coding",
+            model: modelRef,
+            time: { created: day(19, 5).getTime() },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: u3ID,
+              type: "text",
+              kind: "user_content",
+              source: "user",
+              text: "Same-day follow-up after open suffix rollover",
+            },
+          ],
+        })
+        expect(u3.parts.map((p) => (p.type === "text" ? p.kind : p.type))).toEqual(["user_content"])
+
+        const u4ID = Identifier.ascending("message")
+        const u4 = await Session.persistMessage({
+          info: {
+            id: u4ID,
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "coding",
+            model: modelRef,
+            time: { created: day(20, 8).getTime() },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: u4ID,
+              type: "text",
+              kind: "user_content",
+              source: "user",
+              text: "Next-day follow-up",
+            },
+          ],
+        })
+        expect(u4.parts.map((p) => (p.type === "text" ? p.kind : p.type))).toEqual(["user_content", "context"])
+        expect(SessionRuntimeContext.readMetadata(u4.parts[1]?.type === "text" ? u4.parts[1].metadata : undefined)?.snapshot).toBe(snap(20))
       },
     })
   }, 30_000)

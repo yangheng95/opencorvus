@@ -234,7 +234,7 @@ export async function removeTemporaryPath(
 }
 
 async function materializeSnapshot(request: SnapshotRequest): Promise<MaterializedSnapshot> {
-  const snapshotRoot = await mkdtemp(path.join(repositoryRoot, ".module-topology-"))
+  const snapshotRoot = await mkdtemp(path.join(os.tmpdir(), "opencorvus-module-topology-snapshot-"))
   try {
     const productionModules = productionModulesFromListing(
       gitOutput(["ls-tree", "-r", "--name-only", request.treeish, "--", sourcePrefix]),
