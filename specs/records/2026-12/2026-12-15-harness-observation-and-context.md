@@ -2885,3 +2885,17 @@
 - Fq9U9z 正式结算前已有一份晚 60 秒的修订。失败回执落库但 Model stopped 消失；消费回执落库但摘要编号消失。jYfYTq 以已保存的倒序时间组合重开，单一列表同时重现两种缺失和 updated 错指请求修订。按 02-data 的既有顺序键和 agent-coordination 的同类单调事件时点，新结算严格晚于创建和修订，租约校验与释放仍用实际租约时点。既有明细中消费修订与消费时间共同写入，成功以消费为修订上界；失败先取请求的最后修订，再叠加唯一失败事实。旧数据不重写。
 
 - session/session-event-log 筛 control retains the exact terminal result、reopening out-of-order control、pending, list and get、compaction replay returns、an already consumed wake 共 6 项 35 断言，更正新测试的可选返回值检查后用正式 Record 解析重跑新增 3 项 13 断言。session/compaction-standby-wake 筛 standby resumes from pending、maintenance wait resumes 为 10 项 56 断言。compaction-task-runtime 筛 through foreign-control compaction、through usage-tool compaction 为 2 项 32 断言。合计 18 项 123 断言，真实任务用量压缩和租约交接通过。两文件类型、文档、架构、路由、租约与范围差异通过。02-data 明确控制修订与终态时点，不改并行时间线说明。下一轮查完整投影关联所有已替换修订带来的反复解码。
+
+## 第 227 轮　控制详情的最终修订与解码开销
+
+### Recall
+
+- 承接总 Recall、009b38e6e 和 33cf16a32。已读更新后的 02-data、控制请求与事件表及索引、SessionControl 全部读写、主循环、任务与使命入口、回放时钟用例。全仓搜索 getColumns、mapWith、alias、leftJoin、session_control_event_control_idx、session_control_event_terminal_idx、SessionControl.pending、get、list、createInTransaction、consume、fail。无委托。
+- 前轮正确选择修订与终态，但一对多关联会使每次明细读取反复解码同一大请求，传输已被取代的历史修订，再按编号分组筛选。只在有修订时发生，需通过实际驱动读数确认，不能用静态查询形状替代。全量不可变回执仍由原数据库保存。初始请求身份校验必须保留原始请求载荷。
+- 经真实写入、修订、失败、消费、待办、重开和投影核对。若重复，使用现有控制索引和唯一终态约束，单一查询每条请求只选恰当修订与终态，再通过原有校验器取出有效载荷，删除进程内分组与折叠。保留消费上界、失败叠加、同毫秒编号顺序、请求排序和既有终态语义。任务、使命、会话、压缩与重试共用原读取层，不改变持有者、事务、模型协议、数据结构和产品界面。另查结算前后多次读取。
+
+- zXAOFY 实测一个请求、8 份同毫秒倒序插入的修订。有效版本的焦点和编号正确，但原始正文解码 8 次、7 份被替换的修订全部解码，连同当前版共 984140 字符，合计 16 次。将唯一终态条件共用到存在性与详情查询，按原消费上界与时间、编号索引选择一份有效修订，使用原载荷列的驱动映射及校验。实际执行计划暂时打印后移除。
+
+- nnRQuY 的查询结果符合预期，临时执行计划探针未关闭语句，测试库回写时 SQLITE_LOCKED。改用显式 prepare 和 finally 中 finalize 后同一命令 2 项 3 断言通过。执行计划用 session_control_session_idx、session_control_event_terminal_idx、修订主键及 session_control_event_control_idx，时间并列的编号和最终请求排序使用临时排序树。已移除诊断并安排重跑。
+
+- 移除探针后 session/session-event-log 筛 pending control details decode、control retains the exact terminal result、reopening out-of-order control、pending, list and get、compaction replay returns、an already consumed wake 为 7 项 37 断言，实际驱动解码 16→1、984140→70 字符。session/compaction-standby-wake 筛 standby resumes from pending、maintenance wait resumes 为 10 项 56 断言。compaction-integrity 筛 a port, its lazy streams 为 1 项 13 断言，compaction-task-runtime 筛 through foreign-control compaction 为 1 项 18 断言。合计 19 项 124 断言。两文件类型、文档、架构、路由、租约和范围差异通过。生产代码行数持平，去掉进程内按编号分组与搜索。接续检查终态写入和冲突重试的重复读取。

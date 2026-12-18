@@ -15,7 +15,7 @@ import { startControlledStreamingProvider } from "../fixture/controlled-streamin
 import { streamingModelMetadata } from "../fixture/streaming-language"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionControl } from "@/session/control"
-import { SessionControlEventTable, SessionTable, ToolPartOutcomeTable } from "@/session/session.sql"
+import { SessionControlEventTable, SessionControlRecordTable, SessionTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { toolOutcomePartIdentity } from "@/session/tool-outcome-facts"
 import { SessionCompaction } from "@/session/compaction"
 import { Database, eq } from "@/storage/db"
@@ -462,6 +462,28 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
       ])
     } })
   }, 60_000)
+
+  test("pending control details decode one effective payload across replacement history", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Control revision history" })
+      const source_user_message_id = Identifier.ascending("message")
+      const prior = { source_user_message_id, focus: "x".repeat(64 * 1024) }
+      const control = SessionControl.create({ sessionID, kind: "manual_summarize", payload: prior })
+      const current = { source_user_message_id, focus: "latest" }
+      const revisions = Array.from({ length: 8 }, (_, index) => ({
+        id: Identifier.ascending("session_control"), control_id: control.id, kind: "amended" as const,
+        payload: index === 7 ? current : { ...prior, index }, time_created: control.time.created,
+      }))
+      Database.immediateTransaction(db => db.insert(SessionControlEventTable).values(revisions.reverse()).run())
+      await Database.awaitEffectIdle(10_000)
+      using requests = spyOn(SessionControlRecordTable.payload, "mapFromDriverValue")
+      using receipts = spyOn(SessionControlEventTable.payload, "mapFromDriverValue")
+      expect(SessionControl.pending(sessionID)).toEqual([{ ...control, payload: current }])
+      const decoded = [...requests.mock.calls, ...receipts.mock.calls].map(([raw]) => String(raw).length)
+      expect(decoded).toEqual([JSON.stringify(current).length])
+    } })
+  })
 
   test("pending, list and get fold amendments in receipt order and retain the exact terminal payload", async () => {
     await using project = await memoryProject()

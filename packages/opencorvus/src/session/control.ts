@@ -1,5 +1,6 @@
 import z from "zod"
-import { Database, and, asc, eq, inArray, notExists, sql, type SQL } from "@/storage/db"
+import { alias } from "drizzle-orm/sqlite-core"
+import { Database, and, asc, desc, eq, getColumns, inArray, isNull, sql, type SQL } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { SessionEventLog } from "./event-log"
 import { sessionControlKinds, SessionControlEventTable as Receipt, SessionControlRecordTable as Request } from "./session.sql"
@@ -48,34 +49,41 @@ export namespace SessionControl {
     }
   }
 
-  function applyReceipt(record: Record, event: typeof Receipt.$inferSelect) {
+  function applyTerminal(record: Record, event: typeof Receipt.$inferSelect) {
     record.time.updated = event.time_created
-    if (event.kind === "amended") {
-      record.payload = PersistedPayload.parse(event.payload)
-      return
-    }
-    record.status = event.kind
+    record.status = Status.parse(event.kind)
     if (event.kind === "consumed") record.time.consumed = event.time_created
     else record.payload = { ...record.payload, ...PersistedPayload.parse(event.payload) }
   }
 
+  const terminalJoin = and(eq(Receipt.control_id, Request.id), sql`${Receipt.kind} IN ('consumed', 'failed')`)
+  const pendingReceipt = isNull(Receipt.id)
+  const Revision = alias(Receipt, "revision")
+  const Candidate = alias(Receipt, "candidate")
+
   function read(db: Database.TxOrDb, scope: SQL, ...conditions: SQL[]): Record[] {
-    const rows = db
-      .select({ request: Request, receipt: Receipt })
-      .from(Request)
-      .leftJoin(Receipt, eq(Receipt.control_id, Request.id))
+    // A consumed result and its amendment share a timestamp. Earlier request
+    // revisions may sort beyond it after a clock rollback.
+    const revision = db.select({ id: Candidate.id }).from(Candidate).where(and(
+      eq(Candidate.control_id, Request.id), eq(Candidate.kind, "amended"),
+      sql`(${Receipt.kind} IS NOT 'consumed' OR ${Candidate.time_created} <= ${Receipt.time_created})`,
+    )).orderBy(desc(Candidate.time_created), desc(Candidate.id)).limit(1)
+    const query = db.select({
+      request: {
+        ...getColumns(Request),
+        payload: sql`coalesce(${Revision.payload}, ${Request.payload})`.mapWith(Request.payload),
+      },
+      revisedAt: Revision.time_created,
+      receipt: Receipt,
+    }).from(Request)
+      .leftJoin(Receipt, terminalJoin)
+      .leftJoin(Revision, eq(Revision.id, revision))
       .where(and(scope, ...conditions))
-      .orderBy(asc(Request.time_created), asc(Request.id), asc(Receipt.time_created), asc(Receipt.id))
-      .all()
-    return Array.from(Map.groupBy(rows, row => row.request.id).values(), group => {
-      const record = fromRequest(group[0]!.request)
-      const terminal = group.find(({ receipt }) => receipt && receipt.kind !== "amended")?.receipt
-      // Consumption writes its result revision and receipt together. A clock rollback
-      // can give an older request amendment a later timestamp than that pair.
-      const revision = group.findLast(({ receipt }) => receipt?.kind === "amended" &&
-        (terminal?.kind !== "consumed" || receipt.time_created <= terminal.time_created))?.receipt
-      if (revision) applyReceipt(record, revision)
-      if (terminal) applyReceipt(record, terminal)
+      .orderBy(asc(Request.time_created), asc(Request.id))
+    return query.all().map(({ request, revisedAt, receipt }) => {
+      const record = fromRequest(request)
+      if (revisedAt !== null) record.time.updated = revisedAt
+      if (receipt) applyTerminal(record, receipt)
       return record
     })
   }
@@ -132,7 +140,7 @@ export namespace SessionControl {
         })
         .returning()
         .get()
-      applyReceipt(record, terminal)
+      applyTerminal(record, terminal)
     }
     SessionEventLog.appendInTransaction(db, {
       sessionID: input.sessionID,
@@ -155,22 +163,14 @@ export namespace SessionControl {
     return Database.immediateTransaction((db) => createInTransaction(db, input))
   }
 
-  function pendingFor(db: Database.TxOrDb, sessionID: string) {
-    const terminal = db
-      .select({ id: Receipt.id })
-      .from(Receipt)
-      .where(and(eq(Receipt.control_id, Request.id), sql`${Receipt.kind} IN ('consumed', 'failed')`))
-    return and(eq(Request.session_id, sessionID), notExists(terminal))!
-  }
-
   export function pending(sessionID: string): Record[] {
-    return Database.use(db => read(db, pendingFor(db, sessionID)))
+    return Database.use(db => read(db, eq(Request.session_id, sessionID), pendingReceipt))
   }
 
   export function hasPending(sessionID: string, match: { id: string } | { kinds: readonly Kind[] }): boolean {
     const filter = "id" in match ? eq(Request.id, match.id) : inArray(Request.kind, [...match.kinds])
-    return Database.use(db => db.select({ id: Request.id }).from(Request)
-      .where(and(pendingFor(db, sessionID), filter)).limit(1).get() !== undefined)
+    return Database.use(db => db.select({ id: Request.id }).from(Request).leftJoin(Receipt, terminalJoin)
+      .where(and(eq(Request.session_id, sessionID), pendingReceipt, filter)).limit(1).get() !== undefined)
   }
 
   export function get(id: string): Record | undefined {
