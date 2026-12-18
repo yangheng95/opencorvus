@@ -2331,3 +2331,12 @@
 
 - 回验。首次测试把文本写在助手完成之后被 immutable_part 正确拒绝。改用同一子会话中依序落下的两个正常执行轮次，先记录文本再结算。原观察解码用户、助手对象分别为 251、724 字节；增加 128 和 256 千字节无关字段后分别为 131323、262868。修后保留回复所属模型、代理、时间、接受输入集、错误和完成类型，仅在没有回复时取用户的模型和代理。两次实际解码大小一致，仍返回正确原始交接和每次的真实回复编号。
 - 监督器下 bun test --timeout 180000，runtime/subagent-runtime、tool/delegate-agent-isolation-and-lifecycle 筛选 `recovered run summaries|persisted run summaries|a tool-step correction|cancellation during|a cold batch|spawn, resume, and fork|competing resumes commit|background resume retains|verifyPromptGenerationOwner` 13 项 115 断言通过。后者另筛 `a queued child input keeps|an oversized child list keeps|a reopened parent can list long reviews|a delayed handoff preserves|older live and settled children|a delegate wait that expired` 6 项 58 断言通过，覆盖重开、过期、旧轮次、长列表和被中断的恢复。两文件类型、路由、文档、架构、租约与范围差异通过。
+
+## 第二百三十六轮 Recall 与方案，子会话状态与上下文诊断
+
+- 承接用户与第 235 轮，未委托。复读 03-control、上下文组成记录、SessionStatus.Info、生命周期发布与工作者执行轮次、task-event、会话视图、上下文与用量投影、子代理恢复及状态测试。全仓查 mapLedgerStatusToSubagentStatus、latestStatus、latestInputMessageID、SubagentContextStatus、runningSubagents、task.activity_status、SessionStatus.set、readSessionFailures、listManagedRuns。后端上下文诊断公开四态为 running、completed、error、idle。普通对话和任务中的子会话共用映射。任务组聚合使用独立任务活动，保持原口径。
+- 映射仍比较 running、busy、pending、failed、done 等旧名称。真实持久记录类型为 streaming、retry、idle、terminal，终态原因含 completed、coordinated、aborted、error。重试或流开始早于助手行时可能显示空闲，失败或结束也可能被计量历史覆盖。账本已按项目、会话、执行描述与聚合顺序选择记录。保持活跃受管轮次与真实交接错误，避免仅从历史步数猜测明确终态。仅改诊断投影，不将历史状态作为调度、权限或租约判断，保留公开四态与持久化结构，不改界面。
+- 使用隔离真实父子会话、输入与生命周期桥，核对无助手行的运行、重试、失败、停止、恢复后新输入和完成，观察聚合计数与重启读取。中止沿用含有中断错误的助手记录在现行四态中的 error 分类。复查已有交接、空闲分叉、压缩、用量与执行轮次隔离。
+
+- 回验。实际父子会话四个连续输入各记录 streaming、retry 和一种终态，原诊断 12 次都给 idle、运行数 0。移除旧状态名及重复计量分支后，流式与重试分别为 running、计数 1；失败与中止为 error，协调结束与正常完成为 completed，终态计数 0。重开后无助手步的末次完成仍为 completed、0 步。保留原协议中的中止原因，未改公开四态。只验证后端诊断与原始事件，不涉及产品页面。
+- 监督器下 bun test --timeout 180000，session/context-composition-diagnostics 整文件 6 项 89 断言通过；session/execution-occurrence-lifecycle、session/execution-actor-identity、session/session-loop-execution-occurrence、runtime/subagent-runtime 筛选 `one reusable Session publishes|one exact generation settlement|an accepted prompt Turn publishes|a failed terminal publication|generic assistant lifecycle|retry the same input after a terminal|SessionLoop binds each accepted|a tool-step correction preserves` 11 项 78 断言通过。两文件类型、路由、文档、架构、租约和范围差异通过。

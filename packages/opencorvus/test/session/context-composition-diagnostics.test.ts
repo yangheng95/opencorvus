@@ -3,11 +3,13 @@ import { jsonSchema, type Tool as AITool } from "ai"
 import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
+import { awaitTaskMessageProtocolBridgeIdle, ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionContextDiagnostics } from "@/session/context-diagnostics"
 import type { Message } from "@/session/message"
 import { SessionRuntimeContext } from "@/session/runtime-context"
+import { SessionStatus } from "@/session/status"
 import { SystemPrompt } from "@/session/system"
 import { Database } from "@/storage/db"
 import { CompactionPolicyCase } from "../../script/compaction-policy-case"
@@ -649,6 +651,42 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
     expect(compactionCat).toBeDefined()
     expect(compactionCat!.tokens).toBeGreaterThan(100)
   })
+
+  test("child diagnostics follow the durable lifecycle before an assistant step and across retries", async () => {
+    await using project = await memoryProject()
+    const ids = await Instance.provide({ directory: project.path, fn: async () => {
+      ensureTaskMessageProtocolBridge()
+      const parent = await Session.create({ kind: "assistant" })
+      const child = await Session.create({ kind: "assistant", parentID: parent.id, title: "Inspect changes" })
+      const observations: unknown[] = []
+      for (const reason of ["error", "aborted", "coordinated", "completed"] as const) {
+        const input = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID: child.id, role: "user", author: "user",
+          agent: "coding", model: { providerID: "local", modelID: "review" }, time: { created: Date.now() },
+        })
+        SessionStatus.beginExecutionOccurrence(child.id, input.id, new AbortController().signal)
+        for (const status of [
+          { type: "streaming" },
+          { type: "retry", attempt: 1, message: "Retrying", next: Date.now() + 100 },
+          { type: "terminal", reason },
+        ] as const) {
+          await SessionStatus.set(child.id, status, { inputMessageID: input.id })
+          await awaitTaskMessageProtocolBridgeIdle()
+          const detail = (await SessionContextDiagnostics.inspect(parent.id)).composition.subagentDetail
+          observations.push([detail.subagents.find(item => item.sessionID === child.id)?.status, detail.runningSubagents])
+        }
+      }
+      return { parent: parent.id, child: child.id, observations }
+    } })
+    await Instance.disposeAll()
+    Database.close()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const detail = (await SessionContextDiagnostics.inspect(ids.parent)).composition.subagentDetail
+      expect(ids.observations).toEqual(["error", "error", "completed", "completed"].flatMap(status =>
+        [["running", 1], ["running", 1], [status, 0]]))
+      expect(detail.subagents.find(item => item.sessionID === ids.child)).toMatchObject({ status: "completed", steps: 0 })
+    } })
+  }, 60_000)
 
   test("inspect() aggregates child subagent SQL metrics per subagent, excludes standalone forks, and inherits prefix on forked sessions", async () => {
     await using project = await memoryProject("context-composition-inspect")

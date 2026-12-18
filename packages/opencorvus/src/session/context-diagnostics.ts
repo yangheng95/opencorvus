@@ -1689,15 +1689,12 @@ function mapLedgerStatusToSubagentStatus(
   usage: ChildSessionUsageSummary | undefined,
   managedStatus?: string,
 ): SubagentContextStatus {
-  if (managedStatus === "running") return "running"
-  if (managedStatus === "error") return "error"
-  const raw = row.latestStatus?.type
-  if (raw === "running" || raw === "busy" || raw === "pending") return "running"
-  if (raw === "error" || raw === "failed") return "error"
-  if (raw === "completed" || raw === "idle" || raw === "done") {
-    if (usage?.hasIncompleteAssistant) return "running"
-    if (usage?.hasAssistantError) return "error"
-    return (usage?.steps ?? 0) > 0 ? "completed" : "idle"
+  if (managedStatus === "running" || managedStatus === "error") return managedStatus
+  const status = row.latestStatus
+  if (status?.type === "streaming" || status?.type === "retry") return "running"
+  if (status?.type === "terminal") {
+    if (status.reason === "error" || status.reason === "aborted") return "error"
+    if (status.reason === "completed" || status.reason === "coordinated") return "completed"
   }
   if (usage?.hasIncompleteAssistant) return "running"
   if (usage?.hasAssistantError) return "error"
