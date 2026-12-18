@@ -756,13 +756,18 @@ describe("durable continuous goal contracts", () => {
       expect(readGoalExecutionState(owner)).toEqual({
         goal: { ...final, status: "active", tokenBudget: 60, turnBudget: 3, turnsAccepted: 2 }, previous: last,
       })
-      expect(decoded).toMatchObject([
+      const activeEvents = [
         { request_id: "next" },
         { request_id: "tokens" },
         { request_id: "turns" },
         { request_id: "resume" },
         { goal_id: replacement.id, frontier: "second step", number: 2 },
-      ])
+      ]
+      expect(decoded).toMatchObject(activeEvents)
+      decoded.length = 0
+      expect(projectGoalOwners()).toEqual([replacement.owner])
+      expect(inheritedContinuousGoal(session.id)).toEqual(final)
+      expect(decoded).toMatchObject(activeEvents)
     } })
   })
 

@@ -332,18 +332,11 @@ export function projectGoalOwners(projectID = Instance.project.id): ContinuousGo
 }
 
 function goalOwnersWhere(filter: SQL): ContinuousGoalOwner[] {
-  const rows = Database.use((db) =>
-    db.select({ payload: ProtocolEventTable.payload }).from(ProtocolEventTable)
-      .where(and(eq(ProtocolEventTable.type, CREATED), filter)).all(),
-  )
-  return [
-    ...new Map(
-      rows.map((event) => {
-        const owner = ContinuousGoalOwner.parse(event.payload?.owner)
-        return [owner.kind + ":" + owner.id, owner] as const
-      }),
-    ).values(),
-  ]
+  const e = ProtocolEventTable
+  return Database.use(db => db.selectDistinct({
+    kind: sql`json_extract(${e.payload}, '$.owner.kind')`,
+    id: sql`json_extract(${e.payload}, '$.owner.id')`,
+  }).from(e).where(and(eq(e.type, CREATED), filter)).all().map(row => ContinuousGoalOwner.parse(row)))
 }
 
 function availableOwner(candidate: ContinuousGoalOwner, includeArchived = false) {

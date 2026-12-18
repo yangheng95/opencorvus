@@ -2110,3 +2110,12 @@
 
 - 回验。真实路由用创建编号提交暂停，三种属主各收到 200；单独反向复现，先完成再用完成编号新建，三种属主同样各收到 200。现在按属主与两类决策首个编号统一检查，六次均返回 409 和 ContinuousGoalError 的 conflict。每次读回原有整个公开状态，包含目标与修订编号，分别保持 active 与 complete。同输入重放、不同编号的正常暂停完成、过期修订错误仍按原契约执行。
 - 监督器下 bun test --timeout 180000，continuous-goal 和 continuous-goal-independent 筛选 `real HTTP mutation|goal writes and retries|long provider call IDs replay|Chat creation|recovery follows the latest goal|replacing a queued goal|concurrent goal delivery|different Projects retain|nested sessions charge|late descendant settlement|reopening preserves cancellation|public routes resolve Project`，19 项 200 断言，两个文件类型、路由、文档、架构、租约与范围差异通过。后续检查属主枚举对已结束历史正文的重复解码。
+
+## 第二百一十二轮 Recall 与方案，属主候选只读唯一身份
+
+- 沿用户要求继续第 164、209、211 轮 318bfa3e8。未委托。已读 continuous-goal、03-control、02-data、协议事件表、项目与会话归属、实际主循环提示、计量与归档。全仓查 goalOwnersWhere、projectGoalOwners、inheritedContinuousGoal、continuousGoalPromptContext、captureContinuousGoalUsage、pauseContinuousGoalForArchive、assertExclusiveGoalScope、goalRecoveryHints、owner.kind 和历史修订测试。三种属主每次创建均由 append 在 owner 字段写入种类与编号，当前范围按持久项目、父系与使命绑定决定，控制器候选提示已有独立的状态和恢复筛选，不能当归档或互斥检查的全集。
+- 第 209 轮收窄单个目标的修订，查找属主时仍先把范围内所有创建事件的完整载荷传入宿主，再解析 owner 后去重。在同一会话反复完成和新建目标时，旧目标正文会重复出现在模型请求前的观察、用量捕获及作用域查询。应保留已完成属主的可枚举性和被归档目标的排他范围。
+- 用原测试两目标、多轮、重开后的真实记录，对照显式状态读取与项目属主枚举后继承读取的完整事件解码。若复现，从原查询按唯一身份投影，保留原过滤、校验、授权和读取快照，删除冗余的内存映射。不变更协议、任务控制、重试、模型输入与计量。复验多归属与跨项目、后代计量、并发准入、取消、恢复和旧目标。
+
+- 回验。两份目标创建、分别设置限制并恢复的重开会话中，直接读状态解码 5 份当前载荷；枚举后读继承状态解码 9 份，包括两份已完成目标原文及另外两份当前创建正文。数据库按 owner.kind 和 owner.id 去重后两次路径同为 5 份，项目唯一属主、真实状态与最后续轮一致。删除内存去重和逐个完整载荷读取，保留属主校验。
+- 监督器下 bun test --timeout 180000，continuous-goal、continuous-goal-independent 筛选 `recovery follows the latest goal|Chat creation|different Projects retain|Mission includes its exact child Tasks|Task owner identity|nested sessions charge|archived Mission retains|archived child Task|archive and restore retain|production Task archive|descendant inherits exact|late descendant settlement|a long goal receipt keeps|replacing a queued goal|yields to active in-memory background|chat goal resolves its streamed selection after user input and retain`，20 项 141 断言通过。两文件类型零诊断，路由、文档、架构、租约及范围差异通过。归档入口此前需要逐一解析整个项目内 Task 的根会话，下一轮追查精确归档所需的范围。
