@@ -660,7 +660,11 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
     const installedByName = new Map(installed.skills.map((skill) => [skill.name, skill]))
     addPublication(publications, {
       ownerRef: "skill-manager",
-      ownerRevision: installed.revision,
+      // Expiry and project discovery can change the inventory between durable publications.
+      ownerRevision: canonicalDigestSource("skill-manager-capability-source-v1", {
+        publication: installed.revision,
+        descriptors: skillDescriptors.map(item => item.metadata_digest).sort(compareCanonicalStrings),
+      }).sha256,
       descriptors: skillDescriptors,
       views: skillDescriptors.map((entry) => {
         const policy = installedByName.get(entry.ref.local_ref)!.policy

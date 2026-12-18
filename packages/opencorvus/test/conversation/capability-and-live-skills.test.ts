@@ -587,15 +587,17 @@ describe("Phase 2: independent capability configuration & live replacement skill
     }
   }, 90_000)
 
-  test.each(["together", "after first commit", "after rollback", "after uninstall", "after explicit disable"] as const)("attaches <available_skills_update> once when reads settle %s", async timing => {
+  test.each(["together", "after first commit", "after rollback", "after uninstall", "after expiry", "after explicit disable"] as const)("attaches <available_skills_update> once when reads settle %s", async timing => {
     await using project = await memoryProject("p0-4-mid-turn-skill-update")
     const uninstall = timing === "after uninstall"
-    const changedName = uninstall ? "temporary-audit" : "research-report"
-    const mention = uninstall || timing === "after explicit disable" ? `@skill("${changedName}") ` : ""
+    const expires = timing === "after expiry" ? Date.now() + 60_000 : undefined
+    const changedName = uninstall || expires ? "temporary-audit" : "research-report"
+    const mention = uninstall || expires || timing === "after explicit disable" ? `@skill("${changedName}") ` : ""
     const skillFile = path.join(project.path, ".opencorvus", "skills", changedName, "SKILL.md")
-    if (uninstall) {
+    if (uninstall || expires) {
       await fs.mkdir(path.dirname(skillFile), { recursive: true })
-      await fs.writeFile(skillFile, `---\nname: ${changedName}\ndescription: Check this batch.\n---\nInspect the records.\n`)
+      const deadline = expires ? `expires_at: ${expires}\n` : ""
+      await fs.writeFile(skillFile, `---\nname: ${changedName}\ndescription: Check this batch.\n${deadline}---\nInspect the records.\n`)
     }
     const noteFile = path.join(project.path, "note.txt")
     await fs.writeFile(noteFile, "hello mid-turn\n", "utf8")
@@ -662,8 +664,10 @@ describe("Phase 2: independent capability configuration & live replacement skill
               BEGIN SELECT RAISE(ABORT, 'first catalog result rejected'); END
             `))
           }
+          using clock = expires ? spyOn(Date, "now") : undefined
           const changeCatalog = async () => {
-            if (uninstall) {
+            if (expires) clock!.mockReturnValue(expires)
+            else if (uninstall) {
               await fs.rename(skillFile, path.join(path.dirname(skillFile), "retired.md"))
               await SkillManager.refreshDiscoveryState()
             } else {

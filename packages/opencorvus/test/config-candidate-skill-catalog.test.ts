@@ -7,6 +7,7 @@ import { Config } from "@/config/config"
 import { ConfigPaths } from "@/config/paths"
 import { Global } from "@/global"
 import { Instance } from "@/project/instance"
+import { MissionSkillCatalog } from "@/mission-skill/catalog"
 import { Skill } from "@/skill/skill"
 import { SkillManager } from "@/skill/manager"
 import { SkillReplacementPublication } from "@/skill/replacement-publication"
@@ -185,6 +186,34 @@ test.each(["~\\", "~/"])("configured Skill paths use the active home across cata
       else process.env[key] = value
     }
   }
+})
+
+test("an expired conflict restores the remaining ordinary and Mission skill at its deadline", async () => {
+  await using project = await memoryProject()
+  const expires = Date.now() + 60_000
+  const write = async (family: string, label: string, deadline: string) => {
+    const dir = path.join(project.path, ".opencorvus", family, label)
+    await fs.mkdir(dir, { recursive: true })
+    const location = path.join(dir, "SKILL.md")
+    await fs.writeFile(location, `---\nname: invoice-review\ndescription: ${label}\n${deadline}---\nCheck units.\n`)
+    return location
+  }
+  const current = await write("skills", "current", "")
+  const mission = await write("mission-skills", "current", "")
+  for (const family of ["skills", "mission-skills"]) await write(family, "earlier", `expires_at: ${expires}\n`)
+  await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+    using clock = spyOn(Date, "now").mockReturnValue(expires - 1)
+    expect(await Skill.warnings()).toContainEqual(expect.objectContaining({ kind: "duplicate_explicit_skill" }))
+    expect(await MissionSkillCatalog.issues()).toContainEqual(expect.objectContaining({ kind: "duplicate_mission_skill" }))
+    clock.mockReturnValue(expires)
+    const normal = await Skill.get("invoice-review")
+    const assigned = await MissionSkillCatalog.get("invoice-review")
+    expect([normal?.location, assigned?.location]).toEqual([current, mission])
+    expect((await SkillManager.installed()).find(item => item.name === "invoice-review")?.location).toBe(current)
+    expect((await MissionSkillCatalog.settings()).mission_skills).toContainEqual(
+      expect.objectContaining({ name: "invoice-review", source: "project", location: mission }),
+    )
+  } })
 })
 
 test("installed Skill source and policy use one global read when a peer changes both", async () => {

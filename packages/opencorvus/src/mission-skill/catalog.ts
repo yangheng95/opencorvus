@@ -113,6 +113,7 @@ export namespace MissionSkillCatalog {
   }
 
   async function loadCatalogState(projectRoot?: string) {
+    const lifetime = Skill.catalogLifetime()
     const skills: Record<string, Skill.Info> = {}
     const sources: Record<string, SettingsSource> = {}
     const issues: Issue[] = []
@@ -133,7 +134,7 @@ export namespace MissionSkillCatalog {
             message: `Built-in Mission Skill identity ${JSON.stringify(raw.name)} does not match frontmatter name ${JSON.stringify(definition.name)}.`,
           })
         }
-        if (Skill.isExpired(definition)) continue
+        if (lifetime.expired(definition)) continue
         Skill.registerStrict(
           skills,
           infoFromDefinition({
@@ -169,7 +170,7 @@ export namespace MissionSkillCatalog {
         })
         return
       }
-      if (Skill.isExpired(definition)) return
+      if (lifetime.expired(definition)) return
       const existing = skills[definition.name]
       if (existing?.builtin) {
         issue({
@@ -256,7 +257,7 @@ export namespace MissionSkillCatalog {
       if (resolvedProjectRoot) await scan(resolvedProjectRoot, "project")
     }
 
-    return { skills, sources, issues }
+    return { skills, sources, issues, expiresAt: lifetime.expiresAt }
   }
 
   export const state = createInstanceState(
@@ -296,17 +297,18 @@ export namespace MissionSkillCatalog {
     })
   }
 
-  export async function catalogSnapshot(options?: { refresh?: boolean }): Promise<{
-    revision: string
-    skills: readonly Skill.Info[]
-    issues: readonly Issue[]
-  }> {
-    if (options?.refresh) {
+  async function readCatalog(options?: { refresh?: boolean }) {
+    const cached = options?.refresh ? undefined : await state.peek(Instance.directory)
+    if (options?.refresh || (cached && cached.expiresAt <= Date.now())) {
       await state.reset()
       const { CapabilityCatalogCache } = await import("@/capability/catalog")
       await CapabilityCatalogCache.invalidate("mission-skill-registry")
     }
-    const value = await state()
+    return state()
+  }
+
+  export async function catalogSnapshot(options?: { refresh?: boolean }) {
+    const value = await readCatalog(options)
     return canonicalCatalogSnapshot({
       skills: Object.values(value.skills),
       issues: value.issues,
@@ -318,22 +320,22 @@ export namespace MissionSkillCatalog {
   }
 
   export async function get(name: string) {
-    return state().then((value) => value.skills[name])
+    return (await readCatalog()).skills[name]
   }
 
   export async function issues() {
-    return state().then((value) => value.issues)
+    return (await readCatalog()).issues
   }
 
   export async function summaries(options?: { refresh?: boolean }): Promise<Response> {
-    const skills = await all(options)
+    const { skills, issues } = await catalogSnapshot(options)
     return {
       mission_skills: skills.map((skill) => ({
         name: skill.name,
         description: skill.description,
         required_tools: [...skill.required_tools],
       })),
-      issues: await issues(),
+      issues: [...issues],
     }
   }
 
@@ -351,12 +353,7 @@ export namespace MissionSkillCatalog {
   }
 
   export async function settings(options?: { refresh?: boolean }): Promise<SettingsResponse> {
-    if (options?.refresh) {
-      await state.reset()
-      const { CapabilityCatalogCache } = await import("@/capability/catalog")
-      await CapabilityCatalogCache.invalidate("mission-skill-registry")
-    }
-    const snapshot = await state()
+    const snapshot = await readCatalog(options)
     const skills = Object.values(snapshot.skills).sort((left, right) => compareCanonicalStrings(left.name, right.name))
     return {
       roots: {

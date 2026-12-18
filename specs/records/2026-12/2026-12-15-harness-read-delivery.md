@@ -1775,3 +1775,15 @@
 
 - 7kLpCJ、Ajkwto 两次复现。反斜杠写法在运行目录、候选、安装清单中都取到项目内字面 ~ 的同名 SKILL.md，正斜杠写法三处均未找到指定隔离主目录的技能。现在关闭外部扫描也会在来源快照中保留展开后的显式配置路径，主目录切换两次，三处准确跟随，安装来源类型为 config_path，磁盘原文保持。托管路径校验、安装与移除共用路径原语，重复绝对路径过滤收敛，生产净减 7 行。
 - packages/opencorvus 监督器下 bun test --timeout 90000 test/config-candidate-skill-catalog.test.ts 和 test/skill-local-source-validation.test.ts test/skill-replacement-config-scope.test.ts，共 25 项 73 断言，含本地目录和链接、配置候选、暖目录切换、不同提交点中断后按现有用户变更恢复。四文件类型、文档、架构、路由、租约与差异通过。重取并合并确认 48875d703 已含 9c7c2569b。复审发现技能过期仅在加载时判断，后续核对暖目录与实际工具请求。
+
+## 第一百七十三轮 Recall 与计划，2026-12-18 技能到期后目录继续复用
+
+- 续原用户目标和 7e113033f。读 04-extensions、06-provider、12 月 13 日目录更新、5e48a8f7c、37bb5a9f0、139fff2f9。全仓查 expires_at、Skill.isExpired、Skill.state、MissionSkillCatalog.state 与读取入口、项目状态与回收、候选、角色许可、已安装清单、能力目录发布、技能工具、会话提示与实际通知。未委托。外部宽容和原生严格定义都会解析有效期。已进入工具的当步使用其实际解析的权限与元数据，下一次目录读取需要当前事实。
+- 普通目录只按配置与发布版本更新，使命目录仅显式刷新。两者都只在扫描时判定到期，持续会话里逾期的显式技能仍可遮蔽另一有效来源，已隔离的同名对甚至没有可供事后过滤的条目。缓存有效期必须覆盖所有参与选择的候选。使命目录摘要还有分两次取技能与问题清单的路径。
+- 用隔离文件、受控时间边界对照临界前后已安装、暖目录与重新解析结果，验证同名隔离解除及当前使命来源。复用正式流式处理中两次读取之间改变目录的已有回归，核对存储和实际请求。若成立，复用单一过期判断并在快照中记录最早有效截止点，到期后下一次读取按原有状态回收重算，无计时器或定时扫描。合并使命读取，保留显式刷新、项目隔离和历史快照。未改 Task/Mission/Session 执行轮次、调度、终态、策略、持久化或公开格式，无界面、凭据或发布。
+
+- 回归扩展。8O1P94 到期时两处同名冲突都仍取不到幸存定义，真实双工具处理后通知为空。先按候选最早时间重读，两处恢复，但 8sjG3A 流式续轮出现 CapabilityCatalogContractError，source_revision_conflict，技能拥有者版本为 empty。复核 04-extensions 736–743、36fdc0495、57cd8821b、9edabe5b3、全仓 installedCatalogSnapshot、SkillReplacementPublication.revision、owner_revision、publishSource 与 descriptorMetadataDigest。持久发布版本只覆盖替换操作的终态集合，时间与项目来源都可能使同一终态集合对应不同描述。使命目录已按投影内容给出版本。
+- 计划在实际普通技能能力来源发布处把终态版本与已验证的有序描述身份一起用作该来源的版本。沿用现有能力协议元数据身份，覆盖名称、来源、描述、别名、工具与行为。保留跨进程发布事实、同版冲突校验、调用方权限视图及历史绑定，避免为每次读取串行化全部技能正文。用真实通知、模型请求和冲突契约验收。
+
+- 同组回验两项 12 断言通过。目录在截止点之前保留同名冲突诊断，截止点立即恢复普通与使命技能的正确来源。正式本机流式服务中在第一份工具回执后推进测试时钟，第二次真实读取触发一次 removed: temporary-audit，下一模型请求含这次更新，系统前缀与原请求相同。按期刷新不重新解释历史。首轮推送并发后重新拉取合并，确认 d444730c9 已包含 7e113033f。
+- packages/opencorvus 监督器下 bun test --timeout 90000 test/config-candidate-skill-catalog.test.ts test/conversation/capability-and-live-skills.test.ts -t "expired conflict|after expiry|after uninstall|after explicit disable|after rollback|preserves byte-identical|warmed Skill and role|configured Skill paths" 与 test/capability/catalog.test.ts test/skill/external-skill-discovery.test.ts -t "exposes exact Skill|canonicalizes input ordering|exact stable descriptor publication|distinct revisions|content-addresses concurrent|projects exactly the immutable Mission|same-name skills|discovers .agents"，共 19 项 123 断言。覆盖外部同名内容、确切来源、发布冲突、回滚、禁用与卸载、并行构建和复用。五文件类型、文档、架构、路由、租约及差异通过。架构仅纳入过期段落。下一轮复查能力目录每次请求重复规范化和校验同一批描述。

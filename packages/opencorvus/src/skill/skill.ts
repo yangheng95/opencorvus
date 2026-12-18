@@ -238,8 +238,20 @@ export namespace Skill {
     return builtinSource(name) !== undefined
   }
 
-  export function isExpired(info: Pick<Info, "expires_at">) {
-    return info.expires_at !== undefined && Date.parse(info.expires_at) <= Date.now()
+  /** A shadowed or conflicting definition can change the next lookup, too. */
+  export function catalogLifetime() {
+    const now = Date.now()
+    let expiresAt = Infinity
+    return {
+      expired(info: Pick<Info, "expires_at">) {
+        if (info.expires_at === undefined) return false
+        const deadline = Date.parse(info.expires_at)
+        if (deadline <= now) return true
+        expiresAt = Math.min(expiresAt, deadline)
+        return false
+      },
+      get expiresAt() { return expiresAt },
+    }
   }
 
   export function registerStrict(skills: Record<string, Info>, skill: Info) {
@@ -485,6 +497,7 @@ export namespace Skill {
   }
 
   async function loadCatalogState(config: ReturnType<typeof catalogSources>, projectScope?: CatalogProjectScope) {
+    const lifetime = catalogLifetime()
     const skills: Record<string, Info> = {}
     const dirs = new Set<string>()
     const warnings: Warning[] = []
@@ -508,7 +521,7 @@ export namespace Skill {
             message: `Built-in Skill descriptor identity ${JSON.stringify(raw.name)} does not match frontmatter name ${JSON.stringify(parsed.name)}.`,
           })
         }
-        if (isExpired(parsed)) continue
+        if (lifetime.expired(parsed)) continue
         registerStrict(skills, {
           name: parsed.name,
           description: parsed.description,
@@ -531,7 +544,7 @@ export namespace Skill {
       if (isMissionSkillLocation(match, projectScope?.directory)) return
       const md = await SkillReadDiagnostics.aggregate("skill.parse", () => ConfigMarkdown.parse(match))
       const parsed = parseDefinition(md.data, match)
-      if (isExpired(parsed)) return
+      if (lifetime.expired(parsed)) return
 
       return {
         name: parsed.name,
@@ -614,7 +627,7 @@ export namespace Skill {
       if (isMissionSkillLocation(match, projectScope?.directory)) return undefined
       try {
         const parsed = await SkillReadDiagnostics.aggregate("skill.parse", () => parseExternalSkillFile(match))
-        if (isExpired(parsed)) return undefined
+        if (lifetime.expired(parsed)) return undefined
         return externalSkillCandidate(match, ecosystem, parsed)
       } catch (error) {
         const invalidPath = Skill.InvalidError.isInstance(error) ? error.data.path : match
@@ -855,6 +868,7 @@ export namespace Skill {
     }
 
     return {
+      expiresAt: lifetime.expiresAt,
       skills,
       dirs: Array.from(
         new Set([
@@ -895,7 +909,11 @@ export namespace Skill {
       const { config, discovery } = await SkillReadDiagnostics.phase("skill.config", () => Config.state())
       const sources = catalogSources(config, discovery)
       const current = await state.peek(Instance.directory)
-      if (current && (current.publicationRevision !== revision || !isDeepStrictEqual(current.sources, sources))) {
+      if (current && (
+        current.expiresAt <= Date.now() ||
+        current.publicationRevision !== revision ||
+        !isDeepStrictEqual(current.sources, sources)
+      )) {
         await state.reset()
       }
       return catalogInput.provide({ revision, sources }, async () =>

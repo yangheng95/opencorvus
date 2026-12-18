@@ -1309,6 +1309,9 @@ how a developer once edited these packages, but they are not runtime authority
 for expert-squad behavior. When they disagree with current code, tests, or
 `specs/current/**`, current repository sources win.
 
+普通技能与使命技能按同一次扫描开始时的时间判断 `expires_at`。最早到期的有效候选决定这次扫描结果可复用到何时，包括因同名冲突或优先级暂未选中的候选。到期后的首次目录读取按当前来源重新选择，并用同一份结果生成目录与诊断。已经交付的历史和在途工具请求保留原有身份。
+普通技能对能力目录发布的来源版本同时包含持久替换版本和本次实际描述集合的身份。技能到期或项目来源变化可以独立于替换事务改变可发现的技能。
+
 ### Mission Skills —— 独立目录与 Mission-only 编排面
 
 Mission Skill 复用普通 Skill 的 `SKILL.md` definition、严格 identity、平台与工具 eligibility、
