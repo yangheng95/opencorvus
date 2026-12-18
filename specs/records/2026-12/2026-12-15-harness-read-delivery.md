@@ -2038,3 +2038,14 @@
 
 - 修后工作中分支保留 Almost done 和后续 Done，终态分支直接保留 Done。真实 EXPLAIN QUERY PLAN 返回请求主键、tool_part_outcome_request_idx、tool_part_progress_request_idx 三处 SEARCH，按现有索引倒序取一条。临时记录已移除，保留带初始标题的实际请求检查。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/tool-failure-progress.test.ts test/bus-durable-outbox.test.ts test/server-project-event-sse-acceptance.test.ts test/session/permission-message-process-recovery.test.ts -t "a recovered tool progress|ACP isolates interleaved|ACP binds live and replayed tool images|late progress preserves|titleless progress advances|stopped progress preserves|reentrant progress completes|recovers the exact pending publications|recovers a Message source commit|project event SSE acceptance|Mission recovery retains" 13 项 57 断言通过，含时钟回拨、进度重入、旧行复制、发件箱跨项目重启和任务组恢复。两文件类型、文档、架构、路由、租约和差异通过。下一轮检查脚本实际输出在编辑器的交付。
+
+## 第一百九十八轮 Recall 与计划，2026-12-18 执行脚本时编辑器漏掉已提交输出
+
+- 延续用户要求与 d6d200a2d。复读 04-extensions、07-panel 第 4954 行的执行工具进度、run-script、shell/output、live-metadata-sink、surface-resolver 和真实脚本日志验收。全仓查 bashOutput、toToolKind、toolProgress、metadata.output、liveOutputPreview、编辑器通知和权限、回放与终态。未委托。
+- run_script 工作线程提交标准输出和错误，脚本与终端经相同预览限制和存储事实交付。编辑器共用投影仍只在 bash 分支中取输出，脚本也被归为 other。这会让长脚本已经有输出时只有空的进度更新。结果和错误已有独立终态合同，其他工具的元数据并非执行日志。
+- 通过真实工作线程、元数据接收器、工具请求、会话持久进度、正式编辑器协议和读取回放，检查执行分类、预览及最终输出。若复现，共用执行类判定并从运行态直接取得标准输出字段，移除 Bash 专用提取。覆盖已有终端命令、并发会话、权限、回放和脚本错误。无脚本授权、执行顺序、模型、数据库、界面、发布或结构改动。
+
+- Hj3ZRL 真实工作线程 cal_g0Ve7tUKq00qOUPYnsO8 产生 Stdout 和结果 37，公开历史在运行中已持久记录 Reading totals，协议仅报告 other，运行及回放缺少预览。终态文本包含真实数字结果。补充按加载前后游标分离通知。
+
+- 修后从工作线程经过 ToolLiveMetadataSink、Session.appendToolProgress 和真实协议，实时及重新加载都以 execute 和 in_progress 交付已持久化的输出，终态为真实结果 37。分类在工具通知中只解析一次，权限和工具共用同一分类；生产净减 7 行。第 196 轮已确认推送至 b79c1e86f。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/acp-prompt-terminal.test.ts test/run-script-result-integrity.test.ts test/tool-failure-progress.test.ts -t "ACP delivers committed script|ACP isolates interleaved|a recovered tool progress|ACP Permission queue presents|script logs preserve blank|script log limits preserve|a failed script keeps|late progress preserves" 10 项 49 断言通过。两文件类型、文档、架构、路由、租约和差异通过。继续追查文件修改工具的实际比较内容。

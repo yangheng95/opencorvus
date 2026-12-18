@@ -16,6 +16,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { createOpenCorvusClient, type FilePartInput } from "@opencorvus-ai/sdk"
 import { ACP } from "@/acp/agent"
 import { ConfigPaths } from "@/config/paths"
+import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
 import { Provider } from "@/provider/provider"
 import { Server } from "@/server/server"
@@ -26,6 +27,9 @@ import { Instance } from "@/project/instance"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { readModelImageDimensions } from "@/session/model-image-input"
 import { Database } from "@/storage/db"
+import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
+import { RunScriptTool } from "@/tool/run-script"
+import { Tool } from "@/tool/tool"
 import { withTimeout } from "@/util/await-with-timeout"
 import { Filesystem } from "@/util/filesystem"
 import { Bus } from "@/bus"
@@ -1292,6 +1296,59 @@ test.each(["terminal", "advanced"])("a recovered tool progress delivery preserve
   } finally {
     abort.abort()
   }
+}, 120_000)
+
+test("ACP delivers committed script output during execution and on session reload", async () => {
+  const callID = Identifier.ascending("call")
+  const running = Promise.withResolvers<void>()
+  const done = Promise.withResolvers<void>()
+  let updates = 0
+  await using env = await environment({ sessionUpdate({ update }) {
+    if (update.sessionUpdate !== "tool_call_update" || update.toolCallId !== callID) return
+    if (update.status === "in_progress" && ++updates === 2) running.resolve()
+    if (update.status === "completed") done.resolve()
+  } })
+  const directory = env.project.path
+  const sessionID = await env.create("normal")
+  await Instance.provide({ directory, fn: async () => {
+    const { assistant, now } = await startToolReply(sessionID, "Check the report.")
+    const tool = { id: Identifier.ascending("part"), sessionID, messageID: assistant.id, type: "tool" as const, tool: "run_script", callID }
+    const input = { code: 'console.log("Reading totals"); return 37' }
+    const time = { start: now + 2 }
+    await Session.updatePart({ ...tool, state: { status: "running", input, time } })
+    const sink = new ToolLiveMetadataSink<Parameters<Tool.Context["metadata"]>[0]>(async value => {
+      await Session.appendToolProgress({ sessionID, messageID: assistant.id, partID: tool.id, ...value })
+    })
+    const result = await (await RunScriptTool.init()).execute(input, {
+      sessionID, messageID: assistant.id, callID, agent: "coding", messages: [], abort: new AbortController().signal,
+      metadata: value => sink.update(value),
+      executionAuthority: await resolveSessionExecutionAuthority({
+        sessionID, projectID: Instance.project.id, expected: { kind: "conversation" },
+      }),
+      executionSurface: Tool.executionSurface(["run_script"], []),
+    })
+    await sink.close()
+    await withTimeout(running.promise, 15_000, "committed script progress")
+    const preview = "Stdout:\nReading totals"
+    const [, message] = await env.messages(sessionID)
+    expect(message.parts).toMatchObject([{ id: tool.id, state: { status: "running", metadata: { output: preview } } }])
+    const last = (from = 0) => env.updates.slice(from).findLast(({ update }) =>
+      update.sessionUpdate === "tool_call_update" && update.toolCallId === callID)?.update
+    const live = last()
+    const cursor = env.updates.length
+    await env.client.loadSession({ sessionId: sessionID, cwd: directory, mcpServers: [] })
+    const replay = last(cursor)
+    await Session.updatePart({ ...tool, state: {
+      status: "completed", input, title: result.title, metadata: result.metadata, output: result.output,
+      time: { ...time, end: Date.now() },
+    } })
+    await withTimeout(done.promise, 15_000, "script result")
+    await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: Date.now() } })
+    const expected = { kind: "execute", status: "in_progress", content: [{ type: "content", content: { type: "text", text: preview } }] }
+    expect([live, replay, last()]).toMatchObject([expected, expected, {
+      status: "completed", kind: "execute", rawOutput: { output: expect.stringContaining("37") },
+    }])
+  } })
 }, 120_000)
 
 test("ACP isolates interleaved tool progress when sessions reuse a provider call ID", async () => {

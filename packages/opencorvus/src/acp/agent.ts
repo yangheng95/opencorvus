@@ -977,16 +977,9 @@ export namespace ACP {
       }
     }
 
-    private bashOutput(part: ToolPart) {
-      if (part.tool !== "bash") return
-      if (!("metadata" in part.state) || !part.state.metadata || typeof part.state.metadata !== "object") return
-      const output = part.state.metadata["output"]
-      if (typeof output !== "string") return
-      return output
-    }
-
     private async projectTool(part: ToolPart, directory: string, replay = false) {
       const sessionId = part.sessionID
+      const kind = toToolKind(part.tool)
       // Provider call IDs are scoped to a message. The request part is stable across every progress update.
       if (replay || !this.toolProgress.has(part.id)) {
         this.toolProgress.set(part.id, undefined)
@@ -997,7 +990,7 @@ export namespace ACP {
               sessionUpdate: "tool_call",
               toolCallId: part.callID,
               title: part.tool,
-              kind: toToolKind(part.tool),
+              kind,
               status: "pending",
               locations: [],
               rawInput: {},
@@ -1010,9 +1003,9 @@ export namespace ACP {
 
       if (part.state.status === "pending") return
       if (part.state.status === "running") {
-        const output = this.bashOutput(part)
+        const output = part.state.metadata?.output
         const content: ToolCallContent[] = []
-        if (output && output !== this.toolProgress.get(part.id)) {
+        if (kind === "execute" && typeof output === "string" && output && output !== this.toolProgress.get(part.id)) {
           this.toolProgress.set(part.id, output)
           content.push({ type: "content", content: { type: "text", text: output } })
         }
@@ -1023,7 +1016,7 @@ export namespace ACP {
               sessionUpdate: "tool_call_update",
               toolCallId: part.callID,
               status: "in_progress",
-              kind: toToolKind(part.tool),
+              kind,
               title: part.tool,
               locations: toLocations(part.tool, part.state.input),
               rawInput: part.state.input,
@@ -1039,7 +1032,6 @@ export namespace ACP {
       this.toolProgress.delete(part.id)
       switch (part.state.status) {
         case "completed": {
-          const kind = toToolKind(part.tool)
           const content: ToolCallContent[] = [
             {
               type: "content",
@@ -1116,7 +1108,7 @@ export namespace ACP {
                 sessionUpdate: "tool_call_update",
                 toolCallId: part.callID,
                 status: "failed",
-                kind: toToolKind(part.tool),
+                kind,
                 title: part.tool,
                 rawInput: part.state.input,
                 content: [
@@ -1563,6 +1555,7 @@ export namespace ACP {
     const tool = toolName.toLocaleLowerCase()
     switch (tool) {
       case "bash":
+      case "run_script":
         return "execute"
       case "webfetch":
         return "fetch"
