@@ -680,6 +680,32 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     }
   })
 
+  test("the widest run keeps its strongest interior beside a taller single-column stroke", async () => {
+    const width = 80, height = 64
+    const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }
+    const renderedImage = { ...originalImage, data: Buffer.from(originalImage.data) }
+    function fill(x: number, w: number, h: number, red: number) {
+      for (let row = height - h; row < height; row++) {
+        const start = 4 * (row * width + x)
+        renderedImage.data.fill(Buffer.from([red, 33, 44, 255]), start, start + w * 4)
+      }
+    }
+    // The last two rows join across a mask boundary. The 1x64 stroke
+    // beats every interior of this color, including the 4x9 overlap.
+    fill(30, 1, 64, 64)
+    fill(31, 1, 12, 64)
+    fill(32, 2, 9, 64)
+    fill(34, 6, 2, 64)
+    fill(40, 8, 10, 80)
+    for (let x = 0; x < 24; x += 2) fill(x, 1, 4, 120)
+    const { regions } = await withVisualComparison(undefined, compare =>
+      compare({ originalImage, renderedImage, threshold: 1, includeRegions: true }))
+    expect(regions!.exactChanges!.unmarkedRegions[0]).toMatchObject({
+      sample: { x: 40, y: 54, width: 8, height: 10, candidateRGBA: "#50212CFF" },
+      additionalSamples: [{ x: 30, y: 55, width: 4, height: 9, candidateRGBA: "#40212CFF" }],
+    })
+  })
+
   test("additional samples use the slots left by complete covers and favor larger late fills", async () => {
     const width = 160, height = 20
     const originalImage = { width, height, data: Buffer.alloc(width * height * 4, 255) }

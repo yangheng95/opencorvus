@@ -143,15 +143,7 @@ function describePatch({ first, width, height }: Patch, stride: number, samples:
   }
 }
 
-// Track vertical streaks of the same color pair. Only columns that also
-// belonged to this cluster on the preceding row can extend a streak.
-function sampleTracker(region: Cluster, stride: number, equal: (i: number, j: number) => boolean, limit: number) {
-  const { pixels } = region
-  const last = new Uint32Array(pixels.width)
-  const heights = new Uint32Array(pixels.width)
-  const lefts = new Uint32Array(pixels.width)
-  const levels = new Uint32Array(pixels.width)
-  const best = { first: region.first, width: 1, height: 1 }
+function sampleTracker(equal: (i: number, j: number) => boolean, limit: number) {
   // A cluster may contain millions of different pairs. Bound the shortlist
   // by the report budget and allocate only when a candidate improves it.
   // Reserve one extra place until the primary sample's color pair is known.
@@ -176,40 +168,7 @@ function sampleTracker(region: Cluster, stride: number, equal: (i: number, j: nu
     patches[at] = { first, width, height }
   }
 
-  // Within one horizontal color run, each drop in the monotone height
-  // stack closes a maximal rectangle. The final zero closes the rest.
-  function measure(y: number, start: number, end: number, depth: number) {
-    const offset = y * stride
-    let size = 0
-    for (let x = start; x <= end; x++) {
-      let height = 0
-      if (x < end) {
-        const col = x - pixels.x
-        const joins = y > pixels.y && last[col] === y && equal(offset + x, offset + x - stride)
-        height = joins ? heights[col]! + depth : depth
-        last[col] = y + depth
-        heights[col] = height
-      }
-      let left = x
-      while (size && levels[size - 1]! > height) {
-        size--
-        left = lefts[size]!
-        const h = levels[size]!, w = x - left
-        const first = (y + depth - h) * stride + left
-        if (limit && w > 1 && h > 1) retain(first, w, h)
-        if (patchOrder(first, w, h, best) < 0) {
-          best.first = first
-          best.width = w
-          best.height = h
-        }
-      }
-      if (height && (!size || levels[size - 1]! < height)) {
-        lefts[size] = left
-        levels[size++] = height
-      }
-    }
-  }
-  return { best, patches, measure }
+  return { patches, retain }
 }
 
 // A long vertical stroke with attached ticks can split into many row runs.
@@ -258,7 +217,13 @@ function measureRegion(
   const { original, rendered } = samples
   const boxes: ColorBox[] = []
   const equal = (i: number, j: number) => original[i] === original[j] && rendered[i] === rendered[j]
-  const { best, patches, measure } = sampleTracker(region, width, equal, limit)
+  const { patches, retain } = sampleTracker(equal, limit)
+  const best = { first: region.first, width: 1, height: 1 }
+  const interior = { first: 0, width: 0, height: 0 }
+  const last = new Uint32Array(pixels.width)
+  const heights = new Uint32Array(pixels.width)
+  const lefts = new Uint32Array(pixels.width)
+  const levels = new Uint32Array(pixels.width)
   let complete = limit >= 2
   function add(x: number, y: number, length: number, depth: number) {
     const first = y * width + x
@@ -296,9 +261,47 @@ function measureRegion(
       }
       const a = original[offset + start]!
       const b = rendered[offset + start]!
-      let x = start + 1
-      while (x < end && original[offset + x] === a && rendered[offset + x] === b) x++
-      measure(y, start, x, depth)
+      // Detect the run boundary while updating column heights. A change in
+      // either color closes the stack without consuming the next run.
+      let x = start, size = 0
+      interior.width = 0
+      while (true) {
+        let height = 0
+        if (x < end && original[offset + x] === a && rendered[offset + x] === b) {
+          const col = x - pixels.x
+          const above = offset + x - width
+          const joins = y > pixels.y && last[col] === y && original[above] === a && rendered[above] === b
+          height = joins ? heights[col]! + depth : depth
+          last[col] = y + depth
+          heights[col] = height
+        }
+        let left = x
+        while (size && levels[size - 1]! > height) {
+          size--
+          left = lefts[size]!
+          const h = levels[size]!, w = x - left
+          const first = (y + depth - h) * width + left
+          if (patchOrder(first, w, h, best) < 0) {
+            best.first = first
+            best.width = w
+            best.height = h
+          }
+          // All rectangles closed in this run have the same color pair.
+          // A thin stroke may win overall but cannot displace an interior.
+          if (limit && w > 1 && h > 1 && patchOrder(first, w, h, interior) < 0) {
+            interior.first = first
+            interior.width = w
+            interior.height = h
+          }
+        }
+        if (!height) break
+        x++
+        if (!size || levels[size - 1]! < height) {
+          lefts[size] = left
+          levels[size++] = height
+        }
+      }
+      if (interior.width) retain(interior.first, interior.width, interior.height)
       if (complete) complete = add(start, y, x - start, depth)
       start = x
     }
