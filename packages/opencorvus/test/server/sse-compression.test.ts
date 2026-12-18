@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { Hono } from "hono"
 import http from "node:http"
 import { createGunzip, gunzipSync } from "node:zlib"
-import { streamGlobalSSE } from "@/server/sse"
+import { createSerializedSSEWriter, streamGlobalSSE } from "@/server/sse"
 import { Server } from "@/server/server"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -88,6 +88,32 @@ test("an excluded identity and gzip or malformed quality weight has the explicit
         body: "SSE requires an acceptable gzip or identity content encoding",
       })
     }
+  } finally {
+    await server.stop(true)
+  }
+})
+
+test("serialized output delivers the accepted prefix on failure and drains a fresh connection through exit", async () => {
+  const failures: string[] = []
+  const app = new Hono().get("/:mode", (c) => streamGlobalSSE(c, async (stream) => {
+    const write = stream.writeSSE.bind(stream)
+    if (c.req.param("mode") === "interrupt") {
+      stream.writeSSE = frame => write(frame.data === "progress" ? { ...frame, id: "bad\nid" } : frame)
+    }
+    const writer = createSerializedSSEWriter(stream, error => failures.push((error as Error).message))
+    void writer.write("start")
+    void writer.write("progress")
+    void writer.write("exit")
+    writer.stop()
+    await writer.idle()
+  }))
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch })
+  try {
+    const interrupted = await rawResponse(new URL("/interrupt", server.url), "identity")
+    expect((await bytes(interrupted)).toString()).toBe("data: start\n\n")
+    expect(failures).toEqual(['id must not contain "\\r" or "\\n"'])
+    const retry = await rawResponse(new URL("/retry", server.url), "identity")
+    expect((await bytes(retry)).toString()).toBe("data: start\n\ndata: progress\n\ndata: exit\n\n")
   } finally {
     await server.stop(true)
   }
@@ -232,7 +258,7 @@ test("consumer cancellation retires the exact compressed owner and a reconnect o
 test("public Session gzip streams hydrate exact project history and reconnect through the real server", async () => {
   await using first = await memoryProject()
   await using second = await memoryProject()
-  const owners = []
+  const owners: Array<{ sessionID: string; directory: string; text: string }> = []
   for (const [index, project] of [first, second].entries()) {
     const sessionID = await Instance.provideProjectIdentity({
       directory: project.path,

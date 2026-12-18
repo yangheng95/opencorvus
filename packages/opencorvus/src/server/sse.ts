@@ -14,35 +14,33 @@ type StreamSSEBind = <Args extends unknown[], Result>(
   callback: (...args: Args) => Result,
 ) => (...args: Args) => Result
 
-export type SerializedSSEStream = Pick<SSEStreamingApi, "writeSSE">
+export type SerializedSSEStream = Pick<SSEStreamingApi, "writeSSE" | "abort" | "aborted">
 
 export function createSerializedSSEWriter(stream: SerializedSSEStream, onFailure: (error: unknown) => void) {
   let accepting = true
-  let failed = false
-  let failure: unknown
   let tail = Promise.resolve()
 
   const fail = (error: unknown) => {
-    if (failed) return
-    failed = true
-    failure = error
     accepting = false
     try {
       onFailure(error)
     } catch (cleanupFailure) {
-      failure = new AggregateError([error, cleanupFailure], "Server-Sent Events writer failure cleanup also failed", {
-        cause: error,
-      })
       log.warn("Server-Sent Events writer cleanup failed", {
+        cause: error instanceof Error ? error.message : String(error),
         error: cleanupFailure instanceof Error ? cleanupFailure.message : String(cleanupFailure),
       })
+    } finally {
+      stream.abort()
     }
   }
 
   return {
     write(data: string) {
-      if (!accepting) return tail
-      tail = tail.then(() => stream.writeSSE({ data })).catch(fail)
+      if (!accepting || stream.aborted) return tail
+      // A normal stop drains accepted frames. A failed connection retires the whole queue.
+      tail = tail.then(() => {
+        if (!stream.aborted) return stream.writeSSE({ data })
+      }).catch(fail)
       return tail
     },
     stop() {
@@ -50,9 +48,6 @@ export function createSerializedSSEWriter(stream: SerializedSSEStream, onFailure
     },
     idle() {
       return tail
-    },
-    failure() {
-      return failure
     },
   }
 }

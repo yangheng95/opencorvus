@@ -29,7 +29,9 @@ import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
 import { withTimeout } from "@/util/await-with-timeout"
 import { ControlMessage } from "@/control/message"
+import { PanelMessageStreamEvent } from "@/control/message-schema"
 import { PanelRoutes } from "@/server/routes/panel"
+import { SSEStreamingApi, type SSEMessage } from "hono/streaming"
 import { Message } from "@/session/message"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { persistEstablishedTask } from "./fixture/engine-task"
@@ -736,7 +738,7 @@ describe("Channel original effect recovery", () => {
     }
   }, 90_000)
 
-  test("a disconnected panel request settles its exact executing reply across an earlier abort listener", async () => {
+  test.each(["an earlier abort listener", "a rejected write"])("a disconnected panel request settles its exact executing reply across %s", async disconnect => {
     await using project = await memoryProject()
     const model = { providerID: "control-route", modelID: "session-prompt-owner-model" }
     const provider = startControlledStreamingProvider()
@@ -753,6 +755,15 @@ describe("Channel original effect recovery", () => {
           }),
         })
         request.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true })
+        const failWrite = Promise.withResolvers<void>()
+        const write = SSEStreamingApi.prototype.writeSSE
+        using failure = disconnect === "a rejected write"
+          ? spyOn(SSEStreamingApi.prototype, "writeSSE").mockImplementationOnce(async function (this: SSEStreamingApi, frame: SSEMessage) {
+              await write.call(this, frame)
+              await failWrite.promise
+              throw new Error("Panel output failed after the initial frame")
+            })
+          : undefined
         const response = await PanelRoutes().fetch(request)
         expect(response.status).toBe(200)
         const reader = response.body!.getReader()
@@ -770,8 +781,11 @@ describe("Channel original effect recovery", () => {
             if (info.id === pending.id && info.role === "assistant" && info.time.completed) finished.resolve()
           })
           try {
-            caller.abort()
-            expect(request.signal.aborted).toBe(true)
+            if (failure) failWrite.resolve()
+            else {
+              caller.abort()
+              expect(request.signal.aborted).toBe(true)
+            }
             await withTimeout(finished.promise, 10_000, "panel request cancellation receipt")
             expect((await Session.messages({ sessionID })).at(-1)!.info).toMatchObject({
               id: pending.id, finish: "error", error: { name: "MessageAbortedError",
@@ -781,6 +795,7 @@ describe("Channel original effect recovery", () => {
             unsubscribe()
           }
         } finally {
+          failWrite.resolve()
           await reader.cancel()
           for (const item of provider.requests) item.release()
           await SessionPrompt.release(sessionID, directory)
@@ -805,7 +820,6 @@ describe("Channel original effect recovery", () => {
       await configurePermissionProject(project.path, model, provider.apiURL)
       await Instance.provide({ directory: project.path, fn: async () => {
         const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: "Control progress" })
-        const received: string[] = []
         const updates: Array<{ tool: string; messageID: string }> = []
         const unsubscribe = Bus.subscribe(Message.Event.PartUpdated, event => {
           const part = event.properties.part
@@ -813,17 +827,22 @@ describe("Channel original effect recovery", () => {
         })
         try {
           using statements = spyOn(Database.Client().$client, "prepare")
-          const result = await ControlMessage.handleStream({
-            surface: "panel", sessionID, text: "List tasks then inspect their boards.", model: model.providerID + "/" + model.modelID,
-          }, event => {
-            if (event.type === "tool") received.push(event.tool)
-          }, { signal: new AbortController().signal })
+          const response = await PanelRoutes().request("/message/stream", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              surface: "panel", sessionID, text: "List tasks then inspect their boards.", model: model.providerID + "/" + model.modelID,
+            }),
+          })
+          const events = (await response.text()).trimEnd().split("\n\n")
+            .map(frame => PanelMessageStreamEvent.parse(JSON.parse(frame.replace(/^data: /, ""))))
+          const done = events.pop()
+          if (done?.type !== "done") throw new Error("Expected a completed panel reply")
           const reads = statements.mock.calls.filter(([query]) =>
             query.includes("$.acceptedInputMessageIDs") && query.includes('("message"."id" = ?)') && query.includes('("message"."session_id" = ?)'),
           )
-          expect(result?.tool_result_refs.map(ref => ref.call_id)).toEqual(["list-1", "list-2"])
-          expect(received).toEqual(updates.map(update => update.tool))
-          expect([...new Set(updates.map(update => update.messageID))]).toEqual(result!.tool_result_refs.map(ref => ref.message_id))
+          expect(done.result.tool_result_refs.map(ref => ref.call_id)).toEqual(["list-1", "list-2"])
+          expect(events).toEqual([{ type: "start" }, ...updates.map(({ tool }) => ({ type: "tool" as const, tool }))])
+          expect([...new Set(updates.map(update => update.messageID))]).toEqual(done.result.tool_result_refs.map(ref => ref.message_id))
           expect(reads).toHaveLength(2)
         } finally {
           unsubscribe()

@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { streamAbortSignal, streamProjectSSE } from "../sse"
+import { createSerializedSSEWriter, streamAbortSignal, streamProjectSSE } from "../sse"
 import z from "zod"
 import { ControlMessage } from "@/control/message"
 import { ControlMessageInput, ControlMessageResult, PanelMessageStreamEvent } from "@/control/message-schema"
@@ -100,34 +100,21 @@ export function PanelRoutes() {
           c.header("X-Content-Type-Options", "nosniff")
           return streamProjectSSE(c, Instance.directory, async (stream, bind) => {
             const signal = streamAbortSignal(stream, new DOMException("panel message stream disconnected", "AbortError"))
-            let writeFailed = false
-            let writes = Promise.resolve()
-            const writeData = (event: z.input<typeof PanelMessageStreamEvent>) => {
-              const parsed = PanelMessageStreamEvent.parse(event)
-              writes = writes
-                .then(() => {
-                  if (writeFailed || signal.aborted) return
-                  return stream.writeSSE({ data: JSON.stringify(parsed) })
-                })
-                .catch((error) => {
-                  writeFailed = true
-                  log.warn("panel message stream write failed", {
-                    error: error instanceof Error ? error.message : String(error),
-                  })
-                  stream.close()
-                })
-              return writes
+            const writer = createSerializedSSEWriter(stream, (error) => {
+              log.warn("panel message stream write failed", {
+                error: error instanceof Error ? error.message : String(error),
+              })
+            })
+            try {
+              const result = await ControlMessage.handleStream(
+                input,
+                bind((event) => { void writer.write(JSON.stringify(event)) }),
+                { signal },
+              )
+              if (result) void writer.write(JSON.stringify({ type: "done", result } satisfies PanelMessageStreamEvent))
+            } finally {
+              await writer.idle()
             }
-            const result = await ControlMessage.handleStream(
-              input,
-              bind((event) => {
-                void writeData(event)
-              }),
-              { signal },
-            )
-            await writes
-            if (!result || writeFailed || signal.aborted) return
-            await writeData({ type: "done", result })
           })
         },
       )

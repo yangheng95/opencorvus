@@ -2805,3 +2805,20 @@
 - 首轮项目类型检查在本轮测试原第 117 行发现旧包装替身把允许多版本的语言模型直接返回，无法满足当前第四版模型输出。查 ProviderLLM.wrapModel、streamingTextModel 及全仓同名替身，实际测试已用第四版受控语言模型，原替身仅跳过请求转换与模型身份保留。移除这一个替身和其导入，核验正式包装下的模型请求、选项、分段与结果。
 
 - 正式运行器 project/vcs-commit-message-activity 4 项 13 断言，在当前正式包装下完整重跑。撤销后本地服务端释放挂起请求，重试按序交付两段增量和完整 Update archive，未完成的生成按实际结束原因反馈。security-p0-runtime 筛 VCS stream failures、VCS missing-model 为 2 项 6 断言。channel-ingress-recovery 筛 a disconnected panel request、a second Control stream 为 3 项 17 断言。session/session-event-log 筛 both ports page、aborting during live delivery 为 2 项 35 断言，server/sse-compression 筛 consumer cancellation、public Session gzip streams、a producer failure、concurrent compressed streams 为 4 项 19 断言。harness-p0-p1-p2-deep-convergence 筛 P2-3A & P2-3B 的真实会话跟随入口 1 项 25 断言。合计 16 项 115 断言。五文件类型修复后零诊断，文档、架构、路由、租约和范围差异通过。
+
+## 第 221 轮　写帧失败后的同连接执行与队列
+
+### Recall
+
+- 承接总 Recall 和第 218—220 轮。读 03-control、docs/code-smell-report 的 SRV-03、server/sse、routes/panel、routes/pty、pty/host、Hono StreamingApi 与 SSEStreamingApi、控制消息协议、事件计时和传输测试。全仓搜索 createSerializedSSEWriter、SerializedSSEStream、writer.failure、streamPtyOutput、preparePtyConnect、writeSSE、stream.onAbort、stream.close、stream.abort、panel/message/stream；查 fb109e7a2、71c0202f2 和 bd32e27f2。无委托。
+- 面板手写串行队列遇到写帧拒绝仅调用 close，Hono 的正常关闭无法触发撤销。伪终端（Pseudo Terminal，PTY）已有共用写入器，失败后只禁止新入队，已有链在 catch 返回后继续。writer.failure 无业务读取方，保留的异常从未交付。Hono 字节写入层内部忽略部分异常，实际连接取消另走 abort，本轮明确用写帧边界故障注入验证拒绝契约，不宣称能代表每种物理断线。
+- 查全量入口。面板按本连接控制执行，终端只释放当前订阅；任务、使命、会话、全局、工作台账、项目与交互产物分别有快照、回放、水位、失效或已接纳交付规则，不整体替换。模型辅助流和会话跟随逐帧等待。正常停止仍需交付所有接纳的帧，在失败后不能继续提交已排队的完成帧。重连、重试及重启各起新队列，持久事实由原执行层维护，连接间和项目间互相独立。
+- 对真实面板及流式模型在挂起时注入写帧失败，核对当前输入的助手终态。通过真实传输检查多帧已入队时的失败前缀与正常排空。若复现，使用现有共用写入器，删除面板手写队列和重复校验，在共享写入处终结失败连接，复用断开收尾；保持客户端协议、合法事件顺序、活动通知和终端输出契约，不改存储、用户进程或界面。
+
+- c1hcv7 实际本地请求让 Hono 拒绝带非法换行的帧编号，先后收到 start、exit，中间 progress 被拒绝但排队完成帧仍发出。z498rm 在真实面板启动帧送达后挂起其写入承诺，模型收到请求后注入拒绝；10 秒内没有助手取消回执，最后测试清理才触发 SessionPromptLoopFinishedError。将失败收敛在串行写入器，正常 stop 仍排空队尾，失败则按实际流的 aborted 状态停止并触发本连接的撤销回调。移除未消费的 failure 访问器，清理同时失败时保留原错误及清理错误的日志。ControlMessage 已校验启动、工具和结果，面板结束帧用同一事件类型检查，避免重复解析整份结果。
+
+- 回归进一步沿实际路由读取第 218 轮两个同名工具的完整帧，按共享协议解码并核对启动、进度、最终引用和归属读取次数。类型检查暴露同一压缩测试里原两项目 owners 空数组推断为 never[]，影响写入与读取的五处诊断；按原会话编号、目录、预期正文标明实际类型，不改运行数据。
+
+- server/sse-compression 筛 serialized output delivers、consumer cancellation、public Session gzip streams、a producer failure、concurrent compressed streams 为 5 项 22 断言，失败收到 start 与实际编号错误，重试收齐 start、progress、exit。channel-ingress-recovery 筛 a disconnected panel request、Control retains the complete progress、a streamed Control query、a second Control stream 为 6 项 29 断言，失败关联原请求与取消回执。round10-lock-globalbus-sse-acp 筛 invokes stream.onAbort 为 1 项 1 断言，server-project-event-sse-acceptance 2 项 5 断言。合计 14 项 57 断言，增强路由验收和类型更正后其中 5 项 24 断言复跑通过。五文件类型零诊断，文档、架构、路由、租约与范围差异通过。生产净减 18 行。实际伪终端进程未启动，覆盖其共享队列的失败和正常排空，未将故障注入当作物理断线。下一轮复核直接调用端口和待机等待。
+
+- 提交遇 13:08:30 创建的零字节索引锁。持续 211 秒创建与修改时间不变，四次独占读取均成功，系统资源查询反复核实无持有者，早于该锁的 Git 进程只有普通推送与其传输。再次检查暂存为空、分支顶端仍 e741dadb7 且无持有者后，原目录改名保留为 index.lock.orphan-20261218-130830，未替换索引或操作其他进程。
