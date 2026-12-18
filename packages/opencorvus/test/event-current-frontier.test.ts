@@ -1,6 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { EngineControlActivationLeaseTable } from "../src/engine/engine.sql"
-import { currentControlLeaseRowsSQL, releaseControlLeaseInTransaction } from "../src/engine/control-lease"
+import { acquireControlLeaseInTransaction, currentControlLeaseRowsSQL, releaseControlLeaseInTransaction } from "../src/engine/control-lease"
 import { Instance } from "../src/project/instance"
 import { ProjectTable } from "../src/project/project.sql"
 import {
@@ -307,16 +306,14 @@ describe("Event bounded current frontier", () => {
                 .run()
             }
             if (index === 2 || index === 3) {
-              db.insert(EngineControlActivationLeaseTable)
-                .values({
-                  id: `${headID}:lease`,
-                  target: "event_fire",
-                  target_id: headID,
-                  owner_occurrence_id: `${headID}:owner`,
-                  time_activated: now - 100,
-                  expires_at: index === 2 ? now + 60_000 : now - 1,
-                })
-                .run()
+              acquireControlLeaseInTransaction(db, {
+                leaseID: `${headID}:lease`,
+                target: "event_fire",
+                targetID: headID,
+                ownerOccurrenceID: `${headID}:owner`,
+                now: now - 100,
+                leaseMilliseconds: index === 2 ? 60_100 : 99,
+              })
             }
           }
         })
@@ -509,16 +506,10 @@ describe("Event bounded current frontier", () => {
         const leaseID = `${headID}:remote-lease`
         const remoteOwner = `${headID}:remote-owner`
         Database.immediateTransaction((db) => {
-          db.insert(EngineControlActivationLeaseTable)
-            .values({
-              id: leaseID,
-              target: "event_fire",
-              target_id: headID,
-              owner_occurrence_id: remoteOwner,
-              time_activated: now,
-              expires_at: now + 350,
-            })
-            .run()
+          acquireControlLeaseInTransaction(db, {
+            leaseID, target: "event_fire", targetID: headID, ownerOccurrenceID: remoteOwner,
+            now, leaseMilliseconds: 350,
+          })
         })
 
         const woken: string[] = []

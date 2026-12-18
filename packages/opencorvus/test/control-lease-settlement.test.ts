@@ -20,6 +20,39 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 afterAll(resetMemoryDatabase)
 
 describe("control lease settlement", () => {
+  test.each(["assert", "renew", "acquire", "release"])("an explicit handback remains final across clock rollback during %s", async operation => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const target = { target: "session_control" as const, targetID: Identifier.ascending("session_control") }
+      const now = Date.now()
+      const previous = acquireControlLease({
+        ...target, ownerOccurrenceID: "original", now: now - 50_000, leaseMilliseconds: 180_000,
+      }).lease
+      const identity = { ...target, leaseID: previous.id, ownerOccurrenceID: previous.owner_occurrence_id }
+      const releasedAt = now + 60_000
+      expect(releaseControlLease({ ...identity, now: releasedAt })).toBe(true)
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      if (operation === "assert") {
+        expect(() => Database.use(db => assertControlLeaseInTransaction(db, { ...identity, now })))
+          .toThrow(ControlLeaseFenceLostError)
+      }
+      if (operation === "renew") {
+        expect(() => renewControlLease({ ...identity, leaseMilliseconds: 120_000 })).toThrow(ControlLeaseFenceLostError)
+      }
+      if (operation === "release") {
+        releaseControlLease({ ...identity, now })
+        expect(Database.use(db => currentControlLeaseInTransaction(db, target.target, target.targetID)))
+          .toEqual({ ...previous, expires_at: releasedAt })
+      }
+      const successor = acquireControlLease({ ...target, ownerOccurrenceID: "next", now, leaseMilliseconds: 180_000 })
+      expect(successor).toMatchObject({ acquired: true, lease: { owner_occurrence_id: "next" } })
+      expect(Database.use(db => db.select().from(Grant).where(eq(Grant.lease_id, previous.id)).all())).toEqual([{
+        lease_id: previous.id, ordinal: 1, time_created: previous.time_activated, expires_at: previous.expires_at,
+      }])
+    } })
+  })
+
   test("a heartbeat delayed past expiry leaves the original grant intact for a successor", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

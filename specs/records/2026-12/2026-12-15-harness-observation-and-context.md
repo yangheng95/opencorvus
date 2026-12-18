@@ -2948,3 +2948,17 @@
 
 - 首次类型检查另查出构建清理中 options.renewLease 间接调用遗漏。全仓复搜函数值引用，修复后重复构建接管用例并检查生产和测试 17 个文件，均零诊断。control-lease-settlement 8 项 37 断言，旧快照过期时到期值保持，交接、重开与授予准确。build-terminal-fact-publication 筛 lease-renewal loss aborts、dispatch-admission-fence、session/compaction-standby-wake 筛 an expired .* attempt yields 与 standby resumes from pending 合计 5 项 19 断言。
 - scheduler-claim-and-fire-identity 筛 same-millisecond lease ordering 与 a busy Session retains 为 2 项 10 断言；permission-two-mode 筛 explicit lease handback、an open callback must still own 为 2 项 13 断言。mission-acceptance-extension 筛 lostActivation=true 与 mission-process-recovery-driver 筛 the production close route takes over 共 2 项 32 断言。execution-cancellation-lifecycle 筛 Orchestrator records the exact user 与 mission 为 2 项 4 断言，server/session-shell-idempotency 筛 a terminal fence loss publishes、a shell claim executes once 为 2 项 12 断言，bus-writer-cross-process 为 1 项 32 断言。合计去重 24 项 159 断言，生产净减 24 行。迁移、文档、架构、路由、租约和范围差异通过。下一轮对照不可变授予记录核对时钟回拨下已归还的租约。
+
+## 第 232 轮　时钟回拨后的已交还租约
+
+### Recall
+
+- 接续总 Recall、fab35ed03、0523ab192、6332bf633。读 task-control-plane 物理租约与不可变授权、02-data、engine/control-lease 及授予表、触发器，检索 currentControlLeaseRowsSQL、currentControlLeaseInTransaction、acquire/renew/release/assert、expires_at、EngineControlActivationLeaseGrantTable、latestTaskRootIngressLease 及显式接管记录。查任务、使命、会话、派发、权限执行、通道接纳、调度、总线、工作台账与协议投递。无委托。
+- 只有共享写入器改活跃期限。激活和每次续租都会追加同期限的不可变授予，主动归还只缩短当前期限。通道、权限与任务恢复已读取授予；普通校验、续租、归还和接管只对照当前期限与时钟。若时钟回拨到已经归还的时刻之前，是否允许旧持有者重新续租、执行业务或阻止接管尚需验证。自然过期不能等同于持有人主动归还。
+- 测试真实激活、精确归还、时钟回拨、旧心跳、重新打开数据库和并发重领，观察当前行和原授予历史。若成立，共用现有按目标选赢家的索引查询，同时校验最新授予，显式归还后必须保持失效；在同一事务校验、续租、释放和接管中应用。过期、撤销、后继及跨目标保留原历史和排序，不引入新字段或额外状态表。查直接读取者对时钟的判断并分轮收敛。另核对活动续租缩短期限，不改变历史冻结的业务凭据。
+
+- XzFFII 在真实归还后重开，以早于归还 60 秒但晚于激活的时点复验，四项都失败。旧身份仍获校验通过、旧心跳可续租、后继无法接管、第二次归还将首次归还事实从 1797576140985 改写成 1797576080985。按既有赢家查询联取末次授予。失配的授权历史报 ControlLeaseFenceLostError。早于末次授予截止的当前期限证明主动归还，资格判断与续租复用同一快照中的序号。保留原始历史读取。
+
+- DFdFYp 的定时恢复失败，原测试直接写入远端租约行而没有授予。查 event-current-frontier 的历史头与远端提交、其他构造租约的用例及生产写入，正常激活始终写入授予。仅将该文件两处正常激活改走同事务的生产获取函数。明确用于不完整历史和损坏证据的测试不代改。原 ReleaseControlLeaseInput 在仓库只有本文件使用，精确身份和时点也供校验与续租，改用统一命名。
+
+- control-lease-settlement 12 项 52 断言，重开后四条回拨路径及原授予历史正确；session/compaction-standby-wake 筛 an expired .* attempt yields、maintenance wait resumes 为 11 项 66 断言，permission-two-mode 筛 explicit lease handback、an open callback must still own 为 2 项 13 断言，dispatch-admission-fence 1 项 2 断言。event-current-frontier 筛 post-commit recovery timer hands、selects one FIFO head 改用真实获取后 2 项 14 断言。scheduler-claim-and-fire-identity 筛 same-millisecond lease ordering、a busy Session retains 为 2 项 10 断言；mission-acceptance-extension 筛 lostActivation=true 为 1 项 31 断言。共 31 项 188 断言。三文件类型、迁移、文档、架构、路由、租约与范围差异通过。下一轮查会话等待者是否正确响应主动归还。

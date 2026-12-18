@@ -89,6 +89,23 @@ export function currentControlLeaseInTransaction(
   return currentControlLeasesInTransaction(db, target, [targetID]).get(targetID)
 }
 
+// The current expiry can only be shortened without a new grant by a handback.
+// Read both facts in one snapshot so a clock regression cannot revive it.
+function currentLeaseAuthority(db: Database.TxOrDb, target: EngineControlActivationTarget, targetID: string) {
+  const lease = EngineControlActivationLeaseTable
+  const grant = EngineControlActivationLeaseGrantTable
+  const winner = currentControlLeaseRowsSQL(target, [targetID])
+  const row = db.select({ lease, grant }).from(lease)
+    .leftJoin(grant, eq(grant.lease_id, lease.id))
+    .where(eq(lease.id, sql`(SELECT id FROM (${winner}))`))
+    .orderBy(desc(grant.ordinal)).limit(1).get()
+  if (!row) return
+  if (!row.grant || row.lease.expires_at > row.grant.expires_at) {
+    throw new ControlLeaseFenceLostError(`Control lease ${row.lease.id} has inconsistent grant history`)
+  }
+  return { lease: row.lease, grant: row.grant, released: row.lease.expires_at < row.grant.expires_at }
+}
+
 export type ControlLeaseAcquisition = { acquired: true; lease: ControlLease } | { acquired: false; lease: ControlLease }
 
 export interface AcquireControlLeaseInput {
@@ -117,8 +134,9 @@ export function acquireControlLeaseInTransaction(
   input: AcquireControlLeaseInput,
 ): ControlLeaseAcquisition {
   if (input.leaseMilliseconds <= 0) throw new Error("Control lease duration must be positive")
-  const current = currentControlLeaseInTransaction(db, input.target, input.targetID)
-  if (current && current.expires_at > input.now && current.id !== input.supersedeLeaseID) {
+  const authority = currentLeaseAuthority(db, input.target, input.targetID)
+  const current = authority?.lease
+  if (current && !authority.released && current.expires_at > input.now && current.id !== input.supersedeLeaseID) {
     return { acquired: false as const, lease: current }
   }
   const leaseID = input.leaseID === undefined ? Identifier.ascending("call") : input.leaseID.trim()
@@ -156,24 +174,29 @@ export function currentControlLease(target: EngineControlActivationTarget, targe
   return Database.use((db) => currentControlLeaseInTransaction(db, target, targetID))
 }
 
-export function assertControlLeaseInTransaction(db: Database.TxOrDb, input: {
-  target: EngineControlActivationTarget
-  targetID: string
-  leaseID: string
-  ownerOccurrenceID: string
-  now: number
-}): ControlLease {
-  const current = currentControlLeaseInTransaction(db, input.target, input.targetID)
-  if (!current || current.id !== input.leaseID || current.owner_occurrence_id !== input.ownerOccurrenceID || current.expires_at <= input.now) {
+function heldLease(db: Database.TxOrDb, input: ControlLeaseFence) {
+  const current = currentLeaseAuthority(db, input.target, input.targetID)
+  if (!current || current.released || current.lease.expires_at <= input.now ||
+    current.lease.id !== input.leaseID || current.lease.owner_occurrence_id !== input.ownerOccurrenceID) return
+  return current
+}
+
+function requireHeldLease(db: Database.TxOrDb, input: ControlLeaseFence) {
+  const current = heldLease(db, input)
+  if (!current) {
     throw new ControlLeaseFenceLostError(`Control lease fence rejected ${input.target}/${input.targetID}/${input.leaseID}`)
   }
   return current
 }
 
-export interface ReleaseControlLeaseInput {
+export function assertControlLeaseInTransaction(db: Database.TxOrDb, input: ControlLeaseFence): ControlLease {
+  return requireHeldLease(db, input).lease
+}
+
+export interface ControlLeaseFence {
   target: EngineControlActivationTarget
   targetID: string
-  /** The exact lease being ended. Owner identity alone is not an identity. */
+  /** A physical attempt is identified by both the lease and owner occurrence. */
   leaseID: string
   ownerOccurrenceID: string
   now: number
@@ -191,25 +214,17 @@ export interface ReleaseControlLeaseInput {
  * keeps the attempt history that `projectProtocolDeliveryInTransaction`
  * counts.
  */
-export function releaseControlLeaseInTransaction(db: Database.TxOrDb, input: ReleaseControlLeaseInput): boolean {
-  const current = currentControlLeaseInTransaction(db, input.target, input.targetID)
-  if (
-    !current ||
-    current.id !== input.leaseID ||
-    current.owner_occurrence_id !== input.ownerOccurrenceID ||
-    current.expires_at <= input.now
-  ) {
-    return false
-  }
+export function releaseControlLeaseInTransaction(db: Database.TxOrDb, input: ControlLeaseFence): boolean {
+  if (!heldLease(db, input)) return false
   db.update(EngineControlActivationLeaseTable)
     .set({ expires_at: input.now })
-    .where(eq(EngineControlActivationLeaseTable.id, current.id))
+    .where(eq(EngineControlActivationLeaseTable.id, input.leaseID))
     .run()
   Database.effect(() => notifyControlLeaseReleased(input.target, input.targetID))
   return true
 }
 
-export function releaseControlLease(input: ReleaseControlLeaseInput): boolean {
+export function releaseControlLease(input: ControlLeaseFence): boolean {
   return Database.immediateTransaction((db) => releaseControlLeaseInTransaction(db, input))
 }
 
@@ -222,7 +237,7 @@ export function releaseControlLease(input: ReleaseControlLeaseInput): boolean {
  * take its place. The lease then ends by expiry, which is exactly the behavior
  * that existed before it was released here at all.
  */
-export function releaseControlLeaseOnErrorPath(input: ReleaseControlLeaseInput): {
+export function releaseControlLeaseOnErrorPath(input: ControlLeaseFence): {
   released: boolean
   error?: unknown
 } {
@@ -254,23 +269,16 @@ export interface RenewControlLeaseInput {
 export function renewControlLeaseInTransaction(db: Database.TxOrDb, input: RenewControlLeaseInput): number {
   // A heartbeat may wait for another writer past the deadline of the original grant.
   const now = Date.now()
-  const current = assertControlLeaseInTransaction(db, { ...input, now })
+  const { lease: current, grant } = requireHeldLease(db, { ...input, now })
   const expiresAt = now + input.leaseMilliseconds
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) throw new Error("Control lease renewal must extend into the future")
   const updated = db.update(EngineControlActivationLeaseTable).set({ expires_at: expiresAt })
     .where(and(eq(EngineControlActivationLeaseTable.id, input.leaseID), eq(EngineControlActivationLeaseTable.expires_at, current.expires_at), gt(EngineControlActivationLeaseTable.expires_at, now)))
     .returning({ id: EngineControlActivationLeaseTable.id }).get()
   if (!updated) throw new ControlLeaseFenceLostError(`Control lease renewal lost fence ${input.leaseID}`)
-  const latestGrant = db
-    .select({ ordinal: EngineControlActivationLeaseGrantTable.ordinal })
-    .from(EngineControlActivationLeaseGrantTable)
-    .where(eq(EngineControlActivationLeaseGrantTable.lease_id, input.leaseID))
-    .orderBy(desc(EngineControlActivationLeaseGrantTable.ordinal))
-    .limit(1)
-    .get()
   db.insert(EngineControlActivationLeaseGrantTable).values({
     lease_id: input.leaseID,
-    ordinal: (latestGrant?.ordinal ?? 0) + 1,
+    ordinal: grant.ordinal + 1,
     expires_at: expiresAt,
     time_created: now,
   }).run()
