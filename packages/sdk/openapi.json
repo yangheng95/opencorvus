@@ -78917,6 +78917,17 @@
           },
           {
             "in": "query",
+            "name": "wholeWord",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "glob",
             "schema": {
               "type": "string"

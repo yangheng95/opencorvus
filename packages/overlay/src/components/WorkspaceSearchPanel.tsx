@@ -10,6 +10,7 @@ import {
 } from "../services/workspace-search"
 import { fileIconName } from "../utils/file-icon"
 import { localeTag, t } from "../utils/i18n"
+import { extToLang } from "../utils/markdown"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
@@ -19,6 +20,7 @@ import { TextField } from "./ui/TextField"
 export interface WorkspaceSearchPanelProps {
   active: Accessor<boolean>
   directory: Accessor<string>
+  onQuoteInChat?: (text: string) => void
 }
 
 const SEARCH_DEBOUNCE_MS = 180
@@ -32,6 +34,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
 
   const [query, setQuery] = createSignal("")
   const [caseSensitive, setCaseSensitive] = createSignal(false)
+  const [wholeWord, setWholeWord] = createSignal(false)
   const [regex, setRegex] = createSignal(false)
   const [globFilter, setGlobFilter] = createSignal("")
   const [filtersOpen, setFiltersOpen] = createSignal(false)
@@ -89,6 +92,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
           {
             pattern,
             caseSensitive: caseSensitive(),
+            wholeWord: wholeWord(),
             regex: regex(),
             glob: globFilter(),
             limit: SEARCH_RESULT_LIMIT,
@@ -130,7 +134,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
 
   createEffect(
     on(
-      () => [currentDirectory(), query(), caseSensitive(), regex(), globFilter(), captureApiAuthority().revision] as const,
+      () => [currentDirectory(), query(), caseSensitive(), wholeWord(), regex(), globFilter(), captureApiAuthority().revision] as const,
       () => {
         void runSearch(false)
       },
@@ -180,6 +184,12 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         startColumn: match.firstColumn,
       },
     )
+  }
+
+  function quoteMatch(match: WorkspaceSearchMatch) {
+    if (!props.onQuoteInChat) return
+    const lang = extToLang(match.path) || ""
+    props.onQuoteInChat(`\`${match.path}:${match.lineNumber}\`\n\`\`\`${lang}\n${match.lineText}\n\`\`\``)
   }
 
   const summaryText = createMemo(() => {
@@ -233,6 +243,20 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               onClick={() => setCaseSensitive((value) => !value)}
             >
               <span class="workspace-search-panel__option-glyph">Aa</span>
+            </Button>
+            <Button
+              type="button"
+              variant={wholeWord() ? "solid" : "ghost"}
+              size="icon"
+              tone={wholeWord() ? "accent" : "neutral"}
+              class="workspace-search-panel__option-btn"
+              data-ui="workspace-search-whole-word"
+              aria-pressed={wholeWord()}
+              title={t("workspace_search.whole_word")}
+              aria-label={t("workspace_search.whole_word")}
+              onClick={() => setWholeWord((value) => !value)}
+            >
+              <span class="workspace-search-panel__option-glyph">ab</span>
             </Button>
             <Button
               type="button"
@@ -387,28 +411,48 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                     highlightLineSegments(match.lineText, match.submatches),
                                   )
                                   return (
-                                    <button
-                                      type="button"
-                                      class="workspace-search-match"
-                                      data-ui="workspace-search-match"
-                                      title={`${match.path}:${match.lineNumber}`}
-                                      onClick={() => openMatch(match)}
-                                    >
-                                      <span class="workspace-search-match__line">
-                                        {match.lineNumber}
-                                      </span>
-                                      <code class="workspace-search-match__text">
-                                        <For each={segments()}>
-                                          {(segment) =>
-                                            segment.matched ? (
-                                              <mark class="workspace-search-match__mark">{segment.text}</mark>
-                                            ) : (
-                                              <span>{segment.text}</span>
-                                            )
-                                          }
-                                        </For>
-                                      </code>
-                                    </button>
+                                    <div class="workspace-search-match-row" data-ui="workspace-search-match-row">
+                                      <button
+                                        type="button"
+                                        class="workspace-search-match"
+                                        data-ui="workspace-search-match"
+                                        title={`${match.path}:${match.lineNumber}`}
+                                        onClick={() => openMatch(match)}
+                                      >
+                                        <span class="workspace-search-match__line">
+                                          {match.lineNumber}
+                                        </span>
+                                        <code class="workspace-search-match__text">
+                                          <For each={segments()}>
+                                            {(segment) =>
+                                              segment.matched ? (
+                                                <mark class="workspace-search-match__mark">{segment.text}</mark>
+                                              ) : (
+                                                <span>{segment.text}</span>
+                                              )
+                                            }
+                                          </For>
+                                        </code>
+                                      </button>
+                                      <Show when={props.onQuoteInChat}>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          tone="neutral"
+                                          class="workspace-search-match__quote"
+                                          data-ui="workspace-search-match-quote"
+                                          title={t("workspace_search.quote_in_chat")}
+                                          aria-label={t("workspace_search.quote_in_chat")}
+                                          onClick={(event: MouseEvent) => {
+                                            event.stopPropagation()
+                                            quoteMatch(match)
+                                          }}
+                                        >
+                                          <Icon name="quotation" size="compact" />
+                                        </Button>
+                                      </Show>
+                                    </div>
                                   )
                                 }}
                               </For>

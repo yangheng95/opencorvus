@@ -24,12 +24,13 @@ export interface RightDockTab {
   taskPreview?: true
   initialUrl?: string
   profileID?: string
+  initialRelativeDirectory?: string
 }
 
 export type RightDockReopenPayload =
   | { kind: "panel"; panel: RightDockPanel }
   | { kind: "browser"; url?: string; taskPreview?: true }
-  | { kind: "terminal"; profileID?: string }
+  | { kind: "terminal"; profileID?: string; initialRelativeDirectory?: string }
   | { kind: "file"; target: FileEditorTarget }
   | { kind: "artifact"; entry: RightDockArtifactEntry }
 
@@ -118,15 +119,46 @@ function normalizeTabPartition(tabs: readonly RightDockTab[]): RightDockTab[] {
   return [...pinned, ...regular]
 }
 
-export function openRightDockTab(tab: RightDockTab, options?: { reveal?: boolean }): void {
+export function openRightDockTab(tab: RightDockTab, options?: { reveal?: boolean; activate?: boolean }): void {
   const reveal = options?.reveal ?? true
+  const activate = options?.activate ?? true
   batch(() => {
     if (reveal) setRightDockOpen(true)
     setRightDockTabs((current) => {
       if (current.some((item) => item.id === tab.id)) return current
       return normalizeTabPartition([...current, tab])
     })
-    setRightDockActiveTabID(tab.id)
+    if (activate) setRightDockActiveTabID(tab.id)
+  })
+}
+
+export function setRightDockTabPinned(tabID: string, pinned: boolean): boolean {
+  const current = rightDockTabs()
+  const index = current.findIndex((tab) => tab.id === tabID)
+  if (index < 0) return false
+  const target = current[index]!
+  if (Boolean(target.pinned) === pinned) return pinned
+  return toggleRightDockTabPinned(tabID)
+}
+
+export function restoreRightDockLayout(input: {
+  open: boolean
+  expanded: boolean
+  tabs: readonly RightDockTab[]
+  activeTabID: string | null
+}): void {
+  const normalized = normalizeTabPartition(input.tabs)
+  const validActive =
+    input.activeTabID && normalized.some((tab) => tab.id === input.activeTabID)
+      ? input.activeTabID
+      : (normalized[0]?.id ?? null)
+  batch(() => {
+    setRightDockTabs(normalized)
+    setRightDockActiveTabID(validActive)
+    setRightDockOpen(input.open)
+    setRightDockExpandedSignal(input.open && input.expanded)
+    setRightDockAddMenuOpen(false)
+    setRightDockOverflowMenuOpen(false)
   })
 }
 

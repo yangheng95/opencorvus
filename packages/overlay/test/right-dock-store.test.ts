@@ -7,6 +7,7 @@ import {
   removeRightDockTabs,
   reorderRightDockTab,
   resetRightDockStoreForTest,
+  restoreRightDockLayout,
   rightDockActiveTab,
   rightDockActiveTabID,
   rightDockAllClosableTabIDs,
@@ -155,5 +156,22 @@ describe("right-dock store", () => {
     expect(projectChangedRemoved.map((t) => t.id)).toEqual(["explorer", "terminal:1"])
     expect(rightDockTabs().map((t) => t.id)).toEqual(["browser:docs"])
     expect(rightDockOpen()).toBe(true)
+  })
+
+  test("restores persisted layout with pinned partition order, active tab, and expanded state", () => {
+    restoreRightDockLayout({
+      open: true,
+      expanded: true,
+      tabs: [
+        { id: "search", panel: "search" },
+        { id: "terminal:1", panel: "terminal", profileID: "pwsh", pinned: true },
+        { id: "file:1", panel: "file" },
+      ],
+      activeTabID: "file:1",
+    })
+    expect(rightDockOpen()).toBe(true)
+    expect(rightDockExpanded()).toBe(true)
+    expect(rightDockTabs().map((t) => t.id)).toEqual(["terminal:1", "search", "file:1"])
+    expect(rightDockActiveTabID()).toBe("file:1")
   })
 })

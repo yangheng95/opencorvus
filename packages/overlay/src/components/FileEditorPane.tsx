@@ -1,4 +1,4 @@
-import { batch, createEffect, createMemo, createResource, createSignal, createUniqueId, For, lazy, Match, on, onCleanup, Show, Suspense, Switch, untrack } from "solid-js"
+import { batch, createEffect, createMemo, createResource, createSignal, createUniqueId, For, lazy, Match, on, onCleanup, Show, Suspense, Switch, untrack, type Accessor } from "solid-js"
 import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
@@ -14,6 +14,7 @@ import { createDocumentReads, shareResourceRead, type SharedResourceRead } from 
 import { showAppDialog } from "../services/app-dialog"
 import {
   closeFileEditor,
+  closeFileTab,
   createFileItem,
   currentFileDocumentEntry,
   fileEditorDiskChangeRevision,
@@ -208,15 +209,6 @@ function isUnconfirmedSave(key: string | undefined): boolean {
   return key === "file_editor.save_unconfirmed" || key === "file_editor.save_unconfirmed_resource_changed"
 }
 
-function ownsFileTarget(target: FileEditorTarget): boolean {
-  const current = selectedFileTarget()
-  return (
-    current?.directory === target.directory &&
-    current.path === target.path &&
-    current.sourceAbsolutePath === target.sourceAbsolutePath
-  )
-}
-
 function sameFileResourceTarget(left: FileEditorTarget | null, right: FileEditorTarget | null): boolean {
   return (
     left?.directory === right?.directory &&
@@ -251,9 +243,19 @@ export type FileEditorTextShortcuts = {
 }
 
 export function FileEditorPane(props: {
+  tabID?: string
+  target?: Accessor<FileEditorTarget | null>
+  revealRevision?: Accessor<number>
   active: () => boolean
   onTextShortcutsChange: (shortcuts: FileEditorTextShortcuts | undefined) => void
+  onQuoteInChat?: (text: string) => void
 }) {
+  const activeTarget = () => (props.target ? props.target() : selectedFileTarget())
+  const currentRevealRevision = () => (props.revealRevision ? props.revealRevision() : fileEditorRevealRevision())
+  const ownsFileTarget = (candidate: FileEditorTarget): boolean => sameFileResourceTarget(activeTarget(), candidate)
+  const unsavedDialogID = createUniqueId()
+  const comparisonDialogID = createUniqueId()
+  let compareButton: HTMLButtonElement | undefined
   const [draft, setDraft] = createSignal("")
   const htmlDependencies = createDocumentReads<FileContent>()
   const [previewRevision, setPreviewRevision] = createSignal(0)
@@ -308,7 +310,7 @@ export function FileEditorPane(props: {
 
   const contentTarget = createMemo(
     () => {
-      const current = selectedFileTarget()
+      const current = activeTarget()
       return current
         ? {
             directory: current.directory,
@@ -347,14 +349,14 @@ export function FileEditorPane(props: {
     return diskChangeRevision || identities.length ? JSON.stringify([diskChangeRevision, [...new Set(identities)].sort()]) : null
   })
   const [loading, setLoading] = createSignal(false)
-  const target = createMemo(() => selectedFileTarget())
+  const target = createMemo(() => activeTarget())
   const [pendingDiskCheck, setPendingDiskCheck] = createSignal<{
     file: FileEditorTarget
     authority: ReturnType<typeof captureApiAuthority>
     previewPaths?: readonly string[]
   }>()
   const revealFocusOrigin = createMemo(() => {
-    fileEditorRevealRevision()
+    currentRevealRevision()
     return document.activeElement
   })
   const path = createMemo(() => target()?.path ?? "")
@@ -453,7 +455,7 @@ export function FileEditorPane(props: {
     }
   })
   createEffect(() => {
-    fileEditorRevealRevision()
+    currentRevealRevision()
     if (target()?.range) setTextView("source")
     else if (target()?.markdownSection || target()?.documentPosition) setTextView("preview")
   })
@@ -627,7 +629,7 @@ export function FileEditorPane(props: {
   const revealPreview = createAnimationFrameScheduler(() => {
     if (previewVisible() && (target()?.markdownSection || target()?.documentPosition)) return
     const preview = previewFocusTarget()
-    if (preview && ownsRenderedPreview(preview) && claimPreviewFocus(preview, fileEditorRevealRevision())) {
+    if (preview && ownsRenderedPreview(preview) && claimPreviewFocus(preview, currentRevealRevision())) {
       preview.focus({ preventScroll: true })
     }
   })
@@ -636,10 +638,10 @@ export function FileEditorPane(props: {
     const position = target()?.documentPosition
     const readingPosition = previewVisible() ? previewReadingPosition : undefined
     if (!fragment && !position && !readingPosition) return
-    const revision = fileEditorRevealRevision()
+    const revision = currentRevealRevision()
     return (revealSection) => {
       const preview = markdownPreview()
-      if (!preview || revision !== fileEditorRevealRevision() || !previewVisible() || !ownsRenderedPreview(preview)) return
+      if (!preview || revision !== currentRevealRevision() || !previewVisible() || !ownsRenderedPreview(preview)) return
       if (readingPosition && readingPosition === previewReadingPosition) {
         previewReadingPosition = undefined
         if (readingPosition.revealRevision === revision && readingPosition.draftRevision === draftRevision) {
@@ -660,13 +662,13 @@ export function FileEditorPane(props: {
   })
   const missingLinkedSection = () => {
     const miss = linkedSectionMiss()
-    return miss?.revision === fileEditorRevealRevision() && miss.text === draft()
+    return miss?.revision === currentRevealRevision() && miss.text === draft()
   }
   createEffect(() => {
     if (!markdownPreviewVisible() || !markdownNavigation()) setMarkdownOutlineOpen(false)
   })
   createEffect(() => {
-    fileEditorRevealRevision()
+    currentRevealRevision()
     if (previewFocusTarget() && resourceReady() && !fileEditorReserved()) revealPreview.schedule()
     else revealPreview.cancel()
   })
@@ -678,7 +680,7 @@ export function FileEditorPane(props: {
     if (view === "source" && markdownPreviewVisible()) {
       const preview = markdownPreview()
       if (preview && ownsRenderedPreview(preview)) {
-        previewReadingPosition = { scrollTop: preview.scrollTop, revealRevision: fileEditorRevealRevision(), draftRevision }
+        previewReadingPosition = { scrollTop: preview.scrollTop, revealRevision: currentRevealRevision(), draftRevision }
       }
     }
     setTextView(view)
@@ -991,7 +993,7 @@ export function FileEditorPane(props: {
     const file = contentTarget()
     const authority = captureApiAuthority()
     const observed = observationKey()
-    const revealRevision = fileEditorRevealRevision()
+    const revealRevision = currentRevealRevision()
     const revealRequested = revealRevision !== previousRevealRevision
     const admissionActive = fileEditorAdmissionPhase() !== "idle"
     untrack(() => {
@@ -1045,7 +1047,7 @@ export function FileEditorPane(props: {
         setLoading(false)
         const action = loadFailure() ? loadRetryButton : originalDownloadOnly() ? binaryDownloadButton : undefined
         if (
-          !revealRequested || fileEditorRevealRevision() !== revealRevision || fileEditorReserved() ||
+          !revealRequested || currentRevealRevision() !== revealRevision || fileEditorReserved() ||
           !action?.isConnected || !action.clientWidth || !action.clientHeight || !current()
         ) return
         const { activeElement, body } = action.ownerDocument
@@ -1166,7 +1168,7 @@ export function FileEditorPane(props: {
         return { file, authority, previewPaths: [...new Set([...pending.previewPaths, ...previewPaths])] }
       })
     },
-  })
+  }, props.tabID)
   createEffect(on(props.active, (active) => {
     const loaded = acceptedContent()
     if (
@@ -1276,7 +1278,7 @@ export function FileEditorPane(props: {
     const origin = document.activeElement
     const dock = origin?.closest<HTMLElement>("#rightDock")
     try {
-      const closed = await closeFileEditor()
+      const closed = props.tabID ? await closeFileTab(props.tabID) : await closeFileEditor()
       if (closed && origin && dock) {
         requestAnimationFrame(() => {
           if (isApiAuthorityCurrent(authority)) restoreRightDockFocus(dock, origin)
@@ -1302,16 +1304,50 @@ export function FileEditorPane(props: {
     }
   }
 
-  function showContainingFolder(origin: HTMLButtonElement): void {
+  function showFolderPath(folderPath: string, origin: HTMLElement): void {
     const file = folderTarget()
     if (!file || isBusy() || fileEditorReserved()) return
     requestFileExplorerFolder({
       directory: file.directory,
       authority: captureApiAuthority(),
       selectionEpoch: boardStore.selectEpoch,
-      path: parentProjectPath(file.path, file.directory),
+      path: folderPath,
       origin,
     })
+  }
+
+  function showContainingFolder(origin: HTMLButtonElement): void {
+    const file = folderTarget()
+    if (!file || isBusy() || fileEditorReserved()) return
+    showFolderPath(parentProjectPath(file.path, file.directory), origin)
+  }
+
+  const breadcrumbFolders = createMemo(() => {
+    const file = folderTarget()
+    if (!file) return []
+    const normalized = pathWithForwardSeparators(file.path, file.directory)
+    const parts = normalized.split("/").filter(Boolean)
+    if (parts.length <= 1) return []
+    const folders = parts.slice(0, -1)
+    return folders.map((segment, index) => ({
+      label: segment,
+      path: folders.slice(0, index + 1).join("/"),
+    }))
+  })
+
+  function quoteCurrentFileInChat(): void {
+    if (!props.onQuoteInChat) return
+    const file = target()
+    if (!file) return
+    const location = fileLocation() || fileTitleLabel()
+    const selection = window.getSelection()?.toString().trim()
+    const body = selection || draft().split(/\r?\n/).slice(0, 40).join("\n").trim()
+    if (!body) {
+      props.onQuoteInChat(`\`${location}\``)
+      return
+    }
+    const lang = extToLang(file.path) || ""
+    props.onQuoteInChat(`\`${location}\`\n\`\`\`${lang}\n${body}\n\`\`\``)
   }
 
   const saveAndLeave = async () => {
@@ -1379,9 +1415,25 @@ export function FileEditorPane(props: {
                 <Icon name="nav-back" />
               </Button>
             </Show>
-            <div class="file-editor-title" title={[displayName(), filePathLabel(fullFileLocation())].filter(Boolean).join("\n")}>
+            <nav class="file-editor-breadcrumbs" aria-label={t("file_editor.breadcrumbs")} title={[displayName(), filePathLabel(fullFileLocation())].filter(Boolean).join("\n")}>
+              <For each={breadcrumbFolders()}>
+                {(crumb) => (
+                  <>
+                    <button
+                      type="button"
+                      class="file-editor-breadcrumb-segment"
+                      disabled={isBusy() || fileEditorReserved()}
+                      title={filePathLabel(crumb.path)}
+                      onClick={(event) => showFolderPath(crumb.path, event.currentTarget)}
+                    >
+                      {crumb.label}
+                    </button>
+                    <span class="file-editor-breadcrumb-sep" aria-hidden="true">/</span>
+                  </>
+                )}
+              </For>
               <span class="file-editor-title-name">{fileTitleLabel()}</span>
-            </div>
+            </nav>
             <Show when={projectRecentFiles().length > 1}>
               <DropdownMenu.Root placement="bottom-start" gutter={6} fitViewport>
                 <DropdownMenu.Trigger
@@ -1440,6 +1492,11 @@ export function FileEditorPane(props: {
                 <Icon name={pathClipboard.copied() ? "check" : "copy"} size="compact" />
               </Button>
             </Show>
+            <Show when={writable()}>
+              <span class="file-editor-save-status" role="status" aria-atomic="true" data-dirty={dirty() && !saving() || undefined}>
+                {saveStatus()}
+              </span>
+            </Show>
           </div>
           <div class="file-editor-actions">
             <Show
@@ -1465,113 +1522,140 @@ export function FileEditorPane(props: {
             >
               <Badge tone="neutral" size="sm">{t("file_editor.read_only")}</Badge>
             </Show>
-            <Show when={folderTarget()}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                disabled={isBusy() || fileEditorReserved()}
-                title={t("file_editor.show_containing_folder")}
-                aria-label={t("file_editor.show_containing_folder")}
-                onClick={(event) => showContainingFolder(event.currentTarget)}
-              >
-                <Icon name="folder-open" />
-              </Button>
-            </Show>
             <Show when={textContent()}>
               <Button type="button" variant="ghost" size="icon" tone="neutral"
                 disabled={!textNavigationTarget()}
                 title={`${t("file_editor.find")} (Ctrl/Cmd+F)`}
                 aria-label={t("file_editor.find")} aria-keyshortcuts="Control+f Meta+f"
                 onClick={findInFile}>
-                <Icon name="search" />
-              </Button>
-              <Button type="button" variant="ghost" size="icon" tone="neutral"
-                disabled={!textNavigationTarget()}
-                title={`${t("code_editor.go_to_line")} (Ctrl/Cmd+Alt+G)`}
-                aria-label={t("code_editor.go_to_line")} aria-keyshortcuts="Control+Alt+G Meta+Alt+G"
-                onClick={() => runTextNavigation("goToLine")}>
-                <Icon name="locate-current" />
+                <Icon name="search" size="compact" />
               </Button>
             </Show>
             <Show when={writable()}>
               <Button type="button" variant="ghost" size="icon" tone="neutral"
+                ref={compareButton}
                 data-ui="file-editor-compare" disabled={!resourceReady() || fileEditorReserved()}
                 aria-disabled={comparisonUnavailable() || undefined}
                 title={t("file_editor.compare")} aria-label={t("file_editor.compare")}
                 onClick={() => void compareWithDisk()}>
-                <Icon name="git-compare" />
+                <Icon name="git-compare" size="compact" />
               </Button>
             </Show>
             <Show when={officeSource() || pdfSource()}>
               <Button type="button" variant="ghost" size="icon" tone="neutral"
                 title={expandLabel()} aria-label={expandLabel()} aria-expanded={expanded()}
                 onClick={() => expanded() ? closeArtifactWorkspace(readerFrame) : openArtifactWorkspace(readerFrame)}>
-                <Icon name={expanded() ? "restore" : "maximize"} />
+                <Icon name={expanded() ? "restore" : "maximize"} size="compact" />
               </Button>
             </Show>
-            <Show when={!target()?.attachment && getHostTransport().capabilities.nativeCommands["workspace.openProjectEditor"]}>
-              <Button
+            <DropdownMenu.Root placement="bottom-end" gutter={6} fitViewport>
+              <DropdownMenu.Trigger
+                as={Button}
                 type="button"
                 variant="ghost"
                 size="icon"
                 tone="neutral"
-                data-ui="file-editor-open-external-editor"
+                data-ui="file-editor-more"
                 disabled={!resourceReady() || fileEditorReserved()}
-                title={t("file_editor.open_in_external_editor")}
-                aria-label={t("file_editor.open_in_external_editor")}
-                onClick={() => void openProjectPathInEditor(settingsStore.projectEditor, fullFileLocation(), target()?.range)}
+                title={t("file_editor.more_actions")}
+                aria-label={t("file_editor.more_actions")}
               >
-                <Icon name="file-code" />
-              </Button>
-            </Show>
-            <Show when={!target()?.attachment && getHostTransport().capabilities.nativeCommands["open-path"]}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                data-ui="file-editor-open-system-app"
-                disabled={!resourceReady() || fileEditorReserved()}
-                title={t("file_editor.open_with_system_app")}
-                aria-label={t("file_editor.open_with_system_app")}
-                onClick={() => void nativeOpen(fullFileLocation())}
-              >
-                <Icon name="open-external" />
-              </Button>
-            </Show>
-            <Show when={downloadable() && !originalDownloadOnly()}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                disabled={!resourceReady() || fileEditorReserved()}
-                aria-disabled={isBusy() || fileEditorReserved() || downloading() || undefined}
-                aria-busy={downloading() || undefined}
-                title={t(downloading() ? "file.downloading" : dirty() ? "file_editor.download_draft" : "file.download")}
-                aria-label={t(downloading() ? "file.downloading" : dirty() ? "file_editor.download_draft" : "file.download")}
-                onClick={() => void downloadCurrentFile()}
-              >
-                <Icon name={downloading() ? "loading" : "download"} />
-              </Button>
-            </Show>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              data-ui="file-editor-reload"
-              disabled={!resourceReady() || fileEditorReserved()}
-              aria-disabled={isBusy() || fileEditorReserved() || undefined}
-              aria-busy={reloading() || undefined}
-              title={t("file_editor.reload")}
-              aria-label={t("file_editor.reload")}
-              onClick={() => void reload()}
-            >
-              <Icon name={reloading() ? "loading" : "refresh"} />
-            </Button>
+                <Icon name="more-horizontal" size="compact" />
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content class="right-dock-menu" data-ui="file-editor-more-menu">
+                  <Show when={textContent()}>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      disabled={!textNavigationTarget()}
+                      onSelect={() => runTextNavigation("goToLine")}
+                    >
+                      <Icon name="locate-current" size="compact" />
+                      <span>{t("code_editor.go_to_line")}</span>
+                    </DropdownMenu.Item>
+                  </Show>
+                  <Show when={textContent() && props.onQuoteInChat}>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="file-editor-quote-chat"
+                      onSelect={quoteCurrentFileInChat}
+                    >
+                      <Icon name="quotation" size="compact" />
+                      <span>{t("file_editor.quote_in_chat")}</span>
+                    </DropdownMenu.Item>
+                  </Show>
+                  <Show when={folderTarget()}>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      disabled={isBusy() || fileEditorReserved()}
+                      onSelect={() => {
+                        const origin = compareButton ?? readerFrame.querySelector<HTMLButtonElement>('[data-ui="file-editor-more"]')
+                        if (origin) showContainingFolder(origin)
+                      }}
+                    >
+                      <Icon name="folder-open" size="compact" />
+                      <span>{t("file_editor.show_containing_folder")}</span>
+                    </DropdownMenu.Item>
+                  </Show>
+                  <Show when={!target()?.attachment && getHostTransport().capabilities.nativeCommands["workspace.openProjectEditor"]}>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="file-editor-open-external-editor"
+                      disabled={!resourceReady() || fileEditorReserved()}
+                      onSelect={() => void openProjectPathInEditor(settingsStore.projectEditor, fullFileLocation(), target()?.range)}
+                    >
+                      <Icon name="file-code" size="compact" />
+                      <span>{t("file_editor.open_in_external_editor")}</span>
+                    </DropdownMenu.Item>
+                  </Show>
+                  <Show when={!target()?.attachment && getHostTransport().capabilities.nativeCommands["open-path"]}>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="file-editor-open-system-app"
+                      disabled={!resourceReady() || fileEditorReserved()}
+                      onSelect={() => void nativeOpen(fullFileLocation())}
+                    >
+                      <Icon name="open-external" size="compact" />
+                      <span>{t("file_editor.open_with_system_app")}</span>
+                    </DropdownMenu.Item>
+                  </Show>
+                  <Show when={downloadable() && !originalDownloadOnly()}>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      disabled={!resourceReady() || isBusy() || fileEditorReserved() || downloading()}
+                      onSelect={() => void downloadCurrentFile()}
+                    >
+                      <Icon name={downloading() ? "loading" : "download"} size="compact" />
+                      <span>{t(downloading() ? "file.downloading" : dirty() ? "file_editor.download_draft" : "file.download")}</span>
+                    </DropdownMenu.Item>
+                  </Show>
+                  <DropdownMenu.Separator />
+                  <DropdownMenu.Item
+                    as="button"
+                    type="button"
+                    class="right-dock-menu-item"
+                    data-ui="file-editor-reload"
+                    disabled={!resourceReady() || isBusy() || fileEditorReserved()}
+                    onSelect={() => void reload()}
+                  >
+                    <Icon name={reloading() ? "loading" : "refresh"} size="compact" />
+                    <span>{t("file_editor.reload")}</span>
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
             <Button
               type="button"
               variant="ghost"
@@ -1585,21 +1669,9 @@ export function FileEditorPane(props: {
               title={t("file_editor.close", { path: fileIdentityLabel() })}
               aria-label={t("file_editor.close", { path: fileIdentityLabel() })}
             >
-              <Icon name="close" />
+              <Icon name="close" size="compact" />
             </Button>
           </div>
-          <Show when={showFileLocation() || writable()}>
-            <div class="file-editor-meta">
-              <Show when={showFileLocation()}>
-                <span class="file-editor-title-path" title={filePathLabel(fullFileLocation())}>{filePathLabel(fileLocation())}</span>
-              </Show>
-              <Show when={writable()}>
-                <span class="file-editor-save-status" role="status" aria-atomic="true" data-dirty={dirty() && !saving() || undefined}>
-                  {saveStatus()}
-                </span>
-              </Show>
-            </div>
-          </Show>
         </header>
         <Show when={fileEditorNavigationBlocked()}>
           <Feedback tone="info">
@@ -1675,7 +1747,7 @@ export function FileEditorPane(props: {
                 target={page().target}
                 resourceID={page().resourceID}
                 authority={page().authority}
-                claimReturnFocus={(frame) => ownsRenderedPreview(frame) && claimPreviewFocus(frame, fileEditorRevealRevision())}
+                claimReturnFocus={(frame) => ownsRenderedPreview(frame) && claimPreviewFocus(frame, currentRevealRevision())}
                 refresh={previewRevision()}
                 dependencies={htmlDependencies}
                 read={readFileContent}
@@ -1787,7 +1859,7 @@ export function FileEditorPane(props: {
                     value={draft()}
                     path={path()}
                     lineRange={target()?.range}
-                    revealRevision={fileEditorRevealRevision()}
+                    revealRevision={currentRevealRevision()}
                     revealFocusOrigin={revealFocusOrigin()}
                     ariaLabel={fileIdentityLabel()}
                     onValueChange={updateDraft}
@@ -1868,7 +1940,7 @@ export function FileEditorPane(props: {
         </Show>
       </Show>
       <Dialog
-        id="fileEditorUnsavedDialog"
+        id={unsavedDialogID}
         open={leaveDialogOpen()}
         title={t("file_editor.unsaved")}
         backdropClose={false}
@@ -1948,7 +2020,7 @@ export function FileEditorPane(props: {
         </Show>
       </Dialog>
       <Dialog
-        id="fileEditorComparisonDialog"
+        id={comparisonDialogID}
         open={comparison() !== null}
         title={t("file_editor.compare_title", { path: fileTitleLabel() })}
         wide
@@ -1958,11 +2030,7 @@ export function FileEditorPane(props: {
           const generation = adoptedComparisonGeneration
           adoptedComparisonGeneration = undefined
           if (generation !== loadGeneration || error()) return
-          const action = document.querySelector<HTMLButtonElement>(
-            leaveDialogOpen()
-              ? '#fileEditorUnsavedDialog [data-ui="file-editor-leave-cancel"]'
-              : '#centerWorkbenchFile [data-ui="file-editor-compare"]',
-          )
+          const action = leaveDialogOpen() ? keepEditingButton : compareButton
           if (
             !action?.isConnected || action.disabled || action.getAttribute("aria-disabled") === "true" ||
             !action.getClientRects().length

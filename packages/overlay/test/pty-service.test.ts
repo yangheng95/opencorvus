@@ -6,6 +6,7 @@ import {
   createPtySession,
   loadTerminalProfiles,
   parsePtyOutputEvent,
+  quoteDirectoryForShell,
   removePtySession,
   resizePtySession,
   runningTerminalTabCount,
@@ -131,5 +132,17 @@ describe("pty service", () => {
     ])
     // Verify clamped cols/rows
     expect(requests[2]?.body).toEqual({ kind: "json", value: { size: { cols: 500, rows: 1 } } })
+  })
+
+  test("quotes folder navigation commands safely for PowerShell, Command Prompt, and POSIX shells", () => {
+    expect(quoteDirectoryForShell("packages/my app's", "powershell")).toBe(
+      "Set-Location -LiteralPath 'packages/my app''s'",
+    )
+    expect(quoteDirectoryForShell('packages/my "app"', "command-prompt")).toBe(
+      'cd /d "packages/my ""app"""',
+    )
+    expect(quoteDirectoryForShell("packages/my app's", "bash")).toBe(
+      "cd 'packages/my app'\\''s'",
+    )
   })
 })

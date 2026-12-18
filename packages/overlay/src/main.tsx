@@ -111,22 +111,34 @@ import { Button } from "./components/ui/Button"
 import { TabPanel } from "./components/ui/Tabs"
 import { observeTooltipPointer } from "./components/ui/createTooltipInputPriority"
 import {
+  activateFileTab,
+  activeFileTabID,
   cancelFileExplorerFolderReveal,
-  closeFileEditor,
-  hasUnsavedFileChanges,
+  closeFileTab,
   fileEditorRevealRevision,
   fileEditorNavigationBlocked,
   fileExplorerFolderRequest,
   completeFileExplorerFolderRequest,
-  fileWorkbenchOpen,
+  fileTabByID,
+  fileTabIsDirty,
   fileEditorReserved,
+  hasUnsavedFileChanges,
   observeFileWorkbenchCheckout,
   openFileEditor,
   openFileReference,
+  openFileTabs,
   openSourceFileEditor,
   requestOpenFileDiskCheck,
   selectedFileTarget,
 } from "./services/file-workbench"
+import {
+  isRestorableStaticPanel,
+  loadPersistedRightDockLayout,
+  persistedTabKey,
+  savePersistedRightDockLayout,
+  type PersistedRightDockLayout,
+  type PersistedRightDockTab,
+} from "./services/right-dock-persistence"
 import { initApp } from "./services/init"
 import {
   boardStore,
@@ -153,6 +165,7 @@ import {
   recordClosedRightDockTab,
   removeRightDockTabs,
   reorderRightDockTab,
+  restoreRightDockLayout,
   rightDockActiveTab,
   rightDockActiveTabID,
   rightDockAddMenuOpen,
@@ -679,6 +692,9 @@ function resetCenterWorkbenchToPrimaryPanel(
     nextDir && currentDir && projectDirectoryKey(nextDir) !== projectDirectoryKey(currentDir)
       ? "project-changed"
       : "same-project"
+  if (scope === "project-changed" && currentDir) {
+    saveRightDockLayoutForProject(currentDir)
+  }
   const removed = reconcileRightDockForContextChange({ scope, retainProjectFiles })
   cleanupBrowserTabMetadata(removed.filter((tab) => tab.panel === "browser").map((tab) => tab.id))
 }
@@ -818,7 +834,7 @@ function handleRightDockTextShortcut(
   if (!activeTab || !(target instanceof Element) || !event.currentTarget.contains(target)) return
   const fromTab = target.matches('[role="tab"][aria-selected="true"]') && target.getAttribute("data-tab") === activeTab
   const isFind = !event.altKey && event.key.toLowerCase() === "f"
-  if (activeTab === "file" && fromTab && fileShortcuts) {
+  if (rightDockActiveTab()?.panel === "file" && fromTab && fileShortcuts) {
     if (isFind) fileShortcuts.find()
     else if (!event.altKey || !fileShortcuts.goToLine(event)) return
   } else if (activeTab === "explorer" && isFind) {
@@ -858,10 +874,159 @@ function openWorkspaceSearchPanel(): void {
   })
 }
 
-function openNewTerminalTab(tabID = `terminal:${randomUUID()}`, profileID?: string): void {
+function openNewTerminalTab(
+  tabID = `terminal:${randomUUID()}`,
+  profileID?: string,
+  initialRelativeDirectory?: string,
+): void {
+  const relDir = initialRelativeDirectory?.trim()
   showRightDockForExplicitAction()
-  openRightDockTab({ id: tabID, panel: "terminal", ...(profileID ? { profileID } : {}) })
+  openRightDockTab({
+    id: tabID,
+    panel: "terminal",
+    ...(profileID ? { profileID } : {}),
+    ...(relDir ? { initialRelativeDirectory: relDir } : {}),
+  })
   scheduleRightDockReveal(tabID)
+}
+
+function appendSnippetToChatComposer(snippet: string): void {
+  const clean = snippet.trim()
+  if (!clean) return
+  if (primaryWorkspaceSurface() === "mission-board") setPrimaryWorkspaceSurface("conversation")
+  const key = panelComposerDraftKey()
+  const existing = composerDraftText(key)
+  setComposerDraft(key, existing ? `${existing}\n\n${clean}` : clean)
+  queueMicrotask(() => {
+    const textarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+    if (textarea?.isConnected && textarea.getClientRects().length > 0) {
+      textarea.focus({ preventScroll: true })
+    }
+  })
+}
+
+const [restoringRightDockLayout, setRestoringRightDockLayout] = createSignal(false)
+const [hydratedRightDockKey, setHydratedRightDockKey] = createSignal("")
+
+function serializeCurrentRightDockLayout(directory: string): PersistedRightDockLayout {
+  const dirKey = projectDirectoryKey(directory)
+  const tabs = untrack(rightDockTabs)
+  const activeID = untrack(rightDockActiveTabID)
+  const browserUrls = untrack(browserPreviewTabUrls)
+  const persistedTabs: PersistedRightDockTab[] = []
+  let activeKey: string | undefined
+
+  for (const tab of tabs) {
+    let entry: PersistedRightDockTab | null = null
+    const pinned = tab.pinned ? true : undefined
+    if (isRestorableStaticPanel(tab.panel)) {
+      entry = { kind: "panel", panel: tab.panel, ...(pinned ? { pinned } : {}) }
+    } else if (tab.panel === "file") {
+      const target = fileTabByID(tab.id)?.target
+      if (target && !target.sourceAbsolutePath && !target.attachment && projectDirectoryKey(target.directory) === dirKey) {
+        entry = { kind: "file", path: target.path, ...(pinned ? { pinned } : {}) }
+      }
+    } else if (tab.panel === "terminal") {
+      const profileID = terminalTabState(tab.id)?.profileID ?? tab.profileID
+      entry = { kind: "terminal", ...(profileID ? { profileID } : {}), ...(pinned ? { pinned } : {}) }
+    } else if (tab.panel === "browser" && !tab.taskPreview) {
+      const url = (browserUrls[tab.id] || tab.initialUrl || "").trim()
+      if (/^https?:\/\//i.test(url)) {
+        entry = { kind: "browser", url, ...(pinned ? { pinned } : {}) }
+      }
+    }
+    if (!entry) continue
+    persistedTabs.push(entry)
+    if (tab.id === activeID) activeKey = persistedTabKey(entry)
+  }
+
+  const open = untrack(rightDockOpen)
+  return {
+    version: 1,
+    open,
+    expanded: open && untrack(rightDockExpanded),
+    tabs: persistedTabs,
+    ...(activeKey ? { activeKey } : {}),
+  }
+}
+
+function saveRightDockLayoutForProject(directory: string): void {
+  const trimmed = directory.trim()
+  if (!trimmed) return
+  savePersistedRightDockLayout(settingsStore.serverUrl, trimmed, serializeCurrentRightDockLayout(trimmed))
+}
+
+async function hydrateRightDockLayoutForProject(directory: string): Promise<void> {
+  const trimmed = directory.trim()
+  if (!trimmed) {
+    setHydratedRightDockKey("")
+    return
+  }
+  const key = projectDirectoryKey(trimmed)
+  const serverUrl = settingsStore.serverUrl
+  const layout = loadPersistedRightDockLayout(serverUrl, trimmed)
+  if (!layout) {
+    setHydratedRightDockKey(key)
+    return
+  }
+
+  const authority = captureApiAuthority()
+  setRestoringRightDockLayout(true)
+  try {
+    const restoredTabs: RightDockTab[] = []
+    let activeTabID: string | null = null
+    for (const item of layout.tabs) {
+      if (!isApiAuthorityCurrent(authority) || projectDirectoryKey(activeDirectory()) !== key) return
+      const itemKey = persistedTabKey(item)
+      let restoredTab: RightDockTab | null = null
+      if (item.kind === "panel") {
+        restoredTab = { id: item.panel, panel: item.panel, ...(item.pinned ? { pinned: true } : {}) }
+      } else if (item.kind === "terminal") {
+        restoredTab = {
+          id: `terminal:${randomUUID()}`,
+          panel: "terminal",
+          ...(item.profileID ? { profileID: item.profileID } : {}),
+          ...(item.pinned ? { pinned: true } : {}),
+        }
+      } else if (item.kind === "browser") {
+        const tabID = `browser:${randomUUID()}`
+        setBrowserPreviewTabUrls((current) => ({ ...current, [tabID]: item.url }))
+        restoredTab = {
+          id: tabID,
+          panel: "browser",
+          initialUrl: item.url,
+          ...(item.pinned ? { pinned: true } : {}),
+        }
+      } else if (item.kind === "file") {
+        const opened = await openFileEditor(item.path, { directory: trimmed, authority }).catch(() => false)
+        if (!isApiAuthorityCurrent(authority) || projectDirectoryKey(activeDirectory()) !== key) return
+        const createdID = opened ? activeFileTabID() : null
+        if (createdID) {
+          restoredTab = { id: createdID, panel: "file", ...(item.pinned ? { pinned: true } : {}) }
+        }
+      }
+      if (!restoredTab) continue
+      restoredTabs.push(restoredTab)
+      if (layout.activeKey && itemKey === layout.activeKey) {
+        activeTabID = restoredTab.id
+      }
+    }
+    if (!isApiAuthorityCurrent(authority) || projectDirectoryKey(activeDirectory()) !== key) return
+    batch(() => {
+      restoreRightDockLayout({
+        open: layout.open,
+        expanded: layout.expanded,
+        tabs: restoredTabs,
+        activeTabID,
+      })
+      if (activeTabID?.startsWith("file:")) {
+        activateFileTab(activeTabID)
+      }
+      setHydratedRightDockKey(key)
+    })
+  } finally {
+    setRestoringRightDockLayout(false)
+  }
 }
 
 function openOrFocusTerminalTab(): void {
@@ -2091,7 +2256,7 @@ function openBlankBrowserTab(tabID = `browser:${randomUUID()}`): void {
 
 function captureTabReopenRecord(tab: RightDockTab): Parameters<typeof recordClosedRightDockTab>[0] | undefined {
   if (tab.panel === "file") {
-    const target = selectedFileTarget()
+    const target = fileTabByID(tab.id)?.target
     if (!target || target.attachment) return undefined
     return {
       id: tab.id,
@@ -2115,7 +2280,11 @@ function captureTabReopenRecord(tab: RightDockTab): Parameters<typeof recordClos
       id: tab.id,
       panel: "terminal",
       title: runtime?.title,
-      payload: { kind: "terminal", profileID: runtime?.profileID ?? tab.profileID },
+      payload: {
+        kind: "terminal",
+        profileID: runtime?.profileID ?? tab.profileID,
+        ...(tab.initialRelativeDirectory ? { initialRelativeDirectory: tab.initialRelativeDirectory } : {}),
+      },
     }
   }
   if (tab.panel === "artifact") {
@@ -2142,7 +2311,7 @@ async function closeRightDockTab(tabID: string): Promise<boolean> {
   if (tab.panel === "file") {
     let closed = false
     await runUserNavigation("workspace.close-file", async () => {
-      closed = await closeFileEditor()
+      closed = await closeFileTab(tabID)
     })
     if (closed && reopenRecord) recordClosedRightDockTab(reopenRecord)
     return closed
@@ -2190,7 +2359,7 @@ function reopenLastClosedRightDockTab(): void {
     return
   }
   if (payload.kind === "terminal") {
-    openNewTerminalTab(`terminal:${randomUUID()}`, payload.profileID)
+    openNewTerminalTab(`terminal:${randomUUID()}`, payload.profileID, payload.initialRelativeDirectory)
     return
   }
   if (payload.kind === "artifact") {
@@ -2238,12 +2407,14 @@ function rightDockViewElement(tabID: string): HTMLElement | null {
   if (fixedID) return document.getElementById(fixedID)
   if (tabID.startsWith("browser:")) return document.getElementById(`centerWorkbenchBrowser-${tabID}`)
   if (tabID.startsWith("terminal:")) return document.getElementById(`centerWorkbenchTerminal-${tabID}`)
+  if (tabID.startsWith("file:")) return document.getElementById(`centerWorkbenchFile-${tabID}`)
   if (tabID.startsWith("artifact:")) return document.getElementById(`centerWorkbenchArtifact-${tabID}`)
   return null
 }
 
 function activateRightDockTab(tabID: string): void {
   if (!selectRightDockTab(tabID)) return
+  if (tabID.startsWith("file:")) activateFileTab(tabID)
   scheduleRightDockReveal(tabID)
 }
 
@@ -3198,18 +3369,59 @@ function OverlayRoot() {
   })
 
   createEffect(
-    on([fileWorkbenchOpen, fileEditorRevealRevision], ([open]) => {
-      if (open) {
-        openRightDockPanel("file")
-      } else {
-        removeRightDockTabs((tab) => tab.panel === "file")
+    on([openFileTabs, activeFileTabID, fileEditorRevealRevision], ([tabs, activeID]) => {
+      const openFileIDs = new Set(tabs.map((tab) => tab.id))
+      removeRightDockTabs((tab) => tab.panel === "file" && !openFileIDs.has(tab.id))
+      if (untrack(restoringRightDockLayout)) return
+      const existingDockIDs = new Set(untrack(rightDockTabs).map((tab) => tab.id))
+      for (const fileTab of tabs) {
+        if (!existingDockIDs.has(fileTab.id)) {
+          openRightDockTab({ id: fileTab.id, panel: "file" }, { reveal: false, activate: false })
+        }
+      }
+      if (activeID && openFileIDs.has(activeID)) {
+        showRightDockForExplicitAction()
+        selectRightDockTab(activeID)
+        scheduleRightDockReveal(activeID)
       }
     }),
   )
 
   createEffect(on(fileEditorNavigationBlocked, (blocked) => {
-    if (blocked) openRightDockPanel("file")
+    const activeID = activeFileTabID()
+    if (blocked && activeID) {
+      showRightDockForExplicitAction()
+      selectRightDockTab(activeID)
+      scheduleRightDockReveal(activeID)
+    }
   }))
+
+  createEffect(
+    on(
+      () => [settingsHydrated(), activeDirectory().trim(), settingsStore.serverUrl] as const,
+      ([hydrated, dir]) => {
+        if (!hydrated || !dir) return
+        const nextKey = projectDirectoryKey(dir)
+        if (nextKey === untrack(hydratedRightDockKey)) return
+        void hydrateRightDockLayoutForProject(dir)
+      },
+    ),
+  )
+
+  createEffect(() => {
+    if (!settingsHydrated() || restoringRightDockLayout()) return
+    const dir = activeDirectory().trim()
+    if (!dir) return
+    const key = projectDirectoryKey(dir)
+    if (key !== hydratedRightDockKey()) return
+    void rightDockOpen()
+    void rightDockExpanded()
+    void rightDockTabs()
+    void rightDockActiveTabID()
+    void openFileTabs()
+    void browserPreviewTabUrls()
+    saveRightDockLayoutForProject(dir)
+  })
 
   createEffect(on(fileExplorerFolderRequest, (request) => {
     if (!request) return
@@ -3773,7 +3985,7 @@ function OverlayRoot() {
             if (tab.panel === "browser") return browserPreviewPageTitles()[tab.id]
             if (tab.panel === "terminal") return terminalTabState(tab.id)?.title
             if (tab.panel === "file") {
-              const target = selectedFileTarget()
+              const target = fileTabByID(tab.id)?.target
               if (!target) return undefined
               const name = target.displayName || target.attachment?.filename || target.path
               return filePathLabel(name)
@@ -3783,7 +3995,7 @@ function OverlayRoot() {
           }}
           tooltipForTab={(tab) => {
             if (tab.panel === "file") {
-              const target = selectedFileTarget()
+              const target = fileTabByID(tab.id)?.target
               if (!target) return undefined
               return filePathLabel(target.sourceAbsolutePath || target.path)
             }
@@ -3800,7 +4012,7 @@ function OverlayRoot() {
           }}
           iconForTab={(tab) => {
             if (tab.panel === "file") {
-              const target = selectedFileTarget()
+              const target = fileTabByID(tab.id)?.target
               if (!target) return undefined
               const name = target.displayName || target.attachment?.filename || target.path
               return fileIconName(name, target.attachment?.mime)
@@ -3811,7 +4023,7 @@ function OverlayRoot() {
           }}
           badgeForTab={(tab): RightDockTabBadge | undefined => {
             if (tab.panel === "file") {
-              return hasUnsavedFileChanges() ? { dot: "warn", title: t("file_editor.unsaved") } : undefined
+              return fileTabIsDirty(tab.id) ? { dot: "warn", title: t("file_editor.unsaved") } : undefined
             }
             if (tab.panel === "terminal") {
               const state = terminalTabState(tab.id)
@@ -3872,6 +4084,7 @@ function OverlayRoot() {
                 active={() => isRightDockPanelOpen("explorer")}
                 folderRevealVisible={() => rightDockOpen() && rightDockActiveTabID() === "explorer"}
                 directory={activeDirectory}
+                onOpenInTerminal={(relativeDir) => openNewTerminalTab(`terminal:${randomUUID()}`, undefined, relativeDir)}
               />
             </div>
           </TabPanel>
@@ -3888,31 +4101,37 @@ function OverlayRoot() {
               <WorkspaceSearchPanel
                 active={() => rightDockOpen() && rightDockActiveTabID() === "search"}
                 directory={activeDirectory}
+                onQuoteInChat={appendSnippetToChatComposer}
               />
             </div>
           </TabPanel>
-          <For each={rightDockTabs().filter((tab) => tab.panel === "terminal")}>
-            {(tab) => (
-              <TabPanel
-                value={tab.id}
-                forceMount
-                class="center-workbench-view"
-                id={`centerWorkbenchTerminal-${tab.id}`}
-                data-workbench-view="terminal"
-                data-open="true"
-                data-active={String(rightDockActiveTabID() === tab.id)}
-              >
-                <div class="center-workbench-activity terminal-dock-activity">
-                  <TerminalPanel
-                    tabID={tab.id}
-                    initialProfileID={tab.profileID}
-                    active={() => rightDockOpen() && rightDockActiveTabID() === tab.id}
-                    directory={activeDirectory}
-                    onNewTerminal={() => openNewTerminalTab()}
-                  />
-                </div>
-              </TabPanel>
-            )}
+          <For each={rightDockTabs().filter((tab) => tab.panel === "terminal").map((tab) => tab.id)}>
+            {(tabID) => {
+              const terminalTab = () => rightDockTabs().find((item) => item.id === tabID)
+              return (
+                <TabPanel
+                  value={tabID}
+                  forceMount
+                  class="center-workbench-view"
+                  id={`centerWorkbenchTerminal-${tabID}`}
+                  data-workbench-view="terminal"
+                  data-open="true"
+                  data-active={String(rightDockActiveTabID() === tabID)}
+                >
+                  <div class="center-workbench-activity terminal-dock-activity">
+                    <TerminalPanel
+                      tabID={tabID}
+                      initialProfileID={terminalTab()?.profileID}
+                      initialRelativeDirectory={terminalTab()?.initialRelativeDirectory}
+                      active={() => rightDockOpen() && rightDockActiveTabID() === tabID}
+                      directory={activeDirectory}
+                      onNewTerminal={() => openNewTerminalTab()}
+                      onSendToChat={appendSnippetToChatComposer}
+                    />
+                  </div>
+                </TabPanel>
+              )
+            }}
           </For>
           <TabPanel
             value="diff"
@@ -3960,42 +4179,41 @@ function OverlayRoot() {
               />
             </div>
           </TabPanel>
-          <For each={rightDockTabs().filter((tab) => tab.panel === "browser" && !tab.taskPreview)}>
-            {(tab) => (
-              <TabPanel
-                value={tab.id}
-                forceMount
-                class="center-workbench-view"
-                id={`centerWorkbenchBrowser-${tab.id}`}
-                data-workbench-view="browser"
-                data-open="true"
-                data-active={String(rightDockActiveTabID() === tab.id)}
-              >
-                <div class="center-workbench-activity chat-browser-preview-activity">
-                  <BrowserPreviewPanel
-                    tabID={tab.id}
-                    initialUrl={tab.initialUrl}
-                    active={() =>
-                      rightDockOpen() && !rightDockOverflowMenuOpen() && rightDockActiveTabID() === tab.id
-                    }
-                    directory={activeDirectory}
-                    scrollElement={() => document.querySelector<HTMLElement>(".right-dock-body")}
-                    taskID={() => undefined}
-                    onPageTitleChange={(title) =>
-                      setBrowserPreviewPageTitles((current) => ({ ...current, [tab.id]: title }))
-                    }
-                    onCurrentUrlChange={(url) =>
-                      setBrowserPreviewTabUrls((current) => ({ ...current, [tab.id]: url }))
-                    }
-                    onCommentDraft={(text) => {
-                      const key = panelComposerDraftKey()
-                      const existing = composerDraftText(key)
-                      setComposerDraft(key, existing ? `${existing}\n\n${text}` : text)
-                    }}
-                  />
-                </div>
-              </TabPanel>
-            )}
+          <For each={rightDockTabs().filter((tab) => tab.panel === "browser" && !tab.taskPreview).map((tab) => tab.id)}>
+            {(tabID) => {
+              const browserTab = () => rightDockTabs().find((item) => item.id === tabID)
+              return (
+                <TabPanel
+                  value={tabID}
+                  forceMount
+                  class="center-workbench-view"
+                  id={`centerWorkbenchBrowser-${tabID}`}
+                  data-workbench-view="browser"
+                  data-open="true"
+                  data-active={String(rightDockActiveTabID() === tabID)}
+                >
+                  <div class="center-workbench-activity chat-browser-preview-activity">
+                    <BrowserPreviewPanel
+                      tabID={tabID}
+                      initialUrl={browserTab()?.initialUrl}
+                      active={() =>
+                        rightDockOpen() && !rightDockOverflowMenuOpen() && rightDockActiveTabID() === tabID
+                      }
+                      directory={activeDirectory}
+                      scrollElement={() => document.querySelector<HTMLElement>(".right-dock-body")}
+                      taskID={() => undefined}
+                      onPageTitleChange={(title) =>
+                        setBrowserPreviewPageTitles((current) => ({ ...current, [tabID]: title }))
+                      }
+                      onCurrentUrlChange={(url) =>
+                        setBrowserPreviewTabUrls((current) => ({ ...current, [tabID]: url }))
+                      }
+                      onCommentDraft={appendSnippetToChatComposer}
+                    />
+                  </div>
+                </TabPanel>
+              )
+            }}
           </For>
           <TabPanel
             value="screenshots"
@@ -4085,37 +4303,49 @@ function OverlayRoot() {
               <ProjectDeliveriesPanel />
             </div>
           </TabPanel>
-          <TabPanel
-            value="file"
-            forceMount={fileWorkbenchOpen()}
-            class="center-workbench-view"
-            id="centerWorkbenchFile"
-            data-workbench-view="file"
-            data-open={String(isRightDockPanelOpen("file"))}
-            data-active={String(rightDockActiveTabID() === "file")}
-          >
-            <div
-              id="solidFileEditorMount"
-              class="center-workbench-activity chat-file-editor-activity file-editor-mount"
-            >
-              <FileEditorPane
-                active={() => rightDockOpen() && rightDockActiveTab()?.panel === "file"}
-                onTextShortcutsChange={setFileTextShortcuts}
-              />
-            </div>
-          </TabPanel>
-          <For each={rightDockTabs().filter((tab) => tab.panel === "artifact")}>
-            {(tab) => {
-              const entry = () => rightDockArtifactByTabID(tab.id)
+          <For each={openFileTabs().map((tab) => tab.id)}>
+            {(tabID) => {
+              const fileTab = () => fileTabByID(tabID)
               return (
                 <TabPanel
-                  value={tab.id}
+                  value={tabID}
                   forceMount
                   class="center-workbench-view"
-                  id={`centerWorkbenchArtifact-${tab.id}`}
+                  id={`centerWorkbenchFile-${tabID}`}
+                  data-workbench-view="file"
+                  data-open="true"
+                  data-active={String(rightDockActiveTabID() === tabID)}
+                >
+                  <div class="center-workbench-activity chat-file-editor-activity file-editor-mount">
+                    <FileEditorPane
+                      tabID={tabID}
+                      target={() => fileTab()?.target ?? null}
+                      revealRevision={() => fileTab()?.revealRevision ?? 0}
+                      active={() => rightDockOpen() && rightDockActiveTabID() === tabID}
+                      onTextShortcutsChange={(shortcuts) => {
+                        if (rightDockActiveTabID() === tabID || !shortcuts) {
+                          setFileTextShortcuts(shortcuts)
+                        }
+                      }}
+                      onQuoteInChat={appendSnippetToChatComposer}
+                    />
+                  </div>
+                </TabPanel>
+              )
+            }}
+          </For>
+          <For each={rightDockTabs().filter((tab) => tab.panel === "artifact").map((tab) => tab.id)}>
+            {(tabID) => {
+              const entry = () => rightDockArtifactByTabID(tabID)
+              return (
+                <TabPanel
+                  value={tabID}
+                  forceMount
+                  class="center-workbench-view"
+                  id={`centerWorkbenchArtifact-${tabID}`}
                   data-workbench-view="artifact"
                   data-open="true"
-                  data-active={String(rightDockActiveTabID() === tab.id)}
+                  data-active={String(rightDockActiveTabID() === tabID)}
                 >
                   <div class="center-workbench-activity right-dock-artifact-activity">
                     <Show when={entry()}>

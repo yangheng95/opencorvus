@@ -160,6 +160,7 @@ export interface FileExplorerPanelProps {
   active?: Accessor<boolean>
   folderRevealVisible?: Accessor<boolean>
   directory?: Accessor<string>
+  onOpenInTerminal?: (relativeDirectory: string) => void
 }
 
 function ExplorerVirtualWindow(props: CustomContainerComponentProps) {
@@ -2454,6 +2455,14 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
               disabled={pathCopyState()?.kind === "pending"}
               onSelect={() => void copyFullPath(item())}
             />
+            <Show when={props.onOpenInTerminal}>
+              <FileExplorerContextMenuItem
+                dataUi="file-explorer-context-open-terminal"
+                label={t("explorer.open_in_terminal")}
+                disabled={commandBusy()}
+                onSelect={() => props.onOpenInTerminal?.(options().isDirectory ? item().path : parentPath(item().path))}
+              />
+            </Show>
           </Show>
           <FileExplorerContextMenuItem
             dataUi="file-explorer-context-upload"
@@ -2533,6 +2542,14 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
             disabled={projectCommandsDisabled()}
             onSelect={() => void createEntry("directory", "")}
           />
+          <Show when={props.onOpenInTerminal}>
+            <FileExplorerContextMenuItem
+              dataUi="file-explorer-context-open-terminal"
+              label={t("explorer.open_in_terminal")}
+              disabled={projectCommandsDisabled()}
+              onSelect={() => props.onOpenInTerminal?.("")}
+            />
+          </Show>
           <ContextMenu.Separator />
           <FileExplorerContextMenuItem
             dataUi="file-explorer-context-refresh"

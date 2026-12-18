@@ -2931,6 +2931,15 @@
   flex: 0 0 auto;
 }
 
+.terminal-panel__send-chat.oc-button {
+  --oc-button-height: calc(24px * var(--ui-scale));
+  --oc-button-padding-x: var(--ui-gap-sm);
+
+  gap: var(--ui-gap-xs);
+  font-size: var(--ui-font-caption);
+  white-space: nowrap;
+}
+
 .terminal-panel__search-bar {
   display: flex;
   align-items: center;
@@ -3183,11 +3192,24 @@
   background: var(--surface);
 }
 
+.workspace-search-match-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  padding-inline-end: var(--ui-gap-xs);
+  transition: background var(--ui-duration-fast) ease;
+}
+
+.workspace-search-match-row:hover {
+  background: var(--surface-hover);
+}
+
 .workspace-search-match {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: baseline;
   gap: var(--ui-gap-sm);
-  width: 100%;
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
   border: 0;
   background: transparent;
@@ -3195,16 +3217,25 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background var(--ui-duration-fast) ease;
-}
-
-.workspace-search-match:hover {
-  background: var(--surface-hover);
 }
 
 .workspace-search-match:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+.workspace-search-match__quote.oc-button {
+  --oc-button-height: calc(22px * var(--ui-scale));
+
+  flex: 0 0 auto;
+  width: calc(22px * var(--ui-scale));
+  min-width: calc(22px * var(--ui-scale));
+  opacity: var(--ui-opacity-hidden);
+  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.workspace-search-match-row:is(:hover, :focus-within) .workspace-search-match__quote.oc-button {
+  opacity: var(--ui-opacity-full);
 }
 
 .workspace-search-match__line {

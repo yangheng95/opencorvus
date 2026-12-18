@@ -318,6 +318,58 @@ code .file-link:focus-visible {
   color: var(--text-strong);
 }
 
+.file-editor-breadcrumbs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: var(--ui-font-secondary);
+  color: var(--text-muted);
+}
+
+.file-editor-breadcrumb-segment {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 var(--ui-gap-3xs);
+  border: 0;
+  border-radius: var(--oc-radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.file-editor-breadcrumb-segment:hover:not(:disabled),
+.file-editor-breadcrumb-segment:focus-visible {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+}
+
+.file-editor-breadcrumb-sep {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.file-editor-breadcrumbs .file-editor-title-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-medium);
+}
+
 .file-editor-actions {
   grid-column: 1 / -1;
   grid-row: 2;

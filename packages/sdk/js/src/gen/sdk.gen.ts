@@ -5123,6 +5123,7 @@ export class Find extends HeyApiClient {
       limit?: number
       caseSensitive?: "true" | "false"
       fixedStrings?: "true" | "false"
+      wholeWord?: "true" | "false"
       glob?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -5137,6 +5138,7 @@ export class Find extends HeyApiClient {
             { in: "query", key: "limit" },
             { in: "query", key: "caseSensitive" },
             { in: "query", key: "fixedStrings" },
+            { in: "query", key: "wholeWord" },
             { in: "query", key: "glob" },
           ],
         },

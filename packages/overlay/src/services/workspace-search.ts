@@ -46,6 +46,7 @@ export interface WorkspaceSearchOptions {
   pattern: string
   caseSensitive: boolean
   regex: boolean
+  wholeWord?: boolean
   glob?: string
   limit?: number
 }
@@ -195,6 +196,7 @@ export async function searchWorkspaceText(
     limit: String(limit + 1),
     caseSensitive: options.caseSensitive ? "true" : "false",
     fixedStrings: options.regex ? "false" : "true",
+    ...(options.wholeWord ? { wholeWord: "true" } : {}),
   })
   const glob = options.glob?.trim()
   if (glob) params.set("glob", glob)

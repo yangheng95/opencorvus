@@ -482,7 +482,7 @@ test("file opens consume the caller's exact current authority while retaining re
   expect(selectedFileTarget()).toEqual({ directory: "/owned/project", path: "/owned/source.ts", sourceAbsolutePath: "/owned/source.ts" })
 })
 
-test("the supplied open authority remains the decision owner across its actual wait", async () => {
+test("the supplied mutation authority remains the decision owner across its actual wait", async () => {
   await openFileEditor("draft.md", { directory: "/a" })
   const authority = captureApiAuthority()
   let approve!: (revision: number) => void
@@ -490,10 +490,10 @@ test("the supplied open authority remains the decision owner across its actual w
     confirmLeave: () => new Promise<number>((resolve) => { approve = resolve }),
     getRevision: () => 12, isDirty: () => true, isBusy: () => false,
   })
-  const opened = openFileEditor("next.md", { directory: "/a", authority })
+  const moved = moveFileItem("draft.md", "renamed.md", { directory: "/a", authority })
   renewApiAuthority()
   approve(12)
-  await expect(opened).rejects.toMatchObject({
+  await expect(moved).rejects.toMatchObject({
     name: "ApiAuthorityChangedError", expectedRevision: authority.revision,
     outcome: { phase: "before_dispatch" },
   })

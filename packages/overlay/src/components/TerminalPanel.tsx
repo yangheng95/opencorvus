@@ -10,6 +10,7 @@ import {
   createPtySession,
   loadTerminalProfiles,
   openPtyOutputStream,
+  quoteDirectoryForShell,
   removePtySession,
   resizePtySession,
   setTerminalTabState,
@@ -33,7 +34,9 @@ export interface TerminalPanelProps {
   active: Accessor<boolean>
   directory: Accessor<string>
   initialProfileID?: string
+  initialRelativeDirectory?: string
   onNewTerminal?: () => void
+  onSendToChat?: (text: string) => void
 }
 
 function opaqueHexColor(host: HTMLElement, value: string, fallback: string): string {
@@ -119,6 +122,8 @@ export function TerminalPanel(props: TerminalPanelProps) {
   let stopThemeObserver: (() => void) | undefined
   let outputStream: StreamHandle | undefined
   let resizeTimer: ReturnType<typeof setTimeout> | undefined
+  let sentTimer: ReturnType<typeof setTimeout> | undefined
+  let sentInitialDirectory = false
   let sessionGeneration = 0
   let disposed = false
   let activeSessionRef: { ptyID: string; directory: string; authority: ApiAuthority } | undefined
@@ -135,6 +140,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
   const [errorSummary, setErrorSummary] = createSignal<string>("")
   const [searchOpen, setSearchOpen] = createSignal(false)
   const [searchQuery, setSearchQuery] = createSignal("")
+  const [sentFeedback, setSentFeedback] = createSignal(false)
   const [searchResults, setSearchResults] = createSignal<ISearchResultChangeEvent>({
     resultIndex: -1,
     resultCount: 0,
@@ -344,6 +350,12 @@ export function TerminalPanel(props: TerminalPanelProps) {
           if (!owns()) return
           fitScheduler.schedule()
           scheduleRemoteResize()
+          const relDir = props.initialRelativeDirectory?.trim()
+          if (relDir && !sentInitialDirectory) {
+            sentInitialDirectory = true
+            const icon = availableProfiles.find((item) => item.id === defaultProfileID)?.icon
+            enqueueInput(`${quoteDirectoryForShell(relDir, icon)}\r`)
+          }
         },
         onEvent: (event) => {
           if (!owns()) return
@@ -405,6 +417,35 @@ export function TerminalPanel(props: TerminalPanelProps) {
     const opts = searchOptions(incremental)
     if (direction === "next") searchAddon.findNext(query, opts)
     else searchAddon.findPrevious(query, opts)
+  }
+
+  function collectTerminalExcerpt(): string {
+    if (!terminal) return ""
+    const selected = terminal.getSelection().trim()
+    if (selected) return selected
+    const buffer = terminal.buffer.active
+    const lines: string[] = []
+    for (let index = buffer.length - 1; index >= 0 && lines.length < 24; index -= 1) {
+      const line = buffer.getLine(index)?.translateToString(true) ?? ""
+      if (!line && lines.length === 0) continue
+      lines.push(line)
+    }
+    lines.reverse()
+    return lines.join("\n").trim()
+  }
+
+  function sendToChat() {
+    if (!props.onSendToChat) return
+    const excerpt = collectTerminalExcerpt()
+    if (!excerpt) return
+    const label = (activeProfile()?.label || t("right_dock.tool.terminal")).replaceAll('"', "'")
+    props.onSendToChat(`\`\`\`text title="${label}"\n${excerpt}\n\`\`\``)
+    setSentFeedback(true)
+    if (sentTimer) clearTimeout(sentTimer)
+    sentTimer = setTimeout(() => {
+      sentTimer = undefined
+      setSentFeedback(false)
+    }, 1400)
   }
 
   function toggleSearch() {
@@ -469,6 +510,10 @@ export function TerminalPanel(props: TerminalPanelProps) {
 
   onCleanup(() => {
     disposed = true
+    if (sentTimer) {
+      clearTimeout(sentTimer)
+      sentTimer = undefined
+    }
     fitScheduler.cancel()
     teardownActiveSession(true)
     clearTerminalTabState(props.tabID)
@@ -574,6 +619,23 @@ export function TerminalPanel(props: TerminalPanelProps) {
             <span class="terminal-panel__status-text">{statusLabel()}</span>
           </div>
           <div class="terminal-panel__actions">
+            <Show when={props.onSendToChat}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tone={sentFeedback() ? "accent" : "neutral"}
+                class="terminal-panel__send-chat"
+                data-ui="terminal-send-to-chat"
+                disabled={status() === "idle" || status() === "starting"}
+                title={t("terminal.send_to_chat")}
+                aria-label={t("terminal.send_to_chat")}
+                onClick={sendToChat}
+              >
+                <Icon name={sentFeedback() ? "check" : "quotation"} size="compact" />
+                <span>{t(sentFeedback() ? "terminal.sent_to_chat" : "terminal.send_to_chat_short")}</span>
+              </Button>
+            </Show>
             <Show when={props.onNewTerminal}>
               {(onNew) => (
                 <Button

@@ -171,3 +171,29 @@
   - 使用隔离 `OPENCORVUS_HOME` 与临时 Git 仓库启动真实服务（`X-Opencorvus-Overlay-Ui-Source: directory`），以 Node.js Playwright 启动可见 Chromium（`1480x920 @2x`）完成亮色 `en-US` 与暗色 `zh-CN` 双轮全链路实测与 15 张截图人工逐张复核：
     - 控制台错误 `0`、页面异常 `0`、HTTP 5xx `0`、无服务端意外退出；
     - 实测中发现并已当场根治 4 类真问题：（1）PTY 跨请求租约退出导致服务端崩溃；（2）`<ContextMenu.Root>` 嵌套在 `<TabList>` 内导致 `<Tab>` 无法点击切换；（3）`.xterm-viewport` 默认 `#000` 底部 10px 黑条及亮色 ANSI `white` 低对比度；（4）Git Diff 加载期与“工作区干净”空态同时出现、溢出角标遮挡 `···` 图标、根目录搜索分组计数未右对齐。复测截图已逐张人工确认全部修复到位。
+
+---
+
+## 五、增量整合：真多文件标签、项目级布局持久化、跨面板联动与全词搜索
+
+在 `3b2b523de` 与 `9f660c966` 基础上增量整合以下能力，保持 `store/right-dock.ts` 单一事实源并避免任何双源与重挂载缺陷：
+
+### 1. 增量改动清单
+- **后端全词匹配（`packages/opencorvus` + `packages/sdk` + API 文档）**：
+  - `src/file/ripgrep.ts` 与 `src/server/routes/file.ts`：为 `Ripgrep.searchHost` 和 `GET /find` 新增可选 `wholeWord`（`--word-regexp`）参数；同步刷新 OpenAPI、JS SDK 与中英双语 API 参考文档，并扩充 `test/server/file-find-options.test.ts`。
+- **真多文件编辑标签工作集与面包屑头部（`packages/overlay`）**：
+  - `src/services/file-workbench.ts`：升级为多文件标签注册表（`openFileTabs`、`activeFileTabID`、`fileTabByID`、`activateFileTab`、`closeFileTab`、`fileTabIsDirty`），规范路径去重，切换文件不阻塞未保存修改，保留 `recentFileTargets` 与全部既有公开契约；跨所有打开标签同步处理重命名/移动/删除。
+  - `src/components/FileEditorPane.tsx`：支持 `tabID` / `target` / `revealRevision` / `onQuoteInChat` 多实例挂载与独立 `createUniqueId()` 弹窗标识，升级为交互式可点击目录面包屑 + 最近文件切换 + 紧凑动作栏 + 次级菜单（「引用到对话」等）。
+  - `src/main.tsx` 与 `src/components/RightDock.tsx`：实现 `file:<uuid>` 多文件标签与 `store/right-dock.ts` 同步及独立脏点标识；将 `terminal`、`browser`、`file`、`artifact` 四组动态 `<For>` 全部改为按原始字符串 `tab.id` 键控，根治固定/重排标签时意外卸载存活 PTY 终端与编辑器的缺陷。
+- **项目级布局持久化与跨面板联动（`packages/overlay`）**：
+  - `src/services/right-dock-persistence.ts` + `src/store/right-dock.ts`（`restoreRightDockLayout` / `setRightDockTabPinned`）+ `src/main.tsx`：按 `serverUrl + projectDirectory` 在 `localStorage` 持久化并恢复右侧栏开关、专注展开、固定标签与可恢复面板/文件/终端/网页标签。
+  - `src/services/pty.ts`（`quoteDirectoryForShell`）+ `src/components/TerminalPanel.tsx` + `src/components/FileExplorerPanel.tsx`：支持文件树文件夹/背景右键「在终端中打开」（跨 PowerShell / Command Prompt / POSIX 安全转义切换目录）以及终端工具栏一键「发送到对话」。
+  - `src/services/workspace-search.ts` + `src/components/WorkspaceSearchPanel.tsx`：新增 `ab` 全词匹配切换按钮与命中行一键「引用到对话」。
+  - 同步补齐 `en-US.json` / `zh-CN.json` 双语词条、设计 Token 样式及正向单元测试（`file-workbench-multi-tab.test.ts`、`right-dock-persistence.test.ts`，并扩充 `pty-service.test.ts`、`right-dock-store.test.ts`）。
+
+### 2. 增量验证结果
+- **后端**：`file-find-options.test.ts` + `pty-project-identity.test.ts`（4 pass / 0 fail, 61 assertions）、`api:routes-check`（37 files）、`docs:check`（392 ops, 27 groups）、`check:architecture-index`（20 docs）、`check:sdk-imports`、`packages/opencorvus typecheck` 全通过。
+- **前端**：`check:i18n`（2 locales, 4319 keys）、`check:css-tokens`（12957 references across 2 documents）、`typecheck`、13 个单元测试套件（**121 pass, 0 fail**）、`vite build` + `check:renderer-surface` 全通过。
+- **真实可见桌面浏览器 GUI 验收（Node.js Playwright `headless: false`，`1480×920 @2x`）**：
+  - 实测捕获并修复 `hydratedRightDockKey` / `restoringRightDockLayout` 非信号导致持久化保存 `createEffect` 未订阅的真实缺陷，以及 `projectDirectoryKey("")` 哨兵值未拦截空目录的边界缺陷。
+  - 复测 `0` 控制台错误、`0` 页面异常；人工逐张核验 7 张截图确认：文件树右键「在终端中打开」自动切换 `src` 目录并运行 `echo RIGHT_DOCK_INTEGRATED_OK`、终端「发送到对话」、固定存活 PTY 终端不卸载、搜索 `ab` 全词匹配（命中从 `4` 精准收敛为 `3`）+「引用到对话」、`src/alpha.ts`（脏点）与 `src/beta.ts` 真多文件并存 + 交互式路径面包屑、专注展开双列 Git Diff 展示全部 6 个标签，以及刷新后 `zh-CN` 暗色主题完整恢复 6 个标签（含 1 个固定终端与 2 个项目文件）。
