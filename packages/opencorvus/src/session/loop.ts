@@ -566,9 +566,10 @@ export namespace SessionLoop {
     config?: Config.Info
   }) {
     const config = input.config ?? await EffectiveConfig.effective({ sessionID: input.sessionID })
-    const window = input.memoryToolAvailable
-      ? SystemPrompt.projectMemoryWindow({ projectID: input.projectID, sessionID: input.sessionID, config })
-      : undefined
+    const memoryWindow = () => SystemPrompt.projectMemoryWindow({
+      projectID: input.projectID, sessionID: input.sessionID, config,
+    })
+    const window = input.memoryToolAvailable ? memoryWindow() : undefined
     const projectMemory = await MemoryInjection.sessionPromptSection({
       projectID: input.projectID,
       sessionID: input.sessionID,
@@ -584,7 +585,9 @@ export namespace SessionLoop {
       projectMemory,
       "</project-memory>",
     ].join("\n") : ""
-    return { text, source: window && { key: window.key, text: projectMemory } }
+    // Context-only text still needs policy validation before compaction replays it.
+    const key = input.memoryToolAvailable ? window?.key : projectMemory ? memoryWindow()?.contextOnlyKey : undefined
+    return { text, source: key === undefined ? undefined : { key, text: projectMemory } }
   }
 
   const MAX_CONSECUTIVE_STOP_HOOK_BLOCKS = 8

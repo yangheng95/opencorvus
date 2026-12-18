@@ -1614,9 +1614,9 @@ export namespace SessionCompaction {
         selected.head.length > 0 &&
         prefixToolsAllowed(prefixContext, runtimeAgent, userMessage, session) &&
         (!prefixContext.projectMemoryRange?.length ||
-          prefixContext.projectMemoryRange.key === SystemPrompt.projectMemoryWindow({
+          SystemPrompt.projectMemoryWindow({
             sessionID: session.id, projectID: session.projectID, config,
-          })?.key)
+          })?.allowsCompaction(prefixContext.projectMemoryRange.key))
       ) {
         const anchorMessages =
           dispatchAnchorMessage && selected.head[0]?.info.id !== dispatchAnchorMessage.info.id

@@ -462,10 +462,11 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     })
   })
 
-  test.each(["transcript", "prefix", "memory", "memory-disabled", "fork", "fork-text", "fork-quoted", "fork-large", "fork-restricted", "switch", "permission"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
+  test.each(["transcript", "prefix", "memory", "memory-disabled", "background", "background-disabled", "fork", "fork-text", "fork-quoted", "fork-large", "fork-restricted", "switch", "permission"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
     const requests: any[] = []
     const withPrefix = mode !== "transcript"
-    const reusePrefix = mode === "prefix" || mode === "fork" || mode === "memory"
+    const background = mode === "background" || mode === "background-disabled"
+    const reusePrefix = mode === "prefix" || mode === "fork" || mode === "memory" || mode === "background"
     const fork = mode === "fork" || mode.startsWith("fork-")
     const summaryText = "Verified single-step summary: region switched to eu-west; continue read-only checks."
     // Quotes alone no longer expand the transcript. Dense tags still can
@@ -530,6 +531,15 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           const model = await Provider.getModel(target.providerID, target.modelID)
           const anchor = await persistUser(session.id, "Initial requirement: audit eu-central staging cluster.")
           if (withPrefix) {
+            if (background) {
+              const directory = path.join(project.path, ".opencorvus")
+              await fs.mkdir(directory, { recursive: true })
+              await fs.writeFile(path.join(directory, "MEMORY.md"), "Review all staging ticket references.")
+            }
+            const context = (memoryToolAvailable: boolean) => SessionLoop.TestHooks.projectMemoryContext({
+              sessionID: session.id, projectID: session.projectID, memoryToolAvailable,
+            })
+            const injected = background ? await context(false) : undefined
             const memory = mode === "memory" || mode === "memory-disabled" ? {
               key: SystemPrompt.projectMemoryWindow({
                 sessionID: session.id, projectID: session.projectID, config: await Config.get(),
@@ -543,8 +553,8 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
               agent: sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat")),
               model,
               system: [mode === "fork-large" ? "Keep audit evidence. ".repeat(2500) : "Keep audit evidence.",
-                ...(memory ? [memory.text] : [])],
-              projectMemorySource: memory,
+                ...(injected ? [injected.text] : memory ? [memory.text] : [])],
+              projectMemorySource: injected?.source ?? memory,
               messages: await Message.toModelMessages([{ info: anchor.info, parts: [anchor.part] }], model),
               tools: {
                 read: tool({ description: "Read audit evidence.", inputSchema: z.object({ filePath: z.string() }) }),
@@ -557,6 +567,14 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             expect(requests[0].tools.map((item: any) => item.function.name)).toEqual(["read"])
             expect(Object.keys(SystemPrompt.activePrefix(session.id)!.tools)).toEqual(["read"])
             if (memory) expect(SystemPrompt.activePrefix(session.id)?.projectMemoryRange?.length).toBe(memory.text.length)
+            if (background) {
+              expect(requests[0].messages[0].content).toContain("Review all staging ticket references.")
+              expect(SystemPrompt.activePrefix(session.id)?.projectMemoryRange?.length).toBeGreaterThan(0)
+              expect((await context(true)).text).toContain("rollout_read")
+              if (mode === "background-disabled") {
+                await Config.updateProjectPatch({ experimental: { memory: { auto_inject: false } } })
+              }
+            }
             if (mode === "memory-disabled") {
               await Config.updateProjectPatch({ experimental: { memory: { global_enabled: false } } })
             }

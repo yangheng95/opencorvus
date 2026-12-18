@@ -694,6 +694,10 @@ current global memory setting and its effective injection budget. Disabling
 global memory or changing its budget requires fresh assembly. Older windows
 without this information retain their history and cannot establish a match.
 The current tool surface and memory policy determine eligibility before reuse.
+An automatically injected background section supplied without the Memory Tool
+uses a distinct window key for compaction. The same policy must still permit
+that section when the prefix is replayed. A tool-enabled turn can only restore
+its own indexed section, which includes the applicable tool guidance.
 An initially empty section remains
 empty for that window. The current record is available through the Memory
 Tool and the update mechanism above. Compaction begins a new window.

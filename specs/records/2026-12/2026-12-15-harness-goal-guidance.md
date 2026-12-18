@@ -2594,3 +2594,12 @@
 
 - 回验。64 段笔记重开，旧整文件写入有 19 个不同的分片时间，直接替换有 11 个而回执只有一个，检索首屏取到最后写入的两种时间。写入父级后直接复用其更新时间和标题，整文件路径移除嵌套保存点、父级再查询、第二次更新时间及结果再读。直接写按原约束验证后在事务内取时。修后回执与重开的每段逐项相等，检索前八个同分片段保持原序。
 - 监督器下 bun test --timeout 180000 ./test/memory/stable-key-contract.test.ts ./test/memory/chunk-project-ownership.test.ts ./test/memory/search-title.test.ts ./test/memory/cross-process-writer.test.ts ./test/memory/search-ranking.test.ts ./test/memory/search-filter-order.test.ts 六文件 31 项 137 断言通过，含四进程竞争、跨项目、回滚、标题、同分和衰减。两文件类型、路由、文档、架构、租约与范围差异通过。
+
+## 第二百六十五轮 Recall 与方案，无记忆工具时的压缩复用遗漏自动注入策略
+
+- 回到用户要求的主循环、权限、上下文与压缩，未委托。复读 03-control、06-provider、project-memory、250–252 轮、同前缀压缩与分叉、预算、权限、缓存及诊断测试。全仓查 projectMemoryContext、memoryToolAvailable、systemPromptSection、sessionPromptSection、projectMemoryWindow、projectMemorySource、project_memory_range、prefixToolsAllowed、activePrefix 和压缩入口。主循环判定常驻、延迟、直接工具；压缩按持久接纳的前缀或继承前缀及当前策略决定重用，独立摘要路径不复用旧块。
+- 已有完整或禁用记忆工具两种提示内容。没有记忆工具时仍可能有全局、项目、工作区记忆，旧主循环只对有工具的视图标记窗口。无工具的自动注入即使完整进入请求也缺少范围，策略收窄后压缩无法区分它与普通系统信息。不能让仅背景的块被下次有工具请求当成已冻结的含工具策略块，也不能为本来空的无工具请求多查日志。
+- 真实工作区文档、主循环组装、流式接纳、清内存后查前缀和执行实际压缩。核对原样允许时的前缀及关闭自动注入后的独立摘要和审计修订，另验工具切换。复用现有范围和窗口配置，为纯背景内容划分独立用途的键，限制其只供同策略压缩校验，保持无工具重开时的原有组装方式。保留旧无范围快照语义、权限、分叉和原文，无新增正文副本、持久格式变更、工具授权或页面。
+
+- 回验。隔离 .opencorvus/MEMORY.md 经过无记忆工具的主循环组装及受控流式接纳，清内存后切至有工具视图得到 rollout_read 指引。关闭自动注入时旧压缩仍发送修订 1 与 read 工具；修后使用修订 2 的独立摘要请求，保持原策略则原前缀与工具准确复用。纯背景键与有工具键使用相同的策略、项目、会话及检查点边界，只有后者可供工具视图恢复。无自动注入且无工具的空块不增加日志查询。旧的无范围快照仍按原约定处理。
+- 监督器下 bun test --timeout 180000 ./test/session/compaction-single-step.test.ts ./test/kv-cache-prefix-architecture.test.ts ./test/memory/project-memory-context-authority.test.ts ./test/session/context-composition-diagnostics.test.ts ./test/memory/cross-session-rollout-memory.test.ts -t "accepted high-usage compaction|freezes project-memory|dynamic Project context|a peer edit survives reopening|reopened diagnostics use the admitted memory range|global memory policy changes apply" 五文件 18 项 327 断言通过，含分叉、权限收窄、全局预算、诊断重开、媒体及控制消耗。四文件类型、路由、文档、架构、租约、范围差异通过。

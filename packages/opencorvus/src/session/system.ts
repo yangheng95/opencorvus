@@ -93,8 +93,13 @@ export namespace SystemPrompt {
       sessionID, projectID, checkpoint, policy?.token_budget ?? null,
       MemoryInjection.globalInjectionBudget(config),
     ])
+    const contextOnlyKey = `context-only:${key}`
     return {
       key,
+      contextOnlyKey,
+      allowsCompaction(recordedKey: string) {
+        return recordedKey === key || recordedKey === contextOnlyKey
+      },
       read() {
         const prefix = latestPrefixPayload(sessionID)
         const range = memoryRange.safeParse(prefix?.project_memory_range).data
