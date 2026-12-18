@@ -14,7 +14,7 @@ import { projectSessionTreeSql } from "@/session/tree-sql"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { sessionLineageIdentity, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import { isTaskStoppingInTransaction } from "@/engine/task-stop-fence"
-import { listMissionTaskRoots, missionTaskBinding, taskDeletedInTransaction } from "@/engine/store"
+import { listMissionTaskRoots, missionTaskBinding, taskOwnerBindingInTransaction } from "@/engine/store"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
 import { Identifier } from "@/id/id"
@@ -68,12 +68,9 @@ export function resolveGoalOwner(raw: GoalOwnerInput, options?: { includeArchive
   const input = ContinuousGoalOwner.parse({ kind: raw.kind, id: raw.id })
   return Database.readSnapshot((db) => {
     const task = input.kind === "task"
-      ? db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.id)).get()
+      ? taskOwnerBindingInTransaction(db, Instance.project.id, input.id)
       : undefined
-    if (
-      input.kind === "task" &&
-      (!task?.session_id || task.project_id !== Instance.project.id || taskDeletedInTransaction(db, input.id))
-    )
+    if (input.kind === "task" && !task?.session_id)
       return goalError("owner_unavailable", "Continuous goal Task is unavailable in the current Project.")
     const session = ownerSession(db, Instance.project.id, task?.session_id ?? input.id)
     if (!session || (!options?.includeArchived && session.time_archived !== null))
@@ -225,9 +222,8 @@ export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): 
       if (stopped) return owner.kind === "mission" ? "mission_closed" : "owner_cancelled"
     }
     if (owner.kind === "task") {
-      const task = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, owner.id)).get()
-      if (!task || task.project_id !== owner.projectID || task.session_id !== session.id || taskDeletedInTransaction(db, owner.id))
-        return "owner_unavailable"
+      const task = taskOwnerBindingInTransaction(db, owner.projectID, owner.id)
+      if (task?.session_id !== session.id) return "owner_unavailable"
       if (task.time_archived !== null) return "owner_archived"
       if (isTaskStoppingInTransaction(db, owner.id)) return "owner_cancelled"
     }

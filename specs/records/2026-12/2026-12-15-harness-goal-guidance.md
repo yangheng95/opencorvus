@@ -2219,3 +2219,12 @@
 
 - 回验。原线程实际返回 null 时日志只有 Stdout 和 Stderr，受控会话的独立成功调用原文为 (script completed with no output)，undefined 正常进入空结果。删除多余判断后两段日志之间有 Result 和 null，数据库成功正文和下一次模型请求均为该结果，另一脚本的真实失败和写入证据仍进入压缩交接。
 - 监督器下 bun test --timeout 180000，run-script-result-integrity、session/compaction-file-observations 筛选 `an explicit null result|compaction hands off observed tool results after a script|explicit successful empty-result|outstanding read receipts|retains a complete structured result|script logs preserve|full stdout|script.*call budget|structured script errors keep|script reads keep numbered|script snapshots keep` 16 项 46 断言通过。三文件类型、路由、文档、架构、租约和范围差异通过。
+
+## 第二百二十四轮 Recall 与方案，目标归属检查读取完整任务
+
+- 按用户要求回到目标、任务与子代理路径。未委托。重读 03-control、continuous-goal、209 至 215 轮、任务绑定、删除条件、停止屏障、会话祖先、任务归档和多项目测试。全仓查 resolveGoalOwner、ownerSession、goalOwnerBoundary、goalOwnerForAgent、readGoalExecutionState、taskIDForSession、taskDeletedInTransaction、taskDeletionCondition、taskNotDeleted、任务表列与历史变更。公开路由、工具、调度器和继承目标均使用同一存储。仓库已有按任务编号排除删除的查询条件，未发现返回项目内任务所属会话与归档时间的共用读取。
+- 每次解析任务归属及检查进行中的目标，均先转换任务整行，含原始请求、附件、生成物和元数据，再单独读取删除事件。两处只用项目、会话和归档时间。前几轮优化了目标事件、候选和祖先范围，但一次恢复仍可重复传递大请求。拟用真实落库任务与归档、删除事件，观测原始请求解码及查询次数，再将项目限制和引擎唯一删除条件放入任务读取，只返回绑定和归档列，删除两处分散判断。保留同一数据库快照，每次观察重查，无额外缓存。
+- 覆盖 Task、Mission、Session 的直接归属、根会话与子代理、重试、重开、并发候选、停止与归档恢复、跨项目隔离。已有陈旧绑定应报 owner_unavailable，归档可读有条件，删除不可恢复。只改读取投影，保留消息、协议、停止轮次、数据库结构和权限。
+
+- 回验。实际项目任务持久化 262144 字符的请求并归档，等待副作用结束后关闭数据库重开。用驱动字段转换及查询观察，解析归属、检查边界各一次原先共 6 个 select，转换两遍 262144 字符原文。改用 taskOwnerBindingInTransaction 后两次各只查绑定和会话，共 4 个 select，原文读取量为零。已移除临时输出。归档宽读准确返回原归属，正常读取得 owner_unavailable，边界为 owner_archived，追加真实删除事件后两处均得 owner_unavailable。
+- 监督器下 bun test --timeout 180000，continuous-goal 筛选 `Task goal resolution and archive|goal writes and retries|Task owner identity and cancellation|Mission includes its exact|different Projects retain|archiving a Task root|production Task archive entry|execution candidates preserve accepted recovery|recovery follows the latest goal|replacing a queued goal` 12 项 125 断言通过。三文件类型、路由、文档、架构、租约与范围差异通过。确认 19af973dc 及 803ab53b7 已随 c821e167f 推到上游。

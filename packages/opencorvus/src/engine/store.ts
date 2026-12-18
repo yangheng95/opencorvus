@@ -231,6 +231,12 @@ function taskDeletionCondition(taskID: string | SQL) {
 
 const taskNotDeleted = sql`NOT EXISTS (SELECT 1 FROM ${ProtocolEventTable} WHERE ${taskDeletionCondition(sql`${EngineTaskTable.id}`)})`
 
+export function taskOwnerBindingInTransaction(db: Database.TxOrDb, projectID: string, taskID: string) {
+  const t = EngineTaskTable
+  return db.select({ session_id: t.session_id, time_archived: t.time_archived })
+    .from(t).where(and(eq(t.id, taskID), eq(t.project_id, projectID), taskNotDeleted)).get()
+}
+
 export function taskDeletedInTransaction(db: Database.TxOrDb, taskID: string): boolean {
   return Boolean(db.select({ id: ProtocolEventTable.id }).from(ProtocolEventTable).where(taskDeletionCondition(taskID)).get())
 }

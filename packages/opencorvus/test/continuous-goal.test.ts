@@ -1128,6 +1128,34 @@ describe("durable continuous goal contracts", () => {
     })
   })
 
+  test("Task goal resolution and archive checks each read one binding and its Session", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { owner, root } = await taskOwner()
+      Database.immediateTransaction(db => {
+        db.update(EngineTaskTable).set({ request: "x".repeat(256 * 1024), time_archived: Date.now() })
+          .where(eq(EngineTaskTable.id, owner.id)).run()
+      })
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      Database.readSnapshot(db => {
+        using reads = spyOn(db, "select")
+        expect(resolveGoalOwner(owner, { includeArchived: true })).toEqual(owner)
+        expect(goalOwnerBoundary(owner)).toBe("owner_archived")
+        expect(reads.mock.calls).toHaveLength(4)
+      })
+      expect(errorCode(() => resolveGoalOwner(owner))).toBe("owner_unavailable")
+      Database.immediateTransaction(() => {
+        ProtocolStore.appendEventInTransaction({
+          kind: "event", type: "task.deleted", aggregate: "task", aggregate_id: owner.id,
+          task_id: null, session_id: root.id, source: "test.goal-scope", payload: {},
+        })
+      })
+      expect(goalOwnerBoundary(owner)).toBe("owner_unavailable")
+      expect(errorCode(() => resolveGoalOwner(owner, { includeArchived: true }))).toBe("owner_unavailable")
+    } })
+  })
+
   test("Task owner identity and cancellation project distinct goal facts", async () => {
     await using project = await memoryProject()
     await Instance.provide({
