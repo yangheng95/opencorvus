@@ -24,6 +24,7 @@ import type { Message } from "../src/session/message"
 import { SessionPrompt } from "../src/session/prompt"
 import { PartTable } from "../src/session/session.sql"
 import { SessionStatus } from "../src/session/status"
+import { SessionWake } from "../src/session/wake"
 import { Database } from "../src/storage/db"
 import { resetHookProjects, trustProjectHooks } from "./fixture/hooks"
 import { memoryDirectory, memoryProject } from "./fixture/memory"
@@ -798,10 +799,20 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
               await SessionPrompt.waitForFinish(session.id, project.path)
               await Database.awaitEffectIdle(30_000)
               Database.close()
-              expect(operatorInputStop(session.id, messageID)).toMatchObject({
-                reason: stop.message, requestID: interrupt.submissionID,
-              })
+              const origin = operatorInputStop(session.id, messageID)
+              expect(origin).toMatchObject({ reason: stop.message, requestID: interrupt.submissionID })
               expect(await receipt.promise).toEqual({ event, ended: "disconnect" })
+              const replay = await SessionWake.resumePersistedWake({
+                sessionID: session.id, messageID, directory: project.path, retryFailedReply: true,
+              })
+              const reply = (await Session.messages({ sessionID: session.id })).find(row => row.info.role === "assistant")
+              expect(reply?.parts.filter(part => part.type === "text").map(part => part.text)).toEqual(["provider reply 1"])
+              expect({ replay, info: reply?.info }).toMatchObject({
+                replay: { ok: false, cancellation: origin, error: stop.message },
+                info: { parentID: messageID, finish: "error", error: {
+                  name: "MessageAbortedError", data: { cancellation: origin, message: stop.message },
+                } },
+              })
               const next = Identifier.ascending("message")
               expect((await submit(next)).detail).toMatchObject({ reply: { info: { parentID: next, finish: "stop" } } })
               await SessionPrompt.release(session.id, project.path)

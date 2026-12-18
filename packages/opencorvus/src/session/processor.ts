@@ -1,4 +1,5 @@
 import { Message } from "./message"
+import { isExecutionCancellationError, isOperatorSessionStop } from "./prompt/cancellation"
 import { Log } from "@/util/log"
 import { FifoPermitPool } from "@/util/queue"
 import { sleepAbortable } from "@/util/abort"
@@ -2695,9 +2696,8 @@ export namespace SessionProcessor {
             }
           }
           input.assistantMessage.finish ??= "stop"
-          const { failureOccurrence } = input.assistantMessage
           const continuationIsSafe =
-            !failureOccurrence &&
+            !input.assistantMessage.failureOccurrence &&
             !parkAfterToolResult &&
             !coordinationHandoff &&
             !input.assistantMessage.error
@@ -2715,7 +2715,18 @@ export namespace SessionProcessor {
             !retainAssistantForNextProviderStep && input.stopAfterAssistantCompletion === true
           if (!retainAssistantForNextProviderStep) {
             const committedToolControl = parkAfterToolResult || !!coordinationHandoff
-            const continuation = await input.beforeAssistantCompletion?.(input.assistantMessage, committedToolControl)
+            let continuation = await input.beforeAssistantCompletion?.(input.assistantMessage, committedToolControl)
+            // Stop hooks can outlive the stream. A direct stop before the immutable
+            // reply commit still owns this input, unless a control already settled it.
+            const cancellation = input.abort.reason
+            if (
+              !completedOwnerBoundary && !committedToolControl &&
+              !input.assistantMessage.error && !input.assistantMessage.summary &&
+              isExecutionCancellationError(cancellation) && isOperatorSessionStop(cancellation.origin, input.sessionID)
+            ) {
+              recordFailure(Message.fromError(cancellation, { providerID: input.model.providerID }))
+              continuation = undefined
+            }
             input.assistantMessage.time.completed = Date.now()
             if (continuation) {
               // The physical step is complete. Only a committed owner boundary
@@ -2731,6 +2742,7 @@ export namespace SessionProcessor {
             }
             await Session.updateMessage(input.assistantMessage)
           }
+          const { failureOccurrence } = input.assistantMessage
           if (failureOccurrence && input.assistantMessage.error) {
             await Bus.publish(Session.Event.Error, {
               sessionID: input.assistantMessage.sessionID,

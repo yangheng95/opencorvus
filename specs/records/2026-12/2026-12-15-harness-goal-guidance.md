@@ -2405,3 +2405,12 @@
 
 - 回验。真实模型末步进入同步 Stop 后，由公开会话入口 interrupt。修前已得到 ExecutionCancellationError、重开也有同一停止指令，HTTP 服务却在延迟后返回 response。传入原有执行信号后得到 disconnect，同一会话新输入按其自身编号得到 finish=stop。仅变更本次调用的入参，独立异步通知仍沿用原持有者。
 - 监督器下 bun test --timeout 180000，declarative-hooks、session/structured-output-enforcement 筛选 `releases the active HTTP hook|a stop inside the failure hook|operator stop during` 8 项 42 断言通过。两文件类型、路由、文档、架构、租约及范围差异通过。下一轮追查原输入在停止之后的恢复，区分尚未提交和已经提交的回复。
+
+## 第二百四十四轮 Recall 与方案，中断正在判定的末步后按原输入重试
+
+- 接续用户与 243 轮，未委托。复读 02-data 第 916 至 923 行、03-control、108 至 111 轮、任务根适配、处理器、收尾、停止记录、唤醒与结构化恢复测试。全仓查 beforeAssistantCompletion、recordFailure、completedOwnerBoundary、committedToolControl、recordOperatorInputStop、isOperatorSessionStop、isExecutionCancellationError、operatorStopForReply、readReplyForAdmission、throwIfOperatorStoppedInput、SessionWake、连续目标、调度及受管运行入口。上轮确认取消在同步钩子等待期间落库，已断开连接与再次接收独立输入。
+- 钩子执行时原始流步骤已结束，当前助手尚未提交完成。若等待时用户停止，回调直接返回，处理器仍可能按 stop 将普通末步提交为成功。重放优先承认已经完成的真实回复，此时若写入错误决定，用户前台收到取消，调度重开反而返回成功。停止发生在成功提交之后时原回复确应有效，不能把重放改成无条件优先停止。
+- 同一真实停止用例重开后用原编号发起恢复重试，并核对取消身份、落库错误与随后独立输入。复现后在真实提交点处理本会话的直接停止，沿用错误与故障记录，不覆盖已有失败、独立生效的控制、任务激活或摘要。核查工具结果、任务与使命不同停止源、代理、串并行、多项目、已提交及未提交终态、重试与重启。无调度策略、消息协议、持久格式或界面变化。
+
+- 回验。会话末步已经传出正文时停止，原调用已取消、数据库已有准确来源，修前重开再用同号输入经 SessionWake 恢复竟得到 ok=true，末步被写成普通成功。提交前检查直接针对本会话的停止，复用 recordFailure 与 Message.fromError，发布使用最终故障编号。修后恢复返回 ok=false 和原请求的取消对象，助手为 MessageAbortedError，已传出的 provider reply 1 仍在，新输入独立成功。真实已完成历史、任务激活、控制工具、已有失败和摘要保持原契约。
+- 监督器下 bun test --timeout 180000，declarative-hooks、session/structured-output-enforcement、session/prompt-cancellation-occurrence、session/session-loop-execution-occurrence 筛选 `Stop releases the active HTTP hook|a stop inside the failure hook|operator stop during|public abort retains settled input|parallel exact-owner cancellations|production process shutdown|a queued mid-Turn input|a processor failure settles` 10 项 49 断言通过。增加原文保留断言后 declarative-hooks、session/task-root-multistep-assistant、runtime/subagent-runtime、mission-durable-activity 筛选 `Stop releases the active HTTP hook|one activation completes|one activation retains|a durable Task-root decision|bridgeAbortSignal isolates|upgrades an abort-closed Mission` 6 项 24 断言通过（新用例重叠）。两文件类型、路由、文档、架构、租约和范围差异通过。
