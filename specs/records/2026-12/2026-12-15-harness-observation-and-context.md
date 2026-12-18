@@ -3014,3 +3014,15 @@
 - ofqxgm 先授予 120 秒，在第 60 秒续租到第 180 秒。回拨至第 20 秒再续同样时长，返回值与第 3 条授权回退到第 140 秒，重开后竞争者在第 150 秒即取得所有权，比刚授予的截止点早 30 秒。修复限定在公共续租函数，先校验新期限再取二者较晚值。
 
 - control-lease-settlement 全文件 13 项 54 断言。重开后第三条授予和返回期限均在第 180 秒，第 150 秒竞争者仍观察到原持有人。scheduler-claim-and-fire-identity 筛 same-millisecond lease ordering、a busy Session retains 为 2 项 10 断言，task-root-process-owner 筛 a concurrent successor owns、a physically live peer 为 2 项 6 断言，session/compaction-standby-wake 筛 an expired .* attempt yields、clock-rollback 为 5 项 30 断言，dispatch-admission-fence 为 1 项 2 断言。共 23 项 102 断言。两文件类型、文档、架构、租约与范围差异通过。路由仍是并行工具参数改动的一处生成默认值差异，跟进原检查与推送。下查持续目标取消与接纳。
+
+## P237　持续目标调度取消后的接纳边界
+
+### Recall
+
+- 接续总 Recall、持续目标模型准入、任务与会话唤醒各轮。复读 continuous-goal、task-control-plane、03-control，检索 reconcileContinuousGoal、deliverContinuousGoalMessage、admitGoalContinuation、dispatchPersistedTaskLoop、buildTaskSessionMessageBundle、ownerPreflight、preflightUserMessageModel、admitMissionExecutionWake。核对 controller、store、任务入口、会话唤醒、使命关闭、模型目录、continuous-goal-model-block、continuous-goal、task-control-reconciliation 以及隔离项目与流式服务。无委托。
+- 全局调度按项目扫描，再并行处理各目标，取消信号来自该次调度。聊天和使命在模型准备后、写入前由 SessionWake 复查信号，使命还核对执行轮次。任务入口经过动态导入、所属校验与模型准备，当前没有传信号。已取消的扫描可能提交控制器消息、占用仅有的一轮预算并派发。目标暂停、修订冲突、进程取消与模型故障要保持各自事实；已提交输入的调度及重开恢复不能因事后取消而丢失。
+- 用实际模型目录校验完成的时点触发调度撤回，观察三个入口收到的原因、持久化目标身份及轮次，重开后按原目标正常续行并验证任务消息和入口、聊天与使命流式回复。若复现，在共享调度入口与任务接纳边界传递原信号并检查，保持同一事务、重复接纳和终态契约。复核并发调度、已接纳恢复、用户暂停和跨项目。无对外请求、产品界面、存储、权限或发布变更。
+
+- bvUzoA 在真实 getModel 返回后由测试触发 AbortController，重开。聊天和使命保留活动状态、原取消原因与首次预算并完成流式续行，任务却变为 budget_limited、reason 为 turn_budget，turnsAccepted 已是 1。入口缺少取消信号，需要在首次检查已有接纳和写事务重查的同一函数验证；提交完成后仍按原机制交付。调度器内层对同一撤回不再记执行失败。新测试和已有模型撤下用例的正常续行核验相同，收拢该段。
+
+- continuous-goal-model-block 筛 retains its turn when the scheduler withdraws、blocks a withdrawn session model 为 6 项 40 断言。撤回后重开时三类目标均保留 active、原取消错误和 0 次接纳。正常调度后任务真实消息与入口一致，聊天和使命各有一次完整流式回复。筛 a user pause wins、a Mission close and reopen、concurrent missing-model admissions 为 3 项 8 断言。continuous-goal 筛 execution candidates preserve accepted recovery、different Projects retain exact independent owners、replacing a queued goal keeps 为 5 项 66 断言。总计 14 项 114 断言。三文件类型、文档、架构、租约及差异通过，路由仍有并行工具声明变更待复核。下查周期性调度读取大回复的实际数据量。

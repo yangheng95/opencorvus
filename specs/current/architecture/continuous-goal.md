@@ -167,6 +167,9 @@ Concurrent reconcilers can prepare the same continuation. Inside the message
 transaction, Chat and Mission recheck the session, controller author, goal,
 revision and request identity before reusing the committed wake. Task delivery
 rechecks the project's Task ingress by its message source and input identifier.
+Withdrawal of the scheduler run before admission preserves the current goal
+revision and turn budget, including withdrawal during model preparation.
+After admission the committed input retains its ordinary recovery path.
 An exact replay acknowledges the original admission and spends the original
 turn budget only once. A different input or a stale goal still fails admission.
 

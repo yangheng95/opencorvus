@@ -349,6 +349,7 @@ function recordModelBlock(owner: GoalOwner, goal: ContinuousGoalView, reason: Go
 
 /** One normal and restart path. Its result is diagnostic, not a persisted queue state. */
 export async function reconcileContinuousGoal(owner: GoalOwner, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted()
   const state = readGoalExecutionState(owner)
   if (!state) return "absent"
   const { goal } = state
@@ -358,7 +359,7 @@ export async function reconcileContinuousGoal(owner: GoalOwner, signal?: AbortSi
     const request = plan.request
     if (owner.kind === "task") {
       const { EngineService } = await import("@/task-api")
-      await EngineService.deliverContinuousGoalMessage({ owner, goal, request, text: goalPrompt(goal, request) })
+      await EngineService.deliverContinuousGoalMessage({ owner, goal, request, text: goalPrompt(goal, request), signal })
     } else {
       await deliverConversation(owner, goal, request, signal)
     }
@@ -461,7 +462,7 @@ async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOw
           try {
             await reconcileContinuousGoal(resolveGoalOwner(owner), signal)
           } catch (error) {
-            if (ContinuousGoalError.isInstance(error as Error)) return
+            if ((signal.aborted && error === signal.reason) || ContinuousGoalError.isInstance(error as Error)) return
             log.error("goal reconciliation failed", { owner, error: String(error) })
           }
         }))

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -18,6 +18,7 @@ import { UsageLedger } from "@/usage"
 import { ContinuousGoalError, type ContinuousGoalOwner } from "@/continuous-goal/schema"
 import { joinAll } from "@/util/queue"
 import {
+  type GoalOwner,
   captureContinuousGoalUsage,
   createContinuousGoal,
   readContinuousGoal,
@@ -113,7 +114,68 @@ test("parallel Projects retain their own unavailable-model Goal blockers", async
   }
 }, 30_000)
 
+async function expectFirstGoalTurn(
+  owner: GoalOwner,
+  goalID: string,
+  model: { providerID: string; modelID: string },
+  provider: ReturnType<typeof startControlledStreamingProvider>,
+) {
+  expect(await reconcileContinuousGoal(owner)).toBe("accepted")
+  const state = readGoalExecutionState(owner)!
+  expect(state.goal).toMatchObject({ id: goalID, status: "budget_limited", turnsAccepted: 1 })
+  const { messageID } = goalContinuationIdentity(state.previous!)
+  const { sessionID } = owner
+  if (owner.kind === "task") {
+    expect(Database.use(db => db.all(sql`
+      SELECT source, source_id FROM engine_task_root_ingress WHERE task_id=${owner.id}
+    `))).toEqual([{ source: "message", source_id: messageID }])
+    expect((await Session.messages({ sessionID }))[0]?.info).toMatchObject({ id: messageID, author: "goal-controller", model })
+    return
+  }
+  const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: messageID })
+  expect(reply.info).toMatchObject({ parentID: messageID, finish: "stop", ...model })
+  expect(provider.promptRequests().map(r => r.body)).toMatchObject([{ model: model.modelID, stream: true }])
+}
+
 for (const kind of ["chat", "task", "mission"] as const) {
+  test(`${kind} retains its turn when the scheduler withdraws after model lookup`, async () => {
+    await using project = await memoryProject()
+    const directory = project.path
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    const model = { providerID: "goal-cancel", modelID: "review" }
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      const { owner, goal, result, reason } = await Instance.provide({ directory, fn: async () => {
+        const owner = await ownerFor(kind, model.providerID + "/" + model.modelID)
+        const goal = createContinuousGoal(owner, { requestID: "start", objective: "Complete the review", turnBudget: 1 }, "user")
+        const scheduler = new AbortController()
+        const reason = new Error("Reconciliation cancelled after checking the model")
+        const getModel = Provider.getModel
+        using lookup = spyOn(Provider, "getModel").mockImplementation(async (...args) => {
+          const resolved = await getModel(...args)
+          if (resolved.id === model.modelID) scheduler.abort(reason)
+          return resolved
+        })
+        const result = await reconcileContinuousGoal(owner, scheduler.signal).catch(error => error)
+        return { owner, goal, result, reason }
+      } })
+      await Instance.disposeAll()
+      Database.close()
+      await Instance.provide({ directory, fn: async () => {
+        const { sessionID } = owner
+        try {
+          expect(readContinuousGoal(owner)).toMatchObject({ id: goal.id, status: "active", turnsAccepted: 0 })
+          expect(result).toBe(reason)
+          await expectFirstGoalTurn(owner, goal.id, model, provider)
+        } finally {
+          if (kind !== "task") await SessionPromptState.release(sessionID, directory)
+        }
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 240_000)
+
   test(`${kind} blocks a withdrawn session model before spending its first goal turn`, async () => {
     await using project = await memoryProject()
     const directory = project.path
@@ -157,22 +219,7 @@ for (const kind of ["chat", "task", "mission"] as const) {
           updateContinuousGoal(owner, {
             goalID: goal.id, requestID: "resume", expectedRevision: blocked.revision, status: "active", reason: "Model replaced",
           }, "user")
-          expect(await reconcileContinuousGoal(owner)).toBe("accepted")
-          const state = readGoalExecutionState(owner)!
-          expect(state.goal).toMatchObject({ id: goal.id, status: "budget_limited", turnsAccepted: 1 })
-          const { messageID } = goalContinuationIdentity(state.previous!)
-          if (kind === "task") {
-            expect(Database.use(db => db.all(sql`
-              SELECT source, source_id FROM engine_task_root_ingress WHERE task_id=${owner.id}
-            `))).toEqual([{ source: "message", source_id: messageID }])
-            expect((await Session.messages({ sessionID }))[0]?.info).toMatchObject({
-              id: messageID, author: "goal-controller", model: prior,
-            })
-            return
-          }
-          const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: messageID })
-          expect(reply.info).toMatchObject({ parentID: messageID, finish: "stop", ...replacement })
-          expect(provider.promptRequests().map(r => r.body)).toMatchObject([{ model: replacement.modelID, stream: true }])
+          await expectFirstGoalTurn(owner, goal.id, kind === "task" ? prior : replacement, provider)
         } finally {
           if (kind !== "task") await SessionPromptState.release(sessionID, directory)
         }

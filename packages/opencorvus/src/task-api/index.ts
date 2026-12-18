@@ -4186,6 +4186,7 @@ export namespace EngineService {
     goal: import("@/continuous-goal/schema").ContinuousGoalView
     request: import("@/continuous-goal/store").GoalContinuation
     text: string
+    signal?: AbortSignal
   }) {
     const { admitGoalContinuation } = await import("@/continuous-goal/controller")
     const { goalContinuationIdentity } = await import("@/continuous-goal/store")
@@ -4193,6 +4194,7 @@ export namespace EngineService {
     const task = requireTaskInCurrentProject(input.owner.id)
     await assertTaskRootSessionLineageInCurrentProject(task)
     const accepted = (db: Database.TxOrDb) => {
+      input.signal?.throwIfAborted()
       const ingress = taskMessageIngress(db, task.id, identity.messageID)
       if (ingress && ingress.projectID !== task.project_id) throw new Error("Goal ingress belongs to a different project.")
       return ingress?.id
