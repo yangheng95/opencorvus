@@ -5,6 +5,7 @@ import {
   withProcessLock,
 } from "@/util/process-lock"
 import fs from "node:fs/promises"
+import { setImmediate } from "node:timers/promises"
 import path from "node:path"
 import { Filesystem } from "@/util/filesystem"
 import { createPreparedImageCache } from "@/util/prepared-image-cache"
@@ -154,10 +155,12 @@ export namespace AttachmentStore {
     if (sha !== reference.sha) throw new Error(`attachment blob digest does not match canonical metadata: ${reference.url}`)
   }
 
+  const CONTENT_CHUNK_BYTES = 256 * 1024
+
   class PreparedContent {
     readonly #sha: string
-    constructor(readonly bytes: Buffer) {
-      this.#sha = crypto.createHash("sha256").update(bytes).digest("hex")
+    constructor(readonly bytes: Buffer, hash = crypto.createHash("sha256").update(bytes)) {
+      this.#sha = hash.digest("hex")
       Object.freeze(this)
     }
     get sha() {
@@ -167,15 +170,26 @@ export namespace AttachmentStore {
 
   /** The caller transfers a freshly read buffer for read-only use through
    * publication. Project, media and occurrence names remain caller-specific. */
-  export function prepareContent(bytes: Buffer, original?: Reference) {
-    const content = new PreparedContent(bytes)
+  export async function prepareContent(bytes: Buffer, original?: Reference, signal?: AbortSignal) {
+    signal?.throwIfAborted()
+    const hash = crypto.createHash("sha256")
+    // Keep one ordered digest. Yield between slices so other projects can
+    // process input and cancellation before another large decode starts.
+    for (let start = 0; start < bytes.length; start += CONTENT_CHUNK_BYTES) {
+      if (start) {
+        await setImmediate()
+        signal?.throwIfAborted()
+      }
+      hash.update(bytes.subarray(start, start + CONTENT_CHUNK_BYTES))
+    }
+    const content = new PreparedContent(bytes, hash)
     if (original) verifyContent(original, bytes.byteLength, content.sha)
     return content
   }
 
   /** Calculate the canonical identity without publishing any bytes. */
   export function describe(projectID: string, data: Buffer | PreparedContent, mime: string, displayName?: string | { generatedStem: string }) {
-    const { sha, bytes } = data instanceof PreparedContent ? data : prepareContent(data)
+    const { sha, bytes } = data instanceof PreparedContent ? data : new PreparedContent(data)
     const ext = extensionFor(mime, typeof displayName === "string" ? displayName : undefined)
     const filename = typeof displayName === "object"
       ? contentAddressedDisplayFilename(`${displayName.generatedStem}.${ext}`, sha)
@@ -373,7 +387,7 @@ export namespace AttachmentStore {
       reference,
       intact:
         reference !== undefined && bytes !== undefined && bytes.byteLength === input.size &&
-        crypto.createHash("sha256").update(bytes).digest("hex") === input.sha,
+        (await prepareContent(bytes)).sha === input.sha,
     }
   }
 
@@ -438,8 +452,9 @@ export namespace AttachmentStore {
   ): Promise<Reference> {
     signal?.throwIfAborted()
     if (!mime) throw new Error("AttachmentStore.write requires a non-empty mime type")
-    const { name, reference } = describe(projectID, data, mime, displayName)
-    return publish(projectID, name, reference, data instanceof PreparedContent ? data.bytes : data, signal)
+    const content = data instanceof PreparedContent ? data : await prepareContent(data, undefined, signal)
+    const { name, reference } = describe(projectID, content, mime, displayName)
+    return publish(projectID, name, reference, content.bytes, signal)
   }
 
   /** Restore only the original resource. A display name may have a different extension. */
@@ -450,7 +465,7 @@ export namespace AttachmentStore {
   ): Promise<boolean> {
     const target = nameFromUrl(file.url)
     if (!target || target.projectID !== projectID || !file.mime) return false
-    const { reference } = describe(projectID, bytes, file.mime, file.filename)
+    const { reference } = describe(projectID, await prepareContent(bytes), file.mime, file.filename)
     if (!target.name.startsWith(`${reference.sha}.`)) return false
     const suffix = target.name.slice(reference.sha.length + 1)
     if (!SAFE_EXTENSION_RE.test(suffix) && suffix !== extensionFor(file.mime)) return false
@@ -606,7 +621,7 @@ export namespace AttachmentStore {
     return await withAttachmentPairLock(abs, () => readReferenceUnlocked(projectID, name, abs), signal)
   }
 
-  /** Check the bytes actually supplied by the authorized reader, including streamed text pages. */
+  /** Check the chunks actually supplied by the authorized text reader. */
   export function createContentVerifier(reference: Reference) {
     const hash = crypto.createHash("sha256")
     let size = 0
@@ -616,8 +631,7 @@ export namespace AttachmentStore {
     }
     return {
       update,
-      finish(bytes?: Uint8Array) {
-        if (bytes) update(bytes)
+      finish() {
         verifyContent(reference, size, hash.digest("hex"))
       },
     }
@@ -664,7 +678,7 @@ export namespace AttachmentStore {
       } finally {
         await handle.close()
       }
-      createContentVerifier(reference).finish(bytes)
+      await prepareContent(bytes, reference, input.signal)
       if (input.mime !== undefined && input.mime !== reference.mime) {
         throw new Error(`attachment MIME does not match canonical metadata: ${input.url}`)
       }

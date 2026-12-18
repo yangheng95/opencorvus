@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
+import { setImmediate } from "node:timers/promises"
 import fs from "node:fs/promises"
 import sharp from "sharp"
 import { materializeUserUploads } from "@/engine/user-upload-parts"
@@ -10,12 +11,70 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
+test("an admitted publication completes for a waiting reader when stopped between file renames", async () => {
+  await using project = await memoryProject("content-publication")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const bytes = Buffer.alloc(1024 * 1024 + 1, 0x73)
+    const content = await AttachmentStore.prepareContent(bytes)
+    const { name, reference } = AttachmentStore.describe(projectID, content, "application/octet-stream", "source.dat")
+    const target = AttachmentStore.resolveAbsolute(projectID, name)
+    const controller = new AbortController(), reason = new Error("Stop after admission")
+    let waiting: ReturnType<typeof AttachmentStore.readVerifiedReference> | undefined
+    const rename = fs.rename
+    const observation = spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      await rename(from, to)
+      if (to === target) {
+        controller.abort(reason)
+        waiting = AttachmentStore.readVerifiedReference({ projectID, url: reference.url })
+      }
+    })
+    try {
+      const written = await AttachmentStore.write(projectID, content, reference.mime, reference.filename, controller.signal)
+      expect(controller.signal.reason).toBe(reason)
+      expect(written).toEqual(reference)
+      const saved = await waiting!
+      expect(saved.reference).toEqual(reference)
+      expect(saved.bytes.equals(bytes)).toBe(true)
+    } finally {
+      observation.mockRestore()
+    }
+  } })
+})
+
+test("a large original yields to cancellation before publication and can be retried immediately", async () => {
+  await using project = await memoryProject("content-cancellation")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const bytes = Buffer.alloc(3 * 1024 * 1024 + 13, 0x6a)
+    bytes.set([19, 91, 223], bytes.length - 3)
+    const original = await AttachmentStore.write(projectID, bytes, "application/octet-stream", "source.dat")
+    const controller = new AbortController(), reason = new Error("Withdraw this measurement")
+    const started = AttachmentStore.prepareContent(bytes, original, controller.signal)
+    await setImmediate()
+    controller.abort(reason)
+    await expect(started).rejects.toBe(reason)
+
+    const retry = await AttachmentStore.prepareContent(bytes, original)
+    const indexed = await AttachmentStore.write(projectID, retry, original.mime, "retry.dat")
+    expect(indexed).toEqual({ ...original, filename: "retry.dat" })
+    const saved = await AttachmentStore.readVerifiedReference({ projectID, url: indexed.url })
+    expect(saved.reference).toEqual(original)
+    expect(saved.bytes.equals(bytes)).toBe(true)
+    const changed = Buffer.from(bytes)
+    changed[changed.length - 1] = 97
+    await expect(AttachmentStore.prepareContent(changed, original)).rejects.toThrow(
+      `attachment blob digest does not match canonical metadata: ${original.url}`,
+    )
+  } })
+}, 60_000)
+
 test("a prepared original keeps its verified bytes across distinct labels, repair and fresh publication", async () => {
   await using project = await memoryProject("prepared-original")
   await Instance.provide({ directory: project.path, fn: async () => {
     const projectID = Instance.project.id
     const bytes = await sharp({ create: { width: 69, height: 27, channels: 4, background: "#4389BE" } }).png().toBuffer()
-    const original = AttachmentStore.prepareContent(bytes)
+    const original = await AttachmentStore.prepareContent(bytes)
     const first = await AttachmentStore.write(projectID, original, "image/png", "source.png")
     const alias = await AttachmentStore.write(projectID, original, "image/png", "copy.png")
     expect(alias).toEqual({ ...first, filename: "copy.png" })
@@ -26,16 +85,16 @@ test("a prepared original keeps its verified bytes across distinct labels, repai
     const damaged = Buffer.from(bytes)
     damaged[0] = 0
     await fs.writeFile(AttachmentStore.resolveAbsolute(projectID, name)!, damaged)
-    expect(() => AttachmentStore.prepareContent(damaged, first)).toThrow(
+    await expect(AttachmentStore.prepareContent(damaged, first)).rejects.toThrow(
       `attachment blob digest does not match canonical metadata: ${first.url}`,
     )
     expect(await AttachmentStore.write(projectID, original, alias.mime, alias.filename)).toEqual(alias)
     expect(await AttachmentStore.readVerifiedReference({ projectID, url: alias.url })).toEqual({ reference: first, bytes })
-    const next = await AttachmentStore.write(projectID, AttachmentStore.prepareContent(damaged), first.mime, first.filename)
+    const next = await AttachmentStore.write(projectID, await AttachmentStore.prepareContent(damaged), first.mime, first.filename)
     expect((await AttachmentStore.readVerifiedReference({ projectID, url: next.url })).bytes).toEqual(damaged)
 
     // Even an incorrectly modified caller buffer must pass the independent staging check.
-    const pending = AttachmentStore.prepareContent(Buffer.from(bytes))
+    const pending = await AttachmentStore.prepareContent(Buffer.from(bytes))
     pending.bytes[0] = 0
     await expect(AttachmentStore.write(projectID, pending, "application/octet-stream", "changed.bin")).rejects.toThrow(
       `AttachmentStore.write: staged pair failed integrity validation for ${projectID}/${first.sha}.bin`,

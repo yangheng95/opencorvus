@@ -599,7 +599,7 @@ async function readSnapshot(ctx: Tool.Context, input: {
   if (inputLimit !== undefined && bytes.byteLength > inputLimit) throw sizeError()
   ctx.abort.throwIfAborted()
   const projectID = Tool.requireExecutionAuthority(ctx).projectID
-  const content = AttachmentStore.prepareContent(bytes, original)
+  const content = await AttachmentStore.prepareContent(bytes, original, ctx.abort)
   const filename = original ? original.filename ?? AttachmentStore.displayFilename(original) : path.basename(filepath)
   const snapshot = async () => original && AttachmentStore.nameFromUrl(original.url)?.projectID === projectID
     ? { ...original, filename }

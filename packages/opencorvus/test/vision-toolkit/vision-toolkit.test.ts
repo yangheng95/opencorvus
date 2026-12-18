@@ -436,8 +436,8 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
         return result
       })
       let candidates = 0
-      using observed = spyOn(AttachmentStore, "prepareContent").mockImplementation((...args) => {
-        const result = prepare(...args)
+      using observed = spyOn(AttachmentStore, "prepareContent").mockImplementation(async (...args) => {
+        const result = await prepare(...args)
         if (result.bytes.equals(ink) && ++candidates === 2) joined.resolve()
         return result
       })
@@ -994,8 +994,8 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
       const firstRead = Promise.withResolvers<void>(), allRead = Promise.withResolvers<void>()
       const prepare = AttachmentStore.prepareContent
       let reads = 0
-      using observed = spyOn(AttachmentStore, "prepareContent").mockImplementation((...args) => {
-        const result = prepare(...args)
+      using observed = spyOn(AttachmentStore, "prepareContent").mockImplementation(async (...args) => {
+        const result = await prepare(...args)
         if (result.bytes.length === image.length) {
           if (++reads === 1) firstRead.resolve()
           if (reads === names.length) allRead.resolve()

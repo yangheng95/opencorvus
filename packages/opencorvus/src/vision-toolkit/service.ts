@@ -124,7 +124,7 @@ function isMissingFileError(error: unknown): boolean {
 }
 
 interface RasterInput {
-  content: ReturnType<typeof AttachmentStore.prepareContent>
+  content: Awaited<ReturnType<typeof AttachmentStore.prepareContent>>
   location: RasterLocation
   signal: AbortSignal
 }
@@ -227,7 +227,7 @@ async function readRaster(location: RasterLocation, signal: AbortSignal): Promis
   const { files, filepath, original } = location
   const bytes = await files.readFile(filepath)
   signal.throwIfAborted()
-  return { content: AttachmentStore.prepareContent(bytes, original), location, signal }
+  return { content: await AttachmentStore.prepareContent(bytes, original, signal), location, signal }
 }
 
 async function publishRaster(input: RasterInput) {

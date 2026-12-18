@@ -222,7 +222,7 @@ export async function prepareRolloutResources(
   // already carried by their inventory, without consulting a source project.
   const legacyFiles = version < 4 ? new Set(resources.files.map(file => file.url)) : undefined
   const { refs, sources } = await fileReferences(messages, resources.artifacts, legacyFiles)
-  const verified = new Map<string, { reference: Store.Reference; bytes: Buffer }>()
+  const verified = new Map<string, { reference: Store.Reference; content: Awaited<ReturnType<typeof Store.prepareContent>> }>()
   const urls = new Map<string, string>()
   const sourcePaths = new Map<string, string>()
   if (refs.size || sources.size || resources.files.length) {
@@ -248,10 +248,11 @@ export async function prepareRolloutResources(
       const group = refs.get(file.url)
       if (!group) invalidRollout("Unreferenced attachment")
       const bytes = Buffer.from(file.base64, "base64")
-      const { name, reference } = AttachmentStore.describe(projectID, bytes, file.mime, file.filename)
+      const content = await AttachmentStore.prepareContent(bytes)
+      const { name, reference } = AttachmentStore.describe(projectID, content, file.mime, file.filename)
       verifyFileReferences(group, reference)
       if (names.get(name) !== file.url || bytes.toString("base64") !== file.base64) invalidRollout("Corrupt attachment bytes")
-      verified.set(file.url, { reference, bytes })
+      verified.set(file.url, { reference, content })
       urls.set(file.url, reference.url)
     }
   }
@@ -259,15 +260,18 @@ export async function prepareRolloutResources(
   if (artifacts.size) {
     const { interactiveArtifactAttachments, validateInteractiveArtifact } = await import("@/interactive-artifact/persist")
     for (const { payload } of artifacts.values()) {
-      await validateInteractiveArtifact(payload, async ({ url }) => verified.get(url)!)
+      await validateInteractiveArtifact(payload, async ({ url }) => {
+        const { reference, content } = verified.get(url)!
+        return { reference, bytes: content.bytes }
+      })
       for (const ref of interactiveArtifactAttachments(payload)) ref.url = urls.get(ref.url)!
     }
   }
   async function publish() {
     if (!verified.size) return
     const { AttachmentStore } = await import("@/storage/attachment-store")
-    for (const { reference, bytes } of verified.values()) {
-      await AttachmentStore.write(projectID, bytes, reference.mime, reference.filename)
+    for (const { reference, content } of verified.values()) {
+      await AttachmentStore.write(projectID, content, reference.mime, reference.filename)
     }
     verified.clear()
   }
