@@ -251,12 +251,18 @@ test("historical pruning follows the source assistant and diagnostics read the s
       sessionID, kind: "session_control", refID: `micro-compaction:${first.info.id}`,
       payload: {
         control_kind: ToolContextPruning.CONTROL_KIND,
+        part_count: 2, chars_saved: 2 * (400 - trimmed.length),
         receipts: { [first.part.id]: receipt, [second.part.id]: receipt },
       },
     })
     await Database.awaitEffectIdle(10_000)
     Database.close()
     const projected = await Message.toModelProjection(await Session.messages({ sessionID }), model)
+    const stats = SessionEventLog.evaluateHarnessScorecard(sessionID)
+    expect(stats).toMatchObject({
+      microCompactionEvents: 1, microCompactionPartsMasked: 1, microCompactionCharsSaved: original.length - trimmed.length,
+    })
+    expect(SessionEventLog.evaluateHarnessScorecard(sessionID, SessionEventLog.list(sessionID))).toEqual(stats)
     using events = spyOn(SessionEventLog, "listAfterLatestKind")
     const report = await SessionContextDiagnostics.inspect(sessionID)
     const reads = events.mock.calls.filter(([, options]) => options.controlKind === ToolContextPruning.CONTROL_KIND)

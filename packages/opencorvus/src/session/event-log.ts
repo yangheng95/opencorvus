@@ -1183,8 +1183,7 @@ export namespace SessionEventLog {
     let repeatCallHardBreaks = 0
     let capabilityToolRevealEvents = 0
     let microCompactionEvents = 0
-    let microCompactionPartsMasked = 0
-    let microCompactionCharsSaved = 0
+    const masks = new Map<string, ToolContextPruning.Receipt>()
 
     for (const event of events) {
       if (event.kind === "tool_result") {
@@ -1210,8 +1209,21 @@ export namespace SessionEventLog {
         }
       } else if (event.kind === "session_control" && event.payload.control_kind === ToolContextPruning.CONTROL_KIND) {
         microCompactionEvents += 1
-        if (typeof event.payload.part_count === "number") microCompactionPartsMasked += event.payload.part_count
-        if (typeof event.payload.chars_saved === "number") microCompactionCharsSaved += event.payload.chars_saved
+        for (const [id, receipt] of ToolContextPruning.validReceipts(event.payload.receipts)) masks.set(id, receipt)
+      }
+    }
+
+    // Forks and imports rebind receipts. Count only the completed result owned by the recorded assistant.
+    let microCompactionPartsMasked = 0
+    let microCompactionCharsSaved = 0
+    if (masks.size) {
+      for (const event of events) {
+        if (event.kind !== "tool_result" || event.payload.outcome !== "completed") continue
+        const receipt = masks.get(event.ref_id)
+        if (!receipt || receipt.sourceMessageID !== event.payload.message_id) continue
+        microCompactionPartsMasked++
+        microCompactionCharsSaved += receipt.charsBefore - receipt.charsAfter
+        masks.delete(event.ref_id)
       }
     }
 

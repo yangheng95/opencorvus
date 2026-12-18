@@ -1040,8 +1040,8 @@ describe("SOTA Session Fork contracts", () => {
           refID: `micro-compaction:${a1.info.id}`,
           payload: {
             control_kind: ToolContextPruning.CONTROL_KIND,
-            newly_masked_count: 1,
-            total_masked_count: 1,
+            part_count: 1,
+            chars_saved: charsBefore - charsAfter,
             receipts: {
               [obsToolPartID]: pruningReceipt,
             },
@@ -1052,6 +1052,17 @@ describe("SOTA Session Fork contracts", () => {
         const fork1 = await Session.fork({ sessionID: source.id })
         const fork2 = await Session.fork({ sessionID: fork1.id })
         const fork2Subagent = await Session.fork({ sessionID: fork2.id, purpose: "subagent" })
+        const replay = await Session.create({ kind: "assistant", title: "Imported observations" })
+        await SessionEventLog.importJsonl(replay.id, await SessionEventLog.exportJsonl(fork1.id))
+        await Database.awaitEffectIdle(10_000)
+        Database.close()
+        for (const copy of [source, fork1, fork2, fork2Subagent, replay]) {
+          const score = SessionEventLog.evaluateHarnessScorecard(copy.id)
+          expect(score).toMatchObject({
+            microCompactionEvents: 1, microCompactionPartsMasked: 1, microCompactionCharsSaved: charsBefore - charsAfter,
+          })
+          expect(SessionEventLog.formatHarnessScorecard(score)).toContain(`masked_parts=1, chars_saved=${charsBefore - charsAfter}`)
+        }
 
         for (const copy of [fork1, fork2, fork2Subagent]) {
           expect(SessionRuntimeContext.loadSkillSurfaceBaseline(copy.id, "coding", "skill")?.stableSection).toBe("initial")

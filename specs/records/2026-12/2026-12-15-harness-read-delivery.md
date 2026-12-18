@@ -2117,3 +2117,14 @@
 - 以实际组装历史从后往前找可见日期，若本次准备还附加了提醒则使用同一份文本。预算重建重算；普通处理器仅接收这份当步字符串，结算按当前时区比较，完成写入后才释放。移除 pendingCalendarUpdate 和每次结算事务，直接接纳用户仍走原有压缩窗口查询。分别验证同批、首次提交后、首次写入被触发器拒绝后，后两者在实际工具执行期间由上海切换巴黎，核对下一请求和持久化结果中唯一的日期及目录更新。保留并行的回执筛选和停止钩子编辑。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/conversation/capability-and-live-skills.test.ts test/session/runtime-context-persistence.test.ts -t "reads settle together|reads settle after rollback|reads settle after first commit|mid-turn midnight crossing|a queued prompt leaves|calendar after checkpoint|reply acceptance retries|calendar replay keeps|persists calendar updates|calendar recovery follows|only visible system context|preserves raw JSON"，20 项 107 断言，含八种检查点边界、两个残缺检查点、跨日工具、排队、权限、分支及回放。五文件类型、文档、架构、路由、租约通过。
 - 同监督器 test/harness-convergence-intuitiveness-overhaul.test.ts test/conversation/capability-and-live-skills.test.ts -t "Pillar 6A: SessionProcessor supports generic selfCommittedCompletion|reads settle after uninstall|reads settle after expiry|reads settle after explicit disable"，4 项 28 断言，包含自提交和不同技能变化，合计 24 项 135 断言。复审核对仅普通工具读取本次请求的日期，保留三处主循环差异。下轮核对分叉后的历史裁剪统计。
+
+## 第二百零五轮 Recall 与计划，2026-12-18 分叉和回放后的工具裁剪用量
+
+- 续用户要求，未委托。读 02-data、03-control、06-provider 与 12 月 13 日 Wave 2 记录，追踪 7fb380b69、6d419ffec 前后历史生产者、当前 Session.fork、writeMessageContent、updatePartRow、importJsonl、评分与诊断。全仓查 observation_micro_compaction、part_count、chars_saved、newly_masked_count、total_masked_count、evaluateHarnessScorecard、validReceipts、copiedReceipts、projectLatchedReceipts、tool_result、sourceMessageID 和相关回归。普通请求早已停止创建新裁剪，02-data 还描述旧运行期写入，随本轮纠正。保留已有存储格式和版本，分叉及导入只重映射存量事实。
+- 过去的生产者按已完成结果写入逐项回执和两个汇总值。分叉逐项重绑后写入的计数字段不同；导入可能裁去无法映射的回执。评分只认旧汇总，分叉漏算，过期数字可能虚增。旧分数测试单写两个汇总值，未创建对应结果与裁剪，无法证明实际节约。分叉和源会话都由原工具请求编号与助手消息编号标识完成结果，历史生产代码也保存两者；结果和回执同属仅追加事件日志。诊断还有一例同回执挂到另一助手，须按投影的所属关系核实。
+- 用 5000 字符真实结果、多代分叉、子代理、关闭重开、真实模型输入转换与诊断复现。若成立，统计有效回执匹配到的已完成工具结果，每个片段按生效回执计一次，节约按写入时前后字符数之差。事件数保留原始次数。无历史回执的评分不额外取库，不重放整个消息。替换凭空构造统计的过时断言，以同一份回执验证真实评分、格式化和预加载结果。仅涉及只读投影和文档，模型调用、调度、存储、界面、权限和发布不变。
+
+- 9soALp 红测两项。重开后 ses_-zULrqOQCzz0Mgss49ke 分叉显示有一次裁剪但 0 片段、0 字符，应为 1 片段节约 2818 字符。ses_-zULrqMz3zzy0pJgVmeu 同一调用编号对应两条不同助手结果，只有一条与裁剪来源一致；旧分数直接信汇总得 2 片段、408 字符，应为 1 片段、204 字符。
+
+- 回归修复后源会话、第一代、第二代、子代理副本和第一次分叉的导入均为 1 个片段、节约 2818 字符，格式化与结构化一致。另一组真实模型消息投影只裁剪首条，第二条保留 400 字符，诊断与评分共同反映 204 字符节约。保留原事件数，沿用回执验证和结果归属，不增加数据库查询。删除旧评分测试中脱离工具事实的虚构汇总，真实分叉测试接管用量与格式断言。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/session/sota-session-fork.test.ts test/session/tool-context-pruning.test.ts test/session/p2-harness-telemetry.test.ts test/sota-wave2-thinking-microcompaction-ast-worktree-lsp-eval.test.ts -t "SessionEventLog.evaluateHarnessScorecard computes|cache attribution follows|a recorded completion without|cache stalls require|imported baselines use|current receipts state|one shared text budget|KV cache continuity preserves|historical pruning follows"，9 项 53 断言。四文件类型、文档、架构、路由、租约和差异通过。02-data 另有并行任务修订控制回执读取，只提交本轮事件日志段落。继续核对主循环中可见技能的重复扫描。

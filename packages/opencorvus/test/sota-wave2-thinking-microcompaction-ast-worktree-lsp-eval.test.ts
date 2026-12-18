@@ -16,8 +16,6 @@ import { ProviderTransform } from "@/provider/transform"
 import { Session } from "@/session"
 import { SessionEventLog } from "@/session/event-log"
 import { Message } from "@/session/message"
-import { SessionObservationMicroCompactor } from "@/session/observation-micro-compaction"
-import { ToolContextPruning } from "@/session/tool-context-pruning"
 import { BashTool } from "@/tool/bash"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
 import { hostGit } from "@/util/git"
@@ -777,7 +775,7 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
     })
   }, 30_000)
 
-  test("7. [P2-2] SessionEventLog.evaluateHarnessScorecard computes KV cache hit rates, first-turn overhead, PTC adoption, and micro-compaction savings", async () => {
+  test("7. [P2-2] SessionEventLog.evaluateHarnessScorecard computes KV cache hit rates, first-turn overhead and PTC adoption", async () => {
     await using project = await memoryProject("wave2-p2-harness-scorecard")
     await Instance.provide({
       directory: project.path,
@@ -827,22 +825,12 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
           },
         })
 
-        // Turn 2 with high KV cache hit + 1 observation micro-compaction batch
+        // Turn 2 with high KV cache hit
         SessionEventLog.append({
           sessionID: session.id,
           kind: "user_input",
           refID: "msg_u2",
           payload: { agent: "coding" },
-        })
-        SessionEventLog.append({
-          sessionID: session.id,
-          kind: "session_control",
-          refID: "msg_a1",
-          payload: {
-            control_kind: "observation_micro_compaction",
-            part_count: 3,
-            chars_saved: 18_400,
-          },
         })
         SessionEventLog.append({
           sessionID: session.id,
@@ -869,16 +857,11 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
         expect(scorecard.firstTurnPromptTokens).toBe(8_000)
         expect(scorecard.followUpCacheHitRatePct).toBe(93.75) // 7500 / 8000
         expect(scorecard.ptcScriptCalls).toBe(1)
-        expect(scorecard.microCompactionEvents).toBe(1)
-        expect(scorecard.microCompactionPartsMasked).toBe(3)
-        expect(scorecard.microCompactionCharsSaved).toBe(18_400)
         expect(scorecard.verdict).toBe("sota_healthy")
-        expect(scorecard.findings).toEqual([])
 
         const formatted = SessionEventLog.formatHarnessScorecard(scorecard)
         expect(formatted).toContain("Verdict: SOTA_HEALTHY")
         expect(formatted).toContain("follow_up=93.75%")
-        expect(formatted).toContain("chars_saved=18400")
       },
     })
   }, 30_000)
