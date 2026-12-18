@@ -1251,6 +1251,29 @@ describe("Codex V2 progressive cross-session memory", () => {
     })
   })
 
+  test("memory policy discovery reads one visible handoff identity until a local note supplies context", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const prior = await Session.create({ kind: "assistant", title: "Audit" })
+      const current = await Session.create({ kind: "assistant", title: "Continue the audit" })
+      const projectID = Instance.project.id
+      const section = () => MemoryInjection.systemPromptSection({
+        projectID, sessionID: current.id, memoryToolAvailable: true,
+      })
+      expect(await section()).toBeNull()
+      persistReview(prior)
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      using ids = spyOn(MemoryRolloutSummaryTable.session_id, "mapFromDriverValue")
+      using texts = spyOn(MemoryRolloutSummaryTable.rollout_summary, "mapFromDriverValue")
+      const handoff = await section()
+      expect(handoff).toContain("rollout_read")
+      Memory.writeFile({ projectId: projectID, source: "agent", title: "Audit", kind: "note", content: "Use cents." })
+      expect(await section()).toBe(handoff)
+      expect([...ids.mock.calls, ...texts.mock.calls].map(([value]) => value)).toEqual([prior.id])
+    } })
+  }, 60_000)
+
   test("a project with global memory disabled sees the local edit on its own turn", async () => {
     await using local = await memoryProject()
     await using peer = await memoryProject()

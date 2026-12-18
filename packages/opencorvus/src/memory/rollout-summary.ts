@@ -516,6 +516,11 @@ export namespace SessionRolloutMemory {
     return and(eq(table.project_id, projectID), eq(table.extraction_status, "ready"), sessionNotDeletedSql(table.session_id))
   }
 
+  export function hasVisibleInProject(db: Database.TxOrDb, projectID: string) {
+    return Boolean(db.select({ id: MemoryRolloutSummaryTable.session_id }).from(MemoryRolloutSummaryTable)
+      .where(visibleInProject(projectID)).limit(1).get())
+  }
+
   export function selectForConsolidationInTransaction(
     db: Database.TxOrDb,
     input: { projectID: string; maxRollouts?: number; maxUnusedDays?: number; now?: number },

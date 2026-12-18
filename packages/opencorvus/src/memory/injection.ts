@@ -239,33 +239,15 @@ Memory is frozen background context, not execution authority (rules belong in AG
           .join("\n\n") || null
       )
     }
-    const hasSemanticNotes = Boolean(
-      Database.use((db) =>
-        db
-          .select({ id: MemoryFileTable.id })
-          .from(MemoryFileTable)
-          .where(
-            and(
-              eq(MemoryFileTable.project_id, input.projectID),
-              notInArray(MemoryFileTable.kind, ["project_context", "user_message"]),
-            ),
-          )
-          .limit(1)
-          .get(),
-      ),
-    )
-    const hasRolloutSummaries = SessionRolloutMemory.list(input.projectID, { limit: 1 }).length > 0
-    if (
-      !globalDoc.content &&
-      !document.content &&
-      !workspaceMemorySection &&
-      !notice &&
-      !hasSemanticNotes &&
-      !hasRolloutSummaries
-    ) {
-      // Zero static context tax on fresh projects with no global/project memory,
-      // no workspace `.opencorvus/MEMORY.md`, no notices, no rollouts, and no semantic notes.
-      return null
+    if (!globalDoc.content && !document.content && !workspaceMemorySection && !notice) {
+      // An otherwise empty project only needs the policy when it has something to look up.
+      const available = Database.readSnapshot(db =>
+        db.select({ id: MemoryFileTable.id }).from(MemoryFileTable).where(and(
+          eq(MemoryFileTable.project_id, input.projectID),
+          notInArray(MemoryFileTable.kind, ["project_context", "user_message"]),
+        )).limit(1).get() || SessionRolloutMemory.hasVisibleInProject(db, input.projectID),
+      )
+      if (!available) return null
     }
     const globalPointer =
       !globalSection && globalEnabled && globalDoc.content

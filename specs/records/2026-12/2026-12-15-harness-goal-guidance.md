@@ -2486,3 +2486,12 @@
 
 - 回验。隔离两个真实项目，第一轮读取基线，第二轮仅另一个项目通过受控流式整理修改全局偏好，第三轮有本项目新笔记。修前关闭全局记忆的项目在第二和第三条输入均落库提醒。修后重开仅第三条输入有提醒，同时启用的项目仍观察到偏好变化。沿用现有生效设置和比较机制，未将额度不足误判为禁用。
 - 监督器下 bun test --timeout 180000，memory/cross-session-rollout-memory、memory/project-memory-context-authority、kv-cache-prefix-architecture 筛选 `a project with global memory disabled|a peer edit survives reopening|dynamic Project context|global memory policy changes|freezes project-memory inside` 5 项 54 断言通过。四文件类型、路由、文档、架构、租约和范围差异通过。251 轮提交 508d56a7f 的 check:module-topology --treeish 508d56a7f 另已通过，1254 模块、7081 运行依赖、11 项独立导入。
+
+## 第二百五十三轮 Recall 与方案，生成记忆提示时为存在性判断排序并读取完整交接
+
+- 延续 250 至 252 轮，未委托。复读 project-memory、跨会话交接规格、记忆注入、项目整理唤醒和同库隔离测试。全仓查 hasSemanticNotes、hasRolloutSummaries、SessionRolloutMemory.list、visibleInProject、requestOrganizationInTransaction、toRecord、toListItem、读工具与列表接口。模型请求注入、普通会话、Task、Mission 和代理共用记忆段，无记忆工具时已有独立的正文返回语义。
+- 已有项目文档、全局文档、工作区记忆或通知时，仍然查语义笔记再取最近完整交接，随后仅比较列表长度。仅有笔记时也不需要交接。存在性判断不需要按时间和用量排序，也不需要解码正文、偏好及任意长列表。整理唤醒已有同口径的单一标识查询。显式列表、搜索、读取和整理内容不在本轮变更之列。
+- 用真实落库的交接和笔记，对比重开后组装的策略与实际读取字段。复用既有可见条件和单条存在性查询，已有足够内容时终止探测。复验空项目、已删除记录、多项目、整理请求与记忆工具，保持全局设置、顺序、权限和存储格式。
+
+- 回验。空项目首次返回空段，落库交接、重开、补充语义笔记。修前两次组装各返回原会话编号和完整交接正文。修后只有第一次读取一个真实编号；两次策略内容一致。已有文档和通知直接组装，笔记与交接探测共用短读快照，整理唤醒复用同一可见交接判断。
+- 监督器下 bun test --timeout 180000，memory/cross-session-rollout-memory、harness-round2-kv-cache-budget-and-lifecycle 筛选 `memory policy discovery|MemoryInjection returns null|a new handoff during organization|retiring an in-flight project source|changing the consolidation limit|shares Global USER_MEMORY|global memory policy changes` 9 项 45 断言通过，含异步整理、重开、删除、空项目及跨项目。四文件类型、路由、文档、架构、租约和范围差异通过。

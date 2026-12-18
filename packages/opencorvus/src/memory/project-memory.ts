@@ -844,8 +844,7 @@ export namespace ProjectMemory {
       // The Organizer compares the active ranking once under its project lock.
       const { projectID } = input
       if (!storedEnvelope(db, projectID)?.consolidatedRollouts.length &&
-        !db.select({ id: MemoryRolloutSummaryTable.session_id }).from(MemoryRolloutSummaryTable)
-          .where(SessionRolloutMemory.visibleInProject(projectID)).limit(1).get()) return false
+        !SessionRolloutMemory.hasVisibleInProject(db, projectID)) return false
     }
     Bus.publishOwnedInTransaction(OrganizationRequested, input)
     return true
