@@ -2083,3 +2083,12 @@
 
 - 回验。实际启动空闲终端和运行中的后台监控，原快照和一次显式列表共构造两份完整进程清单。改为按登记项直接计数，同一查询组合中进程和终端各仅投影一次完整清单。停止后快照为 0 个活动进程、1 个开放终端，历史清单仍有真实 stopped 结果。第一次扩大回归时新增局部块令后续原件比对无法读取 full，类型检查也报告同一错误，已修正作用域并重跑。普通状态查询继续使用注册表的原始释放检查，无跨会话全局计数。
 - 监督器下 bun test --timeout 180000，background-command-receipt、harness-logic-coherence-and-subtraction、harness-p0-p1-p2-deep-convergence，筛选 `a long command keeps|reopened process lists recover|a live command preview keeps|concurrent persistent shell starts|an over-capacity session retains|a concurrent wave across sessions|an explicit background stop|numeric identifiers follow|two Projects own parallel|HarnessOpSchema enforces honest user_turn|busy-session SessionHarnessDriver`，11 项 123 断言通过。四文件类型零诊断，路由、文档、架构、租约和差异通过。远端最新 11b772d76 已包含第 207 轮。
+
+## 第二百零九轮 Recall 与方案，目标修订只读当前决策与仍有效的预算
+
+- 延续用户持续目标、压缩恢复与减法要求。未委托。重读 continuous-goal、02-data、03-control、第 162–164、203、206 轮、当前状态、控制器、许可边界、工具、公开路由和独立属主测试。全仓检索 ContinuousGoalUpdate、continuous_goal.updated、readGoalExecutionState、readContinuousGoal、project、replayedDecision、tokenBudget、turnBudget、请求序号、用量与协议事件索引。真实写入在追加前解析完整输入，数据库按聚合种类、编号和序号唯一定位事件，序号不作为全局定位依据。
+- 第 164 轮把读取收窄到了本目标及最后一次续轮。每轮控制器规划、执行准入、提示、用量与显式读取仍把当前目标每一次修订全部传给宿主并解码，包括已覆盖的长原因。更新可以只给一个预算或只改状态。只取最新事件会错误遗忘前面独立设置的两种限制，也不能用最大预算数值或生成时间代替提交顺序。
+- 在原目标经两轮真实接纳和重开后，继续用多次暂停、独立预算上调下调及末次决策核对最新状态、原续轮与过期请求幂等。比较实际载荷解码记录。若证实，按同一属主和精确目标的序号选出最后决策、最后指定用量限制和最后指定轮次限制的事件，重合时只读一次。复用现有输入校验与不可变创建值，无修订时保持原始预算。完整历史和按请求重放保留，未改用量、轮次、显式停止、恢复条件、数据格式与索引。对 Chat、Task、Mission、并发、重启、跨项目、已完成旧目标和实际流式准入复验。
+
+- 回验。原目标经两轮真实接纳，先设 100 与 9，再分别调到 60 与 3，最后只恢复为 active。重开后正确读出 60 与 3、原先两轮和原末次接纳。原查询在本例还会解码已覆盖的 hold。改为同一查询按属主、目标与条件聚合选择三个生效序号，按原顺序仅解码对应载荷。重复引用同一修订时只取一份。旧请求仍能精确重放。存储仍扫描同一目标的事件，验证了宿主解码量的上界，未推断所有数据库上的耗时变化。
+- 监督器下 bun test --timeout 180000，continuous-goal 和 continuous-goal-independent，筛选 `recovery follows the latest goal|goal writes and retries|replacing a queued goal|concurrent goal delivery|execution candidates preserve accepted|token usage selects|Chat creation|one exact continuation|usage references count|explicit blocking wins|different Projects retain|a settled assistant batch|public route and native Tool|chat goal resolves its streamed selection after user input and retain|real HTTP mutation|late descendant settlement|reopening preserves cancellation|yields to active in-memory background|resuming an operator-stopped goal`，29 项 239 断言通过。两个文件类型、路由、文档、架构、租约及范围差异通过。新测试同时用到显式未赋值的可选预算，继续核对其经过持久化再重放时的等价性。

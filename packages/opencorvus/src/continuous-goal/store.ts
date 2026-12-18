@@ -231,7 +231,18 @@ function project(db: Database.TxOrDb, owner: GoalOwner, goalID?: string): GoalEx
   if (!created) return undefined
   const initial = ContinuousGoalCreate.parse(created.payload?.input)
   const current = and(scope, gt(e.seq, created.seq), eq(sql`json_extract(${e.payload}, '$.goal_id')`, created.id))
-  const updates = db.select().from(e).where(and(current, eq(e.type, UPDATED))).orderBy(asc(e.seq)).all()
+  // Budgets change independently. A later status-only decision inherits both.
+  // Sequence numbers are unique only within the same aggregate.
+  const decisions = sql`(
+    SELECT max(${e.seq}) AS latest,
+      max(${e.seq}) FILTER (WHERE json_type(${e.payload}, '$.input.tokenBudget') IS NOT NULL) AS tokens,
+      max(${e.seq}) FILTER (WHERE json_type(${e.payload}, '$.input.turnBudget') IS NOT NULL) AS turns
+    FROM ${e} WHERE ${and(current, eq(e.type, UPDATED))}
+  ) AS decisions`
+  const updates = db.select({ id: e.id, seq: e.seq, emitted_at: e.emitted_at, payload: e.payload })
+    .from(decisions).crossJoin(e)
+    .where(and(scope, sql`${e.seq} IN (decisions.latest, decisions.tokens, decisions.turns)`))
+    .orderBy(asc(e.seq)).all()
   const last = updates.at(-1)
   const revisions = updates.map((event) => ContinuousGoalUpdate.parse(event.payload?.input))
   const update = revisions.at(-1)

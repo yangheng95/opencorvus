@@ -734,6 +734,35 @@ describe("durable continuous goal contracts", () => {
         { request_id: "next" },
         { goal_id: replacement.id, frontier: "second step", number: 2 },
       ])
+      const pause = {
+        requestID: "hold", goalID: replacement.id, expectedRevision: replacement.revision,
+        status: "paused" as const, reason: "Wait for a decision", turnBudget: 9, tokenBudget: 100,
+      }
+      const held = updateContinuousGoal(owner, pause, "user")
+      const tokens = updateContinuousGoal(owner, {
+        ...pause, requestID: "tokens", expectedRevision: held.revision, tokenBudget: 60, turnBudget: undefined,
+      }, "user")
+      const turns = updateContinuousGoal(owner, {
+        ...pause, requestID: "turns", expectedRevision: tokens.revision, turnBudget: 3, tokenBudget: undefined,
+      }, "user")
+      const final = updateContinuousGoal(owner, {
+        goalID: replacement.id, requestID: "resume", expectedRevision: turns.revision,
+        status: "active", reason: "Continue within the revised limits",
+      }, "user")
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      expect(updateContinuousGoal(owner, pause, "user")).toEqual(final)
+      decoded.length = 0
+      expect(readGoalExecutionState(owner)).toEqual({
+        goal: { ...final, status: "active", tokenBudget: 60, turnBudget: 3, turnsAccepted: 2 }, previous: last,
+      })
+      expect(decoded).toMatchObject([
+        { request_id: "next" },
+        { request_id: "tokens" },
+        { request_id: "turns" },
+        { request_id: "resume" },
+        { goal_id: replacement.id, frontier: "second step", number: 2 },
+      ])
     } })
   })
 
