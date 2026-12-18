@@ -1,14 +1,11 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
 import { CapabilitySearchInput } from "../../src/capability/descriptor"
 import { normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
-import {
-  CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
-  capabilityRevealBaseDefinitions,
-} from "../../src/capability/reveal-receipt"
+import * as revealReceipt from "../../src/capability/reveal-receipt"
 import { Config } from "../../src/config/config"
 import { createTurnToolSurfaceCache } from "../../src/tool/surface-resolver"
 import { Identifier } from "../../src/id/id"
@@ -18,12 +15,14 @@ import { Message, Session } from "../../src/session"
 import { SystemPrompt } from "../../src/session/system"
 import { Shell } from "../../src/shell/shell"
 import { SessionLoop } from "../../src/session/loop"
+import { SessionHarnessDriver } from "../../src/session/harness-driver"
 import { SessionEventLog } from "../../src/session/event-log"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionProcessor } from "../../src/session/processor"
 import { ToolPartRequestTable } from "../../src/session/session.sql"
 import { Database, eq } from "../../src/storage/db"
 import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const model = {
@@ -118,9 +117,10 @@ async function executeSearch(
   const readRequest = () =>
     Database.use((db) => db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, running.id)).get())
   const request = readRequest()
-  const options = { toolCallId: callID, messages: [], abortSignal: new AbortController().signal }
+  const options = { toolCallId: callID, messages: [], context: {}, abortSignal: new AbortController().signal }
   const result = (await context.resolved.tools.capability_search!.execute!(params, options)) as Result
   const completed = (await MessageStore.parts(context.assistant.id)).find((part) => part.id === running.id)
+  if (completed?.type !== "tool") throw new Error(`Missing persisted search tool ${running.id}`)
   expect(completed).toMatchObject({
     id: running.id,
     sessionID: context.session.id,
@@ -138,7 +138,7 @@ async function executeSearch(
   })
   expect(readRequest()).toEqual(request)
   expect(JSON.parse(result.output).caller).toBe("conversation")
-  const receipt = result.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] as {
+  const receipt = result.metadata[revealReceipt.CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] as {
     occurrence_id: string
     search_call_id: string
     revision: number
@@ -171,6 +171,49 @@ test("selecting an extension twice on one surface commits both calls and charges
   } })
 })
 
+test("streams filter corrections and activated definitions into the next model requests", async () => {
+  await using project = await memoryProject("search-request-loop")
+  const model = { providerID: "local-search-loop", modelID: "session-prompt-owner-model" }
+  const names = ["browser_act", "browser_observe"]
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: [
+    { id: "filter", name: "capability_search", arguments: {
+      owner_refs: ["tool-registry"], next_owner_kinds: ["load_skill"], product_pillar: "code",
+    } },
+    { id: "activate", name: "capability_search", arguments: { queries: names } },
+  ] })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ browser: { enabled: true } })
+      const session = await Session.create({ kind: "assistant", title: "Tool discovery" })
+      await SessionHarnessDriver.open(session.id).submit({
+        type: "user_turn", agent: "coding", model, wait: true, text: "List the browser tools available in this project.",
+      })
+      const requests = provider.promptRequests().map(request => request.body as {
+        messages: { role: string; tool_call_id?: string; content: string }[]
+        tools: { function: { name: string } }[]
+      })
+      const history = await Session.messages({ sessionID: session.id })
+      const parts = history.flatMap(message => message.parts).filter(part => part.type === "tool")
+      expect(parts.map(part => part.callID)).toEqual(["filter", "activate"])
+      const outputs = parts.map((part, index) => {
+        if (part.state.status !== "completed") throw new Error(`Incomplete search ${part.callID}`)
+        const sent = requests[index + 1]!.messages.find(item => item.tool_call_id === part.callID)
+        expect(sent?.content).toBe(part.state.output)
+        return JSON.parse(part.state.output)
+      })
+      expect(outputs[0].filter_diagnostic).toMatchObject({
+        code: "incompatible_structural_filters", requested_kinds: [], compatible_next_owner_kinds: ["call_tool"],
+      })
+      expect(outputs[1].active_refs.map((ref: { local_ref: string }) => ref.local_ref)).toEqual(names)
+      const surfaces = requests.map(request => request.tools.map(tool => tool.function.name))
+      expect(surfaces[2]).toEqual([...surfaces[1]!, ...names])
+    } })
+  } finally {
+    provider.server.stop(true)
+  }
+}, 120_000)
+
 test("one search loads a combined native tool set and preserves the whole receipt", async () => {
   await using project = await memoryProject("combined-native-discovery")
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -180,7 +223,9 @@ test("one search loads a combined native tool set and preserves the whole receip
       "browser_act", "browser_eval", "browser_observe", "browser_session",
       "computer_act", "computer_discover", "computer_observe", "computer_session",
     ]
+    using reduce = spyOn(revealReceipt, "reduceCapabilityRevealCandidate")
     const { params, result } = await executeSearch(context, "call_native_set", queries, {})
+    expect(reduce.mock.calls.map(([candidate]) => candidate.activated.length)).toEqual([8, 8])
     expect(params.limit).toBe(8)
     const visible = JSON.parse(result.output)
     expect(visible.search_window.returned_count).toBe(8)
@@ -189,6 +234,21 @@ test("one search loads a combined native tool set and preserves the whole receip
     expect(CapabilitySearchInput.parse({ exact_refs: visible.active_refs }).limit).toBe(8)
     expect(CapabilitySearchInput.parse({ queries, limit: 3 }).limit).toBe(3)
     expect(CapabilitySearchInput.parse({ queries: ["browser"] }).limit).toBe(5)
+  } })
+})
+
+test("opted-in fuzzy matches join an exact activation in the same receipt", async () => {
+  await using project = await memoryDirectory()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const context = await occurrence()
+    const base = Object.keys(context.resolved.tools)
+    const { result } = await executeSearch(context, "call_mixed", ["browser_observe", "browser_ac"], {}, {
+      limit: 2, auto_reveal: true,
+    })
+    const visible = JSON.parse(result.output)
+    expect(visible.active_refs.map((ref: { local_ref: string }) => ref.local_ref)).toEqual(["browser_observe", "browser_act"])
+    expect(visible.tool_budget.added.count).toBe(2)
+    expect(Object.keys((await context.resolve()).tools)).toEqual([...base, "browser_observe", "browser_act"])
   } })
 })
 
@@ -238,7 +298,7 @@ test("import and fork preserve a completed search under the destination project'
           tool: "capability_search",
           state: expect.objectContaining({
             metadata: expect.objectContaining({
-              [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: { ...receipt, occurrence_id: user!.info.id },
+              [revealReceipt.CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: { ...receipt, occurrence_id: user!.info.id },
             }),
           }),
         }))
@@ -274,7 +334,7 @@ test("same-input replay and subsequent searches account for currently bound tool
       })
       expect(Object.keys(tools)).toEqual([...core, ...expected])
       const projection = SessionLoop.capabilityProjectionForResolvedTools(tools)!
-      const actual = capabilityRevealBaseDefinitions(
+      const actual = revealReceipt.capabilityRevealBaseDefinitions(
         Object.entries(tools).map(([name, tool]) => normalizedProviderToolDefinition(name, tool)),
       )
       expect(projection.active_refs.map((ref) => ref.local_ref).sort()).toEqual([...core, ...expected].sort())
@@ -339,7 +399,7 @@ test("cached session tools follow the current native settings and declared shell
     expect(Object.keys((await resolve()).tools)).toEqual(core)
     for (const [name, code] of [["browser_session", "BROWSER_DISABLED"], ["computer_session", "COMPUTER_DISABLED"]] as const) {
       await expect(initial.tools[name]!.execute!({ action: "status" }, {
-        toolCallId: Identifier.ascending("call"), messages: [], abortSignal: new AbortController().signal,
+        toolCallId: Identifier.ascending("call"), messages: [], context: {}, abortSignal: new AbortController().signal,
       })).rejects.toMatchObject({ data: { code } })
     }
     await Config.updateProjectPatch({

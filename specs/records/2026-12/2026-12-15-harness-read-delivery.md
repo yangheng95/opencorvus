@@ -1813,7 +1813,7 @@
 - 在正式会话执行含专家团的查找，分别限制类别、限制拥有者、仅限制后续操作及显式空类别，检查结构窗口、诊断、持久工具结果与回放。若复现，按后续操作是否限定收集已授权可见的兼容选项，去除类别前置条件，空数组表示未限定，保留原有排序和去重。检查有交集、真正空候选及实际流式搜索。只扩展诊断字段允许的值，不改权限、激活、调度、存储格式、界面或发布。
 - 修前正式搜索 4 项中只有显式类别通过，其余三项 filter_diagnostic 均为 null。复查 0e5c37a9d、recovery-guidance、架构、历史记录和全仓输出消费，原有通用权限引导用于真空结果和无法激活的操作。当前即便明确是结构冲突，仍把协调移交乃至结束执行的权限指引附给模型。已有精确修正操作的冲突只给出该诊断，保留普通搜索未命中及拒绝时的真实权限引导。用实际无匹配查询和回放核对分工，去除冲突时重复的无关说明。
 
-- 监督器下 packages/opencorvus 的 bun test --timeout 90000 test/capability/catalog.test.ts test/capability/reveal-owner.test.ts test/capability/recovery-guidance.test.ts test/session/p2-harness-telemetry.test.ts -t "empty structural filters|projects exactly the immutable Mission|persists bounded search|persists an exact diagnostic|auto-reveals matched|projects capability_search|guidance|recovery|grant" 共 15 项 162 断言通过。四种冲突都拿到正确的可选操作及回放原文，普通无匹配查询保留原权限说明。覆盖使命目录、真实激活与本地流式会话，五文件类型、文档、架构、路由、租约和差异通过。
+- 监督器下 packages/opencorvus 的 bun test --timeout 90000 test/capability/catalog.test.ts test/capability/reveal-owner.test.ts test/capability/recovery-guidance.test.ts test/session/p2-harness-telemetry.test.ts -t "empty structural filters|projects exactly the immutable Mission|persists bounded search|persists an exact diagnostic|auto-reveals matched|projects capability_search|guidance|recovery|grant" 共 15 项 162 断言通过。四种冲突都拿到正确的可选操作及回放原文，普通无匹配查询保留原权限说明。覆盖使命目录、真实激活与会话遥测投影，五文件类型、文档、架构、路由、租约和差异通过。
 - 复审发现交互会话的可见专家团数量独立遍历视图，未应用本次产品范围。下一轮与使命投影对照。前两轮推送中分别遇到远端并发推进和并行修改的 vision-toolkit/service.ts 类型尚未同步，保留其工作区并随本轮重新核对、合并和验收。
 
 ## 第一百七十七轮 Recall 与计划，2026-12-18 可见专家团数量偏离产品范围
@@ -1823,4 +1823,15 @@
 - 以真实项目和会话下正式运行目录对照独立推荐索引，分别查 code、work 和不限范围，核实一条结果窗口与完整数量、落库及重放。若复现，由唯一搜索投影在可发现性和产品范围判定后、类别拥有者及查询和窗口前计数，移除额外遍历并合并输出与元数据的共有字段。回归使命持有数量和矛盾产品请求、互斥过滤、跨调用者、流式激活。保持授权、历史回放、调度、存储格式、界面与交付方式。架构 17 的查询限制与移除能力字段另查。
 
 - s3iNJn 首次运行发现隔离环境只装 5 个跨产品内置包，且传入未定义值不属于可持久化输入。改为省略该键，使用正式安装器导入仓库测试项目的单产品包。kKWWup 搜索正确给出 5 个候选，实际作用域内的可见数误报为 6。修后范围内、全目录、单条窗口、落库与重放和独立推荐目录一致。输出和元数据共享统计，生产净减 5 行。
-- packages/opencorvus 监督器下 bun test --timeout 180000 test/capability/reveal-owner.test.ts test/capability/catalog.test.ts test/expert-squad/catalog-index.test.ts test/session/p2-harness-telemetry.test.ts -t "counts visible squads|persists an exact diagnostic|projects exactly the immutable Mission|empty structural filters|runtime search reuses|returns one bounded Mission|projects capability_search" 通过 10 项 140 断言，包含持有百团的使命、相反的产品请求、跨调用者、工具冲突与本地流式会话。四文件类型、文档、架构、路由、租约与差异通过。后续查八个精确名称同时激活时的重复计算。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/capability/reveal-owner.test.ts test/capability/catalog.test.ts test/expert-squad/catalog-index.test.ts test/session/p2-harness-telemetry.test.ts -t "counts visible squads|persists an exact diagnostic|projects exactly the immutable Mission|empty structural filters|runtime search reuses|returns one bounded Mission|projects capability_search" 通过 10 项 140 断言，包含持有百团的使命、相反的产品请求、跨调用者、工具冲突与会话遥测投影。四文件类型、文档、架构、路由、租约与差异通过。后续查八个精确名称同时激活时的重复计算。
+
+## 第一百七十八轮 Recall 与计划，2026-12-18 一次批量激活的重复预算和临时结果
+
+- 续用户目标和 43e319cf1，已读 capability-search-runtime、04-extensions、17-code-work-agent-platform、461a12364、30fbfee4f、ae4d8f558、工具声明、搜索投影、激活者、回执及三处真实持久化和预算测试。全仓查 reduceCapabilityRevealCandidate、activatedCapability、auto_reveal、exact_refs、deactivate_refs、duplicate_view_ref、查询个数、结果限制和工具结果构造，无委托。
+- 查询最多返回 8 个唯一引用。逐个精确命中时每增加一项，当前实现解析和折叠整个前缀、重算全部定义预算及摘要，丢弃后整批再做，并在事务中验证。仅显式选择模糊结果可跳过某个失败项，精确匹配失败必须整批报错。旧回归只核对最终状态。事务前还解析一个起止时间 0 和 1 的临时完成结果，只读取身份，事务内再以实际持久请求重新构造完成结果。架构 17 的 4 个词、5 个结果、取消激活参数与运行定义矛盾。
+- 用正式八名称搜索检查每次候选计算的实际批量，核对工具请求、持久回执、后续模型工具列表及预算。若复现，精确项一起预检，保留可选模糊项逐个试算和事务内重新校验。利用视图唯一性、窗口上限与评分语义减少冗余集合及重复判断。删除临时完成对象，用同一已验证运行中请求的身份与时间原子提交。同步架构引用，复测模糊和显式选择、失败预算、并发、进程重开、跨项目及本地流式交付。保持执行轮次、权限、调度、存储格式、界面与发布不变。
+- LErplB 显示八个命中的计算批量是 1 至 8 后再两次 8。修后为两次整批。17 项 137 断言通过，但测试文件类型检查暴露旧版调用选项缺 context 及对可选 find 结果直接比较。核对当前 ToolExecutionOptions、stage-tool-materializer、tool-result-control-protocol 与全部重放入口，补齐正式调用选项并在实库缺失目标工具时明确失败，重跑相关测试。
+- 证据更正。第 176、177 轮引用的 p2-harness-telemetry 中 projects capability_search 是通过真实写入器直接构造会话事件的遥测回归，只证明时间线投影。第 175 轮该项同样仅证明遥测。另有执行者实库写入和受控处理器重放，仍需验收下一次模型请求。读 controlled-streaming-provider、source-history、harness-driver，用本地流式端点经真实主循环连续发互斥条件和精确名称，对照每次持久化原件、发送给模型的修正选项、当前工具定义及下一次请求，不调用所选工具。
+
+- kG0BOD 本地端点收到与落库原文相同的兼容操作建议，第二步结果为零个激活项。核查隔离项目预置明确关闭浏览器工具，按启用声明场景只在测试目录打开该开关。最终三次请求的后两次逐一与两个持久结果匹配，最后请求实际追加 browser_act 和 browser_observe 两个定义。没有调用这两个工具或操作窗口。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/capability/reveal-request-metadata.test.ts test/capability/reveal-receipt.test.ts test/capability/reveal-owner.test.ts test/session/p2-harness-telemetry.test.ts -t "one search loads a combined|opted-in fuzzy|name queries activate|selecting an extension twice|import and fork|parallel projects retain|metadata-bearing search commits|monotonic occurrence capability|concurrent reveal preparation|across two operating-system|auto-reveals matched|projects capability_search" 通过 17 项 137 断言。修测试类型后 reveal-request-metadata 全文件 11 项 171 断言，随后新增 --timeout 90000 test/capability/reveal-request-metadata.test.ts -t "streams filter corrections" 通过 1 项 6 断言。含并发、跨进程、授权变更、分叉、重开与跨项目。两文件类型、文档、架构、路由、租约和差异通过。生产净减 28 行。下一轮查后续输入先入库时前轮较晚产生的搜索。

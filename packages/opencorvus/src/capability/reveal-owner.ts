@@ -5,7 +5,7 @@ import { Message, Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { MessageTable, ToolPartOutcomeTable, ToolPartRequestTable } from "@/session/session.sql"
 import { EXACT_CAPABILITY_NAME_SCORE, projectCapabilityCatalogSearch } from "./catalog"
-import { CAPABILITY_SEARCH_MAX_ITEMS, CapabilitySearchInput, type CapabilityDescriptor } from "./descriptor"
+import { CapabilitySearchInput, type CapabilityDescriptor } from "./descriptor"
 import type { LiveCapabilityCatalog } from "./catalog-binding"
 import { harnessGrantAllows, type HarnessGrantSet, type HarnessProjection } from "./harness-projection"
 import {
@@ -406,24 +406,17 @@ export function createCapabilityRevealOwner(input: {
         return activation
       }
 
-      const shouldAutoReveal =
-        params.auto_reveal !== false &&
-        params.exact_refs.length === 0 &&
-        params.queries.some((query) => query.trim().length > 0)
-      let activated: ActivatedCapability[]
+      let activated: ActivatedCapability[] = []
       if (params.exact_refs.length > 0) {
         activated = await Promise.all(params.exact_refs.map(materializeRequestedRef))
-      } else if (shouldAutoReveal) {
-        activated = []
+      } else if (params.auto_reveal !== false && results[0]?.score != null) {
         const permanentNames = new Set(baseDefinition.providerNames)
-        const activeKeys = new Set(prior.active.keys())
         for (const result of results) {
-          if (result.score !== EXACT_CAPABILITY_NAME_SCORE && params.auto_reveal !== true) continue
-          if (activated.length >= CAPABILITY_SEARCH_MAX_ITEMS) break
+          const exact = result.score === EXACT_CAPABILITY_NAME_SCORE
+          if (!exact && params.auto_reveal !== true) continue
           if (result.availability !== "visible") continue
           if (result.next_owner.kind === "open_settings" || result.next_owner.kind === "unavailable") continue
-          const encoded = CapabilityRefCodec.encode(result.ref)
-          if (activeKeys.has(encoded)) continue
+          if (prior.active.has(CapabilityRefCodec.encode(result.ref))) continue
           if (
             result.ref.kind === "tool" &&
             result.ref.owner_ref === "tool-registry" &&
@@ -441,18 +434,13 @@ export function createCapabilityRevealOwner(input: {
           try {
             const activation = await materializeRequestedRef(result.ref)
             if (matchesPermanentBaseDefinition(baseDefinition, activation)) continue
-            reduceCapabilityRevealCandidate({
-              prior,
-              activated: [...activated, activation],
-            })
+            // Exact matches succeed or fail together. Only optional fuzzy matches need individual admission.
+            if (!exact) reduceCapabilityRevealCandidate({ prior, activated: [...activated, activation] })
             activated.push(activation)
-            activeKeys.add(encoded)
           } catch (error) {
-            if (result.score === EXACT_CAPABILITY_NAME_SCORE) throw error
+            if (exact) throw error
           }
         }
-      } else {
-        activated = []
       }
 
       const candidate = reduceCapabilityRevealCandidate({
@@ -506,22 +494,6 @@ export function createCapabilityRevealOwner(input: {
         [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: receipt,
         truncated: false,
       }
-      const committed = Message.ToolPart.parse({
-        id: context.toolPartID,
-        messageID: context.messageID,
-        sessionID: context.sessionID,
-        type: "tool",
-        callID,
-        tool: "capability_search",
-        state: {
-          status: "completed",
-          input: params,
-          output,
-          title: "Capability search",
-          metadata,
-          time: { start: 0, end: 1 },
-        },
-      })
       Database.immediateTransaction((db) => {
         const message = db
           .select({ id: MessageTable.id, sessionID: MessageTable.session_id, data: MessageTable.data })
@@ -575,12 +547,12 @@ export function createCapabilityRevealOwner(input: {
         Session.writePartInTransaction(
           db,
           Message.ToolPart.parse({
-            id: committed.id,
-            messageID: committed.messageID,
-            sessionID: committed.sessionID,
+            id: current.id,
+            messageID: current.messageID,
+            sessionID: current.sessionID,
             type: "tool",
-            callID: committed.callID,
-            tool: committed.tool,
+            callID: current.callID,
+            tool: current.tool,
             metadata: current.metadata,
             state: {
               status: "completed",
