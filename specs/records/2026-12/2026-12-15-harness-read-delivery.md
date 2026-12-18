@@ -1796,3 +1796,12 @@
 
 - 5deMLh 直接观察校验库的访问器时测试工具报不支持。改为观察运行时实际调用的对外构造函数，5yeo7F 两个并发请求各三位拥有者却构造来源 18 次和视图 12 次，改后各 6 次。输入仍保持原顺序，输出已按真实引用排序，行为与别名冻结，历史事实校验和冲突诊断保留。删除失去消费者的磁盘快照验证分支，生产净减 52 行。
 - packages/opencorvus 监督器下 bun test --timeout 90000 test/capability/catalog.test.ts 全文件 23 项 211 断言，test/capability/reveal-owner.test.ts test/conversation/capability-and-live-skills.test.ts -t "persists bounded search|commits a receipt|restores the direct task tool|concurrent reveal preparation|after expiry|after uninstall" 6 项 44 断言。复审补输入顺序与已发布对象复用，视图差异和配置版本数改为正向契约，重跑四项 27 断言。四文件类型、文档、架构、路由、租约与差异通过。远端并行更新后确认 1d91cd7e0 已含第 173 轮。下一轮检查比较引用时对同一条目重复解析。
+
+## 第一百七十五轮 Recall 与计划，2026-12-18 查询排序重复解析引用
+
+- 续用户原目标及 32bf2019f。读 capability-search-runtime 230–254、6bfb8c235、c818226b4、04404da4e、能力定义、调用者清单、引用编解码、模糊搜索、激活和回执。全仓查 projectCapabilityCatalogSearch、searchCapabilityCatalog、scoreDiscoveryFields、searchFields、capabilitySearchTerms、引用比较与结构筛选。未委托。
+- 路径是用户请求进入模型后实际发出的能力查找。已编码的视图引用在查找描述后被丢弃，精确选择和分数相同的每次比较又执行严格解析及编码。每条查询重新构造相同的搜索字段，精确命中也继续对其他词打分。所有请求都构造诊断所需集合。已有测试只看结果。
+- 从真实项目运行目录取相同的调用者快照，测无查询和精确名称查询时的编码次数，保留实际结果窗口、身份、排序、分数断言。若复现，复用视图查询的键，统一筛选和统计，多词匹配共享字段，精确分数 2 高于普通评分上限 1。保留访问范围、筛选错误、空与精确语义、独立激活、协议身份及所有合法请求的排序。以正式目录、落库回放及本地流式测试复核。其他生产者排序、仅后继类别筛选的诊断另查。无调度、权限策略、存储、界面、凭据或发布变动。
+
+- oD7SuU 用真实项目、会话与 work 目录重现，浏览和三个逆序并列精确命中的编码调用分别为 150、126 次，修后均为 122 次，即描述和视图各一次。窗口、顺序、分数与原始引用一致，生产净减 20 行。
+- packages/opencorvus 监督器下 bun test --timeout 90000 test/capability/catalog.test.ts test/capability/reveal-owner.test.ts test/session/p2-harness-telemetry.test.ts -t "runtime search reuses|exact lookup distinguishes|bounded browsing|empty structural filters|projects exactly the immutable Mission|searches stable owner|explicit empty queries|persists bounded search|persists an exact diagnostic|auto-reveals matched|projects capability_search" 共 11 项 182 断言通过，覆盖实际激活、会话事件及落库。两文件类型、文档、架构、路由、租约和差异通过。复审发现未指定能力种类时互斥筛选无法返回诊断，下一轮复现。

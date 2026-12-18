@@ -490,88 +490,68 @@ export function projectCapabilityCatalogSearch(
   const descriptorByRef = new Map(
     snapshot.descriptors.map((descriptor) => [CapabilityRefCodec.encode(descriptor.ref), descriptor]),
   )
-  const structuralCandidates = snapshot.views.flatMap((view) => {
-    const descriptor = descriptorByRef.get(CapabilityRefCodec.encode(view.descriptor_ref))!
-    if (!view.discoverable_by.includes(caller)) return []
-    if (kinds && !kinds.has(descriptor.ref.kind)) return []
-    if (owners && !owners.has(descriptor.ref.owner_ref)) return []
-    if (
-      input.product_pillar &&
-      descriptor.ref.kind === "expert_squad" &&
-      !descriptor.product_pillars?.includes(input.product_pillar)
-    ) {
-      return []
-    }
-    return [{ descriptor, view }]
-  })
-  const candidates = nextOwnerKinds
-    ? structuralCandidates.filter(({ view }) => nextOwnerKinds.has(view.next_owner.kind))
-    : structuralCandidates
-  const requestedKinds = [...new Set(input.kinds ?? [])].sort(compareCanonicalStrings)
-  const requestedNextOwnerKinds = [...new Set(input.next_owner_kinds ?? [])].sort(compareCanonicalStrings)
-  const compatibleNextOwnerKinds = [...new Set(structuralCandidates.map(({ view }) => view.next_owner.kind))].sort(
-    compareCanonicalStrings,
-  )
-  const filterDiagnostic =
-    requestedKinds.length > 0 &&
-    requestedNextOwnerKinds.length > 0 &&
-    structuralCandidates.length > 0 &&
-    candidates.length === 0
-      ? CapabilitySearchFilterDiagnostic.parse({
-          code: "incompatible_structural_filters",
-          requested_kinds: requestedKinds,
-          requested_next_owner_kinds: requestedNextOwnerKinds,
-          compatible_next_owner_kinds: compatibleNextOwnerKinds,
-          message:
-            `The requested capability kinds are visible, but none have the requested next-owner kinds. ` +
-            `Use one of ${JSON.stringify(compatibleNextOwnerKinds)} or omit next_owner_kinds.`,
-        })
-      : null
   const needles = capabilitySearchTerms(input.queries)
-  // Exact selection without a separate query describes the selected leaves.
-  // Apply it to visible candidates only, keeping explicit text searches independent.
+  const exactNames = new Set(needles.map(needle => needle.toLowerCase()))
+  // Explicit activation is independent of a nonempty text query.
   const selectedRefs = needles.length === 0 && input.exact_refs.length
     ? new Set(input.exact_refs.map(CapabilityRefCodec.encode))
     : undefined
+  const compatible = kinds && nextOwnerKinds ? new Set<string>() : undefined
+  let candidateCount = 0
   const ranked: Array<{
     descriptor: CapabilityDescriptorValue
     view: CapabilityCatalogViewEntryValue
+    key: string
     score: number | null
   }> = []
-  for (const candidate of candidates) {
-    if (needles.length === 0) {
-      if (selectedRefs && !selectedRefs.has(CapabilityRefCodec.encode(candidate.descriptor.ref))) continue
-      ranked.push({ ...candidate, score: null })
-      continue
-    }
-    const scores = needles.flatMap((needle) => {
-      const lowered = needle.toLowerCase()
-      if (
-        lowered === candidate.descriptor.ref.local_ref.toLowerCase() ||
-        lowered === candidate.descriptor.name.toLowerCase()
-      ) {
-        return [EXACT_CAPABILITY_NAME_SCORE]
+  for (const view of snapshot.views) {
+    if (!view.discoverable_by.includes(caller)) continue
+    const ref = view.descriptor_ref
+    if (kinds && !kinds.has(ref.kind)) continue
+    if (owners && !owners.has(ref.owner_ref)) continue
+    const key = CapabilityRefCodec.encode(ref)
+    const descriptor = descriptorByRef.get(key)!
+    if (input.product_pillar && ref.kind === "expert_squad" && !descriptor.product_pillars?.includes(input.product_pillar)) continue
+    compatible?.add(view.next_owner.kind)
+    if (nextOwnerKinds && !nextOwnerKinds.has(view.next_owner.kind)) continue
+    candidateCount++
+    if (selectedRefs && !selectedRefs.has(key)) continue
+
+    let score: number | null = null
+    if (needles.length) {
+      if (exactNames.has(ref.local_ref.toLowerCase()) || exactNames.has(descriptor.name.toLowerCase())) {
+        score = EXACT_CAPABILITY_NAME_SCORE
+      } else {
+        const fields = searchFields(descriptor)
+        for (const needle of needles) {
+          const match = scoreDiscoveryFields(needle, fields)
+          if (match !== undefined && (score === null || match > score)) score = match
+        }
+        if (score === null) continue
       }
-      const score = scoreDiscoveryFields(needle, searchFields(candidate.descriptor))
-      return score === undefined ? [] : [score]
-    })
-    if (scores.length > 0) ranked.push({ ...candidate, score: Math.max(...scores) })
-  }
-  ranked.sort((left, right) => {
-    if (left.score !== right.score) {
-      if (left.score === null) return -1
-      if (right.score === null) return 1
-      return right.score - left.score
     }
-    return compareCanonicalStrings(
-      CapabilityRefCodec.encode(left.descriptor.ref),
-      CapabilityRefCodec.encode(right.descriptor.ref),
-    )
-  })
+    ranked.push({ descriptor, view, key, score })
+  }
+  let filterDiagnostic: CapabilitySearchFilterDiagnosticValue | null = null
+  if (compatible?.size && candidateCount === 0) {
+    const available = [...compatible].sort(compareCanonicalStrings)
+    filterDiagnostic = CapabilitySearchFilterDiagnostic.parse({
+      code: "incompatible_structural_filters",
+      requested_kinds: [...kinds!].sort(compareCanonicalStrings),
+      requested_next_owner_kinds: [...nextOwnerKinds!].sort(compareCanonicalStrings),
+      compatible_next_owner_kinds: available,
+      message:
+        `The requested capability kinds are visible, but none have the requested next-owner kinds. ` +
+        `Use one of ${JSON.stringify(available)} or omit next_owner_kinds.`,
+    })
+  }
+  ranked.sort((left, right) =>
+    (right.score ?? 0) - (left.score ?? 0) || compareCanonicalStrings(left.key, right.key),
+  )
   const selected = ranked.slice(0, input.limit)
   return {
     resultWindow: {
-      candidate_count: candidates.length,
+      candidate_count: candidateCount,
       matched_count: ranked.length,
       returned_count: selected.length,
       complete: selected.length === ranked.length,

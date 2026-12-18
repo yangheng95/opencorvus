@@ -336,6 +336,32 @@ describe("capability catalog executable discovery", () => {
     })
   })
 
+  test("runtime search reuses the view identity for browsing and tied exact names", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Browse tools" })
+      const { snapshot, caller } = await RuntimeCapabilityCatalog.snapshot({
+        config: await Config.get(), sessionID: session.id, agentID: "work",
+        executionToolIDs: ["capability_search", "read", "write", "bash"], permission: [],
+      })
+      const visible = snapshot.views.filter(view => view.discoverable_by.includes(caller))
+      const refs = visible.slice(0, 3).map(view => view.descriptor_ref)
+      expect(refs).toHaveLength(3)
+      using encoder = spyOn(CapabilityRefCodec, "encode")
+      const broad = projectCapabilityCatalogSearch(snapshot, caller, { queries: [], limit: 3 })
+      const count = encoder.mock.calls.length
+      const exact = projectCapabilityCatalogSearch(snapshot, caller, {
+        queries: refs.toReversed().map(ref => ref.local_ref), limit: 3,
+      })
+      const costs = [count, encoder.mock.calls.length - count]
+      expect(broad.resultWindow).toMatchObject({ candidate_count: visible.length, matched_count: visible.length, returned_count: 3 })
+      expect(broad.results.map(item => item.ref)).toEqual(refs)
+      expect(exact.results.map(item => [item.ref, item.score])).toEqual(refs.map(ref => [ref, 2]))
+      const budget = snapshot.descriptors.length + snapshot.views.length
+      expect(Math.max(...costs)).toBeLessThanOrEqual(budget)
+    } })
+  })
+
   test("content-addresses concurrent runtime composition without a mutation-prone request join", async () => {
     await using project = await memoryProject()
     await Instance.provide({
