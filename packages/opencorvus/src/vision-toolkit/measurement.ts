@@ -57,7 +57,9 @@ export function analyzeDecodedImage(decoded: DecodedPNG, maxColors: number, scra
   const { colors, background: bg, visiblePixels, opaquePixels, contentPixelRatio, bounds } = pixelStatistics(decoded)
   const totalPixels = decoded.width * decoded.height
   const swatches = visiblePalette(decoded, maxColors, scratch ?? new Uint32Array(totalPixels), visiblePixels === opaquePixels)
-  const background = bg ? { hex: rgbToHex(...bg), rgb: bg, relativeLuminance: computeRelativeLuminance(...bg) } : null
+  const background = bg ? {
+    ...bg, hex: rgbToHex(...bg.rgb, bg.alpha), relativeLuminance: computeRelativeLuminance(...bg.rgb),
+  } : null
   const palette: DominantColorEntry[] = swatches.map(({ count, rgb, alpha }) => {
     const lum = computeRelativeLuminance(...rgb)
     // Composite onto each opaque backing in sRGB before linearizing for WCAG.
@@ -68,7 +70,7 @@ export function analyzeDecodedImage(decoded: DecodedPNG, maxColors: number, scra
     }
     const contrastVsWhite = contrastOn([255, 255, 255], 1)
     const contrastVsBlack = contrastOn([0, 0, 0], 0)
-    const contrastVsBackground = background ? contrastOn(background.rgb, background.relativeLuminance) : null
+    const contrastVsBackground = background?.alpha === 255 ? contrastOn(background.rgb, background.relativeLuminance) : null
     return {
       hex: rgbToHex(...rgb, alpha),
       rgb,

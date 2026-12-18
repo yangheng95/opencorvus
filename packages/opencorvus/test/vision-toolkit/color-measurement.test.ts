@@ -105,6 +105,26 @@ test.each([[1, 5], [5, 1]] as const)("a %i by %i strip counts each outer sample 
   })
 })
 
+test.each([[64, 255, "#FFFFFF40", null], [255, 32, "#FFFFFF", 1]] as const)(
+  "a white mark on a white field with alpha %i is localized independently of the backing",
+  (base, mark, hex, contrast) => {
+    const data = Buffer.alloc(128 * 80 * 4, Buffer.from([255, 255, 255, base]))
+    for (let y = 19; y < 45; y++) {
+      for (let x = 52; x < 85; x++) data[4 * (128 * y + x) + 3] = mark
+    }
+    const result = analyzeDecodedImage({ data, width: 128, height: 80 }, 3)
+    expect(result).toMatchObject({
+      background: { hex, alpha: base },
+      contentPixelRatio: 858 / (128 * 80),
+      contentBounds: { pixels: { x: 52, y: 19, width: 33, height: 26 } },
+      uniqueColorBuckets: 1,
+    })
+    expect(result.palette[1]).toMatchObject({
+      alpha: mark, contrastVsBackground: contrast, wcagAA: { onBackground: contrast === null ? null : false },
+    })
+  },
+)
+
 test("a transparent center and corners keep the measured solid surround as background", () => {
   const data = Buffer.alloc(100 * 4, 255)
   for (const i of [0, 9, 90, 99, 44, 45, 54, 55]) data[i * 4 + 3] = 0

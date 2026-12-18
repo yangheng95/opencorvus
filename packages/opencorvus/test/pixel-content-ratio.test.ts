@@ -84,6 +84,26 @@ describe("content pixel ratio", () => {
     expect(pixelStatistics(banded, { x: 0, y: 10, width: 40, height: 10 }).contentPixelRatio).toBe(0)
   })
 
+  test("a window measures alpha differences against its own visible background", () => {
+    const pane = image(60, 40, (x, y) => {
+      if (x < 20 || x >= 40 || y < 10 || y >= 30) return [19, 34, 73, 255]
+      return [19, 34, 73, x < 25 ? 255 : 64]
+    })
+    const stats = pixelStatistics(pane, { x: 20, y: 10, width: 20, height: 20 })
+    expect(stats.background).toEqual({ rgb: [19, 34, 73], alpha: 64 })
+    expect(stats.colors).toHaveLength(1)
+    expect(stats.bounds).toEqual({ x: 20, y: 10, width: 5, height: 20 })
+    expect(stats.contentPixelRatio).toBe(0.25)
+  })
+
+  test("alpha uses the same strict tolerance as color and the dominant color's own samples", () => {
+    const alphas = [88, 112, 112, 112, 137]
+    const stats = pixelStatistics(image(9, 1, x => x < 5 ? [20, 22, 24, alphas[x]!] : [244, 245, 246, 255]))
+    expect(stats.background).toEqual({ rgb: [20, 22, 24], alpha: 112 })
+    expect(stats.bounds).toEqual({ x: 4, y: 0, width: 5, height: 1 })
+    expect(stats.contentPixelRatio).toBe(5 / 9)
+  })
+
   test("snaps fractional region coordinates to integer pixels and guards invalid regions and truncated buffers", () => {
     const banded = withBand(WHITE, INK)
     const fractionalRatio = pixelStatistics(banded, { x: 0.4, y: 0.4, width: 39.2, height: 29.2 }).contentPixelRatio

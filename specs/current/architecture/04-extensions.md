@@ -969,14 +969,16 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   颜色统计。visibleRatio 统计通道值至少为 16 的比例，opaqueRatio 只计 255。
   分析窗口最外一圈按像素位置计数，超过一半低于 16 时推断为透明画布，
   内容为全部可见像素，background、contrastVsBackground 和 onBackground
-  均为 null。其他窗口按每通道高四位分组，最常见组的实际颜色均值作为背景，
-  任一通道与背景相差超过 24 才计入内容。内容范围与占比来自同一组像素，
+  均为 null。其他窗口按红绿蓝每通道高四位分组，最常见组的实际颜色均值作为背景，
+  背景 alpha 取该组可见像素透明度的上中位数。可见像素的颜色或透明度任一通道
+  与背景相差超过 24 才计入内容。内容范围与占比来自同一组像素，
   占比分母包含透明像素。uniqueColorBuckets 记录分组数量。background 是估计值，
   组内均色可能未在原图单独出现。palette 按解码后的可见 RGBA 四通道分别计数，
   按频数递减、平频按无符号 RGBA 值递增排列，share 的分母为全部可见像素。
   alpha 为八位通道值。hex 对不透明色使用 #RRGGBB，半透明色使用 #RRGGBBAA。
-  relativeLuminance 为原色亮度。对比度按该颜色分别叠加到白、黑及估计背景后计算，
-  三种参照均视为不透明。色板对比度保留计算值，普通及大号文字的阈值判断
+  relativeLuminance 为原色亮度。对比度按该颜色分别叠加到白、黑及不透明估计背景后计算。
+  估计背景半透明时下层颜色未知，contrastVsBackground 和 onBackground 均为 null。
+  色板对比度保留计算值，普通及大号文字的阈值判断
   在任何显示舍入前完成。色板颜色不能证明实际文字与其相邻背景的对比度。
   vision_inspect 对原件执行方向校正后，inspect 和 diff 直接读取四通道像素，
   grid 读取正向 PNG 及其实际宽高。头部或像素无法解码均返回带原件名的
