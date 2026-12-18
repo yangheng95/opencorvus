@@ -20,8 +20,18 @@ import { ContextMenu } from "./ui/ContextMenu"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { dialogOpeningFocusTarget } from "./ui/Dialog"
 import { Virtualizer, type VirtualizerHandle, type CustomContainerComponentProps, type CustomItemComponentProps } from "virtua/solid"
-import { ApiError, apiJson, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { ApiAuthorityChangedError, ApiError, apiJson, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { copyText } from "../services/clipboard"
+import {
+  EMPTY_PROJECT_GIT_STATUS,
+  fileGitStatusLabelKey,
+  fileGitStatusLetter,
+  indexProjectGitStatus,
+  loadProjectGitStatus,
+  lookupExplorerGitStatus,
+  type ProjectGitStatusIndex,
+  type ResolvedExplorerGitStatus,
+} from "../services/file-git-status"
 import { boardStore } from "../store/board"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { workLedgerProject } from "../services/work-ledger"
@@ -33,6 +43,7 @@ import {
   copyFileItem,
   fileEditorReserved,
   fileExplorerFolderRequest,
+  fileWorkbenchRevision,
   FileEditorAdmissionError,
   createFileItem,
   deleteFileItem,
@@ -84,6 +95,7 @@ const FILE_EXPLORER_ROW_PADDING_END_PX = 8
 const SEARCH_LIMIT = 80
 const INITIAL_DIRECTORY_LOAD_DELAY_MS = 250
 const ACTIVE_DIRECTORY_REFRESH_INTERVAL_MS = 15_000
+const GIT_STATUS_REFRESH_DEBOUNCE_MS = 200
 const EXPLORER_SELECTION_MIME = "application/x-opencorvus-explorer-selection"
 const EXPLORER_ROW_KEY_SHORTCUTS = "PageUp PageDown Control+Space Shift+Space"
 
@@ -502,6 +514,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
   const deferredQuery = createMemo(() => query().trim() && deferredSearch())
   const [expandedPaths, setExpandedPaths] = createSignal(new Set<string>([""]))
   const [childrenByPath, setChildrenByPath] = createSignal(new Map<string, FileListingNode[]>())
+  const [gitStatusIndex, setGitStatusIndex] = createSignal<ProjectGitStatusIndex>(EMPTY_PROJECT_GIT_STATUS)
   const [loadingPaths, setLoadingPaths] = createSignal(new Set<string>())
   const [directoryErrors, setDirectoryErrors] = createSignal(new Map<string, ExplorerDirectoryFailure>())
   const [uploadOperation, setUploadOperation] = createSignal<{ token: number; directory: string } | null>(null)
@@ -769,8 +782,20 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
 
   const uploading = createMemo(() => uploadOperation()?.directory === directory())
   let disposed = false
+  let gitStatusSequence = 0
+  let gitStatusController: AbortController | undefined
+  let gitStatusRefreshTimer: number | undefined
+  function cancelGitStatusRefresh(): void {
+    if (gitStatusRefreshTimer !== undefined) {
+      window.clearTimeout(gitStatusRefreshTimer)
+      gitStatusRefreshTimer = undefined
+    }
+    gitStatusController?.abort()
+    gitStatusController = undefined
+  }
   onCleanup(() => {
     disposed = true
+    cancelGitStatusRefresh()
   })
   let directoryLoadSequence = 0
   let uploadOperationSequence = 0
@@ -883,11 +908,51 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     }
   }
 
+  async function loadGitStatus(scope: ExplorerOperationScope): Promise<void> {
+    if (!active() || !ownsExplorerOperation(scope)) return
+    cancelGitStatusRefresh()
+    const token = ++gitStatusSequence
+    const controller = new AbortController()
+    gitStatusController = controller
+    try {
+      const entries = await loadProjectGitStatus(scope.directory, {
+        authority: scope.authority,
+        signal: controller.signal,
+      })
+      if (token !== gitStatusSequence || controller.signal.aborted || !ownsExplorerOperation(scope)) return
+      setGitStatusIndex(indexProjectGitStatus(entries, scope.directory))
+    } catch (error) {
+      if (
+        token !== gitStatusSequence ||
+        controller.signal.aborted ||
+        error instanceof ApiAuthorityChangedError ||
+        (error instanceof DOMException && error.name === "AbortError")
+      ) {
+        return
+      }
+      console.debug("[file-explorer] git status failed", error)
+    } finally {
+      if (gitStatusController === controller) gitStatusController = undefined
+    }
+  }
+
+  function scheduleGitStatusRefresh(scope: ExplorerOperationScope): void {
+    if (!active() || !ownsExplorerOperation(scope)) return
+    if (gitStatusRefreshTimer !== undefined) window.clearTimeout(gitStatusRefreshTimer)
+    gitStatusRefreshTimer = window.setTimeout(() => {
+      gitStatusRefreshTimer = undefined
+      void loadGitStatus(scope)
+    }, GIT_STATUS_REFRESH_DEBOUNCE_MS)
+  }
+
   createEffect(() => {
     const currentDirectory = directory()
     const authority = captureApiAuthority()
     const selectionEpoch = boardStore.selectEpoch
     const enabled = active()
+    cancelGitStatusRefresh()
+    gitStatusSequence += 1
+    setGitStatusIndex(EMPTY_PROJECT_GIT_STATUS)
     setChildrenByPath(new Map())
     setLoadingPaths(new Set<string>())
     setDirectoryErrors(new Map())
@@ -903,9 +968,17 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     requiredDirectoryLoadTokens.clear()
     if (!enabled || !currentDirectory) return
     const scope = { directory: currentDirectory, authority, selectionEpoch }
-    const timer = window.setTimeout(() => void loadDirectory("", { scope }), INITIAL_DIRECTORY_LOAD_DELAY_MS)
+    const timer = window.setTimeout(() => {
+      void loadDirectory("", { scope })
+      void loadGitStatus(scope)
+    }, INITIAL_DIRECTORY_LOAD_DELAY_MS)
     onCleanup(() => window.clearTimeout(timer))
   })
+
+  createEffect(on(fileWorkbenchRevision, () => {
+    const scope = currentOperationScope()
+    if (active() && scope?.authority) scheduleGitStatusRefresh(scope)
+  }, { defer: true }))
 
   async function refreshActiveDirectoryListings(
     scope: ExplorerOperationScope,
@@ -935,6 +1008,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       !visiblePaths.includes(path) || !childrenByPath().has(path),
     )
     const reads = batch(() => visiblePaths.map((path) => loadDirectory(path, { force: true, scope })))
+    void loadGitStatus(scope)
     const results = await Promise.all(reads)
     const membershipChanged = results.some((result) => result?.status === "loaded" && result.membershipChanged)
     const needsSearch = target === "project" || membershipChanged || hasUnobservedParent ||
@@ -955,10 +1029,12 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       const projectChanged = event.type === "work-ledger.changed" && event.sourceType === "vcs.branch.updated" &&
         event.directory && projectDirectoryKey(event.directory) === directoryKey
       if (event.type === "work-ledger.connected" || projectChanged) {
+        scheduleGitStatusRefresh(scope)
         setPendingRefresh("project")
         return
       }
       if (event.type !== "work-ledger.file-changed" || projectDirectoryKey(event.directory) !== directoryKey) return
+      scheduleGitStatusRefresh(scope)
       const affectsMembership = event.sourceType === "file.edited" ? !event.resourceID : event.membershipChanged
       if (!affectsMembership) return
       const parent = parentProjectPath(event.path, scope.directory)
@@ -1752,7 +1828,11 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       return
     }
     await runMutation("refresh", scope, async (_ownsOperation, outcome) => {
-      outcome.refresh = await refreshFileViews(["", ...expandedPaths()], scope)
+      const [refresh] = await Promise.all([
+        refreshFileViews(["", ...expandedPaths()], scope),
+        loadGitStatus(scope),
+      ])
+      outcome.refresh = refresh
     })
   }
 
@@ -2465,11 +2545,47 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     )
   }
 
+  const gitStatusTooltip = (status: ResolvedExplorerGitStatus) =>
+    status.kind === "directory" ? t("vcs.dirty") : t(fileGitStatusLabelKey(status.status))
+
+  const renderGitStatusBadge = (status: Accessor<ResolvedExplorerGitStatus | undefined>) => (
+    <Show when={status()}>
+      {(info) => (
+        <Show
+          when={info().kind === "file"}
+          fallback={
+            <span
+              class="oc-file-row__git-dot"
+              data-ui="file-explorer-git-dot"
+              data-status={info().status}
+              role="img"
+              aria-label={t("vcs.dirty")}
+              title={t("vcs.dirty")}
+            />
+          }
+        >
+          <span
+            class="oc-file-row__git-status"
+            data-ui="file-explorer-git-status"
+            data-status={info().status}
+            role="img"
+            aria-label={t(fileGitStatusLabelKey(info().status))}
+            title={t(fileGitStatusLabelKey(info().status))}
+          >
+            {fileGitStatusLetter(info().status)}
+          </span>
+        </Show>
+      )}
+    </Show>
+  )
+
   const renderRow = (current: Accessor<ExplorerRow>) => {
     if (untrack(current).kind === "search") {
       const row = () => current() as Extract<ExplorerRow, { kind: "search" }>
       const item = () => selectionFromRow(row())
       const isDirectory = () => item().type === "directory"
+      const gitStatus = () => lookupExplorerGitStatus(gitStatusIndex(), item().path, isDirectory(), directory())
+      const hasGitStatus = createMemo(() => Boolean(gitStatus()))
       const activate = () => {
         if (!isDirectory()) {
           openExplorerFile(item().path)
@@ -2519,12 +2635,14 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
             data-selected={isSearchRowSelected() ? "true" : "false"}
             data-dragging={isSearchRowDragging() ? "true" : undefined}
             data-drop-target={isSearchRowDropTarget() ? dropStatus() : undefined}
+            data-git-status={gitStatus()?.status}
+            data-git-status-scope={gitStatus()?.kind}
             aria-current={isSearchRowCurrent() ? "true" : undefined}
             aria-label={isSearchRowSelected() ? t("explorer.selected_path_hint", { path: label() }) : label()}
             aria-keyshortcuts={`${EXPLORER_ROW_KEY_SHORTCUTS} Escape`}
             draggable={!commandBusy()}
             style={{ "--file-explorer-row-depth": String(row().depth) }}
-            title={label()}
+            title={gitStatus() ? `${label()} · ${gitStatusTooltip(gitStatus()!)}` : label()}
             onContextMenu={() => prepareContextSelection(item())}
             onDragStart={(event) => beginExplorerRowDrag(event, item())}
             onDragEnd={clearExplorerDrag}
@@ -2546,7 +2664,12 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
             onDrop={(event) => void handleExplorerDrop(event, rowDropDirectory())}
             onClick={(event) => handleRowClick(event, item(), activate)}
           >
-            <FileRowContent name={filePathLabel(item().name)} icon={isDirectory() ? "folder" : fileIconName(item().name)} detail={directoryDetail()} />
+            <FileRowContent
+              name={filePathLabel(item().name)}
+              icon={isDirectory() ? "folder" : fileIconName(item().name)}
+              detail={directoryDetail()}
+              trailing={hasGitStatus() ? renderGitStatusBadge(gitStatus) : undefined}
+            />
           </ContextMenu.Trigger>
           {renderItemContextMenu(item, () => ({ isDirectory: isDirectory(), activate }))}
         </ContextMenu.Root>
@@ -2557,6 +2680,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     const node = () => row().node
     const isDirectory = () => node().directoryTarget
     const item = () => selectionFromNode(node())
+    const gitStatus = () => lookupExplorerGitStatus(gitStatusIndex(), item().path, isDirectory(), directory())
     const isNodeSelected = () => isSelected(item())
     const readStatus = () => {
       const current = row()
@@ -2564,6 +2688,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       if (current.error) return t("common.error")
       return current.empty ? t("explorer.folder_empty") : undefined
     }
+    const hasTrailing = createMemo(() => Boolean(readStatus() || gitStatus()))
     const selectedLabel = () => {
       if (!isNodeSelected()) return undefined
       const label = t("explorer.selected_path_hint", { path: filePathLabel(node().path) })
@@ -2598,13 +2723,15 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
           data-dragging={isNodeDragging() ? "true" : undefined}
           data-drop-target={isNodeDropTarget() ? dropStatus() : undefined}
           data-ignored={node().ignored ? "true" : "false"}
+          data-git-status={gitStatus()?.status}
+          data-git-status-scope={gitStatus()?.kind}
           aria-current={isNodeCurrent() ? "true" : undefined}
           aria-expanded={isDirectory() ? row().expanded : undefined}
           aria-label={selectedLabel()}
           aria-keyshortcuts={EXPLORER_ROW_KEY_SHORTCUTS}
           draggable={!commandBusy()}
           style={{ "--file-explorer-row-depth": String(row().depth) }}
-          title={filePathLabel(node().path)}
+          title={gitStatus() ? `${filePathLabel(node().path)} · ${gitStatusTooltip(gitStatus()!)}` : filePathLabel(node().path)}
           onContextMenu={() => prepareContextSelection(item())}
           onDragStart={(event) => beginExplorerRowDrag(event, item())}
           onDragEnd={clearExplorerDrag}
@@ -2631,7 +2758,14 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
             icon={isDirectory() ? (row().expanded ? "folder-open" : "folder") : fileIconName(node().name)}
             expandable={isDirectory()}
             expanded={row().expanded}
-            trailing={readStatus()}
+            trailing={
+              hasTrailing() ? (
+                <>
+                  <Show when={readStatus()}>{(status) => <span>{status()}</span>}</Show>
+                  {renderGitStatusBadge(gitStatus)}
+                </>
+              ) : undefined
+            }
           />
         </ContextMenu.Trigger>
         {renderItemContextMenu(item, () => ({ isDirectory: isDirectory(), expanded: row().expanded, activate }))}

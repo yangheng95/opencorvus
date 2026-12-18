@@ -336,9 +336,10 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
     setSettingsStore({
       sidebarWidth: null,
       sidebarCollapsed: false,
+      rightDockWidth: null,
     })
     try {
-      await saveSettings({ fields: ["sidebarWidth", "sidebarCollapsed"] })
+      await saveSettings({ fields: ["sidebarWidth", "sidebarCollapsed", "rightDockWidth"] })
     } finally {
       closeMenu()
     }

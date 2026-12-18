@@ -103,3 +103,61 @@
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
 }
+
+.oc-file-row[data-git-status="added"][data-git-status-scope="file"]:not([data-ignored="true"]) .oc-file-row__name {
+  color: var(--diff-add-fg);
+}
+
+.oc-file-row[data-git-status="modified"][data-git-status-scope="file"]:not([data-ignored="true"]) .oc-file-row__name {
+  color: var(--warn);
+}
+
+.oc-file-row[data-git-status="deleted"][data-git-status-scope="file"]:not([data-ignored="true"]) .oc-file-row__name {
+  color: var(--diff-del-fg);
+}
+
+.oc-file-row__git-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(14px * var(--ui-scale));
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-flat);
+  letter-spacing: var(--ui-letter-spacing-normal);
+  flex: 0 0 auto;
+}
+
+.oc-file-row__git-status[data-status="added"] {
+  color: var(--diff-add-fg);
+}
+
+.oc-file-row__git-status[data-status="modified"] {
+  color: var(--warn);
+}
+
+.oc-file-row__git-status[data-status="deleted"] {
+  color: var(--diff-del-fg);
+}
+
+.oc-file-row__git-dot {
+  display: inline-block;
+  width: calc(6px * var(--ui-scale));
+  height: calc(6px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  flex: 0 0 auto;
+  margin-inline: var(--ui-gap-xs);
+}
+
+.oc-file-row__git-dot[data-status="added"] {
+  background: var(--good);
+}
+
+.oc-file-row__git-dot[data-status="modified"] {
+  background: var(--warn);
+}
+
+.oc-file-row__git-dot[data-status="deleted"] {
+  background: var(--bad);
+}
