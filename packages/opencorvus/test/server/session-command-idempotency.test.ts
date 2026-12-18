@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Hono } from "hono"
 import path from "node:path"
-import { writeFile } from "node:fs/promises"
+import { mkdir, writeFile } from "node:fs/promises"
+import { pathToFileURL } from "node:url"
 import { Config } from "../../src/config/config"
 import { Identifier } from "../../src/id/id"
 import { Plugin } from "../../src/plugin"
@@ -46,6 +47,48 @@ function request(sessionID: string, action: "command" | "init", body: Record<str
 }
 
 describe("public Session command identity", () => {
+  test.each(["~/", "~\\"])("command files and instruction imports use the same runtime home (%s)", async prefix => {
+    await withCommandProject(async provider => {
+      const previous = process.env.OPENCORVUS_TEST_HOME
+      const home = path.join(Instance.directory, "personal")
+      const filename = prefix + "invoice.txt"
+      try {
+        process.env.OPENCORVUS_TEST_HOME = home
+        for (const [folder, label] of [["personal", "Personal"], ["~", "Workspace"]] as const) {
+          const root = path.join(Instance.directory, folder)
+          await mkdir(root)
+          await writeFile(path.join(root, "invoice.txt"), `${label} invoice.`)
+          await writeFile(path.join(root, "units.md"), `${label} units.`)
+          await writeFile(path.join(root, "rules.md"), `${label} rules. @${prefix}units.md`)
+        }
+        await Config.updateProjectPatch({
+          instructions: [prefix + "rules.md"],
+          command: { report: { template: `Read @${filename}`, agent: "chat" } },
+        })
+        const session = await Session.create({ kind: "assistant", title: "Home path" })
+        const messageID = Identifier.ascending("message")
+        const response = await request(session.id, "command", {
+          messageID, command: "report", arguments: "", model: `${model.providerID}/${model.modelID}`,
+        })()
+        expect(response.status).toBe(200)
+        const saved = await MessageStore.get({ sessionID: session.id, messageID })
+        expect(saved.parts.find(part => part.type === "file")).toMatchObject({
+          filename, url: pathToFileURL(path.join(home, "invoice.txt")).href,
+        })
+        const wire = provider.promptRequests()[0]!.body as { messages: { role: string; content: unknown }[] }
+        const system = wire.messages.find(row => row.role === "system")?.content
+        expect(system).toContain("Personal rules.")
+        expect(system).toContain("Personal units.")
+        expect(wire.messages.findLast(row => row.role === "user")?.content).toContainEqual(
+          expect.objectContaining({ type: "text", text: expect.stringContaining("Personal invoice.") }),
+        )
+      } finally {
+        if (previous === undefined) delete process.env.OPENCORVUS_TEST_HOME
+        else process.env.OPENCORVUS_TEST_HOME = previous
+      }
+    })
+  }, 60_000)
+
   test("a replayed command keeps one expanded input with literal arguments and its declared file", async () => {
     await withCommandProject(async provider => {
       const argument = "declared source.txt"

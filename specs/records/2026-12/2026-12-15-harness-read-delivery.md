@@ -1758,3 +1758,11 @@
 
 - n51p4n 扫描在 220、275 两处多返回了转义示例。读工具把 sample.md 加入实际 loaded，命令重放持久化输入也出现额外分片。复用已有语法解析范围后，原文照常交付，目录回执精确为真实规则与单位文件；全局配置、启用规则和模板保留真实文件名、位置与单次请求中的实际内容。生产增加一行。
 - packages/opencorvus 监督器执行 bun test --timeout 90000 test/harness-logic-coherence-and-subtraction.test.ts test/harness-round7-instruction-worktree-memory-llm.test.ts test/server/session-command-idempotency.test.ts -t "Markdown file declarations|dotted declarations|instruction imports keep|a replayed command keeps|disabled project discovery"，6 项 31 断言通过，覆盖混合换行、原文位置、代码、显式指令、真实目录读取和命令流式回放。四文件类型、文档、架构、路由、租约和差异通过。后续调查同一主目录引用在规则和命令间的路径展开。
+
+## 第一百七十一轮 Recall 与计划，2026-12-18 指令和命令的主目录路径
+
+- 续原目标和 ba98f8fa8。读 04-extensions、外部发现方案、Global.Path.home、测试隔离、Filesystem.resolve、external-homes、resolvePromptParts、systemSources、resolveReference、口令模板与读取权限、持久化文件和会话级快照。全仓查 expandHomePath、homedir、主目录前缀、命令、技能和外部目录调用。未委托。工具和外部目录接受主目录后的两种分隔符；指令配置、嵌套导入和命令只识别正斜杠且绕过当前隔离主目录。Windows 上遇到反斜杠时，项目内同名文件可能静默顶替预期文件。
+- 在隔离项目中指定测试主目录，准备同名不同内容，通过真实命令与流式提供方观察消息记录和请求中的来源及内容。只使用测试目录。若复现，复用文件系统已有路径展开，统一目录前缀、保留各自基准目录、裸波浪号与空格语义。原外部配置的首尾空白清理与真实文件名字面值分开，沿用实际读权限与项目归属。技能配置消费者下一轮独立核查。无队列、任务执行、存储、权限策略、界面和发布改动。
+
+- aDdDT6 原命令成功但保存地址为工作目录下 %7E/invoice.txt，预期为 personal/invoice.txt。抽取文件系统已用的目录前缀解析，外部配置继续自行去空白和处理单独波浪号，目录规则、配置路径与静态命令用当前 Global.Path.home。Windows 上两种分隔符均命中指定目录，在库附件名保留用户拼写。真实请求正文使用 personal 下发票，全局前缀含对应规则和递归导入的单位。生产净减 13 行。
+- packages/opencorvus 监督器下 bun test --timeout 90000 test/server/session-command-idempotency.test.ts test/harness-logic-coherence-and-subtraction.test.ts test/harness-round7-instruction-worktree-memory-llm.test.ts -t "command files and instruction|a replayed command keeps|disabled project discovery|instruction imports keep|InstructionPrompt enforces" 与 test/skill/external-skill-discovery.test.ts test/mcp/mcp-discovery.test.ts -t "discovers .agents|projects global Codex|statically scans Claude"，共 10 项 75 断言通过，覆盖目录级规则、命令重放、外部技能与静态发现。五文件类型、文档、架构、路由、租约和差异通过。同期 parts.ts 事务重构已由 d2e606cee 独立提交。上游 baad299a1 已含第 168 轮。下一轮检查原生技能配置路径。

@@ -10,11 +10,7 @@ export const EXTERNAL_PROJECT_DIRS = [".agents", ".claude", ".codex", ".dsh"] as
 
 export function expandHomePath(rawPath: string, home = Global.Path.home): string {
   const trimmed = rawPath.trim()
-  if (trimmed === "~") return home
-  if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
-    return path.join(home, trimmed.slice(2))
-  }
-  return trimmed
+  return trimmed === "~" ? home : Filesystem.expandHomePrefix(trimmed, home)
 }
 
 export function resolveExternalEnvHome(

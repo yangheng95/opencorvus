@@ -1,6 +1,6 @@
 import path from "path"
 import { mediaInputModality } from "@opencorvus-ai/util/mime"
-import os from "os"
+import { Global } from "../../global"
 import fs from "fs/promises"
 import {
   LOCAL_DIRECTORY_REFERENCE_MIME,
@@ -92,9 +92,7 @@ export async function resolvePromptParts(
 ): Promise<PromptInput["parts"]> {
   const files = await Promise.all(
     [...new Set(filenames)].map(async (name): Promise<Extract<PromptInput["parts"][number], { type: "file" }>> => {
-      const filepath = name.startsWith("~/")
-        ? path.join(os.homedir(), name.slice(2))
-        : path.resolve(Instance.worktree, name)
+      const filepath = path.resolve(Instance.worktree, Filesystem.expandHomePrefix(name, Global.Path.home))
 
       const stats = await fs.stat(filepath).catch((error) => {
         throw new Error(`Prompt file reference ${JSON.stringify(name)} does not exist at ${filepath}`, { cause: error })

@@ -1,5 +1,4 @@
 import path from "path"
-import os from "os"
 import { readdir, stat } from "fs/promises"
 import { Global } from "../global"
 import { Filesystem } from "../util/filesystem"
@@ -162,7 +161,7 @@ export namespace InstructionPrompt {
         sources.set(instruction, { url: instruction })
         continue
       }
-      const expanded = instruction.startsWith("~/") ? path.join(os.homedir(), instruction.slice(2)) : instruction
+      const expanded = Filesystem.expandHomePrefix(instruction, Global.Path.home)
       const absolute = path.isAbsolute(expanded)
       const pattern = expanded.split(path.sep).join("/")
       if (!absolute && !roots.length) {
@@ -186,11 +185,7 @@ export namespace InstructionPrompt {
   }
 
   async function resolveReference(filepath: string, reference: string): Promise<string | undefined> {
-    const target = reference.startsWith("~/")
-      ? path.join(os.homedir(), reference.slice(2))
-      : path.isAbsolute(reference)
-        ? reference
-        : path.resolve(path.dirname(filepath), reference)
+    const target = path.resolve(path.dirname(filepath), Filesystem.expandHomePrefix(reference, Global.Path.home))
     const entry = await stat(target).catch(ignoreMissingPath)
     if (entry) return entry.isFile() ? path.resolve(Filesystem.normalizePath(target)) : undefined
     return findNamedFile(path.dirname(target), [path.basename(target)])

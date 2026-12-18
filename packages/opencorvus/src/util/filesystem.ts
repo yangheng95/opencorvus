@@ -454,14 +454,12 @@ export namespace Filesystem {
     return new RegExp(`^\\/(?:${mounts})\\/[a-zA-Z]\\/`).test(p)
   }
 
-  function expandHomePath(p: string): string {
-    if (p === "~") return homedir()
-    if (p.startsWith("~/") || p.startsWith("~\\")) return join(homedir(), p.slice(2))
-    return p
+  export function expandHomePrefix(p: string, home?: string): string {
+    return p.startsWith("~/") || p.startsWith("~\\") ? join(home ?? homedir(), p.slice(2)) : p
   }
 
   export function resolve(p: string): string {
-    p = expandHomePath(p)
+    p = p === "~" ? homedir() : expandHomePrefix(p)
     if (process.platform !== "win32" && /^[A-Za-z]:[\\/]/.test(p)) {
       throw new InvalidDirectoryError({
         value: p,
