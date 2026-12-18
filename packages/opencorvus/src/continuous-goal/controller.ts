@@ -24,7 +24,7 @@ import {
   runWithInitializedIndependentProject,
 } from "@/project/independent-project-owner"
 import { isTaskStopping } from "@/engine/task-stop-fence"
-import { findTask, pendingInteractionCounts } from "@/engine/store"
+import { pendingInteractionCounts } from "@/engine/store"
 import {
   hasActiveTaskControlRuntime,
   taskRootIngressContinuationFrontier,
@@ -411,12 +411,6 @@ type GoalExecutionCandidate = { owner: GoalOwner; goal: ContinuousGoalView }
 function ownerRequiresActiveTaskControlRuntime(scope: GoalScope, goal: ContinuousGoalView): boolean {
   const { owner } = scope
   if (goal.status !== "active" || owner.kind === "chat" || hasActiveTaskControlRuntime(owner.directory)) return false
-  if (owner.kind === "task") {
-    return (
-      findTask(owner.id)?.activity_status === "running" ||
-      listCurrentTaskWaits({ taskID: owner.id, limit: 1 }).length > 0
-    )
-  }
   return scope.hasRunningTasks()
 }
 

@@ -2313,3 +2313,12 @@
 
 - 回验。相同脚本普通读取通过，后置钩子仅增加 524288 字符的追踪字段时第二次调用取游标抛 TypeError。将回执元数据收拢至 rpcMetadata，超限时仅对有读取范围且位置数相等的游标保留 nextPages 和 truncated，连同原缩短标记一起按实际编码核算上限。两种模式都返回同一行的第 2000 列及第 3 行两个准确位置，最后一页为 false 和 null，三次调用还原含补充字符与空行的全文，图片原件位置不变。同步 04-extensions。
 - 监督器下 bun test --timeout 180000，run-script-result-integrity、harness-round14-runscript-ls-runtime-context-system-patch-diagnostics 筛选 `script continues mixed text windows|preserve both explicit MCP outcomes|script RPC previews|a bounded script receipt|a long extension title|a long script tool title|script text pages|script reads keep numbered|script snapshots keep|the script worker consumes|R14-1: RunScriptTool` 14 项 68 断言通过。两文件类型、路由、文档、架构、租约、范围差异通过。
+
+## 第二百三十四轮 Recall 与方案，恢复任务控制运行时的重复观察
+
+- 继续用户的目标与子代理路径。未委托。复读 continuous-goal、task-control-plane、03-control、02-data、第 135、136、224、225 轮。全仓查 ownerRequiresActiveTaskControlRuntime、projectGoalExecutionScan、goalScope、hasRunningTasks、findTask、taskOwnerBindingInTransaction、taskActivityInTransaction、taskWorkInTransaction、taskStopBoundaryInTransaction、listCurrentTaskWaits、创建轮次约束及等待测试。活动聊天不启动任务控制，独立 Task 与 Mission 子任务都要在项目重启后恢复。保留原项目、归属和删除核验。
+- 扫描没有新续轮但需要初始化控制器的目标时，直接 Task 先查整行、删除两次、更新时间和活动，若不运行还查询等待详情。Mission 已只读活动。等待登记的不可变创建关系由 engine_task_wait_registration_lineage_insert 强制绑定同任务、项目和执行轮次，当前轮次停止边界之外的未结等待属于 taskWorkInTransaction 覆盖的全集。停止中也为运行。此处只决定运行时是否需要启动；新续轮准入仍单独检查当前等待、派发、停止和用户输入，不能用活动取代。子会话执行、询问、重启后已接纳轮次、归档与跨项目仍用原有路径。
+- 将已有任务组调解恢复测试扩展到独立任务，观察实际已接纳输入、活动、数据库读取、运行时启动及目标身份。若确认，单次观察共用任务活动事实，去除运行时初始化路径多余的任务投影和等待查询。用停止、等待、归档、同任务复用、并发调解、子代理和多项目回验。无新缓存、表、权限或模型交互。
+
+- 回验。旧扫描观察同一待处理输入，直接任务读取一次任务原文，作用域返回 false，任务组读取零次并报告运行。共用任务活动与本项目绑定后两者均报告运行，扫描都读取零次任务原文，清退实例后均按持久输入真实恢复任务控制运行时，原活动目标不变。已去除临时计数。当前等待仍参与新轮次检查；只删去运行时初始化处的重复详情读取。上次推送 6e90f7d21 时远端握手断开，按完整流程重新获取并核验。
+- 监督器下 bun test --timeout 180000，continuous-goal、task-wait-fire-identity、task-wait-current-prompt、task-execution-activity 筛选 `continuous-goal reconciler automatically initializes|Task goal resolution and archive|Task owner identity and cancellation|Mission includes its exact|execution candidates preserve accepted recovery|replacing a queued goal|the production Task archive|a wait remains bound to its creation epoch|the real Wait Tool and outer recovery|a newer accepted Task ingress|Task prompt renders the five earliest|Task activity and recovery follow the project|parallel Task and Project trees` 16 项 133 断言通过。覆盖真实等待放行与终态重开、串并行、多项目活动、恢复、归档、停止和预算边界，三文件类型、路由、文档、架构、租约和范围差异通过。

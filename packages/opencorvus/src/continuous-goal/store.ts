@@ -117,8 +117,12 @@ function missionRoots(owner: GoalOwner, taskIDs?: string[]) {
 /** One synchronous observation. Rebuild for delivery, admission and each new scan. */
 export function goalScope(owner: GoalOwner) {
   const tasks = lazy(() => missionRoots(owner))
-  const hasRunningTasks = lazy(() => Database.use(db =>
-    tasks().some(task => taskActivityInTransaction(db, task.id).activity_status === "running")))
+  const hasRunningTasks = lazy(() => Database.readSnapshot(db => {
+    const running = (id: string) => taskActivityInTransaction(db, id).activity_status === "running"
+    if (owner.kind !== "task") return tasks().some(task => running(task.id))
+    const binding = taskOwnerBindingInTransaction(db, owner.projectID, owner.id)
+    return binding?.session_id === owner.sessionID && running(owner.id)
+  }))
   return { owner, tasks, hasRunningTasks }
 }
 

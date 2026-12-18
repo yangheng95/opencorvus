@@ -2098,22 +2098,23 @@ describe("durable continuous goal contracts", () => {
     })
   })
 
-  test("continuous-goal reconciler automatically initializes an inactive Task-control runtime when an active Mission goal has a running child Task", async () => {
-    await using project = await memoryProject("goal-mission-task-runtime-heal")
+  test.each(["Task", "Mission"])("continuous-goal reconciler automatically initializes an inactive Task-control runtime for a running %s scope", async kind => {
+    await using project = await memoryProject("goal-task-runtime-heal")
 
     const fixture = await Instance.provideProjectIdentity({
       directory: project.path,
       fn: async () => {
-        const { owner, session, missionID } = await missionOwner()
+        const mission = kind === "Mission" ? await missionOwner() : undefined
+        const task = await taskOwner(mission?.owner)
+        const owner = mission?.owner ?? task.owner
         const goal = createContinuousGoal(
           owner,
-          { requestID: "create-mission-heal", objective: "Complete all Mission child Tasks across restarts" },
+          { requestID: "create-goal", objective: "Complete pending work across restarts" },
           "user",
         )
-        const childTask = await taskOwner({ id: session.id, missionID })
         Database.immediateTransaction((db) =>
           acceptTaskRootIngressInTransaction(db, {
-            taskID: childTask.owner.id,
+            taskID: task.owner.id,
             executionEpoch: 1,
             source: "inline",
             sourceID: "pending-child-work",
@@ -2124,7 +2125,8 @@ describe("durable continuous goal contracts", () => {
           }),
         )
         expect(await projectGoalExecutionCandidates()).toEqual([])
-        return { owner, goal, childTaskID: childTask.owner.id }
+        expect(goalScope(owner).hasRunningTasks()).toBe(true)
+        return { owner, goal }
       },
     })
 
