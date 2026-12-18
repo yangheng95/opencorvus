@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
@@ -499,15 +499,22 @@ test("a live command preview keeps whole characters in the first request after c
       const port = SessionHarnessDriver.open(sessionID)
       const submit = (text: string) => port.submit({ type: "user_turn", text, agent: "coding", model: processModel, wait: true })
       try {
+        using processes = spyOn(BackgroundProcessRegistry, "list")
+        using shells = spyOn(PersistentShellRegistry, "list")
         await submit("Start the build monitor.")
         const [job] = BackgroundProcessRegistry.list(sessionID)
         expect(job).toMatchObject({ command: launch, status: "running" })
+        await submit("Check the build monitor status.")
         const parentID = (await Session.messages({ sessionID })).find(row => row.info.role === "user")!.info.id
         const fold = await SessionCompaction.process({
           sessionID, parentID, model: processModel, auto: false, overflow: true, abort: AbortSignal.timeout(60_000),
         })
         expect(fold.status).toBe("completed")
         await submit("Which build monitor is running?")
+        // The process is observed by this test, on the next input, in the ledger and after the fold.
+        // Only the ledger and post-fold request need to discover unmentioned shells.
+        expect(processes.mock.calls).toEqual([[sessionID], [sessionID], [sessionID], [sessionID]])
+        expect(shells.mock.calls).toEqual([[sessionID], [sessionID]])
         const notice = (await Session.messages({ sessionID })).flatMap(row => row.parts).find(part =>
           part.type === "text" && SessionRuntimeContext.readEphemeralHandlesSnapshot(part.metadata))
         if (notice?.type !== "text") throw new Error("Expected the persisted process notice")

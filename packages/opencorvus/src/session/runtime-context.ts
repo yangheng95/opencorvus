@@ -848,31 +848,38 @@ export namespace SessionRuntimeContext {
       }
     }
 
-    const liveProcessIDs = new Set(input.liveProcesses.map((p) => p.id))
-    const liveShellIDs = new Set(input.liveShells.map((s) => s.shellID))
-    const subagents = hasCompactionSummary || expectedRunningSubagents.size
-      ? input.resolveSubagents(expectedRunningSubagents)
-      : []
-    const liveSubagentByID = new Map(subagents.map((s) => [s.sessionID, s]))
+    if (!hasCompactionSummary && !expectedProcesses.size && !expectedShells.size && !expectedRunningSubagents.size) return
 
-    const lostProcesses = [...expectedProcesses].filter((id) => !liveProcessIDs.has(id)).sort()
-    const lostShells = [...expectedShells].filter((id) => !liveShellIDs.has(id)).sort()
-    const lostSubagents = [...expectedRunningSubagents]
-      .filter((id) => {
-        const live = liveSubagentByID.get(id)
-        return live ? live.status === "aborted" : !deliveredHandoffs.has(id)
-      })
-      .sort()
-
-    const unmentionedLiveProcesses = hasCompactionSummary
-      ? input.liveProcesses.filter((proc) => proc.status === "running" && !expectedProcesses.has(proc.id))
-      : []
-    const unmentionedLiveShells = hasCompactionSummary
-      ? input.liveShells.filter((shell) => !expectedShells.has(shell.shellID))
-      : []
-    const unmentionedLiveSubagents = hasCompactionSummary
-      ? subagents.filter((sub) => sub.status === "running" && !expectedRunningSubagents.has(sub.sessionID))
-      : []
+    // Read a registry once, only if a handle needs reconciliation or a fold may
+    // have hidden a launch. Unmatched observations are the lost handles.
+    const unmentionedLiveProcesses: LiveEphemeralProcessSummary[] = []
+    const unmentionedLiveShells: LiveEphemeralShellSummary[] = []
+    const unmentionedLiveSubagents: LiveEphemeralSubagentSummary[] = []
+    if (hasCompactionSummary || expectedProcesses.size) {
+      for (const proc of input.liveProcesses) {
+        if (!expectedProcesses.delete(proc.id) && hasCompactionSummary && proc.status === "running") {
+          unmentionedLiveProcesses.push(proc)
+        }
+      }
+    }
+    if (hasCompactionSummary || expectedShells.size) {
+      for (const shell of input.liveShells) {
+        if (!expectedShells.delete(shell.shellID) && hasCompactionSummary) unmentionedLiveShells.push(shell)
+      }
+    }
+    if (hasCompactionSummary || expectedRunningSubagents.size) {
+      for (const run of input.resolveSubagents(expectedRunningSubagents)) {
+        if (run.status === "aborted") {
+          // The current interruption takes precedence over a prior handoff.
+          deliveredHandoffs.delete(run.sessionID)
+        } else if (!expectedRunningSubagents.delete(run.sessionID) && hasCompactionSummary && run.status === "running") {
+          unmentionedLiveSubagents.push(run)
+        }
+      }
+    }
+    const lostProcesses = [...expectedProcesses].sort()
+    const lostShells = [...expectedShells].sort()
+    const lostSubagents = [...expectedRunningSubagents].filter(id => !deliveredHandoffs.has(id)).sort()
 
     if (
       lostProcesses.length === 0 &&

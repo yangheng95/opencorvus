@@ -1061,8 +1061,8 @@ export namespace SessionLoop {
                 }
                 const handlesUpdate = SessionRuntimeContext.ephemeralHandlesUpdate({
                   messages,
-                  liveProcesses: BackgroundProcessRegistry.list(stepInput.sessionID),
-                  liveShells: PersistentShellRegistry.list(stepInput.sessionID),
+                  get liveProcesses() { return BackgroundProcessRegistry.list(stepInput.sessionID) },
+                  get liveShells() { return PersistentShellRegistry.list(stepInput.sessionID) },
                   resolveSubagents: (ids) => SubagentRuntime.observeManagedRuns(stepInput.sessionID, ids),
                 })
                 if (handlesUpdate) {

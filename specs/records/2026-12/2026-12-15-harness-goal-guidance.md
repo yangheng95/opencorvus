@@ -2065,3 +2065,12 @@
 
 - 回验。正式查询和调用后的工具消息 51,534 个码元，以 10,880 字节被截断的提示起头，按 JSON（JavaScript Object Notation，结构化数据交换格式）解析报 Unexpected token '.'。改后列表、历史与事件复用 structuredOutput，按需消费已编码正文生成首尾投影、集合名、总数与路径。传输与导入按同一结构识别。真实首尾指令、模型与落库数量、重开及导入后当前路径和原件完整值、错绑时 invalid_bundle、受限执行面空路径均通过。独立真实未来定义经 160 次修订产生的 161 条历史与超大事件列表，计数、传输和原件长度一致。首次新增测试发现当前 Bun 的 expect.any(String) 在 toMatchObject 后将已匹配对象字段从 string 改成 object，独立检查证实。测试改用元数据中的真实路径读取并同时核对回执路径。
 - 监督器下 bun test --timeout 180000，permission-schedule-actions、conversation-schedule-identity、continuous-goal-independent、tool/delegate-agent-isolation-and-lifecycle 筛选 `Ask me reads real|oversized scheduled instruction|Schedule changes retain|Schedule-named external|projects (list|history|list_event) count|a long goal receipt keeps|an oversized child list keeps|an oversized handoff keeps`，25 项 415 断言；permission-schedule-actions 筛 `large event lists and revision histories`，1 项 6 断言。四个后端文件类型零诊断，transport-protocol 类型、路由、文档、架构、租约与范围差异通过。
+
+## 第二百零七轮 Recall 与方案，按需读取本步进程与终端状态
+
+- 延续用户轻量化与第 200–203 轮。未委托。已读 03-control、上下文观察、后台进程与常驻终端、折叠、启动回执、退出通知和分叉用例。全仓查 ephemeralHandlesUpdate、liveProcesses、liveShells、resolveSubagents、BackgroundProcessRegistry.list、PersistentShellRegistry.list、toSnapshot、shellSnapshot、压缩账本、会话快照、工具列表、轮询进度和 State.create。上一轮已提交 f78cfdeb8，远端在推送期间从 b53749038 前进到 ac37e69cd，重新获取合并并检查了全部待推送提交，正常重试中。
+- 每轮准备模型请求时，在遍历当前消息前已经枚举两张运行表，进程会按会话取出所有保留项排序并构造完整快照，终端遍历同项目再按会话过滤、排序和建快照。没有压缩摘要且没有相关观察时这些结果与提示无关，冷会话还会初始化登记。压缩、过程工具列表和显式会话快照有自己的真实读取需求，不能删掉。子代理已经只在需要时查询。
+- 在真实主循环的首次启动、工具成功后、生成压缩账本和下一次用户消息之间用透传观测记录两表的查询轮次并复核提示、原文、真实进程标识。沿用同一个只读输入面，让主循环按需解析，按本步历史是否包含观察或摘要读取一次，原地复用，空观察早退。不缓存跨轮状态，不改 Task、Mission、Session 启动、结束、重试、恢复、项目隔离、并发持有、唤醒和主动查询。复验冷重开、分叉、压缩、超限与长历史。
+
+- 回验。修前首次启动后两张列表各读一次，此时此前尚无记录；含测试读取与压缩账本，计数累计 3 / 2，压缩后请求结束为 4 / 3。改为只有摘要或相应观察才读取，移除用于二次查询的两张集合和一张映射表，直接从本地预期集合消除已匹配项。保留中断优先于旧交接的事实。改后特意再加入一轮只有进程记录的普通用户请求，最终进程 4 次（验收、后续输入、账本、压缩后），终端 2 次（账本、压缩后），均为同一真实会话。工具及显式查询语义不变。
+- 监督器下 bun test --timeout 180000，background-command-receipt、session/compaction-file-observations、harness-wave2-remediation、tool/delegate-agent-isolation-and-lifecycle，筛选 `a live command preview keeps|post-compaction shell delivery|a fork reads the source transcript|ephemeralHandlesUpdate|a delayed handoff preserves|older live and settled|reopened process lists recover|a long command keeps|a reopened parent can list long reviews` 10 项 112 断言通过。三文件类型、路由、文档、架构、租约与范围差异通过。下一轮核对会话快照单独计数的成本。
