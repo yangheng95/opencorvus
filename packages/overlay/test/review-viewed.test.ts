@@ -1,0 +1,84 @@
+import { describe, expect, test } from "bun:test"
+import {
+  countReviewedItems,
+  findNextUnviewedRowKey,
+  isReviewItemViewed,
+  loadReviewedMap,
+  reviewItemFingerprint,
+  saveReviewedMap,
+  toggleReviewItemViewed,
+} from "../src/utils/review-viewed"
+
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>()
+  return {
+    get length() {
+      return store.size
+    },
+    clear() {
+      store.clear()
+    },
+    getItem(key: string) {
+      return store.get(key) ?? null
+    },
+    key(index: number) {
+      return [...store.keys()][index] ?? null
+    },
+    removeItem(key: string) {
+      store.delete(key)
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value)
+    },
+  }
+}
+
+describe("review-viewed", () => {
+  test("computes stable fingerprints and invalidates when file stats change", () => {
+    const fp1 = reviewItemFingerprint({ status: "modified", additions: 5, deletions: 2 })
+    const fp2 = reviewItemFingerprint({ status: "modified", additions: 6, deletions: 2 })
+    const map = toggleReviewItemViewed({}, "src/app.ts", fp1)
+
+    expect(isReviewItemViewed(map, "src/app.ts", fp1)).toBe(true)
+    expect(isReviewItemViewed(map, "src/app.ts", fp2)).toBe(false)
+  })
+
+  test("toggles viewed state cleanly and counts reviewed files", () => {
+    const fpA = reviewItemFingerprint({ status: "added", additions: 10, deletions: 0 })
+    const fpB = reviewItemFingerprint({ status: "modified", additions: 3, deletions: 1 })
+    const items = [
+      { key: "a.ts", fingerprint: fpA },
+      { key: "b.ts", fingerprint: fpB },
+    ]
+
+    const markedA = toggleReviewItemViewed({}, "a.ts", fpA)
+    expect(countReviewedItems(items, markedA)).toBe(1)
+
+    const markedBoth = toggleReviewItemViewed(markedA, "b.ts", fpB)
+    expect(countReviewedItems(items, markedBoth)).toBe(2)
+
+    const unmarkedA = toggleReviewItemViewed(markedBoth, "a.ts", fpA)
+    expect(countReviewedItems(items, unmarkedA)).toBe(1)
+    expect(isReviewItemViewed(unmarkedA, "a.ts", fpA)).toBe(false)
+  })
+
+  test("finds next unviewed row with wrap-around", () => {
+    const rows = [
+      { rowKey: "r1", fileKey: "a.ts", fingerprint: "modified:1:0:" },
+      { rowKey: "r2", fileKey: "b.ts", fingerprint: "modified:2:0:" },
+      { rowKey: "r3", fileKey: "c.ts", fingerprint: "modified:3:0:" },
+    ]
+    const reviewed = { "b.ts": "modified:2:0:", "c.ts": "modified:3:0:" }
+    expect(findNextUnviewedRowKey(rows, "r2", reviewed)).toBe("r1")
+    expect(findNextUnviewedRowKey(rows, "r1", { ...reviewed, "a.ts": "modified:1:0:" })).toBeNull()
+  })
+
+  test("persists viewed maps isolated by scopeKey", () => {
+    const storage = createMemoryStorage()
+    saveReviewedMap("git:/repo-a", { "src/a.ts": "modified:2:1:" }, storage)
+    saveReviewedMap("git:/repo-b", { "src/b.ts": "added:4:0:" }, storage)
+
+    expect(loadReviewedMap("git:/repo-a", storage)).toEqual({ "src/a.ts": "modified:2:1:" })
+    expect(loadReviewedMap("git:/repo-b", storage)).toEqual({ "src/b.ts": "added:4:0:" })
+  })
+})

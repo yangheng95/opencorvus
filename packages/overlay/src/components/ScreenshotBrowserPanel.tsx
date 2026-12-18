@@ -15,13 +15,20 @@ import { captureApiAuthority, fetchResourceAsObjectUrl, peekResourceObjectUrl } 
 import { fullStampWithRelative, compactDetailStamp, shortStamp } from "../utils/time"
 import { t } from "../utils/i18n"
 import { roleLabel } from "../utils/message"
+import { filterScreenshotItems } from "../utils/deliveries-filter"
+import { formatScreenshotContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
+import { SearchField } from "./ui/SearchField"
+import { SegmentedControl } from "./ui/SegmentedControl"
 import { Avatar } from "./Avatar"
 import { PreviewableImage } from "./ImagePreview"
 
 const SCREENSHOT_BROWSER_ROW_BUFFER_PIXELS = 0
 const SCREENSHOT_BROWSER_CARD_WIDTH = 208
+const SCREENSHOT_BROWSER_COMPACT_CARD_WIDTH = 152
 const SCREENSHOT_BROWSER_ESTIMATED_ROW_HEIGHT = 196
+const SCREENSHOT_BROWSER_COMPACT_ROW_HEIGHT = 154
 const SCREENSHOT_BROWSER_GRID_GAP = 12
 const SCREENSHOT_BROWSER_LAZY_ROOT_MARGIN = "96px"
 const SCREENSHOT_BROWSER_THUMBNAIL_LOADS_PER_FRAME = 1
@@ -217,12 +224,34 @@ function ScreenshotBrowserVirtualRow(props: { row: ScreenshotBrowserRow; columns
           <article class="screenshot-browser-card" data-source={item.source}>
             <ScreenshotThumbnail item={item} />
             <div class="screenshot-browser-card__body">
-              <strong title={item.title}>{item.title}</strong>
-              <Show when={item.time > 0}>
-                <time datetime={new Date(item.time).toISOString()} title={fullStampWithRelative(item.time)}>
-                  {shortStamp(item.time)}
-                </time>
-              </Show>
+              <div class="screenshot-browser-card__meta">
+                <strong title={item.title}>{item.title}</strong>
+                <Show when={item.time > 0}>
+                  <time datetime={new Date(item.time).toISOString()} title={fullStampWithRelative(item.time)}>
+                    {shortStamp(item.time)}
+                  </time>
+                </Show>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                class="screenshot-browser-card__quote"
+                data-ui="screenshot-quote-chat"
+                title={t("explorer.reference_in_chat")}
+                aria-label={`${t("explorer.reference_in_chat")}: ${item.title}`}
+                onClick={() => {
+                  const formatted = formatScreenshotContextForChat({
+                    title: item.title,
+                    ownerLabel: item.ownerID,
+                    sourceLabel: item.source,
+                  })
+                  if (formatted) sendContextToChat(formatted)
+                }}
+              >
+                <Icon name="quotation" size="compact" />
+              </Button>
             </div>
           </article>
         )}
@@ -235,15 +264,24 @@ export function ScreenshotBrowserPanel(props: { active: () => boolean }) {
   const [listEl, setListEl] = createSignal<HTMLDivElement>()
   const [listWidth, setListWidth] = createSignal(0)
   const [rowsReady, setRowsReady] = createSignal(false)
+  const [query, setQuery] = createSignal("")
+  const [density, setDensity] = createSignal<"standard" | "compact">("standard")
   const active = createMemo(() => props.active())
   const uiScale = createMemo(() => settingsStore.zoom)
-  const cardWidth = createMemo(() => SCREENSHOT_BROWSER_CARD_WIDTH * uiScale())
-  const estimatedRowHeight = createMemo(() => SCREENSHOT_BROWSER_ESTIMATED_ROW_HEIGHT * uiScale())
+  const cardWidth = createMemo(
+    () => (density() === "compact" ? SCREENSHOT_BROWSER_COMPACT_CARD_WIDTH : SCREENSHOT_BROWSER_CARD_WIDTH) * uiScale(),
+  )
+  const estimatedRowHeight = createMemo(
+    () =>
+      (density() === "compact" ? SCREENSHOT_BROWSER_COMPACT_ROW_HEIGHT : SCREENSHOT_BROWSER_ESTIMATED_ROW_HEIGHT) *
+      uiScale(),
+  )
   const sourceItems = createMemo(() => {
     if (!active()) return []
     return cardTreeStore.screenshotItems
   })
-  const groups = createMemo(() => groupScreenshotBrowserItems(sourceItems()))
+  const filteredItems = createMemo(() => filterScreenshotItems(sourceItems(), query()))
+  const groups = createMemo(() => groupScreenshotBrowserItems(filteredItems()))
   const columnCount = createMemo(() => {
     const scale = uiScale()
     const fixedCardWidth = cardWidth()
@@ -302,28 +340,68 @@ export function ScreenshotBrowserPanel(props: { active: () => boolean }) {
           </div>
         }
       >
+        <div class="screenshot-browser-toolbar" data-ui="screenshots-toolbar">
+          <SearchField
+            size="sm"
+            clearable
+            class="screenshot-browser-search"
+            inputDataUI="screenshots-search-input"
+            value={query()}
+            placeholder={t("screenshots.search_placeholder")}
+            clearLabel={t("common.clear")}
+            onValueChange={setQuery}
+          />
+          <SegmentedControl<"standard" | "compact">
+            size="sm"
+            value={density()}
+            ariaLabel={t("screenshots.density.label")}
+            class="screenshot-browser-density"
+            options={[
+              { value: "standard", label: t("screenshots.density.standard") },
+              { value: "compact", label: t("screenshots.density.compact") },
+            ]}
+            itemAttributes={(option) => ({
+              "data-ui": "screenshots-density-option",
+              "data-density": option.value,
+            })}
+            onChange={setDensity}
+          />
+        </div>
         <div
           ref={setListEl}
           class="screenshot-browser-groups"
           data-virtualized="true"
-          data-item-count={sourceItems().length}
-          data-rendered-count={rowsReady() ? sourceItems().length : 0}
+          data-density={density()}
+          data-item-count={filteredItems().length}
+          data-rendered-count={rowsReady() ? filteredItems().length : 0}
         >
-          <Show when={rowsReady() && groups().length > 0}>
-            <Virtualizer
-              data={rows()}
-              itemSize={estimatedRowHeight()}
-              bufferSize={SCREENSHOT_BROWSER_ROW_BUFFER_PIXELS}
-              as={ScreenshotVirtualWindow}
-              item={ScreenshotVirtualItem}
-            >
-              {(row) => (
-                <ScreenshotBrowserVirtualRow
-                  row={row}
-                  columns={row.kind === "items" ? Math.max(columnCount(), row.items.length) : columnCount()}
-                />
-              )}
-            </Virtualizer>
+          <Show
+            when={filteredItems().length > 0}
+            fallback={
+              <div class="screenshot-browser-filter-empty">
+                <p class="empty-hint">{t("screenshots.no_matches")}</p>
+                <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => setQuery("")}>
+                  {t("files.clear_filters")}
+                </Button>
+              </div>
+            }
+          >
+            <Show when={rowsReady() && groups().length > 0}>
+              <Virtualizer
+                data={rows()}
+                itemSize={estimatedRowHeight()}
+                bufferSize={SCREENSHOT_BROWSER_ROW_BUFFER_PIXELS}
+                as={ScreenshotVirtualWindow}
+                item={ScreenshotVirtualItem}
+              >
+                {(row) => (
+                  <ScreenshotBrowserVirtualRow
+                    row={row}
+                    columns={row.kind === "items" ? Math.max(columnCount(), row.items.length) : columnCount()}
+                  />
+                )}
+              </Virtualizer>
+            </Show>
           </Show>
         </div>
       </Show>

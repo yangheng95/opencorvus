@@ -33,6 +33,7 @@ const filePaneLineScope = "file-pane-line-navigation"
 
 export interface CodeEditorNavigation {
   find: () => void
+  replace: () => void
   goToLine: () => void
   revealLine: (line: number, column?: number) => void
   handleGoToLineShortcut: (event: KeyboardEvent) => boolean
@@ -280,6 +281,18 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     local.onNavigationReady?.({
       find: () => {
         if (view === editor) openSearchPanel(editor)
+      },
+      replace: () => {
+        if (view !== editor) return
+        openSearchPanel(editor)
+        queueMicrotask(() => {
+          if (view !== editor) return
+          const replaceInput = editor.dom.querySelector<HTMLInputElement>('.cm-search input[name="replace"]')
+          if (replaceInput && !replaceInput.disabled) {
+            replaceInput.focus()
+            replaceInput.select()
+          }
+        })
       },
       goToLine: () => {
         if (view === editor) gotoLine(editor)

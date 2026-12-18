@@ -1,4 +1,4 @@
-import { createMemo, createResource, For, Show } from "solid-js"
+import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import { parseConversationInteractiveArtifactMessagePart } from "@opencorvus-ai/transport-protocol"
 import { boardStore } from "../store/board"
 import { cardTreeStore } from "../store/card-tree"
@@ -9,13 +9,17 @@ import {
   openInteractiveArtifactInRightDock,
   openTaskArtifactInRightDock,
 } from "../services/right-dock-artifact"
+import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { retrySelectedTaskSelection } from "../services/task"
 import { t } from "../utils/i18n"
+import { filterDeliveries, type DeliveryKindFilter } from "../utils/deliveries-filter"
 import { ArtifactResourceDownload } from "./ArtifactResourceDownload"
 import { Section } from "./ui/Section"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
+import { SearchField } from "./ui/SearchField"
+import { SegmentedControl } from "./ui/SegmentedControl"
 import { fileIconName } from "../utils/file-icon"
 import { deliverySnapshotLabels } from "../utils/delivery-snapshot"
 
@@ -91,6 +95,20 @@ function formatDeliveryPresentation(
 
 export function ProjectDeliveriesPanel() {
   const deliveries = createMemo(currentConversationDeliveries)
+  const [query, setQuery] = createSignal("")
+  const [kindFilter, setKindFilter] = createSignal<DeliveryKindFilter>("all")
+  const filteredDeliveries = createMemo(() =>
+    filterDeliveries(deliveries(), { query: query(), kind: kindFilter() }),
+  )
+  const hasMultipleKinds = createMemo(() => {
+    const list = deliveries()
+    return list.some((item) => item.kind === "resource") && list.some((item) => item.kind === "interactive")
+  })
+  const hasActiveFilter = () => Boolean(query().trim()) || kindFilter() !== "all"
+  const clearFilters = () => {
+    setQuery("")
+    setKindFilter("all")
+  }
   const failure = () => {
     const error = boardStore.taskSelectionError
     return boardStore.selectedSource?.kind === "task" && error?.taskID === boardStore.selectedSource.id ? error : undefined
@@ -138,92 +156,147 @@ export function ProjectDeliveriesPanel() {
         </Show>
       }
     >
-      <Section
-        title={t("project_runtime.deliveries", { count: deliveries().length })}
-        indicatorPosition="end"
-        class="project-deliveries-category"
-        defaultOpen
+      <div class="project-deliveries-toolbar" data-ui="deliveries-toolbar">
+        <SearchField
+          size="sm"
+          clearable
+          class="project-deliveries-search"
+          inputDataUI="deliveries-search-input"
+          value={query()}
+          placeholder={t("deliveries.search_placeholder")}
+          clearLabel={t("common.clear")}
+          onValueChange={setQuery}
+        />
+        <Show when={hasMultipleKinds() || kindFilter() !== "all"}>
+          <SegmentedControl<DeliveryKindFilter>
+            size="sm"
+            value={kindFilter()}
+            ariaLabel={t("deliveries.filter_kind")}
+            options={[
+              { value: "all", label: t("deliveries.filter.all") },
+              { value: "resource", label: t("deliveries.filter.files") },
+              { value: "interactive", label: t("deliveries.filter.interactive") },
+            ]}
+            onChange={setKindFilter}
+          />
+        </Show>
+      </div>
+      <Show
+        when={filteredDeliveries().length > 0}
+        fallback={
+          <div class="project-deliveries-filter-empty">
+            <p class="empty-hint">{t("deliveries.no_matches")}</p>
+            <Show when={hasActiveFilter()}>
+              <Button type="button" variant="outline" size="sm" tone="neutral" onClick={clearFilters}>
+                {t("files.clear_filters")}
+              </Button>
+            </Show>
+          </div>
+        }
       >
-        <div class="project-deliveries-list">
-          <For each={deliveries()}>
-            {(delivery) => {
-              const [artifact] = createResource(
-                () =>
-                  delivery.kind === "interactive"
-                    ? {
-                        sessionID: delivery.part.sessionID,
-                        artifactID: parseConversationInteractiveArtifactMessagePart(delivery.part).artifactID,
-                        directory: activeProjectDirectory(),
-                      }
-                    : undefined,
-                loadSessionInteractiveArtifact,
-              )
-              const title = () =>
-                artifact.error ? t("artifact.load_failed") : artifact()?.payload.title || delivery.title
-              const activeTaskTitle = () =>
-                boardStore.selectedSource?.kind === "task"
-                  ? boardStore.tasks.find((item) => item.id === boardStore.selectedSource?.id)?.title
-                  : undefined
-              const presentation = () =>
-                formatDeliveryPresentation(
-                  title(), delivery.description, delivery.kind, activeTaskTitle(),
-                  delivery.kind === "resource" ? delivery.snapshotLabel : undefined,
+        <Section
+          title={t("project_runtime.deliveries", { count: filteredDeliveries().length })}
+          indicatorPosition="end"
+          class="project-deliveries-category"
+          defaultOpen
+        >
+          <div class="project-deliveries-list">
+            <For each={filteredDeliveries()}>
+              {(delivery) => {
+                const [artifact] = createResource(
+                  () =>
+                    delivery.kind === "interactive"
+                      ? {
+                          sessionID: delivery.part.sessionID,
+                          artifactID: parseConversationInteractiveArtifactMessagePart(delivery.part).artifactID,
+                          directory: activeProjectDirectory(),
+                        }
+                      : undefined,
+                  loadSessionInteractiveArtifact,
                 )
-              return (
-                <div class="project-delivery-row">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    tone="neutral"
-                    size="sm"
-                    class="project-delivery-open"
-                    title={title()}
-                    onClick={() => {
-                      const directory = activeProjectDirectory().trim()
-                      if (delivery.kind === "resource") {
-                        openTaskArtifactInRightDock({
-                          taskID: delivery.taskID,
-                          locator: delivery.locator,
-                          title: presentation().headline,
+                const title = () =>
+                  artifact.error ? t("artifact.load_failed") : artifact()?.payload.title || delivery.title
+                const activeTaskTitle = () =>
+                  boardStore.selectedSource?.kind === "task"
+                    ? boardStore.tasks.find((item) => item.id === boardStore.selectedSource?.id)?.title
+                    : undefined
+                const presentation = () =>
+                  formatDeliveryPresentation(
+                    title(), delivery.description, delivery.kind, activeTaskTitle(),
+                    delivery.kind === "resource" ? delivery.snapshotLabel : undefined,
+                  )
+                return (
+                  <div class="project-delivery-row">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      tone="neutral"
+                      size="sm"
+                      class="project-delivery-open"
+                      title={title()}
+                      onClick={() => {
+                        const directory = activeProjectDirectory().trim()
+                        if (delivery.kind === "resource") {
+                          openTaskArtifactInRightDock({
+                            taskID: delivery.taskID,
+                            locator: delivery.locator,
+                            title: presentation().headline,
+                            directory,
+                            iconName: fileIconName(delivery.title),
+                          })
+                          return
+                        }
+                        const parsed = parseConversationInteractiveArtifactMessagePart(delivery.part)
+                        openInteractiveArtifactInRightDock({
+                          sessionID: String(delivery.part.sessionID || "").trim(),
+                          artifactID: parsed.artifactID,
                           directory,
-                          iconName: fileIconName(delivery.title),
+                          title: title(),
+                          part: delivery.part,
+                          iconName: fileIconName(title()),
                         })
-                        return
-                      }
-                      const parsed = parseConversationInteractiveArtifactMessagePart(delivery.part)
-                      openInteractiveArtifactInRightDock({
-                        sessionID: String(delivery.part.sessionID || "").trim(),
-                        artifactID: parsed.artifactID,
-                        directory,
-                        title: title(),
-                        part: delivery.part,
-                        iconName: fileIconName(title()),
-                      })
-                    }}
-                  >
-                    <Icon name={fileIconName(delivery.title)} size="compact" />
-                    <span>
-                      <strong>{presentation().headline}</strong>
-                      <Show when={presentation().subtitle}>
-                        {(subtitle) => <small>{subtitle()}</small>}
-                      </Show>
-                    </span>
-                  </Button>
-                  <Show when={delivery.kind === "resource" ? delivery : undefined}>
-                    {(resource) => (
-                      <ArtifactResourceDownload
-                        taskID={resource().taskID}
-                        locator={resource().locator}
-                        filename={resource().title}
-                      />
-                    )}
-                  </Show>
-                </div>
-              )
-            }}
-          </For>
-        </div>
-      </Section>
+                      }}
+                    >
+                      <Icon name={fileIconName(delivery.title)} size="compact" />
+                      <span>
+                        <strong>{presentation().headline}</strong>
+                        <Show when={presentation().subtitle}>
+                          {(subtitle) => <small>{subtitle()}</small>}
+                        </Show>
+                      </span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      tone="neutral"
+                      class="project-delivery-quote"
+                      data-ui="delivery-quote-chat"
+                      title={t("explorer.reference_in_chat")}
+                      aria-label={`${t("explorer.reference_in_chat")}: ${presentation().headline}`}
+                      onClick={() => {
+                        const formatted = formatFileContextForChat({ path: title() })
+                        if (formatted) sendContextToChat(formatted)
+                      }}
+                    >
+                      <Icon name="quotation" size="compact" />
+                    </Button>
+                    <Show when={delivery.kind === "resource" ? delivery : undefined}>
+                      {(resource) => (
+                        <ArtifactResourceDownload
+                          taskID={resource().taskID}
+                          locator={resource().locator}
+                          filename={resource().title}
+                        />
+                      )}
+                    </Show>
+                  </div>
+                )
+              }}
+            </For>
+          </div>
+        </Section>
+      </Show>
     </Show>
   )
   return (

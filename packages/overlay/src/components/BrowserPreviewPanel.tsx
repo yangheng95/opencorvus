@@ -44,9 +44,18 @@ import { nativeOpen } from "../utils/native"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { formatErrorDetails } from "../utils/error-details"
 import { formatBrowserUrlForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import {
+  getWebEmbedViewportPreset,
+  mergeBrowserQuickUrls,
+  readRecentBrowserUrls,
+  recordRecentBrowserUrl,
+  WEB_EMBED_VIEWPORT_PRESETS,
+  type WebEmbedViewportPresetID,
+} from "../utils/browser-viewport"
 import { Icon } from "./ui/Icon"
 import { PreviewableImage } from "./ImagePreview"
 import { Button } from "./ui/Button"
+import { SegmentedControl } from "./ui/SegmentedControl"
 import { TextField } from "./ui/TextField"
 import { Feedback } from "./ui/Feedback"
 import { randomUUID } from "../utils/random-id"
@@ -286,6 +295,14 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   const [manualNavigationRequest, setManualNavigationRequest] = createSignal<{ id: number; url: string }>()
   const [webPreviewUrl, setWebPreviewUrl] = createSignal("")
   const [webPreviewNonce, setWebPreviewNonce] = createSignal(0)
+  const [viewportPreset, setViewportPreset] = createSignal<WebEmbedViewportPresetID>("responsive")
+  const [recentUrls, setRecentUrls] = createSignal<string[]>(readRecentBrowserUrls())
+  const quickUrlEntries = createMemo(() =>
+    mergeBrowserQuickUrls(
+      recentUrls(),
+      typeof window !== "undefined" ? window.location.origin : undefined,
+    ),
+  )
   let nextManualNavigationRequestID = 0
   let initializedUrlApplied = false
   createEffect(() => {
@@ -1288,6 +1305,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     setAddressFeedback(undefined)
     setAddressDraft(url)
     setAddressDirty(false)
+    setRecentUrls(recordRecentBrowserUrl(url))
     if (webEmbedHostMode()) {
       setWebPreviewUrl(url)
       setWebPreviewNonce((value) => value + 1)
@@ -1865,27 +1883,18 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                   <strong>{t("right_dock.tool.browser")}</strong>
                   <p>{t("browser_preview.web.empty_hint")}</p>
                   <div class="browser-preview-quick-urls" data-ui="browser-preview-quick-urls">
-                    <For
-                      each={Array.from(
-                        new Set([
-                          ...(typeof window !== "undefined" && window.location.origin.startsWith("http")
-                            ? [`${window.location.origin}/ui`]
-                            : []),
-                          "http://localhost:3000",
-                          "http://localhost:5173",
-                          "http://localhost:8080",
-                        ]),
-                      )}
-                    >
-                      {(quickUrl) => (
+                    <For each={quickUrlEntries()}>
+                      {(entry) => (
                         <button
                           type="button"
                           class="browser-preview-quick-url-chip"
                           data-ui="browser-preview-quick-url"
-                          onClick={() => requestAddressNavigation(quickUrl)}
+                          data-recent={entry.recent ? "true" : undefined}
+                          title={entry.url}
+                          onClick={() => requestAddressNavigation(entry.url)}
                         >
-                          <Icon name="web-search" size="compact" />
-                          <span>{quickUrl.replace(/^https?:\/\//, "")}</span>
+                          <Icon name={entry.recent ? "rewind" : "web-search"} size="compact" />
+                          <span>{entry.url.replace(/^https?:\/\//, "")}</span>
                         </button>
                       )}
                     </For>
@@ -1959,17 +1968,59 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
           </Match>
           <Match when={stageKind() === "web-iframe"}>
             <Show when={webProbeResult()}>
-              {(probe) => (
-                <section class="browser-preview-live browser-preview-web-live" data-ui="browser-preview-web-iframe">
-                  <iframe
-                    class="browser-preview-web-iframe"
-                    title={probe().title || probe().finalUrl}
-                    src={probe().finalUrl}
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
-                    referrerPolicy="no-referrer-when-downgrade"
-                  />
-                </section>
-              )}
+              {(probe) => {
+                const activePreset = () => getWebEmbedViewportPreset(viewportPreset())
+                return (
+                  <section
+                    class="browser-preview-live browser-preview-web-live"
+                    data-ui="browser-preview-web-iframe"
+                    data-viewport-preset={viewportPreset()}
+                  >
+                    <div class="browser-preview-viewport-bar" data-ui="browser-preview-viewport-bar">
+                      <SegmentedControl<WebEmbedViewportPresetID>
+                        size="sm"
+                        value={viewportPreset()}
+                        ariaLabel={t("browser_preview.viewport.label")}
+                        options={WEB_EMBED_VIEWPORT_PRESETS.map((preset) => ({
+                          value: preset.id,
+                          label: preset.shortLabel || t(preset.labelKey),
+                          title: t(preset.labelKey),
+                        }))}
+                        onChange={setViewportPreset}
+                      />
+                      <Show when={activePreset().widthPx}>
+                        {(width) => (
+                          <span class="browser-preview-viewport-bar__badge" data-ui="browser-preview-viewport-badge">
+                            {`${width()}px`}
+                          </span>
+                        )}
+                      </Show>
+                    </div>
+                    <div
+                      class="browser-preview-web-frame-canvas"
+                      data-constrained={activePreset().widthPx ? "true" : undefined}
+                    >
+                      <div
+                        class="browser-preview-web-frame-shell"
+                        data-constrained={activePreset().widthPx ? "true" : undefined}
+                        style={
+                          activePreset().widthPx
+                            ? { "--browser-viewport-width": `${activePreset().widthPx}px` }
+                            : undefined
+                        }
+                      >
+                        <iframe
+                          class="browser-preview-web-iframe"
+                          title={probe().title || probe().finalUrl}
+                          src={probe().finalUrl}
+                          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
+                          referrerPolicy="no-referrer-when-downgrade"
+                        />
+                      </div>
+                    </div>
+                  </section>
+                )
+              }}
             </Show>
           </Match>
           <Match when={stageKind() === "web-card"}>

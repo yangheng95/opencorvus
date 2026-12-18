@@ -49,6 +49,19 @@ export interface BrowserUrlChatInput {
   title?: string
 }
 
+export interface FileLineReferenceInput {
+  path: string
+  line?: number
+  startLine?: number
+  endLine?: number
+}
+
+export interface ScreenshotChatContextInput {
+  title: string
+  ownerLabel?: string
+  sourceLabel?: string
+}
+
 export type RightDockChatComposerHandler = (formattedContext: string) => void
 
 let composerHandler: RightDockChatComposerHandler | undefined
@@ -110,8 +123,19 @@ export function formatFileContextForChat(input: FileChatContextInput): string {
   return `\`${normalizedPath}${lineRef}\`\n${fence}${lang}\n${body}\n${fence}`
 }
 
-export function formatTerminalContextForChat(input: TerminalChatContextInput): string {
-  const cleaned = stripAnsi(input.text)
+export function formatFileLineReference(input: FileLineReferenceInput): string {
+  const normalizedPath = input.path.replace(/\\/g, "/").trim()
+  if (!normalizedPath) return ""
+  const start = input.startLine && input.startLine > 0 ? Math.trunc(input.startLine) : undefined
+  const end = input.endLine && input.endLine > 0 ? Math.trunc(input.endLine) : undefined
+  const line = input.line && input.line > 0 ? Math.trunc(input.line) : undefined
+  if (start && end && end > start) return `${normalizedPath}:L${start}-L${end}`
+  const single = start ?? line
+  return single ? `${normalizedPath}:L${single}` : normalizedPath
+}
+
+export function cleanTerminalOutputForCopy(rawText: string, maxLines = 80): string {
+  const cleaned = stripAnsi(rawText)
     .replace(/\r\n/g, "\n")
     .replace(/\r/g, "\n")
     .split("\n")
@@ -120,9 +144,14 @@ export function formatTerminalContextForChat(input: TerminalChatContextInput): s
   while (cleaned.length > 0 && cleaned[0] === "") cleaned.shift()
   while (cleaned.length > 0 && cleaned[cleaned.length - 1] === "") cleaned.pop()
   if (cleaned.length === 0) return ""
+  return (maxLines > 0 ? cleaned.slice(-maxLines) : cleaned).join("\n")
+}
 
-  const boundedLines = input.fromSelection ? cleaned : cleaned.slice(-MAX_TERMINAL_LINES)
-  const { text: body } = truncateText(boundedLines.join("\n"))
+export function formatTerminalContextForChat(input: TerminalChatContextInput): string {
+  const bodyRaw = cleanTerminalOutputForCopy(input.text, input.fromSelection ? 0 : MAX_TERMINAL_LINES)
+  if (!bodyRaw) return ""
+
+  const { text: body } = truncateText(bodyRaw)
   const fence = chooseFence(body)
   const metaParts: string[] = []
   if (input.title?.trim()) metaParts.push(input.title.trim())
@@ -198,6 +227,13 @@ export function formatBrowserUrlForChat(input: BrowserUrlChatInput): string {
   if (!url) return ""
   const title = input.title?.trim()
   return title ? `[${title}](${url})` : url
+}
+
+export function formatScreenshotContextForChat(input: ScreenshotChatContextInput): string {
+  const title = input.title.trim()
+  if (!title) return ""
+  const meta = [input.ownerLabel?.trim(), input.sourceLabel?.trim()].filter(Boolean)
+  return meta.length > 0 ? `Screenshot \`${title}\` (${meta.join(" · ")})` : `Screenshot \`${title}\``
 }
 
 export function appendToDraftText(existing: string, addition: string): string {

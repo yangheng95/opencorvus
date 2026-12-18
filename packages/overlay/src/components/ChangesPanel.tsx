@@ -3,9 +3,16 @@
 // Clicking a row resolves the same shared diff data that the workspace preview uses;
 // FileChangesView renders the result inline below the row.
 
-import { createEffect, createMemo, createResource, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import { activeSessionID, activeTaskID, boardStore, selectedTaskDirectory } from "../store/board"
-import { commitVcsChanges, pushVcsBranch, streamVcsCommitMessage } from "../services/meta"
+import {
+  commitVcsChanges,
+  loadVcsBranches,
+  pushVcsBranch,
+  streamVcsCommitMessage,
+  switchVcsBranch,
+  type VcsBranch,
+} from "../services/meta"
 import type { StreamHandle } from "../services/host-transport"
 import { formatErrorDetails } from "../utils/error-details"
 import {
@@ -29,6 +36,7 @@ import { activeProjectDirectory } from "../services/project-directory"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
+import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon } from "./ui/Icon"
 import { SegmentedControl } from "./ui/SegmentedControl"
 import { t } from "../utils/i18n"
@@ -67,6 +75,16 @@ export function ChangesPanel(props: ChangesPanelProps) {
     message: string
     details?: string
   } | null>(null)
+  const [branches, setBranches] = createSignal<VcsBranch[]>([])
+  const [branchesLoading, setBranchesLoading] = createSignal(false)
+  const [branchesError, setBranchesError] = createSignal<string | null>(null)
+  const [switchingBranch, setSwitchingBranch] = createSignal(false)
+  const [branchFeedback, setBranchFeedback] = createSignal<{
+    tone: "success" | "error"
+    message: string
+    details?: string
+  } | null>(null)
+  let branchAbortController: AbortController | undefined
   let commitStreamHandle: StreamHandle | undefined
   let commitStreamController: AbortController | undefined
 
@@ -78,7 +96,11 @@ export function ChangesPanel(props: ChangesPanelProps) {
     setGeneratingMessage(false)
   }
 
-  onCleanup(() => stopCommitMessageStream())
+  onCleanup(() => {
+    stopCommitMessageStream()
+    branchAbortController?.abort()
+    branchAbortController = undefined
+  })
 
   const selectScope = (next: ReviewScopeMode) => {
     setUserPickedScope(true)
@@ -95,6 +117,13 @@ export function ChangesPanel(props: ChangesPanelProps) {
     void boardStore.selectedSource?.id
     void projectDirectory()
     stopCommitMessageStream()
+    branchAbortController?.abort()
+    branchAbortController = undefined
+    setBranches([])
+    setBranchesLoading(false)
+    setBranchesError(null)
+    setSwitchingBranch(false)
+    setBranchFeedback(null)
     setCommitDrawerOpen(false)
     setCommitMessage("")
     setCommitFeedback(null)
@@ -202,6 +231,51 @@ export function ChangesPanel(props: ChangesPanelProps) {
     if (!info?.initialized) return ""
     return info.branch || (info.commit ? info.commit.slice(0, 8) : "")
   })
+
+  async function fetchBranches(): Promise<void> {
+    const dir = projectDirectory()
+    if (!dir) return
+    branchAbortController?.abort()
+    const controller = new AbortController()
+    branchAbortController = controller
+    setBranchesLoading(true)
+    setBranchesError(null)
+    try {
+      const list = await loadVcsBranches(dir, captureApiAuthority(), controller.signal)
+      if (branchAbortController !== controller) return
+      setBranches(list)
+    } catch (error) {
+      if (controller.signal.aborted || branchAbortController !== controller) return
+      setBranchesError(formatErrorDetails(error) || t("diff.branch.load_failed"))
+    } finally {
+      if (branchAbortController === controller) {
+        setBranchesLoading(false)
+      }
+    }
+  }
+
+  async function handleSwitchBranch(branch: string): Promise<void> {
+    const dir = projectDirectory()
+    if (!dir || switchingBranch()) return
+    setSwitchingBranch(true)
+    setBranchFeedback(null)
+    try {
+      await switchVcsBranch(branch, dir, captureApiAuthority())
+      setBranchFeedback({
+        tone: "success",
+        message: t("diff.branch.switched", { branch }),
+      })
+      setVcsRefreshToken((value) => value + 1)
+    } catch (error) {
+      setBranchFeedback({
+        tone: "error",
+        message: t("diff.branch.switch_failed", { branch }),
+        details: formatErrorDetails(error),
+      })
+    } finally {
+      setSwitchingBranch(false)
+    }
+  }
 
   const canCommitGitChanges = createMemo(() => {
     if (scopeMode() !== "git" || !projectDirectory()) return false
@@ -312,10 +386,72 @@ export function ChangesPanel(props: ChangesPanelProps) {
         <div class="changes-panel-toolbar__trailing">
           <Show when={scopeMode() !== "session" && vcsBranchLabel()}>
             {(branch) => (
-              <span class="changes-panel-branch-pill" data-ui="changes-branch-pill" title={branch()}>
-                <Icon name="git-branch" size="compact" />
-                <span>{branch()}</span>
-              </span>
+              <DropdownMenu.Root
+                placement="bottom-end"
+                gutter={4}
+                fitViewport
+                onOpenChange={(open) => {
+                  if (open) void fetchBranches()
+                }}
+              >
+                <DropdownMenu.Trigger
+                  as="button"
+                  type="button"
+                  class="changes-panel-branch-pill"
+                  data-ui="changes-branch-switcher"
+                  disabled={switchingBranch()}
+                  title={t("diff.branch.switch_hint", { branch: branch() })}
+                  aria-label={t("diff.branch.switch_hint", { branch: branch() })}
+                >
+                  <Icon name={switchingBranch() ? "loading" : "git-branch"} size="compact" />
+                  <span class="changes-panel-branch-pill__name">{branch()}</span>
+                  <Icon name="chevron-down" size="compact" class="changes-panel-branch-pill__caret" />
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content class="right-dock-menu changes-branch-menu" data-ui="changes-branch-menu">
+                    <div class="right-dock-menu-heading">{t("diff.branch.switch_title")}</div>
+                    <Show
+                      when={!branchesLoading()}
+                      fallback={<div class="changes-branch-menu__status">{t("common.loading")}</div>}
+                    >
+                      <Show
+                        when={!branchesError()}
+                        fallback={
+                          <div class="changes-branch-menu__status" data-tone="error">
+                            <span>{t("diff.branch.load_failed")}</span>
+                          </div>
+                        }
+                      >
+                        <Show
+                          when={branches().length > 0}
+                          fallback={<div class="changes-branch-menu__status">{t("diff.branch.none")}</div>}
+                        >
+                          <For each={branches()}>
+                            {(entry) => (
+                              <DropdownMenu.Item
+                                as="button"
+                                type="button"
+                                class="right-dock-menu-item"
+                                data-ui="changes-branch-option"
+                                data-branch={entry.name}
+                                data-checked={entry.current ? "" : undefined}
+                                disabled={entry.current || switchingBranch()}
+                                onSelect={() => void handleSwitchBranch(entry.name)}
+                              >
+                                <Icon name="git-branch" size="compact" />
+                                <span class="right-dock-overflow-item__label">{entry.name}</span>
+                                <Show when={entry.current}>
+                                  <Icon name="check" size="compact" />
+                                </Show>
+                              </DropdownMenu.Item>
+                            )}
+                          </For>
+                        </Show>
+                      </Show>
+                    </Show>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
             )}
           </Show>
           <Show when={canCommitGitChanges() || commitDrawerOpen()}>
@@ -353,6 +489,27 @@ export function ChangesPanel(props: ChangesPanelProps) {
           </Show>
         </div>
       </div>
+      <Show when={scopeMode() !== "session" && branchFeedback()}>
+        {(feedback) => (
+          <Feedback
+            tone={feedback().tone}
+            details={feedback().details}
+            actions={
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                onClick={() => setBranchFeedback(null)}
+              >
+                {t("common.close")}
+              </Button>
+            }
+          >
+            {feedback().message}
+          </Feedback>
+        )}
+      </Show>
       <Show when={scopeMode() === "git" && commitDrawerOpen()}>
         <div class="changes-commit-drawer" data-ui="changes-commit-drawer">
           <div class="changes-commit-drawer__header">

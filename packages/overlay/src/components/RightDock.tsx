@@ -187,6 +187,7 @@ export interface RightDockProps {
   splitTabID?: Accessor<string | null>
   splitRatio?: Accessor<number>
   onSplitTab?: (tabID: string) => void
+  onOpenInSplit?: (panel: RightDockPanel) => void
   onToggleSplit?: () => void
   onCloseSplit?: () => void
   onSwapSplit?: () => void
@@ -241,6 +242,8 @@ export function RightDock(props: RightDockProps): JSX.Element {
   let disposed = false
   let focusReturn: { origin: Element; tabID?: string } | undefined
   let overflowActivation: { origin: Element; tabID: string } | undefined
+  let altSplitSuppressTabID: string | null = null
+  let altSplitSuppressTimer: ReturnType<typeof setTimeout> | undefined
   const [hidden, setHidden] = createSignal<Set<string>>(new Set())
   const [draggingTabID, setDraggingTabID] = createSignal<string | null>(null)
   const [dropIndicator, setDropIndicator] = createSignal<{ tabID: string; position: "before" | "after" } | null>(null)
@@ -402,6 +405,11 @@ export function RightDock(props: RightDockProps): JSX.Element {
     disposed = true
     focusReturn = undefined
     overflowActivation = undefined
+    altSplitSuppressTabID = null
+    if (altSplitSuppressTimer !== undefined) {
+      clearTimeout(altSplitSuppressTimer)
+      altSplitSuppressTimer = undefined
+    }
     reflowScheduler.cancel()
   })
 
@@ -530,7 +538,26 @@ export function RightDock(props: RightDockProps): JSX.Element {
     knownCollectionIDs = currentIDs
   })
 
+  function triggerAltSplit(tabID: string): void {
+    altSplitSuppressTabID = tabID
+    if (altSplitSuppressTimer !== undefined) clearTimeout(altSplitSuppressTimer)
+    altSplitSuppressTimer = setTimeout(() => {
+      if (altSplitSuppressTabID === tabID) altSplitSuppressTabID = null
+      altSplitSuppressTimer = undefined
+    }, 250)
+    if (splitTab()?.id === tabID) props.onCloseSplit?.()
+    else props.onSplitTab?.(tabID)
+  }
+
   function handleTabsValueChange(nextID: string): void {
+    if (altSplitSuppressTabID === nextID) {
+      altSplitSuppressTabID = null
+      if (altSplitSuppressTimer !== undefined) {
+        clearTimeout(altSplitSuppressTimer)
+        altSplitSuppressTimer = undefined
+      }
+      return
+    }
     // Kobalte's TabsRoot effect runs before a newly appended dynamic <Tab> registers
     // in DomCollection and emits a spurious fallback to the first tab; ignore that
     // mount-tick fallback so newly opened multi-instance tabs keep focus cleanly.
@@ -712,6 +739,22 @@ export function RightDock(props: RightDockProps): JSX.Element {
                     aria-label={title()}
                     aria-keyshortcuts={shortcuts()}
                     title={tooltipText()}
+                    onPointerDown={(event) => {
+                      if (
+                        event.button === 0 &&
+                        event.altKey &&
+                        !event.ctrlKey &&
+                        !event.metaKey &&
+                        !event.shiftKey &&
+                        isOpen() &&
+                        props.onSplitTab &&
+                        props.tabs().length > 1
+                      ) {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        triggerAltSplit(tabID)
+                      }
+                    }}
                     onKeyDown={(event) => handleTabKeyDown(event, tabID)}
                     onDblClick={(event) => {
                       event.stopPropagation()
@@ -1360,12 +1403,81 @@ export function RightDock(props: RightDockProps): JSX.Element {
                 }}
               />
               <header class="right-dock-split-header" data-ui="right-dock-split-header">
-                <div class="right-dock-split-header__identity">
-                  <Icon name={tabIcon(secondary())} size="compact" />
-                  <span class="right-dock-split-header__title" title={tabLabel(secondary())}>
-                    {tabLabel(secondary())}
-                  </span>
-                </div>
+                <DropdownMenu.Root placement="bottom-start" gutter={4} fitViewport>
+                  <DropdownMenu.Trigger
+                    as="button"
+                    type="button"
+                    class="right-dock-split-header__picker"
+                    data-ui="right-dock-split-picker"
+                    title={t("right_dock.split.switch_pane")}
+                    aria-label={t("right_dock.split.switch_pane")}
+                  >
+                    <Icon name={tabIcon(secondary())} size="compact" />
+                    <span class="right-dock-split-header__title">{tabLabel(secondary())}</span>
+                    <Icon name="chevron-down" size="compact" class="right-dock-split-header__caret" />
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content
+                      class="right-dock-menu right-dock-split-picker-menu"
+                      data-ui="right-dock-split-picker-menu"
+                    >
+                      <div class="right-dock-menu-heading">{t("right_dock.split.switch_pane")}</div>
+                      <For each={props.tabs().filter((tab) => tab.id !== props.active())}>
+                        {(candidate) => {
+                          const isCurrent = () => candidate.id === secondary().id
+                          return (
+                            <DropdownMenu.Item
+                              as="button"
+                              type="button"
+                              class="right-dock-menu-item"
+                              data-ui="right-dock-split-picker-tab"
+                              data-tab={candidate.id}
+                              data-checked={isCurrent() ? "" : undefined}
+                              onSelect={() => props.onSplitTab?.(candidate.id)}
+                            >
+                              <Icon name={tabIcon(candidate)} size="compact" />
+                              <span class="right-dock-overflow-item__label">{tabLabel(candidate)}</span>
+                              <Show when={isCurrent()}>
+                                <Icon name="check" size="compact" />
+                              </Show>
+                            </DropdownMenu.Item>
+                          )
+                        }}
+                      </For>
+                      <Show when={props.onOpenInSplit}>
+                        {(openInSplit) => {
+                          const quickPanels = createMemo(() => {
+                            const openPanelSet = new Set(props.tabs().map((tab) => tab.panel))
+                            const coreIDs: RightDockPanel[] = ["explorer", "search", "diff", "terminal", "browser"]
+                            return coreIDs
+                              .map((id) => rightDockPanelMeta(id))
+                              .filter((meta) => meta.multiInstance || !openPanelSet.has(meta.id))
+                          })
+                          return (
+                            <Show when={quickPanels().length > 0}>
+                              <DropdownMenu.Separator />
+                              <div class="right-dock-menu-heading">{t("right_dock.split.open_tool")}</div>
+                              <For each={quickPanels()}>
+                                {(meta) => (
+                                  <DropdownMenu.Item
+                                    as="button"
+                                    type="button"
+                                    class="right-dock-menu-item"
+                                    data-ui={`right-dock-split-open-${meta.id}`}
+                                    onSelect={() => openInSplit()(meta.id)}
+                                  >
+                                    <Icon name={meta.icon} size="compact" />
+                                    <span class="right-dock-overflow-item__label">{t(meta.labelKey)}</span>
+                                  </DropdownMenu.Item>
+                                )}
+                              </For>
+                            </Show>
+                          )
+                        }}
+                      </Show>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
                 <div class="right-dock-split-header__actions">
                   <Button
                     type="button"
@@ -1373,7 +1485,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
                     size="icon"
                     tone="neutral"
                     data-ui="right-dock-split-swap"
-                    title={t("right_dock.split.swap")}
+                    title={t("right_dock.split.swap_hint")}
                     aria-label={t("right_dock.split.swap")}
                     onClick={() => props.onSwapSplit?.()}
                   >
