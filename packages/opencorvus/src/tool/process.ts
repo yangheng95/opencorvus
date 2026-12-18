@@ -19,7 +19,7 @@ function exitLabel(snapshot: BackgroundProcessSnapshot) {
 
 function processTarget(sessionID: string, identifier: string | number) {
   const name = typeof identifier === "string" ? identifier.trim() : ""
-  if (name.startsWith("shell:")) return { shell: name.slice("shell:".length).trim() }
+  if (name.startsWith("shell:")) return { shell: name }
   return { background: BackgroundProcessRegistry.find(sessionID, identifier) }
 }
 
@@ -170,7 +170,9 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     }
 
     const { background, shell } = processTarget(ctx.sessionID, params.process_id)
-    const missing = () => new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
+    const missing = () => new Error(
+      `${shell ? "Persistent shell" : "Background process"} '${shell ?? params.process_id}' was not found in session ${ctx.sessionID}.`,
+    )
     if (params.action === "output" || params.action === "input") {
       const waitMs = params.wait_ms ?? (params.action === "input" ? 1_000 : 0)
       using deadline = waitMs > 0 ? createToolWaitDeadline(waitMs, ctx.abort) : undefined
@@ -227,10 +229,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
 
     if (!background) {
       const shellID = await PersistentShellRegistry.stop(ctx.sessionID, params.process_id, ctx.abort)
-      if (!shellID) {
-        if (shell === undefined) throw missing()
-        throw new Error(`Persistent shell '${shell || params.process_id}' was not found in session ${ctx.sessionID}.`)
-      }
+      if (!shellID) throw missing()
       return {
         title: `Stopped shell:${shellID}`,
         output: `Stopped persistent shell shell:${shellID}.`,

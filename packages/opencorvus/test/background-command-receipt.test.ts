@@ -706,6 +706,36 @@ test.each([false, true])("a large output window keeps absolute progress across h
   })
 }, 90_000)
 
+test("each process action reports the missing persistent shell handle to the next model step", async () => {
+  await using project = await memoryDirectory()
+  await withProcessProvider(project.path, async (provider, calls) => {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const { sessionID } = await context()
+      const process_id = "shell:missing"
+      calls.push(
+        { id: "read", name: "process", arguments: { action: "output", process_id } },
+        { id: "send", name: "process", arguments: { action: "input", process_id, input: "echo ready" } },
+        { id: "stop", name: "process", arguments: { action: "stop", process_id } },
+      )
+      await SessionHarnessDriver.open(sessionID).submit({
+        type: "user_turn", text: "Check the missing persistent shell.", agent: "coding", model: processModel, wait: true,
+      })
+      const history = await Session.messages({ sessionID })
+      const tools = history.flatMap(message => message.parts.filter(part => part.type === "tool"))
+      const message = `Persistent shell '${process_id}' was not found in session ${sessionID}.`
+      expect(tools).toMatchObject(calls.map(call => ({
+        callID: call.id, state: { status: "error", failure: { message } },
+      })))
+      const requests = provider.promptRequests()
+      for (const index of calls.keys()) {
+        const request = requests[index + 1]!.body as { messages: { role: string; content: string }[] }
+        expect(request.messages.findLast(m => m.role === "tool")?.content).toContain(message)
+      }
+    } })
+  })
+}, 90_000)
+
 test("live persistent output keeps complete characters in both streams and the persisted process page", async () => {
   await using project = await memoryDirectory()
   const streams = { stdout: "🙂".repeat(1024), stderr: "🪶".repeat(1024) + "!" }

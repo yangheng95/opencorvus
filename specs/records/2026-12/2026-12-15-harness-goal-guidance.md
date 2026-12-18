@@ -1901,3 +1901,10 @@
 - 原因。每次解码片段独立保留，range 从窗口起点逐块算位置。等量的后台进程、伪终端和持久命令输出因切分不同，拿同一个尾页可能扫描约 52 万个片段。隔离 Bun 直接构造正式 ProcessOutput，对 abcd 重复至 532480 字符，以 4096、4、1 字符分块追加，末 1 至 100 字符各读一次并比对原文。保留 524288、末游标 532480。三轮读耗时依次为 1.6/2.0/0.1、80.2/88.5/85.5、345.3/264.1/236.4 毫秒。仅用作定位，不设时间阈值。
 - 沿用原保留上限、最小分页尺度和有序队列，将能放进一个小页的相邻片段合并，仍逐次更新字节数、绝对游标与唤醒。保持普通命令、Task、子代理与 Session 的独立所有权、取消、退出、回放和异步通知。验证窄分片滚出代理对、精确起止页、进程观察者和实际落库的命令结果。无进程生命周期、接口、持久格式、界面或发布变化。
 - 回验。相同 4096、4、1 字符分片的三轮读时为 1.9/2.2/0.1、3.2/0.6/0.6、0.7/0.6/0.6 毫秒，逐页内容、窗口和末游标一致。监督器下 `bun test --timeout 180000 ./test/background-command-receipt.test.ts -t "fragmented process output|large output window|live persistent output keeps|exit counts the readers|a concurrent wave|two Projects own parallel|an explicit background stop"` 8 项 35 断言通过，含真实伪终端和普通进程交接、持久化进度与精确清理。原三个断言的可空进程号和退出码补齐类型收窄，租约、主动取消和项目清理 4 项 23 断言通过。两文件类型、路由、文档、架构、租约和差异通过。上次推送连接中断，已重新获取上游 6288b2b3d，包含至第 183 轮。
+
+## 第一百八十六轮 Recall 与方案，失效终端的工具错误
+
+- 延续用户要求，只修 OpenCorvus 真实执行问题，未委托。查阅 03-control、04-extensions 的进程所有权和输出契约、12 月 11 日轮询与 12 日交互输入记录。全仓搜索 processTarget、缺失错误、注册表 find、readOutput、writeInput、stop、轮询进度、后台回执与统一终端用例。
+- 同一个显式 shell: 名称在读取及输入找不到时被当作后台进程，停止时另造错误且剥去前缀。工具声明、列表、忙碌提示与成功回执均用完整标识。原因是入口已识别类别却只让停止分支保留类别，并在解析中做了一次多余去前缀。实际查找使用原参数，注册表自身处理空白、名称及数字进程号，读页还可取得已关闭的终端末页，不能提前用活跃表判断。
+- 先在隔离项目让受控流式请求依次执行三种动作，对照落库错误和模型后续实际收到的消息。复用一次目标分类和错误构造，保留明确前缀与普通进程号错误契约，复测活跃、跨会话与关闭。仅改工具失败反馈，不改变调用参数、会话归属、进度判断、队列、文件格式、界面或交付流程。
+- 回验。修复前真实持久化的三条工具错误分别报 Background process 'shell:missing'、Background process 'shell:missing' 和 Persistent shell 'missing'。修复后均为 Persistent shell 'shell:missing' 并带所属会话编号，后续三次模型请求逐一核对。监督器下 `bun test --timeout 180000 ./test/background-command-receipt.test.ts ./test/sota-harness-unified-shell-ptc-escalation.test.ts -t "missing persistent shell handle|Pillar 2A|live persistent output keeps|numeric identifiers follow|process action='input'|reopened process lists|a skipped live list"` 7 项 100 断言。两文件类型、路由、文档、架构、租约和差异通过。复核定位持久终端从输入启动的长命令缺少后台结束通知，下一轮核实。
