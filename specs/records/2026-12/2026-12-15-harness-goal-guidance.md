@@ -2531,3 +2531,12 @@
 
 - 回验。以同一会话内 1 字节和 256 KiB 的结构化字段分别作为邻居和原消息，重开读取。原来两条记录在进程解码 668、262811 字节，修后两次等长。共享角色、作者和原工作目录投影，保留正文分片、附件与工具请求顺序、原定位符、项目及压缩过滤。只衡量实际交给进程的解码规模，不推断文件扫描量。
 - 监督器下 bun test --timeout 180000 ./test/memory/conversation-history-search.test.ts 整文件 21 项 414 断言通过，含真实读写、脚本、分叉、跨项目、长文本及附件的翻页和重开。两文件类型、路由、文档、架构、租约与范围差异通过。
+
+## 第二百五十八轮 Recall 与方案，读取历史正文时把无关分片也交给进程
+
+- 延续 257 轮，未委托。重读 project-memory、02-data、历史引用与附件测试。查全仓 projectVisibleMessage、PartTable、PartDataLike、isUserTextPart、recordedReadBindings、resolveAttachmentLocator、history_search、history_context、普通分片类型和消息时间索引。
+- 消息级投影已收窄。普通分片仍按消息编号全部解码，随后只消费文本、文件、用于核对附件路径的文件来源。很长的推理、快照与步骤和当前正文无关。工具请求、写入来源和读文件原件另有专属读取，不能连带删掉。必须保持用户作者校验、不同项目、删除、分页、附件与脚本的原位置。只查附件定位时原来就跳过普通分片。
+- 在实际落库的邻近回复与目标中加入不同规模的独立推理分片，重开观测进入正文读取的类型和结果。复用现有类型和消息条件，在查询时选择会消费的普通分片，核对查询计划能从目标消息进入。回验历史可见性及完整附件链。无消息删除、格式、授权、接口或页面改动。
+
+- 回验。加入实际落库的 1 字节、256 KiB 推理，两条助手回复与中间用户消息的普通分片从 reasoning、text、text、reasoning、text 五条解码为三个 text。临时 EXPLAIN QUERY PLAN 在真实参数下命中 part_message_time_idx 的 message_id，末列排序仍有临时树，未加索引。初次探针未释放语句导致清理锁定，改用显式 finalize 后原例通过，已移除探针。
+- 监督器下 bun test --timeout 180000 ./test/memory/conversation-history-search.test.ts 整文件 21 项 415 断言通过。类型检查发现观测返回值为 unknown，改按三个对象的类型字段核对，原例 1 项 4 断言复测通过。两文件类型、文档、架构、租约与范围差异通过。路由检查报工作区另一个任务正在改的 read-agent-message.ts 数字参数与 OpenAPI 默认值差异，未改其范围，等该契约同步后复核。

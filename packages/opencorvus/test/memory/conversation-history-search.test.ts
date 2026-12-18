@@ -4,7 +4,7 @@ import path from "node:path"
 import { decodeReadOutput } from "@opencorvus-ai/transport-protocol"
 import { parseHistoryCitation } from "@opencorvus-ai/util/conversation-history"
 import { Database, eq, sql } from "@/storage/db"
-import { SessionTable } from "@/session/session.sql"
+import { PartTable, SessionTable } from "@/session/session.sql"
 import { Bus } from "@/bus"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Truncate } from "@/tool/truncation"
@@ -93,6 +93,7 @@ async function persistAssistantTurn(input: {
   toolNames?: string[]
   cwd?: string
   structured?: unknown
+  reasoning?: string
   toolInput?: Record<string, unknown>
   toolSources?: Message.SourcePayload[]
   toolMetadata?: Record<string, unknown>
@@ -101,6 +102,10 @@ async function persistAssistantTurn(input: {
 }) {
   const messageID = Identifier.ascending("message")
   const parts: Message.Part[] = [
+    ...(input.reasoning ? [{
+      type: "reasoning" as const, id: Identifier.ascending("part"), sessionID: input.sessionID, messageID,
+      time: { start: input.created, end: input.created + 1 }, text: input.reasoning,
+    }] : []),
     ...(input.attachments ?? []).map((filename, index) => ({
       id: Identifier.ascending("part"),
       sessionID: input.sessionID,
@@ -828,7 +833,7 @@ test("history reads the same visible fields for short and large structured answe
     const first = await persistUserTurn({ sessionID, text: "Locate invoice 31", created: 100 })
     const reply = (parentID: string, created: number, size: number) => persistAssistantTurn({
       sessionID, parentID, created, text: "Invoice reviewed.", cwd: path.join(project.path, "invoice-scope"),
-      structured: { trace: "x".repeat(size) },
+      structured: { trace: "x".repeat(size) }, reasoning: "y".repeat(size),
     })
     const short = await reply(first.messageID, 200, 1)
     const followup = await persistUserTurn({ sessionID, text: "Confirm total", created: 300 })
@@ -836,6 +841,7 @@ test("history reads the same visible fields for short and large structured answe
     await Database.awaitEffectIdle(30_000)
     Database.close()
     using decoded = spyOn(JSON, "parse")
+    using parts = spyOn(PartTable.data, "mapFromDriverValue")
     const page = ConversationHistory.readContext({
       sessionID, projectId: Instance.project.id, messageID: large, before: 2, after: 0,
     })
@@ -848,6 +854,7 @@ test("history reads the same visible fields for short and large structured answe
       typeof raw === "string" && raw.includes("invoice-scope") ? [Buffer.byteLength(raw)] : [])
     expect(sizes).toHaveLength(2)
     expect(sizes[1]).toBe(sizes[0]!)
+    expect(parts.mock.results.map(result => result.value)).toEqual(Array(3).fill(expect.objectContaining({ type: "text" })))
   } })
 }, 60_000)
 

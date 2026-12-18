@@ -14,6 +14,7 @@ import {
   type PartData,
   type SessionKind,
 } from "@/session/session.sql"
+import { VISIBLE_PART_TYPE } from "@/session/part-types"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Log } from "@/util/log"
 import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
@@ -376,7 +377,12 @@ export namespace ConversationHistory {
     const parts = scope?.toolPartID ? [] : db
       .select({ id: PartTable.id, data: PartTable.data })
       .from(PartTable)
-      .where(eq(PartTable.message_id, row.id))
+      .where(and(
+        eq(PartTable.message_id, row.id),
+        inArray(sql<string>`json_extract(${PartTable.data}, '$.type')`, scope
+          ? [VISIBLE_PART_TYPE.text, VISIBLE_PART_TYPE.file, VISIBLE_PART_TYPE.sourceFile]
+          : [VISIBLE_PART_TYPE.text, VISIBLE_PART_TYPE.file]),
+      ))
       .orderBy(asc(PartTable.time_created), asc(PartTable.id))
       .all()
 
