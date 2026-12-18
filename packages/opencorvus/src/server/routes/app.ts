@@ -16,7 +16,7 @@ import { Env } from "@/runtime/env"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { streamGlobalSSE, streamProjectSSE } from "../sse"
+import { streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "../sse"
 import { VcsCommitMessageStreamEvent } from "@opencorvus-ai/transport-protocol"
 import z from "zod"
 import { OwnedPromptControllersResponse, errors, namedErrorResponse, badRequestOrNamedErrorResponse } from "../error"
@@ -558,11 +558,12 @@ export function AppRoutes() {
         c.header("X-Accel-Buffering", "no")
         c.header("X-Content-Type-Options", "nosniff")
         return streamProjectSSE(c, Instance.directory, async (stream) => {
+          const signal = streamAbortSignal(stream)
           try {
             const message = await streamCommitMessage({
               taskID: input.taskID,
               sessionID: input.sessionID,
-              signal: c.req.raw.signal,
+              signal,
               onDelta: async (delta) => {
                 const event = VcsCommitMessageStreamEvent.parse({ type: "delta", delta })
                 await stream.writeSSE({ data: JSON.stringify(event) })
@@ -571,6 +572,7 @@ export function AppRoutes() {
             const event = VcsCommitMessageStreamEvent.parse({ type: "done", message })
             await stream.writeSSE({ data: JSON.stringify(event) })
           } catch (error) {
+            if (signal.aborted) return
             await writeVcsCommitMessageStreamError({
               stream,
               error,

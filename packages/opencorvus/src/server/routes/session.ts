@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { listSideChats } from "@/chat/side-chat"
 import { SideChatSourceError } from "@/chat/side-chat-identity"
-import { streamGlobalSSE, streamProjectSSE } from "../sse"
+import { streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "../sse"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
@@ -1571,30 +1571,27 @@ export const SessionRoutes = lazy(() =>
         c.header("X-Accel-Buffering", "no")
         c.header("X-Content-Type-Options", "nosniff")
         return streamProjectSSE(c, directory, async (stream) => {
-          const ac = new AbortController()
-          stream.onAbort(() => ac.abort())
+          const signal = streamAbortSignal(stream)
           try {
             for await (const frame of port.stream({
               afterSeq: query.afterSeq ?? 0,
               follow,
               stopWhenIdle,
-              signal: ac.signal,
+              signal,
             })) {
-              if (ac.signal.aborted) break
+              if (signal.aborted) break
               await stream.writeSSE({
                 event: frame.type,
                 data: JSON.stringify(frame),
               })
             }
           } catch (error) {
-            if (!ac.signal.aborted) {
+            if (!signal.aborted) {
               log.warn("harness live event stream failed", {
                 sessionID,
                 error: errorMessage(error),
               })
             }
-          } finally {
-            ac.abort()
           }
         })
       },

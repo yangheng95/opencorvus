@@ -10,9 +10,10 @@ import { EffectiveConfig } from "@/config/effective"
 import { Auth } from "@/auth"
 import { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
-import { ProviderLLM } from "@/provider/llm"
 import { streamCommitMessage } from "@/project/vcs-commit-message"
 import { Vcs } from "@/project/vcs"
+import { AppRoutes } from "@/server/routes/app"
+import { withTimeout } from "@/util/await-with-timeout"
 import { streamingModelMetadata, streamingTextModel } from "../fixture/streaming-language"
 
 const restore: Array<() => void> = []
@@ -25,6 +26,43 @@ function track<T extends { mockRestore(): void }>(mock: T): T {
 afterEach(() => {
   for (const cleanup of restore.splice(0).reverse()) cleanup()
 })
+
+test("cancelling a commit subject response releases its pending model request and a retry streams a full subject", async () => {
+  await using project = await memoryProject("subject-disconnected")
+  const controls = { autoRelease: false, promptDeltas: [{ content: "Update " }, { content: "archive" }] }
+  const provider = startControlledStreamingProvider(controls)
+  try {
+    const model = { providerID: "local-subject-cancel", modelID: "session-prompt-owner-model" }
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await writeFile(path.join(project.path, ".opencorvus-test-project-identity"), "update the archive")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const app = AppRoutes()
+      const generate = () => app.request("/vcs/commit-message/stream", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      })
+      const response = await generate()
+      expect(response.status).toBe(200)
+      const deadline = AbortSignal.timeout(30_000)
+      while (!provider.promptRequests().length) {
+        deadline.throwIfAborted()
+        await Bun.sleep(20)
+      }
+      const pending = provider.promptRequests()[0]!
+      expect(pending.body).toMatchObject({ model: model.modelID, stream: true })
+      // The held provider releases only on its incoming request's abort.
+      await response.body!.cancel()
+      await withTimeout(pending.responded, 10_000, "commit subject provider disconnect")
+      controls.autoRelease = true
+      const retry = await generate()
+      expect(await retry.text()).toBe(
+        'data: {"type":"delta","delta":"Update "}\n\ndata: {"type":"delta","delta":"archive"}\n\ndata: {"type":"done","message":"Update archive"}\n\n',
+      )
+    } })
+  } finally {
+    for (const request of provider.requests) request.release()
+    await provider.server.stop(true)
+  }
+}, 60_000)
 
 test("an incomplete subject reports the actual termination after its streamed deltas", async () => {
   await using project = await memoryProject("subject-incomplete")
@@ -75,7 +113,6 @@ for (const oauth of [false, true])
     track(spyOn(Auth, "get").mockResolvedValue(oauth ? ({ type: "oauth" } as never) : undefined))
     const language = streamingTextModel(["fix: ", "bound helper streams"])
     track(spyOn(Provider, "getLanguage").mockResolvedValue(language))
-    track(spyOn(ProviderLLM, "wrapModel").mockImplementation((model) => model))
     const deltas: string[] = []
 
     const message = await streamCommitMessage({

@@ -2791,3 +2791,17 @@
 - eSpuS1 通过 PanelRoutes.fetch 进入真实面板控制流，已收到启动帧和模型请求，助手已写入，Request.signal.aborted 为真；先注册的监听器停止传播后，等待助手完成事件 10 秒超时。仅在 finally 清理时取消读取端。根因在外层直接监听共享请求，通过 AbortSignal.any 独立转发，避免同一个事件分发列表中的提前停止。Hono 的 abort 自身已有一次性保护，已撤销流不再注册永久监听，直接安排一次晚到回调；正常流沿用原始监听。
 
 - 修后 channel-ingress-recovery 筛 a disconnected panel request、a second Control stream，3 项 17 断言。待执行助手以 MessageAbortedError 完成，来源 control.message_stream_disconnect、请求 pending-panel-reply 一致。round10-lock-globalbus-sse-acp 筛 invokes stream.onAbort 1 项 1 断言，server/sse-compression 20 项 79 断言，server-project-event-sse-acceptance 2 项 5 断言，server/session-inbox-routes 筛 preserves the same input 为 2 项 14 断言。合计 28 项 116 断言，含真实压缩、跨项目重连与请求隔离。两文件类型、文档、架构、路由、租约与范围差异通过。生产代码净减 12 行。下轮先查响应体取消后仍仅使用原始请求的提交说明生成，再查独立写入失败。
+
+## 第 220 轮　响应体取消后的提交说明生成与执行信号
+
+### Recall
+
+- 承接总 Recall 和 d84bdec28。读 02-data、03-control、07-panel 的版本控制（Version Control System，VCS）说明生成，12 月 11 日轮次 36、10 月 27 日排障与此前辅助模型回归，查 AppRoutes、PanelRoutes、会话跟随、Hono、server/sse、project/vcs-commit-message、vcs-stream-error、harness-driver、runtime/harness-protocol 及受控服务。全仓查 streamCommitMessage、writeVcsCommitMessageStreamError、commit-message/stream、streamAbortSignal、onAbort、raw.signal、openHarnessPort 及 streamFrames。无委托。
+- 提交说明生成只用原始请求信号，流读取方可独立释放响应体，Hono 的取消仅传到流。本进程服务调用与原始请求仍在的连接能否继续占用模型、将主动撤回误写为生成失败待验证。面板和会话实时跟随已各建一个流转信号的控制器；前者控制精确执行轮次，后者只结束当前迭代，订阅由生成器自身负责清理。任务与使命、全局与项目级订阅在断开时仅按各自回调解绑。没有跨连接的共同执行信号，生成提交说明也不实际提交或修改分支。
+- 以隔离项目自身的跟踪文件产生真实差异，使用本地受控流式服务记录模型请求。单独取消响应体并看模型端挂起请求是否收到断开，复核重试的增量与最终帧、已撤销请求、正常完成与错误。若复现，将上述三个有信号消费者的入口统一使用一个按需取得流撤销信号的函数，撤回后仍响应其他会话和项目，重启只重新请求。保留现有错误协议与未退出流上的错误交付，不增加存储状态、不动用户进程或产品界面。随后分别核对写入失败和直接端口订阅撤销。
+
+- fT4pOW 在挂起的本地模型已接收流式请求、响应状态 200 后执行 body.cancel，等候模型服务端收到取消并解开本次等待 10 秒超时。测试 finally 强制停止本地受控服务时另有连接重置，不能当作原始撤销。修复使用从当前 Hono 流按需取得的独立信号，已撤销流同步返回已撤销信号；面板保留原断开原因，提交说明主动撤销后结束，真正的生成失败仍交付既有错误。跟随生成器在 streamFrames 已用 DisposableStack 管理退出与中断，移除每个路由自建的撤销器。
+
+- 首轮项目类型检查在本轮测试原第 117 行发现旧包装替身把允许多版本的语言模型直接返回，无法满足当前第四版模型输出。查 ProviderLLM.wrapModel、streamingTextModel 及全仓同名替身，实际测试已用第四版受控语言模型，原替身仅跳过请求转换与模型身份保留。移除这一个替身和其导入，核验正式包装下的模型请求、选项、分段与结果。
+
+- 正式运行器 project/vcs-commit-message-activity 4 项 13 断言，在当前正式包装下完整重跑。撤销后本地服务端释放挂起请求，重试按序交付两段增量和完整 Update archive，未完成的生成按实际结束原因反馈。security-p0-runtime 筛 VCS stream failures、VCS missing-model 为 2 项 6 断言。channel-ingress-recovery 筛 a disconnected panel request、a second Control stream 为 3 项 17 断言。session/session-event-log 筛 both ports page、aborting during live delivery 为 2 项 35 断言，server/sse-compression 筛 consumer cancellation、public Session gzip streams、a producer failure、concurrent compressed streams 为 4 项 19 断言。harness-p0-p1-p2-deep-convergence 筛 P2-3A & P2-3B 的真实会话跟随入口 1 项 25 断言。合计 16 项 115 断言。五文件类型修复后零诊断，文档、架构、路由、租约和范围差异通过。

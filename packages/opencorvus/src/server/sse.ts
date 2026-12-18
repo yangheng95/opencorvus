@@ -110,6 +110,14 @@ function attachRequestAbort(c: Context, stream: SSEStreamingApi) {
   return () => signal.removeEventListener("abort", abort)
 }
 
+// The response reader can cancel independently of the original HTTP request.
+export function streamAbortSignal(stream: SSEStreamingApi, reason?: DOMException): AbortSignal {
+  if (stream.aborted) return AbortSignal.abort(reason)
+  const controller = new AbortController()
+  stream.onAbort(() => controller.abort(reason))
+  return controller.signal
+}
+
 function createSSEStream(
   c: Context,
   runInScope: (run: () => Promise<void>) => Promise<void>,

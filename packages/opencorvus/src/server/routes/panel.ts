@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { streamProjectSSE } from "../sse"
+import { streamAbortSignal, streamProjectSSE } from "../sse"
 import z from "zod"
 import { ControlMessage } from "@/control/message"
 import { ControlMessageInput, ControlMessageResult, PanelMessageStreamEvent } from "@/control/message-schema"
@@ -99,18 +99,18 @@ export function PanelRoutes() {
           c.header("X-Accel-Buffering", "no")
           c.header("X-Content-Type-Options", "nosniff")
           return streamProjectSSE(c, Instance.directory, async (stream, bind) => {
-            let closed = false
-            const requestAbort = new AbortController()
+            const signal = streamAbortSignal(stream, new DOMException("panel message stream disconnected", "AbortError"))
+            let writeFailed = false
             let writes = Promise.resolve()
             const writeData = (event: z.input<typeof PanelMessageStreamEvent>) => {
               const parsed = PanelMessageStreamEvent.parse(event)
               writes = writes
                 .then(() => {
-                  if (closed) return
+                  if (writeFailed || signal.aborted) return
                   return stream.writeSSE({ data: JSON.stringify(parsed) })
                 })
                 .catch((error) => {
-                  closed = true
+                  writeFailed = true
                   log.warn("panel message stream write failed", {
                     error: error instanceof Error ? error.message : String(error),
                   })
@@ -118,19 +118,15 @@ export function PanelRoutes() {
                 })
               return writes
             }
-            stream.onAbort(() => {
-              closed = true
-              requestAbort.abort(new DOMException("panel message stream disconnected", "AbortError"))
-            })
             const result = await ControlMessage.handleStream(
               input,
               bind((event) => {
                 void writeData(event)
               }),
-              { signal: requestAbort.signal },
+              { signal },
             )
             await writes
-            if (!result || closed) return
+            if (!result || writeFailed || signal.aborted) return
             await writeData({ type: "done", result })
           })
         },
