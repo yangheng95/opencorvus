@@ -114,6 +114,10 @@ function missionRoots(owner: GoalOwner, taskIDs?: string[]) {
   }, taskIDs)
 }
 
+export function latestGoalInput(sessionID: string) {
+  return MessageStore.latestPosition(sessionID, "user", { localOnly: true })
+}
+
 /** One synchronous observation. Rebuild for delivery, admission and each new scan. */
 export function goalScope(owner: GoalOwner) {
   const tasks = lazy(() => missionRoots(owner))
@@ -123,7 +127,7 @@ export function goalScope(owner: GoalOwner) {
     const binding = taskOwnerBindingInTransaction(db, owner.projectID, owner.id)
     return binding?.session_id === owner.sessionID && running(owner.id)
   }))
-  return { owner, tasks, hasRunningTasks }
+  return { owner, tasks, hasRunningTasks, latestInput: lazy(() => latestGoalInput(owner.sessionID)) }
 }
 
 export type GoalScope = ReturnType<typeof goalScope>

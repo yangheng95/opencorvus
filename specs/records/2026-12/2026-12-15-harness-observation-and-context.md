@@ -3038,3 +3038,15 @@
 - rx7Few 首次在提交后事件仍活动时关闭数据库，按 db.ts 既有生命周期等 awaitEffectIdle 后再重开。ND81w0 两次均准确找到原回复，结构化答案也能完整重读，但交给助手列解码器的内容分别为 694 和 262837 字节。仅从本次读取的副本移除 structured，沿用同一个数据列解码器和消息完整性约束。
 
 - continuous-goal 筛 goal scans decode a stable reply size、a settled assistant batch、goalContinuationFrontier、reopening preserves cancellation、different Projects retain exact independent、execution candidates preserve accepted recovery、replacing a queued goal keeps 为 11 项 101 断言。两次各解码一行且字节数相同，两份完整结构化答案、回复标识、重试上限与监督时刻准确。只证明进入进程的数据量，未推断磁盘扫描减少。continuous-goal-model-block 筛 retains its turn when the scheduler withdraws 3 项 18 断言，共 14 项 119 断言。两文件类型、文档、架构、路由、租约和差异通过。并行工具预处理已调整默认值的声明顺序，原 api:routes-check 恢复通过。下一轮追踪接受后等待回复的重复读取。
+
+## P239　一个持续目标候选只定位一次最新本地输入
+
+### Recall
+
+- 接续总 Recall、P237 至 P238、目标指导记录第 214 至 215 轮和等待投影记录。查 continuous-goal、03-control、02-data、goalScope、GoalScope、latestGoalInput、MessageStore.latestPosition、inspectGoalFrontier、planGoalReconciliation、projectGoalExecutionScan、ownerPreflight 及 lazy、readSnapshot 与目标候选和重开测试。无委托。
+- 同步规划先判执行与队列，再查就绪回复。已接纳但未回复时，聊天和使命在后续恢复分支又查询一次相同本地输入。任务需按自身根输入顺序，仅在恢复时查询一次。并发交付、提交与重开必须重新确认消息现场；用户排队不应覆盖正在执行的子会话，预算已满时原先已接纳的输入仍可恢复。
+- 以现有真实三类目标、另一个独立空闲目标和落库接纳消息，观察选出的候选及定位调用。若确认，在每次同步规划现有作用域内按需共用完整位置，包括没有本地输入的结果，结束即释放。交付取模型、已有唤醒重验与写事务继续独立读取，不跨异步边界或扫描缓存。重跑预算、控制器替换、子会话、暂停、并发、多项目及流式恢复。不改存储、模型、权限、界面和版本。
+
+- IgO4qQ 三类候选身份和预算均正确。聊天和使命在同次选取分别以同一会话、user、localOnly 查询两次，任务只查一次。把最新本地输入定位移到现有 store 并与单次作用域的任务列表和活动状态一样按需复用。异步交付准备和拥有者复核仍直接查当时的最新输入。
+
+- continuous-goal 筛 execution candidates preserve accepted recovery、an idle goal ancestor、recovery follows the latest goal、replacing a queued goal keeps、different Projects retain exact independent、reopening preserves cancellation、a settled assistant batch、goal scans decode a stable reply size、goal recovery reports a conflicting user、an attachment-only fork 为 13 项 118 断言。三类已接纳目标各定位一次，子会话执行期间的选择及不同项目保持准确。continuous-goal-model-block 筛 retains its turn when the scheduler withdraws、a user pause wins 为 4 项 21 断言。合计 17 项 139 断言。三文件类型、文档、架构、路由、租约及差异通过。下一轮核查子代理失败交接时读取的正文。

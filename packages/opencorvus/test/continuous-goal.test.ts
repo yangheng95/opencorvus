@@ -842,7 +842,12 @@ describe("durable continuous goal contracts", () => {
                 now,
               })
             })
-          expect(await selected()).toEqual(ready)
+          {
+            using positions = spyOn(MessageStore, "latestPosition")
+            expect(await selected()).toEqual(ready)
+            const lookups = positions.mock.calls.filter(([id]) => id === owner.sessionID)
+            expect(lookups).toEqual([[owner.sessionID, "user", { localOnly: true }]])
+          }
           const child = await Session.create({ kind: "assistant", parentID: owner.sessionID })
           const input = await Session.updateMessage({
             id: Identifier.ascending("message"), sessionID: child.id, role: "user", author: "user",

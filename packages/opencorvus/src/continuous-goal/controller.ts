@@ -43,6 +43,7 @@ import {
   goalContinuationIdentity,
   goalReplyBoundary,
   goalRecoveryHints,
+  latestGoalInput,
   readContinuousGoal,
   resolveGoalOwner,
   goalScopeCandidates,
@@ -130,10 +131,6 @@ function consecutiveRetryableAssistantFailures(sessionID: string, boundary: numb
   return count
 }
 
-function latestGoalInput(sessionID: string) {
-  return MessageStore.latestPosition(sessionID, "user", { localOnly: true })
-}
-
 /** Ready frontiers are facts, never process-local spinner state. */
 export function goalContinuationFrontier(
   owner: GoalOwner,
@@ -177,7 +174,7 @@ function idleGoalFrontier(scope: GoalScope, goal: ContinuousGoalView | undefined
     if ([...pendingInteractionCounts(scope.tasks().map((task) => task.id)).values()].some((count) => count > 0))
       return undefined
   }
-  const user = latestGoalInput(owner.sessionID)
+  const user = scope.latestInput()
   if (!user) return "start"
   const assistant = Database.use(db => db.select({
     id: MessageTable.id,
@@ -395,7 +392,7 @@ function planGoalReconciliation(scope: GoalScope, { goal, previous }: GoalExecut
   const { frontier, running } = inspectGoalFrontier(scope, goal)
   if (!frontier && previous) {
     const identity = goalContinuationIdentity(previous)
-    if (latestGoalInput(owner.sessionID)?.id === identity.messageID) {
+    if (scope.latestInput()?.id === identity.messageID) {
       if (running) return { outcome: "running" }
       if (owner.kind !== "task") {
         // An interrupted physical attempt leaves the same accepted turn outstanding, even at its budget limit.
