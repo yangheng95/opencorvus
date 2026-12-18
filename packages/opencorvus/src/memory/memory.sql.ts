@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index, blob } from "drizzle-orm/sqlite-core"
+import { sqliteTable, text, integer, index, blob, primaryKey } from "drizzle-orm/sqlite-core"
 import { ProjectTable } from "../project/project.sql"
 import { SessionTable } from "../session/session.sql"
 import { Timestamps } from "@/storage/schema.sql"
@@ -114,4 +114,24 @@ export const GlobalUserMemoryNoteTable = sqliteTable(
     ...Timestamps,
   },
   (table) => [index("global_user_memory_note_time_idx").on(table.time_created, table.id)],
+)
+
+export const WelcomeSuggestionCacheTable = sqliteTable(
+  "welcome_suggestion_cache",
+  {
+    scope_key: text().notNull(),
+    locale: text().notNull(),
+    project_id: text().references(() => ProjectTable.id, { onDelete: "cascade" }),
+    suggestions: text({ mode: "json" }).notNull().$type<unknown[]>(),
+    source_digest: text().notNull().default(""),
+    lease_id: text(),
+    lease_expires_at: integer(),
+    retry_after: integer(),
+    last_error: text(),
+    ...Timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.scope_key, table.locale] }),
+    index("welcome_suggestion_project_idx").on(table.project_id),
+  ],
 )

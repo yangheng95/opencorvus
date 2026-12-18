@@ -3746,6 +3746,9 @@ function OverlayRoot() {
             selectionReadFailed={!!selectionReadError()}
             homeActive={homeActive()}
             launcherIntent={composerIntent()}
+            onComposerIntentChange={(intent) =>
+              runUserNavigation("composer.mode-change", () => handleComposerIntentChange(intent))
+            }
             onFiles={onFiles}
             filesAvailable={filesAvailable}
             acceptedSubmissionRevision={acceptedComposerSubmissionRevision()}

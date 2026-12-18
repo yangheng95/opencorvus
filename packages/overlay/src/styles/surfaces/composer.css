@@ -876,7 +876,7 @@
 }
 
 .composer-toolbar-options[data-presentation="icons"] .composer-reference-trigger-label,
-.composer-toolbar-options[data-presentation="icons"] .composer-launch-mode__label {
+.composer-toolbar-options[data-presentation="icons"] .composer-launch-mode-label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -887,12 +887,12 @@
   white-space: nowrap;
 }
 
-.composer-toolbar-options[data-presentation="icons"] .composer-launch-mode {
-  padding-inline: var(--ui-gap-xs);
-}
-
 .composer-toolbar-options[data-presentation="icons"]
-  :is(.oc-select-icon, .composer-model-selector [data-ui="composer-model-selector-trigger"] > .oc-icon:last-child) {
+  :is(
+    .oc-select-icon,
+    .composer-launch-mode-chevron,
+    .composer-model-selector [data-ui="composer-model-selector-trigger"] > .oc-icon:last-child
+  ) {
   display: none;
 }
 
@@ -922,14 +922,6 @@
   gap: var(--ui-gap-md);
 }
 
-.composer-toolbar-options[data-presentation="menu"] .composer-launch-modes {
-  width: 100%;
-}
-
-.composer-toolbar-options[data-presentation="menu"] .composer-launch-mode {
-  flex: 1 1 0;
-}
-
 .composer-toolbar-options[data-presentation="menu"]
   :is(.composer-reference-selector, .composer-model-selector) {
   max-width: 100%;
@@ -938,6 +930,7 @@
 
 .composer-toolbar-options[data-presentation="menu"]
   :is(
+    .composer-launch-mode-trigger,
     .composer-reference-trigger,
     .composer-permission-trigger,
     .composer-model-usage-trigger,
@@ -1028,94 +1021,41 @@
   line-height: var(--ui-line-height-normal);
 }
 
-/* Compact three-way launch mode buttons (Work / Code / Mission) seated in the
-   bottom-left composer toolbar at matching chip height. */
-.composer-launch-modes {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-gap-3xs);
-  flex: 0 0 auto;
-  box-sizing: border-box;
-  height: var(--oc-density-chip-height);
-  padding: var(--ui-gap-3xs);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-pill);
-  background: var(--surface-inset);
-}
-
-.composer-launch-mode {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--ui-gap-xs);
-  height: 100%;
-  padding: 0 var(--ui-gap-sm);
-  border: 0;
-  border-radius: var(--oc-radius-pill);
-  background: transparent;
-  color: var(--text-soft);
-  font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-medium);
-  line-height: var(--ui-line-height-flat);
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background var(--ui-duration-fast) ease,
-    color var(--ui-duration-fast) ease,
-    box-shadow var(--ui-duration-fast) ease;
-}
-
-.composer-launch-mode:hover:not(:disabled) {
-  background: var(--hover-wash);
-  color: var(--text-strong);
-}
-
-.composer-launch-mode:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--accent-ring);
-}
-
-.composer-launch-mode:disabled {
-  opacity: var(--ui-opacity-disabled);
-  cursor: not-allowed;
-}
-
-.composer-launch-mode[data-selected="true"] {
-  background: var(--accent);
-  color: var(--text-on-accent);
-  font-weight: var(--ui-font-weight-strong);
-}
-
-.composer-launch-mode[data-selected="true"]:hover:not(:disabled) {
-  background: var(--accent-hover);
-  color: var(--text-on-accent);
-}
-
-.composer-launch-mode__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+/* Single compact launch-mode dropdown selector (Work / Code / Mission) seated
+   in the bottom-left composer toolbar alongside sibling borderless triggers. */
+.composer-launch-mode-chevron {
+  color: var(--text-muted);
   flex: 0 0 auto;
 }
 
-.composer-launch-mode__label {
-  line-height: var(--ui-line-height-flat);
+.composer-launch-mode-menu {
+  width: min(calc(288px * var(--ui-scale)), calc(100vw - 24px));
 }
 
-.composer-launch-mode-tooltip {
+.composer-launch-mode-menu-item {
+  align-items: flex-start;
+}
+
+.composer-launch-mode-menu-item > .composer-runtime-menu-icon,
+.composer-launch-mode-menu-item > .composer-permission-check {
+  margin-top: var(--ui-gap-3xs);
+}
+
+.composer-launch-mode-menu-copy {
   display: grid;
   gap: var(--ui-gap-3xs);
-  max-width: calc(280px * var(--ui-scale));
+  min-width: 0;
+  text-align: left;
 }
 
-.composer-launch-mode-tooltip strong {
+.composer-launch-mode-menu-title {
   color: var(--text-strong);
-  font-size: var(--ui-font-secondary);
-  font-weight: var(--ui-font-weight-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
 }
 
-.composer-launch-mode-tooltip span {
+.composer-launch-mode-menu-desc {
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-normal);
@@ -1124,7 +1064,8 @@
 :is(
   .composer-model-selector,
   .composer-reference-selector,
-  .composer-permission-trigger
+  .composer-permission-trigger,
+  .composer-launch-mode-trigger
 ) {
   --composer-pill-height: var(--oc-density-chip-height);
 
@@ -1169,10 +1110,10 @@
   align-items: center;
 }
 
-/* Borderless pill triggers in the compose-meta row: the reference/expert-squad
-   selector and the authorization-mode control sitting beside it. One recipe, so
-   the pair cannot drift apart in height, padding or glyph tone. */
-:is(.composer-reference-trigger, .composer-permission-trigger).oc-button {
+/* Borderless pill triggers in the compose-meta row: launch-mode selector,
+   reference/expert-squad selector, and authorization-mode control. One recipe,
+   so the trio cannot drift apart in height, padding or glyph tone. */
+:is(.composer-launch-mode-trigger, .composer-reference-trigger, .composer-permission-trigger).oc-button {
   --oc-button-height: var(--composer-pill-height);
   --oc-button-padding-x: calc(8px * var(--ui-scale));
   --oc-button-gap: calc(5px * var(--ui-scale));
@@ -1187,12 +1128,12 @@
   border-radius: var(--oc-radius-pill);
 }
 
-:is(.composer-reference-trigger, .composer-permission-trigger).oc-button:is(:hover, :focus-visible) {
+:is(.composer-launch-mode-trigger, .composer-reference-trigger, .composer-permission-trigger).oc-button:is(:hover, :focus-visible) {
   --oc-button-bg: var(--ui-list-hover-bg);
   --oc-button-border: 0 solid transparent;
 }
 
-.composer-permission-trigger.oc-button {
+:is(.composer-launch-mode-trigger, .composer-permission-trigger).oc-button {
   flex: 0 0 auto;
 }
 

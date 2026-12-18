@@ -13,6 +13,7 @@ import { Log } from "@/util/log"
 import { GlobalUserMemory } from "./global-user-memory"
 import { ProjectMemoryOrganizer } from "./project-memory-organizer"
 import { SessionRolloutMemory } from "./rollout-summary"
+import { WelcomeSuggestions } from "./welcome-suggestions"
 
 const log = Log.create({ service: "memory.cross-session" })
 
@@ -181,6 +182,12 @@ export namespace CrossSessionMemoryCoordinator {
                 minIdleMs: currentMinIdleMs,
                 abort: signal,
               })
+              if (!signal.aborted) {
+                await WelcomeSuggestions.warmExistingCachesForProject({
+                  projectID: input.projectID,
+                  abort: signal,
+                })
+              }
             } catch (error) {
               if (signal.aborted) return
               log.warn("background cross-session memory sync failed", {

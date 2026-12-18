@@ -50,6 +50,7 @@ import {
   MemoryRolloutSummaryTable,
   GlobalUserMemoryTable,
   GlobalUserMemoryNoteTable,
+  WelcomeSuggestionCacheTable,
 } from "../memory/memory.sql"
 import {
   AutomationDefinitionTombstoneTable,
@@ -150,6 +151,7 @@ export {
   MemoryRolloutSummaryTable,
   GlobalUserMemoryTable,
   GlobalUserMemoryNoteTable,
+  WelcomeSuggestionCacheTable,
   AutomationProjectTargetTable,
   AutomationRunTable,
   AutomationRunReceiptTable,
@@ -246,6 +248,7 @@ export const ApplicationSchema = {
   MemoryRolloutSummaryTable,
   GlobalUserMemoryTable,
   GlobalUserMemoryNoteTable,
+  WelcomeSuggestionCacheTable,
   AutomationProjectTargetTable,
   AutomationRunTable,
   AutomationRunReceiptTable,

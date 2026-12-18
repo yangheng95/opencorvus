@@ -92695,6 +92695,11 @@
                       "maximum": 9007199254740991,
                       "minimum": 0,
                       "type": "integer"
+                    },
+                    "tokenLimit": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -92703,6 +92708,7 @@
                     "content",
                     "revision",
                     "tokenCount",
+                    "tokenLimit",
                     "status",
                     "pendingChanges",
                     "notes",
@@ -92713,14 +92719,205 @@
                 }
               }
             },
-            "description": "Global USER_MEMORY.MD document and explicit notes"
+            "description": "Personal preferences document and explicit notes"
           }
         },
-        "summary": "Get Global USER_MEMORY.MD and explicit cross-project user preference notes",
+        "summary": "Get personal preferences (Global USER_MEMORY.MD) and explicit preference notes",
         "x-codeSamples": [
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.userMemory.get({\n  ...\n})"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "global.userMemory.update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "maxLength": 32000,
+                    "type": "string"
+                  },
+                  "expectedRevision": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "content",
+                  "expectedRevision"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "document": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "content": {
+                          "type": "string"
+                        },
+                        "filename": {
+                          "const": "USER_MEMORY.MD",
+                          "type": "string"
+                        },
+                        "notes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "content": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "sourceProjectID": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "sourceSessionID": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "timeCreated": {
+                                "type": "number"
+                              },
+                              "timeUpdated": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "content",
+                              "sourceProjectID",
+                              "sourceSessionID",
+                              "timeCreated",
+                              "timeUpdated"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "pendingChanges": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "revision": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "scope": {
+                          "const": "global",
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "timeCreated": {
+                          "type": "number"
+                        },
+                        "timeUpdated": {
+                          "type": "number"
+                        },
+                        "tokenCount": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "tokenLimit": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "filename",
+                        "scope",
+                        "content",
+                        "revision",
+                        "tokenCount",
+                        "tokenLimit",
+                        "status",
+                        "pendingChanges",
+                        "notes",
+                        "timeCreated",
+                        "timeUpdated"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "document"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Updated personal preferences document"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "GlobalUserMemoryUpdateConflictError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Personal preferences were modified concurrently"
+          }
+        },
+        "summary": "Directly update personal preferences Markdown with optimistic revision check",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.userMemory.update({\n  ...\n})"
           }
         ]
       }
@@ -92834,6 +93031,11 @@
                           "maximum": 9007199254740991,
                           "minimum": 0,
                           "type": "integer"
+                        },
+                        "tokenLimit": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
                         }
                       },
                       "required": [
@@ -92842,6 +93044,7 @@
                         "content",
                         "revision",
                         "tokenCount",
+                        "tokenLimit",
                         "status",
                         "pendingChanges",
                         "notes",
@@ -93039,6 +93242,11 @@
                           "maximum": 9007199254740991,
                           "minimum": 0,
                           "type": "integer"
+                        },
+                        "tokenLimit": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
                         }
                       },
                       "required": [
@@ -93047,6 +93255,7 @@
                         "content",
                         "revision",
                         "tokenCount",
+                        "tokenLimit",
                         "status",
                         "pendingChanges",
                         "notes",
@@ -93182,6 +93391,11 @@
                           "maximum": 9007199254740991,
                           "minimum": 0,
                           "type": "integer"
+                        },
+                        "tokenLimit": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
                         }
                       },
                       "required": [
@@ -93190,6 +93404,7 @@
                         "content",
                         "revision",
                         "tokenCount",
+                        "tokenLimit",
                         "status",
                         "pendingChanges",
                         "notes",
@@ -93328,6 +93543,363 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.webEmbedProbe({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/welcome-suggestions": {
+      "get": {
+        "operationId": "global.welcomeSuggestions.get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "locale",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "launchMode",
+            "schema": {
+              "enum": [
+                "work",
+                "code",
+                "mission"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "hasPersonalizationSignal": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "category": {
+                            "enum": [
+                              "continue",
+                              "personalized",
+                              "starter"
+                            ],
+                            "type": "string"
+                          },
+                          "icon": {
+                            "enum": [
+                              "workflow",
+                              "terminal",
+                              "file-code",
+                              "bug",
+                              "mission",
+                              "acceptance",
+                              "file-document",
+                              "web-search",
+                              "presentation",
+                              "avatar-deep-research",
+                              "expert-squad",
+                              "avatar-assistant"
+                            ],
+                            "type": "string"
+                          },
+                          "id": {
+                            "maxLength": 80,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "label": {
+                            "maxLength": 48,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "launchMode": {
+                            "enum": [
+                              "work",
+                              "code",
+                              "mission"
+                            ],
+                            "type": "string"
+                          },
+                          "prompt": {
+                            "maxLength": 360,
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "category",
+                          "icon",
+                          "label",
+                          "prompt",
+                          "launchMode"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "locale": {
+                      "enum": [
+                        "zh-CN",
+                        "en-US"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "enum": [
+                        "project",
+                        "global"
+                      ],
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": [
+                        "personalized",
+                        "starter"
+                      ],
+                      "type": "string"
+                    },
+                    "stale": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "scope",
+                    "locale",
+                    "source",
+                    "stale",
+                    "hasPersonalizationSignal",
+                    "updatedAt",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Instant cached personalized or curated starter welcome suggestions"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          }
+        },
+        "summary": "Read cached personalized quick-start suggestions for the Welcome Page",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.welcomeSuggestions.get({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/welcome-suggestions/refresh": {
+      "post": {
+        "operationId": "global.welcomeSuggestions.refresh",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "directory": {
+                    "type": "string"
+                  },
+                  "force": {
+                    "type": "boolean"
+                  },
+                  "launchMode": {
+                    "enum": [
+                      "work",
+                      "code",
+                      "mission"
+                    ],
+                    "type": "string"
+                  },
+                  "locale": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "hasPersonalizationSignal": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "category": {
+                            "enum": [
+                              "continue",
+                              "personalized",
+                              "starter"
+                            ],
+                            "type": "string"
+                          },
+                          "icon": {
+                            "enum": [
+                              "workflow",
+                              "terminal",
+                              "file-code",
+                              "bug",
+                              "mission",
+                              "acceptance",
+                              "file-document",
+                              "web-search",
+                              "presentation",
+                              "avatar-deep-research",
+                              "expert-squad",
+                              "avatar-assistant"
+                            ],
+                            "type": "string"
+                          },
+                          "id": {
+                            "maxLength": 80,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "label": {
+                            "maxLength": 48,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "launchMode": {
+                            "enum": [
+                              "work",
+                              "code",
+                              "mission"
+                            ],
+                            "type": "string"
+                          },
+                          "prompt": {
+                            "maxLength": 360,
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "category",
+                          "icon",
+                          "label",
+                          "prompt",
+                          "launchMode"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "locale": {
+                      "enum": [
+                        "zh-CN",
+                        "en-US"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "enum": [
+                        "project",
+                        "global"
+                      ],
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": [
+                        "personalized",
+                        "starter"
+                      ],
+                      "type": "string"
+                    },
+                    "stale": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "scope",
+                    "locale",
+                    "source",
+                    "stale",
+                    "hasPersonalizationSignal",
+                    "updatedAt",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refreshed welcome suggestions"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          }
+        },
+        "summary": "Synthesize or refresh personalized quick-start suggestions for the Welcome Page",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.welcomeSuggestions.refresh({\n  ...\n})"
           }
         ]
       }
@@ -111649,10 +112221,16 @@
                               "maximum": 9007199254740991,
                               "minimum": 0,
                               "type": "integer"
+                            },
+                            "userPreferenceTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
                             }
                           },
                           "required": [
                             "coreTokens",
+                            "userPreferenceTokens",
                             "memoryTokens",
                             "runtimeTokens"
                           ],

@@ -45,6 +45,11 @@ import { RightSidebarConversationSessionResponse } from "@/chat/session"
 import { GlobalChatStartInput, GlobalChatStartResponse, startGlobalChat } from "@/chat/global-chat-start"
 import { ImplicitProject } from "@/project/implicit-project"
 import { GlobalUserMemory } from "@/memory/global-user-memory"
+import {
+  WelcomeSuggestionLaunchModeSchema,
+  WelcomeSuggestions,
+  WelcomeSuggestionsResponseSchema,
+} from "@/memory/welcome-suggestions"
 import { SkillManager } from "@/skill/manager"
 import { settleCanonicalProviderCatalogInvalidation, settleProviderRefreshInvalidation } from "../provider-refresh"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -242,6 +247,7 @@ const GlobalUserMemoryDocumentSchema = z
     content: z.string(),
     revision: z.number().int().nonnegative(),
     tokenCount: z.number().int().nonnegative(),
+    tokenLimit: z.number().int().positive(),
     status: z.string(),
     pendingChanges: z.number().int().nonnegative(),
     notes: z.array(GlobalUserMemoryNoteSchema),
@@ -1670,11 +1676,11 @@ export const GlobalRoutes = lazy(() =>
     .get(
       "/user-memory",
       describeRoute({
-        summary: "Get Global USER_MEMORY.MD and explicit cross-project user preference notes",
+        summary: "Get personal preferences (Global USER_MEMORY.MD) and explicit preference notes",
         operationId: "global.userMemory.get",
         responses: {
           200: {
-            description: "Global USER_MEMORY.MD document and explicit notes",
+            description: "Personal preferences document and explicit notes",
             content: {
               "application/json": {
                 schema: resolver(GlobalUserMemoryDocumentSchema),
@@ -1683,7 +1689,78 @@ export const GlobalRoutes = lazy(() =>
           },
         },
       }),
-      async (c) => c.json(GlobalUserMemory.read()),
+      async (c) => {
+        const cfg = await Config.getGlobal().catch(() => undefined)
+        return c.json(GlobalUserMemory.read({ tokenLimit: cfg?.experimental?.memory?.global_token_limit }))
+      },
+    )
+    .put(
+      "/user-memory",
+      describeRoute({
+        summary: "Directly update personal preferences Markdown with optimistic revision check",
+        operationId: "global.userMemory.update",
+        responses: {
+          200: {
+            description: "Updated personal preferences document",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z
+                    .object({
+                      document: GlobalUserMemoryDocumentSchema,
+                    })
+                    .strict(),
+                ),
+              },
+            },
+          },
+          ...errors(400),
+          409: namedErrorResponse(
+            "Personal preferences were modified concurrently",
+            "GlobalUserMemoryUpdateConflictError",
+          ),
+        },
+      }),
+      validator(
+        "json",
+        z
+          .object({
+            content: z.string().max(32_000),
+            expectedRevision: z.number().int().nonnegative(),
+          })
+          .strict(),
+      ),
+      async (c) => {
+        const { content, expectedRevision } = c.req.valid("json")
+        const cfg = await Config.getGlobal().catch(() => undefined)
+        const tokenLimit = cfg?.experimental?.memory?.global_token_limit
+        try {
+          const document = GlobalUserMemory.updateContent({
+            content,
+            expectedRevision,
+            tokenLimit,
+          })
+          return c.json({ document })
+        } catch (error) {
+          if (error instanceof GlobalUserMemory.UpdateConflictError) {
+            return c.json(
+              {
+                name: "GlobalUserMemoryUpdateConflictError" as const,
+                data: {
+                  message: error.message,
+                  expectedRevision: error.expectedRevision,
+                  actualRevision: error.actualRevision,
+                },
+              },
+              409,
+            )
+          }
+          if (error instanceof GlobalUserMemory.CapacityExceededError) {
+            return c.json(badRequestBody(error.message), 400)
+          }
+          return c.json(badRequestBody(errorMessage(error)), 400)
+        }
+      },
     )
     .post(
       "/user-memory/notes",
@@ -1796,10 +1873,89 @@ export const GlobalRoutes = lazy(() =>
       }),
       async (c) => {
         const result = await GlobalUserMemory.organize()
+        const cfg = await Config.getGlobal().catch(() => undefined)
         return c.json({
           result,
-          document: GlobalUserMemory.read(),
+          document: GlobalUserMemory.read({ tokenLimit: cfg?.experimental?.memory?.global_token_limit }),
         })
+      },
+    )
+    .get(
+      "/welcome-suggestions",
+      describeRoute({
+        summary: "Read cached personalized quick-start suggestions for the Welcome Page",
+        operationId: "global.welcomeSuggestions.get",
+        responses: {
+          200: {
+            description: "Instant cached personalized or curated starter welcome suggestions",
+            content: {
+              "application/json": {
+                schema: resolver(WelcomeSuggestionsResponseSchema),
+              },
+            },
+          },
+          ...errors(400),
+        },
+      }),
+      validator(
+        "query",
+        z
+          .object({
+            directory: z.string().optional(),
+            locale: z.string().optional(),
+            launchMode: WelcomeSuggestionLaunchModeSchema.optional(),
+          })
+          .strict(),
+      ),
+      async (c) => {
+        const query = c.req.valid("query")
+        return c.json(
+          WelcomeSuggestions.get({
+            directory: query.directory,
+            locale: query.locale,
+            launchMode: query.launchMode,
+          }),
+        )
+      },
+    )
+    .post(
+      "/welcome-suggestions/refresh",
+      describeRoute({
+        summary: "Synthesize or refresh personalized quick-start suggestions for the Welcome Page",
+        operationId: "global.welcomeSuggestions.refresh",
+        responses: {
+          200: {
+            description: "Refreshed welcome suggestions",
+            content: {
+              "application/json": {
+                schema: resolver(WelcomeSuggestionsResponseSchema),
+              },
+            },
+          },
+          ...errors(400),
+        },
+      }),
+      validator(
+        "json",
+        z
+          .object({
+            directory: z.string().optional(),
+            locale: z.string().optional(),
+            launchMode: WelcomeSuggestionLaunchModeSchema.optional(),
+            force: z.boolean().optional(),
+          })
+          .strict(),
+      ),
+      async (c) => {
+        const body = c.req.valid("json")
+        const refreshed = await WelcomeSuggestions.refresh({
+          directory: body.directory,
+          locale: body.locale,
+          launchMode: body.launchMode,
+          force: body.force,
+          abort: c.req.raw.signal,
+        })
+        return c.json(refreshed)
       },
     )
     .get(

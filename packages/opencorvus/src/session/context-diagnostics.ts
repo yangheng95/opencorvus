@@ -117,6 +117,7 @@ const SessionContextCompositionSchema = z.object({
   categories: z.array(ContextCategoryBreakdownSchema),
   systemDetail: z.object({
     coreTokens: z.number().int().nonnegative(),
+    userPreferenceTokens: z.number().int().nonnegative(),
     memoryTokens: z.number().int().nonnegative(),
     runtimeTokens: z.number().int().nonnegative(),
   }),
@@ -368,12 +369,74 @@ export function apportionIntegerTokens(targetTotal: number, weights: readonly nu
   return floors
 }
 
+function splitInjectedMemoryBlock(memoryText: string): {
+  userPreferenceText: string
+  projectMemoryText: string
+  policyOnlyCoreText: string
+} {
+  if (!memoryText) {
+    return { userPreferenceText: "", projectMemoryText: "", policyOnlyCoreText: "" }
+  }
+  const prefHeaders = [
+    "## Global USER_MEMORY.MD",
+    "Global USER_MEMORY.MD is available through memory.global_read",
+  ]
+  let prefStart = -1
+  for (const header of prefHeaders) {
+    const idx = memoryText.indexOf(header)
+    if (idx >= 0 && (prefStart < 0 || idx < prefStart)) {
+      prefStart = idx
+    }
+  }
+  if (prefStart < 0) {
+    return { userPreferenceText: "", projectMemoryText: memoryText, policyOnlyCoreText: "" }
+  }
+
+  const nextMarkers = [
+    "\n\n## Project MEMORY.MD",
+    "\n\nProject MEMORY.MD is available through memory.project_read",
+    "\n\n## Workspace .opencorvus/MEMORY.md",
+    "\n\n## Memory Policy",
+    "\n</project-memory>",
+  ]
+  let prefEnd = memoryText.length
+  for (const marker of nextMarkers) {
+    const idx = memoryText.indexOf(marker, prefStart + 1)
+    if (idx >= 0 && idx < prefEnd) {
+      prefEnd = idx
+    }
+  }
+
+  const before = memoryText.slice(0, prefStart)
+  const userPreferenceText = memoryText.slice(prefStart, prefEnd)
+  const after = memoryText.slice(prefEnd)
+  const combinedRest = `${before}${after}`
+  const hasActualProjectMemory =
+    combinedRest.includes("## Project MEMORY.MD") ||
+    combinedRest.includes("Project MEMORY.MD is available through memory.project_read") ||
+    combinedRest.includes("## Workspace .opencorvus/MEMORY.md")
+
+  if (!hasActualProjectMemory) {
+    return {
+      userPreferenceText,
+      projectMemoryText: "",
+      policyOnlyCoreText: combinedRest,
+    }
+  }
+  return {
+    userPreferenceText,
+    projectMemoryText: combinedRest,
+    policyOnlyCoreText: "",
+  }
+}
+
 function partitionSystem0Slices(input: {
   system0: string
   skillStableSection?: string
   memoryRange?: { start: number; length: number }
 }): {
   coreText: string
+  userPreferenceText: string
   memoryText: string
   skillText: string
 } {
@@ -389,25 +452,33 @@ function partitionSystem0Slices(input: {
       tagged.push({ start: range.start, end, kind: "memory" })
     }
   }
-  if (!tagged.length) return { coreText: system0, memoryText: "", skillText: "" }
+  if (!tagged.length) {
+    return { coreText: system0, userPreferenceText: "", memoryText: "", skillText: "" }
+  }
   tagged.sort((a, b) => a.start - b.start)
 
   let cursor = 0
   const coreChunks: string[] = []
   let skillText = ""
-  let memoryText = ""
+  let rawMemoryText = ""
   for (const seg of tagged) {
     if (seg.start > cursor) coreChunks.push(system0.slice(cursor, seg.start))
     const chunk = system0.slice(seg.start, seg.end)
     if (seg.kind === "skill") skillText += chunk
-    else memoryText += chunk
+    else rawMemoryText += chunk
     cursor = seg.end
   }
   if (cursor < system0.length) coreChunks.push(system0.slice(cursor))
 
+  const splitMem = splitInjectedMemoryBlock(rawMemoryText)
+  if (splitMem.policyOnlyCoreText) {
+    coreChunks.push(splitMem.policyOnlyCoreText)
+  }
+
   return {
     coreText: coreChunks.join(""),
-    memoryText,
+    userPreferenceText: splitMem.userPreferenceText,
+    memoryText: splitMem.projectMemoryText,
     skillText,
   }
 }
@@ -595,6 +666,7 @@ function buildContextComposition(input: {
 
   // Leaf accumulators (disjoint partition of the active context window).
   const systemCore = createLeaf()
+  const systemUserPreference = createLeaf()
   const systemMemory = createLeaf()
   const systemRuntime = createLeaf()
   const userText = createLeaf()
@@ -645,9 +717,11 @@ function buildContextComposition(input: {
       memoryRange: activePrefix.projectMemoryRange,
     })
     const coreMeasure = textWeightAndChars(slices.coreText)
+    const prefMeasure = textWeightAndChars(slices.userPreferenceText)
     const memMeasure = textWeightAndChars(slices.memoryText)
     const skillMeasure = textWeightAndChars(slices.skillText)
     addLeaf(systemCore, coreMeasure.weight, coreMeasure.chars, false)
+    addLeaf(systemUserPreference, prefMeasure.weight, prefMeasure.chars, false)
     addLeaf(systemMemory, memMeasure.weight, memMeasure.chars, false)
     addLeaf(skillCatalog, skillMeasure.weight, skillMeasure.chars, false)
 
@@ -887,6 +961,7 @@ function buildContextComposition(input: {
   // 3. Calibration & exact integer apportionment across all atomic leaves.
   const orderedLeaves: LeafAccumulator[] = [
     systemCore,
+    systemUserPreference,
     systemMemory,
     systemRuntime,
     userText,
@@ -962,10 +1037,11 @@ function buildContextComposition(input: {
 
   // 4. Roll up detail structs and top-level categories (exact integer sums by construction).
   const systemCoreTokens = tok(systemCore)
+  const systemUserPreferenceTokens = tok(systemUserPreference)
   const systemMemoryTokens = tok(systemMemory)
   const systemRuntimeTokens = tok(systemRuntime)
-  const systemTokens = systemCoreTokens + systemMemoryTokens + systemRuntimeTokens
-  const systemChars = systemCore.chars + systemMemory.chars + systemRuntime.chars
+  const systemTokens = systemCoreTokens + systemUserPreferenceTokens + systemMemoryTokens + systemRuntimeTokens
+  const systemChars = systemCore.chars + systemUserPreference.chars + systemMemory.chars + systemRuntime.chars
 
   const userTextTokens = tok(userText)
   const userMediaTokens = tok(userMedia)
@@ -1097,6 +1173,7 @@ function buildContextComposition(input: {
       sharePct: pctOfTotal(systemTokens),
       itemCount:
         (systemCoreTokens > 0 ? 1 : 0) +
+        (systemUserPreferenceTokens > 0 ? 1 : 0) +
         (systemMemoryTokens > 0 ? 1 : 0) +
         (systemRuntimeTokens > 0 ? 1 : 0),
     },
@@ -1167,6 +1244,7 @@ function buildContextComposition(input: {
     categories,
     systemDetail: {
       coreTokens: systemCoreTokens,
+      userPreferenceTokens: systemUserPreferenceTokens,
       memoryTokens: systemMemoryTokens,
       runtimeTokens: systemRuntimeTokens,
     },
@@ -1871,7 +1949,13 @@ export function formatReport(report: SessionContextDiagnosticsReport): string {
   if (comp.categories.length > 0) {
     lines.push("Active context composition:")
     for (const cat of comp.categories) {
-      lines.push(`  - ${cat.key}: ~${cat.tokens.toLocaleString()} tokens (${cat.sharePct}%), items=${cat.itemCount}`)
+      if (cat.key === "system") {
+        lines.push(
+          `  - system: ~${cat.tokens.toLocaleString()} tokens (${cat.sharePct}%), core=~${comp.systemDetail.coreTokens.toLocaleString()}, personal_preferences=~${comp.systemDetail.userPreferenceTokens.toLocaleString()}, project_memory=~${comp.systemDetail.memoryTokens.toLocaleString()}, runtime=~${comp.systemDetail.runtimeTokens.toLocaleString()}`,
+        )
+      } else {
+        lines.push(`  - ${cat.key}: ~${cat.tokens.toLocaleString()} tokens (${cat.sharePct}%), items=${cat.itemCount}`)
+      }
     }
   }
   if (comp.skillDetail.skills.length > 0) {

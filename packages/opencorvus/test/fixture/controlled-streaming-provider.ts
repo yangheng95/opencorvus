@@ -1,6 +1,7 @@
 import MEMORY_PROMPT from "../../src/agent/prompt/memory.txt"
 import { GLOBAL_CONSOLIDATION_PROMPT } from "../../src/memory/global-user-memory"
 import { STAGE_ONE_SYSTEM_PROMPT } from "../../src/memory/rollout-summary"
+import { WELCOME_SUGGESTIONS_SYSTEM_PROMPT, starterWelcomeSuggestions } from "../../src/memory/welcome-suggestions"
 import { SystemPrompt } from "../../src/session/system"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -10,10 +11,12 @@ import path from "node:path"
 const memorySystemPrompt = [MEMORY_PROMPT, SystemPrompt.requestLanguage()].join("\n\n")
 const rolloutStageOneSystemPrompt = [STAGE_ONE_SYSTEM_PROMPT, SystemPrompt.requestLanguage()].join("\n\n")
 const globalMemorySystemPrompt = [GLOBAL_CONSOLIDATION_PROMPT, SystemPrompt.requestLanguage()].join("\n\n")
+const welcomeSuggestionsSystemPrompt = [WELCOME_SUGGESTIONS_SYSTEM_PROMPT, SystemPrompt.requestLanguage()].join("\n\n")
 const memoryHelperSystemPrompts = new Set([
   memorySystemPrompt,
   rolloutStageOneSystemPrompt,
   globalMemorySystemPrompt,
+  welcomeSuggestionsSystemPrompt,
 ])
 
 export function controlledProviderRequestKind(messages: Array<{ role?: string; content?: unknown }>) {
@@ -39,6 +42,21 @@ export function controlledMemoryReply(messages: Array<{ role?: string; content?:
     const match = typeof firstUser?.content === "string" ? /^baseRevision must be (\d+)\.$/mu.exec(firstUser.content) : null
     const baseRevision = match ? Number(match[1]) : 0
     return JSON.stringify({ baseRevision, disposition: "unchanged" })
+  }
+  if (systemMessage?.content === welcomeSuggestionsSystemPrompt) {
+    const firstUser = messages.find((message) => message.role === "user" && typeof message.content === "string")
+    const locale = typeof firstUser?.content === "string" && firstUser.content.includes("UI_LOCALE: zh-CN") ? "zh-CN" : "en-US"
+    const suggestions = starterWelcomeSuggestions(locale)
+      .slice(0, 4)
+      .map((item) => ({
+        id: item.id,
+        category: "personalized" as const,
+        icon: item.icon,
+        label: item.label,
+        prompt: item.prompt,
+        launchMode: item.launchMode,
+      }))
+    return JSON.stringify({ suggestions })
   }
   const users = messages.filter((message) => message.role === "user")
   const [document, batch, rolloutSection] = users

@@ -74,6 +74,7 @@ export interface SessionContextComposition {
   categories: ContextCategoryBreakdown[]
   systemDetail: {
     coreTokens: number
+    userPreferenceTokens: number
     memoryTokens: number
     runtimeTokens: number
   }

@@ -6,6 +6,7 @@ import { occludeNativeSurfaces, revealNativeSurfaces } from "./native-surface-oc
 const CONFIG_DIALOG_TABS = new Set<ConfigDialogTab>(CONFIG_SECTIONS.map((section) => section.id))
 const CONFIG_SECTION_TARGETS: Record<string, { tab: ConfigDialogTab; elementID?: string }> = {
   mcp: { tab: "mcp", elementID: "mcpList" },
+  "personal-preferences": { tab: "memory", elementID: "globalUserPreferencesSection" },
 }
 
 let configSectionFocusFrame = 0

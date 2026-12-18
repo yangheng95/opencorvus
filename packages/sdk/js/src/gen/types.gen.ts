@@ -25473,7 +25473,7 @@ export type GlobalUserMemoryGetData = {
 
 export type GlobalUserMemoryGetResponses = {
   /**
-   * Global USER_MEMORY.MD document and explicit notes
+   * Personal preferences document and explicit notes
    */
   200: {
     content: string
@@ -25493,10 +25493,69 @@ export type GlobalUserMemoryGetResponses = {
     timeCreated: number
     timeUpdated: number
     tokenCount: number
+    tokenLimit: number
   }
 }
 
 export type GlobalUserMemoryGetResponse = GlobalUserMemoryGetResponses[keyof GlobalUserMemoryGetResponses]
+
+export type GlobalUserMemoryUpdateData = {
+  body: {
+    content: string
+    expectedRevision: number
+  }
+  path?: never
+  query?: never
+  url: "/global/user-memory"
+}
+
+export type GlobalUserMemoryUpdateErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Personal preferences were modified concurrently
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "GlobalUserMemoryUpdateConflictError"
+  }
+}
+
+export type GlobalUserMemoryUpdateError = GlobalUserMemoryUpdateErrors[keyof GlobalUserMemoryUpdateErrors]
+
+export type GlobalUserMemoryUpdateResponses = {
+  /**
+   * Updated personal preferences document
+   */
+  200: {
+    document: {
+      content: string
+      filename: "USER_MEMORY.MD"
+      notes: Array<{
+        content: string
+        id: string
+        sourceProjectID: string | null
+        sourceSessionID: string | null
+        timeCreated: number
+        timeUpdated: number
+      }>
+      pendingChanges: number
+      revision: number
+      scope: "global"
+      status: string
+      timeCreated: number
+      timeUpdated: number
+      tokenCount: number
+      tokenLimit: number
+    }
+  }
+}
+
+export type GlobalUserMemoryUpdateResponse = GlobalUserMemoryUpdateResponses[keyof GlobalUserMemoryUpdateResponses]
 
 export type GlobalUserMemoryAddNoteData = {
   body: {
@@ -25539,6 +25598,7 @@ export type GlobalUserMemoryAddNoteResponses = {
       timeCreated: number
       timeUpdated: number
       tokenCount: number
+      tokenLimit: number
     }
     note: {
       content: string
@@ -25590,6 +25650,7 @@ export type GlobalUserMemoryDeleteNoteResponses = {
       timeCreated: number
       timeUpdated: number
       tokenCount: number
+      tokenLimit: number
     }
     organize: {
       revision: number
@@ -25631,6 +25692,7 @@ export type GlobalUserMemoryOrganizeResponses = {
       timeCreated: number
       timeUpdated: number
       tokenCount: number
+      tokenLimit: number
     }
     result: {
       revision: number
@@ -25679,6 +25741,123 @@ export type GlobalWebEmbedProbeResponses = {
 }
 
 export type GlobalWebEmbedProbeResponse = GlobalWebEmbedProbeResponses[keyof GlobalWebEmbedProbeResponses]
+
+export type GlobalWelcomeSuggestionsGetData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    locale?: string
+    launchMode?: "work" | "code" | "mission"
+  }
+  url: "/global/welcome-suggestions"
+}
+
+export type GlobalWelcomeSuggestionsGetErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type GlobalWelcomeSuggestionsGetError =
+  GlobalWelcomeSuggestionsGetErrors[keyof GlobalWelcomeSuggestionsGetErrors]
+
+export type GlobalWelcomeSuggestionsGetResponses = {
+  /**
+   * Instant cached personalized or curated starter welcome suggestions
+   */
+  200: {
+    hasPersonalizationSignal: boolean
+    items: Array<{
+      category: "continue" | "personalized" | "starter"
+      icon:
+        | "workflow"
+        | "terminal"
+        | "file-code"
+        | "bug"
+        | "mission"
+        | "acceptance"
+        | "file-document"
+        | "web-search"
+        | "presentation"
+        | "avatar-deep-research"
+        | "expert-squad"
+        | "avatar-assistant"
+      id: string
+      label: string
+      launchMode: "work" | "code" | "mission"
+      prompt: string
+    }>
+    locale: "zh-CN" | "en-US"
+    scope: "project" | "global"
+    source: "personalized" | "starter"
+    stale: boolean
+    updatedAt: number | null
+  }
+}
+
+export type GlobalWelcomeSuggestionsGetResponse =
+  GlobalWelcomeSuggestionsGetResponses[keyof GlobalWelcomeSuggestionsGetResponses]
+
+export type GlobalWelcomeSuggestionsRefreshData = {
+  body?: {
+    directory?: string
+    force?: boolean
+    launchMode?: "work" | "code" | "mission"
+    locale?: string
+  }
+  path?: never
+  query?: never
+  url: "/global/welcome-suggestions/refresh"
+}
+
+export type GlobalWelcomeSuggestionsRefreshErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type GlobalWelcomeSuggestionsRefreshError =
+  GlobalWelcomeSuggestionsRefreshErrors[keyof GlobalWelcomeSuggestionsRefreshErrors]
+
+export type GlobalWelcomeSuggestionsRefreshResponses = {
+  /**
+   * Refreshed welcome suggestions
+   */
+  200: {
+    hasPersonalizationSignal: boolean
+    items: Array<{
+      category: "continue" | "personalized" | "starter"
+      icon:
+        | "workflow"
+        | "terminal"
+        | "file-code"
+        | "bug"
+        | "mission"
+        | "acceptance"
+        | "file-document"
+        | "web-search"
+        | "presentation"
+        | "avatar-deep-research"
+        | "expert-squad"
+        | "avatar-assistant"
+      id: string
+      label: string
+      launchMode: "work" | "code" | "mission"
+      prompt: string
+    }>
+    locale: "zh-CN" | "en-US"
+    scope: "project" | "global"
+    source: "personalized" | "starter"
+    stale: boolean
+    updatedAt: number | null
+  }
+}
+
+export type GlobalWelcomeSuggestionsRefreshResponse =
+  GlobalWelcomeSuggestionsRefreshResponses[keyof GlobalWelcomeSuggestionsRefreshResponses]
 
 export type GlobalWorkCreateData = {
   body?: {
@@ -32285,6 +32464,7 @@ export type SessionContextResponses = {
         coreTokens: number
         memoryTokens: number
         runtimeTokens: number
+        userPreferenceTokens: number
       }
       toolDetail: {
         activeToolCalls: number
