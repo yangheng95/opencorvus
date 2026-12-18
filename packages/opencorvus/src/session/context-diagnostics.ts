@@ -248,7 +248,7 @@ export interface ContextCompositionAnalysisInput {
   readonly sessionIsDelegatedChild?: boolean
   /** Child subagent/task session metrics resolved via batched SQL. */
   readonly subagents?: readonly SubagentContextSeed[]
-  /** Optional toolCallID / toolPartID -> child subagent sessionIDs mapping (e.g. from `dispatch_lineage`). */
+  /** Persisted tool request Part ID to child sessions from dispatch lineage. */
   readonly subagentToolTargets?: ReadonlyMap<string, readonly string[]>
 }
 
@@ -588,11 +588,8 @@ function resolveSubagentTargetsForToolPart(input: {
     return resolved
   }
 
-  const fromExplicit = explicitTargets?.get(part.callID) ?? explicitTargets?.get(part.id)
-  if (fromExplicit && fromExplicit.length > 0) {
-    const matched = normalizeTargets(fromExplicit)
-    if (matched.length > 0) return matched
-  }
+  const fromExplicit = explicitTargets?.get(part.id)
+  if (fromExplicit) return normalizeTargets(fromExplicit)
 
   const metaRec = "metadata" in part.state ? asRecord(part.state.metadata) : undefined
   const inputRec = asRecord(part.state.input)
@@ -1717,7 +1714,7 @@ function resolveSubagentsForSession(session: Session.Info): {
   seeds: SubagentContextSeed[]
   toolTargets: Map<string, readonly string[]>
 } {
-  const toolTargets = new Map<string, readonly string[]>()
+  const toolTargets = new Map<string, string[]>()
   const taskID = taskIDForSession(session.id)
 
   // Mode 1: Expert Squad Task (`orchestrator` or `root` session).
@@ -1729,15 +1726,11 @@ function resolveSubagentsForSession(session: Session.Info): {
       return true
     })
 
-    for (const lineage of listDispatchLineage(taskID)) {
-      const childID = lineage.payload.child_session_id
-      for (const key of [lineage.payload.tool_call_id, lineage.payload.tool_part_id]) {
-        if (!key) continue
-        const existing = toolTargets.get(key) ?? []
-        if (!existing.includes(childID)) {
-          toolTargets.set(key, [...existing, childID])
-        }
-      }
+    for (const { payload } of listDispatchLineage(taskID)) {
+      if (payload.orchestrator_session_id !== session.id) continue
+      const members = toolTargets.get(payload.tool_part_id)
+      if (members) members.push(payload.child_session_id)
+      else toolTargets.set(payload.tool_part_id, [payload.child_session_id])
     }
 
     const usageMap = batchSummarizeChildSessionUsage(ledgerRows.map((row) => row.sessionID))

@@ -2150,3 +2150,14 @@
 
 - wyKDaG 真实后台命令已向受控流式模型发出三次请求，工具一次 bash，通知按原模型变体唤醒，旧诊断却报 2 次。修后一次 bash，process 保留通知占用且调用数为 0；重开库暴露数、执行数、错误数分别 1、1、0，应用段保留对应字符数。总调用与失败合并到现有明细累加。未改输入调度、进程退出、页面或前缀生成。
 - packages/opencorvus 监督器下 bun test --timeout 180000 test/session/context-composition-diagnostics.test.ts test/background-command-receipt.test.ts -t "SessionContextDiagnostics active context|a background exit resumes|a reopened mission receives"，11 项 110 断言，含目的会话重开、两类执行所有权、任务重试、模型变体和压缩。三文件类型、文档、架构索引、路由、租约和差异通过。复审发现任务派发上下文将可能复用的模型调用号放在分片编号之前匹配，下轮核查。
+
+## 第二百零八轮 Recall 与计划，2026-12-18 重用派发调用号时子会话互分上下文
+
+- 续用户要求，未委托。读 02-data、03-control、task-control-plane、12 月 16 日上下文构成、派发记录和恢复、任务台账与选定报告原件测试。全仓查 subagentToolTargets、resolveSubagentTargetsForToolPart、listDispatchLineage、dispatchCreatorExecutionEpochInTransaction、tool_part_id、tool_call_id、recordDispatchLineage 和多成员派发。工具分片主键持久唯一，派发写入者同时校验任务输入代次、编排会话、助手消息、工具分片、名称和调用号。单独的模型调用号没有跨回复唯一约束。专家组任务会话以任务台账和派发记录归属，使命聚合和独立委派走不同已有事实。
+- 同一映射中登记模型调用号与分片号，读取先查调用号。不同轮复用调用号时原本独立的结果都被当成同一次多成员请求，再把上下文均分。两个编号空间还可能重名。任务和编排会话共用任务台账，不能让别的会话同名调用认领。本轮只修按记录投影，核对初次、恢复、重复、结算后的所有权和多成员请求，执行代次、调度、队列、重试、存储和权限不变。
+- 在真实项目任务中使用原有九次派发、已受理工作轮次、真实终态与交付证据，重复模型调用号并区分派发输入大小，关闭重开后用正式 inspect 验证每份归属。若成立，映射只保留当前请求的持久分片编号，同一分片多成员仍去重分配，显式记录指向已移除成员时保留公共协调开销。回验跨会话报告、任务与使命、结构化工具输入与独立委派。无界面、外部凭据或模型调用改动。
+
+- mY0tZa 在九次派发中复用 review，各有独立助手、请求分片、已受理的工作描述和终态报告。重开检查 14 条断言中的归属失败。请求大小按 30、35、40、45、50、55、60、65、70 字符递增，实际显示 54 到 46 逐一递减。合计同为 450，八条明细错误。既有单个请求的多成员去重由 normalizeTargets 统一承担。
+
+- 修后同一项目关闭重开，从派发记录、状态台账和正式诊断逐一读出 30 至 70 的九个原值。任务派发只按当前会话的实际请求分片编号建表，去除调用号别名与重复数组拷贝，有明确派发目标时保留该事实的边界。原测试把宽类型消息当作助手完成，检查报 2345，明确核对工作报告角色后重跑九条报告，1 项 14 断言通过。
+- packages/opencorvus 监督器下 bun test --timeout 180000 test/selected-dispatch-report-quotes.test.ts test/session/context-composition-diagnostics.test.ts test/dispatch-agents-tool.test.ts test/dispatch-occurrence-recovery-authority.test.ts -t "selected report projection preserves|derives initial or exact continuation|binds every member|replays settled member|partitions system|reopened tool diagnostics|inspect\(\) aggregates child|Mission and Task diagnostics|child diagnostics follow"，共 9 项 108 断言通过，包括多成员同一分片结算、恢复、任务与使命隔离、子代理生命周期和原件读取。两文件类型、文档、架构、路由、租约及差异通过。后续核对 read_agent_message 的现行来源契约与历史诊断中的旧输入推断。

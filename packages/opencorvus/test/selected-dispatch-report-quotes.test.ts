@@ -9,6 +9,8 @@ import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { SessionContextDiagnostics } from "@/session/context-diagnostics"
+import { Database } from "@/storage/db"
 import {
   projectSelectedDispatchReportQuotes,
   readAgentMessages,
@@ -16,7 +18,7 @@ import {
 } from "@/tool/read-agent-message"
 import type { EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import { persistEstablishedTask } from "./fixture/engine-task"
-import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
+import { materializeTestDispatchCreatorOccurrence, recordTestDispatchLineage } from "./fixture/dispatch-lineage"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { recordTestSettledWorkerReport } from "./fixture/settled-worker-report"
 
@@ -74,6 +76,7 @@ test("selected report projection preserves exact cross-Session sources, bounded 
       const locators: EvidenceLocator[] = []
       const finals: Extract<EvidenceLocator, { source: "session_message" }>[] = []
       const originalTexts: string[] = []
+      const requestSizes: number[] = []
       for (let index = 0; index < 9; index++) {
         const worker = await Session.create({ kind: workerCapability.identity.sessionKind, parentID: root.id, title: `Reviewer ${index}` })
         const input = await Session.updateMessage({
@@ -103,6 +106,7 @@ test("selected report projection preserves exact cross-Session sources, bounded 
           cost: 0,
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         })
+        if (final.role !== "assistant") throw new Error("Expected the worker's assistant report")
         const text = index === 8
           ? "原".repeat(1100) + "🪶".repeat(25) + "字" + "尾".repeat(450)
           : `Source ${index}: observed fields and unresolved interpretation. ${"record ".repeat(1200)}`
@@ -119,13 +123,13 @@ test("selected report projection preserves exact cross-Session sources, bounded 
           time: { ...final.time, completed: now + index * 10 + 3 },
           finish: "stop",
         })
-        const lineage = recordTestDispatchLineage({
+        const dispatch = {
           origin: createDispatchLineageOrigin({
             taskID,
             orchestratorSessionID: root.id,
             orchestratorMessageID: Identifier.ascending("message"),
             toolPartID: Identifier.ascending("part"),
-            toolCallID: Identifier.ascending("call"),
+            toolCallID: "review",
             targetAgentID: workerCapability.identity.agentID,
             projectedWorkerIdentity: workerCapability.identity,
             workScope: { kind: "task" },
@@ -138,7 +142,11 @@ test("selected report projection preserves exact cross-Session sources, bounded 
           }),
           childSessionID: worker.id,
           now: now + index * 10 + 4,
-        })
+        }
+        const toolInput = { instruction: "Review " + "item ".repeat(index + 1) }
+        requestSizes.push(JSON.stringify(toolInput).length)
+        materializeTestDispatchCreatorOccurrence(dispatch, { toolInput })
+        const lineage = recordTestDispatchLineage(dispatch)
         await recordTestSettledWorkerReport({
           taskID, rootSessionID: root.id, worker, capability: workerCapability,
           inputMessageID: input.id, controlPartID: control.id, finalMessageID: final.id, dispatchID: lineage.dispatchID,
@@ -197,6 +205,12 @@ test("selected report projection preserves exact cross-Session sources, bounded 
       const error = await projectSelectedDispatchReportQuotes(taskID, [wrongSession]).catch((error) => error)
       expect(error).toBeInstanceOf(TaskEvidenceSourceError)
       expect(error).toMatchObject({ code: "TASK_EVIDENCE_SOURCE_INVALID" })
+
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const { subagents } = (await SessionContextDiagnostics.inspect(root.id)).composition.subagentDetail
+      const attributed = new Map(subagents.map(child => [child.sessionID, child.parentContextChars]))
+      expect(finals.map(final => attributed.get(final.session_id))).toEqual(requestSizes)
     },
   })
 })
