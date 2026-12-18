@@ -305,6 +305,38 @@ test("exact inspected regions isolate a fine mark on the oriented source and val
   } })
 }, 60_000)
 
+test("a capped twofold zoom keeps the center rule at the same boundary before and after rotation", async () => {
+  await using project = await memoryProject("read-capped-rule")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const reader = await ReadTool.init(), projectID = Instance.project.id
+    const paper = Buffer.from("153052", "hex"), ink = Buffer.from("237ad1", "hex")
+    const raw = Buffer.alloc(640 * 480 * 3, paper)
+    for (let y = 0; y < 480; y++) raw.set(ink, (y * 640 + 320) * 3)
+    const entries = await Promise.all([1, 6].map(async orientation => {
+      const bytes = await sharp(raw, { raw: { width: 640, height: 480, channels: 3 } })
+        .withMetadata({ orientation, density: 144 }).png().toBuffer()
+      const source = await AttachmentStore.write(projectID, bytes, "image/png", "rule.png")
+      const imageRegion = orientation === 1
+        ? { x: 0, y: 0, width: 640, height: 480, zoom: 2 }
+        : { x1: 0, y1: 0, x2: 1000, y2: 1000, zoom: 2 }
+      return { filePath: source.url, imageRegion }
+    }))
+    const result = await reader.execute(reader.parameters.parse({ files: entries }), await context())
+    expect(result.attachments).toHaveLength(2)
+    for (const [index, file] of result.attachments!.entries()) {
+      const image = sharp((await AttachmentStore.readVerifiedReference({ projectID, url: file.url })).bytes)
+      const size = index === 0 ? { width: 1182, height: 887 } : { width: 887, height: 1182 }
+      expect(await image.metadata()).toMatchObject({ ...size, channels: 3, density: 144 })
+      // Source column 320 begins at exactly half the output extent, index 591.
+      const strip = index === 0
+        ? { left: 590, top: 443, width: 4, height: 1 }
+        : { left: 443, top: 590, width: 1, height: 4 }
+      expect(await image.extract(strip).raw().toBuffer()).toEqual(Buffer.concat([paper, ink, ink, paper]))
+    }
+  } })
+}, 60_000)
+
 test("magnified oriented crops replicate straight color and alpha even at the model pixel limit", async () => {
   await using project = await memoryProject("read-alpha-zoom")
   await Instance.provide({ directory: project.path, fn: async () => {

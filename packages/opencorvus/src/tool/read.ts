@@ -406,8 +406,8 @@ function regionPixels(region: ImageRegion, sourceWidth: number, sourceHeight: nu
   return { sourceWidth, sourceHeight, left, top, width, height }
 }
 
-// Sharp premultiplies alpha even for nearest-neighbour resize. Copy whole
-// straight RGBA pixels so magnification cannot quantize the original colors.
+// Multiply before dividing so exact boundaries stay aligned when the model
+// budget caps zoom. Copy straight RGBA to avoid premultiplying translucent colors.
 function magnifyRgba(data: Buffer, width: number, height: number, target: { width: number; height: number }) {
   const source = new Uint32Array(data.buffer, data.byteOffset, width * height)
   const output = new Uint32Array(target.width * target.height)
@@ -436,17 +436,17 @@ async function renderImageRegion(
   const { left, top, width, height } = pixels
   let view = input.image.autoOrient().extract({ left, top, width, height })
   if (target.width !== width || target.height !== height) {
-    const enlarging = target.width >= width && target.height >= height
-    if (enlarging && input.info.hasAlpha) {
+    if (target.width >= width && target.height >= height) {
       const data = await view.toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" }).toBuffer()
       ctx.abort.throwIfAborted()
       view = input.sharp(magnifyRgba(data, width, height, target), {
         raw: { width: target.width, height: target.height, channels: 4 },
       })
+      if (!input.info.hasAlpha) view.removeAlpha()
       const { density } = input.info
       if (density !== undefined && density >= 1 && density <= 100_000) view.withDensity(density)
     } else {
-      view.resize(target.width, target.height, { fit: "fill", kernel: enlarging ? "nearest" : "lanczos3" })
+      view.resize(target.width, target.height, { fit: "fill", kernel: "lanczos3" })
     }
   }
   const { data, info } = await view.png().toBuffer({ resolveWithObject: true })
