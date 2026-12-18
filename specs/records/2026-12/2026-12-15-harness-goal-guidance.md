@@ -2025,3 +2025,12 @@
 
 - 回验。第 201 轮修正后，在同一会话重开测试中只增加一次驱动快照就使同一条正文解码由 1 次回到 2 次。切换为活动投影，两个孩子的计数为 2，状态和快照查询后获取实际回复只读 1 次；多于 32 条的真实历史在有早期活动子会话与重开后均计 32，共用排序和窗口裁剪。正文读取与实际提交、领取、压缩保持原路径。
 - 监督器下 bun test --timeout 180000，runtime/subagent-runtime、tool/delegate-agent-isolation-and-lifecycle、harness-logic-coherence-and-subtraction 与 harness-p0-p1-p2-deep-convergence，筛选 `a tool-step correction preserves|persisted run summaries|older live and settled children|a delayed handoff preserves|HarnessOpSchema enforces honest user_turn|busy-session SessionHarnessDriver|a queued child input keeps|a reopened parent can list long reviews`，9 项 131 断言全部通过。四文件类型零诊断，路由、文档、架构、租约及范围差异通过。前次推送钩子完成后上游从 1d91cd7e0 前进至 28f21e0fa，服务器拒绝旧引用；重新获取合并并复核待推送集合，随本轮继续正常推送。
+
+## 第二百零三轮 Recall 与方案，压缩后的后台命令预览字符完整性
+
+- 延续用户按真实执行查错的要求及第 40、175、185、200 轮。重读 03-control 第 667–670 行、运行上下文、会话循环、压缩账本、shell 后台登记、完整工具回执、发送及落库路径。全仓查 command.slice、命令预览、sliceUtf16、ephemeralHandlesUpdate、readEphemeralHandlesSnapshot、post-compaction shell delivery、运行中命令与历史字符切片决策。未委托。
+- 压缩时生成的命令摘要和活动账本已用仓库的安全切片，压缩后的首个请求另有活动句柄更新，直接按 120 个 UTF-16（16 位统一码转换格式）码元切断命令前缀。若一个补充字符横跨边界，可能给持久记录和模型留下半个字符。所需证据是实际启动、压缩、下一条用户请求和已提交的运行提示，不按静态源码推断外部表现。
+- 用隔离项目、受控流式请求及受监督的后台命令复现，核对登记原文、同一进程编号、持久提示行与实际模型输入。若证实则在已有预算内复用同一切片函数。保留原命令、执行权限、命令退出、唤醒、重开、Task、Mission、Session 及项目归属逻辑，仅调整生成预览的字符边界，无协议与历史消息改写。复跑后台就绪、压缩及重新打开的句柄回归。
+
+- 回验。真实登记为完整后台命令，压缩成功后从 Session.messages 读出的进程提示行结尾却有孤立的 U+D83C。使用现有 sliceUtf16 后，前 119 个码元与换行完整相接。落库提示及受控流式服务收到的首条请求均匹配原进程编号和完整前缀。只改该预览，继续使用真实命令、压缩摘要与执行记录。
+- 监督器下 bun test --timeout 180000，background-command-receipt、session/compaction-file-observations 与 harness-wave2-remediation 筛选 `a live command preview keeps|background readiness outlasts|post-compaction shell delivery|a fork reads the source transcript|compaction distinguishes a shell deadline|ephemeralHandlesUpdate`，8 项 40 断言通过。两文件类型零诊断，路由、文档、架构、租约和范围差异通过。远端跟踪已包含第 200 轮，推送第 201、202 轮的钩子仍在执行。横查发现实时工具完成事件的 512 码元预览也直接切片，下一轮用完整工具结果与真实事件复核。

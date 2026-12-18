@@ -10,6 +10,7 @@ import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { Instance } from "@/project/instance"
+import { SessionCompaction } from "@/session/compaction"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
 import { SessionPrompt } from "@/session/prompt"
@@ -476,6 +477,45 @@ test.each([false, true])("background readiness outlasts the tool idle window and
         expect(page.output).toContain("BACKGROUND_READY")
         const stopped = await tool.execute({ action: "stop", process_id: id }, ctx)
         expect(stopped.metadata.snapshot).toMatchObject({ id, status: "stopped" })
+      } finally {
+        await BackgroundProcessRegistry.disposeSession(sessionID)
+      }
+    } })
+  })
+}, 120_000)
+
+test("a live command preview keeps whole characters in the first request after compaction", async () => {
+  await using project = await memoryDirectory()
+  await writeRunning(project.path)
+  await withProcessProvider(project.path, async (provider, calls) => {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const { sessionID } = await context()
+      const prefix = "echo ".padEnd(119, "x")
+      const launch = prefix + "🌱\n" + command("running.cjs")
+      calls.push({ id: "monitor", name: "bash", arguments: {
+        command: launch, description: "Monitor the build", background: true,
+      } })
+      const port = SessionHarnessDriver.open(sessionID)
+      const submit = (text: string) => port.submit({ type: "user_turn", text, agent: "coding", model: processModel, wait: true })
+      try {
+        await submit("Start the build monitor.")
+        const [job] = BackgroundProcessRegistry.list(sessionID)
+        expect(job).toMatchObject({ command: launch, status: "running" })
+        const parentID = (await Session.messages({ sessionID })).find(row => row.info.role === "user")!.info.id
+        const fold = await SessionCompaction.process({
+          sessionID, parentID, model: processModel, auto: false, overflow: true, abort: AbortSignal.timeout(60_000),
+        })
+        expect(fold.status).toBe("completed")
+        await submit("Which build monitor is running?")
+        const notice = (await Session.messages({ sessionID })).flatMap(row => row.parts).find(part =>
+          part.type === "text" && SessionRuntimeContext.readEphemeralHandlesSnapshot(part.metadata))
+        if (notice?.type !== "text") throw new Error("Expected the persisted process notice")
+        const line = `- Background process process_id=${job!.id}: ${prefix}\n`
+        expect(notice.text).toContain(line)
+        const request = provider.promptRequests().at(-1)!.body as { messages: { role: string; content: unknown }[] }
+        const user = request.messages.findLast(message => message.role === "user")
+        expect(JSON.stringify(user?.content)).toContain(JSON.stringify(line).slice(1, -1))
       } finally {
         await BackgroundProcessRegistry.disposeSession(sessionID)
       }

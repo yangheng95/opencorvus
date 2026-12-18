@@ -9,6 +9,7 @@ import { Identifier } from "@/id/id"
 import { skillCatalogSummary } from "@/skill/catalog-summary"
 import { ProjectMemory } from "@/memory/project-memory"
 import { Database, and, desc, eq, or, sql } from "@/storage/db"
+import { sliceUtf16 } from "@/util/utf8"
 import { CompactionHandoff } from "./compaction-handoff"
 import { SessionEventLog, type SessionEventRecord } from "./event-log"
 import { Message } from "./message"
@@ -921,7 +922,7 @@ export namespace SessionRuntimeContext {
     ) {
       lines.push("Active in-memory runtime handles still running in this session:")
       for (const proc of unmentionedLiveProcesses) {
-        lines.push(`- Background process process_id=${proc.id}: ${proc.command.slice(0, 120)}`)
+        lines.push(`- Background process process_id=${proc.id}: ${sliceUtf16(proc.command, 0, 120)}`)
       }
       for (const sh of unmentionedLiveShells) {
         lines.push(
