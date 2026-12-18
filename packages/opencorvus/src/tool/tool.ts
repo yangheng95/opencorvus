@@ -12,8 +12,14 @@ import { Truncate } from "./truncation"
 import { createToolExecutionSurface, type ToolExecutionSurface } from "./execution-surface"
 import { materializeToolResultInlineAttachments } from "./result-attachment-materialization"
 import { Instance } from "@/project/instance"
+import { safeStringify } from "@/util/log-safety"
 import type { SessionExecutionAuthority } from "@/engine/task-session-lineage"
 import type { ToolExecutionModeDeclaration, ToolRepeatCallPolicyResolver, ToolResultDelivery } from "./execution-mode"
+
+function failureText(error: unknown) {
+  if (error instanceof Error) return error.message
+  return typeof error === "string" ? error : safeStringify(error)
+}
 
 export namespace Tool {
   export function executionSurface(
@@ -106,10 +112,6 @@ export namespace Tool {
         const toolInfo = init instanceof Function ? await init(initCtx) : init
         const execute = toolInfo.execute
         const wrappedExecute: typeof toolInfo.execute = async (args, ctx) => {
-          const asError = (e: unknown) => {
-            if (e instanceof Error) return e
-            return new Error(typeof e === "string" ? e : JSON.stringify(e))
-          }
           let parsed: typeof args
           try {
             // The declared field schemas own conversion; literal strings must
@@ -119,10 +121,9 @@ export namespace Tool {
             if (error instanceof z.ZodError && toolInfo.formatValidationError) {
               throw new Error(toolInfo.formatValidationError(error), { cause: error })
             }
-            const err = asError(error)
             throw new Error(
-              `The ${id} tool was called with invalid arguments: ${err.message}.\nPlease rewrite the input so it satisfies the expected schema.`,
-              { cause: err },
+              `The ${id} tool was called with invalid arguments: ${failureText(error)}.\nPlease rewrite the input so it satisfies the expected schema.`,
+              { cause: error },
             )
           }
           // A bound definition can outlive its owning session, including inside a script.
@@ -147,7 +148,7 @@ export namespace Tool {
             // Preserve the caller's exact cancellation. Only normalize other
             // non-Error throws from tools and native addons.
             if (e instanceof Error || (ctx.abort.aborted && Object.is(e, ctx.abort.reason))) throw e
-            throw new Error(`Tool ${id} failed: ${asError(e).message}`)
+            throw new Error(`Tool ${id} failed: ${failureText(e)}`, { cause: e })
           }
           // Producer-owned pages keep their own cursor. A script consumes the
           // actual payload, and its final result gets the model preview once.

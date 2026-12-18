@@ -78,6 +78,32 @@ test("a union preserves the actual string and boolean input variants", async () 
   })
 }, 30_000)
 
+test.each(["parse", "execute"])("a structured %s failure retains the tool and its original diagnostic", async phase => {
+  await withContext(async (_, ctx) => {
+    const detail = { code: "OUTSIDE_RANGE", position: 9007199254740993n }
+    const cause = { detail, other: detail, parent: null as unknown }
+    cause.parent = cause
+    const tool = await Tool.define("inspect_record", {
+      description: "Inspect one record",
+      parameters: z.object({ id: z.string() }).transform(args => {
+        if (phase === "parse") throw cause
+        return args
+      }),
+      async execute() { throw cause },
+    }).init()
+    const diagnostic = '{"detail":{"code":"OUTSIDE_RANGE","position":"9007199254740993n"},"other":{"code":"OUTSIDE_RANGE","position":"9007199254740993n"},"parent":"[Circular]"}'
+    const failure = await tool.execute({ id: "record" }, ctx).catch(error => error)
+    expect(failure.message).toBe(phase === "parse"
+      ? `The inspect_record tool was called with invalid arguments: ${diagnostic}.\nPlease rewrite the input so it satisfies the expected schema.`
+      : `Tool inspect_record failed: ${diagnostic}`)
+    expect(failure.cause).toBe(cause)
+    if (phase === "execute") {
+      const abort = AbortSignal.abort(cause)
+      await expect(tool.execute({ id: "record" }, { ...ctx, abort })).rejects.toBe(cause)
+    }
+  })
+}, 30_000)
+
 test("the declared schema owns scalar conversion and nested literal strings", async () => {
   await withContext(async (_directory, ctx) => {
     const tool = await Tool.define("argument-schema-contract", {
