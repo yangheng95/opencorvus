@@ -420,8 +420,8 @@ export async function searchWorkspaceText(
     limit: String(limit + 1),
     caseSensitive: options.caseSensitive ? "true" : "false",
     fixedStrings: options.regex ? "false" : "true",
+    ...(options.wholeWord ? { wholeWord: "true" } : {}),
   })
-  if (options.wholeWord) params.set("wordRegexp", "true")
   const combinedGlob =
     options.glob?.trim() || buildWorkspaceSearchGlobParam(options.includeGlob, options.excludeGlob)
   if (combinedGlob) params.set("glob", combinedGlob)

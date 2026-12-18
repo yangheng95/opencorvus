@@ -3,6 +3,7 @@ import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } 
 import { showAppDialog } from "../services/app-dialog"
 import { formatErrorDetails } from "../services/diagnostics"
 import { openFileEditor, requestOpenFileDiskCheck } from "../services/file-workbench"
+import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import {
   buildWorkspaceSearchGlobParam,
   consumeWorkspaceSearchRequest,
@@ -262,6 +263,16 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         startColumn: match.firstColumn,
       },
     )
+  }
+
+  function quoteMatch(match: WorkspaceSearchMatch) {
+    const formatted = formatFileContextForChat({
+      path: match.path,
+      startLine: match.lineNumber,
+      endLine: match.lineNumber,
+      selectedText: match.lineText,
+    })
+    if (formatted) sendContextToChat(formatted)
   }
 
   function focusMatchByOffset(currentButton: HTMLButtonElement | null, delta: -1 | 1 | "first" | "last") {
@@ -744,52 +755,70 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                     highlightLineSegments(match.lineText, match.submatches, previewConfig()),
                                   )
                                   return (
-                                    <button
-                                      type="button"
-                                      class="workspace-search-match"
-                                      data-ui="workspace-search-match"
-                                      title={`${match.path}:${match.lineNumber}`}
-                                      onClick={() => openMatch(match)}
-                                      onKeyDown={(event) => {
-                                        if (event.key === "ArrowDown") {
-                                          event.preventDefault()
-                                          focusMatchByOffset(event.currentTarget, 1)
-                                        } else if (event.key === "ArrowUp") {
-                                          event.preventDefault()
-                                          focusMatchByOffset(event.currentTarget, -1)
-                                        } else if (event.key === "Home") {
-                                          event.preventDefault()
-                                          focusMatchByOffset(event.currentTarget, "first")
-                                        } else if (event.key === "End") {
-                                          event.preventDefault()
-                                          focusMatchByOffset(event.currentTarget, "last")
-                                        }
-                                      }}
-                                    >
-                                      <span class="workspace-search-match__line">
-                                        {match.lineNumber}
-                                      </span>
-                                      <code class="workspace-search-match__text">
-                                        <For each={segments()}>
-                                          {(segment) =>
-                                            segment.matched ? (
-                                              segment.replacement !== undefined ? (
-                                                <>
-                                                  <del class="workspace-search-match__del">{segment.text}</del>
-                                                  <Show when={segment.replacement.length > 0}>
-                                                    <ins class="workspace-search-match__ins">{segment.replacement}</ins>
-                                                  </Show>
-                                                </>
-                                              ) : (
-                                                <mark class="workspace-search-match__mark">{segment.text}</mark>
-                                              )
-                                            ) : (
-                                              <span>{segment.text}</span>
-                                            )
+                                    <div class="workspace-search-match-row">
+                                      <button
+                                        type="button"
+                                        class="workspace-search-match"
+                                        data-ui="workspace-search-match"
+                                        title={`${match.path}:${match.lineNumber}`}
+                                        onClick={() => openMatch(match)}
+                                        onKeyDown={(event) => {
+                                          if (event.key === "ArrowDown") {
+                                            event.preventDefault()
+                                            focusMatchByOffset(event.currentTarget, 1)
+                                          } else if (event.key === "ArrowUp") {
+                                            event.preventDefault()
+                                            focusMatchByOffset(event.currentTarget, -1)
+                                          } else if (event.key === "Home") {
+                                            event.preventDefault()
+                                            focusMatchByOffset(event.currentTarget, "first")
+                                          } else if (event.key === "End") {
+                                            event.preventDefault()
+                                            focusMatchByOffset(event.currentTarget, "last")
                                           }
-                                        </For>
-                                      </code>
-                                    </button>
+                                        }}
+                                      >
+                                        <span class="workspace-search-match__line">
+                                          {match.lineNumber}
+                                        </span>
+                                        <code class="workspace-search-match__text">
+                                          <For each={segments()}>
+                                            {(segment) =>
+                                              segment.matched ? (
+                                                segment.replacement !== undefined ? (
+                                                  <>
+                                                    <del class="workspace-search-match__del">{segment.text}</del>
+                                                    <Show when={segment.replacement.length > 0}>
+                                                      <ins class="workspace-search-match__ins">{segment.replacement}</ins>
+                                                    </Show>
+                                                  </>
+                                                ) : (
+                                                  <mark class="workspace-search-match__mark">{segment.text}</mark>
+                                                )
+                                              ) : (
+                                                <span>{segment.text}</span>
+                                              )
+                                            }
+                                          </For>
+                                        </code>
+                                      </button>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        tone="neutral"
+                                        class="workspace-search-match__quote"
+                                        data-ui="workspace-search-match-quote"
+                                        title={t("workspace_search.quote_in_chat")}
+                                        aria-label={t("workspace_search.quote_in_chat")}
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          quoteMatch(match)
+                                        }}
+                                      >
+                                        <Icon name="quotation" size="compact" />
+                                      </Button>
+                                    </div>
                                   )
                                 }}
                               </For>

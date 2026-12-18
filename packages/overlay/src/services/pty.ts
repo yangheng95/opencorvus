@@ -77,6 +77,16 @@ export function terminalProfileIconName(icon?: TerminalProfileIcon): IconName {
   return "terminal"
 }
 
+export function quoteDirectoryForShell(directoryPath: string, icon?: TerminalProfileIcon): string {
+  if (icon === "command-prompt") {
+    return `cd /d "${directoryPath.replaceAll('"', '""')}"`
+  }
+  if (icon === "powershell") {
+    return `Set-Location -LiteralPath '${directoryPath.replaceAll("'", "''")}'`
+  }
+  return `cd '${directoryPath.replaceAll("'", "'\\''")}'`
+}
+
 export function parsePtyOutputEvent(raw: string): PtyOutputEvent | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown> | null

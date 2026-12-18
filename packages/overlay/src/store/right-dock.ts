@@ -26,6 +26,7 @@ export interface RightDockTab {
   profileID?: string
   ptyID?: string
   title?: string
+  initialRelativeDirectory?: string
 }
 
 export type RightDockReopenPayload =

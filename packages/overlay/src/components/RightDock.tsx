@@ -609,6 +609,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
                   data-open={String(isOpen())}
                   data-overflowed={String(hidden().has(tabID))}
                   data-pinned={String(isPinned())}
+                  data-dirty={badge()?.dot === "warn" ? "true" : undefined}
                   data-dragging={draggingTabID() === tabID ? "true" : undefined}
                   data-drop-position={dropPos()}
                   aria-hidden={!isOpen() || hidden().has(tabID)}

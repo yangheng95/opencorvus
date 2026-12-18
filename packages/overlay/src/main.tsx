@@ -893,7 +893,7 @@ function openWorkspaceSearchPanel(): void {
 function openNewTerminalTab(
   tabID = `terminal:${randomUUID()}`,
   profileID?: string,
-  options?: { ptyID?: string; title?: string; reveal?: boolean; pinned?: boolean },
+  options?: { ptyID?: string; title?: string; initialRelativeDirectory?: string; reveal?: boolean; pinned?: boolean },
 ): void {
   if (options?.reveal !== false) showRightDockForExplicitAction()
   openRightDockTab(
@@ -903,6 +903,7 @@ function openNewTerminalTab(
       ...(profileID ? { profileID } : {}),
       ...(options?.ptyID ? { ptyID: options.ptyID } : {}),
       ...(options?.title ? { title: options.title } : {}),
+      ...(options?.initialRelativeDirectory ? { initialRelativeDirectory: options.initialRelativeDirectory } : {}),
       ...(options?.pinned ? { pinned: true } : {}),
     },
     { reveal: options?.reveal ?? true },
@@ -4226,6 +4227,13 @@ function OverlayRoot() {
                   })
                   openWorkspaceSearchPanel()
                 }}
+                onOpenInTerminal={(relativeDirectory) => {
+                  if (!activeDirectory().trim()) return
+                  const clean = relativeDirectory.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
+                  openNewTerminalTab(undefined, undefined, {
+                    ...(clean ? { initialRelativeDirectory: clean } : {}),
+                  })
+                }}
               />
             </div>
           </TabPanel>
@@ -4264,6 +4272,7 @@ function OverlayRoot() {
                       initialProfileID={initialTab?.profileID}
                       existingPtyID={initialTab?.ptyID}
                       initialTitle={initialTab?.title}
+                      initialRelativeDirectory={initialTab?.initialRelativeDirectory}
                       renameRequestRevision={() => terminalRenameRevisions()[tabID] ?? 0}
                       active={() => rightDockOpen() && rightDockActiveTabID() === tabID}
                       directory={activeDirectory}

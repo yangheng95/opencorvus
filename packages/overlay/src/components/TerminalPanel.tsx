@@ -14,6 +14,7 @@ import {
   listPtySessions,
   loadTerminalProfiles,
   openPtyOutputStream,
+  quoteDirectoryForShell,
   removePtySession,
   renamePtySession,
   resolvePtyProcessExitCode,
@@ -44,6 +45,7 @@ export interface TerminalPanelProps {
   initialProfileID?: string
   existingPtyID?: string
   initialTitle?: string
+  initialRelativeDirectory?: string
   renameRequestRevision?: Accessor<number>
   onNewTerminal?: () => void
   onOpenUrl?: (url: string) => void
@@ -155,6 +157,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
   let sessionGeneration = 0
   let disposed = false
   let consumedExistingPtyID = false
+  let sentInitialDirectory = false
   let activeSessionRef: { ptyID: string; directory: string; authority: ApiAuthority; exited?: boolean } | undefined
   let pendingInputBuffer = ""
   let pendingInputScheduled = false
@@ -529,6 +532,12 @@ export function TerminalPanel(props: TerminalPanelProps) {
           }
           scheduleRemoteResize(true)
           fitScheduler.schedule()
+          const relDir = props.initialRelativeDirectory?.trim()
+          if (relDir && !sentInitialDirectory) {
+            sentInitialDirectory = true
+            const icon = availableProfiles.find((item) => item.id === defaultProfileID)?.icon
+            enqueueInput(`${quoteDirectoryForShell(relDir, icon)}\r`)
+          }
         },
         onEvent: (event) => {
           if (!owns()) return

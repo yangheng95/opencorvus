@@ -79822,7 +79822,7 @@
           },
           {
             "in": "query",
-            "name": "wordRegexp",
+            "name": "wholeWord",
             "schema": {
               "enum": [
                 "true",

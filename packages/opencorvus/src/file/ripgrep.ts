@@ -410,7 +410,7 @@ export namespace Ripgrep {
     follow?: boolean
     caseSensitive?: boolean
     fixedStrings?: boolean
-    wordRegexp?: boolean
+    wholeWord?: boolean
     signal?: AbortSignal
   }) {
     if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit <= 0)) {
@@ -420,7 +420,7 @@ export namespace Ripgrep {
     if (input.follow) args.push("--follow")
     if (input.caseSensitive === false) args.push("--ignore-case")
     if (input.fixedStrings === true) args.push("--fixed-strings")
-    if (input.wordRegexp === true) args.push("--word-regexp")
+    if (input.wholeWord === true) args.push("--word-regexp")
     for (const glob of input.glob ?? []) args.push(`--glob=${glob}`)
     if (input.limit !== undefined) args.push("--sort=path")
     args.push("--", input.pattern)
