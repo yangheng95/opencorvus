@@ -891,9 +891,11 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   调用方可指定新的区域查看细节。来源、历史和原始字节仍以
   `source` 为准，整图区域输出遵守现有方向、尺寸与格式约束。
   vision_inspect 的 contentBounds 和 diffRegions 的 pixels 可直接传给 read.imageRegion。
-  差异报告的像素矩形按参考图尺寸计算。候选图尺寸不同时使用其对应的比例选区。
-  对应的 normalized1000 供 read.imageRegion 使用，按读取端的向外取整规则
-  选取覆盖原矩形的最小非空像素范围。千分精度不足时允许多覆盖邻接像素。
+  差异报告的 pixels 使用参考图尺寸。两图尺寸不同时，另给出候选图的
+  candidatePixels，按两轴尺寸比例分别向下取整起点、向上取整终点。
+  该矩形覆盖同一几何区域，变化数量仍按参考图采样计数。
+  normalized1000 供 read.imageRegion 使用，仅在两张图上向外取整后都能
+  覆盖相应矩形时才收紧边界。千分精度不足时允许多覆盖邻接像素。
   `diffRegionCount` 记录全部变化簇数量。按变化量递减列出最多 12 个 `diffRegions`，
   并列时按网格扫描顺序。`remainingDiffRegions` 在完整列出时为 null，否则包含
   其余簇的 `count`、`changedPixels` 和联合外接矩形 `bounds`。该范围可通过

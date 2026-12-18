@@ -115,6 +115,7 @@ export interface DominantColorEntry {
 
 export interface DiffRegionEntry {
   pixels: PixelBox
+  candidatePixels?: PixelBox
   normalized1000: NormalizedBox1000
   changedPixels: number
 }

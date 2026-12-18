@@ -260,6 +260,57 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
           count: 2, changedPixels: 64, bounds: { pixels: { x: 768, y: 60, width: 72, height: 4 } },
         },
       })
+      const blank = await createSyntheticPng({ width: 1501, height: 193, background: [0, 0, 0, 255], rects: [] })
+      const candidate = await AttachmentStore.write(Instance.project.id, blank, "image/png", "empty.png")
+      const scaled = JSON.parse((await tool.execute({
+        action: "diff", filePath: await signal(14), comparePath: candidate.url,
+      }, ctx)).output)
+      expect(scaled.diffRegions[0]).toMatchObject({
+        changedPixels: 32,
+        pixels: { x: 0, y: 60, width: 8, height: 4 },
+        candidatePixels: { x: 0, y: 90, width: 13, height: 7 },
+      })
+      expect(scaled.remainingDiffRegions).toMatchObject({
+        count: 2, changedPixels: 64, bounds: {
+          pixels: { x: 768, y: 60, width: 72, height: 4 },
+          candidatePixels: { x: 1152, y: 90, width: 109, height: 7 },
+        },
+      })
+    } })
+  }, 60_000)
+
+  test("difference coordinates cover the changed column in a higher resolution candidate", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const tool = await VisionInspectTool.init(), reader = await ReadTool.init(), ctx = await createSessionToolContext()
+      const input = async (scale: number, rects: SyntheticRect[]) => {
+        const bytes = await createSyntheticPng({ width: 800 * scale, height: 140 * scale, background: [24, 24, 24, 255], rects })
+        return (await AttachmentStore.write(Instance.project.id, bytes, "image/png", "line.png")).url
+      }
+      const filePath = await input(1, [])
+      const comparePath = await input(2, [{ x: 1205, y: 0, width: 1, height: 280, rgba: [136, 136, 136, 255] }])
+      const report = JSON.parse((await tool.execute({ action: "diff", filePath, comparePath }, ctx)).output)
+      const [region] = report.diffRegions
+      expect(region).toEqual({
+        pixels: { x: 602, y: 0, width: 1, height: 140 },
+        candidatePixels: { x: 1204, y: 0, width: 2, height: 280 },
+        normalized1000: { x1: 753, y1: 0, x2: 754, y2: 1000 }, changedPixels: 140,
+      })
+      const [baseline, candidate] = report.snapshots
+      const read = await reader.execute(reader.parameters.parse({ files: [
+        { ...baseline.read, imageRegion: region.pixels },
+        { ...candidate.read, imageRegion: region.candidatePixels },
+        { ...candidate.read, imageRegion: region.normalized1000 },
+      ] }), ctx)
+      expect(read.metadata).toMatchObject({ snapshots: [
+        { index: 0, imageRegion: { left: 602, width: 1, height: 140 } },
+        { index: 1, imageRegion: { left: 1204, width: 2, height: 280 } },
+        { index: 2, imageRegion: { left: 1204, width: 3, height: 280 } },
+      ] })
+      for (const attachment of read.attachments!.slice(1)) {
+        const inspection = await tool.execute({ action: "inspect", filePath: attachment.url }, ctx)
+        expect(JSON.parse(inspection.output).palette.map((item: { hex: string }) => item.hex)).toEqual(["#181818", "#888888"])
+      }
     } })
   }, 60_000)
 

@@ -33,12 +33,16 @@ export function regionEndPixel(size: number, edge: number) {
 }
 
 /** Encode a nonempty pixel interval for the tightest covering read. */
-export function normalizedImageInterval(size: number, start: number, end: number): [number, number] {
+export function normalizedImageInterval(
+  size: number, start: number, end: number,
+  other?: { size: number; start: number; end: number },
+): [number, number] {
   const from = start * IMAGE_REGION_SCALE / size
   const to = end * IMAGE_REGION_SCALE / size
-  // Round inward only when the reader's outward rounding recovers the edge.
-  const left = regionStartPixel(size, Math.ceil(from)) === start ? Math.ceil(from) : Math.floor(from)
-  const right = regionEndPixel(size, Math.floor(to)) === end ? Math.floor(to) : Math.ceil(to)
+  // A tick that recovers the reference edge can still cut into a denser image.
+  let left = Math.ceil(from), right = Math.floor(to)
+  if (regionStartPixel(size, left) > start || (other && regionStartPixel(other.size, left) > other.start)) left = Math.floor(from)
+  if (regionEndPixel(size, right) < end || (other && regionEndPixel(other.size, right) < other.end)) right = Math.ceil(to)
   if (left < right) return [left, right]
 
   // A thin mark can straddle one tick. Keep the cheaper adjoining interval.

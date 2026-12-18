@@ -257,10 +257,34 @@ function rgbToHex(r: number, g: number, b: number): string {
   return `#${[r, g, b].map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, "0")).join("")}`.toUpperCase()
 }
 
-export function pixelBoxToNormalized1000(box: PixelBox, imageWidth: number, imageHeight: number): NormalizedBox1000 {
-  const [x1, x2] = normalizedImageInterval(imageWidth, box.x, box.x + box.width)
-  const [y1, y2] = normalizedImageInterval(imageHeight, box.y, box.y + box.height)
-  return { x1, y1, x2, y2 }
+// Project both edges before rounding. Rounding a width independently would
+// lose the final sample when the start lies between two candidate pixels.
+function candidateInterval(start: number, length: number, reference: number, size: number) {
+  return {
+    size,
+    start: Math.floor(start * size / reference),
+    end: Math.ceil((start + length) * size / reference),
+  }
+}
+
+type ImageSize = Pick<DecodedPNG, "width" | "height">
+
+function imageBounds(pixels: PixelBox, image: ImageSize, candidate?: ImageSize): Omit<DiffRegionEntry, "changedPixels"> {
+  const { x, y, width, height } = pixels
+  const scaled = candidate && (candidate.width !== image.width || candidate.height !== image.height)
+  const horizontal = scaled ? candidateInterval(x, width, image.width, candidate.width) : undefined
+  const vertical = scaled ? candidateInterval(y, height, image.height, candidate.height) : undefined
+  const [x1, x2] = normalizedImageInterval(image.width, x, x + width, horizontal)
+  const [y1, y2] = normalizedImageInterval(image.height, y, y + height, vertical)
+  const normalized1000: NormalizedBox1000 = { x1, y1, x2, y2 }
+  if (!horizontal || !vertical) return { pixels, normalized1000 }
+  return {
+    pixels, normalized1000,
+    candidatePixels: {
+      x: horizontal.start, y: vertical.start,
+      width: horizontal.end - horizontal.start, height: vertical.end - vertical.start,
+    },
+  }
 }
 
 export function analyzeDecodedImage(decoded: DecodedPNG, maxColors: number) {
@@ -300,10 +324,7 @@ export function analyzeDecodedImage(decoded: DecodedPNG, maxColors: number) {
     contentPixelRatio,
     uniqueColorBuckets: colors.length,
     background: background && { ...background, relativeLuminance: Number(background.relativeLuminance.toFixed(4)) },
-    contentBounds: bounds ? {
-      pixels: bounds,
-      normalized1000: pixelBoxToNormalized1000(bounds, decoded.width, decoded.height),
-    } : null,
+    contentBounds: bounds ? imageBounds(bounds, decoded) : null,
     palette,
   }
 }
@@ -371,7 +392,7 @@ export function buildCoordinateGridSvg(width: number, height: number, divisions:
   return elements.join("")
 }
 
-export function clusterDiffRegions(diffImage: DecodedPNG): DiffRegionEntry[] {
+function clusterDiffRegions(diffImage: DecodedPNG) {
   const { width, height, data } = diffImage
   if (width <= 0 || height <= 0) return []
   const cols = Math.ceil(width / DIFF_CLUSTER_CELL_PX)
@@ -399,7 +420,7 @@ export function clusterDiffRegions(diffImage: DecodedPNG): DiffRegionEntry[] {
   }
 
   const visited = new Uint8Array(cols * rows)
-  const regions: DiffRegionEntry[] = []
+  const regions: Pick<DiffRegionEntry, "pixels" | "changedPixels">[] = []
   const queue: number[] = []
 
   for (let start = 0; start < cellCounts.length; start++) {
@@ -447,21 +468,19 @@ export function clusterDiffRegions(diffImage: DecodedPNG): DiffRegionEntry[] {
         width: maxX - minX + 1,
         height: maxY - minY + 1,
       }
-      regions.push({
-        pixels,
-        normalized1000: pixelBoxToNormalized1000(pixels, width, height),
-        changedPixels,
-      })
+      regions.push({ pixels, changedPixels })
     }
   }
 
   return regions.sort((a, b) => b.changedPixels - a.changedPixels)
 }
 
-function summarizeDiffRegions(image: DecodedPNG) {
+function summarizeDiffRegions(image: DecodedPNG, candidate: ImageSize) {
   const regions = clusterDiffRegions(image)
   const diffRegionCount = regions.length
-  const diffRegions = regions.slice(0, MAX_REPORTED_DIFF_REGIONS)
+  const diffRegions = regions.slice(0, MAX_REPORTED_DIFF_REGIONS).map(({ pixels, changedPixels }) => ({
+    ...imageBounds(pixels, image, candidate), changedPixels,
+  }))
   const count = diffRegionCount - diffRegions.length
   if (!count) return { diffRegionCount, diffRegions, remainingDiffRegions: null }
 
@@ -478,7 +497,7 @@ function summarizeDiffRegions(image: DecodedPNG) {
     changedPixels += region.changedPixels
   }
   const pixels = { x, y, width: right - x, height: bottom - y }
-  const bounds = { pixels, normalized1000: pixelBoxToNormalized1000(pixels, image.width, image.height) }
+  const bounds = imageBounds(pixels, image, candidate)
   return { diffRegionCount, diffRegions, remainingDiffRegions: { count, changedPixels, bounds } }
 }
 
@@ -564,7 +583,7 @@ export class VisionToolkitService {
       const { image: originalImage, source: first } = await prepareComparisonImage(baseline, ctx.abort)
       const { image: renderedImage, source: second } = await prepareComparisonImage(revision, ctx.abort)
       const { diffImage, ...report } = await compare({ originalImage, renderedImage, threshold })
-      const regions = summarizeDiffRegions(diffImage)
+      const regions = summarizeDiffRegions(diffImage, second)
       const diffBuffer = await encodeVisualDiff(diffImage, ctx.abort)
       return { first, second, report, regions, diffBuffer }
     })
