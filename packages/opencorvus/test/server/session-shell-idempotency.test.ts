@@ -20,6 +20,7 @@ import { Session } from "../../src/session"
 import { Database, sql } from "../../src/storage/db"
 import { startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
 import { Message } from "../../src/session/message"
+import { MessageStore } from "../../src/session/message-store"
 import { SessionShell } from "../../src/session/shell-exec"
 import { SessionEventLog } from "../../src/session/event-log"
 import { ProcessSupervisor } from "../../src/shell/process-supervisor"
@@ -606,7 +607,7 @@ describe("public Session shell identity", () => {
     })
   }, 60_000)
 
-  test("a replayed shell request returns the durable occurrence without running the command again", async () => {
+  test("a shell claim executes once and replays its terminal result despite a committed input read failure", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -625,24 +626,28 @@ describe("public Session shell identity", () => {
           const commandRuns = async () =>
             ((await readFile(effectFile, "utf8").catch(() => "")).match(/ran;/g) ?? []).length
 
-          const firstResponse = await send()
+          const firstResponse = await (async () => {
+            const get = MessageStore.get
+            const readInput = async (input: Parameters<typeof get>[0]) => {
+              if (input.messageID === messageID && Session.messageOccurrenceSessionID(messageID) === session.id) {
+                throw new Error("Committed shell input read interrupted")
+              }
+              return get(input)
+            }
+            using read = spyOn(MessageStore, "get").mockImplementation(Object.assign(readInput, get))
+            return await send()
+          })()
           const first = (await firstResponse.json()) as any
+          const stored = await Session.messages({ sessionID: session.id })
           expect({
             status: firstResponse.status,
-            role: first.info.role,
-            parentID: first.info.parentID,
-            finish: first.info.finish,
-            toolPart: first.parts[0]?.tool,
-            toolState: first.parts[0]?.state.status,
-            commandRuns: await commandRuns(),
-          }).toEqual({
-            status: 200,
-            role: "assistant",
-            parentID: messageID,
-            finish: "stop",
-            toolPart: "bash",
-            toolState: "completed",
-            commandRuns: 1,
+            roles: stored.map(message => message.info.role),
+            tool: stored.flatMap(message => message.parts.flatMap(part => part.type === "tool" ? [part.state.status] : [])),
+            effects: await commandRuns(),
+          }).toEqual({ status: 200, roles: ["user", "assistant"], tool: ["completed"], effects: 1 })
+          expect(first).toMatchObject({
+            info: { role: "assistant", parentID: messageID, finish: "stop" },
+            parts: [{ tool: "bash", state: { status: "completed" } }],
           })
 
           const retryResponse = await send()

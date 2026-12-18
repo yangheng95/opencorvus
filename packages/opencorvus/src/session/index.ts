@@ -2491,8 +2491,8 @@ export namespace Session {
   }
 
   function persistMessageBundleRows(
+    db: Database.TxOrDb,
     input: PersistMessageInput,
-    commit?: () => void,
     beforeVisibilityEffects?: (createdAt: number) => void,
     preflightBundle?: () => void,
   ) {
@@ -2503,17 +2503,14 @@ export namespace Session {
         )
       }
     }
-    Database.immediateTransaction((db) => {
-      // Let the caller report its exact admission boundary before the shared
-      // deletion fence. Both guards run before the bundle is persisted.
-      preflightBundle?.()
-      assertSessionDeletionAdmissionInTransaction(db, input.info.sessionID)
-      writeMessageContent(db, input, { publish: true, beforeVisibilityEffects })
-      for (const control of input.controls ?? []) SessionControl.createInTransaction(db, control)
-      for (const patch of input.metadataPatches ?? []) mergeMetadataInTransaction(db, patch)
-      if (input.touchSessionID) touchInTransaction(db, input.touchSessionID)
-      commit?.()
-    })
+    // Let the caller report its exact admission boundary before the shared
+    // deletion fence. Both guards run before the bundle is persisted.
+    preflightBundle?.()
+    assertSessionDeletionAdmissionInTransaction(db, input.info.sessionID)
+    writeMessageContent(db, input, { publish: true, beforeVisibilityEffects })
+    for (const control of input.controls ?? []) SessionControl.createInTransaction(db, control)
+    for (const patch of input.metadataPatches ?? []) mergeMetadataInTransaction(db, patch)
+    if (input.touchSessionID) touchInTransaction(db, input.touchSessionID)
   }
 
   export async function persistMessage(input: PersistMessageInput) {
@@ -2562,23 +2559,12 @@ export namespace Session {
     if (claim.info.sessionID !== dependent.info.sessionID) {
       throw new Error(`Claimed Message pair crosses Sessions ${claim.info.sessionID} and ${dependent.info.sessionID}`)
     }
-    let claimed!: ReturnType<typeof persistMessageWithCommitInTransaction>
-    let persistedDependent!: ReturnType<typeof persistMessageWithCommitInTransaction>
-    Database.immediateTransaction(() => {
-      claimed = persistMessageWithCommitInTransaction(
-        claim,
-        () => undefined,
-        undefined,
-        () => {
-          assertMessageOccurrenceUnclaimed({ sessionID: claim.info.sessionID, messageID: claim.info.id })
-        },
-      )
-      persistedDependent = persistMessageWithCommitInTransaction(dependent, input.commit ?? (() => undefined))
+    Database.immediateTransaction(db => {
+      assertMessageOccurrenceUnclaimed({ sessionID: claim.info.sessionID, messageID: claim.info.id })
+      persistMessageBundleRows(db, claim)
+      persistMessageBundleRows(db, dependent)
+      input.commit?.()
     })
-    return {
-      claim: await claimed.complete(),
-      dependent: await persistedDependent.complete(),
-    }
   }
 
   /**
@@ -2607,7 +2593,10 @@ export namespace Session {
     preflightBundle?: () => void,
   ) {
     const parsed = PersistMessageInput.parse(input)
-    persistMessageBundleRows(parsed, commit, beforeVisibilityEffects, preflightBundle)
+    Database.immediateTransaction(db => {
+      persistMessageBundleRows(db, parsed, beforeVisibilityEffects, preflightBundle)
+      commit()
+    })
     const { sessionID, id: messageID } = parsed.info
     return {
       async complete() {
