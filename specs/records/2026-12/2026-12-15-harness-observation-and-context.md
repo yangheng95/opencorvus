@@ -2475,3 +2475,17 @@
 - 来源竞争重新进入真实写入点后，恢复四项 31 断言通过。类型核对另发现该文件的 payload 使用 unknown，目录生产者的存储类型比目录记录声明宽。核查所有输入均为对象，沿用 engine.sql 的 EngineMetadata 及 engine/artifact、engine-artifact-version-facts 读取的 ArtifactProducerSchema，保持原资源数量损坏场景及完整性错误行为。
 
 - 第 196 轮复核。双任务投递与旧使命轮次 2 项 14 断言，两个已投递任务各唤醒一次；使命调用者回执 7 项 28 断言，恢复导入、源竞争、损坏与跨项目 4 项 31 断言，扩展、丢失激活和停止 2 项 61 断言，共 15 项 134 断言。类型收窄后复跑源竞争与损坏 2 项 7 断言，五文件类型、文档、架构、路由、租约与差异通过。调度入口直接用已提交编号请求扫描，使命恢复仍核对真实参与者，移入同一事务。
+
+## 第 197 轮　编排器会话落库前按任务根重查已有身份
+
+### Recall
+
+- 按总 Recall 与 a1fab573b。复读任务控制面、02-data、03-control 和第 176 至 178 轮、12 月 15 日目标记录编排器准备归属。全仓检索 taskOrchestratorSession、assertTaskRootSessionLineage、creationLocks、Session.children、Session.createNext、prepareNext、persistPreparedNext、session.start、orchestratorChildRow、session_parent_idx 及编排器子会话同义查询。核对 orchestrator/agent、task-session、task-observation、控制入口、任务根接收与重开、Session.fork、运行合同、使命会话原子写入与服务端侧聊。无委托。
+- 编排器先选会话，再在该会话领取准备权。进程内 Map 只能串行本进程的创建，请求异步准备期间已提交的同根会话不会纳入原先的选择。竞争窗口在会话发布之前，后面的执行权校验不能消除重号历史；当前线上频率未知。执行侧读取全部子会话后按时间排序，侧聊读全部编排器后按时间、编号选最后。旧库同毫秒并列未证实一定分歧，需保留现有数据和明确顺序。
+- 以实际任务和根会话，在准备完成前插入另一个独立已提交的创建，测竞争、并发调用、重开和同时间不同编号的既有会话。若复现，统一根会话下限一行的持久选择，创建前保留父级及项目检查，在写事务中重查并仅对真正新增行发创建、更新和启动回调，去掉仅进程内有效的锁。调度、初次激活、续作、停止恢复和 Mission 所属任务都按同一任务根查找，普通会话、工作者、子代理的无条件创建保持原语义。保留跨项目边界、删除准入和任务观察原有跨历史查询，排除迁移、界面、外部模型和发布。
+
+- U4A6Q1 通过父级准入后、实际写入前完成另一份已准备会话的独立事务，同进程两个调用者均拿到 ses_-zULt7VctzzsLFw5vL4l；Session.children 还查到先提交的 ses_-zULt7Vd1zz3wglsqzdU。进程内共享 Promise 没有保护落库身份。使用同一根选择在持有写事务后重查，已提交时返回该身份，竞争失败者不发送启动钩子。
+
+- T3xdox 竞争与已有身份选择断言先通过，替换原选择块误删紧邻的 forkSnapshot 导致侧聊 500，类型也报 messages、tools。恢复该语句。原冷启动回归预期列表将 kind 推断为任意字符串，按实际 assistant 字面量收窄。另将根会话编号直接来自已有谱系校验，去掉重复缺失判断。
+
+- 复跑官方隔离运行器 server/side-chat 筛 task activation joins、Task root and settled Orchestrator、foreign source、cold history copies 为 4 项 30 断言；tool/delegate-agent-isolation-and-lifecycle 筛 live parent turn calling、fork interrupted before its first 为 3 项 26 断言；orchestrator-root-input-runtime 为 1 项 18 断言。此前 mission-acceptance-extension 筛 Mission task_owner 为 2 项 61 断言。共 10 项 135 断言。覆盖真实路由、同进程交错事务、重开、同时间历史、隔离项目和受控流式委派，未模拟两个独立系统进程同时获取写锁。六文件类型、文档、架构、路由、租约通过，生产净减 15 行。

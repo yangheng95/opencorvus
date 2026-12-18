@@ -537,24 +537,9 @@ export namespace Session {
       assertCopyOwnership(original)
 
       const snapshot = Database.transaction((db) => {
-        const orchestratorChildRow =
-          side && original.kind === "root"
-            ? db
-                .select()
-                .from(SessionTable)
-                .where(
-                  and(
-                    eq(SessionTable.parent_id, original.id),
-                    eq(SessionTable.project_id, original.projectID),
-                    eq(SessionTable.kind, "orchestrator"),
-                    sessionNotDeletedSql(SessionTable.id),
-                  ),
-                )
-                .orderBy(asc(SessionTable.time_created), asc(SessionTable.id))
-                .all()
-                .at(-1)
-            : undefined
-        const transcriptSession = orchestratorChildRow ? fromRow(orchestratorChildRow) : original
+        const transcriptSession = side && original.kind === "root"
+          ? latestOrchestrator(db, original.id) ?? original
+          : original
         const { messages, tools } = MessageStore.forkSnapshot(db, transcriptSession.id)
         // Take context and messages from one read snapshot. Parent activity
         // while the fork is being prepared must not change the inherited window.
@@ -1172,8 +1157,15 @@ export namespace Session {
     return Database.immediateTransaction((db) => persistPreparedNextInTransaction(db, result))
   }
 
-  export async function createNext(input: Parameters<typeof prepareNext>[0]) {
-    const created = await persistPreparedNext(await prepareNext(input))
+  export async function createNext(
+    input: Parameters<typeof prepareNext>[0],
+    existing?: (db: Database.TxOrDb) => Info | undefined,
+  ) {
+    const prepared = await prepareNext(input)
+    const created = Database.immediateTransaction(db =>
+      existing?.(db) ?? persistPreparedNextInTransaction(db, prepared),
+    )
+    if (created !== prepared) return created
     void dispatchLifecycleHook({
       name: "session.start",
       projectDir: created.directory,
@@ -1769,6 +1761,17 @@ export namespace Session {
       const project = projects.get(row.project_id) ?? null
       yield { ...fromRow(row), project }
     }
+  }
+
+  /** Task activation and side history must select the same retained conversation. */
+  export function latestOrchestrator(db: Database.TxOrDb, parentID: string) {
+    const row = db.select().from(SessionTable).where(and(
+      eq(SessionTable.project_id, Instance.project.id),
+      eq(SessionTable.parent_id, parentID),
+      eq(SessionTable.kind, "orchestrator"),
+      sessionNotDeletedSql(SessionTable.id),
+    )).orderBy(desc(SessionTable.time_created), desc(SessionTable.id)).limit(1).get()
+    return row && fromRow(row)
   }
 
   export const children = fn(Identifier.schema("session"), async (parentID) => {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -14,6 +14,8 @@ import { ensureMissionSession } from "../../src/mission/session"
 import { EngineTaskTable } from "../../src/engine/engine.sql"
 import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease } from "../../src/engine/task-root-fact-store"
 import { requireTask } from "../../src/engine/store"
+import { taskOrchestratorSession } from "../../src/orchestrator/task-session"
+import { SessionPromptState } from "../../src/session/prompt/state"
 import { currentRuntimeOccurrenceID } from "../../src/runtime/process-occurrence"
 import { deliverTaskRootMessageToOrchestratorSession } from "../../src/task-api/task-root-message"
 import { LLM } from "../../src/session/llm"
@@ -215,7 +217,7 @@ describe("source-scoped side conversations", () => {
         .sort((left, right) => left.id.localeCompare(right.id)),
     ).toEqual(
       [saved.first, saved.second]
-        .map((side) => ({ id: side.id, projectID: saved.source.projectID, kind: "assistant", source: saved.source.id }))
+        .map((side) => ({ id: side.id, projectID: saved.source.projectID, kind: "assistant" as const, source: saved.source.id }))
         .sort((left, right) => left.id.localeCompare(right.id)),
     )
     const actualCreationTimes = sides.map((side) => side.time.created)
@@ -434,6 +436,46 @@ describe("source-scoped side conversations", () => {
         expect(await response.json()).toMatchObject({ name: "NotFoundError" })
       },
     })
+  }, 60_000)
+
+  test("task activation joins a committed orchestrator and reads the same tied history as side chat", async () => {
+    await using project = await memoryProject("orchestrator-identity")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const root = await Session.create({ kind: "root", title: "Review" })
+      const id = Identifier.ascending("task")
+      Database.immediateTransaction(db => db.insert(EngineTaskTable).values({
+        id, project_id: root.projectID, session_id: root.id, title: root.title, request: "Review the record.",
+        source: "test", product_pillar: "code", time_created: Date.now(),
+      }).run())
+      const task = requireTask(id)
+      const options = { kind: "orchestrator" as const, parentID: root.id, directory: project.path }
+      const peer = await Session.prepareNext({ ...options, title: "Committed by the other owner" })
+      const authorize = SessionPromptState.assertSessionCreationAllowed
+      using concurrent = spyOn(SessionPromptState, "assertSessionCreationAllowed").mockImplementationOnce(ids => {
+        authorize(ids)
+        Session.persistPreparedNext(peer)
+      })
+      const callers = await Promise.all([taskOrchestratorSession(task), taskOrchestratorSession(task)])
+      expect({
+        selected: callers.map(item => item.id),
+        children: (await Session.children(root.id)).map(item => item.id),
+      }).toEqual({ selected: [peer.id, peer.id], children: [peer.id] })
+
+      const historical = await Session.prepareNext({ ...options, title: "Another prior conversation" })
+      Session.persistPreparedNext({ ...historical, time: peer.time })
+      const latest = [peer.id, historical.id].sort().at(-1)!
+      for (const sessionID of [peer.id, historical.id]) {
+        const question = await input(sessionID, "Review the record.", "orchestrator")
+        await reply(sessionID, question, "Review in " + sessionID, true, "orchestrator")
+      }
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const owner = await taskOrchestratorSession(requireTask(id))
+      const side = await Session.fork({ sessionID: root.id, purpose: "side-chat" })
+      const history = await Session.messages({ sessionID: side.id })
+      expect({ owner: owner.id, text: history.at(-1)?.parts.find(part => part.type === "text")?.text })
+        .toEqual({ owner: latest, text: "Review in " + latest })
+    } })
   }, 60_000)
 
   test("Task root and settled Orchestrator sessions create independent side chats from delivered Task transcripts", async () => {
