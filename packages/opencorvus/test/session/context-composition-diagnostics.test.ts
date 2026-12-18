@@ -11,6 +11,7 @@ import { SessionContextDiagnostics } from "@/session/context-diagnostics"
 import { SessionEventLog } from "@/session/event-log"
 import type { Message } from "@/session/message"
 import { SessionRuntimeContext } from "@/session/runtime-context"
+import { SessionEventTable } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
 import { SystemPrompt } from "@/session/system"
 import { Database } from "@/storage/db"
@@ -658,6 +659,38 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
     expect(compactionCat).toBeDefined()
     expect(compactionCat!.tokens).toBeGreaterThan(100)
   })
+
+  test("prefix admission and memory reads decode only the relevant fields of the previous request", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID, projectID } = await Session.create({ kind: "assistant", title: "Prefix reads" })
+      const window = SystemPrompt.projectMemoryWindow({ sessionID, projectID, config: Config.Info.parse({}) })!
+      const source = { key: window.key, text: "Use project terminology." }
+      const measure = (systemSize: number, toolSize: number) => {
+        const prefix = {
+          providerID: "local", modelID: "review", system0: source.text + "\n" + "x".repeat(systemSize),
+          tools: { read: wireTool("y".repeat(toolSize), { path: { type: "string" } }) },
+        }
+        SystemPrompt.recordActivePrefix(sessionID, prefix, source)
+        using decoded = spyOn(SessionEventTable.payload, "mapFromDriverValue")
+        SystemPrompt.recordActivePrefix(sessionID, prefix, source)
+        expect(window.read()).toBe(source.text)
+        const sizes = decoded.mock.calls.map(([value]) => Buffer.byteLength(String(value)))
+        expect(sizes).toHaveLength(2)
+        return sizes
+      }
+      const small = measure(1, 1)
+      const largeTool = measure(1, 128 * 1024)
+      const largeBoth = measure(128 * 1024, 128 * 1024)
+      expect({ small, largeTool, admission: largeBoth[0] }).toEqual({ small, largeTool: small, admission: small[0] })
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      const full = SystemPrompt.activePrefix(sessionID)!
+      expect(full.tools.read?.description).toBe("y".repeat(128 * 1024))
+      expect(full.system0).toBe(source.text + "\n" + "x".repeat(128 * 1024))
+      expect(SessionEventLog.list(sessionID, { controlKind: SystemPrompt.ACTIVE_PREFIX_CONTROL_KIND })).toHaveLength(3)
+    } })
+  }, 60_000)
 
   test("reopened diagnostics use the admitted memory range even when instruction text quotes a memory tag", async () => {
     await using project = await memoryProject()

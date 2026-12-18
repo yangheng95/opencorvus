@@ -3,7 +3,7 @@ import fs from "node:fs"
 import path from "node:path"
 import z from "zod"
 import { Identifier } from "@/id/id"
-import { Database, NotFoundError, and, asc, desc, eq, gt, inArray, lte, sql, type SQL } from "@/storage/db"
+import { Database, NotFoundError, and, asc, desc, eq, getColumns, gt, inArray, lte, sql, type SQL } from "@/storage/db"
 import {
   InteractiveArtifactTable,
   MessageTable,
@@ -312,17 +312,6 @@ function watchDatabase(filename: string) {
       if (retry) clearTimeout(retry)
       watcher?.close()
     },
-  }
-}
-
-function mapRow(row: typeof SessionEventTable.$inferSelect): SessionEventRecord {
-  return {
-    session_id: row.session_id,
-    seq: row.seq,
-    kind: row.kind,
-    ref_id: row.ref_id,
-    payload: row.payload,
-    time_created: row.time_created,
   }
 }
 
@@ -840,18 +829,23 @@ export namespace SessionEventLog {
     refID?: string
     newestFirst?: boolean
     limit?: number
+    omitPayloadFields?: readonly string[]
   }
 
-  function readEvents(db: Database.TxOrDb, conditions: SQL[], filter: EventFilter) {
+  function readEvents(db: Database.TxOrDb, conditions: SQL[], filter: EventFilter): SessionEventRecord[] {
     if (filter.kinds?.length) conditions.push(inArray(SessionEventTable.kind, [...filter.kinds]))
     if (filter.refID !== undefined) conditions.push(eq(SessionEventTable.ref_id, filter.refID))
     if (filter.controlKind !== undefined) {
       conditions.push(eq(sql`json_extract(${SessionEventTable.payload}, '$.control_kind')`, filter.controlKind))
     }
     const order = filter.newestFirst ? desc(SessionEventTable.seq) : asc(SessionEventTable.seq)
-    const query = db.select().from(SessionEventTable).where(and(...conditions)).orderBy(order)
-    const rows = filter.limit === undefined ? query.all() : query.limit(filter.limit).all()
-    return rows.map(mapRow)
+    const paths = filter.omitPayloadFields?.map(field => sql`${"$." + field}`)
+    const payload = paths?.length
+      ? sql`json_remove(${SessionEventTable.payload}, ${sql.join(paths, sql`, `)})`.mapWith(SessionEventTable.payload)
+      : SessionEventTable.payload
+    const query = db.select({ ...getColumns(SessionEventTable), payload })
+      .from(SessionEventTable).where(and(...conditions)).orderBy(order)
+    return filter.limit === undefined ? query.all() : query.limit(filter.limit).all()
   }
 
   export function list(

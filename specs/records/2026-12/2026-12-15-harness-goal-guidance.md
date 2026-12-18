@@ -2603,3 +2603,12 @@
 
 - 回验。隔离 .opencorvus/MEMORY.md 经过无记忆工具的主循环组装及受控流式接纳，清内存后切至有工具视图得到 rollout_read 指引。关闭自动注入时旧压缩仍发送修订 1 与 read 工具；修后使用修订 2 的独立摘要请求，保持原策略则原前缀与工具准确复用。纯背景键与有工具键使用相同的策略、项目、会话及检查点边界，只有后者可供工具视图恢复。无自动注入且无工具的空块不增加日志查询。旧的无范围快照仍按原约定处理。
 - 监督器下 bun test --timeout 180000 ./test/session/compaction-single-step.test.ts ./test/kv-cache-prefix-architecture.test.ts ./test/memory/project-memory-context-authority.test.ts ./test/session/context-composition-diagnostics.test.ts ./test/memory/cross-session-rollout-memory.test.ts -t "accepted high-usage compaction|freezes project-memory|dynamic Project context|a peer edit survives reopening|reopened diagnostics use the admitted memory range|global memory policy changes apply" 五文件 18 项 327 断言通过，含分叉、权限收窄、全局预算、诊断重开、媒体及控制消耗。四文件类型、路由、文档、架构、租约、范围差异通过。
+
+## 第二百六十六轮 Recall 与方案，主循环核对已接纳前缀时全量解码
+
+- 延续用户减法、真实请求和 265 轮复审，未委托。复读 06-provider、project-memory、事件日志、前缀校验、压缩、分叉、恢复、诊断和首批 P0-2。全仓查 latestPrefixPayload、active_prefix_snapshot、recordActivePrefix、listAfterLatestKind、readEvents、mapRow、投影及旧键决策。保留 event-log.ts 并行的文件监听改动，已单独保存和审查差异。
+- 模型请求接纳时，写事务只比较上次摘要、继承来源和记忆范围，恢复记忆只需系统正文与范围。两个路径都把完整系统提示、全部工具参数从数据库传到进程再解码。事件检查点与控制类型过滤已收窄行数，行宽仍随实际模型请求增长。只在读取时选择必要字段，不能精简已存快照或使诊断、压缩和导出丢掉工具。mapRow 的六个字段与事件表和返回类型逐一相同，仅重建同一个对象，可一并移除。
+- 用相同位置的记忆范围、两个大小的系统文本与工具定义，多次接纳后核对事件列实际解码大小、记忆原文、完整快照及控制事件数。复用原单语句检查点窗口与列解码，在数据库侧按用途去掉不消费的字段。回验去重、回滚、压缩边界、继承、重开和日志往返。无新缓存、存储、消息、权限、调度或界面合同。
+
+- 回验。一次接纳后重复接纳和恢复记忆，各解码一条。原先小样本均为 454 字节，仅增大工具后均为 131525 字节，系统与工具各 128 KiB 后重复接纳为 262596 字节。修后两条解码规模依次为 298/338、298/338、298/131409 字节。恢复仍要按原 16 位位置读取系统正文；这些数值只度量进程接收的事件载荷。临时输出已移除。真实重开保留三次内容变更与完整工具、系统文本。
+- 监督器下 bun test --timeout 180000 ./test/session/context-composition-diagnostics.test.ts ./test/session/session-event-log.test.ts ./test/harness-round14-runscript-ls-runtime-context-system-patch-diagnostics.test.ts ./test/harness-p0-p1-p2-deep-convergence.test.ts ./test/kv-cache-prefix-architecture.test.ts ./test/session/compaction-single-step.test.ts -t "prefix admission and memory reads|reopened diagnostics use the admitted memory range|one statement reads the first matching baseline|canonical Session writes append|active prefixes follow committed|P0-2: SystemPrompt.activePrefix|freezes project-memory|high-usage compaction.*(background|memory)" 六文件 11 项 174 断言通过。三文件类型、路由、文档、架构、租约和范围差异通过。监听改动已由并行任务独立提交 b3b9945a9，复核剩余差异只含上述读取与验证。

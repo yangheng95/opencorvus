@@ -101,7 +101,7 @@ export namespace SystemPrompt {
         return recordedKey === key || recordedKey === contextOnlyKey
       },
       read() {
-        const prefix = latestPrefixPayload(sessionID)
+        const prefix = latestPrefixPayload(sessionID, ["tools"])
         const range = memoryRange.safeParse(prefix?.project_memory_range).data
         if (!range || range.key !== key || typeof prefix?.system0 !== "string") return
         const end = range.start + range.length
@@ -175,11 +175,12 @@ export namespace SystemPrompt {
       .digest("hex")
   }
 
-  function latestPrefixPayload(sessionID: string) {
+  function latestPrefixPayload(sessionID: string, omitPayloadFields?: readonly string[]) {
     return SessionEventLog.listAfterLatestKind(sessionID, {
       checkpointKind: "compaction_checkpoint",
       kinds: ["session_control"],
       controlKind: ACTIVE_PREFIX_CONTROL_KIND,
+      omitPayloadFields,
       newestFirst: true,
       limit: 1,
     })[0]?.payload
@@ -191,7 +192,7 @@ export namespace SystemPrompt {
     const range = locateMemory(snapshot.system0, memory)
     // A peer can replace the prefix or publish a checkpoint between two steps.
     Database.immediateTransaction((db) => {
-      const previous = latestPrefixPayload(sessionID)
+      const previous = latestPrefixPayload(sessionID, ["system0", "tools"])
       if (previous?.digest === digest && !previous.inherited_from_session_id &&
         JSON.stringify(previous.project_memory_range) === JSON.stringify(range)) return
       SessionEventLog.appendInTransaction(db, {
