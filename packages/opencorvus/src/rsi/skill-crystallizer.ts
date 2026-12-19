@@ -1,6 +1,7 @@
 import { RsiBudgetLedger } from "./budget-ledger"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
-import type { ModelMessage } from "ai"
+import { packContext } from "./context-packing"
+import { reflectiveLessons } from "./reflective-lessons"
 import z from "zod"
 import { ConfigMarkdown } from "@/config/markdown"
 import { SessionTable } from "@/session/session.sql"
@@ -11,7 +12,7 @@ import { sliceUtf16 } from "@/util/utf8"
 import { EffectiveGenome } from "./effective-genome"
 import { SkillAttribution } from "./skill-attribution"
 import { KernelLimits } from "./kernel-limits"
-import { developmentEvidence } from "./trace-projection"
+import type { PublicDevelopmentEvidence } from "./trace-projection"
 import {
   RsiDomainError,
   GenomeMicroToolSpecSchema,
@@ -129,11 +130,10 @@ function buildStructuredSkillMarkdown(input: {
 export namespace SkillCrystallizer {
   export async function propose(input: {
     allowedModules: readonly RsiAssetKind[]
-    research?: { genome: EffectiveGenome.Compiled; training: ReturnType<typeof developmentEvidence>; global: boolean }
+    research?: { genome: EffectiveGenome.Compiled; training: readonly PublicDevelopmentEvidence[]; global: boolean }
     projectID: string
     sessionID: string
-    filterSessionID?: string
-    occurrenceID?: string
+    training?: readonly PublicDevelopmentEvidence[]
     curation?: RsiCurationBrief
     abort: AbortSignal
   }) {
@@ -148,30 +148,16 @@ export namespace SkillCrystallizer {
         .get(),
     )
     if (!sessionRow || sessionRow.projectID !== input.projectID) throw new RsiDomainError("invalid_request")
-    const rawEvidence = input.research
-      ? input.research.training
-      : developmentEvidence({
-          scope: "project",
-          projectID: input.projectID,
-          sessionID: input.filterSessionID,
-          occurrenceID: input.occurrenceID,
-        })
-    const focus = new Set(input.curation?.focusFingerprints ?? [])
-    const orderedEvidence = focus.size
-      ? [
-          ...rawEvidence.filter((e) => focus.has(e.fingerprint)),
-          ...rawEvidence.filter((e) => !focus.has(e.fingerprint)),
-        ]
-      : rawEvidence
-    const trajectoryDigest = orderedEvidence.map((x) => JSON.stringify(x)).join("\n")
-    if (!trajectoryDigest.trim()) return null
+    const accounting = RsiBudgetLedger.current()
+    if (!input.research && accounting?.scopeKey !== rsiScopeKey("project", input.projectID))
+      throw new RsiDomainError("evaluation_incomplete")
+    const evidence = input.research ? input.research.training : input.training
+    if (!evidence?.length) return null
     const existingSkills = input.research
       ? [...input.research.genome.skills.values()]
       : EffectiveGenome.resolveSkills({ projectID: input.projectID })
     const existingSkillByName = new Map(existingSkills.map((s) => [s.name, s]))
-    const existingInventory = existingSkills.length
-      ? existingSkills.map((s) => `- ${s.name} (${s.source}):\n${sliceUtf16(s.skillMarkdown, 0, 800)}`).join("\n\n")
-      : "(none yet)"
+    const existingInventory = existingSkills.map(({ name, source, skillMarkdown }) => ({ name, source, skillMarkdown }))
 
     const systemPrompt = input.research
       ? input.research.genome.files.get("meta/skill-crystallizer.md")!
@@ -197,11 +183,7 @@ export namespace SkillCrystallizer {
         : []),
       ...(input.curation ? ["", "## Gateway Long-Term Window Curation Brief", JSON.stringify(input.curation)] : []),
       "",
-      "## Existing Genome Skills",
-      existingInventory,
-      "",
-      "## Authorized development evidence",
-      trajectoryDigest,
+      "Use the authorized development evidence and existing skill inventory below.",
     ].join("\n")
 
     const usageSessionID = `rsi-crystallize:${input.projectID}:${input.sessionID}:${crypto.randomUUID()}`
@@ -211,6 +193,9 @@ export namespace SkillCrystallizer {
       global: input.research?.global,
       systemPrompt,
       userPrompt,
+      evidence,
+      inventory: skillsAllowed ? existingInventory : [],
+      lessons: input.research || !accounting ? [] : reflectiveLessons(accounting.scopeKey, accounting.correlationID),
       abort: input.abort,
     })
     if (decision.action === "noop") return null
@@ -261,6 +246,9 @@ export namespace SkillCrystallizer {
     usageSessionID: string
     systemPrompt: string
     userPrompt: string
+    evidence: readonly PublicDevelopmentEvidence[]
+    inventory: { name: string; source: string; skillMarkdown: string }[]
+    lessons: ReturnType<typeof reflectiveLessons>
     abort?: AbortSignal
   }): Promise<CrystallizeDecision> {
     const [
@@ -290,7 +278,17 @@ export namespace SkillCrystallizer {
       ? await Provider.getModelGlobal(modelRef.providerID, modelRef.modelID, config)
       : await Provider.getModel(modelRef.providerID, modelRef.modelID, { config })
     const external = input.abort ?? new AbortController().signal
-    const messages: ModelMessage[] = [{ role: "user", content: input.userPrompt }]
+    const { messages } = packContext({
+      config,
+      model,
+      system: input.systemPrompt,
+      required: input.userPrompt,
+      groups: {
+        evidence: { weight: 5, items: input.evidence },
+        lessons: { weight: 1, items: input.lessons },
+        skills: { weight: 3, items: input.inventory },
+      },
+    })
 
     const raw = await collectLLMText({
       context: { sessionID: input.usageSessionID, provider: model.providerID, model: model.id },

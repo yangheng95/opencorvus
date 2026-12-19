@@ -12,6 +12,8 @@ import { isDeepStrictEqual } from "node:util"
 import { RsiOperationTable as Ops } from "./rsi.sql"
 import { RsiAuditLog, type RecordRsiAuditInput } from "./audit-log"
 import { RsiBudgetLedger, type RsiAccountingContext } from "./budget-ledger"
+import { daemonLimits } from "./kernel-limits"
+import { admitWindow } from "./trace-projection"
 import { assertDeployment } from "./operator-policy"
 import {
   RsiDomainError,
@@ -26,7 +28,8 @@ import {
 export type Operation = typeof Ops.$inferSelect
 export type OperationContext = RsiAccountingContext & { signal: AbortSignal; op: Operation }
 export type Command = RsiMutation & Record<string, unknown>
-const jobs = new Map<string, { abort: AbortController; promise: Promise<void> }>()
+type LocalJob = { abort: AbortController; promise: Promise<void>; fence?: ControlLeaseFence }
+const jobs = new Map<string, LocalJob>()
 let stopping = false
 
 export async function withRsiLease<T>(
@@ -199,6 +202,8 @@ export namespace RsiOperationStore {
         })
         .returning()
         .get()
+      if (kind === "evolve" && (request.mode === "curate" || request.automatic === true))
+        op.result = { window: admitWindow(db, op) }
       return { op, created: true }
     })
   }
@@ -311,7 +316,7 @@ export namespace RsiOperationStore {
         .set({
           state: "reconciling",
           phase: cancelled ? "cancelled" : "failed",
-          result: { reasonCode: reason },
+          result: { ...op.result, reasonCode: reason },
           updated_ms: Date.now(),
           lease_id: null,
         })
@@ -349,34 +354,52 @@ export namespace RsiOperationStore {
   }
   export async function stop() {
     stopping = true
+    const failures: unknown[] = []
     for (const [id, job] of jobs) {
-      Database.immediateTransaction((db) => {
-        const op = row(db, id)
-        // Publication may have committed before the execution promise unwinds.
-        // Only the operator can reject an already staged approval.
-        if (op.state === "running") cancel(db, id, op.scope_key)
-      })
-      job.abort.abort()
+      try {
+        Database.immediateTransaction((db) => {
+          const op = row(db, id)
+          if (op.state === "running" && job.fence && op.lease_id === job.fence.leaseID) {
+            assertControlLeaseInTransaction(db, job.fence)
+            interrupt(db, op, new RsiDomainError("operation_interrupted"))
+          }
+        })
+      } catch (error) {
+        if (!(error instanceof ControlLeaseFenceLostError)) failures.push(error)
+      } finally {
+        job.abort.abort()
+      }
     }
     await Promise.allSettled([...jobs.values()].map((j) => j.promise))
+    if (failures.length) throw new AggregateError(failures, "RSI shutdown failed")
+  }
+  export function automaticCapacity(db: Database.TxOrDb, includeQueued: boolean) {
+    const { n } = db.get<{ n: number }>(sql`SELECT count(*) n FROM rsi_operation
+      WHERE kind='evolve' AND json_extract(request,'$.automatic')=1
+      AND (state IN ('running','cancelling') OR (${includeQueued ? 1 : 0} AND state='queued' AND due_ms<=${Date.now()}))`)!
+    return daemonLimits.automaticParallelism - n
   }
   export function launch(op: Operation, execute: (ctx: OperationContext) => Promise<void>) {
     const current = jobs.get(op.id)
     if (current) return current.promise
     if (stopping) throw new RsiDomainError("provider_unavailable")
     const abort = new AbortController()
-    const promise = withRsiLease(
+    const job: LocalJob = { abort, promise: Promise.resolve() }
+    job.promise = withRsiLease(
       "operation",
       op.id,
       async (operationFence) => {
         const claimed = Database.immediateTransaction((db) => {
           assertControlLeaseInTransaction(db, operationFence)
+          // Recovery and direct automatic requests share the same cross-process limit.
+          if (op.kind === "evolve" && op.request.automatic === true && automaticCapacity(db, false) <= 0)
+            throw new RsiDomainError("lease_busy")
           return db
             .update(Ops)
             .set({
               state: "running",
               phase: "preparing",
-              result: { ...op.result, owner: currentRuntimeProcessOccurrence() },
+              result: sql`json_set(coalesce(result,'{}'),'$.owner',json(${JSON.stringify(currentRuntimeProcessOccurrence())}))`,
               attempt: sql`attempt+1`,
               lease_id: operationFence.leaseID,
               updated_ms: Date.now(),
@@ -386,6 +409,7 @@ export namespace RsiOperationStore {
             .get()
         })
         if (!claimed) return
+        job.fence = operationFence
         const ctx: OperationContext = {
           op: claimed,
           operationID: op.id,
@@ -426,7 +450,7 @@ export namespace RsiOperationStore {
       },
       abort,
     ).finally(() => jobs.delete(op.id))
-    jobs.set(op.id, { abort, promise })
-    return promise
+    jobs.set(op.id, job)
+    return job.promise
   }
 }

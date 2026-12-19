@@ -1,4 +1,4 @@
-import { KernelLimits } from "./kernel-limits"
+import { daemonLimits, KernelLimits } from "./kernel-limits"
 import {
   activeControlLeaseInTransaction,
   assertControlLeaseInTransaction,
@@ -13,22 +13,32 @@ import { EvaluationPlan, type Run } from "./evaluation-plan"
 import { RsiDomainError } from "./types"
 import { pruneOrphanReferences } from "./genome-repo"
 export namespace RsiRecovery {
-  export async function scan(resume: (op: Operation) => Promise<void>) {
+  export async function collectRecoverable(signal?: AbortSignal) {
+    const failures: { scopeKey: string; error: unknown }[] = []
+    let nextWakeAt: number | undefined
+    function wakeAt(at: number) {
+      nextWakeAt = Math.min(nextWakeAt ?? Infinity, at)
+    }
     const keys = Database.use((db) =>
       db.all<{ scope_key: string; repo_path: string }>(sql`SELECT scope_key,repo_path FROM rsi_genome_pointer`),
     )
     const ready: Operation[] = []
     for (const { scope_key: key, repo_path } of keys) {
+      if (signal?.aborted) break
       try {
         const queued = await withRsiLease("recover", key, async (fence) =>
           Database.immediateTransaction((db) => {
             assertControlLeaseInTransaction(db, fence)
             const pending: Operation[] = []
+            const now = Date.now()
+            const future = db.get<{ due: number | null }>(sql`SELECT min(due_ms) due FROM rsi_operation
+              WHERE scope_key=${key} AND state IN ('queued','running','cancelling','reconciling') AND due_ms>${now}`)
+            if (future?.due) wakeAt(future.due)
             for (const op of db
               .select()
               .from(Ops)
               .where(
-                sql`scope_key=${key} AND state IN ('queued','running','cancelling','reconciling') AND due_ms<=${Date.now()}`,
+                sql`scope_key=${key} AND state IN ('queued','running','cancelling','reconciling') AND due_ms<=${now}`,
               )
               .all()) {
               const targetID = "rsi:operation:" + op.id
@@ -39,8 +49,10 @@ export namespace RsiRecovery {
                   !evidence ||
                   evidence.occurrenceID !== owner.lease.owner_occurrence_id ||
                   observeRuntimeProcessOccurrence(evidence) !== "dead_or_reused"
-                )
+                ) {
+                  wakeAt(owner.lease.expires_at)
                   continue
+                }
                 releaseControlLeaseInTransaction(db, {
                   target: "lifecycle",
                   targetID,
@@ -96,7 +108,8 @@ export namespace RsiRecovery {
                 continue
               }
               if (op.state === "reconciling") {
-                if (!bill.blocking)
+                if (bill.blocking) wakeAt(now + daemonLimits.maintenanceRetryMs)
+                else
                   Store.finish(db, op, op.phase === "cancelled" ? "cancelled" : "failed", String(op.result?.reasonCode))
               } else if (
                 op.state === "running" &&
@@ -121,17 +134,32 @@ export namespace RsiRecovery {
         )
         ready.push(...queued)
       } catch (error) {
-        if (!(error instanceof RsiDomainError && error.code === "lease_busy")) throw error
+        if (error instanceof RsiDomainError && error.code === "lease_busy") {
+          try {
+            const owner = Database.use((db) =>
+              activeControlLeaseInTransaction(db, "lifecycle", "rsi:recover:" + key, Date.now()),
+            )
+            wakeAt(owner?.lease.expires_at ?? Date.now() + daemonLimits.maintenanceRetryMs)
+          } catch (cause) {
+            failures.push({ scopeKey: key, error: cause })
+          }
+        } else failures.push({ scopeKey: key, error })
       }
     }
+    return { ready, failures, nextWakeAt }
+  }
+
+  export async function scan(resume: (op: Operation) => Promise<void>) {
+    const { ready, failures } = await collectRecoverable()
     // Start every independently fenced owner before awaiting long plans. A
     // running plan may depend on capacity held by a later recovered scope.
-    const results = await Promise.allSettled(ready.map(resume))
+    const results = await Promise.allSettled(ready.map(async (op) => resume(op)))
     const errors = results.flatMap((result) =>
       result.status === "rejected" && !(result.reason instanceof RsiDomainError && result.reason.code === "lease_busy")
         ? [result.reason]
         : [],
     )
+    errors.push(...failures.map((failure) => failure.error))
     if (errors.length) throw new AggregateError(errors, "RSI recovery failed")
   }
 }

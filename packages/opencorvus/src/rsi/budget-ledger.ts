@@ -14,6 +14,7 @@ export interface RsiAccountingContext {
   scopeKey: string
   runID?: string
   stepRoot?: string
+  decision?: { decisionID: string; maxModelCalls: number; deadlineMs: number }
   stopReplay?: AbortController
   maxCost?: number
   experiment?: { arm: string; cap: number }
@@ -185,6 +186,15 @@ export namespace RsiBudgetLedger {
       const day = new Date(at).toISOString().slice(0, 10)
       const plan = assertRunning(db, ctx, at)
       const { scopeKey, operationID, runID } = ctx
+      if (ctx.decision) {
+        const { decisionID, maxModelCalls, deadlineMs } = ctx.decision
+        if (!Number.isSafeInteger(deadlineMs) || at >= deadlineMs) throw new RsiDomainError("timeout")
+        if (!decisionID || !Number.isSafeInteger(maxModelCalls) || maxModelCalls < 1)
+          throw new RsiDomainError("invalid_request")
+        const used = db.get<{ n: number }>(sql`SELECT count(*) n FROM rsi_budget_reservation
+          WHERE op_id=${operationID} AND json_extract(quote,'$.decisionID')=${decisionID} AND state!='released'`)!.n
+        if (used >= maxModelCalls) throw new RsiDomainError("replay_step_limit")
+      }
       const { policy, daily_micro } = pointer(db, scopeKey)
       if (ctx.experiment) {
         const spent = db.get<{
@@ -237,7 +247,7 @@ export namespace RsiBudgetLedger {
           day,
           cap_micro: cap,
           run_id: runID,
-          quote: { ...quote, metaArm: ctx.experiment?.arm, stepRoot: ctx.stepRoot },
+          quote: { ...quote, metaArm: ctx.experiment?.arm, stepRoot: ctx.stepRoot, decisionID: ctx.decision?.decisionID },
           state: "held",
           created_ms: at,
           updated_ms: at,

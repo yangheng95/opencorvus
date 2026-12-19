@@ -2,7 +2,7 @@ import { Database, eq, sql } from "@/storage/db"
 import { RsiGenomePointerTable, RsiOperationTable } from "./rsi.sql"
 import { deployment, globalProjectMinimum, resolveTriggerPolicy, type OperatorPolicy } from "./operator-policy"
 import { EffectiveGenome } from "./effective-genome"
-import { observationWindow } from "./trace-projection"
+import { admitWindow, lastSettledCurationWatermarkMs, observationWindow } from "./trace-projection"
 import { GenomeTreeCache } from "./tree-cache"
 import {
   RsiTriggerReadinessSchema,
@@ -25,29 +25,15 @@ export const completedEvolutionCycle = sql`${RsiOperationTable.kind}='evolve'
   AND json_extract(${RsiOperationTable.request},'$.mode') IN ('evolve','crystallize')
   AND ${RsiOperationTable.state} IN ('activated','promoted','noop','rejected')`
 
-export function lastSettledCurationWatermarkMs(db: Database.TxOrDb, scopeKey: string): number | null {
-  // A child receives its parent's brief. It never consumes later observations.
-  const row = db.get<{ lastAt: number | null }>(sql`
-    SELECT max(created_ms) AS lastAt
-    FROM rsi_operation
-    WHERE scope_key = ${scopeKey}
-      AND kind = 'evolve'
-      AND json_extract(request, '$.automatic') = 1
-      AND json_extract(request, '$.curation.curationOperationID') IS NULL
-      AND (
-        (json_extract(request, '$.mode') = 'curate' AND state IN ('done','noop','cancelled'))
-        OR (json_extract(request, '$.mode') IN ('evolve','crystallize','prune')
-          AND state IN ('activated','promoted','noop','rejected','cancelled'))
-      )
-  `)
-  return row?.lastAt ?? null
+export { lastSettledCurationWatermarkMs }
+
+type TriggerOptions = { now?: number; hasPruneCandidate?: boolean }
+
+export function assessAutoEvolutionTrigger(db: Database.TxOrDb, scopeKey: string, options?: TriggerOptions): RsiTriggerReadiness {
+  return assessPatrol(db, scopeKey, options).readiness
 }
 
-export function assessAutoEvolutionTrigger(
-  db: Database.TxOrDb,
-  scopeKey: string,
-  options?: { now?: number; hasPruneCandidate?: boolean },
-): RsiTriggerReadiness {
+export function assessPatrol(db: Database.TxOrDb, scopeKey: string, options?: TriggerOptions) {
   const now = options?.now ?? Date.now()
   const isGlobal = scopeKey === "global"
   const row = db.select().from(RsiGenomePointerTable).where(eq(RsiGenomePointerTable.scope_key, scopeKey)).get()
@@ -152,7 +138,7 @@ export function assessAutoEvolutionTrigger(
   else if (isGlobal && stats.qualifyingProjects < requiredProjects) reason = "insufficient_cross_project_clusters"
   else if (!signalPersistent && !options?.hasPruneCandidate) reason = "insufficient_signal_confidence"
 
-  return RsiTriggerReadinessSchema.parse({
+  const readiness = RsiTriggerReadinessSchema.parse({
     ready: reason === "ready",
     reason,
     newOccurrences: stats.newOccurrences,
@@ -172,6 +158,7 @@ export function assessAutoEvolutionTrigger(
     nextEligibleAt,
     cooldownHours: trigger.cooldownHours,
   })
+  return { readiness, matureAt: windowReadyAt }
 }
 
 export function scheduleGatewayCuration(
@@ -198,11 +185,17 @@ export function scheduleGatewayCuration(
   const failed = db.get<{ id: string }>(sql`
     SELECT id FROM rsi_operation WHERE scope_key=${scopeKey} AND kind='evolve'
       AND json_extract(request,'$.automatic')=1 AND json_extract(request,'$.mode')='curate'
-      AND created_ms>${readiness.lastAutoEvolutionAt ?? 0}
+      AND created_ms>=${readiness.lastAutoEvolutionAt ?? 0}
       AND state IN ('failed','conflict','rejected')
     ORDER BY rowid DESC LIMIT 1
   `)
-  const windowKey = `curate:rev${expected.revision}:after${readiness.lastAutoEvolutionAt ?? 0}:occ${readiness.newOccurrences}`
+  const boundary = readiness.lastAutoEvolutionAt === now
+    ? db.get<{ id: string }>(sql`SELECT id FROM rsi_operation WHERE scope_key=${scopeKey}
+        AND created_ms=${now} AND kind='evolve' AND json_extract(request,'$.automatic')=1
+        AND json_extract(request,'$.curation') IS NULL ORDER BY rowid DESC LIMIT 1`)
+    : undefined
+  const windowKey = `curate:rev${expected.revision}:after${readiness.lastAutoEvolutionAt ?? 0}:occ${readiness.newOccurrences}` +
+    (boundary ? ":boundary:" + boundary.id : "")
   const idem = failed ? `${windowKey}:retry:${failed.id}` : windowKey
   const id = crypto.randomUUID()
   const scheduled = db
@@ -231,5 +224,6 @@ export function scheduleGatewayCuration(
     .onConflictDoNothing()
     .returning()
     .get()
+  if (scheduled) scheduled.result = { window: admitWindow(db, scheduled) }
   return { scheduled: scheduled ?? null, readiness }
 }

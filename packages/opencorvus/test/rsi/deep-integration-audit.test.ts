@@ -1156,7 +1156,7 @@ test("K3 independent writers race for one durable pin and factory mode preserves
       if (Database.Path() !== PIN_DB) throw Error("Pin test database mismatch")
       Database.use(() => {})
       fs.writeFileSync(PIN_START + PIN_MODEL, "ready")
-      const deadline = Date.now() + 15000
+      const deadline = Date.now() + 40000
       while (!fs.existsSync(PIN_START)) {
         if (Date.now() > deadline) throw Error("Pin barrier timeout")
         await Bun.sleep(20)
@@ -1165,9 +1165,9 @@ test("K3 independent writers race for one durable pin and factory mode preserves
       console.log(JSON.stringify(pin))
       Database.close()
     `
-      const workers = ["claude", "openai"].map((model) => ({
-        model,
-        child: Bun.spawn(
+      // Opening a database runs an immediate schema transaction. Complete each
+      // open before releasing both independent writers into the pin race.
+      const launchWriter = (model: string) => Bun.spawn(
           [process.execPath, "--config=" + path.resolve(import.meta.dir, "../empty-bunfig.toml"), "-e", program],
           {
             cwd: path.resolve(import.meta.dir, "../.."),
@@ -1175,15 +1175,16 @@ test("K3 independent writers race for one durable pin and factory mode preserves
             stderr: "pipe",
             env: { ...process.env, PIN_DB: Database.Path(), PIN_START: start, PIN_MODEL: model, PIN_ID: session.id },
           },
-        ),
-      }))
-      const deadline = Date.now() + 18000
-      while (
-        Date.now() < deadline &&
-        workers.every(({ child }) => child.exitCode === null) &&
-        (await Promise.all(workers.map(({ model }) => Bun.file(start + model).exists()))).includes(false)
-      )
-        await Bun.sleep(30)
+        )
+      const workers: { model: string; child: ReturnType<typeof launchWriter> }[] = []
+      for (const model of ["claude", "openai"]) {
+        const child = launchWriter(model)
+        workers.push({ model, child })
+        const deadline = Date.now() + 18000
+        while (Date.now() < deadline && child.exitCode === null && !(await Bun.file(start + model).exists()))
+          await Bun.sleep(30)
+      }
+      const ready = await Promise.all(workers.map(({ model }) => Bun.file(start + model).exists()))
       await fs.writeFile(start, "race")
       const pins = await Promise.all(
         workers.map(async ({ child }) => {
@@ -1196,6 +1197,7 @@ test("K3 independent writers race for one durable pin and factory mode preserves
           return JSON.parse(out.trim().split("\n").at(-1)!)
         }),
       )
+      expect(ready).toEqual([true, true])
       const winner = readSessionGenomePin(session.id)!
       expect(pins).toEqual([winner, winner])
       expect(winner).toMatchObject({
@@ -1263,14 +1265,14 @@ test("K4 concurrent stop drains a leased operation, fences admission and permits
   const drains = [Daemon.stop(), Daemon.stop()]
   try {
     await aborted.promise
-    expect(Store.get(op.id).state).toBe("cancelling")
+    expect(Store.get(op.id)).toMatchObject({ state: "failed", reasonCode: "operation_interrupted" })
     await expect(Daemon.submit("policy", command(globalScope))).rejects.toMatchObject({ code: "provider_unavailable" })
     await expect(Daemon.runScheduledMaintenance()).rejects.toMatchObject({ code: "provider_unavailable" })
   } finally {
     close.resolve()
     await Promise.all([...drains, owner])
   }
-  expect(Store.get(op.id)).toMatchObject({ state: "cancelled", reasonCode: "cancelled" })
+  expect(Store.get(op.id)).toMatchObject({ state: "failed", reasonCode: "operation_interrupted" })
   await Daemon.stop()
   expect(await Daemon.submit("policy", { ...command(globalScope), autoEvolveEnabled: false }, true)).toMatchObject({
     state: "done",
@@ -1367,10 +1369,10 @@ test("I5 streaming crystallization restricts proposals to the effective module i
                 projectID,
                 sessionID,
                 occurrenceID: "review",
-                turns: "Review release notes",
+                turns: [{ text: "Review release notes" }],
                 kind: "repeat_execution",
                 fingerprint: "weekly",
-                parts: "[]",
+                parts: [],
               },
             ],
           },

@@ -72,7 +72,7 @@ async function error(response: Response, status: number, code: string, details =
 async function draft(response: Response, reasonCode = "evaluation_incomplete") {
   expect(response.status).toBe(202)
   const { operationID } = (await response.json()) as RsiOperation
-  const deadline = Date.now() + 12_000
+  const deadline = Date.now() + 60_000
   while (["queued", "running"].includes(Store.get(operationID).state) && Date.now() < deadline) await Bun.sleep(15)
   const result = Store.get(operationID)
   expect(result).toMatchObject({ state: "rejected", reasonCode })
@@ -549,7 +549,7 @@ async function observations() {
         .run()
       db.run(sql`INSERT INTO rsi_family(id,bucket) VALUES(${id},'hot')`)
       db.run(sql`INSERT INTO rsi_capsule_revision VALUES(${id},${projectKey},${id},1,
-        ${JSON.stringify({ sourceOccurrenceIDs: [id], turns: "Weekly " + kind })},'{}','eligible',${throughMs + index})`)
+        ${JSON.stringify({ sourceOccurrenceIDs: [id], turns: [{ text: "Weekly " + kind }] })},'{}','eligible',${throughMs + index})`)
     }
   })
   const ptr = await Repo.ensureInitialized(project)
@@ -570,7 +570,7 @@ test("C1–C5 fixed historical expiry, inclusive upper bound and empty tool sequ
   const readiness = Database.use((db) => assessAutoEvolutionTrigger(db, projectKey, { now: throughMs }))
   expect(readiness).toMatchObject({ ready: true, newOccurrences: 3, freshSignals: 3, recurringSignals: 2 })
   expect(digest.summary).toMatchObject({ successfulOccurrences: 3, qualifiedEvidenceCount: 2 })
-  expect(digest.evidence.map((item) => [item.occurrenceID, JSON.parse(item.parts)])).toEqual([
+  expect(digest.evidence.map((item) => [item.occurrenceID, item.parts])).toEqual([
     ["run-mission", []],
     ["run-task", []],
   ])

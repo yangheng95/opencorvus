@@ -13,7 +13,8 @@ import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
 import { QualityDiversity } from "./quality-diversity"
 import { evolutionPolicy, pointer } from "./operator-policy"
-import { assessAutoEvolutionTrigger, scheduleGatewayCuration } from "./learning-queue"
+import { daemonLimits } from "./kernel-limits"
+import { assessPatrol, assessAutoEvolutionTrigger, scheduleGatewayCuration } from "./learning-queue"
 import { assertToolPromptWrites, manualAssetEdits } from "./generation-basis"
 import { revertEdits } from "./revert"
 import type { ScopeRef } from "./types"
@@ -38,10 +39,17 @@ import {
 
 const log = Log.create({ service: "rsi.gateway-daemon" })
 
-const SLEEP_TIME_CHECK_INTERVAL_MS = 30 * 60_000
-
-let daemonTimer: ReturnType<typeof setInterval> | undefined
-let unsubscribePointerEvents: (() => void) | undefined
+type PatrolResult = { ran: boolean; reason?: string }
+interface DaemonRuntime {
+  generation: number
+  abort: AbortController
+  invalidations: Set<Promise<void>>
+  unsubscribe?: () => void
+  timer?: ReturnType<typeof setTimeout>
+  wakeAt?: number
+  firstPatrolAt: number
+  tick?: Promise<PatrolResult>
+}
 
 function resolveRegisteredProject(input: { directory?: string; projectID?: string | null }): {
   id: string
@@ -62,64 +70,91 @@ function resolveRegisteredProject(input: { directory?: string; projectID?: strin
 }
 
 export namespace GatewayRsiDaemon {
+  let generation = 0
+  let runtime: DaemonRuntime | undefined
   let shutdown: Promise<void> | undefined
+  let settling = false
+
+  function active(owner: DaemonRuntime) {
+    return runtime?.generation === owner.generation && !owner.abort.signal.aborted && !shutdown && !settling
+  }
+
+  export function acquireProcessSettlementGate() {
+    if (settling) throw new RsiDomainError("provider_unavailable")
+    settling = true
+    const restart = !!runtime
+    let released = false
+    function release(rollback: boolean) {
+      if (released) return
+      released = true
+      settling = false
+      if (rollback && restart) ensureStarted()
+    }
+    return {
+      commit: () => release(false),
+      rollback: () => release(true),
+      [Symbol.dispose]: () => release(true),
+    }
+  }
+
+  async function invalidate() {
+    const [{ PrimaryAssistantRegistry }, { HelperAgentRegistry }, { Skill }, { ExpertSquadRegistry }] =
+      await Promise.all([
+        import("@/agent/primary-assistant-registry"),
+        import("@/agent/helper-agent-registry"),
+        import("@/skill/skill"),
+        import("@/expert-squad/registry"),
+      ])
+    PrimaryAssistantRegistry.resetAll()
+    HelperAgentRegistry.resetAll()
+    await Skill.state.resetAll().catch((error) => log.warn("Skill invalidation failed", { error }))
+    await ExpertSquadRegistry.invalidateAvailable().catch((error) => log.warn("Squad invalidation failed", { error }))
+  }
+
   export function ensureStarted(): void {
-    if (shutdown) throw new RsiDomainError("provider_unavailable")
+    if (shutdown || settling) throw new RsiDomainError("provider_unavailable")
+    if (runtime) return
     ensureGenomeExpertSquadBridge()
-    if (!unsubscribePointerEvents) {
-      unsubscribePointerEvents = GenomeRepository.onPointerChanged(async () => {
-        try {
-          const [{ PrimaryAssistantRegistry }, { HelperAgentRegistry }, { Skill }, { ExpertSquadRegistry }] =
-            await Promise.all([
-              import("@/agent/primary-assistant-registry"),
-              import("@/agent/helper-agent-registry"),
-              import("@/skill/skill"),
-              import("@/expert-squad/registry"),
-            ])
-          PrimaryAssistantRegistry.resetAll()
-          HelperAgentRegistry.resetAll()
-          await Skill.state.resetAll().catch(() => undefined)
-          await ExpertSquadRegistry.invalidateAvailable().catch(() => undefined)
-        } catch {}
-      })
-    }
-
-    if (daemonTimer) return
     Store.start()
-    startup = GenomeRepository.ensureInitialized({ scope: "global" })
-      .then(async () => {
-        if (shutdown) return
-        await RsiRecovery.scan(resume)
-        applyRsiRetention()
-        await reclaimReplayWorkspaces()
-      })
-      .catch((error) => log.error("RSI startup failed", { error }))
-    daemonTimer = setInterval(() => {
-      void runScheduledMaintenance().catch((error) => log.warn("RSI maintenance failed", { error }))
-    }, SLEEP_TIME_CHECK_INTERVAL_MS)
-    daemonTimer.unref?.()
-  }
-
-  let startup: Promise<void> | undefined
-  let tick: Promise<{ ran: boolean; reason?: string }> | undefined
-  export async function stop(): Promise<void> {
-    if (shutdown) return shutdown
-    // Publish the admission fence before abort listeners can re-enter.
-    shutdown = Promise.resolve().then(drain).finally(() => {
-      shutdown = undefined
-    })
-    await shutdown
-  }
-
-  async function drain(): Promise<void> {
-    if (daemonTimer) {
-      clearInterval(daemonTimer)
-      daemonTimer = undefined
+    const owner: DaemonRuntime = {
+      generation: ++generation,
+      abort: new AbortController(),
+      invalidations: new Set(),
+      firstPatrolAt: Date.now() + daemonLimits.initialPatrolDelayMs,
     }
-    unsubscribePointerEvents?.()
-    unsubscribePointerEvents = undefined
-    await Store.stop()
-    await Promise.allSettled([startup, tick])
+    runtime = owner
+    owner.unsubscribe = GenomeRepository.onPointerChanged(() => {
+      const pending = invalidate()
+        .catch((error) => log.warn("RSI cache invalidation failed", { error }))
+        .finally(() => owner.invalidations.delete(pending))
+      owner.invalidations.add(pending)
+      return pending
+    })
+    Database.runOutsideContext(() => runOutsideInstanceContext(() => startCycle(owner, false)))
+  }
+
+  export function stop(): Promise<void> {
+    if (shutdown) return shutdown
+    const owner = runtime
+    // Publish the admission fence before abort listeners can re-enter.
+    shutdown = Promise.resolve()
+      .then(async () => {
+        if (owner) {
+          owner.abort.abort()
+          if (owner.timer) clearTimeout(owner.timer)
+          owner.unsubscribe?.()
+        }
+        try {
+          await Store.stop()
+        } finally {
+          await Promise.allSettled([owner?.tick, ...(owner?.invalidations ?? [])])
+        }
+      })
+      .finally(() => {
+        runtime = undefined
+        shutdown = undefined
+      })
+    return shutdown
   }
 
   function hasDuePruneCandidate(ptr: RsiPointerState | undefined): boolean {
@@ -134,68 +169,170 @@ export namespace GatewayRsiDaemon {
     )
   }
 
-  export async function runScheduledMaintenance(): Promise<{ ran: boolean; reason?: string }> {
-    if (shutdown) throw new RsiDomainError("provider_unavailable")
-    if (tick) return { ran: false, reason: "already_running_in_process" }
-    tick = withRsiLease("daemon", "global", async (fence) => {
-      await RsiRecovery.scan(resume)
-      if (shutdown) return { ran: false, reason: "provider_unavailable" }
-      applyRsiRetention()
-      const projectScopes = Database.use((db) =>
-        db.all<{ projectID: string }>(querySQL`
-          SELECT p.project_id AS projectID
-          FROM rsi_genome_pointer p
-          JOIN project pr ON pr.id = p.project_id
-          WHERE p.project_id IS NOT NULL
-            AND pr.replay_run_id IS NULL
-            AND json_extract(p.policy, '$.autoEvolveEnabled') = 1
-        `),
-      )
-      const scheduled: Operation[] = []
-      let lastReason: string | undefined
-      for (const { projectID } of projectScopes) {
-        const pruneCandidate = hasDuePruneCandidate(GenomeRepository.getPointerSync("project", projectID))
-        const outcome = Database.immediateTransaction((db) => {
-          assertControlLeaseInTransaction(db, fence)
-          return scheduleGatewayCuration(db, {
-            scope: "project",
-            projectID,
-            hasPruneCandidate: pruneCandidate,
-          })
-        })
-        if (outcome.scheduled) scheduled.push(outcome.scheduled)
-        else lastReason = outcome.readiness.reason
+  function schedule(owner: DaemonRuntime, at: number) {
+    if (!active(owner) || (owner.wakeAt !== undefined && owner.wakeAt <= at)) return
+    if (owner.timer) clearTimeout(owner.timer)
+    owner.wakeAt = at
+    if (owner.tick) return
+    owner.timer = setTimeout(
+      () => {
+        owner.timer = undefined
+        owner.wakeAt = undefined
+        if (active(owner)) startCycle(owner, Date.now() >= owner.firstPatrolAt)
+      },
+      Math.max(1, at - Date.now()),
+    )
+    owner.timer.unref?.()
+  }
+
+  function retry(owner: DaemonRuntime, error?: unknown, scopeKey?: string) {
+    if (error) log.warn("RSI maintenance failed", { scopeKey, error })
+    schedule(owner, Date.now() + daemonLimits.maintenanceRetryMs)
+  }
+
+  function patrol(owner: DaemonRuntime) {
+    const now = Date.now()
+    const scopes = Database.use((db) =>
+      db.all<{
+        key: string
+        projectID: string | null
+        last: number | null
+        failedAt: number | null
+      }>(querySQL`
+      SELECT p.scope_key key,p.project_id projectID,
+        (SELECT max(created_ms) FROM rsi_operation WHERE scope_key=p.scope_key AND kind='evolve'
+          AND json_extract(request,'$.automatic')=1 AND json_extract(request,'$.curation') IS NULL) last,
+        (SELECT updated_ms FROM rsi_operation WHERE scope_key=p.scope_key AND kind='evolve'
+          AND json_extract(request,'$.automatic')=1 AND json_extract(request,'$.mode')='curate'
+          AND state IN ('failed','conflict','rejected') ORDER BY rowid DESC LIMIT 1) failedAt
+      FROM rsi_genome_pointer p LEFT JOIN project pr ON pr.id=p.project_id
+      WHERE (p.scope_key='global' OR (pr.id IS NOT NULL AND pr.replay_run_id IS NULL))
+        AND json_extract(p.policy,'$.autoEvolveEnabled')=1 ORDER BY p.scope_key DESC`),
+    )
+    const ready: {
+      key: string
+      scope: RsiScope
+      projectID: string | null
+      hasPruneCandidate: boolean
+      last: number
+      mature: number
+    }[] = []
+    let reason = "disabled"
+    for (const { key, projectID, last, failedAt } of scopes) {
+      try {
+        const scope = projectID === null ? "global" : "project"
+        const hasPruneCandidate = hasDuePruneCandidate(GenomeRepository.getPointerSync(scope, projectID))
+        const { readiness, matureAt } = Database.transaction((db) => assessPatrol(db, key, { now, hasPruneCandidate }))
+        if (readiness.nextEligibleAt && readiness.nextEligibleAt > now) schedule(owner, readiness.nextEligibleAt)
+        if (!readiness.ready) {
+          reason = readiness.reason
+          continue
+        }
+        if (failedAt && failedAt + daemonLimits.maintenanceRetryMs > now) {
+          schedule(owner, failedAt + daemonLimits.maintenanceRetryMs)
+          reason = "retry_pending"
+          continue
+        }
+        ready.push({ key, scope, projectID, hasPruneCandidate, last: last ?? -1, mature: matureAt ?? now })
+      } catch (error) {
+        retry(owner, error, key)
       }
-      const globalPtr = await GenomeRepository.ensureInitialized({ scope: "global" })
-      if (shutdown) return { ran: false, reason: "provider_unavailable" }
-      if (!globalPtr.factoryMode && globalPtr.autoEvolveEnabled) {
-        const pruneCandidate = hasDuePruneCandidate(globalPtr)
-        const outcome = Database.immediateTransaction((db) => {
-          assertControlLeaseInTransaction(db, fence)
-          return scheduleGatewayCuration(db, {
-            scope: "global",
-            projectID: null,
-            hasPruneCandidate: pruneCandidate,
-          })
-        })
-        if (outcome.scheduled) scheduled.push(outcome.scheduled)
-        else lastReason = outcome.readiness.reason
-      } else if (!lastReason) {
-        lastReason = "disabled"
-      }
-      if (!scheduled.length) return { ran: false, reason: lastReason ?? "disabled" }
-      await Promise.allSettled(scheduled.map((op) => resume(op)))
-      return { ran: true }
-    }).finally(() => {
-      tick = undefined
+    }
+    ready.sort((a, b) => a.last - b.last || a.mature - b.mature || a.key.localeCompare(b.key))
+    return { ready, reason }
+  }
+
+  async function cycle(owner: DaemonRuntime, allowPatrol: boolean, admitted: Operation[]) {
+    const signal = owner.abort.signal
+    try {
+      await GenomeRepository.ensureInitialized({ scope: "global" })
+    } catch (error) {
+      retry(owner, error, "global")
+    }
+    if (!active(owner)) return { ran: false, reason: "provider_unavailable" }
+    const { ready, failures, nextWakeAt } = await RsiRecovery.collectRecoverable(signal)
+    if (!active(owner)) return { ran: false, reason: "provider_unavailable" }
+    for (const failure of failures) retry(owner, failure.error, failure.scopeKey)
+    if (nextWakeAt) schedule(owner, nextWakeAt)
+    for (const op of ready) wake(op)
+    try {
+      applyRsiRetention(Date.now(), signal)
+      await reclaimReplayWorkspaces(signal)
+    } catch (error) {
+      retry(owner, error)
+    }
+    if (!allowPatrol || !active(owner)) return { ran: false, reason: "recovery" }
+    const candidates = patrol(owner)
+    if (candidates.ready.length) {
+      await withRsiLease("daemon", "global", async (fence) => {
+        for (const candidate of candidates.ready) {
+          if (!active(owner)) break
+          try {
+            const outcome = Database.immediateTransaction((db) => {
+              assertControlLeaseInTransaction(db, fence)
+              if (Store.automaticCapacity(db, true) <= 0) return
+              return scheduleGatewayCuration(db, candidate)
+            })
+            if (!outcome) {
+              retry(owner)
+              candidates.reason = "automatic_capacity"
+              break
+            }
+            if (outcome.scheduled) admitted.push(outcome.scheduled)
+            else candidates.reason = outcome.readiness.reason
+          } catch (error) {
+            retry(owner, error, candidate.key)
+          }
+        }
+      })
+    }
+    return admitted.length ? { ran: true } : { ran: false, reason: candidates.reason }
+  }
+
+  function startCycle(owner: DaemonRuntime, allowPatrol: boolean, waitForPatrol = false) {
+    if (owner.timer) clearTimeout(owner.timer)
+    owner.timer = undefined
+    // Every scan re-derives eligibility, lease expiry and future due times.
+    owner.wakeAt = undefined
+    const admitted: Operation[] = []
+    const executions: Promise<void>[] = []
+    owner.tick = cycle(owner, allowPatrol, admitted)
+      .catch((error) => {
+        retry(owner, error)
+        return { ran: false, reason: error instanceof RsiDomainError ? error.code : "maintenance_failed" }
+      })
+      .finally(() => {
+        owner.tick = undefined
+        if (!active(owner)) return
+        const periodic = allowPatrol ? Date.now() + daemonLimits.maximumPatrolIntervalMs : owner.firstPatrolAt
+        const next = Math.min(owner.wakeAt ?? Infinity, periodic)
+        owner.wakeAt = undefined
+        schedule(owner, next)
+        // The scheduling lease has already been released. Only explicit callers
+        // wait for the accepted decisions, never the timer or another scope.
+        for (const op of admitted) executions.push(dispatch(owner, op))
+      })
+    return owner.tick.then(async (result) => {
+      if (waitForPatrol) await Promise.allSettled(executions)
+      return result
     })
-    return tick
+  }
+
+  export async function runScheduledMaintenance(): Promise<PatrolResult> {
+    ensureStarted()
+    const owner = runtime!
+    if (owner.tick) await owner.tick
+    if (!active(owner)) throw new RsiDomainError("provider_unavailable")
+    if (owner.tick) return { ran: false, reason: "already_running_in_process" }
+    return startCycle(owner, true, true)
   }
 
   function summarizePointer(state: RsiPointerState): RsiPointerSummary {
     return Database.transaction((db) => ({
       ...state,
-      triggerReadiness: assessAutoEvolutionTrigger(db, state.scopeKey, { hasPruneCandidate: hasDuePruneCandidate(state) }),
+      triggerReadiness: assessAutoEvolutionTrigger(db, state.scopeKey, {
+        hasPruneCandidate: hasDuePruneCandidate(state),
+      }),
     }))
   }
 
@@ -349,12 +486,20 @@ export namespace GatewayRsiDaemon {
     })
   }
 
+  async function dispatch(owner: DaemonRuntime, op: Operation) {
+    try {
+      await resume(op)
+      if (active(owner) && op.request.automatic === true) {
+        const state = Database.use((db) => Store.row(db, op.id).state)
+        if (["failed", "conflict", "rejected", "reconciling"].includes(state)) retry(owner)
+      }
+    } catch (error) {
+      retry(owner, error, op.scope_key)
+    }
+  }
+
   export function wake(op: Operation) {
-    if (!daemonTimer || shutdown) return
-    void resume(op).catch((error) => {
-      if (!(error instanceof RsiDomainError && error.code === "lease_busy"))
-        log.error("RSI execution failed", { operationID: op.id, error })
-    })
+    if (runtime && active(runtime)) void dispatch(runtime, op)
   }
   function resume(op: Operation) {
     return Database.runOutsideContext(() =>
@@ -375,7 +520,7 @@ export namespace GatewayRsiDaemon {
     )
   }
   export async function submit(kind: string, request: Command, wait = false) {
-    if (shutdown) throw new RsiDomainError("provider_unavailable")
+    if (shutdown || settling) throw new RsiDomainError("provider_unavailable")
     if (request.scope === "project" && !request.projectID?.trim()) throw new RsiDomainError("project_identity_required")
     if (request.projectID && request.projectID !== request.projectID.trim()) throw new RsiDomainError("invalid_request")
     if (request.scope === "global" && request.projectID !== null) throw new RsiDomainError("invalid_request")
@@ -387,7 +532,8 @@ export namespace GatewayRsiDaemon {
         if (!qualification.success) throw new RsiDomainError("invalid_request")
         EvalBank.validate(qualification.data.verifier)
       } else if (request.qualification !== undefined) throw new RsiDomainError("invalid_request")
-      if (request.mode === "ablate" && !String(request.skillName ?? "").trim()) throw new RsiDomainError("invalid_request")
+      if (request.mode === "ablate" && !String(request.skillName ?? "").trim())
+        throw new RsiDomainError("invalid_request")
       if (request.mode === "crystallize" && request.scope !== "project") throw new RsiDomainError("invalid_request")
     }
     if (kind === "skill") {
@@ -445,7 +591,11 @@ export namespace GatewayRsiDaemon {
     else if (created) wake(op)
     const result = Store.get(op.id)
     if (wait && ["queued", "running", "cancelling", "reconciling"].includes(result.state))
-      throw new RsiDomainError("lease_busy", { operationID: op.id, scopeKey: op.scope_key, correlationID: op.correlation_id })
+      throw new RsiDomainError("lease_busy", {
+        operationID: op.id,
+        scopeKey: op.scope_key,
+        correlationID: op.correlation_id,
+      })
     if (
       wait &&
       ["failed", "rejected", "conflict"].includes(result.state) &&

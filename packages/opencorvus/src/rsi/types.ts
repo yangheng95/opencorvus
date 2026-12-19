@@ -325,7 +325,7 @@ export const errorStatuses = {
 export type RsiErrorCode = keyof typeof errorStatuses
 export class RsiDomainError extends Error {
   constructor(
-    readonly code: RsiErrorCode,
+    readonly code: RsiErrorCode | "timeout",
     readonly context: {
       operationID?: string
       correlationID?: string
@@ -344,7 +344,8 @@ export class RsiDomainError extends Error {
     super(message)
   }
   get status() {
-    return errorStatuses[this.code]
+    // A decision deadline is an internal operation outcome, outside the route error vocabulary.
+    return this.code === "timeout" ? 503 : errorStatuses[this.code]
   }
   response() {
     return {

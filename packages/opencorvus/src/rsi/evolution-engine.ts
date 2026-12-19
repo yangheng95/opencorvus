@@ -2,21 +2,24 @@ import { RsiBudgetLedger } from "./budget-ledger"
 import type { ModelMessage } from "ai"
 import z from "zod"
 import { Log } from "@/util/log"
-import { sliceUtf16 } from "@/util/utf8"
+import { packContext } from "./context-packing"
+import { reflectiveLessons } from "./reflective-lessons"
+import { inspectionSnapshot, inspectionTools } from "./inspection-tools"
+import { collectDecisionStream } from "./decision-stream"
+import { decisionLimits, KernelLimits } from "./kernel-limits"
 import { GenomeRepository } from "./genome-repo"
 import { GenomeTreeCache } from "./tree-cache"
 import { runtimeProfileID } from "@/snapshot/materialize"
 import { verifierRevision } from "./evaluator"
 import { EffectiveGenome } from "./effective-genome"
 import { EXPERT_SQUAD_V2_AUTHORING_CONTRACT_GUIDE } from "./expert-squad-genome"
-import { FactoryGenomeAssets } from "./factory-assets"
 
 import { criticContracts, type Reason } from "./meta-regression-suite"
 import { Database } from "@/storage/db"
 import { QualityDiversity } from "./quality-diversity"
 import { evolutionPolicy, pointer as readPointer } from "./operator-policy"
 import { SkillCrystallizer } from "./skill-crystallizer"
-import { developmentEvidence } from "./trace-projection"
+import { developmentEvidence, parentWindow, type ObservationWindow } from "./trace-projection"
 import {
   RsiDomainError,
   RsiAssetKindSchema,
@@ -139,36 +142,43 @@ export namespace RsiEvolutionEngine {
     input: RsiEvolveRequest,
     abort: AbortSignal,
     modelFamily: string,
+    admitted?: ObservationWindow,
   ): Promise<Proposal | null> {
     const { scope, projectID, maxTier, curation } = input
     const pointer = await GenomeRepository.ensureInitialized(input)
     const operator = Database.use((db) => readPointer(db, pointer.scopeKey))
-    const policy = evolutionPolicy(operator.policy, operator.daily_micro,
-      EffectiveGenome.resolveMetaPolicy({ projectID, ignoreAmbientPin: true }))
-    const targetModules = policy.allowedModules.filter((kind) => !input.targetModules || input.targetModules.includes(kind))
+    const policy = evolutionPolicy(
+      operator.policy,
+      operator.daily_micro,
+      EffectiveGenome.resolveMetaPolicy({ projectID, ignoreAmbientPin: true }),
+    )
+    const targetModules = policy.allowedModules.filter(
+      (kind) => !input.targetModules || input.targetModules.includes(kind),
+    )
     if (!targetModules.length || (input.mode === "prune" && !targetModules.includes("skill")))
       throw new RsiDomainError("module_scope_exceeded")
     let searchParent = input.expected.commitSha
     const proposal = await (async () => {
       if (input.mode === "prune") return prune(input)
+      const accounting = RsiBudgetLedger.current()
+      if (!accounting || accounting.scopeKey !== pointer.scopeKey) throw new RsiDomainError("evaluation_incomplete")
+      const window = curation
+        ? parentWindow(curation.curationOperationID, pointer.scopeKey, accounting.correlationID)
+        : admitted
+      const evidence = developmentEvidence({
+        ...input,
+        window,
+        focusFingerprints: curation?.focusFingerprints,
+      })
       if (input.mode === "crystallize") {
         if (!projectID) throw new RsiDomainError("invalid_request")
-        const rawEvidence = developmentEvidence(input)
-        const focus = new Set(curation?.focusFingerprints ?? [])
-        const evidence = focus.size
-          ? [
-              ...rawEvidence.filter((e) => focus.has(e.fingerprint)),
-              ...rawEvidence.filter((e) => !focus.has(e.fingerprint)),
-            ]
-          : rawEvidence
         const [source] = evidence
         if (!source) return null
         const result = await SkillCrystallizer.propose({
           allowedModules: targetModules,
           projectID,
           sessionID: source.sessionID,
-          filterSessionID: input.sessionID,
-          occurrenceID: input.occurrenceID,
+          training: evidence,
           curation,
           abort,
         })
@@ -181,7 +191,7 @@ export namespace RsiEvolutionEngine {
         maxTier,
         targetModules,
         curation,
-        training: developmentEvidence(input),
+        training: evidence,
         resolveParent(model) {
           searchParent = Database.transaction((db) =>
             QualityDiversity.parent(db, pointer.scopeKey, modelFamily, pointer.cycleCounter, pointer.activeCommit, {
@@ -211,7 +221,7 @@ export namespace RsiEvolutionEngine {
   }
 
   export async function streamMetaProposal(input: {
-    training?: ReturnType<typeof developmentEvidence>
+    training: ReturnType<typeof developmentEvidence>
     genome?: EffectiveGenome.Compiled
     scope: RsiScope
     projectID: string | null
@@ -222,18 +232,11 @@ export namespace RsiEvolutionEngine {
     allowBuiltinToolEvolution?: boolean
     abort?: AbortSignal
   }): Promise<ProposerDecision> {
-    const rawEvidence = input.training ?? developmentEvidence(input)
-    if (!rawEvidence.length) return { action: "noop", reason: "No authorized development evidence" }
-    const focus = new Set(input.curation?.focusFingerprints ?? [])
-    const evidence = focus.size
-      ? [
-          ...rawEvidence.filter((e) => focus.has(e.fingerprint)),
-          ...rawEvidence.filter((e) => !focus.has(e.fingerprint)),
-        ]
-      : rawEvidence
-    const skills = input.genome
-      ? [...input.genome.skills.keys()]
-      : SkillCrystallizer.listSkills({ projectID: input.projectID })
+    const evidence = input.training
+    if (!evidence.length) return { action: "noop", reason: "No authorized development evidence" }
+    const accounting = RsiBudgetLedger.current()
+    const key = rsiScopeKey(input.scope, input.projectID)
+    if (!accounting || accounting.scopeKey !== key) throw new RsiDomainError("evaluation_incomplete")
     const [
       { Config },
       { EffectiveConfig },
@@ -274,40 +277,34 @@ export namespace RsiEvolutionEngine {
       modelID: model.id,
       apiModelID: model.api.id,
     })
-    const currentAssetsSummary = [...parentTree.entries()]
-      .filter(([k]) => k !== "genome.json" && (allowBuiltinToolEvolution || !FactoryGenomeAssets.isBuiltinToolPromptPath(k)))
-      .slice(0, 12)
-      .map(([k, v]) => `### ${k}\n${sliceUtf16(v, 0, 1200)}`)
-      .join("\n\n")
-
-    const policy = input.genome
-      ? input.genome.policy
-      : EffectiveGenome.resolveMetaPolicy({ projectID: input.projectID, ignoreAmbientPin: true })
+    const deployed = input.genome ?? EffectiveGenome.current({ projectID: input.projectID, ignoreAmbientPin: true })
+    const policy = deployed.policy
     const authorizedModules = input.targetModules?.length ? input.targetModules : RsiAssetKindSchema.options
     const allowExpertSquad = authorizedModules.includes("expert_squad")
-    const existingSquads = allowExpertSquad
-      ? input.genome
-        ? [...input.genome.expertSquads.values()].map((squad) => ({
-            id: squad.id,
-            namespace: squad.namespace,
-            version: squad.manifest.version,
-            label: squad.manifest.label,
-            productPillars: squad.manifest.product_pillars,
-            agents: Object.keys(squad.manifest.capability_projection.agents).sort(),
-            workflows: Object.keys(squad.manifest.capability_projection.virtual_workflows ?? {}).sort(),
-            tier: squad.tier,
-          }))
-        : EffectiveGenome.listExpertSquadItems({ scope: input.scope, projectID: input.projectID }).map((squad) => ({
-            id: squad.id,
-            namespace: squad.namespace,
-            version: squad.version,
-            label: squad.label,
-            productPillars: squad.productPillars,
-            agents: squad.agents.map((a) => a.id),
-            workflows: squad.workflows.map((w) => w.id),
-            tier: squad.tier,
-          }))
-      : []
+    const snapshot = inspectionSnapshot({
+      ...(input.scope === "global"
+        ? { scope: "global", projectID: null }
+        : { scope: "project", projectID: input.projectID! }),
+      searchParent: parentTree,
+      deployed,
+      allowedModules: authorizedModules,
+      allowBuiltinToolEvolution,
+      evidence,
+    })
+    if (!snapshot.evidence.length) throw new RsiDomainError("insufficient_evidence")
+    const tools = input.genome ? {} : inspectionTools(snapshot)
+    const skillTelemetry =
+      !input.genome && authorizedModules.includes("skill")
+        ? SkillCrystallizer.listSkills({ projectID: input.projectID })
+            .filter((item) => item.scopeKey === key)
+            .map(({ skillName, lifecycle, invocations, contribution, winRate }) => ({
+              skillName,
+              lifecycle,
+              invocations,
+              contribution,
+              winRate,
+            }))
+        : []
     const moduleConstraint = input.targetModules?.length
       ? `Authorized Modules: [${input.targetModules.join(", ")}] (ONLY edit assets belonging to these modules)`
       : `Authorized Modules: ALL (prompt, skill, micro_tool, hook, meta, expert_squad) within maxTier=${input.maxTier} — you MAY coordinate edits across multiple modules in ONE atomic commit (up to ${policy.max_changed_assets_per_cycle} logical assets; one expert-squads/<id>/** package counts as 1 logical asset)`
@@ -320,64 +317,98 @@ export namespace RsiEvolutionEngine {
       moduleConstraint,
       builtinToolConstraint,
       ...(allowExpertSquad ? ["", EXPERT_SQUAD_V2_AUTHORING_CONTRACT_GUIDE] : []),
-      ...(input.curation
-        ? [
-            "",
-            "## Gateway Long-Term Window Curation Brief",
-            JSON.stringify(input.curation),
-          ]
-        : []),
+      ...(input.curation ? ["", "## Gateway Long-Term Window Curation Brief", JSON.stringify(input.curation)] : []),
       "Return ONLY valid JSON matching either:",
       '{"action":"noop","reason":"..."}',
       "or",
-      '{"action":"propose","title":"...","hypothesis":"...","versionNotes":"Concise release notes detailing each modified module, why it changed, and expected impact.","tier":2,"evidenceRefs":["traces/..."],"edits":[{"path":"expert-squads/example-workflow/expert-squad.jsonc","content":"..."},{"path":"expert-squads/example-workflow/README.md","content":"..."}]}',
+      '{"action":"propose","title":"...","hypothesis":"...","versionNotes":"Concise release notes detailing each modified module, why it changed, and expected impact.","tier":2,"evidenceRefs":["revision-or-occurrence-id"],"edits":[{"path":"expert-squads/example-workflow/expert-squad.jsonc","content":"..."},{"path":"expert-squads/example-workflow/README.md","content":"..."}]}',
       "",
-      "## Authorized development evidence",
-      sliceUtf16(JSON.stringify(evidence), 0, 10000),
-      "## Skill loads and contributions",
-      sliceUtf16(JSON.stringify(skills), 0, 4000),
-      ...(allowExpertSquad
-        ? ["## Active Evolved Expert Squads", sliceUtf16(JSON.stringify(existingSquads), 0, 4000)]
-        : []),
-      "## Active Parent Genome Assets",
-      sliceUtf16(currentAssetsSummary || "(empty overlay)", 0, 8000),
+      "Edit search_parent. Use deployed_effective for comparison only. Cite evidence by id or occurrenceID.",
     ].join("\n")
-
-    const external = input.abort ?? new AbortController().signal
-    const proposeSessionID = `rsi-propose:${rsiScopeKey(input.scope, input.projectID)}:${Date.now()}`
-    const messages: ModelMessage[] = [{ role: "user", content: userPrompt }]
-    const raw = await collectLLMText({
-      context: { sessionID: proposeSessionID, provider: model.providerID, model: model.id },
-      external,
-      start: (run) =>
-        LLM.stream({
-          rsiAccounting: RsiBudgetLedger.current(),
-          activity: { id: run.id, attempt: run.attempt },
-          sessionID: proposeSessionID,
-          agentID: "memory",
-          agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: systemPrompt }),
-          requestID: `rsi-propose:${input.scope}:${Date.now()}`,
-          system: [systemPrompt],
-          systemPrecomposed: true,
-          globalScope: input.scope === "global",
-          small: false,
-          tools: {},
-          model,
-          abort: run.signal,
-          config,
-          messages,
-          toolChoice: "none",
-        }),
+    const { messages } = packContext({
+      config,
+      model,
+      tools,
+      system: systemPrompt,
+      required: userPrompt,
+      reserve: input.genome ? 0 : decisionLimits.totalToolTokens,
+      groups: {
+        evidence: { weight: 4, items: snapshot.evidence },
+        evidenceIndex: {
+          weight: 1,
+          items: snapshot.evidence.map(({ id, occurrenceID, fingerprint }) => ({ id, occurrenceID, fingerprint })),
+        },
+        search_parent: { weight: 4, items: snapshot.search_parent },
+        deployed_effective: { weight: 2, items: snapshot.deployed_effective },
+        deployedSkillTelemetry: { weight: 1, items: skillTelemetry },
+        lessons: { weight: 1, items: input.genome ? [] : reflectiveLessons(key, accounting.correlationID) },
+      },
     })
 
+    const external = input.abort ?? new AbortController().signal
+    const sessionID = `rsi-propose:${accounting.operationID}:${crypto.randomUUID()}`
+    const context = { sessionID, provider: model.providerID, model: model.id }
+    const request = {
+      sessionID,
+      agentID: "memory",
+      agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: systemPrompt }),
+      requestID: sessionID,
+      system: [systemPrompt],
+      systemPrecomposed: true,
+      globalScope: input.scope === "global",
+      small: false,
+      model,
+      config,
+      messages,
+      tools,
+    }
+    const decision = {
+      decisionID: "propose:" + accounting.operationID,
+      maxModelCalls: decisionLimits.maxModelCalls,
+      deadlineMs: Date.now() + KernelLimits.timeout,
+    }
+    const raw = input.genome
+      ? await collectLLMText({
+          context,
+          external,
+          start: (run) =>
+            LLM.stream({
+              ...request,
+              rsiAccounting: accounting,
+              toolChoice: "none",
+              activity: { id: run.id, attempt: run.attempt },
+              abort: run.signal,
+            }),
+        })
+      : await collectDecisionStream({
+          context,
+          external,
+          maxSteps: decision.maxModelCalls,
+          start: (run, stopWhen) =>
+            LLM.stream({
+              ...request,
+              rsiAccounting: { ...accounting, decision },
+              toolsPreResolved: true,
+              toolChoice: "auto",
+              stopWhen,
+              activity: { id: run.id, attempt: run.attempt },
+              abort: run.signal,
+            }),
+        })
+
+    let parsed: ProposerDecision
     try {
-      return ProposerResponseSchema.parse(parseJsonBlock(raw))
+      parsed = ProposerResponseSchema.parse(parseJsonBlock(raw))
     } catch (error) {
       log.warn("meta-proposer returned non-conforming JSON", {
         error: error instanceof Error ? error.message : String(error),
       })
       throw new RsiDomainError("invalid_genome")
     }
+    const refs = new Set(snapshot.evidence.flatMap((row) => [row.id, row.occurrenceID]))
+    if (parsed.action === "propose" && parsed.evidenceRefs?.some((ref) => !refs.has(ref)))
+      throw new RsiDomainError("insufficient_evidence")
+    return parsed
   }
 
   /**

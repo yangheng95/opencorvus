@@ -5,9 +5,11 @@ import { Database, sql } from "@/storage/db"
 
 // A completed run ID is never reused. Never reclaim a workspace merely
 // because it is old or because its owner is in a different gateway database.
-export async function reclaimReplayWorkspaces() {
+export async function reclaimReplayWorkspaces(signal?: AbortSignal) {
+  if (signal?.aborted) return
   const root = path.resolve(os.tmpdir())
   for (const item of await fs.readdir(root, { withFileTypes: true })) {
+    if (signal?.aborted) return
     if (!item.isDirectory() || item.isSymbolicLink()) continue
     const id = /^oc-replay-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})-[a-zA-Z0-9]{6}$/.exec(item.name)?.[1]
     if (!id) continue
@@ -27,7 +29,8 @@ export const retentionDays = Object.freeze({ traces: 30, quarantined: 90, diagno
 
 // Only discard optional diagnostic payloads. References, verification decisions,
 // charges, comparison measurements and every event identity survive compaction.
-export function applyRsiRetention(now = Date.now()) {
+export function applyRsiRetention(now = Date.now(), signal?: AbortSignal) {
+  if (signal?.aborted) return
   return Database.immediateTransaction((db) => {
     db.run(sql`UPDATE rsi_capsule_run SET evidence_ref=json_remove(evidence_ref,'$.diff','$.transcriptRef','$.trace')
     WHERE rowid IN (SELECT r.rowid FROM rsi_capsule_run r JOIN rsi_evaluation_plan p ON p.id=r.plan_id
@@ -35,6 +38,7 @@ export function applyRsiRetention(now = Date.now()) {
     AND r.ended_ms<${now - retentionDays.traces * day}
     AND (json_type(r.evidence_ref,'$.diff') IS NOT NULL OR json_type(r.evidence_ref,'$.trace') IS NOT NULL OR json_type(r.evidence_ref,'$.transcriptRef') IS NOT NULL)
     LIMIT 1000)`)
+    if (signal?.aborted) return
     db.run(sql`UPDATE rsi_audit_log SET details=json_remove(details,'$.diagnostic','$.debug','$.trace','$.stack')
    WHERE id IN (SELECT a.id FROM rsi_audit_log a JOIN rsi_event e ON e.audit_id=a.id JOIN rsi_operation o ON e.op_id=o.id
    WHERE a.time_created<CASE WHEN o.state='rejected' THEN ${now - retentionDays.quarantined * day} ELSE ${now - retentionDays.diagnostics * day} END

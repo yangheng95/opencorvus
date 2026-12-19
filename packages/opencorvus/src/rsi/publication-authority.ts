@@ -1,4 +1,5 @@
 import { automaticProjectBenefit } from "./generalization"
+import type { ObservationWindow } from "./trace-projection"
 import { RsiRuntimeCurator } from "./runtime-curator"
 import { SkillCrystallizer } from "./skill-crystallizer"
 import { evaluateMeta, metaQualified } from "./meta-evaluation"
@@ -205,6 +206,7 @@ async function proposalFor(
         { ...req, sessionID: req.sessionID ?? ctx.op.result?.sessionID } as RsiEvolveRequest,
         ctx.signal,
         modelFamily,
+        ctx.op.result?.window ? { ...ctx.op.result.window as ObservationWindow, operationID: ctx.operationID } : undefined,
       )
     case "revert": {
       const id = String(req.revertedActivationID)
@@ -348,6 +350,8 @@ export namespace RsiPublicationAuthority {
     const { op, scopeKey, operationID, correlationID } = ctx
     const req = op.request as Command
     const scope = { scope: req.scope, projectID: req.projectID } as ScopeRef
+    if (req.automatic === true && (typeof req.maxTier !== "number" || req.maxTier > 2))
+      throw new RsiDomainError("tier_exceeded")
     if (Repo.isFactoryMode()) throw new RsiDomainError("factory_mode_locked")
     if (["cancel", "policy", "rollback", "circuit_break", "approve"].includes(op.kind)) {
       const approvalModel = op.kind === "approve" ? await modelContext(scope) : undefined
@@ -450,6 +454,7 @@ export namespace RsiPublicationAuthority {
         db.update(Ops).set({ phase: "curating", updated_ms: Date.now() }).where(eq(Ops.id, operationID)).run()
       })
       const outcome = await RsiRuntimeCurator.curate({
+        window: op.result?.window as ObservationWindow | undefined,
         now: op.created_ms,
         operationID,
         scope: scope.scope,

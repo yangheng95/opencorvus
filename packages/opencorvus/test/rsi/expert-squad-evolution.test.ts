@@ -22,7 +22,8 @@ import { GenomeRepository, createGitCommitPlumbing } from "../../src/rsi/genome-
 import { RsiOperationStore } from "../../src/rsi/operation-store"
 import { prepareCandidate, type Proposal } from "../../src/rsi/generation-basis"
 import { occurrenceID, settleOccurrence } from "../../src/rsi/occurrence"
-import { RsiRuntimeCurator } from "../../src/rsi/runtime-curator"
+import { RsiPublicationAuthority } from "../../src/rsi/publication-authority"
+import type { RsiEvolveRequest } from "../../src/rsi/types"
 import { RsiEvolutionEngine } from "../../src/rsi/evolution-engine"
 import { evolutionPolicy } from "../../src/rsi/operator-policy"
 import { resetMemoryDatabase } from "../fixture/memory"
@@ -1014,7 +1015,9 @@ describe("RSI Full-Attribute Expert Squad Evolution", () => {
                 1,
                 ${JSON.stringify({
                   sourceOccurrenceIDs: occIDs,
-                  turns: "Repeated daily release-readiness audit: inspect diffs -> verify versions -> build -> audit CHANGELOG -> publish gate report.",
+                  turns: occIDs.map((_, index) => ({
+                    text: `Daily release audit #${index + 1}: inspect diffs, verify versions, build and audit CHANGELOG.`,
+                  })),
                 })},
                 '{}',
                 'eligible',
@@ -1030,36 +1033,24 @@ describe("RSI Full-Attribute Expert Squad Evolution", () => {
             10_000_000,
             EffectiveGenome.resolveMetaPolicy({ projectID, ignoreAmbientPin: true }),
           )
-          const curation = await RsiRuntimeCurator.curate({
-            operationID: crypto.randomUUID(),
-            scope: "project",
-            projectID,
-            activeActivationID: freshPtr.deployment.activationID,
-            maxTier: 2,
-            limits,
+          const { op: parent } = RsiOperationStore.enqueue("evolve", {
+            scope: "project", projectID, expected: freshPtr.deployment, idempotencyKey: crypto.randomUUID(),
+            mode: "curate", maxTier: 2,
           })
-          expect(curation.action).toBe("request_evolution")
-          if (curation.action !== "request_evolution") throw new Error("Expected request_evolution")
-          expect(curation.mode).toBe("evolve")
-          expect(curation.targetModules).toEqual(["expert_squad"])
+          await RsiOperationStore.launch(parent, RsiPublicationAuthority.execute)
+          expect(RsiOperationStore.get(parent.id)).toMatchObject({ state: "done", reasonCode: "evolution_requested" })
           expect(mockServer.requests[0]?.body).toContain("Active Evolved Expert Squads & Recurring Daily Workflow Patterns")
-
-          // Stream Expert Squad distillation proposal with the Gateway Curation Brief
-          const proposal = await RsiEvolutionEngine.propose(
-            {
-              scope: "project",
-              projectID,
-              expected: freshPtr.deployment,
-              idempotencyKey: crypto.randomUUID(),
-              mode: "evolve",
-              maxTier: curation.maxTier,
-              targetModules: curation.targetModules,
-              curation: curation.curation,
-            },
-            new AbortController().signal,
-            "general",
-          )
-          expect(proposal).not.toBeNull()
+          const child = Database.use((db) => {
+            const row = db.get<{ id: string }>(sql`SELECT id FROM rsi_operation WHERE idem=${"curated:" + parent.id}`)!
+            return RsiOperationStore.row(db, row.id)
+          })
+          expect(child.request).toMatchObject({ mode: "evolve", targetModules: ["expert_squad"], maxTier: 2 })
+          let proposal: Proposal | null = null
+          await RsiOperationStore.launch(child, async (ctx) => {
+            proposal = await RsiEvolutionEngine.propose(child.request as RsiEvolveRequest, ctx.signal, "general")
+            Database.immediateTransaction((db) => RsiOperationStore.cancel(db, child.id, child.scope_key))
+          })
+          expect(proposal).toMatchObject({ kind: "propose", targetModules: ["expert_squad"] })
           expect(mockServer.requests[1]?.body).toContain("Expert Squad v2 Distillation Contract")
           expect(mockServer.requests[1]?.body).toContain("Gateway Long-Term Window Curation Brief")
 

@@ -1,3 +1,4 @@
+import { daemonLimits } from "./kernel-limits"
 import { appendHealth } from "./occurrence"
 import { Database, sql } from "@/storage/db"
 import { GenomeRepository } from "./genome-repo"
@@ -55,13 +56,19 @@ export namespace RsiRuntimeHealth {
           sql`SELECT occurrence_id FROM rsi_runtime_health_event WHERE activation_id=${activationID} AND class IN ('boot','resolve','contract','hook') ORDER BY seq DESC LIMIT ${max}`,
         )
         .map((x) => x.occurrence_id)
-      if (db.get(sql`SELECT 1 FROM rsi_operation WHERE scope_key=${scopeKey} AND idem=${"breaker:" + activationID}`))
+      const attempts = db.all<{ state: string }>(sql`SELECT state FROM rsi_operation
+        WHERE scope_key=${scopeKey} AND kind='circuit_break' AND json_extract(request,'$.failedActivationID')=${activationID}
+        LIMIT ${daemonLimits.breakerAttempts}`)
+      if (
+        attempts.length >= daemonLimits.breakerAttempts ||
+        attempts.some(({ state }) => !["failed", "conflict"].includes(state))
+      )
         return { outcome: inserted }
       const job = Store.enqueue("circuit_break", {
         scope: projectID ? "project" : "global",
         projectID,
         expected,
-        idempotencyKey: "breaker:" + activationID,
+        idempotencyKey: "breaker:" + activationID + (attempts.length ? ":retry:" + attempts.length : ""),
         failedActivationID: activationID,
         healthOccurrenceIDs: ids,
       })

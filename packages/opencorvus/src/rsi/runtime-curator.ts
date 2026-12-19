@@ -1,4 +1,5 @@
-import type { ModelMessage } from "ai"
+import { packContext } from "./context-packing"
+import { reflectiveLessons } from "./reflective-lessons"
 import z from "zod"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
 import { Database, sql } from "@/storage/db"
@@ -38,7 +39,7 @@ You are the central Gateway RSI (Recursive Self-Improvement) Curator. Individual
    - Choose \`"mode":"crystallize"\` when multiple sessions across the observation window repeatedly overcame the same domain workflow, build/test diagnosis sequence, or multi-call read-only inspection pattern that should be distilled into a reusable Skill (\`skills/<name>/SKILL.md\`) or read-only QuickJS Micro-Tool (\`micro-tools/<id>\`).
 3. **Initiate \`evolve\` (Systemic Multi-Module & Expert Squad Improvement)**:
    - Choose \`"mode":"evolve"\` with minimal necessary \`targetModules\` (\`prompt\`, \`skill\`, \`micro_tool\`, \`hook\`, \`meta\`, \`expert_squad\`) and \`recommendedTier\` when cross-day clusters expose a systemic Harness instruction, mode, tool-usage convention, or hook gap (and for all cross-project \`global\` improvements).
-   - **Distill or Refine an Expert Squad (\`targetModules: ["expert_squad"]\`)**: when accumulated daily runs across \`session\`, \`task\`, or \`mission\` occurrences repeatedly execute a structured multi-stage or multi-role workflow (e.g., recurring triage -> diagnosis -> fix -> verification, release audit, structured research/analysis -> review -> report) that benefits from a dedicated scheduler, specialized dynamic agents, virtual workflows (DAG / loop / choice / adaptive), capability sets, configuration fields, and bundled skills/tools/MCP. Use \`recommendedTier: 2\` for declarative squads and \`recommendedTier: 4\` only when executable package tools, remote MCP servers, or privileged contracts are required.
+   - **Distill or Refine an Expert Squad (\`targetModules: ["expert_squad"]\`)**: when accumulated daily runs across \`session\`, \`task\`, or \`mission\` occurrences repeatedly execute a structured multi-stage or multi-role workflow (e.g., recurring triage -> diagnosis -> fix -> verification, release audit, structured research/analysis -> review -> report) that benefits from a dedicated scheduler, specialized dynamic agents, virtual workflows (DAG / loop / choice / adaptive), capability sets, configuration fields, and bundled skills/tools/MCP. Stay within the supplied maxTier. Declarative squads require tier 2. Executable package tools, remote MCP servers and privileged contracts require tier 4.
 4. **Initiate \`prune\` (Degraded or Stale Skill Cleanup)**:
    - Choose \`"mode":"prune"\` only when \`pruneCandidates\` lists skills showing negative causal contribution or prolonged zero-contribution staleness.
 5. **Built-in System Tool Boundary**:
@@ -166,13 +167,14 @@ export namespace RsiRuntimeCurator {
     allowBuiltinToolEvolution: boolean
     sinceMs?: number
     now?: number
+    windowOperationID?: string
   }): WindowRuntimeDigest {
     const now = input.now ?? Date.now()
     const projectID = input.scope === "project" ? input.projectID : null
     const scopeKey = rsiScopeKey(input.scope, projectID)
     const dbData = Database.transaction((db) => {
       const sinceMs = input.sinceMs ?? lastSettledCurationWatermarkMs(db, scopeKey) ?? 0
-      const window = observationWindow(scopeKey, sinceMs, now)
+      const window = observationWindow(scopeKey, sinceMs, now, input.windowOperationID)
       const agg = db.get<{
         totalOccurrences: number
         successfulOccurrences: number
@@ -270,7 +272,11 @@ export namespace RsiRuntimeCurator {
         ORDER BY count DESC
       `)
 
-      const evidence = developmentEvidence({ scope: input.scope, projectID, window: { sinceMs, throughMs: now } })
+      const evidence = developmentEvidence({
+        scope: input.scope,
+        projectID,
+        window: { sinceMs, throughMs: now, operationID: input.windowOperationID },
+      })
       return { sinceMs, agg, byKind, recentOccurrences, clusters, healthCounts, evidence }
     })
 
@@ -292,16 +298,10 @@ export namespace RsiRuntimeCurator {
     }))
     const workflowPatternMap = new Map<string, { occurrences: Set<string>; kinds: Set<string> }>()
     for (const item of evidence) {
-      let tools: string[] = []
-      try {
-        const parsed = JSON.parse(item.parts) as Array<{ tool?: string }>
-        if (Array.isArray(parsed)) {
-          tools = parsed
-            .map((entry) => (typeof entry?.tool === "string" ? entry.tool.trim() : ""))
-            .filter(Boolean)
-            .slice(0, 8)
-        }
-      } catch {}
+      const tools = item.parts
+        .map((entry) => entry.tool?.trim())
+        .filter(Boolean)
+        .slice(0, 8)
       const signature = tools.length > 0 ? tools.join(" -> ") : item.kind
       let entry = workflowPatternMap.get(signature)
       if (!entry) {
@@ -460,7 +460,7 @@ export namespace RsiRuntimeCurator {
     activeActivationID: string
     maxTier: RsiTier
     limits: ReturnType<typeof evolutionPolicy>
-    sinceMs?: number
+    window?: { sinceMs: number; throughMs: number }
     now?: number
     abort?: AbortSignal
   }): Promise<CurationOutcome> {
@@ -469,8 +469,9 @@ export namespace RsiRuntimeCurator {
       projectID: input.projectID,
       activeActivationID: input.activeActivationID,
       allowBuiltinToolEvolution: input.limits.allowBuiltinToolEvolution,
-      sinceMs: input.sinceMs,
-      now: input.now,
+      sinceMs: input.window?.sinceMs,
+      now: input.window?.throughMs ?? input.now,
+      windowOperationID: input.window && input.operationID,
     })
 
     if (digest.evidence.length === 0 && digest.pruneCandidates.length === 0) {
@@ -510,6 +511,7 @@ export namespace RsiRuntimeCurator {
         ? await Provider.getModelGlobal(modelRef.providerID, modelRef.modelID, config)
         : await Provider.getModel(modelRef.providerID, modelRef.modelID, { config })
 
+    const { pruneCandidateSkills, ...summary } = digest.summary
     const userPrompt = [
       `Target Scope: ${input.scope} (maxTier=${input.maxTier})`,
       `Authorized Modules: [${input.limits.allowedModules.join(", ")}]`,
@@ -522,35 +524,40 @@ export namespace RsiRuntimeCurator {
       "",
       "## Time-Window Summary",
       JSON.stringify({
-        ...digest.summary,
+        ...summary,
+        pruneCandidateCount: pruneCandidateSkills.length,
         breakdownByKindAndTerminal: digest.byKind,
         deploymentHealth: digest.healthCounts,
         evolvableAssetCount: digest.evolvableAssetCount,
       }),
       "",
-      "## Cross-Session & Cross-Day Friction Clusters",
-      sliceUtf16(JSON.stringify(digest.clusters), 0, 5000),
-      "",
-      "## Recent Window Runtime Occurrences",
-      sliceUtf16(JSON.stringify(digest.recentOccurrences), 0, 4000),
-      "",
-      "## Skill Causal Telemetry & Prune Candidates",
-      sliceUtf16(JSON.stringify({ skills: digest.skills, pruneCandidates: digest.pruneCandidates }), 0, 4000),
-      "",
-      "## Active Evolved Expert Squads & Recurring Daily Workflow Patterns",
-      sliceUtf16(
-        JSON.stringify({ expertSquads: digest.expertSquads, workflowPatterns: digest.workflowPatterns }),
-        0,
-        4000,
-      ),
-      "",
-      "## Qualified Development Trajectories",
-      sliceUtf16(JSON.stringify(digest.evidence), 0, 9000),
+      "## Active Evolved Expert Squads & Recurring Daily Workflow Patterns, clusters, evidence and lessons",
     ].join("\n")
+    const { messages, packed } = packContext({
+      config,
+      model,
+      system: GATEWAY_RUNTIME_CURATOR_PROMPT,
+      required: userPrompt,
+      groups: {
+        clusters: { weight: 4, items: digest.clusters },
+        evidence: { weight: 5, items: digest.evidence },
+        lessons: {
+          weight: 2,
+          items: reflectiveLessons(
+            digest.summary.scopeKey,
+            RsiBudgetLedger.current()?.correlationID ?? input.operationID,
+          ),
+        },
+        pruneCandidates: { weight: 1, items: digest.pruneCandidates },
+        recentOccurrences: { weight: 2, items: digest.recentOccurrences },
+        skills: { weight: 2, items: digest.skills },
+        expertSquads: { weight: 2, items: digest.expertSquads },
+        workflowPatterns: { weight: 2, items: digest.workflowPatterns },
+      },
+    })
 
     const external = input.abort ?? new AbortController().signal
     const curateSessionID = `rsi-curate:${digest.summary.scopeKey}:${Date.now()}`
-    const messages: ModelMessage[] = [{ role: "user", content: userPrompt }]
     const raw = await collectLLMText({
       context: { sessionID: curateSessionID, provider: model.providerID, model: model.id },
       external,
@@ -591,7 +598,12 @@ export namespace RsiRuntimeCurator {
       scope: input.scope,
       maxTier: input.maxTier,
       limits: input.limits,
-      digest,
+      digest: {
+        ...digest,
+        clusters: packed.clusters,
+        evidence: packed.evidence,
+        pruneCandidates: packed.pruneCandidates,
+      },
       rawDecision: parsed,
     })
   }

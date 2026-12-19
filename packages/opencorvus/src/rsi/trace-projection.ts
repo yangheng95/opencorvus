@@ -1,17 +1,73 @@
 import { Database, sql } from "@/storage/db"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
-import { rsiScopeKey, type RsiScope } from "./types"
+import { RsiDomainError, rsiScopeKey, type RsiScope } from "./types"
 
-// Use the same interval for eligibility, model evidence and the operator's counts.
-export function observationWindow(scopeKey: string, sinceMs: number, throughMs: number) {
-  return sql`observations AS (
+const settledWindow = sql`kind='evolve' AND json_extract(request,'$.automatic')=1
+  AND json_extract(request,'$.curation.curationOperationID') IS NULL
+  AND ((json_extract(request,'$.mode')='curate' AND state IN ('done','noop','cancelled'))
+    OR (json_extract(request,'$.mode') IN ('evolve','crystallize','prune')
+      AND state IN ('activated','promoted','noop','rejected','cancelled')))`
+
+export function lastSettledCurationWatermarkMs(db: Database.TxOrDb, scopeKey: string) {
+  return db.get<{ lastAt: number | null }>(sql`SELECT max(created_ms) lastAt FROM rsi_operation
+    WHERE scope_key=${scopeKey} AND ${settledWindow}`)!.lastAt
+}
+
+export type ObservationWindow = { sinceMs: number; throughMs: number; operationID?: string }
+
+function scopeObservations(scopeKey: string) {
+  return sql`FROM rsi_operation o JOIN project p ON o.scope_key = 'project:' || p.id
+    WHERE o.kind='observe' AND o.state='done' AND p.replay_run_id IS NULL
+      AND ${scopeKey === "global" ? sql`1` : sql`o.scope_key=${scopeKey}`}`
+}
+
+// Store even an empty upper boundary. Only a window with this receipt can
+// distinguish late arrivals from observations consumed at the same millisecond.
+export function admitWindow(db: Database.TxOrDb, op: { id: string; scope_key: string; created_ms: number }) {
+  const window = { sinceMs: lastSettledCurationWatermarkMs(db, op.scope_key) ?? 0, throughMs: op.created_ms }
+  db.run(sql`UPDATE rsi_operation SET result=json_set(coalesce(result,'{}'),'$.window',json(${JSON.stringify(window)}))
+    WHERE id=${op.id}`)
+  db.run(sql`INSERT INTO rsi_evidence_edge(op_id,src,rel,dst)
+    SELECT ${op.id},${op.scope_key},'window_boundary',o.id ${scopeObservations(op.scope_key)}
+      AND o.created_ms=${op.created_ms}`)
+  return window
+}
+
+export function parentWindow(parentID: string, scopeKey: string, correlationID: string): ObservationWindow {
+  const row = Database.use((db) =>
+    db.get<{ sinceMs: number; throughMs: number }>(sql`
+    SELECT json_extract(result,'$.window.sinceMs') sinceMs, json_extract(result,'$.window.throughMs') throughMs
+    FROM rsi_operation WHERE id=${parentID} AND scope_key=${scopeKey} AND correlation_id=${correlationID}
+      AND kind='evolve' AND json_extract(request,'$.mode')='curate' AND state='done'`),
+  )
+  if (!row || !Number.isSafeInteger(row.sinceMs) || !Number.isSafeInteger(row.throughMs))
+    throw new RsiDomainError("invalid_request")
+  return { ...row, operationID: parentID }
+}
+
+// Prior windows without an admission receipt keep their original exclusive lower bound.
+export function observationWindow(scopeKey: string, sinceMs: number, throughMs: number, operationID?: string) {
+  return sql`prior_window AS (
+    SELECT id, json_type(result,'$.window') frozen FROM rsi_operation
+    WHERE scope_key=${scopeKey} AND created_ms=${sinceMs} AND ${settledWindow}
+      ${operationID ? sql`AND rowid < (SELECT rowid FROM rsi_operation WHERE id=${operationID})` : sql.empty()}
+    ORDER BY rowid DESC LIMIT 1
+  ), observations AS (
     SELECT o.idem occurrence, p.id project, o.created_ms at_ms, o.result,
       json_extract(o.request,'$.kind') kind,
       coalesce(json_extract(o.result,'$.terminal'),'unknown') terminal
-    FROM rsi_operation o JOIN project p ON o.scope_key = 'project:' || p.id
-    WHERE o.kind='observe' AND o.state='done' AND p.replay_run_id IS NULL
-      AND ${scopeKey === "global" ? sql`1` : sql`o.scope_key=${scopeKey}`}
-      AND o.created_ms > ${sinceMs} AND o.created_ms <= ${throughMs}
+    ${scopeObservations(scopeKey)}
+      AND o.created_ms BETWEEN ${sinceMs} AND ${throughMs}
+      AND (o.created_ms>${sinceMs} OR ((SELECT frozen FROM prior_window)='object' AND NOT EXISTS (
+        SELECT 1 FROM rsi_evidence_edge WHERE op_id=(SELECT id FROM prior_window)
+        AND src=${scopeKey} AND rel='window_boundary' AND dst=o.id)))
+      ${
+        operationID
+          ? sql`AND (o.created_ms<${throughMs} OR EXISTS (
+        SELECT 1 FROM rsi_evidence_edge WHERE op_id=${operationID}
+        AND src=${scopeKey} AND rel='window_boundary' AND dst=o.id))`
+          : sql.empty()
+      }
   ), successful AS (
     SELECT * FROM observations WHERE terminal IN ('completed','resolved','accepted')
   ), signals AS (
@@ -28,6 +84,17 @@ export function observationWindow(scopeKey: string, sinceMs: number, throughMs: 
   )`
 }
 
+export interface PublicDevelopmentEvidence {
+  id: string
+  projectID: string
+  turns: { text: string }[]
+  kind: string
+  fingerprint: string
+  sessionID: string
+  occurrenceID: string
+  parts: { tool: string; outcome: string; exit: number | null }[]
+}
+
 // Only the authorized development turns are public. Verifiers, solutions,
 // unrelated messages and the rest of the source Session stay in the Kernel.
 export function developmentEvidence(input: {
@@ -35,8 +102,9 @@ export function developmentEvidence(input: {
   projectID?: string | null
   sessionID?: string
   occurrenceID?: string
-  window?: { sinceMs: number; throughMs: number }
-}) {
+  window?: ObservationWindow
+  focusFingerprints?: readonly string[]
+}): PublicDevelopmentEvidence[] {
   const key = rsiScopeKey(input.scope, input.projectID)
   const window = input.window
   return Database.use((db) =>
@@ -52,9 +120,15 @@ export function developmentEvidence(input: {
         parts: string
       }>(
         sql`
- ${window ? sql`WITH ${observationWindow(key, window.sinceMs, window.throughMs)}` : sql.empty()}
- SELECT DISTINCT r.id,e.project_id projectID,json_extract(r.spec_ref,'$.turns') turns,e.kind,e.fingerprint,e.session_id sessionID,e.occurrence_id occurrenceID,
- (SELECT json_group_array(json_object('tool',json_extract(q.data,'$.tool'),'outcome',json_extract(o.data,'$.outcome'),'exit',json_extract(o.data,'$.metadata.exit')))
+ ${window ? sql`WITH ${observationWindow(key, window.sinceMs, window.throughMs, window.operationID)}` : sql.empty()}
+ SELECT DISTINCT r.id,e.project_id projectID,
+ (SELECT json_group_array(json_object('text',json_extract(t.value,'$.text')) ORDER BY t.key)
+  FROM json_each(r.spec_ref,'$.turns') t
+  JOIN json_each(r.spec_ref,'$.sourceOccurrenceIDs') source ON source.key=t.key
+  ${window ? sql`JOIN successful turn ON turn.occurrence=source.value AND turn.project=e.project_id` : sql.empty()}
+  WHERE (${input.occurrenceID ?? null} IS NULL OR source.value=${input.occurrenceID ?? null})) turns,
+ e.kind,e.fingerprint,e.session_id sessionID,e.occurrence_id occurrenceID,
+ (SELECT json_group_array(json_object('tool',json_extract(q.data,'$.tool'),'outcome',json_extract(o.data,'$.outcome'),'exit',json_extract(o.data,'$.metadata.exit')) ORDER BY part.key)
   FROM json_each(e.evidence,'$.parts') part JOIN tool_part_request q ON q.id=part.value JOIN tool_part_outcome o ON o.request_part_id=q.id) parts
  FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id
  JOIN json_each(r.spec_ref,'$.sourceOccurrenceIDs') j JOIN rsi_friction_event e ON e.occurrence_id=j.value
@@ -62,8 +136,14 @@ export function developmentEvidence(input: {
  WHERE r.scope_key=${key} AND f.bucket='hot' AND r.state='eligible' AND r.expires_ms>${window?.throughMs ?? Date.now()}
  AND (${input.sessionID ?? null} IS NULL OR e.session_id=${input.sessionID ?? null})
  AND (${input.occurrenceID ?? null} IS NULL OR e.occurrence_id=${input.occurrenceID ?? null})
- AND (${input.projectID ?? null} IS NULL OR e.project_id=${input.projectID ?? null}) ORDER BY r.id LIMIT 20`,
+ AND (${input.projectID ?? null} IS NULL OR e.project_id=${input.projectID ?? null})
+ ORDER BY e.fingerprint IN (SELECT value FROM json_each(${JSON.stringify(input.focusFingerprints ?? [])})) DESC,
+   r.id,e.occurrence_id,e.id LIMIT 20`,
       )
-      .map((row) => ({ ...row, turns: sanitizeMemoryText(row.turns) })),
+      .map(({ turns, parts, ...row }) => ({
+        ...row,
+        turns: (JSON.parse(turns) as { text: string }[]).map(({ text }) => ({ text: sanitizeMemoryText(text) })),
+        parts: JSON.parse(parts) as PublicDevelopmentEvidence["parts"],
+      })),
   )
 }

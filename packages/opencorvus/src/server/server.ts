@@ -1101,8 +1101,11 @@ export namespace Server {
         if (quiesceOperation) return quiesceOperation
         const operation = (async () => {
           const failures: unknown[] = []
+          let rsiGate: ReturnType<Awaited<typeof gatewayDaemon>["acquireProcessSettlementGate"]> | undefined
           try {
-            await (await gatewayDaemon).stop()
+            const daemon = await gatewayDaemon
+            rsiGate = daemon.acquireProcessSettlementGate()
+            await daemon.stop()
           } catch (error) {
             failures.push(error)
           }
@@ -1132,11 +1135,17 @@ export namespace Server {
             extensionRelay.dispose()
             await originalStop(closeActiveConnections)
             listenerStopped = true
+            rsiGate?.commit()
             releaseNativeControl?.()
           } catch (error) {
             failures.push(error)
           }
           if (!listenerStopped) {
+            try {
+              rsiGate?.rollback()
+            } catch (error) {
+              failures.push(error)
+            }
             if (failures.length === 1) throw failures[0]
             throw new AggregateError(failures, "Server listener and cleanup stop failed")
           }

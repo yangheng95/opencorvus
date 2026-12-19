@@ -7,6 +7,7 @@ import { GATEWAY_RUNTIME_CURATOR_PROMPT, RsiRuntimeCurator } from "../../src/rsi
 import { GatewayRsiDaemon as Daemon } from "../../src/rsi/gateway-daemon"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
 import { assessAutoEvolutionTrigger, scheduleGatewayCuration } from "../../src/rsi/learning-queue"
+import { developmentEvidence } from "../../src/rsi/trace-projection"
 import { settleOccurrence } from "../../src/rsi/occurrence"
 import { RsiOperationStore } from "../../src/rsi/operation-store"
 import { RsiFrictionEventTable, RsiOperationTable } from "../../src/rsi/rsi.sql"
@@ -101,7 +102,7 @@ function seedObservation(
         1,
         ${JSON.stringify({
           sourceOccurrenceIDs: [input.occurrenceID],
-          turns: `Resolved ${input.occurrenceID} build recovery`,
+          turns: [{ text: `Resolved ${input.occurrenceID} build recovery`, requiredReplyRef: "sealed" }],
         })},
         '{}',
         'eligible',
@@ -420,19 +421,42 @@ test("window totals cover independent evidence and clusters beyond the curator c
   expect(digest.summary).toMatchObject({ qualifiedEvidenceCount: 21, clusterCount: 21, freshSignalOccurrences: 21 })
   expect(digest.evidence).toHaveLength(20)
   expect(digest.clusters).toHaveLength(15)
+  const tail = Database.use((db) => db.get<{ fingerprint: string }>(sql`
+    SELECT e.fingerprint FROM rsi_capsule_revision r JOIN rsi_friction_event e
+    ON e.occurrence_id=json_extract(r.spec_ref,'$.sourceOccurrenceIDs[0]') ORDER BY r.id DESC LIMIT 1`))!
+  const focused = developmentEvidence({ scope: "global", focusFingerprints: [tail.fingerprint] })
+  expect(focused[0]?.fingerprint).toBe(tail.fingerprint)
+  expect(focused[0]?.turns).toEqual([{ text: "Resolved " + focused[0]!.occurrenceID + " build recovery" }])
+  const revision = focused[0]!
+  Database.immediateTransaction((db) => {
+    seedObservation(db, { projectID: "prj_digest", occurrenceID: "later", kind: "mission", createdAt: now + 1 })
+    db.run(sql`UPDATE rsi_capsule_revision SET spec_ref=json_set(spec_ref,
+      '$.sourceOccurrenceIDs[#]','later','$.turns[#]',json_object('text','Future turn'))
+      WHERE id=${revision.id}`)
+  })
+  const historical = developmentEvidence({ scope: "global", focusFingerprints: [tail.fingerprint], window: { sinceMs: 0, throughMs: now } })
+  expect(historical[0]?.turns).toEqual(revision.turns)
 })
 
 test("lowering window thresholds for testing enables end-to-end streaming Gateway curation (noop de-noising and on-demand evolution dispatch)", async () => {
   const curatorReplies: unknown[] = []
   const capturedSystems: string[] = []
+  const proposerTools: string[][] = []
+  const inspected: string[] = []
   const sseServer = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
-      const body = (await req.json()) as { messages?: Array<{ role?: string; content?: string }>; model?: string }
+      const body = (await req.json()) as { messages?: Array<{ role?: string; content?: string }>; model?: string; tools?: { function: { name: string } }[] }
       const sys = body.messages?.find((m) => m.role === "system")?.content ?? ""
       capturedSystems.push(sys)
       const isCurator = sys.includes("Gateway Central RSI Runtime Curator")
+      if (!isCurator) {
+        proposerTools.push(body.tools?.map((tool) => tool.function.name).sort() ?? [])
+        const receipt = body.messages?.find((m) => m.role === "tool")
+        if (receipt?.content) inspected.push(receipt.content)
+      }
+      const inspect = !isCurator && proposerTools.length === 1
       const replyObj = isCurator
         ? (curatorReplies.shift() ?? { action: "noop", summary: "No systemic pattern found." })
         : { action: "noop", reason: "Proposer verified curated brief and elected noop." }
@@ -452,7 +476,12 @@ test("lowering window thresholds for testing enables end-to-end streaming Gatewa
           object: "chat.completion.chunk",
           created,
           model: body.model ?? "curator-test-model",
-          choices: [{ index: 0, delta: { content }, finish_reason: "stop" }],
+          choices: [inspect ? {
+            index: 0, delta: { content: "Inspecting the selected run.", tool_calls: [{
+              index: 0, id: "inspect-run", type: "function",
+              function: { name: "inspect_evidence", arguments: JSON.stringify({ refs: ["test-occ-3"] }) },
+            }] }, finish_reason: "tool_calls",
+          } : { index: 0, delta: { content }, finish_reason: "stop" }],
           usage: { prompt_tokens: 48, completion_tokens: 24, total_tokens: 72 },
         },
       ]
@@ -658,6 +687,15 @@ test("lowering window thresholds for testing enables end-to-end streaming Gatewa
       reason: "evolution_requested",
     })
     expect(dispatchedChildOp.correlationID).toBe(curateReqOp.correlationID)
+    expect(dispatchedChildOp).toMatchObject({ state: "noop", reason: "no_proposal" })
+    const tools = ["inspect_evidence", "list_genome_assets", "read_genome_asset"]
+    expect(proposerTools).toEqual([tools, tools])
+    expect(inspected[0]).toContain("Resolved test-occ-3 build recovery")
+    expect(Database.use((db) => db.all(sql`SELECT state, json_extract(quote,'$.decisionID') decision
+      FROM rsi_budget_reservation WHERE op_id=${dispatchedChildOp.id} ORDER BY rowid`))).toEqual([
+        { state: "settled", decision: "propose:" + dispatchedChildOp.id },
+        { state: "settled", decision: "propose:" + dispatchedChildOp.id },
+      ])
     const childReq = JSON.parse(dispatchedChildOp.request)
     expect(childReq).toMatchObject({
       scope: "project",
