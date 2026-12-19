@@ -4,6 +4,7 @@ import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Instance, reenterActiveInstance, type ProjectDeletionAdmission } from "@/project/instance"
+import { Project } from "@/project/project"
 import { createInstanceState } from "@/project/instance-state"
 import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { inArray } from "drizzle-orm"
@@ -504,6 +505,10 @@ export namespace Question {
     /** Exact durable Bus occurrence for an owner-admitted question. */
     acceptanceOccurrenceID?: string
   }): Promise<Answer[]> {
+    input.signal?.throwIfAborted()
+    // Isolated executions have no operator. Preserve the actual tool attempt
+    // without publishing a request that cannot be answered or inventing a reply.
+    if (Project.isReplay(Instance.project.id)) throw new UnavailableError()
     const s = await state()
     input.signal?.throwIfAborted()
     const id = input.requestID ? Identifier.ascending("question", input.requestID) : Identifier.ascending("question")
@@ -669,6 +674,13 @@ export namespace Question {
     } catch (error) {
       if (existing) rejectWaiters(existing, error)
       throw error
+    }
+  }
+
+  export class UnavailableError extends Error {
+    constructor() {
+      super("No user is connected to answer questions in this session.")
+      this.name = "QuestionUnavailableError"
     }
   }
 

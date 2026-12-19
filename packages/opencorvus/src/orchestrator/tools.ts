@@ -1789,13 +1789,20 @@ export function createOrchestratorTools(input: {
                     }
                   : { expireOnDeadline: (await Config.get()).experimental?.auto_question === true }),
               })
-              // A rejected owner admission is observed immediately while the
-              // original Promise remains the exact error returned by the
-              // setup/recovery path below. This prevents a stale action from
-              // becoming an unhandled rejection while no Interaction can be
-              // projected from its rejected outbox transaction.
-              void questionPromise.catch(() => undefined)
-              interaction = interaction ?? (await waitForQuestionInteraction({ questionID, taskID, signal: options.abortSignal }))
+              // Admission can fail before any interaction exists. A dismissal
+              // or expiry, by contrast, has a durable projection to consume.
+              const admissionFailure = new AbortController()
+              void questionPromise.catch((error) => {
+                if (!(error instanceof Question.RejectedError || error instanceof Question.ExpiredError))
+                  admissionFailure.abort(error)
+              })
+              interaction ??= await waitForQuestionInteraction({
+                questionID,
+                taskID,
+                signal: options.abortSignal
+                  ? AbortSignal.any([options.abortSignal, admissionFailure.signal])
+                  : admissionFailure.signal,
+              })
               interactionContract = requireAgentCoordinationQuestionInteraction({
                 action,
                 actionID: response.payload.action_id,

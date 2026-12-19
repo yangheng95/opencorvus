@@ -6,6 +6,7 @@ import { GlobalUserMemory } from "../../src/memory/global-user-memory"
 import { rsiProject } from "./project"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import { Question } from "../../src/question"
 import { RsiBudgetLedger } from "../../src/rsi/budget-ledger"
 import { listGlobalMissionSessions, ensureMissionSession } from "../../src/mission/session"
 import { listWorkLedger } from "../../src/work-ledger/projection"
@@ -302,6 +303,33 @@ test("a completed run reconciles zero-quoted disconnects without consuming its s
   expect(charges.states).toEqual([{ state: "uncertain" }, { state: "sent" }])
   expect(charges.bill).toMatchObject({ open: 1, blocking: 0, pending: 0 })
 })
+
+test("an isolated project reports unavailable user input for ordinary and durable questions", async () => {
+  const plan = await seal()
+  const run = Database.use((db) => EvaluationPlan.results(db, plan.id)[0]!)
+  await using project = await rsiProject("unattended question")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant" })
+      Database.immediateTransaction((db) => {
+        db.run(sql`UPDATE project SET replay_run_id=${run.id} WHERE id=${session.projectID}`)
+        db.run(sql`UPDATE rsi_capsule_run SET state='running',session_id=${session.id} WHERE id=${run.id}`)
+      })
+      const input = {
+        sessionID: session.id,
+        questions: [{ header: "Import", question: "Which format?", options: [], custom: true }],
+        signal: AbortSignal.timeout(5000),
+      }
+      await expect(Question.askAndFormat(input)).rejects.toMatchObject({ name: "QuestionUnavailableError" })
+      await expect(Question.ask({ ...input, requestID: "que_import", expireOnDeadline: false })).rejects.toMatchObject({
+        name: "QuestionUnavailableError",
+      })
+      const stopped = new Error("replay stopped")
+      await expect(Question.ask({ ...input, signal: AbortSignal.abort(stopped) })).rejects.toBe(stopped)
+    },
+  })
+}, 30000)
 
 test("the global ledger and mission list page only registered projects, while evidence keeps its own run", async () => {
   const plan = await seal()
