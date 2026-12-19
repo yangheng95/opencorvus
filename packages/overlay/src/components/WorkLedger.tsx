@@ -87,6 +87,7 @@ import { Icon, type IconName } from "./ui/Icon"
 import { canForkChatInWorktree, type SessionForkIsolation } from "../services/session-fork"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
+import { SidebarEvolution } from "./SidebarEvolution"
 import { LedgerList } from "./LedgerList"
 import { ProgressiveList } from "./ui/ProgressiveList"
 import { LedgerRowMainButton } from "./LedgerRowMainButton"
@@ -1901,6 +1902,7 @@ export function WorkLedger(props: WorkLedgerProps) {
           }
           onClick={() => openConfigDialog("expert-squad-install")}
         />
+        <SidebarEvolution />
         <DropdownMenu.Root placement="bottom-start" fitViewport>
           <DropdownMenu.Trigger
             as={Button}
@@ -1941,20 +1943,6 @@ export function WorkLedger(props: WorkLedgerProps) {
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
-      </nav>
-      <nav
-        class="sidebar-codex-static-nav sidebar-codex-evolution-region"
-        data-ui="work-ledger-rsi-region"
-        aria-label={t("rsi.nav_region_label")}
-      >
-        <WorkLedgerNavigationAction
-          data-ui="work-ledger-rsi"
-          icon="git-fork"
-          label={t("rsi.nav_label")}
-          description={t("work_ledger.tooltip.rsi")}
-          active={dialogStore.config.open && dialogStore.config.activeTab === "rsi"}
-          onClick={() => openConfigDialog("rsi")}
-        />
       </nav>
       <nav class="sidebar-codex-static-nav sidebar-codex-settings-region" aria-label={t("config.title")}>
         <WorkLedgerNavigationAction

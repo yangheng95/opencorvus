@@ -105,12 +105,91 @@ body .sidebar-header.oc-surface-header {
   border-bottom: 0;
 }
 
-.sidebar-codex-evolution-region {
-  flex: 0 0 auto;
-  margin: var(--ui-gap-xs) var(--ui-left-rail-section-inline-inset);
-  padding: var(--ui-gap-xs) 0;
-  border-top: var(--oc-border-width) solid var(--divider-soft);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+.sidebar-evolution-state {
+  grid-column: 3;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  white-space: nowrap;
+}
+
+.sidebar-evolution-state[data-status="ready"] {
+  color: var(--good);
+}
+
+.sidebar-evolution-state[data-status="operation_in_flight"] {
+  color: var(--accent-fg);
+}
+
+.sidebar-evolution-state[data-status="staged_approval_pending"] {
+  color: var(--warn);
+}
+
+.sidebar-evolution-panel {
+  display: grid;
+  width: min(calc(320px * var(--ui-scale)), 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-lg);
+  font-size: var(--ui-font-body);
+  overflow-wrap: anywhere;
+}
+
+.sidebar-evolution-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+}
+
+.sidebar-evolution-scopes {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: var(--ui-gap-3xs);
+  border-radius: var(--oc-radius-medium);
+  background: var(--subtle-4);
+}
+
+.sidebar-evolution-scopes span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-evolution-scopes .oc-button {
+  min-width: 0;
+  --oc-button-color: var(--text-muted);
+}
+
+.sidebar-evolution-scopes .oc-button[aria-pressed="true"] {
+  --oc-button-color: var(--text-strong);
+  --oc-button-bg: var(--dialog-bg);
+}
+
+.sidebar-evolution-facts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--ui-gap-sm);
+  margin: 0;
+  padding-block: var(--ui-gap-md);
+  border-block: var(--oc-border-width) solid var(--divider-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.sidebar-evolution-facts dd {
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-evolution-note,
+.sidebar-evolution-facts dt {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.sidebar-evolution-panel [data-tone="error"] {
+  color: var(--bad);
 }
 
 .sidebar-codex-settings-region {

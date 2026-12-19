@@ -53,11 +53,14 @@ export function focusConfigSection(name: string): void {
 }
 
 export function openConfigDialog(
-  section?: string,
+  section?: string | { tab: "rsi"; projectDirectory: string },
 ): Promise<void> {
   return occludeNativeSurfaces("config-dialog").then(() => {
-    setDialogStore("config", "search", "")
-    if (section) focusConfigSection(section)
+    setDialogStore("config", {
+      search: "",
+      rsiProjectDirectory: typeof section === "object" ? section.projectDirectory : undefined,
+    })
+    if (section) focusConfigSection(typeof section === "string" ? section : section.tab)
     setDialogStore("config", "open", true)
   })
 }

@@ -175,6 +175,7 @@ export interface ConfigDialogState {
   open: boolean
   search: string
   activeTab: ConfigDialogTab
+  rsiProjectDirectory?: string
   sidebarWidth: number | null
 }
 

@@ -24,7 +24,10 @@ export default function RsiOperationDetails(props: { id: string; revision?: RsiE
         <Show when={data.error}>
           <Feedback tone="error">{t("rsi.action_failed")}</Feedback>
         </Show>
-        <Show when={!data.error && data.latest}>
+        <Show when={data.state === "pending"}>
+          <div role="status">{t("common.loading")}</div>
+        </Show>
+        <Show when={(data.state === "ready" || data.state === "refreshing") && data.latest}>
           {(op) => (
             <div class="rsi-trace-drawer">
               <div class="rsi-trace-meta-grid">

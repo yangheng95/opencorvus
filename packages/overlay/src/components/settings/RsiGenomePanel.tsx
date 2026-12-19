@@ -4,6 +4,7 @@ import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } f
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { formatErrorDetails } from "../../services/diagnostics"
 import { activeProjectDirectory } from "../../services/project-directory"
+import { dialogStore } from "../../store/dialog"
 import {
   applyRsiSkillAction,
   editRsiAsset,
@@ -11,8 +12,6 @@ import {
   fetchRsiAssetContent,
   fetchRsiGenerationDiff,
   fetchRsiLogs,
-  fetchRsiOperation,
-  fetchRsiOverview,
   promoteRsiCommit,
   rollbackRsiGenome,
   triggerRsiEvolution,
@@ -23,18 +22,25 @@ import {
   type RsiAuditAction,
   type RsiAuditLogItem,
   type RsiEvolveOutcome,
-  type RsiEvolveResponse,
   type RsiFrictionCluster,
   type RsiGenerationDiffResponse,
   type RsiGenerationItem,
-  type RsiOverviewResponse,
   type RsiScope,
   type RsiSkillItem,
   type RsiSkillLifecycle,
   type RsiTier,
+  type RsiViewIdentity,
 } from "../../services/rsi-genome"
-import { rsiRevision } from "../../services/rsi-event-inbox"
-import type { RsiViewIdentity } from "../../services/rsi-genome"
+import {
+  createRsiControl,
+  formatTimestamp,
+  operationDetail,
+  outcomeTitle,
+  pending,
+  reasonLabel,
+  triggerReadinessLabel,
+  windowTiming,
+} from "./rsi-control"
 import { createTwoFilesPatch } from "diff"
 import RsiQualification from "./RsiQualification"
 import RsiLineageView from "./RsiLineageView"
@@ -50,11 +56,6 @@ import { Switch } from "../ui/Switch"
 import { Tab, TabList, TabPanel, Tabs } from "../ui/Tabs"
 import { TextField } from "../ui/TextField"
 import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
-
-type OverviewLoadState =
-  | { status: "loading" }
-  | { status: "error"; error: unknown }
-  | { status: "ready"; data: RsiOverviewResponse }
 
 type DiffLoadState =
   | { status: "idle" }
@@ -170,16 +171,6 @@ function formatBytes(bytes: number): string {
   }
   const kb = bytes / 1024
   return `${kb.toLocaleString(locale, { maximumFractionDigits: 1 })} KB`
-}
-
-function formatTimestamp(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return "-"
-  return new Date(ms).toLocaleString(localeTag(), {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
 }
 
 function formatPercent(rate: number | null): string {
@@ -310,116 +301,6 @@ function frictionKindLabel(kind: RsiFrictionCluster["kind"]): string {
   return t(`rsi.friction.kind.${kind}`)
 }
 
-function outcomeTitle(state: RsiEvolveOutcome) {
-  return t(`rsi.operation.${state}`)
-}
-function outcomeTone(res: RsiEvolveResponse): "info" | "warning" | "error" {
-  return ["conflict", "failed", "rejected"].includes(res.state)
-    ? "error"
-    : res.state === "reconciling"
-      ? "warning"
-      : "info"
-}
-function operationDetail(res: RsiEvolveResponse) {
-  return res.reasonCode === res.state ? "" : (reasonLabel(res.reasonCode) ?? t("rsi.reason.details"))
-}
-function reasonLabel(reason: string) {
-  switch (reason) {
-    case "cancelled":
-      return t("rsi.operation.cancelled")
-    case "unsettled_usage":
-      return t("rsi.operation.pending")
-    case "replay_step_limit":
-      return t("rsi.reason.stepLimit")
-    case "operation_interrupted":
-      return t("rsi.reason.interrupted")
-    case "task_execution_failed":
-      return t("rsi.reason.taskFailed")
-    case "rubric_invalid_response":
-    case "rubric_inconclusive":
-      return t("rsi.reason.review")
-    case "activated":
-      return t("rsi.operation.activated")
-    case "approval_required":
-      return t("rsi.operation.staged")
-    case "policy_updated":
-      return t("rsi.policy.saved")
-    case "no_changes":
-      return t("rsi.reason.noChanges")
-    case "no_proposal":
-      return t("rsi.reason.noProposal")
-    case "recovered_from_corruption":
-      return t("rsi.reason.recovered")
-    case "rolled_back":
-    case "circuit_breaker_rollback":
-      return t("rsi.reason.rollback")
-    case "micro_tool_intervention_unproven":
-      return t("rsi.reason.toolEvidence")
-    case "skill_intervention_unproven":
-      return t("rsi.reason.skillEvidence")
-    case "skill_promotion_evidence_required":
-      return t("rsi.reason.promotion")
-    case "stable_failure_sample":
-      return t("rsi.reason.stableFailure")
-    case "passed":
-      return t("rsi.reason.calibrated")
-    case "insufficient_evidence":
-    case "insufficient":
-      return t("rsi.reason.missing")
-    case "critic_rejected":
-    case "critic_inconclusive":
-      return t("rsi.reason.review")
-    case "meta_regressed":
-      return t("rsi.reason.metaRegressed")
-    case "meta_insufficient":
-      return t("rsi.reason.metaInsufficient")
-    case "workspace_unreproducible":
-      return t("rsi.reason.source")
-    case "invalid_oracle":
-    case "rubric_unbound_evidence":
-      return t("rsi.reason.proof")
-    case "timeout":
-      return t("rsi.reason.timeout")
-    case "model_not_configured":
-      return t("rsi.reason.config")
-    case "preparing":
-      return t("rsi.reason.preparing")
-    case "evaluating":
-      return t("rsi.reason.evaluating")
-    case "cancel_requested":
-      return t("rsi.reason.cancelRequested")
-    case "queued":
-      return t("rsi.reason.waiting")
-    case "genome_budget_exhausted":
-      return t("rsi.outcome.budget_exhausted")
-    case "evaluation_incomplete":
-      return t("rsi.operation.draft")
-    case "genome_conflict":
-    case "staged_superseded":
-      return t("rsi.operation.refresh")
-    case "operation_cost_cap_exceeded":
-      return t("rsi.operation.cap")
-    case "pricing_unavailable":
-      return t("rsi.operation.pricing")
-    case "provider_unavailable":
-      return t("rsi.operation.provider")
-    case "quote_overrun":
-      return t("rsi.operation.overrun")
-    case "builtin_tool_evolution_disabled":
-      return t("rsi.reason.builtinToolDisabled")
-    case "curating":
-      return t("rsi.reason.curating")
-    case "curated_noop":
-      return t("rsi.reason.curatedNoop")
-    case "curated_no_qualified_evidence":
-      return t("rsi.reason.curatedNoEvidence")
-    case "evolution_requested":
-      return t("rsi.reason.evolutionRequested")
-    default:
-      return undefined
-  }
-}
-
 const triggerFields = [
   { key: "minOccurrences", label: "rsi.policy.trigger_min_occurrences", control: "rsi-trigger-min-occurrences" },
   { key: "minSignals", label: "rsi.policy.trigger_min_signals", control: "rsi-trigger-min-signals" },
@@ -439,10 +320,6 @@ function triggerReadinessTone(reason: string): BadgeTone {
     default:
       return "neutral"
   }
-}
-
-function triggerReadinessLabel(reason: string): string {
-  return t(`rsi.trigger.status.${reason}`)
 }
 
 function operationBadgeTone(state: RsiEvolveOutcome): BadgeTone {
@@ -480,7 +357,11 @@ function frictionSeverityLabel(severity: RsiFrictionCluster["severity"]): string
 
 export default function RsiGenomePanel() {
   const projectDirectory = createMemo(() => activeProjectDirectory().trim())
-  const [scope, setScope] = createSignal<RsiScope>("global")
+  const {
+    overviewState, readyData, activePointer, effectiveScope, setScope, refresh,
+    busyAction, actionBanner, setActionBanner, runAction, identity, setLearning, curate,
+  } = createRsiControl(projectDirectory)
+  if (projectDirectory() && dialogStore.config.rsiProjectDirectory === projectDirectory()) setScope("project")
   const [subTab, setSubTab] = createSignal<SubTab>("skills")
   const [maxTier, setMaxTier] = createSignal<RsiTier>(2)
   const [selectedModules, setSelectedModules] = createSignal<RsiAssetKind[]>([...ALL_MODULES])
@@ -492,29 +373,8 @@ export default function RsiGenomePanel() {
   const [conflict, setConflict] = createSignal<RsiAssetContentResponse>()
   const [saving, setSaving] = createSignal<string>()
   let editorView: RsiViewIdentity | undefined
-  let logsSequence = 0,
-    overviewSequence = 0,
-    actionSequence = 0
+  let logsSequence = 0
   const [expandedLogIds, setExpandedLogIds] = createSignal<Record<string, boolean>>({})
-  const [refreshToken, setRefreshToken] = createSignal(0)
-  const [overviewState, setOverviewState] = createSignal<OverviewLoadState>({ status: "loading" })
-  const [busyAction, setBusyAction] = createSignal<string | null>(null)
-  const [actionBanner, setActionBanner] = createSignal<{
-    tone: "info" | "warning" | "error"
-    title: string
-    detail?: string
-  } | null>(null)
-
-  let trackedOperation: RsiEvolveResponse | undefined
-  const pending = (op: RsiEvolveResponse) => ["queued", "running", "cancelling", "reconciling"].includes(op.state)
-  function showOperation(op: RsiEvolveResponse) {
-    trackedOperation = pending(op) ? op : undefined
-    setActionBanner({
-      tone: outcomeTone(op),
-      title: outcomeTitle(op.state) + " · " + op.operationID.slice(0, 8),
-      detail: operationDetail(op),
-    })
-  }
   const [budgets, setBudget] = createStore<Record<string, string | undefined>>({})
   const budgetKey = () => draftKey(view(0), "dailyBudgetUsd")
   const [triggerDrafts, setTriggerDrafts] = createStore<
@@ -565,13 +425,6 @@ export default function RsiGenomePanel() {
     })
   }
 
-  const effectiveScope = createMemo<RsiScope>(() => {
-    if (scope() === "project" && !projectDirectory()) return "global"
-    return scope()
-  })
-
-  const refresh = () => setRefreshToken((n) => n + 1)
-
   const toggleTargetModule = (mod: RsiAssetKind) => {
     setSelectedModules((prev) => {
       if (prev.includes(mod)) {
@@ -582,83 +435,23 @@ export default function RsiGenomePanel() {
   }
 
   onCleanup(() => {
-    ++overviewSequence
     ++assetRequestSeq
     ++diffRequestSeq
     ++logsSequence
-    ++actionSequence
   })
-  createEffect(() => {
-    const activeScope = effectiveScope()
-    const directory = projectDirectory()
-    const sequence = ++overviewSequence
-    rsiRevision()
-    refreshToken()
-    const authority = captureApiAuthority()
-    const controller = new AbortController()
-    let poll: ReturnType<typeof setTimeout> | undefined
-    onCleanup(() => {
-      controller.abort()
-      clearTimeout(poll)
-    })
-
-    setOverviewState((prev) => (prev.status === "ready" ? prev : { status: "loading" }))
-    void fetchRsiOverview({
-      scope: activeScope,
-      directory: directory || undefined,
-      authority,
-      signal: controller.signal,
-    })
-      .then(async (data) => {
-        if (sequence !== overviewSequence || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-        const watched = trackedOperation
-        if (watched) {
-          const progress =
-            data.operations.find((op) => op.operationID === watched.operationID) ??
-            (await fetchRsiOperation(watched.operationID, authority))
-          if (sequence !== overviewSequence || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-          if (trackedOperation?.operationID === progress.operationID) showOperation(progress)
-        }
-        if (trackedOperation || data.operations.some(pending)) poll = setTimeout(refresh, 3000)
-        const pointer = activeScope === "project" ? data.project : data.global
-        if (!pointer) throw new Error(t("rsi.operation.refresh"))
-        setOverviewState({ status: "ready", data })
-      })
-      .catch((error) => {
-        if (sequence !== overviewSequence || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-        setOverviewState({ status: "error", error })
-      })
-  })
-
   createEffect(() => {
     projectDirectory()
     effectiveScope()
     captureApiAuthority()
-    ++actionSequence
-    trackedOperation = undefined
     ++diffRequestSeq
     ++logsSequence
-    setBusyAction(null)
-    setActionBanner(null)
     setDiffState({ status: "idle" })
     setSaving()
     setConflict()
     editorView = undefined
     assetRequestSeq++
     setAssetState({ status: "idle" })
-    setOverviewState({ status: "loading" })
   })
-  const readyData = createMemo(() => {
-    const current = overviewState()
-    return current.status === "ready" ? current.data : null
-  })
-
-  const activePointer = createMemo(() => {
-    const data = readyData()
-    if (!data) return null
-    return effectiveScope() === "project" ? data.project : data.global
-  })
-
   const budgetValue = createMemo(() => {
     const pointer = activePointer()
     if (!pointer) return
@@ -744,12 +537,6 @@ export default function RsiGenomePanel() {
     void loadLogs()
   })
 
-  function identity(requested: RsiScope = effectiveScope()) {
-    const data = readyData()
-    const ptr = requested === "global" ? data?.global : data?.project
-    if (!ptr) throw new Error(t("rsi.operation.refresh"))
-    return { scope: requested, projectID: ptr.projectID, expected: ptr.deployment }
-  }
   const activeInventory = createMemo(() => {
     const data = readyData()
     if (!data) return null
@@ -763,40 +550,6 @@ export default function RsiGenomePanel() {
     if (!query) return data.assets
     return data.assets.filter((item) => matchesSearchTerms(query, [item.path, item.kind, item.effectiveSource]))
   })
-
-  async function runAction(
-    label: string,
-    task: () => Promise<
-      RsiEvolveResponse | string | { tone: "info" | "warning" | "error"; title: string; detail?: string } | void
-    >,
-  ) {
-    if (busyAction()) return
-    const action = ++actionSequence
-    trackedOperation = undefined
-    setBusyAction(label)
-    setActionBanner(null)
-    try {
-      const outcome = await task()
-      if (action !== actionSequence) return
-      if (typeof outcome === "string" && outcome) {
-        setActionBanner({ tone: "info", title: outcome })
-      } else if (outcome && typeof outcome === "object") {
-        if ("operationID" in outcome) showOperation(outcome)
-        else setActionBanner(outcome)
-      }
-      refresh()
-    } catch (error) {
-      if (action !== actionSequence) return
-      if (error instanceof ApiError && error.status === 409) refresh()
-      setActionBanner({
-        tone: "error",
-        title: error instanceof ApiError && error.status === 409 ? t("rsi.operation.refresh") : t("rsi.action_failed"),
-        detail: formatErrorDetails(error),
-      })
-    } finally {
-      if (action === actionSequence) setBusyAction(null)
-    }
-  }
 
   function inspectGenerationDiff(commitSha: string, baseCommitSha?: string) {
     const activeScope = effectiveScope()
@@ -1012,16 +765,7 @@ export default function RsiGenomePanel() {
               tone="neutral"
               disabled={Boolean(busyAction())}
               data-ui="rsi-trigger-curate"
-              onClick={() =>
-                void runAction("curate", async () => {
-                  const res = await triggerRsiEvolution({
-                    ...identity(effectiveScope()),
-                    mode: "curate",
-                    maxTier: maxTier(),
-                  })
-                  return res
-                })
-              }
+              onClick={() => void curate(maxTier())}
             >
               <Icon name="check" size="compact" />
               <span>{t("rsi.action.curate")}</span>
@@ -1339,15 +1083,7 @@ export default function RsiGenomePanel() {
                         checked={pointer().autoEvolveEnabled}
                         disabled={Boolean(busyAction())}
                         aria-label={t("rsi.policy.auto_evolve_label")}
-                        onChange={(checked) =>
-                          void runAction("toggle-auto", async () => {
-                            await updateRsiPolicy({
-                              ...identity(effectiveScope()),
-                              autoEvolveEnabled: checked,
-                            })
-                            return t("rsi.policy.saved")
-                          })
-                        }
+                        onChange={(checked) => void setLearning(checked)}
                       />
                     }
                   />
@@ -1390,16 +1126,8 @@ export default function RsiGenomePanel() {
                                 reqSig: pointer().triggerReadiness.requiredSignals.toLocaleString(localeTag()),
                               })}
                         </span>
-                        <Show
-                          when={
-                            (pointer().triggerReadiness.reason === "cooldown_active" ||
-                              pointer().triggerReadiness.reason === "window_accumulating") &&
-                            pointer().triggerReadiness.nextEligibleAt
-                          }
-                        >
-                          {(nextAt) => (
-                            <span> · {t("rsi.trigger.next_eligible", { when: formatTimestamp(nextAt()) })}</span>
-                          )}
+                        <Show when={windowTiming(pointer().triggerReadiness)}>
+                          {(timing) => <span> · {timing()}</span>}
                         </Show>
                       </span>
                     }
@@ -1656,22 +1384,22 @@ export default function RsiGenomePanel() {
                   <Tabs value={subTab()} onValueChange={(next) => setSubTab(next as SubTab)}>
                     <TabList size="md" tone="neutral" data-ui="rsi-explorer-tabs">
                       <Tab value="skills" size="md" tone="neutral" data-ui="rsi-tab-skills">
-                        {t("rsi.tabs.skills")} ({data().skills.length})
+                        {t("rsi.tabs.skills")} ({data().skills.length.toLocaleString(localeTag())})
                       </Tab>
                       <Tab value="generations" size="md" tone="neutral" data-ui="rsi-tab-generations">
-                        {t("rsi.tabs.generations")} ({data().recentGenerations.length})
+                        {t("rsi.tabs.generations")} ({data().recentGenerations.length.toLocaleString(localeTag())})
                       </Tab>
                       <Tab value="assets" size="md" tone="neutral" data-ui="rsi-tab-assets">
-                        {t("rsi.tabs.assets")} ({data().assets.length})
+                        {t("rsi.tabs.assets")} ({data().assets.length.toLocaleString(localeTag())})
                       </Tab>
                       <Tab value="operations" size="md" tone="neutral" data-ui="rsi-tab-operations">
-                        {t("rsi.tabs.operations")} ({data().operations.length})
+                        {t("rsi.tabs.operations")} ({data().operations.length.toLocaleString(localeTag())})
                       </Tab>
                       <Tab value="friction" size="md" tone="neutral" data-ui="rsi-tab-friction">
-                        {t("rsi.tabs.friction")} ({data().frictionClusters.length})
+                        {t("rsi.tabs.friction")} ({data().frictionClusters.length.toLocaleString(localeTag())})
                       </Tab>
                       <Tab value="logs" size="md" tone="neutral" data-ui="rsi-tab-logs">
-                        {t("rsi.tabs.logs")} ({data().recentLogs.length})
+                        {t("rsi.tabs.logs")} ({data().recentLogs.length.toLocaleString(localeTag())})
                       </Tab>
                     </TabList>
 
