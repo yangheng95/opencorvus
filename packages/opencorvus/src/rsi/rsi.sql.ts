@@ -29,7 +29,7 @@ export type RsiAuditActor = "user" | "daemon" | "fast_loop" | "circuit_breaker" 
 export type RsiAuditStatus = "ok" | "staged" | "noop" | "rejected" | "error"
 
 export interface RsiChangedAssetRecord {
-  kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+  kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
   key: string
   action: "added" | "modified" | "deleted"
   bytesDelta: number
@@ -258,7 +258,9 @@ export const RsiAuditLogTable = sqliteTable(
     status: text().notNull().$type<RsiAuditStatus>(),
     commit_sha: text(),
     previous_commit_sha: text(),
-    modules: text({ mode: "json" }).notNull().$type<Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">>(),
+    modules: text({ mode: "json" })
+      .notNull()
+      .$type<Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">>(),
     title: text().notNull(),
     summary: text().notNull(),
     details: text({ mode: "json" }).notNull().$type<Record<string, unknown>>(),

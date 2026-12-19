@@ -2739,7 +2739,7 @@ export namespace PromptProfileResolver {
 
   async function catalogInventory(projectDirectory?: string): Promise<CatalogInventory> {
     const generation = ExpertSquadRegistry.catalogInventoryGeneration()
-    const key = projectDirectory ? path.resolve(projectDirectory) : "<global>"
+    const key = `${projectDirectory ? path.resolve(projectDirectory) : "<global>"}:${ExpertSquadRegistry.genomeCacheIdentity(projectDirectory)}`
     const active = catalogInventoryCache.get(key)
     if (active?.generation === generation) return active.inventory
     const inventory = buildCatalogInventory(projectDirectory)

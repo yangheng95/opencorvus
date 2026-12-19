@@ -16,6 +16,8 @@ import {
   PLATFORM_CAPABILITY_DISCOVERY_TOOL_IDS,
   SKILL_MARKET_TOOL_ID,
   TASK_ARTIFACT_SCHEDULER_TOOL_IDS,
+  TASK_ARTIFACT_TOOL_IDS,
+  TASK_PARTICIPANT_EVIDENCE_TOOL_IDS,
   TEAM_COLLAB_TOOL_ID,
   WORKER_COMMUNICATION_TOOL_IDS,
 } from "@/tool/tool-id-catalog"
@@ -28,7 +30,7 @@ import {
   RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS,
 } from "@/panel/action-ids"
 import type { AgentRoleID } from "./role-contract"
-import type { RuntimeTemplateID } from "./runtime-template-id"
+import { RuntimeTemplateID, type RuntimeTemplateID as RuntimeTemplateIDValue } from "./runtime-template-id"
 
 export interface ToolPoolAssignment {
   global: string[]
@@ -375,4 +377,40 @@ export function coreBuiltInToolIDs(): Set<string> {
 
 export function reservedCoreToolIDs(): Set<string> {
   return new Set([...coreBuiltInToolIDs(), ...allPackageProjectableDefaultHostToolIDs()])
+}
+
+export function visibleToolIDsFromAssignment(input: Partial<ToolPoolAssignment> | undefined): Set<string> {
+  const normalized = createToolPool({
+    global: input?.global ?? [],
+    private: input?.private ?? [],
+  })
+  return new Set([...normalized.global, ...normalized.private])
+}
+
+export function orchestratorSchedulerProjectableToolIDs(): Set<string> {
+  return new Set(ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS)
+}
+
+export function projectableRuntimeTemplateBuiltInToolIDs(templateID: RuntimeTemplateIDValue): Set<string> {
+  const exactID = RuntimeTemplateID.get(templateID)
+  return new Set([
+    ...visibleToolIDsFromAssignment(runtimeTemplateAssignments[exactID]),
+    ...TASK_ARTIFACT_TOOL_IDS,
+    ...TASK_PARTICIPANT_EVIDENCE_TOOL_IDS,
+    TEAM_COLLAB_TOOL_ID,
+    ...BROWSER_USE_TOOL_IDS,
+    ...COMPUTER_USE_TOOL_IDS,
+    ...VISION_TOOLKIT_TOOL_IDS,
+    ...(PACKAGE_PROJECTABLE_BUILT_IN_TOOL_IDS[exactID] ?? []),
+  ])
+}
+
+export function packageProjectableDefaultHostToolIDsForRole(role: AgentRoleID): Set<string> {
+  return new Set(PACKAGE_PROJECTABLE_DEFAULT_HOST_TOOL_IDS[role as RuntimeTemplateIDValue] ?? [])
+}
+
+export function packageProjectableDefaultHostToolIDsForRuntimeTemplate(
+  templateID: RuntimeTemplateIDValue,
+): Set<string> {
+  return new Set(PACKAGE_PROJECTABLE_DEFAULT_HOST_TOOL_IDS[RuntimeTemplateID.get(templateID)] ?? [])
 }

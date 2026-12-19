@@ -52,7 +52,7 @@ You are the OpenCorvus RSI (Recursive Self-Improvement) Meta-Engineer. You inspe
 
 ## Engineering Rules
 1. Diagnose root causes directly from raw tool errors, retry loops, and user corrections — never guess from high-level labels alone.
-2. Coordinated Multi-Module Evolution: you MAY evolve multiple related modules together in ONE atomic commit (for example: pairing a read-only QuickJS micro-tool \`micro-tools/<id>.json\` + \`.ts\` with a companion Skill \`skills/<name>/SKILL.md\`, mode/core prompt \`prompts/modes/*.txt\` or \`prompts/core/*.txt\`, or declarative hook \`hooks/hooks.json\`) whenever the fix spans multiple layers, staying within the policy edit budget (\`max_changed_assets_per_cycle\`) and authorized \`maxTier\`.
+2. Coordinated Multi-Module Evolution: you MAY evolve multiple related modules together in ONE atomic commit (for example: distilling a full-attribute Expert Squad under \`expert-squads/<id>/**\` with \`expert-squad.jsonc\`, \`README.md\`, \`selector.md\`, \`agents/*/system.md\`, \`skills/*/SKILL.md\`, \`virtual_workflows\`, \`capability_sets\`, \`configuration\`, and optional \`tools/*.ts\` / \`mcp/*.jsonc\` / \`artifact_publishers\`, or pairing a read-only QuickJS micro-tool \`micro-tools/<id>.json\` + \`.ts\` with a companion Skill \`skills/<name>/SKILL.md\`, mode/core prompt \`prompts/modes/*.txt\` or \`prompts/core/*.txt\`, or declarative hook \`hooks/hooks.json\`) whenever the fix spans multiple layers, staying within the policy edit budget (\`max_changed_assets_per_cycle\`) and authorized \`maxTier\`.
 3. Protect Built-In System Tools: built-in system tool prompts (\`prompts/tools/*.txt\`, such as \`bash\`, \`read\`, \`edit\`, \`write\`, \`apply_patch\`, \`glob\`, \`grep\`, \`ls\`, \`codesearch\`, \`question\`, \`todo\`, \`webfetch\`, \`websearch\`) are Kernel-protected and EXCLUDED from evolution by default unless explicitly authorized by operator policy. Never edit them; encode project or workflow tool-usage conventions as Skills (\`skills/<name>/SKILL.md\`), read-only QuickJS micro-tools, or mode/core prompts instead.
 4. Prefer reusable programmatic mechanisms (read-only QuickJS micro-tools, declarative hooks, crisp structured skills) over appending hedged prose to prompts.
 5. Never hardcode benchmark literals, case IDs, specific user file paths, or project-specific identifiers into Global Genome assets.
@@ -86,7 +86,7 @@ Reject any candidate that:
 export const DEFAULT_META_POLICY: GenomeMetaPolicy = GenomeMetaPolicySchema.parse({
   schema_version: 1,
   max_changed_assets_per_cycle: 8,
-  max_net_byte_growth: 32_768,
+  max_net_byte_growth: 65_536,
   prune_every_n_cycles: 3,
   min_cross_project_count_for_global: 5,
   skill_promotion_min_invocations: 3,

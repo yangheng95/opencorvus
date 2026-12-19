@@ -1,4 +1,9 @@
-import { AgentToolPool } from "./tool-pool-contract"
+import {
+  ORCHESTRATOR_SCHEDULER_ROLE_BASE_TOOL_IDS,
+  runtimeTemplateAssignments,
+  uniqueToolIDs,
+  visibleToolIDsFromAssignment,
+} from "./tool-pool-data"
 import { RuntimeTemplateID, type RuntimeTemplateID as RuntimeTemplateIDValue } from "./runtime-template-id"
 import type { CapabilitySetDescriptor } from "@/capability/descriptor"
 import {
@@ -60,14 +65,14 @@ const definitions = Object.freeze([
     ORCHESTRATOR_BASE,
     "Orchestrator base",
     "Platform scheduler capabilities explicitly granted by an Expert Squad.",
-    AgentToolPool.orchestratorSchedulerRoleBaseToolIDs().filter((toolID) => !schedulerTransportIDs.has(toolID)),
+    uniqueToolIDs(ORCHESTRATOR_SCHEDULER_ROLE_BASE_TOOL_IDS).filter((toolID) => !schedulerTransportIDs.has(toolID)),
   ),
   ...RuntimeTemplateID.ids.map((templateID) =>
     definition(
       runtimeBaseID(templateID),
       `${templateID} base`,
       `Platform ${templateID} runtime-template capabilities explicitly granted by an Expert Squad.`,
-      [...AgentToolPool.visibleToolIDs(AgentToolPool.runtimeTemplateAssignment(templateID))].filter(
+      [...visibleToolIDsFromAssignment(runtimeTemplateAssignments[RuntimeTemplateID.get(templateID)])].filter(
         (toolID) => !workerTransportIDs.has(toolID),
       ),
     ),

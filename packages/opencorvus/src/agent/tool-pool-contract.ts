@@ -1,26 +1,20 @@
 import type { AgentRoleID } from "./role-contract"
-import {
-  BROWSER_USE_TOOL_IDS,
-  COMPUTER_USE_TOOL_IDS,
-  VISION_TOOLKIT_TOOL_IDS,
-  TASK_ARTIFACT_TOOL_IDS,
-  TASK_PARTICIPANT_EVIDENCE_TOOL_IDS,
-  TEAM_COLLAB_TOOL_ID,
-} from "@/tool/tool-id-catalog"
 import { RuntimeTemplateID, type RuntimeTemplateID as RuntimeTemplateIDValue } from "./runtime-template-id"
 import { EffectiveGenome } from "@/rsi/effective-genome"
 import {
-  ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS,
   ORCHESTRATOR_SCHEDULER_ROLE_BASE_TOOL_IDS,
-  PACKAGE_PROJECTABLE_BUILT_IN_TOOL_IDS,
-  PACKAGE_PROJECTABLE_DEFAULT_HOST_TOOL_IDS,
   allPackageProjectableDefaultHostToolIDs as collectPackageProjectableDefaultHostToolIDs,
   coreBuiltInToolIDs as collectCoreBuiltInToolIDs,
   createToolPool,
+  orchestratorSchedulerProjectableToolIDs as collectOrchestratorSchedulerProjectableToolIDs,
+  packageProjectableDefaultHostToolIDsForRole,
+  packageProjectableDefaultHostToolIDsForRuntimeTemplate as collectPackageProjectableDefaultHostToolIDsForRuntimeTemplate,
+  projectableRuntimeTemplateBuiltInToolIDs as collectProjectableRuntimeTemplateBuiltInToolIDs,
   reservedCoreToolIDs as collectReservedCoreToolIDs,
   roleAssignments as configuredRoleAssignments,
   runtimeTemplateAssignments as configuredRuntimeTemplateAssignments,
   uniqueToolIDs,
+  visibleToolIDsFromAssignment,
   type ToolPoolAssignment,
 } from "./tool-pool-data"
 
@@ -55,31 +49,21 @@ export namespace AgentToolPool {
   }
 
   export function orchestratorSchedulerProjectableToolIDs(): Set<string> {
-    return new Set(ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS)
+    return collectOrchestratorSchedulerProjectableToolIDs()
   }
 
   export function projectableRuntimeTemplateBuiltInToolIDs(templateID: RuntimeTemplateIDValue): Set<string> {
-    const exactID = RuntimeTemplateID.get(templateID)
-    return new Set([
-      ...visibleToolIDs(runtimeTemplateAssignments[exactID]),
-      ...TASK_ARTIFACT_TOOL_IDS,
-      ...TASK_PARTICIPANT_EVIDENCE_TOOL_IDS,
-      TEAM_COLLAB_TOOL_ID,
-      ...BROWSER_USE_TOOL_IDS,
-      ...COMPUTER_USE_TOOL_IDS,
-      ...VISION_TOOLKIT_TOOL_IDS,
-      ...(PACKAGE_PROJECTABLE_BUILT_IN_TOOL_IDS[exactID] ?? []),
-    ])
+    return collectProjectableRuntimeTemplateBuiltInToolIDs(templateID)
   }
 
   export function packageProjectableDefaultHostToolIDs(role: AgentRoleID): Set<string> {
-    return new Set(PACKAGE_PROJECTABLE_DEFAULT_HOST_TOOL_IDS[role as RuntimeTemplateIDValue] ?? [])
+    return packageProjectableDefaultHostToolIDsForRole(role)
   }
 
   export function packageProjectableDefaultHostToolIDsForRuntimeTemplate(
     templateID: RuntimeTemplateIDValue,
   ): Set<string> {
-    return new Set(PACKAGE_PROJECTABLE_DEFAULT_HOST_TOOL_IDS[RuntimeTemplateID.get(templateID)] ?? [])
+    return collectPackageProjectableDefaultHostToolIDsForRuntimeTemplate(templateID)
   }
 
   export function allPackageProjectableDefaultHostToolIDs(): Set<string> {
@@ -106,8 +90,7 @@ export namespace AgentToolPool {
   }
 
   export function visibleToolIDs(input: Partial<ToolPoolAssignment> | undefined): Set<string> {
-    const normalized = normalize(input)
-    return new Set([...normalized.global, ...normalized.private])
+    return visibleToolIDsFromAssignment(input)
   }
 
   export function hasTool(input: Partial<ToolPoolAssignment> | undefined, toolID: string): boolean {

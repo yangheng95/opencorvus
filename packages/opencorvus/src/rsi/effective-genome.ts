@@ -13,6 +13,11 @@ import { createHash } from "node:crypto"
 import { ConfigMarkdown } from "@/config/markdown"
 import { ProjectInstanceContext, ProjectReplayContext } from "@/project/instance-context"
 import { FactoryGenomeAssets } from "./factory-assets"
+import {
+  extractExpertSquadPathParts,
+  validateGenomeExpertSquadBundle,
+  type ResolvedGenomeExpertSquad,
+} from "./expert-squad-genome"
 import { GenomeTreeCache, type SessionGenomePin } from "./tree-cache"
 import {
   GenomeRuntimeFault,
@@ -24,18 +29,22 @@ import {
   RsiAssetContentResponseSchema,
   RsiAssetFileEntrySchema,
   RsiAssetInventoryCountsSchema,
+  RsiExpertSquadItemSchema,
   classifyGenomeAssetPath,
   normalizeModelFamily,
   modelFamilies,
+  rsiScopeKey,
   type GenomeMetaPolicy,
   type GenomeMicroToolSpec,
   type RsiAssetContentResponse,
   type RsiAssetFileEntry,
   type RsiAssetInventoryCounts,
+  type RsiExpertSquadItem,
   type RsiScope,
 } from "./types"
 
 export type { SessionGenomePin } from "./tree-cache"
+export type { ResolvedGenomeExpertSquad } from "./expert-squad-genome"
 
 export interface ResolvedGenomeMicroTool {
   readonly spec: GenomeMicroToolSpec
@@ -88,6 +97,7 @@ export namespace EffectiveGenome {
     const hooks = new Map<string, ResolvedHook>()
     const skills = new Map<string, ResolvedGenomeSkill>()
     const merged = new Map<string, ResolvedGenomeMicroTool>()
+    const expertSquads = new Map<string, ResolvedGenomeExpertSquad>()
     function put(key: string, content: string, source: Source) {
       files.set(key, content)
       sources.set(key, source)
@@ -96,6 +106,7 @@ export namespace EffectiveGenome {
       const localHooks = new Set<string>()
       const slices = new Map<string, string>()
       const bundles = new Set<string>()
+      const squadBundles = new Set<string>()
       for (const [key, content] of tree) {
         if (key === "genome.json") continue
         classifyGenomeAssetPath(key)
@@ -141,6 +152,20 @@ export namespace EffectiveGenome {
               }
           }
         }
+        if (key.startsWith("expert-squads/")) {
+          const parts = extractExpertSquadPathParts(key)
+          if (!parts) throw new RsiDomainError("invalid_genome")
+          const dir = `expert-squads/${parts.squadID}/`
+          if (!tree.has(`${dir}expert-squad.jsonc`)) throw new RsiDomainError("invalid_genome")
+          if (!squadBundles.has(dir)) {
+            squadBundles.add(dir)
+            for (const old of files.keys())
+              if (old.startsWith(dir)) {
+                files.delete(old)
+                sources.delete(old)
+              }
+          }
+        }
         if (key.startsWith("micro-tools/")) {
           const base = key.replace(/\.(ts|json)$/, "")
           if (!tree.has(base + ".ts") || !tree.has(base + ".json")) throw new RsiDomainError("invalid_genome")
@@ -150,6 +175,7 @@ export namespace EffectiveGenome {
       for (const [key, value] of slices) put(key, value, source === "project" ? "project" : "model_slice")
       collectTools(tree, source)
       collectSkills(tree, source)
+      collectExpertSquads(tree, source)
     }
     const collectTools = (tree: ReadonlyMap<string, string>, source: "global" | "project") => {
       for (const [key, content] of tree.entries()) {
@@ -223,6 +249,34 @@ export namespace EffectiveGenome {
       }
     }
 
+    const collectExpertSquads = (tree: ReadonlyMap<string, string>, source: "global" | "project") => {
+      const grouped = new Map<string, Record<string, string>>()
+      for (const [key, content] of tree.entries()) {
+        if (!key.startsWith("expert-squads/")) continue
+        const parts = extractExpertSquadPathParts(key)
+        if (!parts) continue
+        let bucket = grouped.get(parts.squadID)
+        if (!bucket) {
+          bucket = {}
+          grouped.set(parts.squadID, bucket)
+        }
+        bucket[parts.relativePath] = content
+      }
+      for (const [squadID, bundleFiles] of grouped.entries()) {
+        try {
+          const resolved = validateGenomeExpertSquadBundle({ squadID, source, files: bundleFiles })
+          expertSquads.set(squadID, resolved)
+        } catch {
+          throw new GenomeRuntimeFault(
+            source === "project" ? "project:" + pin.projectID : "global",
+            "contract",
+            `expert-squads/${squadID}/expert-squad.jsonc`,
+            squadID,
+          )
+        }
+      }
+    }
+
     layer(globalTree, "global")
     layer(projectTree, "project")
     const toolCatalog = new Set(reservedCoreToolIDs())
@@ -239,6 +293,7 @@ export namespace EffectiveGenome {
       sources,
       skills,
       microTools: merged,
+      expertSquads,
       hooks: [...hooks.values()],
       policy,
       policySources,
@@ -358,12 +413,84 @@ export namespace EffectiveGenome {
   export function resolveMicroTools(options?: Options) {
     return [...current(options).microTools.values()].sort((a, b) => a.spec.id.localeCompare(b.spec.id))
   }
+  export function resolveExpertSquads(options?: Options): ResolvedGenomeExpertSquad[] {
+    return [...current(options).expertSquads.values()].sort((a, b) => a.id.localeCompare(b.id))
+  }
+  export function listExpertSquadItems(options?: { scope: RsiScope; projectID?: string | null }): RsiExpertSquadItem[] {
+    const scope = options?.scope ?? "global"
+    const projectID = scope === "project" ? (options?.projectID ?? currentProjectID()) : null
+    const genome = current({ projectID, ignoreAmbientPin: true })
+    const items: RsiExpertSquadItem[] = []
+    for (const squad of [...genome.expertSquads.values()].sort((a, b) => a.id.localeCompare(b.id))) {
+      if (scope === "global" && squad.source !== "global") continue
+      const itemScope = squad.source
+      const itemProjectID = itemScope === "project" ? projectID : null
+      const scopeKey = rsiScopeKey(itemScope, itemProjectID)
+      const manifest = squad.manifest
+      const agents = Object.entries(manifest.capability_projection.agents)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, projection]) => ({
+          id,
+          label: projection.label,
+          ...(projection.description ? { description: projection.description } : {}),
+          baseRole: projection.base_role,
+          hasPrompt: Boolean(projection.prompt),
+          capabilityRefCount: projection.capability_refs.length,
+        }))
+      const workflows = Object.entries(manifest.capability_projection.virtual_workflows ?? {})
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, wf]) => ({
+          id,
+          label: wf.label,
+          description: wf.description,
+          ...(wf.strategy ? { strategy: wf.strategy } : {}),
+          nodeCount: Object.keys(wf.nodes).length,
+        }))
+      const publisherCount = Object.values(manifest.artifact_publishers ?? {}).filter((ref) => ref !== null).length
+      items.push(
+        RsiExpertSquadItemSchema.parse({
+          scopeKey,
+          scope: itemScope,
+          projectID: itemProjectID,
+          id: squad.id,
+          namespace: squad.namespace,
+          name: manifest.name ?? manifest.label,
+          label: manifest.label,
+          ...(manifest.description ? { description: manifest.description } : {}),
+          version: manifest.version,
+          productPillars: [...manifest.product_pillars],
+          ...(manifest.system_role ? { systemRole: manifest.system_role } : {}),
+          selectorSummary: manifest.selector.summary,
+          selectionGuidance: manifest.selector.selection_guidance,
+          agentCount: agents.length,
+          agents,
+          workflowCount: workflows.length,
+          workflows,
+          capabilitySetCount: Object.keys(manifest.capability_sets).length,
+          configurationFieldCount: manifest.configuration?.fields.length ?? 0,
+          artifactPublisherCount: publisherCount,
+          skillCount: squad.skillRefs.length,
+          toolCount: squad.toolRefs.length,
+          mcpCount: squad.mcpServerRefs.length,
+          fileCount: squad.fileCount,
+          totalBytes: squad.totalBytes,
+          tier: squad.tier,
+          packageDigest: squad.packageDigest,
+          files: Object.keys(squad.files)
+            .map((rel) => `expert-squads/${squad.id}/${rel}`)
+            .sort(),
+        }),
+      )
+    }
+    return items
+  }
   export function computeInventory(tree: ReadonlyMap<string, string>): RsiAssetInventoryCounts {
     let prompts = 0
     let skills = 0
     let microTools = 0
     let hooks = 0
     let meta = 0
+    let expertSquads = 0
     let totalBytes = 0
 
     for (const [key, content] of tree.entries()) {
@@ -374,6 +501,7 @@ export namespace EffectiveGenome {
       else if (key.startsWith("micro-tools/") && key.endsWith(".json")) microTools++
       else if (key === "hooks/hooks.json") hooks++
       else if (key.startsWith("meta/")) meta++
+      else if (key.startsWith("expert-squads/") && key.endsWith("/expert-squad.jsonc")) expertSquads++
     }
 
     return RsiAssetInventoryCountsSchema.parse({
@@ -382,15 +510,19 @@ export namespace EffectiveGenome {
       microTools,
       hooks,
       meta,
+      expertSquads,
       totalBytes,
     })
   }
 
   function describe(genome: Compiled, key: string) {
     const tool = key.startsWith("micro-tools/") ? genome.microTools.get(key.slice(12).split(".")[0]!) : undefined
+    const squadID = key.startsWith("expert-squads/") ? key.slice("expert-squads/".length).split("/")[0] : undefined
+    const squad = squadID ? genome.expertSquads.get(squadID) : undefined
     return classifyGenomeAssetPath(key, {
       microToolReadonly: tool?.spec.readonly,
       hookHasExecutableCommand: genome.hooks.some((h) => isBlockingOrExecutable(h.entry)),
+      expertSquadHighRisk: squad?.tier === 4,
     })
   }
   export function listEffectiveAssetFiles(options?: {

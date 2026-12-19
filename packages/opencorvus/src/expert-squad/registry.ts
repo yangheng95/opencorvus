@@ -63,6 +63,39 @@ export namespace ExpertSquadRegistry {
   const PACKAGE_TREE_DIGEST_ABI = "opencorvus.expert-squad.package-tree.v1"
   const PACKAGE_SNAPSHOT_ABI = "v1"
 
+  export interface GenomeExpertSquadProviderEntry {
+    readonly id: string
+    readonly namespace: string
+    readonly scope: "global" | "project"
+    readonly files: Readonly<Record<string, string>>
+  }
+
+  export interface GenomeExpertSquadProvider {
+    list(input: { projectDirectory?: string; scope?: "global" | "project" }): readonly GenomeExpertSquadProviderEntry[]
+    cacheIdentity(projectDirectory?: string): string
+  }
+
+  let genomeProvider: GenomeExpertSquadProvider | undefined
+
+  export function registerGenomeProvider(provider: GenomeExpertSquadProvider | undefined): void {
+    genomeProvider = provider
+    void invalidateAvailable()
+  }
+
+  export function genomeCacheIdentity(projectDirectory?: string): string {
+    return genomeProvider?.cacheIdentity(projectDirectory) ?? "none"
+  }
+
+  export function isImmutableSnapshotRoot(root: string): boolean {
+    const snapshotsRoot = path.join(Global.Path.data, "expert-squad-package-revisions", PACKAGE_SNAPSHOT_ABI)
+    const normalizedRoot = Filesystem.normalizePath(root)
+    return (
+      normalizedRoot !== Filesystem.normalizePath(snapshotsRoot) &&
+      Filesystem.contains(snapshotsRoot, normalizedRoot) &&
+      /^[a-f0-9]{64}$/.test(path.basename(normalizedRoot))
+    )
+  }
+
   const ID = ExpertSquadIDSchema
   const Namespace = ExpertSquadNamespaceSchema
   const InstalledIdentity = z.object({ namespace: Namespace, id: ID }).passthrough()
@@ -2110,6 +2143,10 @@ export namespace ExpertSquadRegistry {
   }
 
   export async function loadPackage(root: string): Promise<LoadedPackage> {
+    const normalizedRoot = Filesystem.normalizePath(root)
+    if (isImmutableSnapshotRoot(normalizedRoot)) {
+      return loadPackageRevisionSnapshot(path.basename(normalizedRoot))
+    }
     return loadValidatedPackage(root, true)
   }
 
@@ -2135,7 +2172,7 @@ export namespace ExpertSquadRegistry {
     }
     const manifest = parseManifestText(file(MANIFEST, "expert squad manifest"), path.join(normalizedRoot, MANIFEST))
     validatePromptProfileManifest(manifest)
-    if (options.canonicalFolder ?? true) {
+    if (options.canonicalFolder ?? !isImmutableSnapshotRoot(normalizedRoot)) {
       const folderID = path.basename(normalizedRoot)
       const folderNamespace = path.basename(path.dirname(normalizedRoot))
       if (manifest.id !== folderID) throw new Error(`expert squad id "${manifest.id}" must match folder "${folderID}"`)
@@ -2202,9 +2239,20 @@ export namespace ExpertSquadRegistry {
   }): Promise<CatalogPackage | undefined> {
     const root = installedPackageRoot(input)
     const state = await lstatIfExists(root)
-    if (!state) return undefined
-    if (!state.isDirectory()) throw new Error(`Expert squad target exists and is not a directory: ${root}`)
-    return loadCatalogPackage(root)
+    if (state) {
+      if (!state.isDirectory()) throw new Error(`Expert squad target exists and is not a directory: ${root}`)
+      return loadCatalogPackage(root)
+    }
+    const genomeEntry = genomeProvider
+      ?.list({ projectDirectory: input.projectDirectory, scope: input.installationScope })
+      .find((entry) => entry.id === input.id && entry.namespace === input.namespace && entry.scope === input.installationScope)
+    if (!genomeEntry) return undefined
+    const snapshot = await materializeEmbeddedPackageSnapshot({
+      namespace: genomeEntry.namespace,
+      id: genomeEntry.id,
+      files: genomeEntry.files,
+    })
+    return loadCatalogPackage(snapshot.root, { canonicalFolder: false })
   }
 
   async function discoverIdentityLocation(
@@ -2416,16 +2464,76 @@ export namespace ExpertSquadRegistry {
     return ids
   }
 
+  async function materializeGenomeIdentities(input: {
+    projectDirectory?: string
+    scope: "global" | "project"
+    excludeIDs?: ReadonlySet<string>
+  }): Promise<DiscoveryResult<AvailableInstalledPackageIdentity>> {
+    const entries = genomeProvider?.list({ projectDirectory: input.projectDirectory, scope: input.scope }) ?? []
+    if (!entries.length) return { items: [], issues: [] }
+    const items: AvailableInstalledPackageIdentity[] = []
+    const issues: DiscoveryIssue[] = []
+    for (const entry of entries) {
+      if (entry.scope !== input.scope) continue
+      if (input.excludeIDs?.has(entry.id)) continue
+      try {
+        const snapshot = await materializeEmbeddedPackageSnapshot({
+          namespace: entry.namespace,
+          id: entry.id,
+          files: entry.files,
+        })
+        const manifestPath = path.join(snapshot.root, MANIFEST)
+        const rawManifest = parseJsoncText(entry.files[MANIFEST] ?? "", manifestPath)
+        const identity = InstalledIdentity.parse(rawManifest)
+        const version = ExpertSquadVersionSchema.safeParse(identity.version)
+        items.push({
+          namespace: identity.namespace,
+          id: identity.id,
+          version: version.success ? version.data : null,
+          schemaVersion: typeof identity.schema_version === "number" ? identity.schema_version : null,
+          root: snapshot.root,
+          manifestPath,
+          location: entry.scope,
+          rawManifest,
+        })
+      } catch (error) {
+        discoveryIssue(
+          issues,
+          {
+            phase: "package.identity",
+            location: `genome:${entry.scope}:expert-squads/${entry.id}`,
+            namespace: entry.namespace,
+            id: entry.id,
+          },
+          error,
+        )
+      }
+    }
+    return { items, issues }
+  }
+
   async function discoverEffectiveIdentities(projectDirectory: string): Promise<{
     effective: DiscoveryResult<AvailableInstalledPackageIdentity>
     installations: AvailableInstalledPackageIdentity[]
     projectByID: Map<string, AvailableInstalledPackageIdentity>
     globalByID: Map<string, AvailableInstalledPackageIdentity>
   }> {
-    const [global, project] = await Promise.all([
+    const [diskGlobal, diskProject] = await Promise.all([
       discoverAvailableIdentitiesFromLocation(ExpertSquadPackageLocations.global()),
       discoverAvailableIdentitiesFromLocation(ExpertSquadPackageLocations.project(projectDirectory)),
     ])
+    const [genomeGlobal, genomeProject] = await Promise.all([
+      materializeGenomeIdentities({ projectDirectory, scope: "global", excludeIDs: reservedIDs(diskGlobal) }),
+      materializeGenomeIdentities({ projectDirectory, scope: "project", excludeIDs: reservedIDs(diskProject) }),
+    ])
+    const global = uniqueAvailableIdentitiesInScope({
+      items: [...diskGlobal.items, ...genomeGlobal.items],
+      issues: [...diskGlobal.issues, ...genomeGlobal.issues],
+    })
+    const project = uniqueAvailableIdentitiesInScope({
+      items: [...diskProject.items, ...genomeProject.items],
+      issues: [...diskProject.issues, ...genomeProject.issues],
+    })
     const projectReservations = reservedIDs(project)
     const projectByID = new Map(project.items.map((identity) => [identity.id, identity]))
     const globalByID = new Map(global.items.map((identity) => [identity.id, identity]))
@@ -2456,7 +2564,12 @@ export namespace ExpertSquadRegistry {
   export async function discoverGlobalAvailableIdentities(): Promise<DiscoveryResult<InstalledPackageIdentity>> {
     const { ExpertSquadPackageManager } = await import("./manager")
     await ExpertSquadPackageManager.reconcilePendingGlobalPackageMutations()
-    return discoverAvailableIdentitiesFromLocation(ExpertSquadPackageLocations.global())
+    const diskGlobal = await discoverAvailableIdentitiesFromLocation(ExpertSquadPackageLocations.global())
+    const genomeGlobal = await materializeGenomeIdentities({ scope: "global", excludeIDs: reservedIDs(diskGlobal) })
+    return uniqueAvailableIdentitiesInScope({
+      items: [...diskGlobal.items, ...genomeGlobal.items],
+      issues: [...diskGlobal.issues, ...genomeGlobal.issues],
+    })
   }
 
   async function discoverAvailableFromIdentities(
@@ -2465,12 +2578,13 @@ export namespace ExpertSquadRegistry {
     const items: CatalogDeclaration[] = []
     const issues = [...discovered.issues]
     for (const identity of discovered.items) {
+      const canonicalFolder = !isImmutableSnapshotRoot(identity.root)
       try {
         items.push({
           ...(identity.rawManifest === undefined
-            ? await loadCatalogDeclaration(identity.root)
+            ? await loadCatalogDeclaration(identity.root, { canonicalFolder })
             : await readPackageDeclaration(identity.root, {
-                canonicalFolder: true,
+                canonicalFolder,
                 rawManifest: identity.rawManifest,
               })),
           installationScope: identity.location,
@@ -2562,7 +2676,7 @@ export namespace ExpertSquadRegistry {
       const { ExpertSquadPackageManager } = await import("./manager")
       await ExpertSquadPackageManager.reconcilePendingPackageMutations(projectDirectory)
     }
-    const key = `${Filesystem.normalizePath(ExpertSquadPackageLocations.global().packagesRoot)}:${Filesystem.normalizePath(projectDirectory)}`
+    const key = `${Filesystem.normalizePath(ExpertSquadPackageLocations.global().packagesRoot)}:${Filesystem.normalizePath(projectDirectory)}:${genomeCacheIdentity(projectDirectory)}`
     const active = availableInventories.get(key) as Promise<EffectiveDiscoveryResult<CatalogDeclaration>> | undefined
     if (active) return active
     const inventory = discoverAvailableUncached(projectDirectory)
@@ -2586,7 +2700,7 @@ export namespace ExpertSquadRegistry {
 
   export async function discoverGlobalAvailable(): Promise<DiscoveryResult<CatalogDeclaration>> {
     const load = async () => discoverAvailableFromIdentities(await discoverGlobalAvailableIdentities())
-    const key = `${Filesystem.normalizePath(ExpertSquadPackageLocations.global().packagesRoot)}:<global>`
+    const key = `${Filesystem.normalizePath(ExpertSquadPackageLocations.global().packagesRoot)}:<global>:${genomeCacheIdentity()}`
     const active = availableInventories.get(key) as Promise<DiscoveryResult<CatalogDeclaration>> | undefined
     if (active) return active
     const inventory = load()
@@ -2619,6 +2733,15 @@ export namespace ExpertSquadRegistry {
             `duplicate expert squad id "${identity.id}" in ${location.kind} scope at ${existingRoot} and ${identity.root}`,
           )
         }
+        seen.set(identity.id, identity.root)
+        packages.push(identity)
+      }
+      const genomeResult = await materializeGenomeIdentities({
+        projectDirectory,
+        scope: location.kind,
+        excludeIDs: new Set(seen.keys()),
+      })
+      for (const identity of genomeResult.items) {
         seen.set(identity.id, identity.root)
         packages.push(identity)
       }

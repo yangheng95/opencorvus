@@ -7020,6 +7020,10 @@ export class Rsi extends HeyApiClient {
     parameters: {
       content: string | null
       expected: RsiDeploymentRef
+      extraEdits?: Array<{
+        content: string | null
+        path: string
+      }>
       hypothesis?: string
       idempotencyKey: string
       microToolSource?: string | null
@@ -7037,6 +7041,7 @@ export class Rsi extends HeyApiClient {
           args: [
             { in: "body", key: "content" },
             { in: "body", key: "expected" },
+            { in: "body", key: "extraEdits" },
             { in: "body", key: "hypothesis" },
             { in: "body", key: "idempotencyKey" },
             { in: "body", key: "microToolSource" },
@@ -7147,7 +7152,7 @@ export class Rsi extends HeyApiClient {
       scope: "global" | "project"
       sessionID?: string
       skillName?: string
-      targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -7411,7 +7416,7 @@ export class Rsi extends HeyApiClient {
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
       allowBuiltinToolEvolution?: boolean
-      allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
       autoEvolveEnabled?: boolean
       cooldownHours?: number
       dailyBudgetUsd?: number
@@ -8921,6 +8926,10 @@ export class Rsi2 extends HeyApiClient {
     parameters: {
       content: string | null
       expected: RsiDeploymentRef
+      extraEdits?: Array<{
+        content: string | null
+        path: string
+      }>
       hypothesis?: string
       idempotencyKey: string
       microToolSource?: string | null
@@ -8938,6 +8947,7 @@ export class Rsi2 extends HeyApiClient {
           args: [
             { in: "body", key: "content" },
             { in: "body", key: "expected" },
+            { in: "body", key: "extraEdits" },
             { in: "body", key: "hypothesis" },
             { in: "body", key: "idempotencyKey" },
             { in: "body", key: "microToolSource" },
@@ -9046,7 +9056,7 @@ export class Rsi2 extends HeyApiClient {
       scope: "global" | "project"
       sessionID?: string
       skillName?: string
-      targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -9310,7 +9320,7 @@ export class Rsi2 extends HeyApiClient {
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
       allowBuiltinToolEvolution?: boolean
-      allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
       autoEvolveEnabled?: boolean
       cooldownHours?: number
       dailyBudgetUsd?: number

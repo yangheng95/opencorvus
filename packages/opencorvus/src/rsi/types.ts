@@ -6,7 +6,7 @@ export type RsiScope = z.infer<typeof RsiScopeSchema>
 export const RsiTierSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)])
 export type RsiTier = z.infer<typeof RsiTierSchema>
 
-export const RsiAssetKindSchema = z.enum(["prompt", "skill", "micro_tool", "hook", "meta"])
+export const RsiAssetKindSchema = z.enum(["prompt", "skill", "micro_tool", "hook", "meta", "expert_squad"])
 export type RsiAssetKind = z.infer<typeof RsiAssetKindSchema>
 
 export const RsiGenerationOriginSchema = z.enum([
@@ -180,7 +180,7 @@ export interface ClassifiedGenomePath {
  */
 export function classifyGenomeAssetPath(
   relativePath: string,
-  options?: { microToolReadonly?: boolean; hookHasExecutableCommand?: boolean },
+  options?: { microToolReadonly?: boolean; hookHasExecutableCommand?: boolean; expertSquadHighRisk?: boolean },
 ): ClassifiedGenomePath {
   const clean = relativePath.replaceAll("\\", "/").replace(/^\/+/, "")
   if (!clean || clean.includes("..") || clean.startsWith(".git/")) {
@@ -195,6 +195,22 @@ export function classifyGenomeAssetPath(
   if (clean.startsWith("micro-tools/")) {
     const tier: RsiTier = options?.microToolReadonly === false ? 4 : 1
     return { kind: "micro_tool", tier, key: clean }
+  }
+  if (clean.startsWith("expert-squads/")) {
+    const rest = clean.slice("expert-squads/".length)
+    const slash = rest.indexOf("/")
+    if (slash <= 0 || slash >= rest.length - 1) {
+      throw new Error(`Illegal Expert Squad Genome asset path: ${JSON.stringify(relativePath)}`)
+    }
+    const rel = rest.slice(slash + 1)
+    const highRiskByPath =
+      rel.startsWith("tools/") ||
+      rel.startsWith("mcp/") ||
+      rel.startsWith("lib/") ||
+      rel.startsWith("assets/") ||
+      /^agents\/[^/]+\/(tools|mcp|lib)\//.test(rel)
+    const tier: RsiTier = highRiskByPath || options?.expertSquadHighRisk === true ? 4 : 2
+    return { kind: "expert_squad", tier, key: clean }
   }
   if (clean === "prompts/modes/memory.txt") {
     return { kind: "prompt", tier: 1, key: clean }
@@ -485,10 +501,63 @@ export const RsiAssetInventoryCountsSchema = z
     microTools: z.number().int().nonnegative(),
     hooks: z.number().int().nonnegative(),
     meta: z.number().int().nonnegative(),
+    expertSquads: z.number().int().nonnegative(),
     totalBytes: z.number().int().nonnegative(),
   })
   .strict()
 export type RsiAssetInventoryCounts = z.infer<typeof RsiAssetInventoryCountsSchema>
+
+export const RsiExpertSquadItemSchema = z
+  .object({
+    scopeKey: z.string(),
+    scope: RsiScopeSchema,
+    projectID: z.string().nullable(),
+    id: z.string(),
+    namespace: z.string(),
+    name: z.string(),
+    label: z.string(),
+    description: z.string().optional(),
+    version: z.string(),
+    productPillars: z.array(z.enum(["code", "work"])).min(1).max(2),
+    systemRole: z.enum(["expert_squad_generator"]).optional(),
+    selectorSummary: z.string(),
+    selectionGuidance: z.string(),
+    agentCount: z.number().int().nonnegative(),
+    agents: z.array(
+      z.strictObject({
+        id: z.string(),
+        label: z.string(),
+        description: z.string().optional(),
+        baseRole: z.string(),
+        hasPrompt: z.boolean(),
+        capabilityRefCount: z.number().int().nonnegative(),
+      }),
+    ),
+    workflowCount: z.number().int().nonnegative(),
+    workflows: z.array(
+      z.strictObject({
+        id: z.string(),
+        label: z.string(),
+        description: z.string(),
+        strategy: z.enum(["adaptive", "dag", "loop", "choice"]).optional(),
+        nodeCount: z.number().int().nonnegative(),
+      }),
+    ),
+    capabilitySetCount: z.number().int().nonnegative(),
+    configurationFieldCount: z.number().int().nonnegative(),
+    artifactPublisherCount: z.number().int().nonnegative(),
+    skillCount: z.number().int().nonnegative(),
+    toolCount: z.number().int().nonnegative(),
+    mcpCount: z.number().int().nonnegative(),
+    fileCount: z.number().int().positive(),
+    totalBytes: z.number().int().nonnegative(),
+    tier: RsiTierSchema,
+    packageDigest: z.string(),
+    files: z.array(z.string()),
+  })
+  .strict()
+  .meta({ ref: "RsiExpertSquadItem" })
+export type RsiExpertSquadItem = z.infer<typeof RsiExpertSquadItemSchema>
 
 export const RsiFrictionClusterSchema = z
   .object({
@@ -761,6 +830,7 @@ export const RsiOverviewResponseSchema = z
       }),
     ),
     skills: z.array(RsiSkillItemSchema),
+    expertSquads: z.array(RsiExpertSquadItemSchema),
     recentGenerations: z.array(RsiGenerationItemSchema),
     recentLogs: z.array(RsiAuditLogItemSchema),
     assets: z.array(RsiAssetFileEntrySchema),
@@ -866,7 +936,7 @@ export const RsiEvolveRequestSchema = RsiMutationSchema.extend({
   sessionID: z.string().optional(),
   occurrenceID: z.string().optional(),
   maxTier: RsiTierSchema.default(2),
-  targetModules: z.array(RsiAssetKindSchema).min(1).max(5).optional(),
+  targetModules: z.array(RsiAssetKindSchema).min(1).max(6).optional(),
 })
 export const RsiRollbackRequestSchema = RsiMutationSchema.extend({
   targetActivationID: z.string().min(1),
@@ -897,6 +967,15 @@ export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
 })
 export const RsiAssetEditRequestSchema = RsiMutationSchema.extend({
   microToolSource: z.string().min(1).nullable().optional(),
+  extraEdits: z
+    .array(
+      z.strictObject({
+        path: z.string().min(1),
+        content: z.string().nullable(),
+      }),
+    )
+    .max(47)
+    .optional(),
   path: z.string().min(1),
   content: z.string().nullable(),
   title: z.string().min(1).max(200),

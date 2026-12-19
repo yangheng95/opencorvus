@@ -26,13 +26,20 @@ export interface GenomeEdit {
 }
 // A new micro-tool is one logical asset. Its descriptor determines the
 // companion path. The normal compiler validates both files before staging.
-export function manualAssetEdits(input: GenomeEdit & { microToolSource?: string | null }): GenomeEdit[] {
-  const { path, content, microToolSource } = input
+export function manualAssetEdits(
+  input: GenomeEdit & { microToolSource?: string | null; extraEdits?: readonly GenomeEdit[] },
+): GenomeEdit[] {
+  const { path, content, microToolSource, extraEdits } = input
   const edits: GenomeEdit[] = [{ path, content }]
   if (microToolSource !== undefined) {
     if (!/^micro-tools\/[a-z][a-z0-9_]{2,63}\.json$/.test(path) || (content === null) !== (microToolSource === null))
       throw new RsiDomainError("invalid_request")
     edits.push({ path: path.slice(0, -5) + ".ts", content: microToolSource })
+  }
+  if (extraEdits?.length) {
+    for (const extra of extraEdits) {
+      edits.push({ path: extra.path, content: extra.content })
+    }
   }
   return edits
 }
@@ -199,7 +206,15 @@ export function prepareCandidate(input: {
       policy: before.policy,
     })
     const count = (items: RsiChangedAssetRecord[]) =>
-      new Set(items.map((item) => (item.kind === "micro_tool" ? item.key.replace(/\.(json|ts)$/, "") : item.key))).size
+      new Set(
+        items.map((item) =>
+          item.kind === "micro_tool"
+            ? item.key.replace(/\.(json|ts)$/, "")
+            : item.kind === "expert_squad"
+              ? item.key.split("/").slice(0, 2).join("/")
+              : item.key,
+        ),
+      ).size
     const logicalAssetCount = Math.max(count(physical.changed), count(behavior.changed))
     const netBytesDelta = Math.max(physical.netBytesDelta, behavior.netBytesDelta)
     if (logicalAssetCount > policy.max_changed_assets_per_cycle || netBytesDelta > policy.max_net_byte_growth)
@@ -210,6 +225,31 @@ export function prepareCandidate(input: {
         behavior.changed.some((a) => a.key === "micro-tools/" + id + ".ts" || a.key === "micro-tools/" + id + ".json"),
       )
       .map((id) => ({ id, before: before.microTools.get(id) ?? null, after: after.microTools.get(id) ?? null }))
+    const squadIDs = new Set([...before.expertSquads.keys(), ...after.expertSquads.keys()])
+    const summarizeSquad = (squad: EffectiveGenome.Compiled["expertSquads"] extends Map<string, infer V> ? V | undefined : never) =>
+      squad
+        ? {
+            id: squad.id,
+            namespace: squad.namespace,
+            version: squad.manifest.version,
+            tier: squad.tier,
+            productPillars: squad.manifest.product_pillars,
+            agents: Object.keys(squad.manifest.capability_projection.agents).sort(),
+            workflows: Object.keys(squad.manifest.capability_projection.virtual_workflows ?? {}).sort(),
+            skillCount: squad.skillRefs.length,
+            toolCount: squad.toolRefs.length,
+            mcpCount: squad.mcpServerRefs.length,
+            configurationFields: squad.manifest.configuration?.fields.map((f) => f.key) ?? [],
+            artifactPublishers: Object.keys(squad.manifest.artifact_publishers ?? {}).sort(),
+          }
+        : null
+    const expertSquads = [...squadIDs]
+      .filter((id) => behavior.changed.some((a) => a.key.startsWith(`expert-squads/${id}/`)))
+      .map((id) => ({
+        id,
+        before: summarizeSquad(before.expertSquads.get(id)),
+        after: summarizeSquad(after.expertSquads.get(id)),
+      }))
     return {
       tree,
       manifest,
@@ -222,6 +262,7 @@ export function prepareCandidate(input: {
           after: after.sources.get(key) ?? null,
         })),
         microTools,
+        expertSquads,
       },
       changes: {
         review,

@@ -5920,7 +5920,7 @@ export type RsiDurableEvent = {
     action: "added" | "modified" | "deleted"
     bytesDelta: number
     key: string
-    kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+    kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
   }>
   correlationID: string | null
   costMicroUsd: number | null
@@ -5930,7 +5930,7 @@ export type RsiDurableEvent = {
   effectiveTier: 1 | 2 | 3 | 4 | null
   generationCommit: string | null
   kind: "audit" | "stage" | "activate" | "rollback" | "breaker" | "supersede"
-  modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+  modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
   operationID: string | null
   reasonCode: string
   scope: {
@@ -5941,6 +5941,50 @@ export type RsiDurableEvent = {
   status: "ok" | "staged" | "noop" | "rejected" | "error"
   title: string
   versionNotes: string
+}
+
+export type RsiExpertSquadItem = {
+  agentCount: number
+  agents: Array<{
+    baseRole: string
+    capabilityRefCount: number
+    description?: string
+    hasPrompt: boolean
+    id: string
+    label: string
+  }>
+  artifactPublisherCount: number
+  capabilitySetCount: number
+  configurationFieldCount: number
+  description?: string
+  fileCount: number
+  files: Array<string>
+  id: string
+  label: string
+  mcpCount: number
+  name: string
+  namespace: string
+  packageDigest: string
+  productPillars: Array<"code" | "work">
+  projectID: string | null
+  scope: "global" | "project"
+  scopeKey: string
+  selectionGuidance: string
+  selectorSummary: string
+  skillCount: number
+  systemRole?: "expert_squad_generator"
+  tier: 1 | 2 | 3 | 4
+  toolCount: number
+  totalBytes: number
+  version: string
+  workflowCount: number
+  workflows: Array<{
+    description: string
+    id: string
+    label: string
+    nodeCount: number
+    strategy?: "adaptive" | "dag" | "loop" | "choice"
+  }>
 }
 
 export type RsiOperation = {
@@ -17070,7 +17114,7 @@ export type GatewayRsiAssetResponses = {
     deployment: RsiDeploymentRef
     effectiveSource: "factory" | "global" | "model_slice" | "project"
     factoryContent: string | null
-    kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+    kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
     overriddenInScope: boolean
     path: string
     projectID: string | null
@@ -17085,6 +17129,10 @@ export type GatewayRsiEditAssetData = {
   body: {
     content: string | null
     expected: RsiDeploymentRef
+    extraEdits?: Array<{
+      content: string | null
+      path: string
+    }>
     hypothesis?: string
     idempotencyKey: string
     microToolSource?: string | null
@@ -17270,7 +17318,7 @@ export type GatewayRsiEvolveData = {
     scope: "global" | "project"
     sessionID?: string
     skillName?: string
-    targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+    targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
   }
   path?: never
   query?: never
@@ -17395,7 +17443,7 @@ export type GatewayRsiGenerationDiffResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
       }>
       commitSha: string
       criticNotes: string | null
@@ -17407,7 +17455,7 @@ export type GatewayRsiGenerationDiffResponses = {
       isActive: boolean
       isLastKnownGood: boolean
       isStaged: boolean
-      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -17493,7 +17541,7 @@ export type GatewayRsiGenerationsResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
       }>
       commitSha: string
       criticNotes: string | null
@@ -17505,7 +17553,7 @@ export type GatewayRsiGenerationsResponses = {
       isActive: boolean
       isLastKnownGood: boolean
       isStaged: boolean
-      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -17618,7 +17666,7 @@ export type GatewayRsiLogsResponses = {
         [key: string]: unknown
       }
       id: string
-      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
       operationID: string | null
       previousCommitSha: string | null
       projectID: string | null
@@ -17820,7 +17868,7 @@ export type GatewayRsiOverviewResponses = {
     assets: Array<{
       bytes: number
       effectiveSource: "factory" | "global" | "model_slice" | "project"
-      kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+      kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
       overriddenInScope: boolean
       path: string
       tier: 1 | 2 | 3 | 4
@@ -17835,6 +17883,7 @@ export type GatewayRsiOverviewResponses = {
       oodHoldout: number
       total: number
     }
+    expertSquads: Array<RsiExpertSquadItem>
     frictionClusters: Array<{
       fingerprint: string
       kind:
@@ -17883,6 +17932,7 @@ export type GatewayRsiOverviewResponses = {
       uncertainMicro: number
     }
     globalInventory: {
+      expertSquads: number
       hooks: number
       meta: number
       microTools: number
@@ -17949,6 +17999,7 @@ export type GatewayRsiOverviewResponses = {
       uncertainMicro: number
     } | null
     projectInventory: {
+      expertSquads: number
       hooks: number
       meta: number
       microTools: number
@@ -17962,7 +18013,7 @@ export type GatewayRsiOverviewResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
       }>
       commitSha: string
       criticNotes: string | null
@@ -17974,7 +18025,7 @@ export type GatewayRsiOverviewResponses = {
       isActive: boolean
       isLastKnownGood: boolean
       isStaged: boolean
-      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -18010,7 +18061,7 @@ export type GatewayRsiOverviewResponses = {
         [key: string]: unknown
       }
       id: string
-      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
       operationID: string | null
       previousCommitSha: string | null
       projectID: string | null
@@ -18060,7 +18111,7 @@ export type GatewayRsiOverviewResponse = GatewayRsiOverviewResponses[keyof Gatew
 export type GatewayRsiUpdatePolicyData = {
   body: {
     allowBuiltinToolEvolution?: boolean
-    allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+    allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
     autoEvolveEnabled?: boolean
     cooldownHours?: number
     dailyBudgetUsd?: number
@@ -20426,7 +20477,7 @@ export type GlobalRsiAssetResponses = {
     deployment: RsiDeploymentRef
     effectiveSource: "factory" | "global" | "model_slice" | "project"
     factoryContent: string | null
-    kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+    kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
     overriddenInScope: boolean
     path: string
     projectID: string | null
@@ -20441,6 +20492,10 @@ export type GlobalRsiEditAssetData = {
   body: {
     content: string | null
     expected: RsiDeploymentRef
+    extraEdits?: Array<{
+      content: string | null
+      path: string
+    }>
     hypothesis?: string
     idempotencyKey: string
     microToolSource?: string | null
@@ -20626,7 +20681,7 @@ export type GlobalRsiEvolveData = {
     scope: "global" | "project"
     sessionID?: string
     skillName?: string
-    targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+    targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
   }
   path?: never
   query?: never
@@ -20751,7 +20806,7 @@ export type GlobalRsiGenerationDiffResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
       }>
       commitSha: string
       criticNotes: string | null
@@ -20763,7 +20818,7 @@ export type GlobalRsiGenerationDiffResponses = {
       isActive: boolean
       isLastKnownGood: boolean
       isStaged: boolean
-      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -20848,7 +20903,7 @@ export type GlobalRsiGenerationsResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
       }>
       commitSha: string
       criticNotes: string | null
@@ -20860,7 +20915,7 @@ export type GlobalRsiGenerationsResponses = {
       isActive: boolean
       isLastKnownGood: boolean
       isStaged: boolean
-      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -20973,7 +21028,7 @@ export type GlobalRsiLogsResponses = {
         [key: string]: unknown
       }
       id: string
-      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
       operationID: string | null
       previousCommitSha: string | null
       projectID: string | null
@@ -21175,7 +21230,7 @@ export type GlobalRsiOverviewResponses = {
     assets: Array<{
       bytes: number
       effectiveSource: "factory" | "global" | "model_slice" | "project"
-      kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+      kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
       overriddenInScope: boolean
       path: string
       tier: 1 | 2 | 3 | 4
@@ -21190,6 +21245,7 @@ export type GlobalRsiOverviewResponses = {
       oodHoldout: number
       total: number
     }
+    expertSquads: Array<RsiExpertSquadItem>
     frictionClusters: Array<{
       fingerprint: string
       kind:
@@ -21238,6 +21294,7 @@ export type GlobalRsiOverviewResponses = {
       uncertainMicro: number
     }
     globalInventory: {
+      expertSquads: number
       hooks: number
       meta: number
       microTools: number
@@ -21304,6 +21361,7 @@ export type GlobalRsiOverviewResponses = {
       uncertainMicro: number
     } | null
     projectInventory: {
+      expertSquads: number
       hooks: number
       meta: number
       microTools: number
@@ -21317,7 +21375,7 @@ export type GlobalRsiOverviewResponses = {
         action: "added" | "modified" | "deleted"
         bytesDelta: number
         key: string
-        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta"
+        kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
       }>
       commitSha: string
       criticNotes: string | null
@@ -21329,7 +21387,7 @@ export type GlobalRsiOverviewResponses = {
       isActive: boolean
       isLastKnownGood: boolean
       isStaged: boolean
-      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
       origin: "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
       parentCommits: Array<string>
       passRate: number | null
@@ -21365,7 +21423,7 @@ export type GlobalRsiOverviewResponses = {
         [key: string]: unknown
       }
       id: string
-      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+      modules: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
       operationID: string | null
       previousCommitSha: string | null
       projectID: string | null
@@ -21415,7 +21473,7 @@ export type GlobalRsiOverviewResponse = GlobalRsiOverviewResponses[keyof GlobalR
 export type GlobalRsiUpdatePolicyData = {
   body: {
     allowBuiltinToolEvolution?: boolean
-    allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
+    allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
     autoEvolveEnabled?: boolean
     cooldownHours?: number
     dailyBudgetUsd?: number

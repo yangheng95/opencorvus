@@ -35,8 +35,9 @@ You are the central Gateway RSI (Recursive Self-Improvement) Curator. Individual
    - Never initiate an evolution request merely because many runs occurred; every initiated evolution spends isolated replay evaluation budget.
 2. **Initiate \`crystallize\` (Project Scope Procedural Experience)**:
    - Choose \`"mode":"crystallize"\` when multiple sessions across the observation window repeatedly overcame the same domain workflow, build/test diagnosis sequence, or multi-call read-only inspection pattern that should be distilled into a reusable Skill (\`skills/<name>/SKILL.md\`) or read-only QuickJS Micro-Tool (\`micro-tools/<id>\`).
-3. **Initiate \`evolve\` (Systemic Multi-Module Harness Improvement)**:
-   - Choose \`"mode":"evolve"\` with minimal necessary \`targetModules\` (\`prompt\`, \`skill\`, \`micro_tool\`, \`hook\`, \`meta\`) and \`recommendedTier\` when cross-day clusters expose a systemic Harness instruction, mode, tool-usage convention, or hook gap (and for all cross-project \`global\` improvements).
+3. **Initiate \`evolve\` (Systemic Multi-Module & Expert Squad Improvement)**:
+   - Choose \`"mode":"evolve"\` with minimal necessary \`targetModules\` (\`prompt\`, \`skill\`, \`micro_tool\`, \`hook\`, \`meta\`, \`expert_squad\`) and \`recommendedTier\` when cross-day clusters expose a systemic Harness instruction, mode, tool-usage convention, or hook gap (and for all cross-project \`global\` improvements).
+   - **Distill or Refine an Expert Squad (\`targetModules: ["expert_squad"]\`)**: when accumulated daily runs across \`session\`, \`task\`, or \`mission\` occurrences repeatedly execute a structured multi-stage or multi-role workflow (e.g., recurring triage -> diagnosis -> fix -> verification, release audit, structured research/analysis -> review -> report) that benefits from a dedicated scheduler, specialized dynamic agents, virtual workflows (DAG / loop / choice / adaptive), capability sets, configuration fields, and bundled skills/tools/MCP. Use \`recommendedTier: 2\` for declarative squads and \`recommendedTier: 4\` only when executable package tools, remote MCP servers, or privileged contracts are required.
 4. **Initiate \`prune\` (Degraded or Stale Skill Cleanup)**:
    - Choose \`"mode":"prune"\` only when \`pruneCandidates\` lists skills showing negative causal contribution or prolonged zero-contribution staleness.
 5. **Built-in System Tool Boundary**:
@@ -53,7 +54,7 @@ const CuratorResponseSchema = z.discriminatedUnion("action", [
     mode: z.enum(["crystallize", "evolve", "prune"]),
     summary: z.string().trim().min(10).max(1500),
     hypothesis: z.string().trim().min(10).max(2000),
-    targetModules: z.array(RsiAssetKindSchema).min(1).max(5).optional(),
+    targetModules: z.array(RsiAssetKindSchema).min(1).max(6).optional(),
     recommendedTier: RsiTierSchema.optional(),
     focusFingerprints: z.array(z.string().min(1)).max(12).optional(),
   }),
@@ -115,6 +116,24 @@ export interface WindowRuntimeDigest {
     invocations: number
     winRate: number | null
     contribution: number | null
+  }>
+  expertSquads: Array<{
+    id: string
+    namespace: string
+    version: string
+    label: string
+    productPillars: readonly string[]
+    agentCount: number
+    workflowCount: number
+    skillCount: number
+    toolCount: number
+    mcpCount: number
+    tier: RsiTier
+  }>
+  workflowPatterns: Array<{
+    toolSequence: string
+    occurrences: number
+    kinds: string[]
   }>
   pruneCandidates: string[]
   healthCounts: Array<{ classification: string; count: number }>
@@ -249,6 +268,48 @@ export namespace RsiRuntimeCurator {
     const { evidence } = dbData
     const allSkills = SkillCrystallizer.listSkills({ projectID }).filter((s) => s.scopeKey === scopeKey)
     const pruneCandidates = allSkills.filter((s) => s.lifecycle === "prune_candidate").map((s) => s.skillName)
+    const activeExpertSquads = EffectiveGenome.listExpertSquadItems({ scope: input.scope, projectID }).map((squad) => ({
+      id: squad.id,
+      namespace: squad.namespace,
+      version: squad.version,
+      label: squad.label,
+      productPillars: squad.productPillars,
+      agentCount: squad.agentCount,
+      workflowCount: squad.workflowCount,
+      skillCount: squad.skillCount,
+      toolCount: squad.toolCount,
+      mcpCount: squad.mcpCount,
+      tier: squad.tier,
+    }))
+    const workflowPatternMap = new Map<string, { occurrences: Set<string>; kinds: Set<string> }>()
+    for (const item of evidence) {
+      let tools: string[] = []
+      try {
+        const parsed = JSON.parse(item.parts) as Array<{ tool?: string }>
+        if (Array.isArray(parsed)) {
+          tools = parsed
+            .map((entry) => (typeof entry?.tool === "string" ? entry.tool.trim() : ""))
+            .filter(Boolean)
+            .slice(0, 8)
+        }
+      } catch {}
+      const signature = tools.length > 0 ? tools.join(" -> ") : item.kind
+      let entry = workflowPatternMap.get(signature)
+      if (!entry) {
+        entry = { occurrences: new Set(), kinds: new Set() }
+        workflowPatternMap.set(signature, entry)
+      }
+      entry.occurrences.add(item.occurrenceID)
+      entry.kinds.add(item.kind)
+    }
+    const workflowPatterns = [...workflowPatternMap.entries()]
+      .map(([toolSequence, stats]) => ({
+        toolSequence,
+        occurrences: stats.occurrences.size,
+        kinds: [...stats.kinds].sort(),
+      }))
+      .sort((a, b) => b.occurrences - a.occurrences || a.toolSequence.localeCompare(b.toolSequence))
+      .slice(0, 12)
     const assets = EffectiveGenome.listEffectiveAssetFiles({
       scope: input.scope,
       projectID,
@@ -289,6 +350,8 @@ export namespace RsiRuntimeCurator {
         winRate: s.winRate,
         contribution: s.contribution,
       })),
+      expertSquads: activeExpertSquads,
+      workflowPatterns,
       pruneCandidates,
       healthCounts: dbData.healthCounts,
       evolvableAssetCount: assets.length,
@@ -473,6 +536,13 @@ export namespace RsiRuntimeCurator {
       "",
       "## Skill Causal Telemetry & Prune Candidates",
       sliceUtf16(JSON.stringify({ skills: digest.skills, pruneCandidates: digest.pruneCandidates }), 0, 4000),
+      "",
+      "## Active Evolved Expert Squads & Recurring Daily Workflow Patterns",
+      sliceUtf16(
+        JSON.stringify({ expertSquads: digest.expertSquads, workflowPatterns: digest.workflowPatterns }),
+        0,
+        4000,
+      ),
       "",
       "## Qualified Development Trajectories",
       sliceUtf16(JSON.stringify(digest.evidence), 0, 9000),

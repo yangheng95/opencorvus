@@ -4,6 +4,7 @@ import { SkillCrystallizer } from "./skill-crystallizer"
 import { evaluateMeta, metaQualified } from "./meta-evaluation"
 import { revertEdits } from "./revert"
 import { EffectiveGenome } from "./effective-genome"
+import { ensureGenomeExpertSquadBridge, verifyGenomeExpertSquadRuntimeLoad } from "./expert-squad-bridge"
 import { EvalBank } from "./eval-bank"
 import { RsiQualificationSchema } from "./types"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
@@ -200,6 +201,7 @@ async function proposalFor(
           path: String(req.path),
           content: req.content as string | null,
           microToolSource: req.microToolSource as string | null | undefined,
+          extraEdits: req.extraEdits as Array<{ path: string; content: string | null }> | undefined,
         }),
       }
     case "evolve":
@@ -614,6 +616,33 @@ export namespace RsiPublicationAuthority {
       model.modelFamily,
       limits,
     )
+    ensureGenomeExpertSquadBridge()
+    if (candidate.changes.effectiveModules.includes("expert_squad")) {
+      const changedSquadIDs = new Set(
+        candidate.changes.deploymentChangedAssets
+          .filter((item) => item.kind === "expert_squad" && item.action !== "deleted")
+          .map((item) => item.key.split("/")[1]!)
+          .filter(Boolean),
+      )
+      if (changedSquadIDs.size > 0) {
+        const compiled = EffectiveGenome.compile(
+          scope.scope === "project" ? global : candidate.tree,
+          scope.scope === "project" ? candidate.tree : new Map(),
+          {
+            globalCommit: globalBase.commitSha,
+            projectCommit: scope.scope === "project" ? req.expected.commitSha : "factory",
+            projectID: scope.projectID,
+            modelFamily: model.modelFamily,
+            factoryRevision: GenomeTreeCache.factoryRevision(),
+          },
+        )
+        for (const squadID of changedSquadIDs) {
+          const squad = compiled.expertSquads.get(squadID)
+          if (!squad) continue
+          await verifyGenomeExpertSquadRuntimeLoad(squad)
+        }
+      }
+    }
     if (resumed) {
       const saved = tree(scope, resumed.sha)
       if (

@@ -6009,6 +6009,42 @@ button.release-notes-row:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.rsi-squad-detail-grid {
+  display: grid;
+  gap: var(--ui-gap-sm);
+  padding-top: var(--ui-gap-xs);
+  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--border) 68%, transparent);
+}
+
+.rsi-squad-sublist {
+  display: grid;
+  gap: var(--ui-gap-xs);
+}
+
+.rsi-squad-sublist > strong {
+  color: var(--text-strong);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.rsi-squad-chip-row {
+  display: grid;
+  gap: var(--ui-gap-xs);
+}
+
+.rsi-squad-detail-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 64%, transparent);
+  background: var(--surface-inset);
+  color: var(--text);
+  font-size: var(--ui-font-caption);
+}
+
 .rsi-assets-toolbar {
   display: grid;
   gap: var(--ui-gap-sm);
@@ -6257,6 +6293,17 @@ button.release-notes-row:focus-visible {
   display: grid;
   justify-items: start;
   gap: var(--ui-gap-xs);
+  min-width: 0;
+}
+
+.rsi-evolution-bubble-preview {
+  display: grid;
+  gap: var(--ui-gap-xs);
+  width: 100%;
+  min-width: 0;
+  max-height: min(calc(176px * var(--ui-scale)), 24vh);
+  overflow-y: auto;
+  padding-right: var(--ui-gap-xs);
 }
 
 .rsi-evolution-bubble-file-list {

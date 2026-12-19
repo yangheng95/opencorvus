@@ -22,6 +22,7 @@ import { applyRsiRetention, reclaimReplayWorkspaces } from "./retention"
 import { FrictionCollector } from "./friction-collector"
 import { GenomeRepository } from "./genome-repo"
 import { EffectiveGenome } from "./effective-genome"
+import { ensureGenomeExpertSquadBridge } from "./expert-squad-bridge"
 import { SkillCrystallizer } from "./skill-crystallizer"
 import {
   RsiGenerationDiffResponseSchema,
@@ -62,17 +63,21 @@ export namespace GatewayRsiDaemon {
   let shutdown: Promise<void> | undefined
   export function ensureStarted(): void {
     if (shutdown) throw new RsiDomainError("provider_unavailable")
+    ensureGenomeExpertSquadBridge()
     if (!unsubscribePointerEvents) {
       unsubscribePointerEvents = GenomeRepository.onPointerChanged(async () => {
         try {
-          const [{ PrimaryAssistantRegistry }, { HelperAgentRegistry }, { Skill }] = await Promise.all([
-            import("@/agent/primary-assistant-registry"),
-            import("@/agent/helper-agent-registry"),
-            import("@/skill/skill"),
-          ])
+          const [{ PrimaryAssistantRegistry }, { HelperAgentRegistry }, { Skill }, { ExpertSquadRegistry }] =
+            await Promise.all([
+              import("@/agent/primary-assistant-registry"),
+              import("@/agent/helper-agent-registry"),
+              import("@/skill/skill"),
+              import("@/expert-squad/registry"),
+            ])
           PrimaryAssistantRegistry.resetAll()
           HelperAgentRegistry.resetAll()
           await Skill.state.resetAll().catch(() => undefined)
+          await ExpertSquadRegistry.invalidateAvailable().catch(() => undefined)
         } catch {}
       })
     }
@@ -289,6 +294,10 @@ export namespace GatewayRsiDaemon {
       skills: SkillCrystallizer.listSkills({ projectID: activeViewScope === "project" ? projectID : null }).filter(
         (skill) => skill.scopeKey === key,
       ),
+      expertSquads: EffectiveGenome.listExpertSquadItems({
+        scope: activeViewScope,
+        projectID: activeViewScope === "project" ? projectID : null,
+      }),
       recentGenerations,
       recentLogs: RsiEventFeed.logs({
         scope: activeViewScope,

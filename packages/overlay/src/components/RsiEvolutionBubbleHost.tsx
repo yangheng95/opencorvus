@@ -140,7 +140,7 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
             item().changedAssets.map((a) =>
               a.kind === "micro_tool"
                 ? a.key.replace(/\.(ts|json)$/, "")
-                : a.kind === "skill"
+                : a.kind === "skill" || a.kind === "expert_squad"
                   ? a.key.split("/").slice(0, 2).join("/")
                   : a.key,
             ),
@@ -162,21 +162,23 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
             </code>
             <Show when={d().diffText.trim().length > 0}>
               <div class="rsi-evolution-bubble-expand">
-                <Show
-                  when={full()}
-                  fallback={
-                    <For each={preview()}>
-                      {(p) => (
-                        <div>
-                          <strong>{p.file}</strong>
-                          <pre class="rsi-genome-code-block">{p.lines.join("\n")}</pre>
-                        </div>
-                      )}
-                    </For>
-                  }
-                >
-                  <pre class="rsi-genome-code-block">{d().diffText}</pre>
-                </Show>
+                <div class="rsi-evolution-bubble-preview">
+                  <Show
+                    when={full()}
+                    fallback={
+                      <For each={preview()}>
+                        {(p) => (
+                          <div>
+                            <strong>{p.file}</strong>
+                            <pre class="rsi-genome-code-block">{p.lines.join("\n")}</pre>
+                          </div>
+                        )}
+                      </For>
+                    }
+                  >
+                    <pre class="rsi-genome-code-block">{d().diffText}</pre>
+                  </Show>
+                </div>
                 <Button size="sm" variant="ghost" tone="neutral" onClick={() => setFull(!full())}>
                   {full() ? t("rsi.bubble.hide_changes") : t("rsi.generation.view_diff")}
                 </Button>

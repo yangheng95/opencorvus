@@ -2191,6 +2191,11 @@ export namespace ExpertSquadPackageManager {
         (candidate) => candidate.id === id && candidate.location === input.installationScope,
       )
       if (!identity) throw new Error(`Expert squad package ${id} is not installed in ${input.installationScope} scope`)
+      if (ExpertSquadRegistry.isImmutableSnapshotRoot(identity.root)) {
+        throw new Error(
+          `Expert squad ${id} is managed by RSI Self-Evolution Genome; manage or roll it back from Self-Evolution.`,
+        )
+      }
       const expectedRoot = targetRootForLocation(
         ExpertSquadPackageLocations.resolve(input.installationScope, input.projectDirectory),
         identity.namespace,
@@ -2248,11 +2253,13 @@ export namespace ExpertSquadPackageManager {
   export async function exportArchive(input: ExportInput): Promise<ExportResult> {
     const id = ExpertSquadRegistry.parseID(input.id, "export id")
     const root = await packageRootByID(input.projectDirectory, id, input.installationScope)
-    assertInsideLocation({
-      locations: ExpertSquadPackageLocations.discover(input.projectDirectory),
-      child: root,
-      context: "expert squad export root",
-    })
+    if (!ExpertSquadRegistry.isImmutableSnapshotRoot(root)) {
+      assertInsideLocation({
+        locations: ExpertSquadPackageLocations.discover(input.projectDirectory),
+        child: root,
+        context: "expert squad export root",
+      })
+    }
     const loaded = await ExpertSquadRegistry.loadPackage(root)
     const files = (await collectPackageFiles(root)).sort((left, right) =>
       ExpertSquadArchive.compareUTF8(left.replace(/\\/g, "/"), right.replace(/\\/g, "/")),

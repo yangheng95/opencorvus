@@ -22,6 +22,11 @@ import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { RsiGenomeGenerationTable, RsiGenomePointerTable, type RsiChangedAssetRecord } from "./rsi.sql"
+import {
+  extractExpertSquadPathParts,
+  isHighRiskGenomeExpertSquadTree,
+  validateGenomeExpertSquadBundle,
+} from "./expert-squad-genome"
 import { COMMIT_SHA_REGEX, GenomeTreeCache } from "./tree-cache"
 import {
   GenomeManifestSchema,
@@ -88,6 +93,7 @@ export const GenomeSmokeBootError = NamedError.create(
       "invalid_skill",
       "invalid_hook",
       "invalid_micro_tool",
+      "invalid_expert_squad",
       "unsanitized_global_asset",
       "generation_not_promotable",
       "generation_never_activated",
@@ -259,6 +265,7 @@ export function computeChangedAssets(
 
     let microToolReadonly = true
     let hookHasExecutableCommand = false
+    let expertSquadHighRisk = false
     if (key.startsWith("micro-tools/")) {
       const base = key.replace(/\.(json|ts)$/, "")
       for (const specRaw of [beforeTree.get(`${base}.json`), afterTree.get(`${base}.json`)])
@@ -270,9 +277,20 @@ export function computeChangedAssets(
         }
     } else if (key === "hooks/hooks.json") {
       hookHasExecutableCommand = changedHookRisk(prev, next)
+    } else if (key.startsWith("expert-squads/")) {
+      const parts = extractExpertSquadPathParts(key)
+      if (parts) {
+        expertSquadHighRisk =
+          isHighRiskGenomeExpertSquadTree(beforeTree, parts.squadID) ||
+          isHighRiskGenomeExpertSquadTree(afterTree, parts.squadID)
+      }
     }
 
-    const classified = classifyGenomeAssetPath(key, { microToolReadonly, hookHasExecutableCommand })
+    const classified = classifyGenomeAssetPath(key, {
+      microToolReadonly,
+      hookHasExecutableCommand,
+      expertSquadHighRisk,
+    })
     if (classified.tier > maxRequiredTier) maxRequiredTier = classified.tier
     const prevBytes = prev !== undefined ? Buffer.byteLength(prev, "utf8") : 0
     const nextBytes = next !== undefined ? Buffer.byteLength(next, "utf8") : 0
@@ -371,7 +389,13 @@ export function verifyGenomeSmokeBoot(input: {
 
   {
     const logicalAssets = new Set(
-      diffInfo.changed.map((item) => (item.kind === "micro_tool" ? item.key.replace(/\.(json|ts)$/, "") : item.key)),
+      diffInfo.changed.map((item) =>
+        item.kind === "micro_tool"
+          ? item.key.replace(/\.(json|ts)$/, "")
+          : item.kind === "expert_squad"
+            ? item.key.split("/").slice(0, 2).join("/")
+            : item.key,
+      ),
     )
     if (logicalAssets.size > policy.max_changed_assets_per_cycle) {
       throw new GenomeSmokeBootError({
@@ -391,9 +415,30 @@ export function verifyGenomeSmokeBoot(input: {
 
   const microToolIdsJson = new Set<string>()
   const microToolIdsTs = new Set<string>()
+  const expertSquadBundles = new Map<string, Record<string, string>>()
 
   for (const [key, content] of input.candidateTree.entries()) {
     if (key === "genome.json" || key === "meta/policy.json") continue
+
+    if (key.startsWith("expert-squads/")) {
+      try {
+        const parts = extractExpertSquadPathParts(key)
+        if (!parts) throw new Error(`Invalid Expert Squad path ${key}`)
+        let bucket = expertSquadBundles.get(parts.squadID)
+        if (!bucket) {
+          bucket = {}
+          expertSquadBundles.set(parts.squadID, bucket)
+        }
+        bucket[parts.relativePath] = content
+      } catch (error) {
+        throw new GenomeSmokeBootError({
+          scopeKey: input.scopeKey,
+          code: "invalid_expert_squad",
+          message: error instanceof Error ? error.message : String(error),
+        })
+      }
+      continue
+    }
 
     if (key.startsWith("prompts/") || key.startsWith("overrides/models/") || key.startsWith("meta/")) {
       if (!content.trim() || content.includes("\0") || Buffer.byteLength(content, "utf8") > MAX_PROMPT_OVERRIDE_BYTES) {
@@ -512,6 +557,26 @@ export function verifyGenomeSmokeBoot(input: {
         scopeKey: input.scopeKey,
         code: "invalid_micro_tool",
         message: `Micro-tool ${JSON.stringify(id)} requires both micro-tools/${id}.json and micro-tools/${id}.ts`,
+      })
+    }
+  }
+
+  for (const [squadID, files] of expertSquadBundles.entries()) {
+    try {
+      const resolved = validateGenomeExpertSquadBundle({ squadID, source: input.scope, files })
+      if (resolved.tier > input.manifest.tier) {
+        throw new GenomeSmokeBootError({
+          scopeKey: input.scopeKey,
+          code: "tier_exceeded",
+          message: `Expert Squad ${JSON.stringify(squadID)} requires Tier ${resolved.tier} but candidate declared Tier ${input.manifest.tier}`,
+        })
+      }
+    } catch (error) {
+      if (error instanceof GenomeSmokeBootError) throw error
+      throw new GenomeSmokeBootError({
+        scopeKey: input.scopeKey,
+        code: "invalid_expert_squad",
+        message: `Invalid Expert Squad ${JSON.stringify(squadID)}: ${error instanceof Error ? error.message : String(error)}`,
       })
     }
   }

@@ -10,6 +10,7 @@ type Snapshot = { id: string; tree: Tree }
 
 function logical(key: string) {
   if (key.startsWith("skills/")) return key.split("/").slice(0, 2).join("/")
+  if (key.startsWith("expert-squads/")) return key.split("/").slice(0, 2).join("/")
   if (key.startsWith("micro-tools/")) return key.replace(/\.(json|ts)$/, "")
   return key.replace(/^overrides\/models\/[^/]+\//, "")
 }

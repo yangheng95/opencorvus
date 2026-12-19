@@ -5,6 +5,7 @@ import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
 import { GenomeRepository } from "./genome-repo"
 import { EffectiveGenome } from "./effective-genome"
+import { EXPERT_SQUAD_V2_AUTHORING_CONTRACT_GUIDE } from "./expert-squad-genome"
 import { FactoryGenomeAssets } from "./factory-assets"
 
 import { criticContracts, type Reason } from "./meta-regression-suite"
@@ -27,7 +28,7 @@ import {
 const log = Log.create({ service: "rsi.evolution-engine" })
 
 import type { Proposal } from "./generation-basis"
-const MAX_CRITIC_DIFF_CHARS = 32_000
+const MAX_CRITIC_DIFF_CHARS = 64_000
 
 const ProposerResponseSchema = z.discriminatedUnion("action", [
   z.strictObject({
@@ -49,7 +50,7 @@ const ProposerResponseSchema = z.discriminatedUnion("action", [
         }),
       )
       .min(1)
-      .max(16),
+      .max(48),
   }),
 ])
 
@@ -258,17 +259,43 @@ export namespace RsiEvolutionEngine {
     const policy = input.genome
       ? input.genome.policy
       : EffectiveGenome.resolveMetaPolicy({ projectID: input.projectID, ignoreAmbientPin: true })
+    const authorizedModules = input.targetModules?.length ? input.targetModules : RsiAssetKindSchema.options
+    const allowExpertSquad = authorizedModules.includes("expert_squad")
+    const existingSquads = allowExpertSquad
+      ? input.genome
+        ? [...input.genome.expertSquads.values()].map((squad) => ({
+            id: squad.id,
+            namespace: squad.namespace,
+            version: squad.manifest.version,
+            label: squad.manifest.label,
+            productPillars: squad.manifest.product_pillars,
+            agents: Object.keys(squad.manifest.capability_projection.agents).sort(),
+            workflows: Object.keys(squad.manifest.capability_projection.virtual_workflows ?? {}).sort(),
+            tier: squad.tier,
+          }))
+        : EffectiveGenome.listExpertSquadItems({ scope: input.scope, projectID: input.projectID }).map((squad) => ({
+            id: squad.id,
+            namespace: squad.namespace,
+            version: squad.version,
+            label: squad.label,
+            productPillars: squad.productPillars,
+            agents: squad.agents.map((a) => a.id),
+            workflows: squad.workflows.map((w) => w.id),
+            tier: squad.tier,
+          }))
+      : []
     const moduleConstraint = input.targetModules?.length
       ? `Authorized Modules: [${input.targetModules.join(", ")}] (ONLY edit assets belonging to these modules)`
-      : `Authorized Modules: ALL (prompt, skill, micro_tool, hook, meta) within maxTier=${input.maxTier} — you MAY coordinate edits across multiple modules in ONE atomic commit (up to ${policy.max_changed_assets_per_cycle} changed files)`
+      : `Authorized Modules: ALL (prompt, skill, micro_tool, hook, meta, expert_squad) within maxTier=${input.maxTier} — you MAY coordinate edits across multiple modules in ONE atomic commit (up to ${policy.max_changed_assets_per_cycle} logical assets; one expert-squads/<id>/** package counts as 1 logical asset)`
     const builtinToolConstraint = allowBuiltinToolEvolution
       ? "Built-in system tool prompts (prompts/tools/*.txt): explicitly enabled by operator policy (Tier 3)."
-      : "Built-in system tool prompts (prompts/tools/*.txt, e.g. bash, read, edit, write, apply_patch, glob, grep, ls): PROTECTED and EXCLUDED by default — DO NOT edit them; express tool-usage conventions via Skills (skills/<name>/SKILL.md), read-only QuickJS micro-tools, or mode/core prompts."
+      : "Built-in system tool prompts (prompts/tools/*.txt, e.g. bash, read, edit, write, apply_patch, glob, grep, ls): PROTECTED and EXCLUDED by default — DO NOT edit them; express tool-usage conventions via Skills (skills/<name>/SKILL.md), read-only QuickJS micro-tools, Expert Squads (expert-squads/<id>/**), or mode/core prompts."
 
     const userPrompt = [
       `Target Scope: ${input.scope} (maxTier=${input.maxTier})`,
       moduleConstraint,
       builtinToolConstraint,
+      ...(allowExpertSquad ? ["", EXPERT_SQUAD_V2_AUTHORING_CONTRACT_GUIDE] : []),
       ...(input.curation
         ? [
             "",
@@ -279,12 +306,15 @@ export namespace RsiEvolutionEngine {
       "Return ONLY valid JSON matching either:",
       '{"action":"noop","reason":"..."}',
       "or",
-      '{"action":"propose","title":"...","hypothesis":"...","versionNotes":"Concise release notes detailing each modified module, why it changed, and expected impact.","tier":1,"evidenceRefs":["traces/..."],"edits":[{"path":"skills/example-skill/SKILL.md","content":"---\\nname: example-skill\\ndescription: ...\\n---\\n## Trigger Signature\\n...\\n## Procedure\\n...\\n## Verification Check\\n..."},{"path":"prompts/modes/coding.txt","content":"..."}]}',
+      '{"action":"propose","title":"...","hypothesis":"...","versionNotes":"Concise release notes detailing each modified module, why it changed, and expected impact.","tier":2,"evidenceRefs":["traces/..."],"edits":[{"path":"expert-squads/example-workflow/expert-squad.jsonc","content":"..."},{"path":"expert-squads/example-workflow/README.md","content":"..."}]}',
       "",
       "## Authorized development evidence",
       sliceUtf16(JSON.stringify(evidence), 0, 10000),
       "## Skill loads and contributions",
       sliceUtf16(JSON.stringify(skills), 0, 4000),
+      ...(allowExpertSquad
+        ? ["## Active Evolved Expert Squads", sliceUtf16(JSON.stringify(existingSquads), 0, 4000)]
+        : []),
       "## Active Parent Genome Assets",
       sliceUtf16(currentAssetsSummary || "(empty overlay)", 0, 8000),
     ].join("\n")

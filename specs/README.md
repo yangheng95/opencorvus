@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [从日常工作流提炼全属性专家团（Expert Squad）的 RSI 基因组进化方案与模拟用户端到端验收](records/2026-12/2026-12-19-rsi-expert-squad-evolution.md)
+
 - [自进化系统全链路复验与审批依赖审计](records/2026-12/2026-12-19-rsi-system-acceptance.md)
 - [自进化实测的分组结果与结算记录](artifacts/2026-12-19-rsi-system-results.json)
 

@@ -4,6 +4,7 @@ import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } f
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { formatErrorDetails } from "../../services/diagnostics"
 import { activeProjectDirectory } from "../../services/project-directory"
+import { switchConfigTab } from "../../services/config-dialog-control"
 import { dialogStore } from "../../store/dialog"
 import {
   applyRsiSkillAction,
@@ -22,6 +23,7 @@ import {
   type RsiAuditAction,
   type RsiAuditLogItem,
   type RsiEvolveOutcome,
+  type RsiExpertSquadItem,
   type RsiFrictionCluster,
   type RsiGenerationDiffResponse,
   type RsiGenerationItem,
@@ -69,9 +71,9 @@ type AssetEditorState =
   | { status: "error"; path: string; error: unknown }
   | { status: "ready"; asset: RsiAssetContentResponse }
 
-type SubTab = "skills" | "generations" | "assets" | "operations" | "friction" | "logs"
+type SubTab = "skills" | "expert_squads" | "generations" | "assets" | "operations" | "friction" | "logs"
 
-const ALL_MODULES: readonly RsiAssetKind[] = ["prompt", "skill", "micro_tool", "hook", "meta"]
+const ALL_MODULES: readonly RsiAssetKind[] = ["prompt", "skill", "expert_squad", "micro_tool", "hook", "meta"]
 
 function moduleLabel(kind: RsiAssetKind): string {
   switch (kind) {
@@ -79,6 +81,8 @@ function moduleLabel(kind: RsiAssetKind): string {
       return t("rsi.module.prompt")
     case "skill":
       return t("rsi.module.skill")
+    case "expert_squad":
+      return t("rsi.module.expert_squad")
     case "micro_tool":
       return t("rsi.module.micro_tool")
     case "hook":
@@ -1031,6 +1035,7 @@ export default function RsiGenomePanel() {
                     {t("rsi.inventory.summary", {
                       prompts: inventory().prompts,
                       skills: inventory().skills,
+                      expertSquads: inventory().expertSquads,
                       microTools: inventory().microTools,
                       hooks: inventory().hooks,
                     })}
@@ -1386,6 +1391,9 @@ export default function RsiGenomePanel() {
                       <Tab value="skills" size="md" tone="neutral" data-ui="rsi-tab-skills">
                         {t("rsi.tabs.skills")} ({data().skills.length.toLocaleString(localeTag())})
                       </Tab>
+                      <Tab value="expert_squads" size="md" tone="neutral" data-ui="rsi-tab-expert-squads">
+                        {t("rsi.tabs.expert_squads")} ({data().expertSquads.length.toLocaleString(localeTag())})
+                      </Tab>
                       <Tab value="generations" size="md" tone="neutral" data-ui="rsi-tab-generations">
                         {t("rsi.tabs.generations")} ({data().recentGenerations.length.toLocaleString(localeTag())})
                       </Tab>
@@ -1530,6 +1538,163 @@ export default function RsiGenomePanel() {
                                     })}
                                   </span>
                                   <code title={item.bundleOID}>{item.bundleOID.slice(0, 10)}</code>
+                                </div>
+                              </article>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                    </TabPanel>
+
+                    <TabPanel value="expert_squads" class="rsi-genome-tabpanel">
+                      <Show
+                        when={data().expertSquads.length > 0}
+                        fallback={<SettingsEmpty>{t("rsi.expert_squad.empty")}</SettingsEmpty>}
+                      >
+                        <div class="rsi-genome-card-list" data-ui="rsi-expert-squads-list">
+                          <For each={data().expertSquads}>
+                            {(squad: RsiExpertSquadItem) => (
+                              <article class="rsi-genome-item-card" data-expert-squad={squad.id}>
+                                <div class="rsi-genome-item-head">
+                                  <div class="rsi-genome-item-title">
+                                    <strong>{squad.name}</strong>
+                                    <code>{`${squad.namespace}/${squad.id}`}</code>
+                                    <Badge tone="neutral">{`v${squad.version}`}</Badge>
+                                    <Badge tone={tierTone(squad.tier)}>{tierLabel(squad.tier)}</Badge>
+                                    <Badge tone={squad.scope === "global" ? "accent" : "neutral"}>
+                                      {squad.scope === "global" ? t("rsi.scope.global") : t("rsi.scope.project")}
+                                    </Badge>
+                                    <For each={squad.productPillars}>
+                                      {(pillar) => (
+                                        <Badge tone="ok">
+                                          {pillar === "code"
+                                            ? t("rsi.expert_squad.pillar_code")
+                                            : t("rsi.expert_squad.pillar_work")}
+                                        </Badge>
+                                      )}
+                                    </For>
+                                  </div>
+                                  <div class="rsi-genome-item-actions">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      tone="neutral"
+                                      data-ui={`rsi-squad-manifest-${squad.id}`}
+                                      onClick={() => {
+                                        setSubTab("assets")
+                                        openAssetEditor(`expert-squads/${squad.id}/expert-squad.jsonc`)
+                                      }}
+                                    >
+                                      {t("rsi.expert_squad.inspect_manifest")}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      tone="neutral"
+                                      data-ui={`rsi-squad-files-${squad.id}`}
+                                      onClick={() => {
+                                        setAssetFilter(`expert-squads/${squad.id}/`)
+                                        setSubTab("assets")
+                                      }}
+                                    >
+                                      {t("rsi.expert_squad.browse_files", {
+                                        count: squad.fileCount.toLocaleString(localeTag()),
+                                      })}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      tone="accent"
+                                      data-ui={`rsi-squad-open-catalog-${squad.id}`}
+                                      onClick={() => switchConfigTab("expert-squad")}
+                                    >
+                                      {t("rsi.expert_squad.open_catalog")}
+                                    </Button>
+                                  </div>
+                                </div>
+
+                                <Show when={squad.description}>
+                                  <p class="rsi-genome-item-summary">{squad.description}</p>
+                                </Show>
+
+                                <p class="rsi-genome-item-summary">
+                                  <strong>{t("rsi.expert_squad.selector_label")}: </strong>
+                                  {squad.selectorSummary}
+                                </p>
+
+                                <div class="rsi-genome-metrics-row">
+                                  <span>
+                                    {t("rsi.expert_squad.metrics", {
+                                      agents: squad.agentCount.toLocaleString(localeTag()),
+                                      workflows: squad.workflowCount.toLocaleString(localeTag()),
+                                      capabilitySets: squad.capabilitySetCount.toLocaleString(localeTag()),
+                                      configFields: squad.configurationFieldCount.toLocaleString(localeTag()),
+                                      publishers: squad.artifactPublisherCount.toLocaleString(localeTag()),
+                                      skills: squad.skillCount.toLocaleString(localeTag()),
+                                      tools: squad.toolCount.toLocaleString(localeTag()),
+                                      mcp: squad.mcpCount.toLocaleString(localeTag()),
+                                    })}
+                                  </span>
+                                  <span>{formatBytes(squad.totalBytes)}</span>
+                                  <code title={squad.packageDigest}>{squad.packageDigest.slice(0, 10)}</code>
+                                </div>
+
+                                <div class="rsi-squad-detail-grid">
+                                  <div class="rsi-squad-sublist">
+                                    <strong>
+                                      {t("rsi.expert_squad.agents_heading")} ({squad.agentCount.toLocaleString(localeTag())})
+                                    </strong>
+                                    <div class="rsi-squad-chip-row">
+                                      <For each={squad.agents}>
+                                        {(agent) => (
+                                          <span class="rsi-squad-detail-item" title={agent.description ?? agent.id}>
+                                            <code>{agent.id}</code>
+                                            <span>{agent.label}</span>
+                                            <Badge tone="neutral">{agent.baseRole}</Badge>
+                                            <span class="rsi-genome-stat-meta">
+                                              {t("rsi.expert_squad.caps_count", {
+                                                count: agent.capabilityRefCount.toLocaleString(localeTag()),
+                                              })}
+                                              <Show when={agent.hasPrompt}>
+                                                {" · "}
+                                                {t("rsi.expert_squad.prompt_bound")}
+                                              </Show>
+                                            </span>
+                                          </span>
+                                        )}
+                                      </For>
+                                    </div>
+                                  </div>
+
+                                  <Show when={squad.workflows.length > 0}>
+                                    <div class="rsi-squad-sublist">
+                                      <strong>
+                                        {t("rsi.expert_squad.workflows_heading")} (
+                                        {squad.workflowCount.toLocaleString(localeTag())})
+                                      </strong>
+                                      <div class="rsi-squad-chip-row">
+                                        <For each={squad.workflows}>
+                                          {(workflow) => (
+                                            <span class="rsi-squad-detail-item" title={workflow.description}>
+                                              <code>{workflow.id}</code>
+                                              <span>{workflow.label}</span>
+                                              <Show when={workflow.strategy}>
+                                                {(strategy) => <Badge tone="accent">{strategy()}</Badge>}
+                                              </Show>
+                                              <span class="rsi-genome-stat-meta">
+                                                {t("rsi.expert_squad.nodes_count", {
+                                                  count: workflow.nodeCount.toLocaleString(localeTag()),
+                                                })}
+                                              </span>
+                                            </span>
+                                          )}
+                                        </For>
+                                      </div>
+                                    </div>
+                                  </Show>
                                 </div>
                               </article>
                             )}

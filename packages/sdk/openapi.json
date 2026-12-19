@@ -20671,7 +20671,8 @@
                     "skill",
                     "micro_tool",
                     "hook",
-                    "meta"
+                    "meta",
+                    "expert_squad"
                   ],
                   "type": "string"
                 }
@@ -20772,7 +20773,8 @@
                 "skill",
                 "micro_tool",
                 "hook",
-                "meta"
+                "meta",
+                "expert_squad"
               ],
               "type": "string"
             },
@@ -20851,6 +20853,251 @@
           "createdAt",
           "reasonCode",
           "status"
+        ],
+        "type": "object"
+      },
+      "RsiExpertSquadItem": {
+        "additionalProperties": false,
+        "properties": {
+          "agentCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "agents": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "baseRole": {
+                  "type": "string"
+                },
+                "capabilityRefCount": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "hasPrompt": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "baseRole",
+                "hasPrompt",
+                "capabilityRefCount"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "artifactPublisherCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "capabilitySetCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "configurationFieldCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "fileCount": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "mcpCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "packageDigest": {
+            "type": "string"
+          },
+          "productPillars": {
+            "items": {
+              "enum": [
+                "code",
+                "work"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "type": "array"
+          },
+          "projectID": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "enum": [
+              "global",
+              "project"
+            ],
+            "type": "string"
+          },
+          "scopeKey": {
+            "type": "string"
+          },
+          "selectionGuidance": {
+            "type": "string"
+          },
+          "selectorSummary": {
+            "type": "string"
+          },
+          "skillCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "systemRole": {
+            "enum": [
+              "expert_squad_generator"
+            ],
+            "type": "string"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "const": 1,
+                "type": "number"
+              },
+              {
+                "const": 2,
+                "type": "number"
+              },
+              {
+                "const": 3,
+                "type": "number"
+              },
+              {
+                "const": 4,
+                "type": "number"
+              }
+            ]
+          },
+          "toolCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "totalBytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          },
+          "workflowCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workflows": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "nodeCount": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "strategy": {
+                  "enum": [
+                    "adaptive",
+                    "dag",
+                    "loop",
+                    "choice"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "description",
+                "nodeCount"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "scopeKey",
+          "scope",
+          "projectID",
+          "id",
+          "namespace",
+          "name",
+          "label",
+          "version",
+          "productPillars",
+          "selectorSummary",
+          "selectionGuidance",
+          "agentCount",
+          "agents",
+          "workflowCount",
+          "workflows",
+          "capabilitySetCount",
+          "configurationFieldCount",
+          "artifactPublisherCount",
+          "skillCount",
+          "toolCount",
+          "mcpCount",
+          "fileCount",
+          "totalBytes",
+          "tier",
+          "packageDigest",
+          "files"
         ],
         "type": "object"
       },
@@ -54413,7 +54660,8 @@
                         "skill",
                         "micro_tool",
                         "hook",
-                        "meta"
+                        "meta",
+                        "expert_squad"
                       ],
                       "type": "string"
                     },
@@ -54593,6 +54841,30 @@
                   },
                   "expected": {
                     "$ref": "#/components/schemas/RsiDeploymentRef"
+                  },
+                  "extraEdits": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "content": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "path": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "content"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 47,
+                    "type": "array"
                   },
                   "hypothesis": {
                     "maxLength": 2000,
@@ -55270,11 +55542,12 @@
                         "skill",
                         "micro_tool",
                         "hook",
-                        "meta"
+                        "meta",
+                        "expert_squad"
                       ],
                       "type": "string"
                     },
-                    "maxItems": 5,
+                    "maxItems": 6,
                     "minItems": 1,
                     "type": "array"
                   }
@@ -55506,7 +55779,8 @@
                                       "skill",
                                       "micro_tool",
                                       "hook",
-                                      "meta"
+                                      "meta",
+                                      "expert_squad"
                                     ],
                                     "type": "string"
                                   }
@@ -55576,7 +55850,8 @@
                                   "skill",
                                   "micro_tool",
                                   "hook",
-                                  "meta"
+                                  "meta",
+                                  "expert_squad"
                                 ],
                                 "type": "string"
                               },
@@ -55916,7 +56191,8 @@
                                     "skill",
                                     "micro_tool",
                                     "hook",
-                                    "meta"
+                                    "meta",
+                                    "expert_squad"
                                   ],
                                   "type": "string"
                                 }
@@ -55986,7 +56262,8 @@
                                 "skill",
                                 "micro_tool",
                                 "hook",
-                                "meta"
+                                "meta",
+                                "expert_squad"
                               ],
                               "type": "string"
                             },
@@ -56375,7 +56652,8 @@
                                 "skill",
                                 "micro_tool",
                                 "hook",
-                                "meta"
+                                "meta",
+                                "expert_squad"
                               ],
                               "type": "string"
                             },
@@ -56933,7 +57211,8 @@
                               "skill",
                               "micro_tool",
                               "hook",
-                              "meta"
+                              "meta",
+                              "expert_squad"
                             ],
                             "type": "string"
                           },
@@ -57031,6 +57310,12 @@
                         "total"
                       ],
                       "type": "object"
+                    },
+                    "expertSquads": {
+                      "items": {
+                        "$ref": "#/components/schemas/RsiExpertSquadItem"
+                      },
+                      "type": "array"
                     },
                     "frictionClusters": {
                       "items": {
@@ -57239,6 +57524,11 @@
                     "globalInventory": {
                       "additionalProperties": false,
                       "properties": {
+                        "expertSquads": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "hooks": {
                           "maximum": 9007199254740991,
                           "minimum": 0,
@@ -57276,6 +57566,7 @@
                         "microTools",
                         "hooks",
                         "meta",
+                        "expertSquads",
                         "totalBytes"
                       ],
                       "type": "object"
@@ -57538,6 +57829,11 @@
                         {
                           "additionalProperties": false,
                           "properties": {
+                            "expertSquads": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
                             "hooks": {
                               "maximum": 9007199254740991,
                               "minimum": 0,
@@ -57575,6 +57871,7 @@
                             "microTools",
                             "hooks",
                             "meta",
+                            "expertSquads",
                             "totalBytes"
                           ],
                           "type": "object"
@@ -57621,7 +57918,8 @@
                                     "skill",
                                     "micro_tool",
                                     "hook",
-                                    "meta"
+                                    "meta",
+                                    "expert_squad"
                                   ],
                                   "type": "string"
                                 }
@@ -57691,7 +57989,8 @@
                                 "skill",
                                 "micro_tool",
                                 "hook",
-                                "meta"
+                                "meta",
+                                "expert_squad"
                               ],
                               "type": "string"
                             },
@@ -57883,7 +58182,8 @@
                                 "skill",
                                 "micro_tool",
                                 "hook",
-                                "meta"
+                                "meta",
+                                "expert_squad"
                               ],
                               "type": "string"
                             },
@@ -58177,6 +58477,7 @@
                     "evalBank",
                     "replaySources",
                     "skills",
+                    "expertSquads",
                     "recentGenerations",
                     "recentLogs",
                     "assets"
@@ -58306,7 +58607,8 @@
                         "skill",
                         "micro_tool",
                         "hook",
-                        "meta"
+                        "meta",
+                        "expert_squad"
                       ],
                       "type": "string"
                     },
@@ -64915,7 +65217,8 @@
                         "skill",
                         "micro_tool",
                         "hook",
-                        "meta"
+                        "meta",
+                        "expert_squad"
                       ],
                       "type": "string"
                     },
@@ -65095,6 +65398,30 @@
                   },
                   "expected": {
                     "$ref": "#/components/schemas/RsiDeploymentRef"
+                  },
+                  "extraEdits": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "content": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "path": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "content"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 47,
+                    "type": "array"
                   },
                   "hypothesis": {
                     "maxLength": 2000,
@@ -65772,11 +66099,12 @@
                         "skill",
                         "micro_tool",
                         "hook",
-                        "meta"
+                        "meta",
+                        "expert_squad"
                       ],
                       "type": "string"
                     },
-                    "maxItems": 5,
+                    "maxItems": 6,
                     "minItems": 1,
                     "type": "array"
                   }
@@ -66008,7 +66336,8 @@
                                       "skill",
                                       "micro_tool",
                                       "hook",
-                                      "meta"
+                                      "meta",
+                                      "expert_squad"
                                     ],
                                     "type": "string"
                                   }
@@ -66078,7 +66407,8 @@
                                   "skill",
                                   "micro_tool",
                                   "hook",
-                                  "meta"
+                                  "meta",
+                                  "expert_squad"
                                 ],
                                 "type": "string"
                               },
@@ -66418,7 +66748,8 @@
                                     "skill",
                                     "micro_tool",
                                     "hook",
-                                    "meta"
+                                    "meta",
+                                    "expert_squad"
                                   ],
                                   "type": "string"
                                 }
@@ -66488,7 +66819,8 @@
                                 "skill",
                                 "micro_tool",
                                 "hook",
-                                "meta"
+                                "meta",
+                                "expert_squad"
                               ],
                               "type": "string"
                             },
@@ -66877,7 +67209,8 @@
                                 "skill",
                                 "micro_tool",
                                 "hook",
-                                "meta"
+                                "meta",
+                                "expert_squad"
                               ],
                               "type": "string"
                             },
@@ -67435,7 +67768,8 @@
                               "skill",
                               "micro_tool",
                               "hook",
-                              "meta"
+                              "meta",
+                              "expert_squad"
                             ],
                             "type": "string"
                           },
@@ -67533,6 +67867,12 @@
                         "total"
                       ],
                       "type": "object"
+                    },
+                    "expertSquads": {
+                      "items": {
+                        "$ref": "#/components/schemas/RsiExpertSquadItem"
+                      },
+                      "type": "array"
                     },
                     "frictionClusters": {
                       "items": {
@@ -67741,6 +68081,11 @@
                     "globalInventory": {
                       "additionalProperties": false,
                       "properties": {
+                        "expertSquads": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "hooks": {
                           "maximum": 9007199254740991,
                           "minimum": 0,
@@ -67778,6 +68123,7 @@
                         "microTools",
                         "hooks",
                         "meta",
+                        "expertSquads",
                         "totalBytes"
                       ],
                       "type": "object"
@@ -68040,6 +68386,11 @@
                         {
                           "additionalProperties": false,
                           "properties": {
+                            "expertSquads": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
                             "hooks": {
                               "maximum": 9007199254740991,
                               "minimum": 0,
@@ -68077,6 +68428,7 @@
                             "microTools",
                             "hooks",
                             "meta",
+                            "expertSquads",
                             "totalBytes"
                           ],
                           "type": "object"
@@ -68123,7 +68475,8 @@
                                     "skill",
                                     "micro_tool",
                                     "hook",
-                                    "meta"
+                                    "meta",
+                                    "expert_squad"
                                   ],
                                   "type": "string"
                                 }
@@ -68193,7 +68546,8 @@
                                 "skill",
                                 "micro_tool",
                                 "hook",
-                                "meta"
+                                "meta",
+                                "expert_squad"
                               ],
                               "type": "string"
                             },
@@ -68385,7 +68739,8 @@
                                 "skill",
                                 "micro_tool",
                                 "hook",
-                                "meta"
+                                "meta",
+                                "expert_squad"
                               ],
                               "type": "string"
                             },
@@ -68679,6 +69034,7 @@
                     "evalBank",
                     "replaySources",
                     "skills",
+                    "expertSquads",
                     "recentGenerations",
                     "recentLogs",
                     "assets"
@@ -68808,7 +69164,8 @@
                         "skill",
                         "micro_tool",
                         "hook",
-                        "meta"
+                        "meta",
+                        "expert_squad"
                       ],
                       "type": "string"
                     },

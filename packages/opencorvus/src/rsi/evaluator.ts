@@ -210,7 +210,7 @@ export namespace RsiEvaluator {
     if (!families) return
     if (
       basis.scope.scope === "global" &&
-      basis.effectiveModules.some((m) => m === "skill" || m === "prompt") &&
+      basis.effectiveModules.some((m) => m === "skill" || m === "prompt" || m === "expert_squad") &&
       !globalEvidence(db, frozen, basis.limits.minProjects, families).qualified
     )
       return

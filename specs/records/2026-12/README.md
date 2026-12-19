@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [从日常工作流提炼全属性专家团（Expert Squad）的 RSI 基因组进化方案与模拟用户端到端验收](2026-12-19-rsi-expert-squad-evolution.md)
+
 - [自进化系统全链路复验与审批依赖审计](2026-12-19-rsi-system-acceptance.md)
 
 - [自进化能否改善未见任务表现的预注册对照实验](2026-12-19-rsi-learning-study.md)
