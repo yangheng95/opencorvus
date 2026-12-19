@@ -2,6 +2,7 @@ import type { Session } from "@opencorvus-ai/sdk"
 import { runRequest } from "../cmd/run-client"
 import type { Target } from "./target"
 import { sanitize } from "../terminal/markdown"
+import { t } from "../interactive/i18n"
 
 export type Selection = {
   session?: string
@@ -50,7 +51,7 @@ export async function candidates(target: Target, all = false, signal?: AbortSign
 async function pick(sessions: Session[]) {
   const prompts = await import("@clack/prompts")
   const selected = await prompts.autocomplete({
-    message: "Resume session",
+    message: t("selectSession"),
     options: sessions.map((s) => ({
       value: s.id,
       label: sanitize(s.title),
@@ -58,7 +59,7 @@ async function pick(sessions: Session[]) {
     })),
     output: process.stderr,
   })
-  if (prompts.isCancel(selected)) throw new Error("Session selection cancelled")
+  if (prompts.isCancel(selected)) throw new Error(t("cancelled"))
   return sessions.find((s) => s.id === selected)!
 }
 
@@ -71,12 +72,11 @@ export async function selectSession(target: Target, options: Selection, signal?:
       : options.pick && !options.last && !options.continue && choices.length
         ? await pick(choices)
         : choices[0]
-    if (!source)
-      throw new Error(options.fork ? "No root session to fork in this project" : "No eligible assistant session")
+    if (!source) throw new Error(t(options.fork ? "noFork" : "noSessions"))
     if (options.all || source.directory !== target.directory) target = target.at(source.directory)
   } else if (options.session) {
     source = await runRequest("session.get", target.sdk.session.get({ sessionID: options.session }, { signal }))
-    if (!eligible(source)) throw new Error("Expected an active standalone assistant session")
+    if (!eligible(source)) throw new Error(t("standalone"))
     if (source.directory !== target.directory) target = target.at(source.directory)
   }
   if (!source) {

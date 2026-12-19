@@ -1,5 +1,6 @@
 import type { Argv, CommandModule } from "yargs"
 import { commands } from "./command-info"
+import { localized } from "./interactive/i18n"
 
 function lazy(info: { command: string; describe: string }, load: () => Promise<CommandModule<any, any>>) {
   return { ...info, load }
@@ -56,10 +57,11 @@ const completion = { command: "completion", describe: "generate shell completion
 export function commandHelp() {
   const lines: string[] = []
   for (const [title, commands] of Object.entries(groups)) {
-    lines.push("", title)
-    for (const { command, describe } of commands) lines.push("  " + String(command).padEnd(33) + describe)
+    lines.push("", localized(title))
+    for (const { command, describe } of commands)
+      lines.push("  " + String(command).padEnd(33) + localized(command.split(" ")[0]!, describe))
   }
-  lines.push("  " + completion.command.padEnd(33) + completion.describe)
+  lines.push("  " + completion.command.padEnd(33) + localized("completion", completion.describe))
   return lines.join("\n")
 }
 
@@ -69,6 +71,21 @@ export function registerCommands(
   activate: (options: Record<string, unknown>, command: string) => Promise<void>,
 ) {
   cli.completion(completion.command, completing && completion.describe)
+  cli.command({
+    command: commands.interactive.command,
+    describe: false,
+    async builder(parser) {
+      const { executionOptions, sessionOptions } = await import("./cmd/run")
+      return executionOptions(parser)
+        .positional("prompt", { type: "string", array: true, default: [] })
+        .option("print", sessionOptions.print)
+        .middleware((options) => activate(options, "interactive"))
+    },
+    async handler(options) {
+      const { interactive } = await import("./cmd/interactive")
+      await interactive(options)
+    },
+  })
   for (const { command, describe, load } of Object.values(groups).flat()) {
     cli.command({
       command,

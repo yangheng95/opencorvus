@@ -173,3 +173,43 @@
   - 独立复跑 15 组 CLI 与实时 Shell 进度测试套件（含新增 `terminal-render.test.ts`、`headless.test.ts`、`commands-sota.test.ts` 与 `bash-live-progress.test.ts`）：**124 pass / 0 fail / 409 assertions**（空与预置 SQLite 运行目录启动延迟低至 **64–77 ms**）。
   - 独立复跑全部仓库门禁：`api:routes-check`（41 文件 / 12 流）、`docs:check`（459 操作 / 28 组）、`check:package-topology`（10 包）、`check:architecture-index`（21 文档）、`typecheck` 全部通过；`check:dead-code` 对全部本轮文件 0 违例（仅剩余受保护并行文件 `packages/opencorvus/src/rsi/index.ts`）。
   - 实测隔离 `opencorvus --help` 与 `opencorvus status --json` 时发现 `completion` 帮助描述列宽为 26 与其他命令 33 不一致，已在 `src/cli/registry.ts` 统一对齐为 33 列；逐项复核 `config.ts` / `effective.ts` / `authority.ts` 托管策略防越权与 `shell/output.ts` 跨边界密钥脱敏逻辑，并通过精准暂存集上的 `check:module-topology -- --index` 门禁。
+
+### Milestone 3 实施补充（2026-12-20）
+
+#### Recall
+
+- 本轮要求实现本方案第三阶段全部交互、双语文档和真实服务端正向契约。协调方单独进行可见终端截图、人工验收和提交。禁止操作仓库索引、提交和推送，保护并行工作，包括沙箱命令、会话提示词、演化与桌面端。仅使用独立临时索引检查模块依赖。没有委托。
+- 已读仓库规范、上两阶段命令与执行、输出、终端实现、启动与附着测试、编译选项、错误日志、控制面、配置、服务商架构和生成客户端。全仓搜索表明普通入口缺少默认描述符，根打印标志被提前改写，续聊只走单轮执行。复用选项校验、目标和会话选择，在校验后懒加载交互处理器，显式子命令优先，管道与打印复用原有无头路径。独立服务启动器保持不变。
+- 会话订阅应先于快照和提交，按目录及会话隔离，切换时撤销旧观察者。复用执行轮次、服务端权限选择、问题、收件箱版本与实际回执，观察附着、排队和直接命令产生的真实消息。仅显式控制输入由本地解析。按完成的消息对申请预测，编辑、切换或忙碌即取消。调度、恢复、任务和使命入口不变。
+- 全仓检索只有全局用量接口，现有上下文与复制消息不能作为费用事实。按 06-provider 的请求账本约束，新增校验项目归属的只读 session.usage，复用 UsageStats 汇总并重新生成客户端和接口文档。无需数据库迁移。已有服务商发现与激活、配置、回退预览及授权接口直接复用。
+- 先补账本读口，再实现输入、同步恢复、滚动视口、编辑与提示、卡片、命令和编排，最后同步文档和测试。按本节原验收要求执行指定 15 个测试文件、类型、接口与文档、包与模块拓扑、架构索引、死代码和两种二进制编译检查。空目录、已有库、终端异常退出、跨工作树和并发输入是重点风险。跨平台真实终端表现待协调方实测。
+
+#### 复核范围
+
+本轮按工作树实际内容列出 48 个文件（含本记录）。启动时仓库索引已有上一阶段的暂存差异，部分文件同时显示为暂存删除和未跟踪，单看默认差异无法还原本轮范围。
+
+- `packages/opencorvus/src/cli/` 下的入口与分发为 `{index,registry,command-info,run-error}.ts`、`cmd/{interactive,run,resume,fork,auth}.ts`。普通入口保留字面量懒加载，独立服务入口未改。
+- 共享执行与渲染为 `execution/{actions,agent,attachments,events,run,session,target,turn}.ts`、`output/tools.ts`、`terminal/{diff,markdown,input,lifecycle,screen}.ts`。扩展会话级观察，轮次所有权、中止和收件箱仍由既有执行层负责。
+- 交互实现为 `interactive/{app,completion,composer,dialogs,editor,history,i18n,onboarding,slash,transcript}.ts`。显式本机文件参数走附件上传，工作区引用在目标目录解析；激活和登录后均重查可运行模型。独立登录会在新进程读取模型，交互登录则需要在原进程刷新服务商和原生助手目录。
+- 账本读口为 `packages/opencorvus/src/{server/routes/session,usage/index}.ts`。只查询目标会话的请求事件，复用原有统计汇总及价格覆盖。
+- 测试为 `packages/opencorvus/test/cli/{interactive-contracts,dispatch,startup}.test.ts`。中英文使用说明为 `packages/web/src/content/docs/{,zh-cn/}{,reference/}cli.mdx`。
+- 自动生成 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/{sdk,types}.gen.ts` 和 `packages/web/src/content/docs/{,zh-cn/}reference/api.mdx`。生成器读取完整工作树，除 `session.usage` 外也投影了并行开发的 global、gateway 下六个演化会话操作以及两处 evolve 请求体变更。未修改并行路由源码，也未手改生成文件。协调方选择性提交时须与路由来源核对。
+
+#### 本轮验证
+
+- 本机 Bun 1.4.3、Windows。已执行 `bun run --cwd packages/sdk/js build` 和 `bun run docs:api`，路由 41 个文件 / 14 个流、文档 466 个操作 / 28 组、10 个包拓扑与 21 个架构索引文档检查通过。
+- 指定 15 个命令行测试文件最终单独合跑 138 项通过、0 项失败、478 次断言，含 17 项新增契约。真实隔离服务验证审批账本与写入、问题答案数组、关闭中的队列归属、预测消息对、模板执行、分叉费用、直接终端命令及非交互分发。帮助和版本的空库与预置库冷启动为 43.0–79.1 毫秒，目录和数据库快照保持一致。并行编译期间一次已有 Windows 代理探测调用 reg.exe 超时（2 秒），导致安静模式多出警告；保留标准错误流检查，无并发编译时原命令重跑通过。未调整系统代理行为。
+- 类型检查通过。模块检查以 HEAD 为底，在独立临时对象库和临时索引中加入 37 个生产与客户端源文件，1,373 个模块、7,575 条运行期边，零环、零禁止依赖，11 个入口导入通过。仓库索引未写入。Knip 6.57.0 使用可写的独立临时目录与本机缓存运行，最后一次仅报告受保护的 `packages/opencorvus/src/rsi/index.ts`，仓库级死代码检查未通过。
+- 通过原有 artifactBundleOptions 及编译定义，分别调用 Bun.build 编译普通入口（标准模块字节码）和 overlay-server。普通可执行文件的帮助、版本、run 帮助与无效参数得到预期退出码，运行目录保持未创建。未执行完整安装包制作或发布。
+- 真实可见 Windows 终端交互、系统级信号与缩放截图由协调方另验。本轮未执行界面自动化、真实凭据登录、提交或推送。
+- **主代理独立复核、视觉打磨、空闲 `standby` 根因修复与真实可见终端验收（2026-12-20）**：
+  - **可见 Windows Console Pseudoterminal（ConPTY）+ Playwright xterm.js 实机目检**：在隔离 `OPENCORVUS_TEST_PROCESS_ROOT` / `OPENCORVUS_HOME` 与受控流式本地 Provider 上运行 `en-US` 与 `zh-CN` 两组真实交互会话，采集并逐张人工目检 6 张实机截图（欢迎页与 `/` 模糊补全、流式 Markdown/代码高亮/CJK 单元格表格、内联权限审批卡片、批准后真实写盘与彩色 Unified Diff + `@src/` 模糊补全、`zh-CN` 完整对话 + `/context` 进度条 + `!node` 终端直连 + 括号多行粘贴、80×26 窄屏缩放），两会话均以退出码 `0` 干净退出且控制台/页面错误为 `0`。
+  - **基于目检结果的 4 项界面打磨**：
+    1. `src/cli/interactive/app.ts`：斜杠补全下拉菜单展示前导 `/`（保留原 `value` 与排序语义），并对底栏统计行统一执行 `truncateCells(..., width)` 消除 80 列窄屏折行断数字问题；
+    2. `src/cli/interactive/dialogs.ts` & `src/cli/interactive/i18n.ts`：新增 `permissionPreview()` 结构化展示路径/命令/目录/地址/沙箱/授权范围，过滤内部 SHA-256 摘要噪声，单页即可完整审阅，并消除分页提示中重复的 `PgUp/PgDn`；
+    3. `src/cli/interactive/transcript.ts`：复用 `@opencorvus-ai/util/shell-result` 的 `shellCommandOutput()` 解包 `!command` 返回体，直接展示干净 stdout/stderr 而非原始 JSON 与 `<bash_metadata>` 包装。
+  - **实机暴露的共享调度根因修复（横向审计）**：实机在完成一轮对话后立即执行 `!node` 时稳定触发 `PublicSessionExecutionBusyError: Session ... is busy with another execution`。根因为 `SessionLoop` 在对话结束后进入本进程空闲 `standby`（保持本地 `PromptState` 与持久化 owner，状态为 `idle`、`active_input_message_id = null`），而 `SessionShell.shell` 此前同步调用 `SessionPromptState.start()` 无法退让本进程空闲 `standby`。横向核查全部会话入口后，在 `src/session/prompt/state.ts`、`src/session/loop.ts` 与 `src/session/shell-exec.ts` 精确引入 `standby` 标记与 `SessionPromptState.startExclusive()`——仅安全退让本进程无挂载空闲 `standby`（不含等待维护租约的 `standby`），严格保留跨进程 peer `standby` 与活跃执行拒绝并发的 `BusyError` 契约。
+  - **最终复验数据**：
+    - 全部 15 组 CLI 套件（含新增 `interactive-contracts.test.ts` 18 项契约）：**139 pass / 0 fail / 482 assertions**；空/预置数据库 `--help` / `--version` 冷启动 **53.2–90.0 ms**，目录与数据库零副作用。
+    - 4 组会话生命周期、幂等与 `standby` 回归套件（`session-shell-lifecycle`、`session-shell-idempotency`、`compaction-standby-wake`、`interactive-contracts`）：**63 pass / 0 fail / 303 assertions**（含跨进程 `standby` 并发 `BusyError` 与进程内空闲 `standby` -> `!shell` -> 续聊往返契约）。
+    - 全仓静态与生成门禁全绿：`typecheck`（0 错误）、`api:routes-check`（41 文件 / 14 流）、`docs:check`（466 操作 / 28 组）、`check:package-topology`（10 包）、`check:architecture-index`（21 文档）、精确暂存集 `check:module-topology -- --index`；`check:dead-code` 对全部本任务文件 0 违例（仅余既有并行无关文件 `src/engine/internal-git-commit-subject.ts` 与 `src/rsi/index.ts`）。

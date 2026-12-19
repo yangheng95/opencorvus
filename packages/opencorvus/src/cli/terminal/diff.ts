@@ -1,6 +1,7 @@
 import { createTwoFilesPatch } from "diff"
 import { sanitize } from "./markdown"
 import { truncateCells } from "./width"
+import { t } from "../interactive/i18n"
 
 export function unifiedDiff(path: string, before: string, after: string) {
   return createTwoFilesPatch("a/" + path, "b/" + path, before, after, "", "", { context: 3 })
@@ -30,6 +31,6 @@ export function renderDiff(patch: string, options: { color?: boolean; width?: nu
       rows.push(style && options.color ? `\x1b[${style}m${visible}\x1b[0m` : visible)
     }
   }
-  if (lines.length > limit) rows.push(`… ${lines.length - limit} more lines`)
+  if (lines.length > limit) rows.push("… " + t("more", { count: lines.length - limit }))
   return [`+${added} -${removed}`, ...rows].join("\n")
 }

@@ -110,6 +110,7 @@ import { createHash } from "node:crypto"
 import { Identifier } from "@/id/id"
 import { SessionContext } from "@/session/context"
 import { SessionContextDiagnostics } from "@/session/context-diagnostics"
+import { UsageStats } from "@/usage"
 import { SessionRewind } from "@/session/rewind"
 import { SessionRewindApplyError } from "@/session/fork-errors"
 import { withSkillCatalogReferenceRead } from "@/skill/reference-lock"
@@ -2568,6 +2569,27 @@ export const SessionRoutes = lazy(() =>
         } catch {
           return c.json({ code: "PredictionUnavailable" } as const, 503)
         }
+      },
+    )
+    .get(
+      "/:sessionID/usage",
+      describeRoute({
+        summary: "Read session usage",
+        description: "Summarize provider requests billed to this session, excluding copied conversation history.",
+        operationId: "session.usage",
+        responses: {
+          200: {
+            description: "Session request ledger totals and pricing coverage",
+            content: { "application/json": { schema: resolver(UsageStats.Summary) } },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      async (c) => {
+        const { sessionID } = c.req.valid("param")
+        await assertActiveProjectSession(sessionID)
+        return c.json(UsageStats.forSession(sessionID))
       },
     )
     .get(

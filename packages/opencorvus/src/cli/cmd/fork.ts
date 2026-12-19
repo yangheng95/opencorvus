@@ -13,11 +13,10 @@ export const ForkCommand = cmd({
         title: { type: "string" },
         worktree: { type: "boolean" },
         "settled-only": { type: "boolean" },
-        json: { type: "boolean" },
       })
       .conflicts("through", "before"),
   handler: async (args) => {
-    const { continueSession } = await import("../execution/run")
-    await continueSession({ ...args, fork: true, format: args.json ? "json" : args.format })
+    const { interactive } = await import("./interactive")
+    await interactive({ ...args, fork: true }, true)
   },
 })

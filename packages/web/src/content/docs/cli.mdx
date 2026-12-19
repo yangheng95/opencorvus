@@ -5,6 +5,36 @@ description: OpenCorvus command-line interface reference.
 
 `opencorvus` is the unified CLI command. Source subcommands are registered in `packages/opencorvus/src/index.ts`; local builds emit binaries under `packages/opencorvus/dist/opencorvus-<platform>/opencorvus`.
 
+## Interactive terminal
+
+Run `opencorvus` to start a conversation or `opencorvus "Explain this project"` to send the first prompt. Explicit subcommands take precedence. Use `-p`, `--print` or `--format json` for scripts. Piped input and redirected output also select headless execution. Use `--` before a prompt that starts with a command name.
+
+On first use, choose a connected model or confirm a discovered provider. You can also sign in with `auth login` on the host. OpenCorvus checks the model list before saving your project default. Use `-m provider/model`, `--variant`, `--agent`, `--preset`, `--permission-mode`, `--sandbox`, `--attach` or `-C` at startup. Use `-c` or `--last` to continue, `-s ID` for a specific session and `--worktree` with a selected session to fork into a separate worktree.
+
+Type `@src/main.ts`, `@src/main.ts#L10-L40` or `@"case files/report.md"` to reference a workspace file. With an attached server these paths name server files. Use `-f` or `-i` to upload local files or images. **A leading `!` runs a shell command directly on the selected host.** Check the directory before sending it.
+
+| Keys | Action |
+| --- | --- |
+| Enter / Tab | Send or accept a completion. During a turn, Enter steers and Tab without a completion queues a later turn. The receipt shows the committed lane, zero-based position and revision. |
+| Ctrl+J, Shift+Enter, Alt+Enter, or a final backslash then Enter | Insert a newline. Bracketed paste keeps multiline input together. |
+| ↑ / ↓, Ctrl+R | Recall project history or search it. Typed prompts persist in local state. |
+| ← / →, Home / End, Ctrl+A / E, Ctrl+U / K / W | Move by grapheme, jump to line boundaries, delete to the start or end, or delete the previous word. |
+| Ctrl+G, Ctrl+L, Shift+Tab | Edit in VISUAL or EDITOR, clear the viewport, or cycle permission modes. |
+| Esc / Ctrl+C | Dismiss a suggestion or stop a running turn while preserving the inbox. Ctrl+C clears a draft. Press twice on empty input to exit, or press Ctrl+D. |
+
+Use arrows and Enter in pickers. Permission cards offer only the choices allowed by the server. Use the displayed letter or select a choice. A denial accepts an optional reason. Use Space for multiple answers, Enter to confirm, or Esc to reject a question. Use PgUp/PgDn for long previews. With `composer_predictions.enabled`, Tab can accept a suggestion after a settled reply.
+
+| Commands | Purpose |
+| --- | --- |
+| `/help`, `/status`, `/mcp`, `/skills` | Inspect the session and discover server commands, including project templates, skills and Model Context Protocol prompts. |
+| `/new`, `/clear`, `/resume [sessionID]`, `/fork [title] [--worktree]` | Start, clear the viewport, switch or branch. A worktree fork changes the active directory. |
+| `/model [id] [variant]`, `/agent [id]`, `/mode [preset\|permission]`, `/thinking [on\|off]` | Select a model, assistant, security policy or reasoning display. |
+| `/compact [focus]`, `/context`, `/cost` | Compact history, inspect context and cache use, or see this session’s request ledger. Copied messages carry no new charges. |
+| `/diff [session\|workspace\|staged]`, `/rewind [messageID]` | Inspect changes or preview affected files before confirming a restore and conversation fork. |
+| `/review [args]`, `/init`, `/copy`, `/editor` | Review, initialize project guidance, copy the latest answer or open the draft editor. |
+| `/steer <msg>`, `/queue [list\|clear]`, `/permissions [grants]`, `/permissions revoke <id>` | Guide the active turn, manage queued input and inspect or revoke grants. |
+| `/exit`, `/quit` | Leave the terminal. |
+
 ## Global flags
 
 | flag                | purpose                             |
@@ -63,7 +93,7 @@ opencorvus run "Summarize" --output-schema report.schema.json -o report.json
 
 - `opencorvus review [prompt..]` runs the review command. Choose one of `--uncommitted` (default), `--base BRANCH` (merge base through HEAD) or `--commit SHA`.
 - `opencorvus resume [sessionID] [prompt..]` selects an active assistant conversation. Use the terminal picker, `--last`, or `--all` to search across projects. Use `-p` for headless output.
-- `opencorvus fork [sessionID] [prompt..]` accepts `--last`, `--through ID` (inclusive) or `--before ID` (exclusive), `--title`, `--worktree`, `--settled-only` and `--json`. Without a prompt, resume and fork return the session identity.
+- `opencorvus fork [sessionID] [prompt..]` accepts `--last`, `--through ID` (inclusive) or `--before ID` (exclusive), `--title`, `--worktree`, `--settled-only` and `--json`. In a terminal, resume and fork open the selected session. Headless calls without a prompt return its identity.
 
 These commands accept `--model`, `--variant`, `--format`, `--attach`, `--dir`, `--thinking`, `--color` and `-o`.
 

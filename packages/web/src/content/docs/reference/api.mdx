@@ -300,6 +300,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/session/{sessionID}/todo` | Get session todos Errors: `BadRequestError`, `NotFoundError`. | `session.todo` |
 | GET | `/session/{sessionID}/trace` | Get session AgentTrace events | `session.trace` |
 | GET | `/session/{sessionID}/turn-artifacts` | Project Mission child Task artifacts onto their owning turns Errors: `NotFoundError`. | `session.turnArtifacts` |
+| GET | `/session/{sessionID}/usage` | Read session usage Errors: `BadRequestError`, `NotFoundError`. | `session.usage` |
 
 ### Continuous goals
 

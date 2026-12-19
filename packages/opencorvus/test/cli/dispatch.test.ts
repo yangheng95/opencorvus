@@ -48,6 +48,8 @@ test("run error output follows the root operation, option values and end-of-opti
     [["--profile", "studio-full", "exec", "hi", "--format=json"], "json"],
     [["--print-logs", "-p", "hi", "--format", "json"], "json"],
     [["--format=json", "--print", "hi"], "json"],
+    [["draft", "--format=json"], "json"],
+    [["resume", "--last", "--json"], "json"],
     [["--profile", "run", "models", "--format=json"], "text"],
     [["--log-level", "exec", "--format=json"], "text"],
     [["--model", "run", "--format=json"], "text"],

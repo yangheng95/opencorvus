@@ -555,7 +555,9 @@ export namespace SessionLoop {
     log.info("entering standby", { sessionID: input.sessionID })
     touch(input.sessionID)
     const waitForWake = waitForUserMessage(input)
-    await SessionPromptState.enterStandby(input.sessionID, input.abort)
+    await SessionPromptState.enterStandby(input.sessionID, input.abort, {
+      idle: input.waitingControlID === undefined,
+    })
     SessionRuntimeContractStore.settleConsumedWake(input.sessionID)
     await standbyObserverForTest?.(input.sessionID)
     return { waitForWake }
@@ -2083,6 +2085,7 @@ export namespace SessionLoop {
           if (outcome.type === "stop") break
           standby = outcome
           await lifecycle.runOutside(async () => outcome.waitForWake)
+          SessionPromptState.leaveStandby(sessionID, abort)
           if (abort.aborted) {
             await runInActiveInstance(finalizePrompt)
             break

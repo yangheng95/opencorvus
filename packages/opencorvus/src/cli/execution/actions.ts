@@ -1,6 +1,7 @@
 import type { OpenCorvusClient, FilePartInput, OutputFormat } from "@opencorvus-ai/sdk"
 import { parseModelReference } from "../../provider/model-ref"
 import { runRequest } from "../cmd/run-client"
+import { t } from "../interactive/i18n"
 
 export { enqueue } from "./inbox"
 
@@ -12,6 +13,9 @@ export type Policy = {
 
 export async function configure(sdk: OpenCorvusClient, sessionID: string, options: Policy, signal: AbortSignal) {
   if (!options.preset && !options.permissionMode && !options.sandbox) return
+  // Security is evaluated on every tool invocation, including attached turns.
+  const status = (await runRequest("session.status", sdk.session.status({}, { signal })))[sessionID]
+  if (status?.type === "streaming" || status?.type === "retry") throw new Error(t("modeBusy"))
   return runRequest(
     "session.config.update",
     sdk.session.config.update(

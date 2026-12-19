@@ -1,4 +1,5 @@
 import type { ToolPart } from "@opencorvus-ai/sdk"
+import { localized, t } from "../interactive/i18n"
 import { renderDiff, unifiedDiff } from "../terminal/diff"
 import { sanitize } from "../terminal/markdown"
 import { truncateCells } from "../terminal/width"
@@ -17,15 +18,19 @@ function words(...items: unknown[]) {
 function summary(tool: string, input: Fields, meta: Fields, title: string) {
   const path = input.filePath ?? input.path
   const count = meta.matches ?? meta.count
-  const hits = typeof count === "number" ? `· ${count} matches` : ""
+  const hits = typeof count === "number" ? "· " + t("hits", { count }) : ""
   switch (tool) {
     case "bash":
-      return words("$", input.command, meta.exit !== undefined ? `· exit ${meta.exit}` : "")
+      return words(
+        "$",
+        input.command,
+        meta.exit !== undefined ? "· " + t("shellExit", { code: String(meta.exit) }) : "",
+      )
     case "process":
-      return words("Process", input.action, input.process_id ?? meta.process_id, meta.status)
+      return words(localized("Process"), input.action, input.process_id ?? meta.process_id, meta.status)
     case "apply_patch":
       return words(
-        "Patch",
+        localized("Patch"),
         list(meta.files)
           .map((item) => {
             const file = fields(item)
@@ -34,16 +39,16 @@ function summary(tool: string, input: Fields, meta: Fields, title: string) {
           .join(", ") || title,
       )
     case "edit":
-      return words("Edit", path)
+      return words(localized("Edit"), path)
     case "write":
       return words(
-        "Write",
+        localized("Write"),
         path,
-        typeof input.content === "string" ? `· ${input.content.split("\n").length} lines` : "",
+        typeof input.content === "string" ? "· " + t("lines", { count: input.content.split("\n").length }) : "",
       )
     case "read":
       return words(
-        "Read",
+        localized("Read"),
         path ??
           list(input.files)
             .map((f) => fields(f).filePath ?? f)
@@ -52,28 +57,28 @@ function summary(tool: string, input: Fields, meta: Fields, title: string) {
         input.limit,
       )
     case "glob":
-      return words("Glob", list(input.patterns).join(", ") || input.pattern, path, hits)
+      return words(localized("Glob"), list(input.patterns).join(", ") || input.pattern, path, hits)
     case "list":
-      return words("List", path ?? ".", hits)
+      return words(localized("List"), path ?? ".", hits)
     case "search_code":
-      return words("Search", input.pattern, path, hits)
+      return words(localized("Search"), input.pattern, path, hits)
     case "delegate_agent":
       return words(
-        "Delegate",
+        localized("Delegate"),
         input.action ?? "spawn",
         input.session_id ?? list(input.session_ids).join(", "),
         input.instruction,
         meta.status,
       )
     case "run_script":
-      return words("Script", input.description ?? title, input.allow_writes ? "· writable" : "")
+      return words(localized("Script"), input.description ?? title, input.allow_writes ? "· " + t("writable") : "")
     case "code_intel":
-      return words("Code", input.action, input.query ?? path, input.line)
+      return words(localized("Code"), input.action, input.query ?? path, input.line)
     case "memory":
-      return words("Memory", input.action, input.query ?? input.title ?? input.fileId)
+      return words(localized("Memory"), input.action, input.query ?? input.title ?? input.fileId)
     case "capability_search":
       return words(
-        "Capabilities",
+        localized("Capabilities"),
         list(input.queries).join(", ") ||
           list(input.exact_refs)
             .map((v) => fields(v).id)
@@ -82,27 +87,27 @@ function summary(tool: string, input: Fields, meta: Fields, title: string) {
       )
     case "question":
       return words(
-        "Ask",
+        localized("Ask"),
         list(input.questions)
           .map((q) => fields(q).question)
           .join(" · ") || title,
       )
     case "todo":
       return words(
-        "Todos",
+        localized("Todos"),
         input.action,
         list(input.todos ?? meta.todos)
           .map((t) => words(fields(t).status === "completed" ? "[x]" : "[ ]", fields(t).content))
           .join(" "),
       )
     case "skill":
-      return words("Skill", input.name)
+      return words(localized("Skill"), input.name)
     case "webfetch":
-      return words("Fetch", input.url)
+      return words(localized("Fetch"), input.url)
     case "websearch":
-      return words("Web", input.query)
+      return words(localized("Web"), input.query)
     case "external_code_search":
-      return words("External code", input.query)
+      return words(localized("External code"), input.query)
   }
   if (/^(browser|computer)_/.test(tool))
     return words(tool.replaceAll("_", " "), input.action, input.url ?? input.selector ?? input.key ?? title)

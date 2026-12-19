@@ -8,12 +8,13 @@ export function continuationOptions(parser: Argv) {
     .positional("sessionID", { type: "string" })
     .positional("prompt", { type: "string", array: true, default: [] })
     .options(sessionOptions)
+    .option("json", { type: "boolean", describe: "emit JSON instead of opening the terminal" })
 }
 export const ResumeCommand = cmd({
   ...commands.resume,
   builder: continuationOptions,
   handler: async (args) => {
-    const { continueSession } = await import("../execution/run")
-    await continueSession(args)
+    const { interactive } = await import("./interactive")
+    await interactive(args, true)
   },
 })

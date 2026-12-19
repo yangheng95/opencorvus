@@ -746,6 +746,8 @@ import type {
   SessionTurnArtifactsResponses,
   SessionUpdateErrors,
   SessionUpdateResponses,
+  SessionUsageErrors,
+  SessionUsageResponses,
   SkillBatchMountInput,
   SkillBatchMountOverrideErrors,
   SkillBatchMountOverrideResponses,
@@ -17349,6 +17351,35 @@ export class Session4 extends HeyApiClient {
     })
   }
 
+  /**
+   * Read session usage
+   *
+   * Summarize provider requests billed to this session, excluding copied conversation history.
+   */
+  public usage<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<SessionUsageResponses, SessionUsageErrors, ThrowOnError>({
+      url: "/session/{sessionID}/usage",
+      ...options,
+      ...params,
+    })
+  }
 
   private _config?: Config3
   get config(): Config3 {

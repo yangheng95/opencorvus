@@ -2,7 +2,6 @@ import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { type Submission, configure, interrupt, submit, type Policy } from "./actions"
 import type { RunEvent } from "../output/jsonl"
 import { projection, sessionOf, subscribe } from "./events"
-import { runRequest } from "../cmd/run-client"
 import { interactions, type Pending } from "./interactions"
 
 export function stallTimeout() {
@@ -107,15 +106,7 @@ export async function turn(
   })
   try {
     await ready.promise
-    if (policy.preset || policy.permissionMode || policy.sandbox) {
-      // A session policy is live for every tool invocation. Never change an
-      // attached operator's policy while that operator still owns a turn.
-      const status = (await runRequest("session.status", sdk.session.status({}, { signal: request.signal })))[sessionID]
-      if (status?.type === "streaming" || status?.type === "retry") {
-        throw new Error("Wait for the active turn to settle before changing session security")
-      }
-      await configure(sdk, sessionID, policy, request.signal)
-    }
+    await configure(sdk, sessionID, policy, request.signal)
     const reply = await submit(sdk, input, request.signal)
     if (reply.info.error) throw reply.info.error
     if (reply.info.parentID !== messageID && !reply.info.acceptedInputMessageIDs?.includes(messageID))

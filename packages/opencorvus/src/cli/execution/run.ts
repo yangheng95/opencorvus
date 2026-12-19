@@ -14,7 +14,7 @@ import { selectSession, type Selection } from "./session"
 import { attachments } from "./attachments"
 import { stallTimeout, turn } from "./turn"
 
-type Options = Selection &
+export type Options = Selection &
   Policy &
   OutputOptions & {
     words: string[]
@@ -29,24 +29,6 @@ type Options = Selection &
     review?: string
     continuation?: boolean
   }
-
-export async function continueSession(
-  args: Omit<Options, "words"> & { sessionID?: string; prompt?: string[]; "--"?: string[] },
-) {
-  const words = [...(args.prompt ?? []), ...(args["--"] ?? [])]
-  let session = args.sessionID
-  if (args.last && session) {
-    words.unshift(session)
-    session = undefined
-  }
-  return run({
-    ...args,
-    session,
-    words,
-    continuation: true,
-    pick: !session && !args.last && !!process.stdin.isTTY && !!process.stderr.isTTY,
-  })
-}
 
 export async function run(args: Options) {
   let sessionID: string | undefined

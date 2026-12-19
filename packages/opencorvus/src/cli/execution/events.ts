@@ -82,7 +82,7 @@ export function sessionOf(event: Event) {
   if ("sessionID" in event.properties) return event.properties.sessionID
 }
 
-export function projection(inputID: string, emit: (event: RunEvent) => void) {
+export function projection(inputID: string | undefined, emit: (event: RunEvent) => void) {
   const assistants = new Set<string>()
   const complete = new Set<string>()
   const tools = new Set<string>()
@@ -117,6 +117,7 @@ export function projection(inputID: string, emit: (event: RunEvent) => void) {
       }
       if (part.time?.end === undefined) return
       emit({ type: part.type, part })
+      streamed.delete(part.id)
     } else if (part.type === "step-start" || part.type === "step-finish")
       emit({ type: part.type === "step-start" ? "step_start" : "step_finish", part })
     else if (part.type === "file") emit({ type: "file", part })
@@ -126,7 +127,10 @@ export function projection(inputID: string, emit: (event: RunEvent) => void) {
   function observe(event: Event) {
     if (event.type === "message.updated") {
       const info = event.properties.info
-      if (info.role === "assistant" && (info.parentID === inputID || info.acceptedInputMessageIDs?.includes(inputID)))
+      if (
+        info.role === "assistant" &&
+        (!inputID || info.parentID === inputID || info.acceptedInputMessageIDs?.includes(inputID))
+      )
         assistants.add(info.id)
     } else if (event.type === "message.part.updated") part(event.properties.part)
     else if (event.type === "message.part.delta") {

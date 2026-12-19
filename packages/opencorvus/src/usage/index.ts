@@ -2,7 +2,7 @@ import { RsiBudgetLedger } from "@/rsi/budget-ledger"
 import { DateTime, IANAZone } from "luxon"
 import z from "zod"
 
-import { Database, and, asc, gte, lt } from "@/storage/db"
+import { Database, and, asc, eq, gte, lt } from "@/storage/db"
 import { Message } from "@/session/message"
 import { ProviderUsageEventTable, type UsagePurpose } from "./usage.sql"
 import { Identifier } from "@/id/id"
@@ -92,7 +92,7 @@ export namespace UsageStats {
     .strict()
     .meta({ ref: "UsageBillingCoverage" })
 
-  const Summary = z
+  export const Summary = z
     .object({
       tokens: TokenTotals,
       costUSD: z.number(),
@@ -312,6 +312,14 @@ export namespace UsageStats {
     const summary = emptySummary()
     for (const record of records) addRecord(summary, record)
     return finishSummary(summary)
+  }
+
+  /** A fork owns only requests made under its own identity. */
+  export function forSession(sessionID: string) {
+    const rows = Database.use((db) =>
+      db.select().from(ProviderUsageEventTable).where(eq(ProviderUsageEventTable.session_id, sessionID)).all(),
+    )
+    return totalsFor(rows.map(fromLedgerRow))
   }
 
   export function summarize(records: readonly Record[]) {

@@ -1,4 +1,5 @@
 import { commands } from "../command-info"
+import { localized, t } from "../interactive/i18n"
 import { cmd } from "./cmd"
 import type * as prompts from "@clack/prompts"
 import { UI } from "../ui"
@@ -27,7 +28,7 @@ export async function handlePluginAuth(
   let index = 0
   if (plugin.auth.methods.length > 1) {
     const method = await promptRuntime.select({
-      message: "Login method",
+      message: t("loginMethod"),
       options: [
         ...plugin.auth.methods.map((x, index) => ({
           label: x.label,
@@ -80,7 +81,7 @@ export async function handlePluginAuth(
     }
 
     if (authorization.url) {
-      promptRuntime.log.info("Go to: " + authorization.url)
+      promptRuntime.log.info(t("open",{url:authorization.url}))
     }
 
     if (authorization.method === "auto") {
@@ -88,7 +89,7 @@ export async function handlePluginAuth(
         promptRuntime.log.info(authorization.instructions)
       }
       const spinner = promptRuntime.spinner()
-      spinner.start("Waiting for authorization...")
+      spinner.start(t("authorize"))
       try {
         await ProviderAuth.callback({
           providerID: provider,
@@ -96,16 +97,16 @@ export async function handlePluginAuth(
           flowID: authorization.flowID,
         })
       } catch (error) {
-        spinner.stop("Failed to authorize", 1)
+        spinner.stop(t("failedAuth"), 1)
         throw error
       }
-      spinner.stop("Login successful")
+      spinner.stop(t("loginSuccess"))
     }
 
     if (authorization.method === "code") {
       const code = await promptRuntime.text({
-        message: "Paste the authorization code here: ",
-        validate: (x) => (x && x.length > 0 ? undefined : "Required"),
+        message: t("authCode"),
+        validate: (x) => (x && x.length > 0 ? undefined : t("required")),
       })
       if (promptRuntime.isCancel(code)) {
         await ProviderAuth.cancel({ providerID: provider, method: index, flowID: authorization.flowID })
@@ -117,29 +118,29 @@ export async function handlePluginAuth(
         code,
         flowID: authorization.flowID,
       })
-      promptRuntime.log.success("Login successful")
+      promptRuntime.log.success(t("loginSuccess"))
     }
 
-    promptRuntime.outro("Done")
+    promptRuntime.outro(t("done"))
     return true
   }
 
   if (method.type === "external") {
     await ProviderAuth.execute({ providerID: provider, method: index, inputs })
-    promptRuntime.log.success("Login successful")
-    promptRuntime.outro("Done")
+    promptRuntime.log.success(t("loginSuccess"))
+    promptRuntime.outro(t("done"))
     return true
   }
 
   if (method.type === "api") {
     const key = await promptRuntime.password({
-      message: "Enter your API key",
-      validate: (x) => (x && x.length > 0 ? undefined : "Required"),
+      message: t("apiKey"),
+      validate: (x) => (x && x.length > 0 ? undefined : t("required")),
     })
     if (promptRuntime.isCancel(key)) throw new UI.CancelledError()
     await ProviderAuth.execute({ providerID: provider, method: index, inputs: { ...inputs, key } })
-    promptRuntime.log.success("Login successful")
-    promptRuntime.outro("Done")
+    promptRuntime.log.success(t("loginSuccess"))
+    promptRuntime.outro(t("done"))
     return true
   }
 
@@ -261,10 +262,10 @@ export const AuthLoginCommand = cmd({
     const { Plugin } = await import("../../plugin")
     const { Instance } = await import("../../project/instance")
     await Instance.provide({
-      directory: process.cwd(),
+      directory: Instance.current()?.directory ?? process.cwd(),
       async fn() {
         UI.empty()
-        prompts.intro("Add credential")
+        prompts.intro(t("credentials"))
         const rawTarget = args.target?.trim()
         if (rawTarget && /^https?:\/\//i.test(rawTarget)) {
           const { origin, manifest } = await fetchWellKnownManifest(rawTarget)
@@ -291,7 +292,7 @@ export const AuthLoginCommand = cmd({
             token,
           })
           prompts.log.success("Logged into " + origin)
-          prompts.outro("Done")
+          prompts.outro(t("done"))
           return
         }
         const config = await Config.get()
@@ -332,7 +333,7 @@ export const AuthLoginCommand = cmd({
         let provider =
           rawTarget ||
           (await prompts.autocomplete({
-            message: "Select provider",
+            message: t("provider"),
             maxItems: 8,
             options: [
               ...pipe(
@@ -346,24 +347,24 @@ export const AuthLoginCommand = cmd({
                   label: x.name,
                   value: x.id,
                   hint: {
-                    opencorvus: "recommended",
-                    anthropic: "Claude Max or API key",
-                    openai: "ChatGPT sign-in or API key",
-                    google: "Google AI Ultra or Gemini API key",
-                    "amazon-bedrock": "AWS profile or Bedrock API key",
-                    "google-vertex": "Google Cloud ADC or Vertex API key",
-                    azure: "Microsoft Entra ID (Azure CLI) or API key",
+                    opencorvus: localized("recommended"),
+                    anthropic: localized("Claude Max or API key"),
+                    openai: localized("ChatGPT sign-in or API key"),
+                    google: localized("Google AI Ultra or Gemini API key"),
+                    "amazon-bedrock": localized("AWS profile or Bedrock API key"),
+                    "google-vertex": localized("Google Cloud ADC or Vertex API key"),
+                    azure: localized("Microsoft Entra ID (Azure CLI) or API key"),
                   }[x.id],
                 })),
               ),
               ...pluginProviders.map((x) => ({
                 label: x.name,
                 value: x.id,
-                hint: "plugin",
+                hint: localized("plugin"),
               })),
               {
                 value: "other",
-                label: "Other",
+                label: t("other"),
               },
             ],
           }))
@@ -378,7 +379,7 @@ export const AuthLoginCommand = cmd({
 
         if (provider === "other") {
           provider = await prompts.text({
-            message: "Enter provider id",
+            message: t("providerID"),
             validate: (x) => (x && x.match(/^[0-9a-z-]+$/) ? undefined : "a-z, 0-9 and hyphens only"),
           })
           if (prompts.isCancel(provider)) throw new UI.CancelledError()
@@ -422,8 +423,8 @@ export const AuthLoginCommand = cmd({
         }
 
         const key = await prompts.password({
-          message: "Enter your API key",
-          validate: (x) => (x && x.length > 0 ? undefined : "Required"),
+          message: t("apiKey"),
+          validate: (x) => (x && x.length > 0 ? undefined : t("required")),
         })
         if (prompts.isCancel(key)) throw new UI.CancelledError()
         await Auth.set(provider, {
@@ -431,7 +432,7 @@ export const AuthLoginCommand = cmd({
           key,
         })
 
-        prompts.outro("Done")
+        prompts.outro(t("done"))
       },
     })
   },

@@ -73,6 +73,7 @@ export namespace SessionPromptState {
       finish(error?: unknown): void
       reusable: Promise<void>
       reuse(): void
+      standby?: boolean
       terminating?: "closing" | "releasing"
       cancellationSettlementRequired?: boolean
       timeCreated: number
@@ -316,6 +317,54 @@ export namespace SessionPromptState {
     return admission.type === "owner" ? admission.abort : undefined
   }
 
+  /** Acquire exclusive local ownership for an operation that cannot attach to a
+   *  Prompt loop (such as direct operator shell). Retires only an idle, unattached
+   *  local standby owner in this process; cross-process peers and active executions
+   *  continue to fail with BusyError. */
+  export async function startExclusive(
+    sessionID: string,
+    directory?: string,
+    waitSignal?: AbortSignal,
+  ): Promise<AbortSignal | undefined> {
+    while (true) {
+      waitSignal?.throwIfAborted()
+      const entry = existingStateEntryForSession(sessionID, directory)
+      const match = entry.promptState?.[sessionID]
+      if (match?.terminating) {
+        await awaitWithAbort(match.reusable, waitSignal)
+        continue
+      }
+      if (
+        match &&
+        match.standby &&
+        !match.abort.signal.aborted &&
+        !match.cancellation &&
+        match.callbacks.length === 0 &&
+        !SessionStatus.isActive(sessionID)
+      ) {
+        const receipt = cancelOwned(sessionID, entry.key, match.abort.signal, {
+          origin: createExecutionCancellationOrigin({
+            actor: "runtime",
+            source: "runtime.prompt_owner",
+            surface: "session.shell",
+            reason: "Retire idle standby prompt owner for exclusive session execution",
+            targetSessionID: sessionID,
+          }),
+        })
+        if (receipt) {
+          await awaitWithAbort(receipt.reusable, waitSignal)
+          continue
+        }
+      }
+      const receipt = cancellationReceipts.get(sessionID)
+      if (receipt?.directory === directoryKey(directory) && !hasAdoptableRetainedCleanup(receipt)) {
+        await awaitWithAbort(receipt.reusable, waitSignal)
+        continue
+      }
+      return start(sessionID, directory)
+    }
+  }
+
   /** A completed turn may still own an idle loop that will accept its next input. */
   export function assertLocalPromptIdle(sessionID: string) {
     if (processSettlementGate) throw new Error("Cannot reserve a Session prompt start during runtime settlement")
@@ -386,15 +435,24 @@ export namespace SessionPromptState {
     owner.throwIfAborted()
     const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
     if (!match || match.terminating) throw new SessionPromptLoopFinishedError(sessionID)
+    match.standby = false
     SessionStatus.beginExecutionOccurrence(sessionID, inputMessageID, owner)
     SessionPromptOwner.setExecutionInput(match.durableOwner, inputMessageID)
   }
 
-  export function enterStandby(sessionID: string, owner: AbortSignal) {
+  export function enterStandby(sessionID: string, owner: AbortSignal, options?: { idle?: boolean }) {
     const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
-    if (match && !match.terminating && !owner.aborted) SessionPromptOwner.setExecutionInput(match.durableOwner, null)
+    if (match && !match.terminating && !owner.aborted) {
+      SessionPromptOwner.setExecutionInput(match.durableOwner, null)
+      match.standby = options?.idle === true
+    }
     SessionStatus.clearContinuingPromptGeneration(sessionID, owner)
     return SessionStatus.set(sessionID, { type: "idle" }, { promptGenerationOwner: owner })
+  }
+
+  export function leaveStandby(sessionID: string, owner: AbortSignal): void {
+    const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
+    if (match) match.standby = false
   }
 
   export function bindMessageOwner(sessionID: string, messageID: string, owner: AbortSignal): void {
@@ -442,6 +500,7 @@ export namespace SessionPromptState {
       return Promise.reject(new Error(`Session ${sessionID} prompt owner missing during attach`))
     }
     if (match.terminating) return Promise.reject(new BusyError(sessionID))
+    match.standby = false
     publishPromptOwnerCapture(sessionID, match, false)
     if (match.abort.signal.aborted || match.timeCancelled !== undefined) {
       if (!match.cancellation) {
@@ -479,6 +538,7 @@ export namespace SessionPromptState {
   export function beginTermination(sessionID: string, owner: AbortSignal, directory?: string): boolean {
     const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
     if (!match || match.abort.signal !== owner) return false
+    match.standby = false
     if (!match.terminating && !match.cancellation) SessionPromptOwner.beginInboxClose(sessionID, match.durableOwner.generation)
     match.terminating ??= "closing"
     return true
@@ -918,6 +978,7 @@ export namespace SessionPromptState {
     options: { origin: ExecutionCancellationOrigin; settlementRequired?: boolean },
   ): CancellationReceipt {
     log.info("cancel", { sessionID })
+    match.standby = false
     if (match.cancellation) {
       const receipt = cancellationReceipts.get(sessionID)
       if (receipt?.owner === match.abort.signal) {

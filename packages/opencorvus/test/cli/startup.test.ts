@@ -77,11 +77,19 @@ for (const state of ["empty", "populated"]) {
         console.info(`CLI ${state} ${arg} cold=${cold.elapsed.toFixed(1)}ms warm=${warm.elapsed.toFixed(1)}ms`)
         expect(warm.stdout).toBe(cold.stdout)
         if (arg === "--version") expect(cold.stdout.trim()).toBe(VERSION)
-        else expect(cold.stdout).toMatch(/^OpenCorvus\r?\n\r?\nUsage: opencorvus <command> \[options\]/)
+        else
+          expect(cold.stdout).toMatch(
+            /^OpenCorvus\r?\n\r?\nUsage: opencorvus \[prompt\.\.\] \[options\]\r?\n +opencorvus <command> \[options\]/,
+          )
       }
       expect(invoke(["run", "--help"]).stdout).toContain("opencorvus run [message..]")
       expect(invoke(["completion"]).stdout).toContain("--get-yargs-completions")
       expect(invoke(["--invalid"], 1, "Unknown argument: invalid").stdout).toBe("")
+      expect(invoke(["ask", "--model="], 1, "--model requires one non-empty value").stdout).toBe("")
+      expect(JSON.parse(invoke(["ask", "--file=", "--format=json"], 1).stdout)).toMatchObject({
+        type: "error",
+        error: { data: { message: "--file requires a path" } },
+      })
       const bad = invoke(["run", "Review.", "--file=", "--format", "json"], 1)
       expect(JSON.parse(bad.stdout)).toMatchObject({
         type: "error",

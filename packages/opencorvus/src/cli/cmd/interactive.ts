@@ -1,0 +1,29 @@
+import type { Options } from "../execution/run"
+
+type Input = Omit<Options, "words"> & {
+  sessionID?: string
+  prompt?: string[]
+  "--"?: string[]
+  print?: boolean
+  json?: boolean
+}
+
+export async function interactive(args: Input, continuation = false) {
+  const words = [...(args.prompt ?? []), ...(args["--"] ?? [])]
+  let session = continuation ? args.sessionID : args.session
+  if (continuation && args.last && session) {
+    words.unshift(session)
+    session = undefined
+  }
+  const format = args.json ? "json" : args.format
+  const options = { ...args, session, format, words, continuation }
+  if (!process.stdin.isTTY || !process.stdout.isTTY || args.print || format === "json") {
+    const { run } = await import("../execution/run")
+    return run({
+      ...options,
+      pick: continuation && !session && !args.last && !!process.stdin.isTTY && !!process.stderr.isTTY,
+    })
+  }
+  const { start } = await import("../interactive/app")
+  await start({ ...options, pick: continuation && !session && !args.last })
+}

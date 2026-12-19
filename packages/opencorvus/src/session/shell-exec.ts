@@ -66,7 +66,7 @@ function requireSessionShellResume(): SessionShellResume {
 }
 
 export namespace SessionShell {
-  const { log, state, start, finish } = SessionPromptState
+  const { log, state, startExclusive, finish } = SessionPromptState
   const PROCESS_OWNERSHIP_METADATA_KEY = "sessionShellProcessOwnership"
   const CHILD_PROCESS_OCCURRENCE_METADATA_KEY = "sessionShellChildProcessOccurrence"
   const SHELL_LEASE_MILLISECONDS = 30_000
@@ -349,7 +349,7 @@ export namespace SessionShell {
       identity.runtimeContract,
       "session shell",
     )
-    const abort = start(input.sessionID)
+    const abort = await startExclusive(input.sessionID, session.directory)
     if (!abort) {
       throw new Session.BusyError(input.sessionID)
     }

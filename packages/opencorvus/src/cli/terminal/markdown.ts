@@ -1,5 +1,6 @@
 import { displayWidth, padCells, stripAnsi, wrapCells } from "./width"
 import type { Terminal } from "./capabilities"
+import { t } from "../interactive/i18n"
 
 type Options = Partial<Pick<Terminal, "width" | "color" | "hyperlinks">>
 
@@ -85,7 +86,7 @@ export class MarkdownStream {
         )
     } else if (marker) {
       this.fence = marker[1]!
-      output = this.paint("1;36", "╭─ " + (marker[2] || "code"))
+      output = this.paint("1;36", "╭─ " + (marker[2] || t("code")))
     } else if (/^#{1,6}\s/.test(line)) output = this.paint("1;36", this.inline(line.replace(/^#+\s+/, "")))
     else if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) output = this.paint("90", "─".repeat(Math.min(72, width)))
     else if (/^\s*>/.test(line)) output = this.paint("2", "▏ " + this.inline(line.replace(/^\s*>\s?/, "")))
@@ -120,6 +121,16 @@ export class MarkdownStream {
     const lines = (this.buffer + chunk).split("\n")
     this.buffer = lines.pop()!
     return lines.map((line) => this.line(line)).join("")
+  }
+
+  /** Format the pending line/table without consuming its lookahead or closing a fence. */
+  preview() {
+    const copy = new MarkdownStream(this.options)
+    copy.buffer = this.buffer
+    copy.header = this.header
+    copy.table = this.table.slice()
+    copy.fence = this.fence
+    return copy.finish()
   }
 
   finish() {

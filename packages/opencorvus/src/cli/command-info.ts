@@ -1,5 +1,6 @@
 // Shared by the root registry and commands also mounted by other entry points.
 export const commands = {
+  interactive: { command: "$0 [prompt..]", describe: "start an interactive assistant session" },
   run: { command: "run [message..]", describe: "run a headless turn (alias: exec)" },
   review: { command: "review [prompt..]", describe: "review uncommitted changes, a branch or a commit" },
   resume: { command: "resume [sessionID] [prompt..]", describe: "resume an assistant session" },

@@ -1,4 +1,7 @@
 import { NamedError } from "@opencorvus-ai/util/error"
+import { commands } from "./command-info"
+
+const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map(c => c.command.split(" ")[0])])
 
 /** Also covers failures raised before the command handler (argument parsing/startup). */
 export function isJsonRun(args: string[]): boolean {
@@ -13,6 +16,8 @@ export function isJsonRun(args: string[]): boolean {
       format = args[++i]
     } else if (arg.startsWith("--format=")) {
       format = arg.slice("--format=".length)
+    } else if (arg === "--json" && (command === "fork" || command === "resume")) {
+      return true
     } else if (arg === "-p" || arg === "--print") {
       if (!command) print = true
     } else if (arg.startsWith("-")) {
@@ -40,7 +45,8 @@ export function isJsonRun(args: string[]): boolean {
       command ??= arg
     }
   }
-  return format === "json" && (print || ["run","exec","fork","resume","review"].includes(command ?? ""))
+  return format === "json" && (print || ["run","exec","fork","resume","review"].includes(command ?? "") ||
+    (!!command && !explicit.has(command)))
 }
 
 export function runErrorObject(cause: unknown): { name: string; data: Record<string, unknown> } {

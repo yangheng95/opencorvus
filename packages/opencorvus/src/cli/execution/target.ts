@@ -1,5 +1,6 @@
 import { createOpenCorvusClient, type OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { stat } from "node:fs/promises"
+import { t } from "../interactive/i18n"
 import { attach, attachDirectory } from "../cmd/attach"
 import { inProcessRunClientOptions } from "../cmd/run-client"
 
@@ -31,7 +32,7 @@ export async function withTarget<T>(
   const url = args.attach ?? args.url
   if (url) return execute(bind(directory, true, (dir) => attach({ url, dir }).client))
   if (!(await stat(directory).catch(() => undefined))?.isDirectory())
-    throw new Error("Failed to change directory to " + directory)
+    throw new Error(t("invalidDir", { path: directory }))
   const { bootstrap } = await import("../bootstrap")
   const { createInProcessFetch } = await import("@/server/in-process-client")
   return bootstrap(directory, () =>

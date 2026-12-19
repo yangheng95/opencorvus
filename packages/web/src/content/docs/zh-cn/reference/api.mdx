@@ -300,6 +300,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/session/{sessionID}/todo` | Get session todos 错误: `BadRequestError`, `NotFoundError`. | `session.todo` |
 | GET | `/session/{sessionID}/trace` | Get session AgentTrace events | `session.trace` |
 | GET | `/session/{sessionID}/turn-artifacts` | Project Mission child Task artifacts onto their owning turns 错误: `NotFoundError`. | `session.turnArtifacts` |
+| GET | `/session/{sessionID}/usage` | Read session usage 错误: `BadRequestError`, `NotFoundError`. | `session.usage` |
 
 ### 持续目标
 
